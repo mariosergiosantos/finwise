@@ -3,42 +3,79 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Upload, FileText, Check, X, ArrowUpRight, ArrowDownRight } from "lucide-react";
+import { Upload, FileText, Check, ArrowUpRight, ArrowDownRight } from "lucide-react";
 import { importedTransactions, categories, formatCurrency, formatDate, type Transaction } from "@/lib/mock-data";
 import { useState, useCallback } from "react";
+import { useAuth } from "@/hooks/useAuth";
+import { useBulkCreateTransactions } from "@/hooks/useTransactions";
+import { useToast } from "@/hooks/use-toast";
 
 export default function ImportInbox() {
+  const { user } = useAuth();
+  const bulkCreate = useBulkCreateTransactions();
+  const { toast } = useToast();
   const [isDragging, setIsDragging] = useState(false);
   const [uploaded, setUploaded] = useState(false);
   const [reviewing, setReviewing] = useState<Transaction[]>([]);
+  const [reviewCategories, setReviewCategories] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
     setUploaded(true);
-    setTimeout(() => setReviewing(importedTransactions), 1500);
+    setTimeout(() => {
+      setReviewing(importedTransactions);
+      const cats: Record<string, string> = {};
+      importedTransactions.forEach(tx => { cats[tx.id] = tx.category; });
+      setReviewCategories(cats);
+    }, 1500);
   }, []);
 
   const handleSimulateUpload = () => {
     setUploaded(true);
-    setTimeout(() => setReviewing(importedTransactions), 1500);
+    setTimeout(() => {
+      setReviewing(importedTransactions);
+      const cats: Record<string, string> = {};
+      importedTransactions.forEach(tx => { cats[tx.id] = tx.category; });
+      setReviewCategories(cats);
+    }, 1500);
   };
 
-  const handleSaveAll = () => {
-    setSaved(true);
+  const handleSaveAll = async () => {
+    if (!user) {
+      toast({ title: "Faça login para salvar transações", variant: "destructive" });
+      setSaved(true);
+      return;
+    }
+    try {
+      const txs = reviewing.map(tx => ({
+        description: tx.description,
+        amount: tx.amount,
+        type: tx.type as 'income' | 'expense',
+        category: reviewCategories[tx.id] || tx.category,
+        transaction_date: tx.date,
+        account: tx.account || null,
+        status: 'confirmed' as const,
+      }));
+      await bulkCreate.mutateAsync(txs);
+      toast({ title: `${txs.length} transações importadas com sucesso!` });
+      setSaved(true);
+    } catch {
+      toast({ title: "Erro ao salvar transações", variant: "destructive" });
+    }
   };
 
   const handleReset = () => {
     setUploaded(false);
     setReviewing([]);
+    setReviewCategories({});
     setSaved(false);
   };
 
   return (
     <AppLayout title="Importar Extrato" subtitle="Importe e classifique transações automaticamente">
       <div className="space-y-6 max-w-4xl">
-        {/* Drag & Drop Zone */}
         {!uploaded && (
           <Card
             className={`border-2 border-dashed transition-colors cursor-pointer ${isDragging ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'}`}
@@ -51,12 +88,8 @@ export default function ImportInbox() {
               <div className="h-16 w-16 rounded-2xl bg-primary/10 flex items-center justify-center mb-4">
                 <Upload className="h-8 w-8 text-primary" />
               </div>
-              <h3 className="font-heading text-lg font-semibold text-foreground mb-1">
-                Arraste seu extrato aqui
-              </h3>
-              <p className="text-sm text-muted-foreground mb-4">
-                Suporte a arquivos PDF e CSV de bancos brasileiros
-              </p>
+              <h3 className="font-heading text-lg font-semibold text-foreground mb-1">Arraste seu extrato aqui</h3>
+              <p className="text-sm text-muted-foreground mb-4">Suporte a arquivos PDF e CSV de bancos brasileiros</p>
               <div className="flex gap-2">
                 <Badge variant="secondary"><FileText className="h-3 w-3 mr-1" /> PDF</Badge>
                 <Badge variant="secondary"><FileText className="h-3 w-3 mr-1" /> CSV</Badge>
@@ -65,7 +98,6 @@ export default function ImportInbox() {
           </Card>
         )}
 
-        {/* Processing State */}
         {uploaded && reviewing.length === 0 && !saved && (
           <Card>
             <CardContent className="p-12 flex flex-col items-center justify-center text-center">
@@ -78,7 +110,6 @@ export default function ImportInbox() {
           </Card>
         )}
 
-        {/* Review State */}
         {reviewing.length > 0 && !saved && (
           <Card className="animate-fade-in">
             <CardHeader className="pb-2">
@@ -89,7 +120,9 @@ export default function ImportInbox() {
                 </div>
                 <div className="flex gap-2">
                   <Button variant="outline" size="sm" onClick={handleReset}>Cancelar</Button>
-                  <Button size="sm" onClick={handleSaveAll} className="gap-1"><Check className="h-3 w-3" /> Salvar Todas</Button>
+                  <Button size="sm" onClick={handleSaveAll} disabled={bulkCreate.isPending} className="gap-1">
+                    <Check className="h-3 w-3" /> {bulkCreate.isPending ? 'Salvando...' : 'Salvar Todas'}
+                  </Button>
                 </div>
               </div>
             </CardHeader>
@@ -104,10 +137,11 @@ export default function ImportInbox() {
                       <p className="text-sm font-medium text-foreground truncate">{tx.description}</p>
                       <p className="text-xs text-muted-foreground">{formatDate(tx.date)}</p>
                     </div>
-                    <Select defaultValue={tx.category}>
-                      <SelectTrigger className="w-[150px] h-8 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
+                    <Select
+                      value={reviewCategories[tx.id] || tx.category}
+                      onValueChange={v => setReviewCategories(prev => ({ ...prev, [tx.id]: v }))}
+                    >
+                      <SelectTrigger className="w-[150px] h-8 text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         {categories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
                       </SelectContent>
@@ -122,7 +156,6 @@ export default function ImportInbox() {
           </Card>
         )}
 
-        {/* Saved State */}
         {saved && (
           <Card className="animate-fade-in">
             <CardContent className="p-12 flex flex-col items-center justify-center text-center">
@@ -130,7 +163,7 @@ export default function ImportInbox() {
                 <Check className="h-8 w-8 text-positive" />
               </div>
               <h3 className="font-heading text-lg font-semibold text-foreground mb-1">Transações Importadas!</h3>
-              <p className="text-sm text-muted-foreground mb-4">{importedTransactions.length} transações foram salvas com sucesso</p>
+              <p className="text-sm text-muted-foreground mb-4">{reviewing.length} transações foram salvas com sucesso</p>
               <Button variant="outline" onClick={handleReset}>Importar Outro Extrato</Button>
             </CardContent>
           </Card>

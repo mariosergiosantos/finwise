@@ -2,6 +2,7 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { Bell, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/hooks/useAuth";
 
 interface AppLayoutProps {
   children: React.ReactNode;
@@ -10,6 +11,11 @@ interface AppLayoutProps {
 }
 
 export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
+  const { user } = useAuth();
+  const initials = user?.email
+    ? user.email.split("@")[0].substring(0, 2).toUpperCase()
+    : "??";
+
   return (
     <SidebarProvider>
       <div className="min-h-screen flex w-full">
@@ -31,8 +37,8 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
                 <Bell className="h-4 w-4" />
                 <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-negative" />
               </Button>
-              <div className="h-8 w-8 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-sm font-semibold ml-2">
-                JP
+              <div className="h-8 w-8 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-sm font-semibold ml-2" title={user?.email}>
+                {initials}
               </div>
             </div>
           </header>

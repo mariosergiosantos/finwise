@@ -4,37 +4,123 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import { UtensilsCrossed, Home, Car, Gamepad2, Heart, GraduationCap, Zap, Pencil, Check } from "lucide-react";
-import { budgets, formatCurrency } from "@/lib/mock-data";
-import { useState, useEffect } from "react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { UtensilsCrossed, Home, Car, Gamepad2, Heart, GraduationCap, Zap, Pencil, Check, Plus } from "lucide-react";
+import { budgets as mockBudgets, formatCurrency, categories } from "@/lib/mock-data";
+import { useState } from "react";
+import { useAuth } from "@/hooks/useAuth";
+import { useBudgets, useBudgetSpending, useUpsertBudget, useDeleteBudget } from "@/hooks/useBudgets";
+import { useToast } from "@/hooks/use-toast";
 
 const iconMap: Record<string, React.ElementType> = {
   UtensilsCrossed, Home, Car, Gamepad2, Heart, GraduationCap, Zap,
+  Alimentação: UtensilsCrossed, Moradia: Home, Transporte: Car,
+  Entretenimento: Gamepad2, Saúde: Heart, Educação: GraduationCap, Utilidades: Zap,
 };
 
+function getIconForCategory(category: string) {
+  return iconMap[category] || Zap;
+}
+
 export default function Budgets() {
-  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+  const now = new Date();
+  const currentMonth = now.getMonth() + 1;
+  const currentYear = now.getFullYear();
+  const { data: dbBudgets, isLoading } = useBudgets();
+  const { data: spending } = useBudgetSpending();
+  const upsertBudget = useUpsertBudget();
+  const deleteBudget = useDeleteBudget();
+  const { toast } = useToast();
+
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editLimit, setEditLimit] = useState('');
+  const [showNew, setShowNew] = useState(false);
+  const [newCategory, setNewCategory] = useState('');
+  const [newLimit, setNewLimit] = useState('');
 
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 800);
-    return () => clearTimeout(t);
-  }, []);
+  const isLoggedIn = !!user;
+  const loading = isLoggedIn ? isLoading : false;
 
-  const dayOfMonth = 3;
-  const daysInMonth = 30;
+  const dayOfMonth = now.getDate();
+  const daysInMonth = new Date(currentYear, currentMonth, 0).getDate();
   const dailyProgress = (dayOfMonth / daysInMonth) * 100;
+
+  interface BudgetDisplay {
+    id: string;
+    category: string;
+    limit: number;
+    spent: number;
+  }
+
+  const budgetItems: BudgetDisplay[] = isLoggedIn
+    ? (dbBudgets || []).map(b => ({
+        id: b.id,
+        category: b.category,
+        limit: Number(b.monthly_limit),
+        spent: spending?.[b.category] ?? 0,
+      }))
+    : mockBudgets.map(b => ({ id: b.id, category: b.category, limit: b.limit, spent: b.spent }));
+
+  const totalBudgeted = budgetItems.reduce((s, b) => s + b.limit, 0);
+  const totalSpent = budgetItems.reduce((s, b) => s + b.spent, 0);
+
+  const handleSaveEdit = async (budgetId: string, category: string) => {
+    if (!isLoggedIn || !editLimit) { setEditingId(null); return; }
+    try {
+      await upsertBudget.mutateAsync({
+        category,
+        monthly_limit: parseFloat(editLimit),
+        month: currentMonth,
+        year: currentYear,
+      });
+      toast({ title: "Orçamento atualizado!" });
+    } catch {
+      toast({ title: "Erro ao atualizar", variant: "destructive" });
+    }
+    setEditingId(null);
+  };
+
+  const handleCreateBudget = async () => {
+    if (!newCategory || !newLimit) {
+      toast({ title: "Preencha todos os campos", variant: "destructive" });
+      return;
+    }
+    if (!isLoggedIn) {
+      toast({ title: "Faça login para criar orçamentos", variant: "destructive" });
+      return;
+    }
+    try {
+      await upsertBudget.mutateAsync({
+        category: newCategory,
+        monthly_limit: parseFloat(newLimit),
+        month: currentMonth,
+        year: currentYear,
+      });
+      toast({ title: "Orçamento criado!" });
+      setNewCategory(''); setNewLimit('');
+      setShowNew(false);
+    } catch {
+      toast({ title: "Erro ao criar orçamento", variant: "destructive" });
+    }
+  };
 
   return (
     <AppLayout title="Orçamentos" subtitle="Defina e acompanhe seus limites mensais">
       <div className="space-y-6">
-        {/* Burn Rate Overview */}
         <Card className="animate-fade-in">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base font-heading">Burn Rate Diário</CardTitle>
-            <p className="text-xs text-muted-foreground">Dia {dayOfMonth} de {daysInMonth} — {dailyProgress.toFixed(0)}% do mês</p>
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="text-base font-heading">Burn Rate Diário</CardTitle>
+                <p className="text-xs text-muted-foreground">Dia {dayOfMonth} de {daysInMonth} — {dailyProgress.toFixed(0)}% do mês</p>
+              </div>
+              <Button size="sm" onClick={() => setShowNew(true)} className="gap-1">
+                <Plus className="h-3 w-3" /> Novo Orçamento
+              </Button>
+            </div>
           </CardHeader>
           <CardContent>
             {loading ? <Skeleton className="h-4 w-full" /> : (
@@ -45,19 +131,19 @@ export default function Budgets() {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                   <div>
                     <p className="text-xs text-muted-foreground">Total Orçado</p>
-                    <p className="text-lg font-heading font-bold text-foreground">{formatCurrency(budgets.reduce((s, b) => s + b.limit, 0))}</p>
+                    <p className="text-lg font-heading font-bold text-foreground">{formatCurrency(totalBudgeted)}</p>
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground">Total Gasto</p>
-                    <p className="text-lg font-heading font-bold text-negative">{formatCurrency(budgets.reduce((s, b) => s + b.spent, 0))}</p>
+                    <p className="text-lg font-heading font-bold text-negative">{formatCurrency(totalSpent)}</p>
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground">Orçamento Diário Ideal</p>
-                    <p className="text-lg font-heading font-bold text-foreground">{formatCurrency(budgets.reduce((s, b) => s + b.limit, 0) / daysInMonth)}</p>
+                    <p className="text-lg font-heading font-bold text-foreground">{formatCurrency(totalBudgeted / daysInMonth)}</p>
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground">Gasto Diário Real</p>
-                    <p className="text-lg font-heading font-bold text-warning">{formatCurrency(budgets.reduce((s, b) => s + b.spent, 0) / dayOfMonth)}</p>
+                    <p className="text-lg font-heading font-bold text-warning">{formatCurrency(dayOfMonth > 0 ? totalSpent / dayOfMonth : 0)}</p>
                   </div>
                 </div>
               </div>
@@ -65,16 +151,19 @@ export default function Budgets() {
           </CardContent>
         </Card>
 
-        {/* Budget Categories */}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {loading ? (
             Array.from({ length: 6 }).map((_, i) => (
               <Card key={i}><CardContent className="p-6"><Skeleton className="h-32 w-full" /></CardContent></Card>
             ))
+          ) : budgetItems.length === 0 ? (
+            <div className="col-span-full text-center py-8 text-muted-foreground text-sm">
+              Nenhum orçamento definido. Clique em "Novo Orçamento" para começar.
+            </div>
           ) : (
-            budgets.map(budget => {
-              const Icon = iconMap[budget.icon] || Zap;
-              const percentage = Math.round((budget.spent / budget.limit) * 100);
+            budgetItems.map(budget => {
+              const Icon = getIconForCategory(budget.category);
+              const percentage = budget.limit > 0 ? Math.round((budget.spent / budget.limit) * 100) : 0;
               const getStatusColor = () => {
                 if (percentage >= 100) return { bg: 'bg-negative/10', text: 'text-negative', bar: 'bg-negative', label: 'Estourado' };
                 if (percentage >= 80) return { bg: 'bg-warning/10', text: 'text-warning', bar: 'bg-warning', label: 'Atenção' };
@@ -97,11 +186,11 @@ export default function Budgets() {
                         </div>
                       </div>
                       {editingId === budget.id ? (
-                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingId(null)}>
+                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleSaveEdit(budget.id, budget.category)}>
                           <Check className="h-3 w-3" />
                         </Button>
                       ) : (
-                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingId(budget.id)}>
+                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setEditingId(budget.id); setEditLimit(String(budget.limit)); }}>
                           <Pencil className="h-3 w-3" />
                         </Button>
                       )}
@@ -110,7 +199,7 @@ export default function Budgets() {
                     {editingId === budget.id ? (
                       <div className="space-y-2">
                         <Label className="text-xs">Limite Mensal (R$)</Label>
-                        <Input type="number" defaultValue={budget.limit} className="h-8 text-sm" />
+                        <Input type="number" value={editLimit} onChange={e => setEditLimit(e.target.value)} className="h-8 text-sm" />
                       </div>
                     ) : (
                       <>
@@ -133,6 +222,33 @@ export default function Budgets() {
           )}
         </div>
       </div>
+
+      <Sheet open={showNew} onOpenChange={setShowNew}>
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle className="font-heading">Novo Orçamento</SheetTitle>
+            <SheetDescription>Defina um limite mensal para uma categoria</SheetDescription>
+          </SheetHeader>
+          <div className="mt-6 space-y-4">
+            <div>
+              <Label>Categoria</Label>
+              <Select value={newCategory} onValueChange={setNewCategory}>
+                <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
+                <SelectContent>
+                  {categories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label>Limite Mensal (R$)</Label>
+              <Input type="number" placeholder="0,00" className="mt-1" value={newLimit} onChange={e => setNewLimit(e.target.value)} />
+            </div>
+            <Button className="w-full mt-4" onClick={handleCreateBudget} disabled={upsertBudget.isPending}>
+              {upsertBudget.isPending ? 'Salvando...' : 'Criar Orçamento'}
+            </Button>
+          </div>
+        </SheetContent>
+      </Sheet>
     </AppLayout>
   );
 }

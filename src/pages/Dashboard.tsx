@@ -3,10 +3,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Wallet, TrendingDown, CalendarClock, Sparkles, Lightbulb, AlertTriangle, ArrowUpRight, ArrowDownRight } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-import { cashFlowData, budgets, aiInsights, formatCurrency } from "@/lib/mock-data";
-import { useState, useEffect } from "react";
-import { Progress } from "@/components/ui/progress";
+import { cashFlowData, budgets as mockBudgets, aiInsights, formatCurrency } from "@/lib/mock-data";
 import { Badge } from "@/components/ui/badge";
+import { useAuth } from "@/hooks/useAuth";
+import { useDashboardData } from "@/hooks/useDashboard";
+import { useBudgets, useBudgetSpending } from "@/hooks/useBudgets";
 
 function SummaryCard({ title, value, change, changeType, icon: Icon, loading }: {
   title: string; value: string; change: string; changeType: 'positive' | 'negative' | 'neutral';
@@ -49,7 +50,7 @@ function SummaryCard({ title, value, change, changeType, icon: Icon, loading }: 
 }
 
 function BudgetProgressItem({ category, limit, spent }: { category: string; limit: number; spent: number }) {
-  const percentage = Math.round((spent / limit) * 100);
+  const percentage = limit > 0 ? Math.round((spent / limit) * 100) : 0;
   const getColor = () => {
     if (percentage >= 100) return 'bg-negative';
     if (percentage >= 80) return 'bg-warning';
@@ -127,25 +128,39 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 };
 
 export default function Dashboard() {
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
+  const { user } = useAuth();
+  const { data: dashData, isLoading: dashLoading } = useDashboardData();
+  const { data: budgetsData, isLoading: budgetsLoading } = useBudgets();
+  const { data: spending } = useBudgetSpending();
+
+  const isLoggedIn = !!user;
+  const loading = isLoggedIn ? (dashLoading || budgetsLoading) : false;
+
+  // Use real data or mock fallback
+  const income = isLoggedIn ? (dashData?.income ?? 0) : 16000;
+  const expenses = isLoggedIn ? (dashData?.expenses ?? 0) : 7241.32;
+  const balance = isLoggedIn ? (dashData?.balance ?? 0) : 47832.45;
+  const prediction = balance + (income - expenses) * 0.6;
+  const chartData = isLoggedIn ? (dashData?.cashFlow ?? []) : cashFlowData;
+
+  const budgetItems = isLoggedIn
+    ? (budgetsData || []).map(b => ({
+        category: b.category,
+        limit: Number(b.monthly_limit),
+        spent: spending?.[b.category] ?? 0,
+      }))
+    : mockBudgets.map(b => ({ category: b.category, limit: b.limit, spent: b.spent }));
 
   return (
     <AppLayout title="Dashboard" subtitle="Visão geral das suas finanças">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Main content */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <SummaryCard title="Saldo Total" value="R$ 47.832,45" change="+12.5% vs. mês anterior" changeType="positive" icon={Wallet} loading={loading} />
-            <SummaryCard title="Gastos do Mês" value="R$ 7.241,32" change="-8.3% vs. mês anterior" changeType="positive" icon={TrendingDown} loading={loading} />
-            <SummaryCard title="Previsão Fim do Mês" value="R$ 52.091,13" change="Meta: R$ 50.000" changeType="neutral" icon={CalendarClock} loading={loading} />
+            <SummaryCard title="Saldo Total" value={formatCurrency(balance)} change={isLoggedIn ? "Dados em tempo real" : "Dados de exemplo"} changeType="positive" icon={Wallet} loading={loading} />
+            <SummaryCard title="Gastos do Mês" value={formatCurrency(expenses)} change={isLoggedIn ? "Mês atual" : "Dados de exemplo"} changeType={expenses > income * 0.7 ? 'negative' : 'positive'} icon={TrendingDown} loading={loading} />
+            <SummaryCard title="Previsão Fim do Mês" value={formatCurrency(prediction)} change={`Meta: ${formatCurrency(50000)}`} changeType="neutral" icon={CalendarClock} loading={loading} />
           </div>
 
-          {/* Cash Flow Chart */}
           <Card className="animate-fade-in" style={{ animationDelay: '0.1s' }}>
             <CardHeader className="pb-2">
               <CardTitle className="text-base font-heading">Fluxo de Caixa</CardTitle>
@@ -156,7 +171,7 @@ export default function Dashboard() {
                 <Skeleton className="h-[280px] w-full" />
               ) : (
                 <ResponsiveContainer width="100%" height={280}>
-                  <AreaChart data={cashFlowData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                  <AreaChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                     <defs>
                       <linearGradient id="incomeGrad" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="hsl(160, 84%, 39%)" stopOpacity={0.3} />
@@ -179,7 +194,6 @@ export default function Dashboard() {
             </CardContent>
           </Card>
 
-          {/* Budget Progress */}
           <Card className="animate-fade-in" style={{ animationDelay: '0.2s' }}>
             <CardHeader className="pb-2">
               <CardTitle className="text-base font-heading">Orçamentos por Categoria</CardTitle>
@@ -190,10 +204,12 @@ export default function Dashboard() {
                 <div className="space-y-6">
                   {[1,2,3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
                 </div>
+              ) : budgetItems.length === 0 ? (
+                <p className="text-sm text-muted-foreground text-center py-4">Nenhum orçamento definido. Vá em Orçamentos para criar.</p>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                  {budgets.map(b => (
-                    <BudgetProgressItem key={b.id} category={b.category} limit={b.limit} spent={b.spent} />
+                  {budgetItems.map(b => (
+                    <BudgetProgressItem key={b.category} category={b.category} limit={b.limit} spent={b.spent} />
                   ))}
                 </div>
               )}
@@ -201,7 +217,6 @@ export default function Dashboard() {
           </Card>
         </div>
 
-        {/* AI Insights Sidebar */}
         <div className="space-y-6">
           <Card className="animate-fade-in" style={{ animationDelay: '0.3s' }}>
             <CardHeader className="pb-2">
@@ -212,17 +227,11 @@ export default function Dashboard() {
               <p className="text-xs text-muted-foreground">Sugestões inteligentes para suas finanças</p>
             </CardHeader>
             <CardContent>
-              {loading ? (
-                <div className="space-y-4">
-                  {[1,2,3].map(i => <Skeleton key={i} className="h-24 w-full" />)}
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {aiInsights.map(insight => (
-                    <InsightCard key={insight.id} insight={insight} />
-                  ))}
-                </div>
-              )}
+              <div className="space-y-3">
+                {aiInsights.map(insight => (
+                  <InsightCard key={insight.id} insight={insight} />
+                ))}
+              </div>
             </CardContent>
           </Card>
         </div>

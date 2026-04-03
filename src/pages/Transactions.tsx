@@ -1,5 +1,5 @@
 import { AppLayout } from "@/components/AppLayout";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -7,12 +7,43 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Search, Filter, X, ArrowUpRight, ArrowDownRight, Pencil, Check } from "lucide-react";
-import { transactions, categories, formatCurrency, formatDate, type Transaction } from "@/lib/mock-data";
-import { useState, useEffect, useMemo } from "react";
+import { Plus, Search, Filter, ArrowUpRight, ArrowDownRight, Pencil, Check } from "lucide-react";
+import { transactions as mockTransactions, categories, formatCurrency, formatDate } from "@/lib/mock-data";
+import { useState, useMemo } from "react";
+import { useAuth } from "@/hooks/useAuth";
+import { useTransactions, useCreateTransaction, useUpdateTransaction } from "@/hooks/useTransactions";
+import { useToast } from "@/hooks/use-toast";
+import type { Tables } from "@/integrations/supabase/types";
+
+type DbTransaction = Tables<"transactions">;
+
+// Unified shape used by UI
+interface DisplayTransaction {
+  id: string;
+  date: string;
+  description: string;
+  category: string;
+  type: 'income' | 'expense';
+  amount: number;
+  account: string;
+  status: 'confirmed' | 'pending' | 'review';
+}
+
+function toDisplay(tx: DbTransaction): DisplayTransaction {
+  return {
+    id: tx.id,
+    date: tx.transaction_date,
+    description: tx.description,
+    category: tx.category,
+    type: tx.type,
+    amount: Number(tx.amount),
+    account: tx.account || '',
+    status: tx.status,
+  };
+}
 
 function TransactionDetailPanel({ transaction, open, onClose }: {
-  transaction: Transaction | null; open: boolean; onClose: () => void;
+  transaction: DisplayTransaction | null; open: boolean; onClose: () => void;
 }) {
   if (!transaction) return null;
   return (
@@ -47,6 +78,43 @@ function TransactionDetailPanel({ transaction, open, onClose }: {
 }
 
 function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { user } = useAuth();
+  const createTx = useCreateTransaction();
+  const { toast } = useToast();
+  const [desc, setDesc] = useState('');
+  const [amount, setAmount] = useState('');
+  const [type, setType] = useState<'income' | 'expense'>('expense');
+  const [category, setCategory] = useState('');
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [account, setAccount] = useState('');
+
+  const handleSave = async () => {
+    if (!desc || !amount || !category) {
+      toast({ title: "Preencha todos os campos obrigatórios", variant: "destructive" });
+      return;
+    }
+    if (!user) {
+      toast({ title: "Faça login para salvar transações", variant: "destructive" });
+      return;
+    }
+    try {
+      await createTx.mutateAsync({
+        description: desc,
+        amount: parseFloat(amount),
+        type,
+        category,
+        transaction_date: date,
+        account: account || null,
+        status: 'confirmed',
+      });
+      toast({ title: "Transação salva com sucesso!" });
+      setDesc(''); setAmount(''); setCategory(''); setAccount('');
+      onClose();
+    } catch {
+      toast({ title: "Erro ao salvar transação", variant: "destructive" });
+    }
+  };
+
   return (
     <Sheet open={open} onOpenChange={onClose}>
       <SheetContent>
@@ -56,16 +124,16 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
         </SheetHeader>
         <div className="mt-6 space-y-4">
           <div>
-            <Label>Descrição</Label>
-            <Input placeholder="Ex: Supermercado" className="mt-1" />
+            <Label>Descrição *</Label>
+            <Input placeholder="Ex: Supermercado" className="mt-1" value={desc} onChange={e => setDesc(e.target.value)} />
           </div>
           <div>
-            <Label>Valor (R$)</Label>
-            <Input type="number" placeholder="0,00" className="mt-1" />
+            <Label>Valor (R$) *</Label>
+            <Input type="number" placeholder="0,00" className="mt-1" value={amount} onChange={e => setAmount(e.target.value)} />
           </div>
           <div>
             <Label>Tipo</Label>
-            <Select>
+            <Select value={type} onValueChange={v => setType(v as 'income' | 'expense')}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="income">Receita</SelectItem>
@@ -74,8 +142,8 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
             </Select>
           </div>
           <div>
-            <Label>Categoria</Label>
-            <Select>
+            <Label>Categoria *</Label>
+            <Select value={category} onValueChange={setCategory}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
                 {categories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
@@ -84,18 +152,20 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </div>
           <div>
             <Label>Data</Label>
-            <Input type="date" className="mt-1" />
+            <Input type="date" className="mt-1" value={date} onChange={e => setDate(e.target.value)} />
           </div>
           <div>
             <Label>Conta</Label>
-            <Select>
+            <Select value={account} onValueChange={setAccount}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
                 {['Nubank', 'Itaú', 'Inter', 'XP'].map(a => <SelectItem key={a} value={a}>{a}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
-          <Button className="w-full mt-4">Salvar Transação</Button>
+          <Button className="w-full mt-4" onClick={handleSave} disabled={createTx.isPending}>
+            {createTx.isPending ? 'Salvando...' : 'Salvar Transação'}
+          </Button>
         </div>
       </SheetContent>
     </Sheet>
@@ -103,33 +173,51 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
 }
 
 export default function Transactions() {
-  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+  const { data: dbTransactions, isLoading } = useTransactions();
+  const updateTx = useUpdateTransaction();
+  const { toast } = useToast();
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
-  const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
+  const [selectedTx, setSelectedTx] = useState<DisplayTransaction | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editCategory, setEditCategory] = useState('');
 
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 800);
-    return () => clearTimeout(t);
-  }, []);
+  const isLoggedIn = !!user;
+  const loading = isLoggedIn ? isLoading : false;
+
+  const allTransactions: DisplayTransaction[] = useMemo(() => {
+    if (isLoggedIn && dbTransactions) return dbTransactions.map(toDisplay);
+    if (!isLoggedIn) return mockTransactions;
+    return [];
+  }, [isLoggedIn, dbTransactions]);
 
   const filtered = useMemo(() => {
-    return transactions.filter(tx => {
+    return allTransactions.filter(tx => {
       if (search && !tx.description.toLowerCase().includes(search.toLowerCase())) return false;
       if (categoryFilter !== 'all' && tx.category !== categoryFilter) return false;
       if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
       return true;
     });
-  }, [search, categoryFilter, typeFilter]);
+  }, [allTransactions, search, categoryFilter, typeFilter]);
+
+  const handleSaveCategory = async (txId: string) => {
+    if (isLoggedIn) {
+      try {
+        await updateTx.mutateAsync({ id: txId, category: editCategory });
+        toast({ title: "Categoria atualizada!" });
+      } catch {
+        toast({ title: "Erro ao atualizar", variant: "destructive" });
+      }
+    }
+    setEditingId(null);
+  };
 
   return (
     <AppLayout title="Transações" subtitle="Gerencie suas movimentações financeiras">
       <div className="space-y-4">
-        {/* Filters */}
         <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
           <div className="flex flex-col sm:flex-row gap-2 flex-1 w-full sm:w-auto">
             <div className="relative flex-1 max-w-sm">
@@ -160,7 +248,6 @@ export default function Transactions() {
           </Button>
         </div>
 
-        {/* Table */}
         <Card>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
@@ -187,7 +274,7 @@ export default function Transactions() {
                     filtered.map(tx => (
                       <tr
                         key={tx.id}
-                        className="border-b hover:bg-secondary/20 cursor-pointer transition-colors"
+                        className="border-b hover:bg-secondary/20 cursor-pointer transition-colors group"
                         onClick={() => { if (!editingId) setSelectedTx(tx); }}
                       >
                         <td className="p-4 text-sm text-muted-foreground">{formatDate(tx.date)}</td>
@@ -206,7 +293,7 @@ export default function Transactions() {
                                 <SelectTrigger className="h-7 text-xs w-[120px]"><SelectValue /></SelectTrigger>
                                 <SelectContent>{categories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
                               </Select>
-                              <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingId(null)}>
+                              <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleSaveCategory(tx.id)}>
                                 <Check className="h-3 w-3" />
                               </Button>
                             </div>

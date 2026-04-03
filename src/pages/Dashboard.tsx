@@ -1,0 +1,232 @@
+import { AppLayout } from "@/components/AppLayout";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Wallet, TrendingDown, CalendarClock, Sparkles, Lightbulb, AlertTriangle, ArrowUpRight, ArrowDownRight } from "lucide-react";
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
+import { cashFlowData, budgets, aiInsights, formatCurrency } from "@/lib/mock-data";
+import { useState, useEffect } from "react";
+import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
+
+function SummaryCard({ title, value, change, changeType, icon: Icon, loading }: {
+  title: string; value: string; change: string; changeType: 'positive' | 'negative' | 'neutral';
+  icon: React.ElementType; loading: boolean;
+}) {
+  if (loading) {
+    return (
+      <Card>
+        <CardContent className="p-6">
+          <Skeleton className="h-4 w-24 mb-3" />
+          <Skeleton className="h-8 w-32 mb-2" />
+          <Skeleton className="h-3 w-20" />
+        </CardContent>
+      </Card>
+    );
+  }
+  return (
+    <Card className="animate-fade-in">
+      <CardContent className="p-6">
+        <div className="flex items-center justify-between mb-3">
+          <span className="text-sm font-medium text-muted-foreground">{title}</span>
+          <div className="h-9 w-9 rounded-lg bg-primary/10 flex items-center justify-center">
+            <Icon className="h-4 w-4 text-primary" />
+          </div>
+        </div>
+        <p className="text-2xl font-heading font-bold text-foreground">{value}</p>
+        <div className="flex items-center gap-1 mt-1">
+          {changeType === 'positive' ? (
+            <ArrowUpRight className="h-3 w-3 text-positive" />
+          ) : changeType === 'negative' ? (
+            <ArrowDownRight className="h-3 w-3 text-negative" />
+          ) : null}
+          <span className={`text-xs font-medium ${changeType === 'positive' ? 'text-positive' : changeType === 'negative' ? 'text-negative' : 'text-muted-foreground'}`}>
+            {change}
+          </span>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function BudgetProgressItem({ category, limit, spent }: { category: string; limit: number; spent: number }) {
+  const percentage = Math.round((spent / limit) * 100);
+  const getColor = () => {
+    if (percentage >= 100) return 'bg-negative';
+    if (percentage >= 80) return 'bg-warning';
+    return 'bg-positive';
+  };
+  const getTextColor = () => {
+    if (percentage >= 100) return 'text-negative';
+    if (percentage >= 80) return 'text-warning';
+    return 'text-positive';
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex justify-between items-center">
+        <span className="text-sm font-medium text-foreground">{category}</span>
+        <span className={`text-xs font-semibold ${getTextColor()}`}>{percentage}%</span>
+      </div>
+      <div className="h-2 rounded-full bg-secondary overflow-hidden">
+        <div className={`h-full rounded-full transition-all duration-500 ${getColor()}`} style={{ width: `${Math.min(percentage, 100)}%` }} />
+      </div>
+      <div className="flex justify-between">
+        <span className="text-xs text-muted-foreground">{formatCurrency(spent)}</span>
+        <span className="text-xs text-muted-foreground">de {formatCurrency(limit)}</span>
+      </div>
+    </div>
+  );
+}
+
+function InsightCard({ insight }: { insight: typeof aiInsights[0] }) {
+  const getIcon = () => {
+    switch (insight.type) {
+      case 'saving': return Sparkles;
+      case 'alert': return AlertTriangle;
+      default: return Lightbulb;
+    }
+  };
+  const getColor = () => {
+    switch (insight.type) {
+      case 'saving': return 'text-positive bg-positive/10';
+      case 'alert': return 'text-warning bg-warning/10';
+      default: return 'text-primary bg-primary/10';
+    }
+  };
+  const Icon = getIcon();
+
+  return (
+    <div className="flex gap-3 p-3 rounded-lg bg-secondary/50 animate-slide-in-right">
+      <div className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${getColor()}`}>
+        <Icon className="h-4 w-4" />
+      </div>
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-foreground">{insight.title}</p>
+        <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{insight.description}</p>
+        {insight.savingsAmount > 0 && (
+          <Badge variant="secondary" className="mt-2 text-xs text-positive">
+            Economia: {formatCurrency(insight.savingsAmount)}/ano
+          </Badge>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const CustomTooltip = ({ active, payload, label }: any) => {
+  if (active && payload && payload.length) {
+    return (
+      <div className="bg-card border rounded-lg p-3 shadow-lg">
+        <p className="text-sm font-semibold text-foreground mb-1">{label}</p>
+        <p className="text-xs text-positive">Entradas: {formatCurrency(payload[0]?.value)}</p>
+        <p className="text-xs text-negative">Saídas: {formatCurrency(payload[1]?.value)}</p>
+      </div>
+    );
+  }
+  return null;
+};
+
+export default function Dashboard() {
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    const t = setTimeout(() => setLoading(false), 1200);
+    return () => clearTimeout(t);
+  }, []);
+
+  return (
+    <AppLayout title="Dashboard" subtitle="Visão geral das suas finanças">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Main content */}
+        <div className="lg:col-span-2 space-y-6">
+          {/* Summary Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <SummaryCard title="Saldo Total" value="R$ 47.832,45" change="+12.5% vs. mês anterior" changeType="positive" icon={Wallet} loading={loading} />
+            <SummaryCard title="Gastos do Mês" value="R$ 7.241,32" change="-8.3% vs. mês anterior" changeType="positive" icon={TrendingDown} loading={loading} />
+            <SummaryCard title="Previsão Fim do Mês" value="R$ 52.091,13" change="Meta: R$ 50.000" changeType="neutral" icon={CalendarClock} loading={loading} />
+          </div>
+
+          {/* Cash Flow Chart */}
+          <Card className="animate-fade-in" style={{ animationDelay: '0.1s' }}>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base font-heading">Fluxo de Caixa</CardTitle>
+              <p className="text-xs text-muted-foreground">Entradas vs. Saídas dos últimos 7 meses</p>
+            </CardHeader>
+            <CardContent>
+              {loading ? (
+                <Skeleton className="h-[280px] w-full" />
+              ) : (
+                <ResponsiveContainer width="100%" height={280}>
+                  <AreaChart data={cashFlowData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="incomeGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="hsl(160, 84%, 39%)" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="hsl(160, 84%, 39%)" stopOpacity={0} />
+                      </linearGradient>
+                      <linearGradient id="expenseGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="hsl(217, 71%, 25%)" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="hsl(217, 71%, 25%)" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(220, 13%, 91%)" />
+                    <XAxis dataKey="month" tick={{ fontSize: 12 }} stroke="hsl(220, 9%, 46%)" />
+                    <YAxis tick={{ fontSize: 12 }} stroke="hsl(220, 9%, 46%)" tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
+                    <Tooltip content={<CustomTooltip />} />
+                    <Area type="monotone" dataKey="income" stroke="hsl(160, 84%, 39%)" fillOpacity={1} fill="url(#incomeGrad)" strokeWidth={2} />
+                    <Area type="monotone" dataKey="expenses" stroke="hsl(217, 71%, 25%)" fillOpacity={1} fill="url(#expenseGrad)" strokeWidth={2} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Budget Progress */}
+          <Card className="animate-fade-in" style={{ animationDelay: '0.2s' }}>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base font-heading">Orçamentos por Categoria</CardTitle>
+              <p className="text-xs text-muted-foreground">Progresso do mês atual</p>
+            </CardHeader>
+            <CardContent>
+              {loading ? (
+                <div className="space-y-6">
+                  {[1,2,3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                  {budgets.map(b => (
+                    <BudgetProgressItem key={b.id} category={b.category} limit={b.limit} spent={b.spent} />
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* AI Insights Sidebar */}
+        <div className="space-y-6">
+          <Card className="animate-fade-in" style={{ animationDelay: '0.3s' }}>
+            <CardHeader className="pb-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-primary" />
+                <CardTitle className="text-base font-heading">Insights de IA</CardTitle>
+              </div>
+              <p className="text-xs text-muted-foreground">Sugestões inteligentes para suas finanças</p>
+            </CardHeader>
+            <CardContent>
+              {loading ? (
+                <div className="space-y-4">
+                  {[1,2,3].map(i => <Skeleton key={i} className="h-24 w-full" />)}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {aiInsights.map(insight => (
+                    <InsightCard key={insight.id} insight={insight} />
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </AppLayout>
+  );
+}

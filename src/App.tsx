@@ -8,6 +8,7 @@ import Dashboard from "./pages/Dashboard";
 import Transactions from "./pages/Transactions";
 import ImportInbox from "./pages/ImportInbox";
 import ImportHistory from "./pages/ImportHistory";
+import Analysis from "./pages/Analysis";
 import Budgets from "./pages/Budgets";
 import Auth from "./pages/Auth";
 import NotFound from "./pages/NotFound";
@@ -66,6 +67,14 @@ const App = () => (
               element={
                 <ProtectedRoute>
                   <ImportHistory />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/analysis"
+              element={
+                <ProtectedRoute>
+                  <Analysis />
                 </ProtectedRoute>
               }
             />

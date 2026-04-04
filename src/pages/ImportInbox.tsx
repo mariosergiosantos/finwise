@@ -14,7 +14,7 @@ import { useBulkCreateTransactions, useCreateImportedFile } from "@/hooks/useTra
 import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUpload";
 import { useToast } from "@/hooks/use-toast";
 import { Label } from "@/components/ui/label";
-import { History } from "lucide-react";
+import { History, Landmark, Calendar } from "lucide-react";
 import { Link } from "react-router-dom";
 
 type ReviewItem = ParsedTransaction & { id: string };
@@ -26,7 +26,9 @@ export default function ImportInbox() {
   const { upload, isUploading, parsedTransactions, fileName, error, reset: resetUpload } = useInvoiceUpload();
 
   const [isDragging, setIsDragging] = useState(false);
-  const [selectedBank, setSelectedBank] = useState<string>('Nubank');
+  const [selectedBank, setSelectedBank] = useState<string>('');
+  const [refMonth, setRefMonth] = useState<string>(new Date().getMonth().toString());
+  const [refYear, setRefYear] = useState<string>(new Date().getFullYear().toString());
   const [reviewing, setReviewing] = useState<ReviewItem[]>([]);
   const [reviewCategories, setReviewCategories] = useState<Record<string, string>>({});
   const [reviewSubCategories, setReviewSubCategories] = useState<Record<string, string>>({});
@@ -88,20 +90,37 @@ export default function ImportInbox() {
 
   const handleSaveAll = async () => {
     try {
-      const totalAmount = reviewing.reduce((sum, tx) => sum + tx.amount, 0);
+      // Logic for invoice total:
+      // Exclude "Pagamento de Fatura"
+      // Subtract "Extornos" (positive amounts) from the total expenses (negative amounts)
+      // Note: in our state, all amounts are positive, type distinguishes them.
+      
+      const isPayment = (tx: ReviewItem) => {
+        const desc = tx.description.toLowerCase();
+        return desc.includes('pagamento') || desc.includes('pagto') || tx.category === 'Pagamento';
+      };
+
+      const validTxs = reviewing.filter(tx => !isPayment(tx));
+      const totalAmount = validTxs.reduce((sum, tx) => {
+        if (tx.type === 'expense') return sum + tx.amount;
+        if (tx.type === 'income') return sum - tx.amount; // Refund abating the invoice
+        return sum;
+      }, 0);
       
       // 1. Create entry in imported_files history
       await createImportedFile.mutateAsync({
         file_name: fileName || 'fatura_importada.pdf',
         file_type: fileName?.split('.').pop() || 'pdf',
         status: 'completed',
-        transactions_count: reviewing.length,
+        transactions_count: validTxs.length,
         bank: selectedBank,
         total_amount: totalAmount,
+        reference_month: parseInt(refMonth) + 1,
+        reference_year: parseInt(refYear),
       });
 
       // 2. Map and save transactions
-      const txs = reviewing.map(tx => {
+      const txs = validTxs.map(tx => {
         const cat = reviewCategories[tx.id] || tx.category;
         const subCat = reviewSubCategories[tx.id] || tx.subCategory;
         
@@ -136,8 +155,66 @@ export default function ImportInbox() {
   const isProcessing = isUploading || (uploadProgress > 0 && uploadProgress < 100 && reviewing.length === 0 && !error);
 
   return (
-    <AppLayout title="Importar Fatura" subtitle="Faça upload da sua fatura e importe os gastos automaticamente">
+    <AppLayout title="Importar Fatura" subtitle="Análise inteligente e categorização automática">
       <div className="space-y-6 max-w-4xl">
+        
+        {/* ── PRE-REQUISITES: Bank and Period ───────────────────────────── */}
+        {!reviewing.length && !saved && (
+          <Card className="border-primary/20 bg-primary/3 p-6 animate-fade-in shadow-sm">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="space-y-2">
+                <Label className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                  <Landmark className="h-3 w-3" /> Instituição
+                </Label>
+                <Select value={selectedBank} onValueChange={setSelectedBank}>
+                  <SelectTrigger className="bg-background border-primary/20 hover:border-primary/40 transition-all h-11">
+                    <SelectValue placeholder="Selecione o banco" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Nubank">Nubank</SelectItem>
+                    <SelectItem value="Itaú">Itaú</SelectItem>
+                    <SelectItem value="Inter">Inter</SelectItem>
+                    <SelectItem value="Bradesco">Bradesco</SelectItem>
+                    <SelectItem value="XP">XP</SelectItem>
+                    <SelectItem value="Outro">Outro</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                  <Calendar className="h-3 w-3" /> Mês de Referência
+                </Label>
+                <Select value={refMonth} onValueChange={setRefMonth}>
+                  <SelectTrigger className="bg-background border-primary/20 hover:border-primary/40 transition-all h-11">
+                    <SelectValue placeholder="Mês" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'].map((m, i) => (
+                      <SelectItem key={i} value={i.toString()}>{m}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                  <Calendar className="h-3 w-3" /> Ano
+                </Label>
+                <Select value={refYear} onValueChange={setRefYear}>
+                  <SelectTrigger className="bg-background border-primary/20 hover:border-primary/40 transition-all h-11">
+                    <SelectValue placeholder="Ano" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {[2024, 2025, 2026].map(y => (
+                      <SelectItem key={y} value={y.toString()}>{y}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </Card>
+        )}
 
         {/* ── STEP 1: Drop Zone ─────────────────────────────────────────── */}
         {!isProcessing && reviewing.length === 0 && !saved && !error && (
@@ -149,92 +226,49 @@ export default function ImportInbox() {
               className="hidden"
               onChange={handleFileInput}
               aria-label="Selecionar arquivo de fatura"
+              disabled={!selectedBank}
             />
             <div
               role="button"
               tabIndex={0}
               aria-label="Área de upload de fatura"
               className={`
-                relative border-2 border-dashed rounded-2xl transition-all duration-300 cursor-pointer
-                ${isDragging
+                relative border-2 border-dashed rounded-2xl transition-all duration-300
+                ${!selectedBank ? 'opacity-50 cursor-not-allowed grayscale bg-secondary/20' : 'cursor-pointer'}
+                ${isDragging && selectedBank
                   ? 'border-primary bg-primary/8 scale-[1.01] shadow-lg shadow-primary/20'
                   : 'border-border hover:border-primary/60 hover:bg-primary/3'
                 }
               `}
-              onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
+              onDragOver={e => { 
+                e.preventDefault(); 
+                if (selectedBank) setIsDragging(true); 
+              }}
               onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
-              onClick={() => fileInputRef.current?.click()}
-              onKeyDown={e => e.key === 'Enter' && fileInputRef.current?.click()}
+              onClick={() => selectedBank ? fileInputRef.current?.click() : toast({ title: "Atenção", description: "Selecione a instituição antes do upload." })}
+              onKeyDown={e => e.key === 'Enter' && selectedBank && fileInputRef.current?.click()}
             >
               <div className="p-16 flex flex-col items-center justify-center text-center gap-4">
                 <div className={`
                   h-20 w-20 rounded-2xl flex items-center justify-center transition-all duration-300
-                  ${isDragging ? 'bg-primary/20 scale-110' : 'bg-primary/10'}
+                  ${!selectedBank ? 'bg-secondary' : isDragging ? 'bg-primary/20 scale-110' : 'bg-primary/10'}
                 `}>
-                  <FileUp className={`h-10 w-10 transition-colors ${isDragging ? 'text-primary' : 'text-primary/70'}`} />
+                  <FileUp className={`h-10 w-10 transition-colors ${!selectedBank ? 'text-muted-foreground/40' : isDragging ? 'text-primary' : 'text-primary/70'}`} />
                 </div>
 
                 <div>
                   <h3 className="font-heading text-xl font-semibold text-foreground mb-1">
-                    {isDragging ? 'Solte o arquivo aqui' : 'Arraste sua fatura aqui'}
+                    {!selectedBank ? 'Selecione o banco acima primeiro' : isDragging ? 'Solte o arquivo aqui' : 'Arraste sua fatura aqui'}
                   </h3>
                   <p className="text-sm text-muted-foreground mb-4">
-                    ou <span className="text-primary font-medium">clique para selecionar</span> · Suporte a PDF e CSV
+                    {selectedBank ? 'ou clique para selecionar · Suporte a PDF e CSV' : 'Complete os campos do formulário para habilitar o upload'}
                   </p>
                 </div>
-
-                <div className="flex gap-2 flex-wrap justify-center">
-                  <Badge variant="secondary" className="gap-1.5 px-3 py-1">
-                    <FileText className="h-3 w-3" /> PDF
-                  </Badge>
-                  <Badge variant="secondary" className="gap-1.5 px-3 py-1">
-                    <FileText className="h-3 w-3" /> CSV
-                  </Badge>
-                  <Badge variant="outline" className="gap-1.5 px-3 py-1 text-muted-foreground">
-                    Até 10MB
-                  </Badge>
-                </div>
-
-                <p className="text-xs text-muted-foreground/60 mt-2">
-                  Nubank · Inter · Itaú · Bradesco · Santander e outros
-                </p>
               </div>
             </div>
 
-            <Card className="border-primary/20 bg-primary/3 p-6 mb-8 mt-6">
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
-                <div className="flex items-center gap-4">
-                  <div className="h-12 w-12 rounded-xl bg-primary/10 flex items-center justify-center">
-                    <Check className="h-6 w-6 text-primary" />
-                  </div>
-                  <div>
-                    <h4 className="font-heading font-semibold text-foreground">Configuração de Importação</h4>
-                    <p className="text-sm text-muted-foreground">Escolha o banco antes do upload</p>
-                  </div>
-                </div>
-                <div className="w-full sm:w-64 space-y-2">
-                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                    Instituição Financeira
-                  </Label>
-                  <Select value={selectedBank} onValueChange={setSelectedBank}>
-                    <SelectTrigger className="bg-background border-primary/20 hover:border-primary/40 transition-colors h-11">
-                      <SelectValue placeholder="Selecione o banco" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Nubank">Nubank</SelectItem>
-                      <SelectItem value="Itaú">Itaú</SelectItem>
-                      <SelectItem value="Inter">Inter</SelectItem>
-                      <SelectItem value="Bradesco">Bradesco</SelectItem>
-                      <SelectItem value="XP">XP</SelectItem>
-                      <SelectItem value="Outro">Outro / Cartão de Crédito</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </Card>
-
-            <div className="flex justify-center">
+            <div className="flex justify-center mt-4">
               <Link to="/import/history">
                 <Button variant="ghost" className="gap-2 text-muted-foreground hover:text-primary">
                   <History className="h-4 w-4" /> Ver Histórico de Importações

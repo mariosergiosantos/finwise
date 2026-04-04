@@ -58,6 +58,8 @@ export type Database = {
           user_id: string
           bank: string | null
           total_amount: number | null
+          reference_month: number | null
+          reference_year: number | null
         }
         Insert: {
           created_at?: string
@@ -69,6 +71,8 @@ export type Database = {
           user_id: string
           bank?: string | null
           total_amount?: number | null
+          reference_month?: number | null
+          reference_year?: number | null
         }
         Update: {
           created_at?: string
@@ -80,6 +84,8 @@ export type Database = {
           user_id?: string
           bank?: string | null
           total_amount?: number | null
+          reference_month?: number | null
+          reference_year?: number | null
         }
         Relationships: []
       }

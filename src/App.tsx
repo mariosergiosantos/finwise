@@ -12,6 +12,8 @@ import Analysis from "./pages/Analysis";
 import Budgets from "./pages/Budgets";
 import Auth from "./pages/Auth";
 import NotFound from "./pages/NotFound";
+import Investments from "./pages/Investments";
+import Financings from "./pages/Financings";
 
 const queryClient = new QueryClient();
 
@@ -79,10 +81,26 @@ const App = () => (
               }
             />
             <Route
-              path="/budgets"
+             path="/budgets"
+             element={
+               <ProtectedRoute>
+                 <Budgets />
+               </ProtectedRoute>
+             }
+           />
+            <Route
+              path="/investments"
               element={
                 <ProtectedRoute>
-                  <Budgets />
+                  <Investments />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/financings"
+              element={
+                <ProtectedRoute>
+                  <Financings />
                 </ProtectedRoute>
               }
             />

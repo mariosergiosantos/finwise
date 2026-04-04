@@ -11,7 +11,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { useDashboardData } from "@/hooks/useDashboard";
 import { useBudgets, useBudgetSpending } from "@/hooks/useBudgets";
 import { useAIInsights, useGenerateAIInsights } from "@/hooks/useAnalytics";
-import { RefreshCw } from "lucide-react";
+import { useInvestmentsSummary } from "@/hooks/useInvestments";
+import { useFinancingsSummary } from "@/hooks/useFinancings";
+import { RefreshCw, Building2, TrendingUp } from "lucide-react";
 
 
 function SummaryCard({ title, value, change, changeType, icon: Icon, loading }: {
@@ -137,14 +139,20 @@ export default function Dashboard() {
   const { data: dashData, isLoading: dashLoading } = useDashboardData();
   const { data: budgetsData, isLoading: budgetsLoading } = useBudgets();
   const { data: spending } = useBudgetSpending();
+  const { data: investmentsSummary, isLoading: invLoading } = useInvestmentsSummary();
+  const { data: financingsSummary, isLoading: finLoading } = useFinancingsSummary();
 
   const isLoggedIn = !!user;
-  const loading = isLoggedIn ? (dashLoading || budgetsLoading) : false;
+  const loading = isLoggedIn ? (dashLoading || budgetsLoading || invLoading || finLoading) : false;
 
   // Use real data or mock fallback
   const income = isLoggedIn ? (dashData?.income ?? 0) : 16000;
   const expenses = isLoggedIn ? (dashData?.expenses ?? 0) : 7241.32;
   const balance = isLoggedIn ? (dashData?.balance ?? 0) : 47832.45;
+  const investedAmount = isLoggedIn ? (investmentsSummary?.totalCurrentValue ?? 0) : 15000;
+  const debtAmount = isLoggedIn ? (financingsSummary?.totalDebt ?? 0) : 8500;
+  const netWorth = balance + investedAmount - debtAmount;
+  
   const prediction = balance + (income - expenses) * 0.6;
   const chartData = isLoggedIn ? (dashData?.cashFlow ?? []) : cashFlowData;
 
@@ -156,26 +164,55 @@ export default function Dashboard() {
   const budgetItems = isLoggedIn
 
     ? (budgetsData || []).map(b => ({
-        category: b.category,
-        limit: Number(b.monthly_limit),
-        spent: spending?.[b.category] ?? 0,
-      }))
+      category: b.category,
+      limit: Number(b.monthly_limit),
+      spent: spending?.[b.category] ?? 0,
+    }))
     : mockBudgets.map(b => ({ category: b.category, limit: b.limit, spent: b.spent }));
 
   return (
     <AppLayout title="Dashboard" subtitle="Visão geral das suas finanças">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <SummaryCard title="Saldo Total" value={formatCurrency(balance)} change={isLoggedIn ? "Dados em tempo real" : "Dados de exemplo"} changeType="positive" icon={Wallet} loading={loading} />
-            <SummaryCard title="Gastos do Mês" value={formatCurrency(expenses)} change={isLoggedIn ? "Mês atual" : "Dados de exemplo"} changeType={expenses > income * 0.7 ? 'negative' : 'positive'} icon={TrendingDown} loading={loading} />
-            <SummaryCard title="Previsão Fim do Mês" value={formatCurrency(prediction)} change={`Meta: ${formatCurrency(50000)}`} changeType="neutral" icon={CalendarClock} loading={loading} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <SummaryCard 
+              title="Saldo em Conta" 
+              value={formatCurrency(balance)} 
+              change={isLoggedIn ? "Disponível" : "Exemplo"} 
+              changeType="neutral" 
+              icon={Wallet} 
+              loading={loading} 
+            />
+            <SummaryCard 
+              title="Investimentos" 
+              value={formatCurrency(investedAmount)} 
+              change={investmentsSummary?.returnPercentage ? `${investmentsSummary.returnPercentage.toFixed(1)}% rendimento` : "Total alocado"} 
+              changeType="positive" 
+              icon={TrendingUp} 
+              loading={loading} 
+            />
+            <SummaryCard 
+              title="Dívidas Totais" 
+              value={formatCurrency(debtAmount)} 
+              change={financingsSummary?.totalMonthlyPayment ? `${formatCurrency(financingsSummary.totalMonthlyPayment)}/mês` : "Saldo devedor"} 
+              changeType="negative" 
+              icon={Building2} 
+              loading={loading} 
+            />
+            <SummaryCard 
+              title="Patrimônio Líquido" 
+              value={formatCurrency(netWorth)} 
+              change="Saldo + Invest - Dívidas" 
+              changeType="positive" 
+              icon={Sparkles} 
+              loading={loading} 
+            />
           </div>
 
           <Card className="animate-fade-in" style={{ animationDelay: '0.1s' }}>
             <CardHeader className="pb-2">
               <CardTitle className="text-base font-heading">Fluxo de Caixa</CardTitle>
-              <p className="text-xs text-muted-foreground">Entradas vs. Saídas dos últimos 7 meses</p>
+              <p className="text-xs text-muted-foreground">Entradas vs. Saídas dos últimos 6 meses</p>
             </CardHeader>
             <CardContent>
               {loading ? (
@@ -213,7 +250,7 @@ export default function Dashboard() {
             <CardContent>
               {loading ? (
                 <div className="space-y-6">
-                  {[1,2,3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
+                  {[1, 2, 3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
                 </div>
               ) : budgetItems.length === 0 ? (
                 <p className="text-sm text-muted-foreground text-center py-4">Nenhum orçamento definido. Vá em Orçamentos para criar.</p>

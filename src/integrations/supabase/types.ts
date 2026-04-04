@@ -1,4 +1,4 @@
-export type Json =
+﻿export type Json =
   | string
   | number
   | boolean
@@ -7,43 +7,155 @@ export type Json =
   | Json[]
 
 export type Database = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
     PostgrestVersion: "14.5"
   }
   public: {
     Tables: {
+      investments: {
+        Row: {
+          id: string
+          user_id: string
+          name: string
+          type: Database["public"]["Enums"]["investment_type"]
+          institution: string | null
+          amount: number
+          current_value: number | null
+          start_date: string
+          end_date: string | null
+          rate: number | null
+          rate_type: Database["public"]["Enums"]["rate_type"] | null
+          status: Database["public"]["Enums"]["investment_status"]
+          description: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          name: string
+          type?: Database["public"]["Enums"]["investment_type"]
+          institution?: string | null
+          amount: number
+          current_value?: number | null
+          start_date?: string
+          end_date?: string | null
+          rate?: number | null
+          rate_type?: Database["public"]["Enums"]["rate_type"] | null
+          status?: Database["public"]["Enums"]["investment_status"]
+          description?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          name?: string
+          type?: Database["public"]["Enums"]["investment_type"]
+          institution?: string | null
+          amount?: number
+          current_value?: number | null
+          start_date?: string
+          end_date?: string | null
+          rate?: number | null
+          rate_type?: Database["public"]["Enums"]["rate_type"] | null
+          status?: Database["public"]["Enums"]["investment_status"]
+          description?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      financings: {
+        Row: {
+          id: string
+          user_id: string
+          name: string
+          type: Database["public"]["Enums"]["financing_type"]
+          institution: string | null
+          total_amount: number
+          outstanding_amount: number
+          monthly_payment: number
+          interest_rate: number | null
+          installments_total: number
+          installments_paid: number
+          start_date: string
+          end_date: string | null
+          status: Database["public"]["Enums"]["financing_status"]
+          description: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          name: string
+          type?: Database["public"]["Enums"]["financing_type"]
+          institution?: string | null
+          total_amount: number
+          outstanding_amount: number
+          monthly_payment: number
+          interest_rate?: number | null
+          installments_total: number
+          installments_paid?: number
+          start_date?: string
+          end_date?: string | null
+          status?: Database["public"]["Enums"]["financing_status"]
+          description?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          name?: string
+          type?: Database["public"]["Enums"]["financing_type"]
+          institution?: string | null
+          total_amount?: number
+          outstanding_amount?: number
+          monthly_payment?: number
+          interest_rate?: number | null
+          installments_total?: number
+          installments_paid?: number
+          start_date?: string
+          end_date?: string | null
+          status?: Database["public"]["Enums"]["financing_status"]
+          description?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       budgets: {
         Row: {
           category: string
           created_at: string
           id: string
-          month: number
+          month: number | null
           monthly_limit: number
           updated_at: string
           user_id: string
-          year: number
+          year: number | null
         }
         Insert: {
           category: string
           created_at?: string
           id?: string
-          month: number
+          month?: number | null
           monthly_limit: number
           updated_at?: string
           user_id: string
-          year: number
+          year?: number | null
         }
         Update: {
           category?: string
           created_at?: string
           id?: string
-          month?: number
+          month?: number | null
           monthly_limit?: number
           updated_at?: string
           user_id?: string
-          year?: number
+          year?: number | null
         }
         Relationships: []
       }
@@ -171,6 +283,11 @@ export type Database = {
     Enums: {
       transaction_status: "confirmed" | "pending" | "review"
       transaction_type: "income" | "expense"
+      investment_type: "fixed_income" | "variable_income" | "funds" | "savings" | "crypto" | "others"
+      investment_status: "active" | "redeemed" | "matured"
+      rate_type: "prefixado" | "posfixado" | "hibrido"
+      financing_type: "real_estate" | "vehicle" | "personal" | "education" | "other"
+      financing_status: "active" | "paid_off" | "cancelled"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -300,6 +417,11 @@ export const Constants = {
     Enums: {
       transaction_status: ["confirmed", "pending", "review"],
       transaction_type: ["income", "expense"],
+      investment_type: ["fixed_income", "variable_income", "funds", "savings", "crypto", "others"],
+      investment_status: ["active", "redeemed", "matured"],
+      rate_type: ["prefixado", "posfixado", "hibrido"],
+      financing_type: ["real_estate", "vehicle", "personal", "education", "other"],
+      financing_status: ["active", "paid_off", "cancelled"],
     },
   },
 } as const

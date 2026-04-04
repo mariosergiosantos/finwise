@@ -27,7 +27,7 @@ export function useDashboardData() {
 
       // Get all transactions for cash flow (last 7 months)
       const months: { month: string; income: number; expenses: number }[] = [];
-      for (let i = 6; i >= 0; i--) {
+      for (let i = 5; i >= 0; i--) {
         const d = new Date(currentYear, currentMonth - 1 - i, 1);
         const mStart = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
         const nextM = new Date(d.getFullYear(), d.getMonth() + 1, 1);

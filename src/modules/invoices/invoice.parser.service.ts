@@ -206,21 +206,45 @@ export class InvoiceParserService {
   }
 
   /**
-   * Converte DD/MM/YYYY ou DD/MM para ISO date string.
+   * Converte DD/MM/YYYY, DD/MM, ou YYYY-MM-DD para ISO date string.
    */
   private parseDate(raw: string): string {
     if (!raw) return new Date().toISOString().split('T')[0];
 
-    const parts = raw.split('/');
-    if (parts.length === 2) {
-      // DD/MM — assume ano atual
+    // Se já estiver no formato YYYY-MM-DD (ISO), apenas retorna
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      return raw;
+    }
+
+    // Tenta DD/MM/YYYY ou DD-MM-YYYY
+    const fullMatch = raw.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})$/);
+    if (fullMatch) {
+      const day = fullMatch[1].padStart(2, '0');
+      const month = fullMatch[2].padStart(2, '0');
+      let year = fullMatch[3];
+      if (year.length === 2) year = `20${year}`;
+      return `${year}-${month}-${day}`;
+    }
+
+    // Tenta DD/MM ou DD-MM
+    const shortMatch = raw.match(/^(\d{1,2})[\/-](\d{1,2})$/);
+    if (shortMatch) {
+      const day = shortMatch[1].padStart(2, '0');
+      const month = shortMatch[2].padStart(2, '0');
       const year = new Date().getFullYear();
-      return `${year}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+      return `${year}-${month}-${day}`;
     }
-    if (parts.length === 3) {
-      const year = parts[2].length === 2 ? `20${parts[2]}` : parts[2];
-      return `${year}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+
+    // Fallback: tenta parsear como data nativa ou retorna hoje
+    try {
+      const d = new Date(raw);
+      if (!isNaN(d.getTime())) {
+        return d.toISOString().split('T')[0];
+      }
+    } catch {
+      // ignore
     }
+
     return new Date().toISOString().split('T')[0];
   }
 }

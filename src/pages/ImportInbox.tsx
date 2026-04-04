@@ -91,7 +91,8 @@ export default function ImportInbox() {
           description: tx.description,
           amount: tx.amount,
           type: tx.type as 'income' | 'expense',
-          category: subCat ? `${cat} > ${subCat}` : cat, // Stores as "Category > Subcategory" for now
+          category: cat,
+          sub_category: subCat || null,
           transaction_date: tx.date,
           account: tx.account || null,
           status: 'confirmed' as const,

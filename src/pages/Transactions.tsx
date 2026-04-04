@@ -23,6 +23,7 @@ interface DisplayTransaction {
   date: string;
   description: string;
   category: string;
+  subCategory: string | null;
   type: 'income' | 'expense';
   amount: number;
   account: string;
@@ -35,6 +36,7 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     date: tx.transaction_date,
     description: tx.description,
     category: tx.category,
+    subCategory: tx.sub_category,
     type: tx.type,
     amount: Number(tx.amount),
     account: tx.account || '',
@@ -62,6 +64,7 @@ function TransactionDetailPanel({ transaction, open, onClose }: {
           {[
             ['Descrição', transaction.description],
             ['Categoria', transaction.category],
+            ['Subcategoria', transaction.subCategory || 'Geral'],
             ['Data', formatDate(transaction.date)],
             ['Conta', transaction.account],
             ['Status', transaction.status === 'confirmed' ? 'Confirmada' : transaction.status === 'pending' ? 'Pendente' : 'Em revisão'],
@@ -85,6 +88,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const [amount, setAmount] = useState('');
   const [type, setType] = useState<'income' | 'expense'>('expense');
   const [category, setCategory] = useState('');
+  const [subCategory, setSubCategory] = useState('');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [account, setAccount] = useState('');
 
@@ -103,12 +107,13 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
         amount: parseFloat(amount),
         type,
         category,
+        sub_category: subCategory || null,
         transaction_date: date,
         account: account || null,
         status: 'confirmed',
       });
       toast({ title: "Transação salva com sucesso!" });
-      setDesc(''); setAmount(''); setCategory(''); setAccount('');
+      setDesc(''); setAmount(''); setCategory(''); setSubCategory(''); setAccount('');
       onClose();
     } catch {
       toast({ title: "Erro ao salvar transação", variant: "destructive" });
@@ -146,9 +151,26 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
             <Select value={category} onValueChange={setCategory}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
-                {categories.map(c => (
+                {categories.filter(c => !c.parentId).map(c => (
                   <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
                 ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label>Subcategoria</Label>
+            <Select value={subCategory} onValueChange={setSubCategory}>
+              <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
+              <SelectContent>
+                {categories
+                  .filter(c => {
+                    const parent = categories.find(m => m.name === category);
+                    return c.parentId === parent?.id;
+                  })
+                  .map(c => (
+                    <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                  ))}
+                <SelectItem value="Geral">Geral</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -293,27 +315,34 @@ export default function Transactions() {
                         <td className="p-4">
                           {editingId === tx.id ? (
                             <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
-                              <Select value={editCategory} onValueChange={setEditCategory}>
-                                <SelectTrigger className="h-7 text-xs w-[120px]"><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                  {categories.map(c => (
-                                    <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                              <div className="flex flex-col gap-1">
+                                <Select value={editCategory} onValueChange={setEditCategory}>
+                                  <SelectTrigger className="h-7 text-xs w-[120px]"><SelectValue /></SelectTrigger>
+                                  <SelectContent>
+                                    {categories.filter(c => !c.parentId).map(c => (
+                                      <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
                               <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleSaveCategory(tx.id)}>
                                 <Check className="h-3 w-3" />
                               </Button>
                             </div>
                           ) : (
-                            <div className="flex items-center gap-1">
-                              <Badge variant="secondary" className="text-xs font-normal">{tx.category}</Badge>
-                              <Button
-                                size="icon" variant="ghost" className="h-6 w-6 opacity-0 group-hover:opacity-100"
-                                onClick={e => { e.stopPropagation(); setEditingId(tx.id); setEditCategory(tx.category); }}
-                              >
-                                <Pencil className="h-3 w-3" />
-                              </Button>
+                            <div className="flex flex-col items-start gap-1">
+                              <div className="flex items-center gap-1">
+                                <Badge variant="secondary" className="text-[10px] font-normal px-1.5 h-4">{tx.category}</Badge>
+                                <Button
+                                  size="icon" variant="ghost" className="h-5 w-5 opacity-0 group-hover:opacity-100"
+                                  onClick={e => { e.stopPropagation(); setEditingId(tx.id); setEditCategory(tx.category); }}
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                </Button>
+                              </div>
+                              {tx.subCategory && (
+                                <span className="text-[10px] text-muted-foreground ml-0.5">{tx.subCategory}</span>
+                              )}
                             </div>
                           )}
                         </td>

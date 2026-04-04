@@ -3,6 +3,7 @@ export interface Transaction {
   date: string;
   description: string;
   category: string;
+  subCategory: string | null;
   type: 'income' | 'expense';
   amount: number;
   account: string;
@@ -32,21 +33,21 @@ export interface AIInsight {
 }
 
 export const transactions: Transaction[] = [
-  { id: '1', date: '2026-04-01', description: 'Salário Mensal', category: 'Salário', type: 'income', amount: 12500, account: 'Nubank', status: 'confirmed' },
-  { id: '2', date: '2026-04-01', description: 'Aluguel Apartamento', category: 'Moradia', type: 'expense', amount: 3200, account: 'Itaú', status: 'confirmed' },
-  { id: '3', date: '2026-04-02', description: 'Supermercado Pão de Açúcar', category: 'Alimentação', type: 'expense', amount: 487.32, account: 'Nubank', status: 'confirmed' },
-  { id: '4', date: '2026-04-02', description: 'Uber - Casa/Escritório', category: 'Transporte', type: 'expense', amount: 34.50, account: 'Nubank', status: 'confirmed' },
-  { id: '5', date: '2026-04-03', description: 'Netflix Mensal', category: 'Entretenimento', type: 'expense', amount: 55.90, account: 'Nubank', status: 'confirmed' },
-  { id: '6', date: '2026-04-03', description: 'Freelance Design', category: 'Freelance', type: 'income', amount: 3500, account: 'Inter', status: 'pending' },
-  { id: '7', date: '2026-03-28', description: 'Conta de Luz', category: 'Utilidades', type: 'expense', amount: 245.67, account: 'Itaú', status: 'confirmed' },
-  { id: '8', date: '2026-03-27', description: 'Farmácia Drogasil', category: 'Saúde', type: 'expense', amount: 128.90, account: 'Nubank', status: 'confirmed' },
-  { id: '9', date: '2026-03-25', description: 'Restaurante Outback', category: 'Alimentação', type: 'expense', amount: 198.00, account: 'Nubank', status: 'confirmed' },
-  { id: '10', date: '2026-03-24', description: 'Rendimento Investimentos', category: 'Investimentos', type: 'income', amount: 890.45, account: 'XP', status: 'confirmed' },
-  { id: '11', date: '2026-03-22', description: 'Spotify Premium', category: 'Entretenimento', type: 'expense', amount: 21.90, account: 'Nubank', status: 'confirmed' },
-  { id: '12', date: '2026-03-20', description: 'Gasolina Shell', category: 'Transporte', type: 'expense', amount: 280.00, account: 'Itaú', status: 'confirmed' },
-  { id: '13', date: '2026-03-18', description: 'Curso Udemy', category: 'Educação', type: 'expense', amount: 49.90, account: 'Nubank', status: 'confirmed' },
-  { id: '14', date: '2026-03-15', description: 'Salário Mensal', category: 'Salário', type: 'income', amount: 12500, account: 'Nubank', status: 'confirmed' },
-  { id: '15', date: '2026-03-10', description: 'Plano de Saúde', category: 'Saúde', type: 'expense', amount: 780.00, account: 'Itaú', status: 'confirmed' },
+  { id: '1', date: '2026-04-01', description: 'Salário Mensal', category: 'Receitas', subCategory: 'Salário/Pró-labore', type: 'income', amount: 12500, account: 'Nubank', status: 'confirmed' },
+  { id: '2', date: '2026-04-01', description: 'Aluguel Apartamento', category: 'Moradia', subCategory: 'Aluguel/Financiamento', type: 'expense', amount: 3200, account: 'Itaú', status: 'confirmed' },
+  { id: '3', date: '2026-04-02', description: 'Supermercado Pão de Açúcar', category: 'Alimentação', subCategory: 'Supermercado', type: 'expense', amount: 487.32, account: 'Nubank', status: 'confirmed' },
+  { id: '4', date: '2026-04-02', description: 'Uber - Casa/Escritório', category: 'Transporte', subCategory: 'Uber/99', type: 'expense', amount: 34.50, account: 'Nubank', status: 'confirmed' },
+  { id: '5', date: '2026-04-03', description: 'Netflix Mensal', category: 'Lazer/Entretenimento', subCategory: 'Streaming (Netflix/Spotify)', type: 'expense', amount: 55.90, account: 'Nubank', status: 'confirmed' },
+  { id: '6', date: '2026-04-03', description: 'Freelance Design', category: 'Receitas', subCategory: 'Freelance/Serviços', type: 'income', amount: 3500, account: 'Inter', status: 'pending' },
+  { id: '7', date: '2026-03-28', description: 'Conta de Luz', category: 'Moradia', subCategory: 'Luz', type: 'expense', amount: 245.67, account: 'Itaú', status: 'confirmed' },
+  { id: '8', date: '2026-03-27', description: 'Farmácia Drogasil', category: 'Saúde', subCategory: 'Farmácia', type: 'expense', amount: 128.90, account: 'Nubank', status: 'confirmed' },
+  { id: '9', date: '2026-03-25', description: 'Restaurante Outback', category: 'Alimentação', subCategory: 'Restaurante', type: 'expense', amount: 198.00, account: 'Nubank', status: 'confirmed' },
+  { id: '10', date: '2026-03-24', description: 'Rendimento Investimentos', category: 'Financeiro', subCategory: 'Investimentos', type: 'income', amount: 890.45, account: 'XP', status: 'confirmed' },
+  { id: '11', date: '2026-03-22', description: 'Spotify Premium', category: 'Lazer/Entretenimento', subCategory: 'Streaming (Netflix/Spotify)', type: 'expense', amount: 21.90, account: 'Nubank', status: 'confirmed' },
+  { id: '12', date: '2026-03-20', description: 'Gasolina Shell', category: 'Transporte', subCategory: 'Combustível', type: 'expense', amount: 280.00, account: 'Itaú', status: 'confirmed' },
+  { id: '13', date: '2026-03-18', description: 'Curso Udemy', category: 'Educação', subCategory: 'Cursos/Workshop', type: 'expense', amount: 49.90, account: 'Nubank', status: 'confirmed' },
+  { id: '14', date: '2026-03-15', description: 'Salário Mensal', category: 'Receitas', subCategory: 'Salário/Pró-labore', type: 'income', amount: 12500, account: 'Nubank', status: 'confirmed' },
+  { id: '15', date: '2026-03-10', description: 'Plano de Saúde', category: 'Saúde', subCategory: 'Plano de Saúde', type: 'expense', amount: 780.00, account: 'Itaú', status: 'confirmed' },
 ];
 
 export const budgets: BudgetCategory[] = [
@@ -151,11 +152,11 @@ export const categories: Category[] = [
 ];
 
 export const importedTransactions: Transaction[] = [
-  { id: 'imp1', date: '2026-04-01', description: 'PIX RECEBIDO - EMPRESA XYZ', category: 'Salário', type: 'income', amount: 12500, account: 'Importado', status: 'review' },
-  { id: 'imp2', date: '2026-04-01', description: 'DEB AUTOMATICO - ALUGUEL', category: 'Moradia', type: 'expense', amount: 3200, account: 'Importado', status: 'review' },
-  { id: 'imp3', date: '2026-04-02', description: 'COMPRA CARTAO - PAO DE ACUCAR', category: 'Alimentação', type: 'expense', amount: 487.32, account: 'Importado', status: 'review' },
-  { id: 'imp4', date: '2026-04-02', description: 'PAGAMENTO - 99 TECNOLOGIA', category: 'Transporte', type: 'expense', amount: 34.50, account: 'Importado', status: 'review' },
-  { id: 'imp5', date: '2026-04-03', description: 'DEB AUTOMATICO - NETFLIX', category: 'Entretenimento', type: 'expense', amount: 55.90, account: 'Importado', status: 'review' },
+  { id: 'imp1', date: '2026-04-01', description: 'PIX RECEBIDO - EMPRESA XYZ', category: 'Receitas', subCategory: 'Salário/Pró-labore', type: 'income', amount: 12500, account: 'Importado', status: 'review' },
+  { id: 'imp2', date: '2026-04-01', description: 'DEB AUTOMATICO - ALUGUEL', category: 'Moradia', subCategory: 'Aluguel/Financiamento', type: 'expense', amount: 3200, account: 'Importado', status: 'review' },
+  { id: 'imp3', date: '2026-04-02', description: 'COMPRA CARTAO - PAO DE ACUCAR', category: 'Alimentação', subCategory: 'Supermercado', type: 'expense', amount: 487.32, account: 'Importado', status: 'review' },
+  { id: 'imp4', date: '2026-04-02', description: 'PAGAMENTO - 99 TECNOLOGIA', category: 'Transporte', subCategory: 'Uber/99', type: 'expense', amount: 34.50, account: 'Importado', status: 'review' },
+  { id: 'imp5', date: '2026-04-03', description: 'DEB AUTOMATICO - NETFLIX', category: 'Lazer/Entretenimento', subCategory: 'Streaming (Netflix/Spotify)', type: 'expense', amount: 55.90, account: 'Importado', status: 'review' },
 ];
 
 export const formatCurrency = (value: number) => {

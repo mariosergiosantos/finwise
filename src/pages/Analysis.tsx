@@ -9,7 +9,11 @@ import {
 import { useState, useMemo } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
-import { TrendingDown, PieChart as PieChartIcon, Landmark, Layers } from "lucide-react";
+import { TrendingDown, PieChart as PieChartIcon, Landmark, Layers, Target, Repeat, ShieldCheck, AlertCircle } from "lucide-react";
+import { useFinancialRule, useSaaSHunter, useBudgetVariance } from "@/hooks/useAnalytics";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 const COLORS = [
   'hsl(217, 71%, 25%)', // Primary/Dark
@@ -26,6 +30,11 @@ export default function Analysis() {
   const { data: transactions, isLoading } = useTransactions();
   const [selectedMonth, setSelectedMonth] = useState<string>(new Date().getMonth().toString());
   const [selectedYear, setSelectedYear] = useState<string>(new Date().getFullYear().toString());
+
+  // Backend Analytics Hooks
+  const { data: ruleData, isLoading: ruleLoading } = useFinancialRule(Number(selectedMonth) + 1, Number(selectedYear));
+  const { data: subsData, isLoading: subsLoading } = useSaaSHunter();
+  const { data: varianceData, isLoading: varianceLoading } = useBudgetVariance(Number(selectedMonth) + 1, Number(selectedYear));
 
   const filteredTransactions = useMemo(() => {
     if (!transactions) return [];
@@ -116,6 +125,157 @@ export default function Analysis() {
             </div>
           </CardContent>
         </Card>
+
+        {/* ── RULE 50-30-20 SECTION ───────────────────────────────────── */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <Card className="md:col-span-2 border-primary/20 shadow-sm animate-fade-in">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base font-heading flex items-center gap-2">
+                <Target className="h-4 w-4 text-primary" /> Saúde Financeira (Regra 50-30-20)
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {ruleLoading ? (
+                <div className="h-24 bg-secondary/20 animate-pulse rounded-lg" />
+              ) : ruleData ? (
+                <div className="space-y-6">
+                  <div className="grid grid-cols-3 gap-4 text-center">
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-bold uppercase text-muted-foreground">Essencial (50%)</p>
+                      <p className="text-2xl font-bold text-primary">{ruleData.essential_percent}%</p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-bold uppercase text-muted-foreground">Lifestyle (30%)</p>
+                      <p className="text-2xl font-bold text-warning">{ruleData.lifestyle_percent}%</p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-bold uppercase text-muted-foreground">Financeiro (20%)</p>
+                      <p className="text-2xl font-bold text-positive">{ruleData.savings_percent}%</p>
+                    </div>
+                  </div>
+                  <div className="flex h-3 w-full rounded-full overflow-hidden bg-secondary">
+                    <div className="bg-primary transition-all duration-500" style={{ width: `${ruleData.essential_percent}%` }} />
+                    <div className="bg-warning transition-all duration-500" style={{ width: `${ruleData.lifestyle_percent}%` }} />
+                    <div className="bg-positive transition-all duration-500" style={{ width: `${ruleData.savings_percent}%` }} />
+                  </div>
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
+
+          <Card className="border-primary/20 shadow-sm animate-fade-in" style={{ animationDelay: '0.1s' }}>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base font-heading flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-primary" /> Meta de Saúde
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex items-center justify-center h-[100px]">
+              <div className="text-center">
+                {ruleData?.savings_percent >= 20 ? (
+                  <p className="text-sm font-medium text-positive">✅ Você atingiu sua meta de economia!</p>
+                ) : (
+                  <p className="text-sm font-medium text-muted-foreground">💡 Tente reduzir gastos variáveis para economizar mais.</p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* ── SAAS HUNTER & BUDGET VARIANCE ────────────────────────────── */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          
+          {/* SaaS Hunter: Recurrent Subscriptions */}
+          <Card className="lg:col-span-1 shadow-sm border-primary/20">
+            <CardHeader className="pb-2 border-b">
+              <CardTitle className="text-base font-heading flex items-center gap-2">
+                <Repeat className="h-4 w-4 text-primary" /> SaaS Hunter (Assinaturas)
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="max-h-[400px] overflow-auto">
+                {subsLoading ? (
+                  <div className="p-4 space-y-4">
+                    {[1,2,3].map(i => <div key={i} className="h-10 bg-secondary/20 animate-pulse rounded" />)}
+                  </div>
+                ) : subsData?.length > 0 ? (
+                  <div className="divide-y">
+                    {subsData.map((sub: any, i: number) => (
+                      <div key={i} className="p-4 hover:bg-muted/50 transition-colors flex items-center justify-between">
+                        <div>
+                          <p className="font-semibold text-sm">{sub.name}</p>
+                          <p className="text-xs text-muted-foreground">Próximo: {sub.next_expected_date}</p>
+                        </div>
+                        <div className="text-right space-y-1">
+                          <p className="text-sm font-bold">{formatCurrency(sub.last_amount)}</p>
+                          <Badge 
+                            variant={sub.status === 'increased' ? 'destructive' : sub.status === 'duplicate' ? 'destructive' : 'secondary'}
+                            className="text-[10px] h-5"
+                          >
+                            {sub.status === 'increased' && <AlertCircle className="h-3 w-3 mr-1" />}
+                            {sub.status === 'active' ? 'Ativa' : sub.status === 'increased' ? 'Aumentou' : 'Duplicada'}
+                          </Badge>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-8 text-center text-muted-foreground text-sm">
+                    Nenhuma assinatura recorrente identificada.
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Budget vs Actual: Variance Analysis */}
+          <Card className="lg:col-span-2 shadow-sm border-primary/20">
+            <CardHeader className="pb-2 border-b">
+              <CardTitle className="text-base font-heading flex items-center gap-2">
+                <Layers className="h-4 w-4 text-primary" /> Acurácia do Orçamento (Variance)
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              {varianceLoading ? (
+                <div className="p-8 space-y-4">
+                  {[1,2,3,4].map(i => <div key={i} className="h-8 bg-secondary/20 animate-pulse rounded" />)}
+                </div>
+              ) : varianceData?.length > 0 ? (
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-secondary/10">
+                      <TableHead className="text-[10px] font-bold uppercase">Categoria</TableHead>
+                      <TableHead className="text-[10px] font-bold uppercase text-right">Orçado</TableHead>
+                      <TableHead className="text-[10px] font-bold uppercase text-right">Gasto</TableHead>
+                      <TableHead className="text-[10px] font-bold uppercase text-right">Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {varianceData.map((v: any, i: number) => (
+                      <TableRow key={i}>
+                        <TableCell className="font-medium text-sm">{v.category}</TableCell>
+                        <TableCell className="text-right text-xs">{formatCurrency(v.budget_limit)}</TableCell>
+                        <TableCell className="text-right text-xs font-semibold">{formatCurrency(v.actual_spent)}</TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex flex-col items-end gap-1">
+                            <span className={`text-[10px] font-bold ${v.is_over_budget ? 'text-negative' : 'text-positive'}`}>
+                              {v.is_over_budget ? `Excesso ${formatCurrency(Math.abs(v.remaining))}` : `Saldo ${formatCurrency(v.remaining)}`}
+                            </span>
+                            <Progress value={v.variance_percentage} className={`h-1 w-20 ${v.is_over_budget ? 'bg-negative/20 text-negative' : ''}`} />
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                <div className="p-12 text-center text-muted-foreground text-sm">
+                  Nenhum orçamento definido para este período.
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+        </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           

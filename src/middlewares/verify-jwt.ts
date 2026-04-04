@@ -20,7 +20,8 @@ export async function verifyJWT(request: FastifyRequest, reply: FastifyReply) {
 
     // Define o usuário no request para uso posterior nos controllers
     request.user = {
-      sub: user.id
+      sub: user.id,
+      token: token
     };
   } catch (err) {
     return reply.status(401).send({ message: 'Unauthorized. Request error.' });

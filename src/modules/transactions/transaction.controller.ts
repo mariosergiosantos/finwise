@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { supabase } from '../../lib/supabase';
+import { supabase, getUserSupabase } from '../../lib/supabase';
 import { TransactionAIService } from './transactions.ai.service';
 import { FileParser } from '../../lib/file-parser';
 
@@ -8,12 +8,13 @@ const aiService = new TransactionAIService();
 export class TransactionController {
   static async list(request: FastifyRequest, reply: FastifyReply) {
     const { page = '1', limit = '10', category_id, status } = request.query as any;
-    const userId = (request.user as any).sub;
+    const { sub: userId, token } = request.user as { sub: string, token: string };
+    const client = token ? getUserSupabase(token) : supabase;
 
     const from = (Number(page) - 1) * Number(limit);
     const to = from + Number(limit) - 1;
 
-    let query = supabase
+    let query = client
       .from('transactions')
       .select('*, category_name:category', { count: 'exact' })
       .eq('user_id', userId)
@@ -40,7 +41,8 @@ export class TransactionController {
     const file = await request.file();
     if (!file) return reply.status(400).send({ message: 'No file provided.' });
 
-    const userId = (request.user as any).sub;
+    const { sub: userId, token } = request.user as { sub: string, token: string };
+    const client = token ? getUserSupabase(token) : supabase;
 
     // Extrai texto do arquivo
     const buffer = await file.toBuffer();
@@ -50,7 +52,7 @@ export class TransactionController {
     const extractedTransactions = await aiService.extractTransactionsFromText(text);
 
     // Busca categorias do usuário (incluindo hierarquia) para a IA escolher
-    const { data: categories } = await supabase
+    const { data: categories } = await client
       .from('categories')
       .select('id, name, parent_id')
       .eq('user_id', userId);
@@ -64,7 +66,7 @@ export class TransactionController {
         categories ?? [],
       );
 
-      const { data: trx, error } = await supabase
+      const { data: trx, error } = await client
         .from('transactions')
         .insert({
           user_id: userId,
@@ -96,33 +98,39 @@ export class TransactionController {
   }
 
   static async stats(request: FastifyRequest, reply: FastifyReply) {
-    const userId = (request.user as any).sub;
+    const { sub: userId, token } = request.user as { sub: string, token: string };
+    const client = token ? getUserSupabase(token) : supabase;
     const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
 
-    const { data, error } = await supabase
+    const { data, error } = await client
       .from('transactions')
-      .select('amount_cents, status')
+      .select('amount, type, status')
       .eq('user_id', userId)
-      .gte('date', startOfMonth);
+      .gte('transaction_date', startOfMonth);
 
     if (error) throw error;
 
-    const income = (data ?? []).filter((t: any) => t.amount_cents > 0).reduce((s: number, t: any) => s + t.amount_cents, 0);
-    const expenses = (data ?? []).filter((t: any) => t.amount_cents < 0).reduce((s: number, t: any) => s + t.amount_cents, 0);
+    const income = (data ?? [])
+      .filter((t: any) => t.type === 'income')
+      .reduce((s: number, t: any) => s + Number(t.amount), 0);
+    
+    const expenses = (data ?? [])
+      .filter((t: any) => t.type === 'expense')
+      .reduce((s: number, t: any) => s + Number(t.amount), 0);
 
     const dayOfMonth = now.getDate();
     const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    const dailyBurnRate = Math.abs(expenses) / dayOfMonth;
+    const dailyBurnRate = expenses / dayOfMonth;
     const projectedExpenses = dailyBurnRate * daysInMonth;
 
     return reply.send({
-      income_cents: income,
-      expenses_cents: expenses,
-      balance_cents: income + expenses,
+      income_cents: Math.round(income * 100),
+      expenses_cents: Math.round(expenses * 100),
+      balance_cents: Math.round((income - expenses) * 100),
       burn_rate: {
-        daily_avg_cents: Math.round(dailyBurnRate),
-        projected_month_cents: Math.round(projectedExpenses),
+        daily_avg_cents: Math.round(dailyBurnRate * 100),
+        projected_month_cents: Math.round(projectedExpenses * 100),
       },
     });
   }

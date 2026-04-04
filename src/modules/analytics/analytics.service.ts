@@ -1,20 +1,30 @@
-import { supabase } from '../../lib/supabase';
+import { supabase, getUserSupabase } from '../../lib/supabase';
 import { differenceInDays, parseISO } from 'date-fns';
 
 export class AnalyticsService {
   /**
    * Módulo 1: Análise Gastos Fixos vs. Variáveis (Regra 50-30-20)
    */
-  async getRule503020(userId: string, month: number, year: number) {
-    const startDate = new Date(year, month - 1, 1).toISOString();
-    const endDate = new Date(year, month, 0).toISOString();
+  async getRule503020(userId: string, month: number, year: number, token?: string) {
+    const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
+    const lastDay = new Date(year, month, 0).getDate();
+    const endDate = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
 
-    const { data: transactions, error } = await supabase
+    console.log(`Querying for user: ${userId}, Range: ${startDate} to ${endDate} (Token present: ${!!token})`);
+
+    const client = token ? getUserSupabase(token) : supabase;
+
+    const { data: transactions, error } = await client
       .from('transactions')
-      .select('amount, type, category, sub_category')
+      .select('id, amount, type, category, sub_category, transaction_date')
       .eq('user_id', userId)
       .gte('transaction_date', startDate)
       .lte('transaction_date', endDate);
+
+    console.log('Transactions found:', transactions?.length || 0);
+    if (transactions?.length === 0) {
+      console.log('No transactions found. userId:', userId);
+    }
 
     if (error) throw error;
 
@@ -65,11 +75,13 @@ export class AnalyticsService {
   /**
    * Módulo 2: Relatório de Recorrências e Assinaturas (SaaS Hunter)
    */
-  async getSaaSHunter(userId: string) {
+  async getSaaSHunter(userId: string, token?: string) {
     const ninetyDaysAgo = new Date();
     ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
 
-    const { data: transactions, error } = await supabase
+    const client = token ? getUserSupabase(token) : supabase;
+
+    const { data: transactions, error } = await client
       .from('transactions')
       .select('id, description, amount, transaction_date')
       .eq('user_id', userId)
@@ -150,22 +162,23 @@ export class AnalyticsService {
   /**
    * Módulo 3: Comparativo Orçado vs. Realizado (Variance Analysis)
    */
-  async getBudgetVariance(userId: string, month: number, year: number) {
-    const startDate = new Date(year, month - 1, 1).toISOString();
-    const endDate = new Date(year, month, 0).toISOString();
+  async getBudgetVariance(userId: string, month: number, year: number, token?: string) {
+    const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
+    const lastDay = new Date(year, month, 0).getDate();
+    const endDate = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+
+    const client = token ? getUserSupabase(token) : supabase;
 
     // 1. Busch Budgets
-    const { data: budgets, error: budgetError } = await supabase
+    const { data: budgets, error: budgetError } = await client
       .from('budgets')
       .select('category, monthly_limit')
-      .eq('user_id', userId)
-      .eq('month', month)
-      .eq('year', year);
+      .eq('user_id', userId);
 
     if (budgetError) throw budgetError;
 
     // 2. Busca gastos reais (expense) no mês
-    const { data: expenses, error: expenseError } = await supabase
+    const { data: expenses, error: expenseError } = await client
       .from('transactions')
       .select('category, amount')
       .eq('user_id', userId)

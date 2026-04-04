@@ -16,7 +16,8 @@ export class AnalyticsController {
     const targetYear = year ? parseInt(year) : now.getFullYear();
 
     try {
-      const result = await analyticsService.getRule503020(userId, targetMonth, targetYear);
+      const user = request.user as { sub: string, token: string };
+      const result = await analyticsService.getRule503020(user.sub, targetMonth, targetYear, user.token);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);
@@ -31,7 +32,8 @@ export class AnalyticsController {
     const userId = (request.user as any).sub;
 
     try {
-      const result = await analyticsService.getSaaSHunter(userId);
+      const user = request.user as { sub: string, token: string };
+      const result = await analyticsService.getSaaSHunter(user.sub, user.token);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);
@@ -51,7 +53,8 @@ export class AnalyticsController {
     const targetYear = year ? parseInt(year) : now.getFullYear();
 
     try {
-      const result = await analyticsService.getBudgetVariance(userId, targetMonth, targetYear);
+      const user = request.user as { sub: string, token: string };
+      const result = await analyticsService.getBudgetVariance(user.sub, targetMonth, targetYear, user.token);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);

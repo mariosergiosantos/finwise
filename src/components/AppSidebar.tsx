@@ -33,7 +33,6 @@ const navItems = [
   { title: "Investimentos", url: "/investments", icon: Wallet },
   { title: "Financiamentos", url: "/financings", icon: Building2 },
   { title: "Importar", url: "/import", icon: Upload },
-  { title: "Histórico", url: "/import/history", icon: TrendingUp },
   { title: "Orçamentos", url: "/budgets", icon: PiggyBank },
 ];
 

@@ -1,7 +1,8 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { supabase, getUserSupabase } from '../../lib/supabase';
-import { TransactionAIService } from './transactions.ai.service';
+import { TransactionAIService, ExistingCategory } from './transactions.ai.service';
 import { FileParser } from '../../lib/file-parser';
+import { DEFAULT_CATEGORIES } from './categories';
 
 const aiService = new TransactionAIService();
 
@@ -52,19 +53,30 @@ export class TransactionController {
     const extractedTransactions = await aiService.extractTransactionsFromText(text);
 
     // Busca categorias do usuário (incluindo hierarquia) para a IA escolher
-    const { data: categories } = await client
+    const { data: userCategories } = await client
       .from('categories')
       .select('id, name, parent_id')
       .eq('user_id', userId);
 
+    // Se o usuário não tiver categorias cadastradas, usa as padrão do sistema
+    const availableCategories: ExistingCategory[] = (userCategories && userCategories.length > 0)
+      ? userCategories
+      : DEFAULT_CATEGORIES;
+
     const results = [];
 
     for (const trans of extractedTransactions) {
-      const aiResult = await aiService.categorizeTransaction(
-        trans.description,
-        trans.amount * 100, // Passa em cents para manter compatibilidade com o prompt atual
-        categories ?? [],
-      );
+      // 1. Tenta Match Histórico primeiro (Lógica Híbrida)
+      let classification = await aiService.findHistoricalMatch(userId, trans.description, token);
+
+      // 2. Se não houver match histórico, consulta a IA
+      if (!classification) {
+        classification = await aiService.categorizeTransaction(
+          trans.description,
+          trans.amount * 100,
+          availableCategories,
+        );
+      }
 
       const { data: trx, error } = await client
         .from('transactions')
@@ -75,7 +87,8 @@ export class TransactionController {
           transaction_date: trans.date || new Date().toISOString().split('T')[0],
           description: trans.description,
           status: 'confirmed',
-          category: aiResult.subCategoryName || aiResult.categoryName || 'Outros',
+          category: classification.categoryName,
+          sub_category: classification.subCategoryName,
         })
         .select('id')
         .single();
@@ -88,9 +101,9 @@ export class TransactionController {
       results.push({
         transactionId: trx.id,
         description: trans.description,
-        suggestedCategory: aiResult.categoryName,
-        suggestedSubCategory: aiResult.subCategoryName,
-        confidence: aiResult.confidence,
+        suggestedCategory: classification.categoryName,
+        suggestedSubCategory: classification.subCategoryName,
+        confidence: classification.confidence,
       });
     }
 

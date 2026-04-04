@@ -1,7 +1,8 @@
 import { aiAdapter } from "../../lib/ai-adapter";
+import { supabase, getUserSupabase } from "../../lib/supabase";
 
 
-interface CategorizationResult {
+export interface CategorizationResult {
   categoryId?: string;
   categoryName: string;
   subCategoryId?: string;
@@ -15,7 +16,7 @@ interface ExtractedTransaction {
   date?: string;
 }
 
-interface ExistingCategory {
+export interface ExistingCategory {
   id: string;
   name: string;
   parent_id?: string | null;
@@ -69,6 +70,46 @@ export class TransactionAIService {
   }
 
   /**
+   * Busca no histórico de transações do usuário se já existe uma classificação para este estabelecimento.
+   * Prioriza dados históricos para manter a consistência.
+   */
+  async findHistoricalMatch(userId: string, description: string, token?: string): Promise<CategorizationResult | null> {
+    const client = token ? getUserSupabase(token) : supabase;
+
+    // Normalização para busca: remove caracteres especiais e converte para uppercase
+    const normalizedDescription = description
+      .replace(/[^a-zA-Z0-9\s]/g, '')
+      .trim()
+      .toUpperCase();
+
+    if (!normalizedDescription) return null;
+
+    const { data, error } = await client
+      .from('transactions')
+      .select('category, sub_category')
+      .eq('user_id', userId)
+      .ilike('description', `%${normalizedDescription}%`)
+      .order('created_at', { ascending: false })
+      .limit(1);
+
+    if (error || !data || data.length === 0) {
+      return null;
+    }
+
+    const match = data[0];
+    if (match.category) {
+      console.log(`[Historical Match] Encontrado para: ${cleanedDescription} -> ${match.category}`);
+      return {
+        categoryName: match.category,
+        subCategoryName: match.sub_category || undefined,
+        confidence: 1.0
+      };
+    }
+
+    return null;
+  }
+
+  /**
    * Recebe os dados brutos de um extrato via PDF ou CSV extraídos previamente,
    * higieniza e envia para a IA classificar em Categoria e Subcategoria.
    */
@@ -82,26 +123,26 @@ export class TransactionAIService {
 
     // 2. Montar prompt para a IA
     const prompt = `
-      Você é um assistente financeiro especialista em categorização de transações.
+      Você é um Especialista em Classificação Transacional Financeira, focado em alta precisão e padronização de dados bancários.
       Sua tarefa é identificar a Categoria (Pai) e a Subcategoria (Filha) mais adequadas para a transação abaixo.
 
       Estabelecimento/Descrição: "${cleanedDescription}"
       Valor: R$ ${(rawAmount / 100).toFixed(2)}
       
-      Categorias Pai disponíveis:
+      Categorias Pai disponíveis (USE APENAS ESTAS):
       ${mainCategories.map(c => `- ${c.name} (ID: ${c.id})`).join('\n')}
       
-      Subcategorias disponíveis:
+      Subcategorias disponíveis (USE APENAS ESTAS):
       ${subCategories.map(s => {
         const parent = mainCategories.find(m => m.id === s.parent_id);
         return `- ${s.name} (ID: ${s.id}, Categoria Pai: ${parent?.name || 'Desconhecida'})`;
       }).join('\n')}
 
-      Instruções:
-      1. Escolha a Categoria Pai e a Subcategoria mais apropriadas.
-      2. Priorize categorias existentes se houver uma correspondência clara.
-      3. Se não houver uma subcategoria correspondente, sugira uma nova em 'subCategoryName' mas tente manter a 'categoryName' dentro das existentes se possível.
-      4. Se sugerir uma nova categoria pai, deixe 'categoryId' vazio. Se sugerir uma nova subcategoria, deixe 'subCategoryId' vazio.
+      DIRETRIZES DE OPERAÇÃO:
+      1. Escolha a Categoria Pai e a Subcategoria mais apropriadas da lista fornecida.
+      2. RESTRIÇÃO DE SEGURANÇA: NÃO invente categorias fora da lista fornecida.
+      3. Se a transação for ambígua ou o estabelecimento for desconhecido e não houver correspondência clara, utilize a categoria "Outros" e subcategoria "Outros/Não Classificado".
+      4. Evite alucinações sobre o estabelecimento; atenha-se aos dados fornecidos na descrição.
       5. Você DEVE retornar EXATAMENTE um objeto JSON válido no formato:
       {
         "categoryId": "string ou null",
@@ -113,7 +154,7 @@ export class TransactionAIService {
       Não adicione texto explicativo, apenas o JSON.
     `;
 
-    console.log("Processando categorização hierárquica para:", cleanedDescription);
+    console.log("Processando categorização via IA para:", cleanedDescription);
 
     try {
       const { text: responseText, provider } = await aiAdapter.generate(prompt, { format: 'json' });
@@ -124,7 +165,7 @@ export class TransactionAIService {
       // Retorna uma classificação padrão caso todas as IAs falhem
       return {
         categoryName: "Outros",
-        subCategoryName: "Geral",
+        subCategoryName: "Outros/Não Classificado",
         confidence: 0
       };
     }

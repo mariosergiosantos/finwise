@@ -221,6 +221,8 @@ export default function Transactions() {
   const [showNew, setShowNew] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editCategory, setEditCategory] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState<string>(String(new Date().getMonth() + 1));
+  const [selectedYear, setSelectedYear] = useState<string>(String(new Date().getFullYear()));
 
   const isLoggedIn = !!user;
   const loading = isLoggedIn ? isLoading : false;
@@ -236,9 +238,42 @@ export default function Transactions() {
       if (search && !tx.description.toLowerCase().includes(search.toLowerCase())) return false;
       if (categoryFilter !== 'all' && tx.category !== categoryFilter) return false;
       if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+
+      // Filtro de mês e ano (usando string splitting para evitar problemas de fuso horário)
+      const dateParts = tx.date.split('-');
+      const txYear = Number(dateParts[0]);
+      const txMonth = Number(dateParts[1]);
+
+      if (selectedMonth !== 'all' && txMonth !== Number(selectedMonth)) return false;
+      if (selectedYear !== 'all' && txYear !== Number(selectedYear)) return false;
+
+
       return true;
     });
-  }, [allTransactions, search, categoryFilter, typeFilter]);
+  }, [allTransactions, search, categoryFilter, typeFilter, selectedMonth, selectedYear]);
+
+  const summary = useMemo(() => {
+    const expenses = filtered.filter(tx => tx.type === 'expense');
+    const income = filtered.filter(tx => tx.type === 'income');
+
+    const totalExpenses = expenses.reduce((acc, tx) => acc + tx.amount, 0);
+    const totalIncome = income.reduce((acc, tx) => acc + tx.amount, 0);
+
+    const categoryBreakdown = expenses.reduce((acc, tx) => {
+      acc[tx.category] = (acc[tx.category] || 0) + tx.amount;
+      return acc;
+    }, {} as Record<string, number>);
+
+    return {
+      totalExpenses,
+      totalIncome,
+      balance: totalIncome - totalExpenses,
+      categoryBreakdown: Object.entries(categoryBreakdown)
+        .map(([name, total]) => ({ name, total }))
+        .sort((a, b) => b.total - a.total)
+    };
+  }, [filtered]);
+
 
   const handleSaveCategory = async (txId: string) => {
     if (isLoggedIn) {
@@ -270,6 +305,29 @@ export default function Transactions() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input placeholder="Buscar transações..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
             </div>
+            <Select value={selectedMonth} onValueChange={setSelectedMonth}>
+              <SelectTrigger className="w-[140px]">
+                <SelectValue placeholder="Mês" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todo o ano</SelectItem>
+                {['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'].map((m, i) => (
+                  <SelectItem key={m} value={String(i + 1)}>{m}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select value={selectedYear} onValueChange={setSelectedYear}>
+              <SelectTrigger className="w-[100px]">
+                <SelectValue placeholder="Ano" />
+              </SelectTrigger>
+              <SelectContent>
+                {[2024, 2025, 2026].map(y => (
+                  <SelectItem key={y} value={String(y)}>{y}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
             <Select value={categoryFilter} onValueChange={setCategoryFilter}>
               <SelectTrigger className="w-[160px]">
                 <Filter className="h-3 w-3 mr-1" />
@@ -295,6 +353,45 @@ export default function Transactions() {
             <Plus className="h-4 w-4" /> Nova Transação
           </Button>
         </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <Card className="md:col-span-1">
+            <CardContent className="p-4">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Gasto</p>
+              <p className="text-2xl font-bold text-negative mt-1">{formatCurrency(summary.totalExpenses)}</p>
+              <div className="flex items-center gap-2 mt-2">
+                <Badge variant="outline" className={`text-[10px] ${summary.balance >= 0 ? 'text-positive border-positive/20' : 'text-negative border-negative/20'}`}>
+                  Saldo: {formatCurrency(summary.balance)}
+                </Badge>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="md:col-span-3 overflow-hidden">
+            <CardContent className="p-4 pb-1">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">Gastos por Categoria</p>
+              <div className="flex gap-4 overflow-x-auto pb-3 custom-scrollbar">
+                {summary.categoryBreakdown.length === 0 ? (
+                  <p className="text-xs text-muted-foreground py-2">Sem gastos no período</p>
+                ) : (
+                  summary.categoryBreakdown.map(cat => (
+                    <div key={cat.name} className="flex flex-col gap-1 min-w-fit pr-4 border-r last:border-0 border-secondary">
+                      <span className="text-xs font-medium text-foreground truncate max-w-[120px]">{cat.name}</span>
+                      <span className="text-sm font-bold text-foreground">{formatCurrency(cat.total)}</span>
+                      <div className="h-1 w-full bg-secondary rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-primary"
+                          style={{ width: `${Math.min(100, (cat.total / summary.totalExpenses) * 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
 
         <Card>
           <CardContent className="p-0">

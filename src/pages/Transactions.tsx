@@ -146,7 +146,9 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
             <Select value={category} onValueChange={setCategory}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
-                {categories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                {categories.map(c => (
+                  <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -231,7 +233,9 @@ export default function Transactions() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todas</SelectItem>
-                {categories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                {categories.filter(c => !c.parentId).map(c => (
+                  <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
             <Select value={typeFilter} onValueChange={setTypeFilter}>
@@ -291,7 +295,11 @@ export default function Transactions() {
                             <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
                               <Select value={editCategory} onValueChange={setEditCategory}>
                                 <SelectTrigger className="h-7 text-xs w-[120px]"><SelectValue /></SelectTrigger>
-                                <SelectContent>{categories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+                                <SelectContent>
+                                  {categories.map(c => (
+                                    <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                                  ))}
+                                </SelectContent>
                               </Select>
                               <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleSaveCategory(tx.id)}>
                                 <Check className="h-3 w-3" />

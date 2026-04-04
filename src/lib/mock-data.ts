@@ -76,9 +76,78 @@ export const aiInsights: AIInsight[] = [
   { id: '4', title: 'Conta de Energia', description: 'Sua conta de luz está 15% acima da média dos últimos 6 meses.', savingsAmount: 45, type: 'alert' },
 ];
 
-export const categories = [
-  'Salário', 'Freelance', 'Investimentos', 'Alimentação', 'Moradia',
-  'Transporte', 'Entretenimento', 'Saúde', 'Educação', 'Utilidades', 'Outros'
+export interface Category {
+  id: string;
+  name: string;
+  parentId?: string | null;
+}
+
+export const categories: Category[] = [
+  { id: '1', name: 'Alimentação', parentId: null },
+  { id: '1.1', name: 'Restaurante', parentId: '1' },
+  { id: '1.2', name: 'Supermercado', parentId: '1' },
+  { id: '1.3', name: 'Delivery/Lanches', parentId: '1' },
+  { id: '1.4', name: 'Café/Padaria', parentId: '1' },
+  
+  { id: '2', name: 'Transporte', parentId: null },
+  { id: '2.1', name: 'Uber/99', parentId: '2' },
+  { id: '2.2', name: 'Combustível', parentId: '2' },
+  { id: '2.3', name: 'Pedágio/Estacionamento', parentId: '2' },
+  { id: '2.4', name: 'Manutenção Veículo', parentId: '2' },
+  { id: '2.5', name: 'Transporte Público', parentId: '2' },
+  
+  { id: '3', name: 'Moradia', parentId: null },
+  { id: '3.1', name: 'Aluguel/Financiamento', parentId: '3' },
+  { id: '3.2', name: 'Condomínio', parentId: '3' },
+  { id: '3.3', name: 'Luz', parentId: '3' },
+  { id: '3.4', name: 'Água/Gás', parentId: '3' },
+  { id: '3.5', name: 'Internet/TV/Telefone', parentId: '3' },
+  { id: '3.6', name: 'Reparos/Decoração', parentId: '3' },
+  { id: '3.7', name: 'Faxina/Manutenção', parentId: '3' },
+  
+  { id: '4', name: 'Saúde', parentId: null },
+  { id: '4.1', name: 'Farmácia', parentId: '4' },
+  { id: '4.2', name: 'Consulta/Exames', parentId: '4' },
+  { id: '4.3', name: 'Plano de Saúde', parentId: '4' },
+  { id: '4.4', name: 'Academia/Esportes', parentId: '4' },
+  { id: '4.5', name: 'Dentista/Oftalmo', parentId: '4' },
+  
+  { id: '5', name: 'Lazer/Entretenimento', parentId: null },
+  { id: '5.1', name: 'Viagens/Hospedagem', parentId: '5' },
+  { id: '5.2', name: 'Streaming (Netflix/Spotify)', parentId: '5' },
+  { id: '5.3', name: 'Bares/Eventos', parentId: '5' },
+  { id: '5.4', name: 'Cinema/Teatro/Cultura', parentId: '5' },
+  { id: '5.5', name: 'Jogos/Hobbies', parentId: '5' },
+  
+  { id: '6', name: 'Educação', parentId: null },
+  { id: '6.1', name: 'Faculdade/Escola', parentId: '6' },
+  { id: '6.2', name: 'Cursos/Workshop', parentId: '6' },
+  { id: '6.3', name: 'Livros/Papelaria', parentId: '6' },
+  { id: '6.4', name: 'Idiomas', parentId: '6' },
+  
+  { id: '7', name: 'Compras', parentId: null },
+  { id: '7.1', name: 'Roupas/Acessórios', parentId: '7' },
+  { id: '7.2', name: 'Eletrônicos/Hardware', parentId: '7' },
+  { id: '7.3', name: 'Cosméticos/Higiene', parentId: '7' },
+  { id: '7.4', name: 'Presentes', parentId: '7' },
+  { id: '7.5', name: 'Pets (Ração/Vet)', parentId: '7' },
+  
+  { id: '8', name: 'Financeiro', parentId: null },
+  { id: '8.1', name: 'Investimentos', parentId: '8' },
+  { id: '8.2', name: 'Taxas/Juros', parentId: '8' },
+  { id: '8.3', name: 'Empréstimos/Parcelas', parentId: '8' },
+  { id: '8.4', name: 'Seguros', parentId: '8' },
+
+  { id: '9', name: 'Receitas', parentId: null },
+  { id: '9.1', name: 'Salário/Pró-labore', parentId: '9' },
+  { id: '9.2', name: 'Freelance/Serviços', parentId: '9' },
+  { id: '9.3', name: 'Dividendos/Rendimentos', parentId: '9' },
+  { id: '9.4', name: 'Vendas/Reembolso', parentId: '9' },
+
+  { id: '10', name: 'Outros', parentId: null },
+  { id: '10.1', name: 'Doações/Caridade', parentId: '10' },
+  { id: '10.2', name: 'Encargos/Impostos', parentId: '10' },
+  { id: '10.3', name: 'Geral', parentId: '10' },
 ];
 
 export const importedTransactions: Transaction[] = [

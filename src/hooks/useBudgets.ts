@@ -6,20 +6,16 @@ import type { Tables, TablesInsert, TablesUpdate } from "@/integrations/supabase
 type Budget = Tables<"budgets">;
 type BudgetInsert = TablesInsert<"budgets">;
 
-export function useBudgets(month?: number, year?: number) {
+export function useBudgets() {
   const { user } = useAuth();
-  const now = new Date();
-  const m = month ?? now.getMonth() + 1;
-  const y = year ?? now.getFullYear();
 
   return useQuery({
-    queryKey: ["budgets", user?.id, m, y],
+    queryKey: ["budgets", user?.id],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("budgets")
         .select("*")
-        .eq("month", m)
-        .eq("year", y)
+        .eq("user_id", user?.id)
         .order("category");
       if (error) throw error;
       return data as Budget[];
@@ -37,7 +33,7 @@ export function useUpsertBudget() {
       if (!user) throw new Error("Not authenticated");
       const { data, error } = await supabase
         .from("budgets")
-        .upsert({ ...budget, user_id: user.id }, { onConflict: "user_id,category,month,year" })
+        .upsert({ ...budget, user_id: user.id }, { onConflict: "user_id,category" })
         .select()
         .single();
       if (error) throw error;

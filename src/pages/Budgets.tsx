@@ -73,8 +73,8 @@ export default function Budgets() {
       await upsertBudget.mutateAsync({
         category,
         monthly_limit: parseFloat(editLimit),
-        month: currentMonth,
-        year: currentYear,
+        month: null as any,
+        year: null as any,
       });
       toast({ title: "Orçamento atualizado!" });
     } catch {
@@ -96,8 +96,8 @@ export default function Budgets() {
       await upsertBudget.mutateAsync({
         category: newCategory,
         monthly_limit: parseFloat(newLimit),
-        month: currentMonth,
-        year: currentYear,
+        month: null as any,
+        year: null as any,
       });
       toast({ title: "Orçamento criado!" });
       setNewCategory(''); setNewLimit('');
@@ -108,7 +108,7 @@ export default function Budgets() {
   };
 
   return (
-    <AppLayout title="Orçamentos" subtitle="Defina e acompanhe seus limites mensais">
+    <AppLayout title="Orçamentos" subtitle="Defina e acompanhe seus limites por categoria">
       <div className="space-y-6">
         <Card className="animate-fade-in">
           <CardHeader className="pb-2">
@@ -227,7 +227,7 @@ export default function Budgets() {
         <SheetContent>
           <SheetHeader>
             <SheetTitle className="font-heading">Novo Orçamento</SheetTitle>
-            <SheetDescription>Defina um limite mensal para uma categoria</SheetDescription>
+            <SheetDescription>Defina um limite para uma categoria</SheetDescription>
           </SheetHeader>
           <div className="mt-6 space-y-4">
             <div>

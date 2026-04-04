@@ -1,14 +1,16 @@
-import fastify from 'fastify';
+﻿import fastify from 'fastify';
 import multipart from '@fastify/multipart';
 import jwt from '@fastify/jwt';
 import cors from '@fastify/cors';
 import { env } from './config/env';
 
-// Importação das rotas
+// Importacao das rotas
 import { authRoutes } from './modules/auth/auth.routes';
 import { transactionRoutes } from './modules/transactions/transaction.routes';
 import { invoiceRoutes } from './modules/invoices/invoice.routes';
 import { analyticsRoutes } from './modules/analytics/analytics.routes';
+import { investmentRoutes } from './modules/investments/investment.routes';
+import { financingRoutes } from './modules/financings/financing.routes';
 
 export const app = fastify({
   logger: env.NODE_ENV === 'development'
@@ -35,11 +37,13 @@ app.get('/health', async () => {
   return { status: 'ok', timestamp: new Date().toISOString() };
 });
 
-// Registro de rotas de domínio
+// Registro de rotas de dominio
 app.register(authRoutes, { prefix: '/auth' });
 app.register(transactionRoutes, { prefix: '/transactions' });
 app.register(invoiceRoutes, { prefix: '/invoices' });
 app.register(analyticsRoutes, { prefix: '/analytics' });
+app.register(investmentRoutes, { prefix: '/investments' });
+app.register(financingRoutes, { prefix: '/financings' });
 
 app.setErrorHandler((error, _, reply) => {
   const err = error as any;

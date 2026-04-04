@@ -4,18 +4,20 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   Upload, FileText, Check, ArrowUpRight, ArrowDownRight,
-  AlertCircle, Sparkles, RotateCcw, Brain, FileUp, X
+  AlertCircle, Sparkles, RotateCcw, Brain, FileUp, X, CheckCircle2
 } from "lucide-react";
 import { categories, formatCurrency, formatDate } from "@/lib/mock-data";
 import { useState, useCallback, useRef, type DragEvent, type ChangeEvent } from "react";
-import { useBulkCreateTransactions, useCreateImportedFile } from "@/hooks/useTransactions";
+import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles } from "@/hooks/useTransactions";
 import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUpload";
 import { useToast } from "@/hooks/use-toast";
 import { Label } from "@/components/ui/label";
 import { History, Landmark, Calendar } from "lucide-react";
-import { Link } from "react-router-dom";
+import { format } from "date-fns";
+import { ptBR } from "date-fns/locale";
 
 type ReviewItem = ParsedTransaction & { id: string };
 
@@ -23,6 +25,7 @@ export default function ImportInbox() {
   const { toast } = useToast();
   const bulkCreate = useBulkCreateTransactions();
   const createImportedFile = useCreateImportedFile();
+  const { data: files, isLoading: isLoadingHistory } = useImportedFiles();
   const { upload, isUploading, parsedTransactions, fileName, error, reset: resetUpload } = useInvoiceUpload();
 
   const [isDragging, setIsDragging] = useState(false);
@@ -268,12 +271,86 @@ export default function ImportInbox() {
               </div>
             </div>
 
-            <div className="flex justify-center mt-4">
-              <Link to="/import/history">
-                <Button variant="ghost" className="gap-2 text-muted-foreground hover:text-primary">
-                  <History className="h-4 w-4" /> Ver Histórico de Importações
-                </Button>
-              </Link>
+            <div className="pt-8 space-y-4">
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <History className="h-4 w-4" />
+                <h3 className="font-heading font-semibold text-lg">Histórico de Importações</h3>
+              </div>
+
+              <Card>
+                <CardContent className="p-0">
+                  <div className="rounded-md border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-secondary/30">
+                          <TableHead>Arquivo</TableHead>
+                          <TableHead>Mês Referência</TableHead>
+                          <TableHead>Instituição</TableHead>
+                          <TableHead>Transações</TableHead>
+                          <TableHead>Valor Total</TableHead>
+                          <TableHead>Status</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {isLoadingHistory ? (
+                          Array.from({ length: 3 }).map((_, i) => (
+                            <TableRow key={i}>
+                              {Array.from({ length: 6 }).map((_, j) => (
+                                <TableCell key={j} className="h-12 animate-pulse bg-secondary/20" />
+                              ))}
+                            </TableRow>
+                          ))
+                        ) : !files || files.length === 0 ? (
+                          <TableRow>
+                            <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
+                              Nenhuma importação encontrada
+                            </TableCell>
+                          </TableRow>
+                        ) : (
+                          files.map((file) => (
+                            <TableRow key={file.id} className="hover:bg-secondary/10 transition-colors">
+                              <TableCell>
+                                <div className="flex items-center gap-2">
+                                  <FileText className="h-4 w-4 text-primary/60" />
+                                  <span className="font-medium truncate max-w-[150px]" title={file.file_name}>
+                                    {file.file_name}
+                                  </span>
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="flex items-center gap-2 text-muted-foreground text-xs">
+                                  <Calendar className="h-3.5 w-3.5" />
+                                  <span className="capitalize">
+                                    {format(new Date(file.created_at), "MMMM yyyy", { locale: ptBR })}
+                                  </span>
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="flex items-center gap-2 text-xs">
+                                  <Landmark className="h-3.5 w-3.5 text-primary/60" />
+                                  <span>{file.bank || "Não informado"}</span>
+                                </div>
+                              </TableCell>
+                              <TableCell className="font-medium text-xs">
+                                {file.transactions_count} itens
+                              </TableCell>
+                              <TableCell className="font-semibold text-foreground text-xs">
+                                {formatCurrency(file.total_amount || 0)}
+                              </TableCell>
+                              <TableCell>
+                                <Badge variant="secondary" className="gap-1 bg-positive/10 text-positive border-none hover:bg-positive/20 text-[10px] h-5">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  Concluído
+                                </Badge>
+                              </TableCell>
+                            </TableRow>
+                          ))
+                        )}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </CardContent>
+              </Card>
             </div>
           </>
         )}

@@ -1,5 +1,8 @@
 import { supabase, getUserSupabase } from '../../lib/supabase';
 import { differenceInDays, parseISO } from 'date-fns';
+import { aiAdapter } from '../../lib/ai-adapter';
+
+
 
 export class AnalyticsService {
   /**
@@ -209,4 +212,95 @@ export class AnalyticsService {
       };
     });
   }
+
+  /**
+   * Módulo 4: Geração de Insights com Gemini AI
+   */
+  async generateAIInsights(userId: string, token?: string) {
+    const client = token ? getUserSupabase(token) : supabase;
+
+    // 1. Gather all necessary data
+    const month = new Date().getMonth() - 1;
+    const year = new Date().getFullYear();
+
+    const [rule503020, saas, variance, { data: transactions }] = await Promise.all([
+      this.getRule503020(userId, month, year, token),
+      this.getSaaSHunter(userId, token),
+      this.getBudgetVariance(userId, month, year, token),
+      client
+        .from('transactions')
+        .select('description, amount, type, category, transaction_date')
+        .eq('user_id', userId)
+        .order('transaction_date', { ascending: false })
+        .limit(70)
+    ]);
+
+    // 2. Prepare the context for Gemini
+    const context = {
+      summary: rule503020,
+      subscriptions: saas,
+      budgets_variance: variance,
+      recent_transactions: transactions
+    };
+
+    const prompt = `
+      Atue como um Especialista em Finanças Pessoais de alto nível. Analise os seguintes dados do usuário:
+      ${JSON.stringify(context, null, 2)}
+
+      Com base nesses dados, gere de 2 a 4 insights financeiros curtos e impactantes para ajudar o usuário a melhorar sua vida financeira.
+      O seu objetivo é ser didático e prático.
+
+      Retorne APENAS um JSON no formato de lista abaixo:
+      [{
+        "title": "Título curto (máximo 40 caracteres)",
+        "description": "Explicação do insight e dica prática (máximo 140 caracteres)",
+        "savingsAmount": 0, // Valor estimado de economia se aplicável, senão 0
+        "type": "saving", // 'saving' para economias, 'alert' para pontos de atenção, 'tip' para dicas gerais
+      }]
+    `;
+
+    try {
+      const { text: responseText, provider } = await aiAdapter.generate(prompt);
+      console.log(`[AI Insight] Gerado via: ${provider}`);
+
+      // Limpa possíveis marcações de markdown do JSON
+      const jsonContent = responseText.replace(/```json|```/g, '').trim();
+
+      const insights = JSON.parse(jsonContent);
+
+      // 3. Persist to Database
+      // Clear old insights first
+      await client.from('ai_insights').delete().eq('user_id', userId);
+
+      // Insert new ones
+      const toInsert = insights.map((ins: any) => ({
+        user_id: userId,
+        title: ins.title,
+        description: ins.description,
+        savings_amount: ins.savingsAmount || 0,
+        type: ins.type || 'tip'
+      }));
+
+      const { data, error } = await client.from('ai_insights').insert(toInsert).select();
+      if (error) throw error;
+
+      return data;
+    } catch (err) {
+      console.error('Gemini error:', err);
+      throw new Error('Falha ao gerar insights com IA');
+    }
+  }
+
+  async getAIInsights(userId: string, token?: string) {
+    const client = token ? getUserSupabase(token) : supabase;
+    const { data, error } = await client
+      .from('ai_insights')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+    return data;
+  }
 }
+

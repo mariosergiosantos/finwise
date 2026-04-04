@@ -1,5 +1,5 @@
-import { ollamaClient, OLLAMA_MODEL } from "../../lib/ollama";
-import { geminiModel } from "../../lib/gemini";
+import { aiAdapter } from "../../lib/ai-adapter";
+
 
 interface CategorizationResult {
   categoryId?: string;
@@ -49,8 +49,9 @@ export class TransactionAIService {
     `;
 
     try {
-      const result = await geminiModel.generateContent(prompt);
-      const responseText = result.response.text().trim();
+      const { text: responseText, provider } = await aiAdapter.generate(prompt, { format: 'json' });
+      console.log(`[AI Extraction] Gerado via: ${provider}`);
+
       
       const jsonStart = responseText.indexOf('[');
       const jsonEnd = responseText.lastIndexOf(']');
@@ -115,28 +116,12 @@ export class TransactionAIService {
     console.log("Processando categorização hierárquica para:", cleanedDescription);
 
     try {
-      // --- Tenta usando Gemini ---
-      try {
-        const result = await geminiModel.generateContent(prompt);
-        const responseText = result.response.text().trim();
-        return this.parseAIResponse(responseText);
-      } catch (geminiError: any) {
-        // Verifica se é erro de "Too Many Requests" (429) ou cota
-        const isRateLimit = 
-          geminiError.message?.includes('429') || 
-          geminiError.message?.includes('Too Many Requests') ||
-          geminiError.status === 429;
-
-        if (isRateLimit) {
-          console.warn("Gemini atingiu limite de requests (429). Iniciando fallback para Ollama...");
-          return await this.categorizeViaOllama(prompt, cleanedDescription);
-        }
-        
-        throw geminiError; // Se for outro erro, sobe para o catch externo
-      }
+      const { text: responseText, provider } = await aiAdapter.generate(prompt, { format: 'json' });
+      console.log(`[AI Categorization] Gerado via: ${provider}`);
+      return this.parseAIResponse(responseText.trim());
     } catch (error) {
       console.error("Falha final ao categorizar via AI:", error);
-      // Retorna uma classificação padrão caso ambas as IAs falhem
+      // Retorna uma classificação padrão caso todas as IAs falhem
       return {
         categoryName: "Outros",
         subCategoryName: "Geral",
@@ -145,25 +130,6 @@ export class TransactionAIService {
     }
   }
 
-  /**
-   * Helper para chamar o Ollama diretamente
-   */
-  private async categorizeViaOllama(prompt: string, description: string): Promise<CategorizationResult> {
-    try {
-      console.log("Executando via Ollama para:", description);
-      const response = await ollamaClient.generate({
-        model: OLLAMA_MODEL,
-        prompt: prompt,
-        stream: false,
-        format: 'json'
-      });
-      
-      return this.parseAIResponse(response.response.trim());
-    } catch (error) {
-      console.error("Falha ao categorizar via Ollama:", error);
-      throw error;
-    }
-  }
 
   /**
    * Helper para extrair JSON da resposta da IA (limpeza de blocos de código)

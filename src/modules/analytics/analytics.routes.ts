@@ -18,4 +18,9 @@ export async function analyticsRoutes(app: FastifyInstance) {
 
   // Endpoint: Comparativo Orçado vs. Realizado (Variance Analysis)
   app.get('/budget-variance', AnalyticsController.getBudgetVariance);
+
+  // Endpoint: Insights de IA (Listar e Gerar)
+  app.get('/ai-insights', AnalyticsController.getInsights);
+  app.post('/ai-insights/generate', AnalyticsController.generateInsights);
 }
+

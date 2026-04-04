@@ -61,4 +61,33 @@ export class AnalyticsController {
       return reply.status(500).send({ message: 'Error calculating budget variance' });
     }
   }
+
+  /**
+   * POST /analytics/ai-insights/generate
+   */
+  static async generateInsights(request: FastifyRequest, reply: FastifyReply) {
+    try {
+      const user = request.user as { sub: string, token: string };
+      const insights = await analyticsService.generateAIInsights(user.sub, user.token);
+      return reply.send(insights);
+    } catch (error) {
+      request.log.error(error);
+      return reply.status(500).send({ message: 'Error generating AI insights' });
+    }
+  }
+
+  /**
+   * GET /analytics/ai-insights
+   */
+  static async getInsights(request: FastifyRequest, reply: FastifyReply) {
+    try {
+      const user = request.user as { sub: string, token: string };
+      const insights = await analyticsService.getAIInsights(user.sub, user.token);
+      return reply.send(insights);
+    } catch (error) {
+      request.log.error(error);
+      return reply.status(500).send({ message: 'Error fetching AI insights' });
+    }
+  }
 }
+

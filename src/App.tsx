@@ -7,6 +7,7 @@ import { AuthProvider, useAuth } from "@/hooks/useAuth";
 import Dashboard from "./pages/Dashboard";
 import Transactions from "./pages/Transactions";
 import ImportInbox from "./pages/ImportInbox";
+import ImportHistory from "./pages/ImportHistory";
 import Budgets from "./pages/Budgets";
 import Auth from "./pages/Auth";
 import NotFound from "./pages/NotFound";
@@ -57,6 +58,14 @@ const App = () => (
               element={
                 <ProtectedRoute>
                   <ImportInbox />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/import/history"
+              element={
+                <ProtectedRoute>
+                  <ImportHistory />
                 </ProtectedRoute>
               }
             />

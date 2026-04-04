@@ -27,6 +27,7 @@ const navItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
   { title: "Transações", url: "/transactions", icon: ArrowLeftRight },
   { title: "Importar", url: "/import", icon: Upload },
+  { title: "Histórico", url: "/import/history", icon: TrendingUp },
   { title: "Orçamentos", url: "/budgets", icon: PiggyBank },
 ];
 

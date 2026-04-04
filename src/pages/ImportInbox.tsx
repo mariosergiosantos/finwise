@@ -10,18 +10,23 @@ import {
 } from "lucide-react";
 import { categories, formatCurrency, formatDate } from "@/lib/mock-data";
 import { useState, useCallback, useRef, type DragEvent, type ChangeEvent } from "react";
-import { useBulkCreateTransactions } from "@/hooks/useTransactions";
+import { useBulkCreateTransactions, useCreateImportedFile } from "@/hooks/useTransactions";
 import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUpload";
 import { useToast } from "@/hooks/use-toast";
+import { Label } from "@/components/ui/label";
+import { History } from "lucide-react";
+import { Link } from "react-router-dom";
 
 type ReviewItem = ParsedTransaction & { id: string };
 
 export default function ImportInbox() {
   const { toast } = useToast();
   const bulkCreate = useBulkCreateTransactions();
+  const createImportedFile = useCreateImportedFile();
   const { upload, isUploading, parsedTransactions, fileName, error, reset: resetUpload } = useInvoiceUpload();
 
   const [isDragging, setIsDragging] = useState(false);
+  const [selectedBank, setSelectedBank] = useState<string>('Nubank');
   const [reviewing, setReviewing] = useState<ReviewItem[]>([]);
   const [reviewCategories, setReviewCategories] = useState<Record<string, string>>({});
   const [reviewSubCategories, setReviewSubCategories] = useState<Record<string, string>>({});
@@ -83,6 +88,19 @@ export default function ImportInbox() {
 
   const handleSaveAll = async () => {
     try {
+      const totalAmount = reviewing.reduce((sum, tx) => sum + tx.amount, 0);
+      
+      // 1. Create entry in imported_files history
+      await createImportedFile.mutateAsync({
+        file_name: fileName || 'fatura_importada.pdf',
+        file_type: fileName?.split('.').pop() || 'pdf',
+        status: 'completed',
+        transactions_count: reviewing.length,
+        bank: selectedBank,
+        total_amount: totalAmount,
+      });
+
+      // 2. Map and save transactions
       const txs = reviewing.map(tx => {
         const cat = reviewCategories[tx.id] || tx.category;
         const subCat = reviewSubCategories[tx.id] || tx.subCategory;
@@ -94,7 +112,7 @@ export default function ImportInbox() {
           category: cat,
           sub_category: subCat || null,
           transaction_date: tx.date,
-          account: tx.account || null,
+          account: selectedBank,
           status: 'confirmed' as const,
         };
       });
@@ -182,6 +200,46 @@ export default function ImportInbox() {
                   Nubank · Inter · Itaú · Bradesco · Santander e outros
                 </p>
               </div>
+            </div>
+
+            <Card className="border-primary/20 bg-primary/3 p-6 mb-8 mt-6">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
+                <div className="flex items-center gap-4">
+                  <div className="h-12 w-12 rounded-xl bg-primary/10 flex items-center justify-center">
+                    <Check className="h-6 w-6 text-primary" />
+                  </div>
+                  <div>
+                    <h4 className="font-heading font-semibold text-foreground">Configuração de Importação</h4>
+                    <p className="text-sm text-muted-foreground">Escolha o banco antes do upload</p>
+                  </div>
+                </div>
+                <div className="w-full sm:w-64 space-y-2">
+                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    Instituição Financeira
+                  </Label>
+                  <Select value={selectedBank} onValueChange={setSelectedBank}>
+                    <SelectTrigger className="bg-background border-primary/20 hover:border-primary/40 transition-colors h-11">
+                      <SelectValue placeholder="Selecione o banco" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Nubank">Nubank</SelectItem>
+                      <SelectItem value="Itaú">Itaú</SelectItem>
+                      <SelectItem value="Inter">Inter</SelectItem>
+                      <SelectItem value="Bradesco">Bradesco</SelectItem>
+                      <SelectItem value="XP">XP</SelectItem>
+                      <SelectItem value="Outro">Outro / Cartão de Crédito</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </Card>
+
+            <div className="flex justify-center">
+              <Link to="/import/history">
+                <Button variant="ghost" className="gap-2 text-muted-foreground hover:text-primary">
+                  <History className="h-4 w-4" /> Ver Histórico de Importações
+                </Button>
+              </Link>
             </div>
           </>
         )}

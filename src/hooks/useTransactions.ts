@@ -103,3 +103,40 @@ export function useBulkCreateTransactions() {
     },
   });
 }
+export function useImportedFiles() {
+  const { user } = useAuth();
+
+  return useQuery({
+    queryKey: ["imported_files", user?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("imported_files")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+    enabled: !!user,
+  });
+}
+
+export function useCreateImportedFile() {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+
+  return useMutation({
+    mutationFn: async (file: Omit<TablesInsert<"imported_files">, "user_id">) => {
+      if (!user) throw new Error("Not authenticated");
+      const { data, error } = await supabase
+        .from("imported_files")
+        .insert({ ...file, user_id: user.id })
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["imported_files"] });
+    },
+  });
+}

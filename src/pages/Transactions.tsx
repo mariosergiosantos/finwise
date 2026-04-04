@@ -11,8 +11,20 @@ import { Plus, Search, Filter, ArrowUpRight, ArrowDownRight, Pencil, Check } fro
 import { transactions as mockTransactions, categories, formatCurrency, formatDate } from "@/lib/mock-data";
 import { useState, useMemo } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { useTransactions, useCreateTransaction, useUpdateTransaction } from "@/hooks/useTransactions";
+import { useTransactions, useCreateTransaction, useUpdateTransaction, useDeleteTransaction } from "@/hooks/useTransactions";
 import { useToast } from "@/hooks/use-toast";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Trash2 } from "lucide-react";
 import type { Tables } from "@/integrations/supabase/types";
 
 type DbTransaction = Tables<"transactions">;
@@ -200,6 +212,7 @@ export default function Transactions() {
   const { user } = useAuth();
   const { data: dbTransactions, isLoading } = useTransactions();
   const updateTx = useUpdateTransaction();
+  const deleteTx = useDeleteTransaction();
   const { toast } = useToast();
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -237,6 +250,15 @@ export default function Transactions() {
       }
     }
     setEditingId(null);
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteTx.mutateAsync(id);
+      toast({ title: "Transação excluída com sucesso!" });
+    } catch {
+      toast({ title: "Erro ao excluir transação", variant: "destructive" });
+    }
   };
 
   return (
@@ -280,7 +302,7 @@ export default function Transactions() {
               <table className="w-full">
                 <thead>
                   <tr className="border-b bg-secondary/30">
-                    {['Data', 'Descrição', 'Categoria', 'Conta', 'Valor', ''].map(h => (
+                    {['Data', 'Descrição', 'Categoria', 'Subcategoria', 'Conta', 'Valor', ''].map(h => (
                       <th key={h} className="text-left text-xs font-medium text-muted-foreground p-4">{h}</th>
                     ))}
                   </tr>
@@ -295,7 +317,7 @@ export default function Transactions() {
                       </tr>
                     ))
                   ) : filtered.length === 0 ? (
-                    <tr><td colSpan={6} className="text-center p-8 text-muted-foreground text-sm">Nenhuma transação encontrada</td></tr>
+                    <tr><td colSpan={7} className="text-center p-8 text-muted-foreground text-sm">Nenhuma transação encontrada</td></tr>
                   ) : (
                     filtered.map(tx => (
                       <tr
@@ -340,11 +362,11 @@ export default function Transactions() {
                                   <Pencil className="h-3 w-3" />
                                 </Button>
                               </div>
-                              {tx.subCategory && (
-                                <span className="text-[10px] text-muted-foreground ml-0.5">{tx.subCategory}</span>
-                              )}
                             </div>
                           )}
+                        </td>
+                        <td className="p-4">
+                          <span className="text-xs text-muted-foreground">{tx.subCategory || '-'}</span>
                         </td>
                         <td className="p-4 text-sm text-muted-foreground">{tx.account}</td>
                         <td className="p-4">
@@ -356,6 +378,37 @@ export default function Transactions() {
                           <Badge variant={tx.status === 'confirmed' ? 'secondary' : 'outline'} className="text-xs">
                             {tx.status === 'confirmed' ? 'Confirmada' : 'Pendente'}
                           </Badge>
+                        </td>
+                        <td className="p-4 text-right">
+                          <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-muted-foreground hover:text-negative opacity-0 group-hover:opacity-100 transition-opacity"
+                                onClick={e => e.stopPropagation()}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent onClick={e => e.stopPropagation()}>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>Excluir Transação</AlertDialogTitle>
+                                <AlertDialogDescription>
+                                  Tem certeza que deseja excluir esta transação? Esta ação não pode ser desfeita.
+                                </AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                                <AlertDialogAction
+                                  className="bg-negative hover:bg-negative/90"
+                                  onClick={() => handleDelete(tx.id)}
+                                >
+                                  Excluir
+                                </AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
                         </td>
                       </tr>
                     ))

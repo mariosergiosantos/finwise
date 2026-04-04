@@ -56,6 +56,8 @@ export type Database = {
           status: string
           transactions_count: number | null
           user_id: string
+          bank: string | null
+          total_amount: number | null
         }
         Insert: {
           created_at?: string
@@ -65,6 +67,8 @@ export type Database = {
           status?: string
           transactions_count?: number | null
           user_id: string
+          bank?: string | null
+          total_amount?: number | null
         }
         Update: {
           created_at?: string
@@ -74,6 +78,8 @@ export type Database = {
           status?: string
           transactions_count?: number | null
           user_id?: string
+          bank?: string | null
+          total_amount?: number | null
         }
         Relationships: []
       }

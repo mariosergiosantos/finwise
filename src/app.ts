@@ -8,6 +8,7 @@ import { env } from './config/env';
 import { authRoutes } from './modules/auth/auth.routes';
 import { transactionRoutes } from './modules/transactions/transaction.routes';
 import { invoiceRoutes } from './modules/invoices/invoice.routes';
+import { analyticsRoutes } from './modules/analytics/analytics.routes';
 
 export const app = fastify({
   logger: env.NODE_ENV === 'development'
@@ -38,6 +39,7 @@ app.get('/health', async () => {
 app.register(authRoutes, { prefix: '/auth' });
 app.register(transactionRoutes, { prefix: '/transactions' });
 app.register(invoiceRoutes, { prefix: '/invoices' });
+app.register(analyticsRoutes, { prefix: '/analytics' });
 
 app.setErrorHandler((error, _, reply) => {
   const err = error as any;

@@ -1,9 +1,28 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
+import { supabase } from '../lib/supabase';
 
 export async function verifyJWT(request: FastifyRequest, reply: FastifyReply) {
+  const authHeader = request.headers.authorization;
+
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return reply.status(401).send({ message: 'Unauthorized. Missing token.' });
+  }
+
+  const token = authHeader.split(' ')[1];
+
   try {
-    await request.jwtVerify();
+    const { data: { user }, error } = await supabase.auth.getUser(token);
+
+    if (error || !user) {
+      console.log(error);
+      return reply.status(401).send({ message: 'Unauthorized. Invalid session.' });
+    }
+
+    // Define o usuário no request para uso posterior nos controllers
+    request.user = {
+      sub: user.id
+    };
   } catch (err) {
-    return reply.status(401).send({ message: 'Unauthorized.' });
+    return reply.status(401).send({ message: 'Unauthorized. Request error.' });
   }
 }

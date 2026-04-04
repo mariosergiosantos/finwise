@@ -1,7 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { supabase } from '../../lib/supabase';
-import { encryptSymmetric, decryptSymmetric } from '../../lib/crypto';
 import { TransactionAIService } from './transactions.ai.service';
+import { FileParser } from '../../lib/file-parser';
 
 const aiService = new TransactionAIService();
 
@@ -15,9 +15,9 @@ export class TransactionController {
 
     let query = supabase
       .from('transactions')
-      .select('*, category:categories(id, name, parent_id)', { count: 'exact' })
+      .select('*, category_name:category', { count: 'exact' })
       .eq('user_id', userId)
-      .order('date', { ascending: false })
+      .order('transaction_date', { ascending: false })
       .range(from, to);
 
     if (category_id) query = query.eq('category_id', category_id);
@@ -26,30 +26,28 @@ export class TransactionController {
     const { data, count, error } = await query;
     if (error) throw error;
 
-    // Descriptografa description para cada transação
+    // Usa description diretamente e mapeia campos para o frontend
     const result = (data ?? []).map((t: any) => ({
       ...t,
-      description: t.encrypted_description
-        ? decryptSymmetric(Buffer.from(t.encrypted_description, 'base64'))
-        : '',
+      date: t.transaction_date,
+      description: t.description || '',
     }));
 
     return reply.send({ data: result, meta: { page: Number(page), limit: Number(limit), total: count } });
   }
 
   static async upload(request: FastifyRequest, reply: FastifyReply) {
-    const data = await request.file();
-    if (!data) return reply.status(400).send({ message: 'No file provided.' });
+    const file = await request.file();
+    if (!file) return reply.status(400).send({ message: 'No file provided.' });
 
     const userId = (request.user as any).sub;
 
-    // Em um cenário real, extraímos o texto do CSV/PDF aqui.
-    // Por ora, simulamos linhas para demonstrar o fluxo de IA + criptografia.
-    const mockLines = [
-      { desc: 'MERCADOLIVRE COMPRAS DIGITAIS', amount_cents: 15990 },
-      { desc: 'UBER TRIP SP', amount_cents: 2450 },
-      { desc: 'SUPERMERCADO PAO DE ACUCAR', amount_cents: 31200 },
-    ];
+    // Extrai texto do arquivo
+    const buffer = await file.toBuffer();
+    const text = await FileParser.extractTextFromBuffer(buffer, file.filename);
+
+    // Usa IA para extrair transações estruturadas do texto bruto
+    const extractedTransactions = await aiService.extractTransactionsFromText(text);
 
     // Busca categorias do usuário (incluindo hierarquia) para a IA escolher
     const { data: categories } = await supabase
@@ -59,33 +57,35 @@ export class TransactionController {
 
     const results = [];
 
-    for (const line of mockLines) {
+    for (const trans of extractedTransactions) {
       const aiResult = await aiService.categorizeTransaction(
-        line.desc,
-        line.amount_cents,
+        trans.description,
+        trans.amount * 100, // Passa em cents para manter compatibilidade com o prompt atual
         categories ?? [],
       );
-
-      const encrypted = encryptSymmetric(line.desc).toString('base64');
 
       const { data: trx, error } = await supabase
         .from('transactions')
         .insert({
           user_id: userId,
-          amount_cents: line.amount_cents,
-          date: new Date().toISOString(),
-          encrypted_description: encrypted,
-          status: 'COMPLETED',
-          category_id: aiResult.subCategoryId || aiResult.categoryId || null,
+          amount: Math.abs(trans.amount),
+          type: trans.amount >= 0 ? 'income' : 'expense',
+          transaction_date: trans.date || new Date().toISOString().split('T')[0],
+          description: trans.description,
+          status: 'confirmed',
+          category: aiResult.subCategoryName || aiResult.categoryName || 'Outros',
         })
         .select('id')
         .single();
 
-      if (error) throw error;
+      if (error) {
+        console.error("Erro ao inserir transação:", error);
+        continue;
+      }
 
       results.push({
         transactionId: trx.id,
-        description: line.desc,
+        description: trans.description,
         suggestedCategory: aiResult.categoryName,
         suggestedSubCategory: aiResult.subCategoryName,
         confidence: aiResult.confidence,

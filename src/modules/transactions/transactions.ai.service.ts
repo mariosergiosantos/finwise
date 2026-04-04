@@ -9,6 +9,12 @@ interface CategorizationResult {
   confidence: number;
 }
 
+interface ExtractedTransaction {
+  description: string;
+  amount: number;
+  date?: string;
+}
+
 interface ExistingCategory {
   id: string;
   name: string;
@@ -16,6 +22,51 @@ interface ExistingCategory {
 }
 
 export class TransactionAIService {
+  /**
+   * Extrai uma lista de transações a partir de um texto bruto de extrato (PDF/CSV).
+   */
+  async extractTransactionsFromText(text: string): Promise<ExtractedTransaction[]> {
+    const prompt = `
+      Você é um assistente financeiro especialista em extração de dados.
+      Sua tarefa é extrair todas as transações financeiras do texto abaixo, que pode ser de um extrato bancário ou fatura.
+
+      Texto do Extrato:
+      "${text}"
+
+      Instruções GERAIS:
+      1. Extraia a descrição clara da transação.
+      2. Extraia o valor numérico. IMPORTANTE: Valores que representam GASTOS/SAÍDAS devem ser NEGATIVOS. Valores que representam GANHOS/ENTRADAS devem ser POSITIVOS.
+      3. Extraia a data da transação se disponível (formato YYYY-MM-DD). Se não houver ano no texto, assuma 2026.
+      4. Você DEVE retornar EXATAMENTE um array JSON de objetos no formato:
+      [
+        {
+          "description": "string",
+          "amount": number (ex: -150.50),
+          "date": "string ou null"
+        }
+      ]
+      Não adicione texto explicativo, apenas o array JSON.
+    `;
+
+    try {
+      const result = await geminiModel.generateContent(prompt);
+      const responseText = result.response.text().trim();
+      
+      const jsonStart = responseText.indexOf('[');
+      const jsonEnd = responseText.lastIndexOf(']');
+      
+      if (jsonStart === -1 || jsonEnd === -1) {
+        throw new Error("Resposta da IA para extração não contém um array JSON válido.");
+      }
+
+      const jsonStr = responseText.substring(jsonStart, jsonEnd + 1);
+      return JSON.parse(jsonStr) as ExtractedTransaction[];
+    } catch (error) {
+      console.error("Erro ao extrair transações via IA:", error);
+      return []; // Retorna vazio em caso de erro crítico para não quebrar o fluxo
+    }
+  }
+
   /**
    * Recebe os dados brutos de um extrato via PDF ou CSV extraídos previamente,
    * higieniza e envia para a IA classificar em Categoria e Subcategoria.

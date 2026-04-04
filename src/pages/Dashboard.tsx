@@ -1,6 +1,8 @@
 import { AppLayout } from "@/components/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+
 import { Wallet, TrendingDown, CalendarClock, Sparkles, Lightbulb, AlertTriangle, ArrowUpRight, ArrowDownRight } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { cashFlowData, budgets as mockBudgets, aiInsights, formatCurrency } from "@/lib/mock-data";
@@ -8,6 +10,9 @@ import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/useAuth";
 import { useDashboardData } from "@/hooks/useDashboard";
 import { useBudgets, useBudgetSpending } from "@/hooks/useBudgets";
+import { useAIInsights, useGenerateAIInsights } from "@/hooks/useAnalytics";
+import { RefreshCw } from "lucide-react";
+
 
 function SummaryCard({ title, value, change, changeType, icon: Icon, loading }: {
   title: string; value: string; change: string; changeType: 'positive' | 'negative' | 'neutral';
@@ -143,7 +148,13 @@ export default function Dashboard() {
   const prediction = balance + (income - expenses) * 0.6;
   const chartData = isLoggedIn ? (dashData?.cashFlow ?? []) : cashFlowData;
 
+  const { data: dbInsights, isLoading: insightsLoading } = useAIInsights();
+  const generateInsights = useGenerateAIInsights();
+
+  const currentInsights = isLoggedIn && dbInsights ? dbInsights : aiInsights;
+
   const budgetItems = isLoggedIn
+
     ? (budgetsData || []).map(b => ({
         category: b.category,
         limit: Number(b.monthly_limit),
@@ -220,20 +231,57 @@ export default function Dashboard() {
         <div className="space-y-6">
           <Card className="animate-fade-in" style={{ animationDelay: '0.3s' }}>
             <CardHeader className="pb-2">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-primary" />
-                <CardTitle className="text-base font-heading">Insights de IA</CardTitle>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-primary" />
+                  <CardTitle className="text-base font-heading">Insights de IA</CardTitle>
+                </div>
+                {isLoggedIn && (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="h-8 w-8 text-muted-foreground hover:text-primary transition-colors"
+                    onClick={() => generateInsights.mutate()}
+                    disabled={generateInsights.isPending}
+                  >
+                    <RefreshCw className={`h-4 w-4 ${generateInsights.isPending ? 'animate-spin' : ''}`} />
+                  </Button>
+                )}
               </div>
               <p className="text-xs text-muted-foreground">Sugestões inteligentes para suas finanças</p>
             </CardHeader>
             <CardContent>
               <div className="space-y-3">
-                {aiInsights.map(insight => (
-                  <InsightCard key={insight.id} insight={insight} />
-                ))}
+                {insightsLoading || generateInsights.isPending ? (
+                  Array.from({ length: 3 }).map((_, i) => (
+                    <div key={i} className="flex gap-3 p-3 rounded-lg bg-secondary/20">
+                      <Skeleton className="h-8 w-8 rounded-lg" />
+                      <div className="flex-1 space-y-2">
+                        <Skeleton className="h-4 w-24" />
+                        <Skeleton className="h-3 w-full" />
+                      </div>
+                    </div>
+                  ))
+                ) : currentInsights.length === 0 ? (
+                  <div className="text-center py-6">
+                    <p className="text-sm text-muted-foreground">Nenhum insight gerado ainda.</p>
+                    <Button
+                      variant="link"
+                      className="text-xs mt-1"
+                      onClick={() => generateInsights.mutate()}
+                    >
+                      Gerar agora
+                    </Button>
+                  </div>
+                ) : (
+                  currentInsights.map(insight => (
+                    <InsightCard key={insight.id} insight={insight} />
+                  ))
+                )}
               </div>
             </CardContent>
           </Card>
+
         </div>
       </div>
     </AppLayout>

@@ -51,20 +51,69 @@ export class TransactionController {
     // Usa IA para extrair transações estruturadas do texto bruto
     const extractedTransactions = await aiService.extractTransactionsFromText(text);
 
-    // Busca categorias do usuário (incluindo hierarquia) para a IA escolher
+    // Busca categorias do usuário (incluindo hierarquia) para a IA escolher - limitando a 50 como solicitado
     const { data: categories } = await client
       .from('categories')
       .select('id, name, parent_id')
-      .eq('user_id', userId);
+      .eq('user_id', userId)
+      .limit(50);
 
     const results = [];
+    const batchCache = new Map<string, { category: string, subCategory?: string }>();
+
+    // Otimização: Buscar histórico para todas as descrições únicas de uma vez só (evita N+1 queries)
+    const uniqueDescriptions = Array.from(new Set(extractedTransactions.map(t => t.description)));
+    const { data: historicalData } = await client
+      .from('transactions')
+      .select('description, category, sub_category')
+      .eq('user_id', userId)
+      .in('description', uniqueDescriptions)
+      .order('transaction_date', { ascending: false });
+
+    // Mapear o histórico mais recente para cada descrição
+    const historyMap = new Map<string, { category: string, subCategory: string }>();
+    if (historicalData) {
+      for (const item of historicalData) {
+        if (!historyMap.has(item.description)) {
+          historyMap.set(item.description, {
+            category: item.category,
+            subCategory: item.sub_category || 'Geral'
+          });
+        }
+      }
+    }
 
     for (const trans of extractedTransactions) {
-      const aiResult = await aiService.categorizeTransaction(
-        trans.description,
-        trans.amount * 100, // Passa em cents para manter compatibilidade com o prompt atual
-        categories ?? [],
-      );
+      let category = 'Outros';
+      let subCategory = 'Geral';
+      let confidence = 1.0;
+
+      // 1. Verificar Cache de Lote (mesmo estabelecimento no mesmo upload)
+      if (batchCache.has(trans.description)) {
+        const cached = batchCache.get(trans.description)!;
+        category = cached.category;
+        subCategory = cached.subCategory || 'Geral';
+      } else if (historyMap.has(trans.description)) {
+        // 2. Usar Histórico pré-carregado
+        const historical = historyMap.get(trans.description)!;
+        category = historical.category;
+        subCategory = historical.subCategory;
+        // Alimentar o cache de lote para próximas transações iguais no mesmo upload
+        batchCache.set(trans.description, { category, subCategory });
+      } else {
+        // 3. Caso não tenha no histórico, usar IA
+        const aiResult = await aiService.categorizeTransaction(
+          trans.description,
+          trans.amount * 100,
+          categories ?? [],
+        );
+        category = aiResult.categoryName;
+        subCategory = aiResult.subCategoryName || 'Geral';
+        confidence = aiResult.confidence;
+
+        // Alimentar o cache de lote para próximas transações iguais no mesmo upload
+        batchCache.set(trans.description, { category, subCategory });
+      }
 
       const { data: trx, error } = await client
         .from('transactions')
@@ -75,7 +124,8 @@ export class TransactionController {
           transaction_date: trans.date || new Date().toISOString().split('T')[0],
           description: trans.description,
           status: 'confirmed',
-          category: aiResult.subCategoryName || aiResult.categoryName || 'Outros',
+          category: category,
+          sub_category: subCategory,
         })
         .select('id')
         .single();
@@ -88,9 +138,9 @@ export class TransactionController {
       results.push({
         transactionId: trx.id,
         description: trans.description,
-        suggestedCategory: aiResult.categoryName,
-        suggestedSubCategory: aiResult.subCategoryName,
-        confidence: aiResult.confidence,
+        suggestedCategory: category,
+        suggestedSubCategory: subCategory,
+        confidence: confidence,
       });
     }
 

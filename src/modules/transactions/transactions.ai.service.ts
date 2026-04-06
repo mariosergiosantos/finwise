@@ -53,10 +53,10 @@ export class TransactionAIService {
       const { text: responseText, provider } = await aiAdapter.generate(prompt, { format: 'json' });
       console.log(`[AI Extraction] Gerado via: ${provider}`);
 
-      
+
       const jsonStart = responseText.indexOf('[');
       const jsonEnd = responseText.lastIndexOf(']');
-      
+
       if (jsonStart === -1 || jsonEnd === -1) {
         throw new Error("Resposta da IA para extração não contém um array JSON válido.");
       }
@@ -98,7 +98,7 @@ export class TransactionAIService {
 
     const match = data[0];
     if (match.category) {
-      console.log(`[Historical Match] Encontrado para: ${cleanedDescription} -> ${match.category}`);
+      console.log(`[Historical Match] Encontrado para: ${match.category}`);
       return {
         categoryName: match.category,
         subCategoryName: match.sub_category || undefined,
@@ -134,9 +134,9 @@ export class TransactionAIService {
       
       Subcategorias disponíveis (USE APENAS ESTAS):
       ${subCategories.map(s => {
-        const parent = mainCategories.find(m => m.id === s.parent_id);
-        return `- ${s.name} (ID: ${s.id}, Categoria Pai: ${parent?.name || 'Desconhecida'})`;
-      }).join('\n')}
+      const parent = mainCategories.find(m => m.id === s.parent_id);
+      return `- ${s.name} (ID: ${s.id}, Categoria Pai: ${parent?.name || 'Desconhecida'})`;
+    }).join('\n')}
 
       DIRETRIZES DE OPERAÇÃO:
       1. Escolha a Categoria Pai e a Subcategoria mais apropriadas da lista fornecida.
@@ -178,7 +178,7 @@ export class TransactionAIService {
   private parseAIResponse(responseText: string): CategorizationResult {
     const jsonStart = responseText.indexOf('{');
     const jsonEnd = responseText.lastIndexOf('}');
-    
+
     if (jsonStart === -1 || jsonEnd === -1) {
       throw new Error("Resposta inesperada (não JSON) da IA.");
     }

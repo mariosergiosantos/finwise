@@ -4,3 +4,6 @@ build
 .env
 
 /generated/prisma
+build/
+dist/
+*.log

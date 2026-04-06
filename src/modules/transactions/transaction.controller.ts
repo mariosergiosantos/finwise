@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { supabase, getUserSupabase } from '../../lib/supabase';
-import { TransactionAIService, ExistingCategory } from './transactions.ai.service';
+import { TransactionAIService } from './transactions.ai.service';
 import { FileParser } from '../../lib/file-parser';
 import { DEFAULT_CATEGORIES } from './categories';
 
@@ -52,30 +52,68 @@ export class TransactionController {
     // Usa IA para extrair transações estruturadas do texto bruto
     const extractedTransactions = await aiService.extractTransactionsFromText(text);
 
-    // Busca categorias do usuário (incluindo hierarquia) para a IA escolher
-    const { data: userCategories } = await client
+    // Busca categorias do usuário (incluindo hierarquia) para a IA escolher - limitando a 50 como solicitado
+    const { data: categories } = await client
       .from('categories')
       .select('id, name, parent_id')
-      .eq('user_id', userId);
-
-    // Se o usuário não tiver categorias cadastradas, usa as padrão do sistema
-    const availableCategories: ExistingCategory[] = (userCategories && userCategories.length > 0)
-      ? userCategories
-      : DEFAULT_CATEGORIES;
+      .eq('user_id', userId)
+      .limit(50);
 
     const results = [];
+    const batchCache = new Map<string, { category: string, subCategory?: string }>();
+
+    // Otimização: Buscar histórico para todas as descrições únicas de uma vez só (evita N+1 queries)
+    const uniqueDescriptions = Array.from(new Set(extractedTransactions.map(t => t.description)));
+    const { data: historicalData } = await client
+      .from('transactions')
+      .select('description, category, sub_category')
+      .eq('user_id', userId)
+      .in('description', uniqueDescriptions)
+      .order('transaction_date', { ascending: false });
+
+    // Mapear o histórico mais recente para cada descrição
+    const historyMap = new Map<string, { category: string, subCategory: string }>();
+    if (historicalData) {
+      for (const item of historicalData) {
+        if (!historyMap.has(item.description)) {
+          historyMap.set(item.description, {
+            category: item.category,
+            subCategory: item.sub_category || 'Geral'
+          });
+        }
+      }
+    }
 
     for (const trans of extractedTransactions) {
-      // 1. Tenta Match Histórico primeiro (Lógica Híbrida)
-      let classification = await aiService.findHistoricalMatch(userId, trans.description, token);
+      let category = 'Outros';
+      let subCategory = 'Geral';
+      let confidence = 1.0;
 
-      // 2. Se não houver match histórico, consulta a IA
-      if (!classification) {
-        classification = await aiService.categorizeTransaction(
+      // 1. Verificar Cache de Lote (mesmo estabelecimento no mesmo upload)
+      if (batchCache.has(trans.description)) {
+        const cached = batchCache.get(trans.description)!;
+        category = cached.category;
+        subCategory = cached.subCategory || 'Geral';
+      } else if (historyMap.has(trans.description)) {
+        // 2. Usar Histórico pré-carregado
+        const historical = historyMap.get(trans.description)!;
+        category = historical.category;
+        subCategory = historical.subCategory;
+        // Alimentar o cache de lote para próximas transações iguais no mesmo upload
+        batchCache.set(trans.description, { category, subCategory });
+      } else {
+        // 3. Caso não tenha no histórico, usar IA
+        const aiResult = await aiService.categorizeTransaction(
           trans.description,
           trans.amount * 100,
-          availableCategories,
+          categories ?? [],
         );
+        category = aiResult.categoryName;
+        subCategory = aiResult.subCategoryName || 'Geral';
+        confidence = aiResult.confidence;
+
+        // Alimentar o cache de lote para próximas transações iguais no mesmo upload
+        batchCache.set(trans.description, { category, subCategory });
       }
 
       const { data: trx, error } = await client
@@ -87,8 +125,8 @@ export class TransactionController {
           transaction_date: trans.date || new Date().toISOString().split('T')[0],
           description: trans.description,
           status: 'confirmed',
-          category: classification.categoryName,
-          sub_category: classification.subCategoryName,
+          category: category,
+          sub_category: subCategory,
         })
         .select('id')
         .single();
@@ -101,9 +139,9 @@ export class TransactionController {
       results.push({
         transactionId: trx.id,
         description: trans.description,
-        suggestedCategory: classification.categoryName,
-        suggestedSubCategory: classification.subCategoryName,
-        confidence: classification.confidence,
+        suggestedCategory: category,
+        suggestedSubCategory: subCategory,
+        confidence: confidence,
       });
     }
 
@@ -127,7 +165,7 @@ export class TransactionController {
     const income = (data ?? [])
       .filter((t: any) => t.type === 'income')
       .reduce((s: number, t: any) => s + Number(t.amount), 0);
-    
+
     const expenses = (data ?? [])
       .filter((t: any) => t.type === 'expense')
       .reduce((s: number, t: any) => s + Number(t.amount), 0);

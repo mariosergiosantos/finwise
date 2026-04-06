@@ -244,7 +244,6 @@ export class InvoiceParserService {
       let year = fullMatch[3];
       if (year.length === 2) year = `20${year}`;
       const result = `${year}-${month}-${day}`;
-      this.logger.debug({ raw, result }, 'Date parsed (full format)');
       return result;
     }
 
@@ -255,7 +254,6 @@ export class InvoiceParserService {
       const month = shortMatch[2].padStart(2, '0');
       const year = new Date().getFullYear();
       const result = `${year}-${month}-${day}`;
-      this.logger.debug({ raw, result }, 'Date parsed (short format, assuming current year)');
       return result;
     }
 
@@ -264,7 +262,6 @@ export class InvoiceParserService {
       const d = new Date(raw);
       if (!isNaN(d.getTime())) {
         const result = d.toISOString().split('T')[0];
-        this.logger.debug({ raw, result }, 'Date parsed (native parse)');
         return result;
       }
     } catch {

@@ -143,6 +143,15 @@ export class TransactionAIService {
     // Otimização: Buscar histórico para todas as descrições únicas de uma vez só
     const uniqueDescriptions = Array.from(new Set(transactions.map(t => t.description)));
 
+    this.logger?.info(
+      {
+        totalTransactions: transactions.length,
+        uniqueDescriptions: uniqueDescriptions.length,
+        descriptions: uniqueDescriptions.slice(0, 3) // primeiras 3 para logging
+      },
+      'Starting batch categorization'
+    );
+
     const { data: historicalData } = await client
       .from('transactions')
       .select('description, category, sub_category')
@@ -163,18 +172,35 @@ export class TransactionAIService {
       }
     }
 
+    this.logger?.info(
+      {
+        historicalHits: historyMap.size,
+        totalUniqueDescriptions: uniqueDescriptions.length,
+        missingFromHistory: uniqueDescriptions.length - historyMap.size
+      },
+      'Historical data lookup completed'
+    );
+
     // Processamento em lotes para a IA (se necessário) para evitar sobrecarga
     const CONCURRENCY = 3;
+    let aiCallsCount = 0;
+    let cacheHitsCount = 0;
+    let historyHitsCount = 0;
 
     for (let i = 0; i < transactions.length; i += CONCURRENCY) {
       const batch = transactions.slice(i, i + CONCURRENCY);
+      this.logger?.info({ batchIndex: Math.floor(i / CONCURRENCY), batchSize: batch.length }, 'Processing batch sequentially');
 
-      const batchResults = await Promise.all(batch.map(async (trans) => {
+      // ⚠️ IMPORTANTE: Processar SEQUENCIALMENTE dentro do lote para que o cache funcione
+      // Se usássemos Promise.all(), as transações duplicadas no mesmo lote não seriam detectadas
+      const batchResults = [];
+      for (const trans of batch) {
         let categoryName = 'Outros';
         let subCategoryName = 'Geral';
         let categoryId: string | undefined = undefined;
         let subCategoryId: string | undefined = undefined;
         let confidence = 1.0;
+        let source = 'ai';
 
         // 1. Verificar Cache de Lote (mesmo estabelecimento no mesmo upload)
         if (batchCache.has(trans.description)) {
@@ -183,12 +209,21 @@ export class TransactionAIService {
           subCategoryName = cached.subCategoryName;
           categoryId = cached.categoryId;
           subCategoryId = cached.subCategoryId;
+          source = 'batch-cache';
+          cacheHitsCount++;
+
+          this.logger?.info(
+            { description: trans.description, categoryName, source },
+            'Transaction categorized from BATCH CACHE (duplicate in same upload)'
+          );
         }
         // 2. Usar Histórico pré-carregado do banco
         else if (historyMap.has(trans.description)) {
           const historical = historyMap.get(trans.description)!;
           categoryName = historical.categoryName;
           subCategoryName = historical.subCategoryName;
+          source = 'history';
+          historyHitsCount++;
 
           // Tentar encontrar os IDs das categorias correspondentes nos nomes do histórico
           const cat = categories.find(c => c.name === categoryName && !c.parent_id);
@@ -199,9 +234,19 @@ export class TransactionAIService {
           }
 
           batchCache.set(trans.description, { categoryName, subCategoryName, categoryId, subCategoryId });
+
+          this.logger?.info(
+            { description: trans.description, categoryName, source },
+            'Transaction categorized from HISTORICAL DATA'
+          );
         }
         // 3. Caso não tenha no histórico, usar IA
         else {
+          this.logger?.info(
+            { description: trans.description },
+            'Calling AI for categorization (no cache/history found)'
+          );
+
           const aiResult = await this.categorizeTransaction(
             trans.description,
             trans.amount,
@@ -212,12 +257,18 @@ export class TransactionAIService {
           categoryId = aiResult.categoryId || undefined;
           subCategoryId = aiResult.subCategoryId || undefined;
           confidence = aiResult.confidence;
+          aiCallsCount++;
 
           // Alimentar o cache de lote
           batchCache.set(trans.description, { categoryName, subCategoryName, categoryId, subCategoryId });
+
+          this.logger?.info(
+            { description: trans.description, categoryName, confidence, source: 'ai-provider' },
+            'Transaction categorized via AI'
+          );
         }
 
-        return {
+        batchResults.push({
           ...trans,
           categoryName,
           subCategoryName,
@@ -225,11 +276,23 @@ export class TransactionAIService {
           subCategoryId,
           confidence,
           type: trans.amount >= 0 ? 'income' : 'expense' as const
-        };
-      }));
+        });
+      }
 
       results.push(...batchResults);
     }
+
+    this.logger?.info(
+      {
+        totalTransactions: transactions.length,
+        aiCallsMade: aiCallsCount,
+        cacheHitCount: cacheHitsCount,
+        historyHitCount: historyHitsCount,
+        totalOptimized: cacheHitsCount + historyHitsCount,
+        optimizationPercentage: transactions.length > 0 ? Math.round(((cacheHitsCount + historyHitsCount) / transactions.length) * 100) : 0
+      },
+      '✅ OPTIMIZATION SUMMARY: Batch categorization completed'
+    );
 
     return results;
   }

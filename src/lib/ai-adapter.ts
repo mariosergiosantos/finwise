@@ -2,6 +2,7 @@ import { geminiModel } from './gemini';
 import { ollamaClient, OLLAMA_MODEL } from './ollama';
 import type pino from 'pino';
 import { createLogger } from './logger';
+import { getLogger } from './logger-instance';
 
 export interface AIResponse {
   text: string;
@@ -56,7 +57,7 @@ export class AIAdapter {
       try {
         this.logger?.debug(`Attempting to generate content with provider: ${provider.name}`);
         const text = await provider.generate(prompt, options);
-        this.logger?.info(`Successfully generated content using ${provider.name}`);
+        this.logger?.info({ provider: provider.name, textLength: text.length }, `Successfully generated content using ${provider.name}`);
         return { text, provider: provider.name };
       } catch (error: any) {
 
@@ -78,4 +79,22 @@ export class AIAdapter {
   }
 }
 
-export const aiAdapter = new AIAdapter();
+// Lazy initialization do aiAdapter com logger global
+let aiAdapterInstance: AIAdapter | null = null;
+
+export function getAIAdapter(): AIAdapter {
+  if (!aiAdapterInstance) {
+    try {
+      aiAdapterInstance = new AIAdapter(getLogger());
+    } catch {
+      // Se getLogger() falhar (logger não foi inicializado ainda), cria sem logger
+      aiAdapterInstance = new AIAdapter();
+    }
+  }
+  return aiAdapterInstance;
+}
+
+// Export a instância global para compatibilidade retroativa
+export const aiAdapter = {
+  generate: (prompt: string, options?: { format?: 'json' }) => getAIAdapter().generate(prompt, options),
+} as AIAdapter;

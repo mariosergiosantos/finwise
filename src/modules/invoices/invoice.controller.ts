@@ -3,6 +3,7 @@ import { InvoiceParserService } from './invoice.parser.service';
 import { TransactionAIService, ExistingCategory } from '../transactions/transactions.ai.service';
 import { getUserSupabase, supabase } from '../../lib/supabase';
 import { getLogger } from '../../lib/logger-instance';
+import { DEFAULT_CATEGORIES } from '../transactions/categories';
 
 let parserService: InvoiceParserService | null = null;
 let aiService: TransactionAIService | null = null;
@@ -35,10 +36,16 @@ export class InvoiceController {
     const { sub: userId, token } = request.user as { sub: string, token: string };
     const client = token ? getUserSupabase(token) : supabase;
 
+    request.log.info(
+      { userId, hasToken: !!token, contentType: request.headers['content-type'] },
+      'Invoice parse request received'
+    );
+
     let data: Awaited<ReturnType<typeof request.file>>;
     try {
       data = await request.file();
-    } catch {
+    } catch (err) {
+      request.log.error({ error: err }, 'Error extracting file from request');
       return reply.status(400).send({ message: 'Nenhum arquivo enviado.' });
     }
 
@@ -90,7 +97,7 @@ export class InvoiceController {
 
     const categoriesToUse: ExistingCategory[] = (userCategories && userCategories.length > 0)
       ? userCategories as ExistingCategory[]
-      : [];
+      : DEFAULT_CATEGORIES;
 
     // Converte para o formato esperado pelo categorizeTransactionsBatch
     const transactionsToCategorize = extractedTransactions.map(tx => ({

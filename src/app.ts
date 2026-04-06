@@ -3,6 +3,9 @@ import multipart from '@fastify/multipart';
 import jwt from '@fastify/jwt';
 import cors from '@fastify/cors';
 import { env } from './config/env';
+import { pinoConfig } from './config/logger';
+import { requestLoggerPlugin } from './middlewares/request-logger';
+import { setLogger } from './lib/logger-instance';
 
 // Importacao das rotas
 import { authRoutes } from './modules/auth/auth.routes';
@@ -13,8 +16,11 @@ import { investmentRoutes } from './modules/investments/investment.routes';
 import { financingRoutes } from './modules/financings/financing.routes';
 
 export const app = fastify({
-  logger: env.NODE_ENV === 'development'
+  logger: pinoConfig
 });
+
+// Inicializa logger global
+setLogger(app.log);
 
 // Registra plugins principais
 app.register(cors, {
@@ -31,6 +37,9 @@ app.register(multipart, {
 app.register(jwt, {
   secret: env.JWT_SECRET
 });
+
+// Plugin de logging de requisições
+app.register(requestLoggerPlugin);
 
 // Health API
 app.get('/health', async () => {

@@ -1,5 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const pdfParse = require('pdf-parse') as (buffer: Buffer) => Promise<{ text: string; numpages: number }>;
+import type pino from 'pino';
+import { createLogger } from '../../lib/logger';
 
 export interface ExtractedTransaction {
   rawDescription: string;
@@ -9,11 +11,19 @@ export interface ExtractedTransaction {
 }
 
 export class InvoiceParserService {
+  private logger: any;
+
+  constructor(logger: pino.Logger) {
+    this.logger = createLogger(logger, 'invoice-parser-service');
+  }
+
   /**
    * Detecta o tipo de arquivo e delega para o parser correto.
    */
   async parse(buffer: Buffer, mimetype: string, filename: string): Promise<ExtractedTransaction[]> {
     const extension = filename.split('.').pop()?.toLowerCase();
+
+    this.logger.debug({ filename, mimetype, extension }, 'Parsing file');
 
     if (mimetype === 'application/pdf' || extension === 'pdf') {
       return this.parsePDF(buffer);
@@ -53,7 +63,10 @@ export class InvoiceParserService {
       .map(l => l.trim())
       .filter(l => l.length > 0);
 
-    if (lines.length === 0) return [];
+    if (lines.length === 0) {
+      this.logger.debug('CSV parsing: No lines found in input');
+      return [];
+    }
 
     const delimiter = this.detectDelimiter(lines[0]);
     const headers = lines[0].split(delimiter).map(h => h.toLowerCase().trim().replace(/"/g, ''));
@@ -61,6 +74,8 @@ export class InvoiceParserService {
     const dateIdx = this.findColumnIndex(headers, ['data', 'date', 'dt lancamento', 'lançamento']);
     const descIdx = this.findColumnIndex(headers, ['descricao', 'descrição', 'titulo', 'título', 'historico', 'histórico', 'title', 'description', 'estabelecimento']);
     const amountIdx = this.findColumnIndex(headers, ['valor', 'amount', 'value', 'debito', 'crédito', 'credito']);
+
+    this.logger.debug({ dateIdx, descIdx, amountIdx }, 'CSV column indices detected');
 
     const results: ExtractedTransaction[] = [];
 
@@ -89,6 +104,7 @@ export class InvoiceParserService {
       });
     }
 
+    this.logger.info({ count: results.length }, 'CSV parsing completed');
     return results;
   }
 
@@ -209,7 +225,11 @@ export class InvoiceParserService {
    * Converte DD/MM/YYYY, DD/MM, ou YYYY-MM-DD para ISO date string.
    */
   private parseDate(raw: string): string {
-    if (!raw) return new Date().toISOString().split('T')[0];
+    if (!raw) {
+      const defaultDate = new Date().toISOString().split('T')[0];
+      this.logger.debug({ raw, defaultDate }, 'Using current date (no raw date provided)');
+      return defaultDate;
+    }
 
     // Se já estiver no formato YYYY-MM-DD (ISO), apenas retorna
     if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
@@ -223,7 +243,9 @@ export class InvoiceParserService {
       const month = fullMatch[2].padStart(2, '0');
       let year = fullMatch[3];
       if (year.length === 2) year = `20${year}`;
-      return `${year}-${month}-${day}`;
+      const result = `${year}-${month}-${day}`;
+      this.logger.debug({ raw, result }, 'Date parsed (full format)');
+      return result;
     }
 
     // Tenta DD/MM ou DD-MM
@@ -232,19 +254,25 @@ export class InvoiceParserService {
       const day = shortMatch[1].padStart(2, '0');
       const month = shortMatch[2].padStart(2, '0');
       const year = new Date().getFullYear();
-      return `${year}-${month}-${day}`;
+      const result = `${year}-${month}-${day}`;
+      this.logger.debug({ raw, result }, 'Date parsed (short format, assuming current year)');
+      return result;
     }
 
     // Fallback: tenta parsear como data nativa ou retorna hoje
     try {
       const d = new Date(raw);
       if (!isNaN(d.getTime())) {
-        return d.toISOString().split('T')[0];
+        const result = d.toISOString().split('T')[0];
+        this.logger.debug({ raw, result }, 'Date parsed (native parse)');
+        return result;
       }
     } catch {
       // ignore
     }
 
-    return new Date().toISOString().split('T')[0];
+    const fallback = new Date().toISOString().split('T')[0];
+    this.logger.warn({ raw, fallback }, 'Could not parse date, using fallback (today)');
+    return fallback;
   }
 }

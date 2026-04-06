@@ -3,9 +3,24 @@ import { supabase, getUserSupabase } from '../../lib/supabase';
 import { TransactionAIService, ExtractedTransaction } from './transactions.ai.service';
 import { InvoiceParserService } from '../invoices/invoice.parser.service';
 import { FileParser } from '../../lib/file-parser';
+import { getLogger } from '../../lib/logger-instance';
 
-const aiService = new TransactionAIService();
-const parserService = new InvoiceParserService();
+let aiService: TransactionAIService | null = null;
+let parserService: InvoiceParserService | null = null;
+
+function getAIService() {
+  if (!aiService) {
+    aiService = new TransactionAIService(getLogger());
+  }
+  return aiService;
+}
+
+function getParserService() {
+  if (!parserService) {
+    parserService = new InvoiceParserService(getLogger());
+  }
+  return parserService;
+}
 
 export class TransactionController {
   static async list(request: FastifyRequest, reply: FastifyReply) {
@@ -46,25 +61,28 @@ export class TransactionController {
     const { sub: userId, token } = request.user as { sub: string, token: string };
     const client = token ? getUserSupabase(token) : supabase;
 
+    request.log.info({ filename: file.filename }, 'Processing file upload');
+
     // Estratégia de extração híbrida: Primeiro tenta via Regex (ParserService)
     // Se falhar ou vier vazio, tenta via IA (mais caro/lento).
     const buffer = await file.toBuffer();
     let extractedTransactions: ExtractedTransaction[] = [];
 
     try {
-      const parsed = await parserService.parse(buffer, file.mimetype, file.filename);
+      const parsed = await getParserService().parse(buffer, file.mimetype, file.filename);
       extractedTransactions = parsed.map(p => ({
         description: p.rawDescription,
         amount: p.rawAmount, // centavos
         date: p.date,
       }));
+      request.log.debug({ count: extractedTransactions.length }, 'Transactions extracted via parser');
     } catch (err) {
-      console.warn("Parser determinístico falhou, tentando via IA...");
+      request.log.warn({ error: (err as any)?.message }, 'Parser determinístico falhou, tentando via IA...');
     }
 
     if (extractedTransactions.length === 0) {
       const text = await FileParser.extractTextFromBuffer(buffer, file.filename);
-      extractedTransactions = await aiService.extractTransactionsFromText(text);
+      extractedTransactions = await getAIService().extractTransactionsFromText(text);
       // O extractTransactionsFromText da IA já retorna amount como float (reais) em alguns casos,
       // mas o categorizeTransactionsBatch espera centavos.
       // Ajuste: O prompt da IA diz "number (ex: -150.50)".
@@ -72,6 +90,7 @@ export class TransactionController {
         ...t,
         amount: Math.round(t.amount * 100)
       }));
+      request.log.debug({ count: extractedTransactions.length }, 'Transactions extracted via AI');
     }
 
     // Busca categorias do usuário
@@ -82,7 +101,7 @@ export class TransactionController {
       .limit(50);
 
     // Categoriza em lote usando o serviço centralizado e otimizado
-    const categorized = await aiService.categorizeTransactionsBatch(
+    const categorized = await getAIService().categorizeTransactionsBatch(
       extractedTransactions,
       userId,
       client,
@@ -108,7 +127,10 @@ export class TransactionController {
         .single();
 
       if (error) {
-        console.error("Erro ao inserir transação:", error);
+        request.log.error(
+          { error: error.message, description: trans.description },
+          'Error inserting transaction'
+        );
         continue;
       }
 
@@ -121,6 +143,7 @@ export class TransactionController {
       });
     }
 
+    request.log.info({ uploadedCount: results.length }, 'File upload completed successfully');
     return reply.send({ uploaded: results });
   }
 
@@ -141,7 +164,7 @@ export class TransactionController {
     const income = (data ?? [])
       .filter((t: any) => t.type === 'income')
       .reduce((s: number, t: any) => s + Number(t.amount), 0);
-    
+
     const expenses = (data ?? [])
       .filter((t: any) => t.type === 'expense')
       .reduce((s: number, t: any) => s + Number(t.amount), 0);

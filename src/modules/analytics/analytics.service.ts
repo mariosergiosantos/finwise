@@ -1,10 +1,18 @@
 import { supabase, getUserSupabase } from '../../lib/supabase';
 import { differenceInDays, parseISO } from 'date-fns';
 import { aiAdapter } from '../../lib/ai-adapter';
+import type pino from 'pino';
+import { createLogger } from '../../lib/logger';
 
 
 
 export class AnalyticsService {
+  private logger: any;
+
+  constructor(logger: pino.Logger) {
+    this.logger = createLogger(logger, 'analytics-service');
+  }
+
   /**
    * Módulo 1: Análise Gastos Fixos vs. Variáveis (Regra 50-30-20)
    */
@@ -13,7 +21,7 @@ export class AnalyticsService {
     const lastDay = new Date(year, month, 0).getDate();
     const endDate = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
 
-    console.log(`Querying for user: ${userId}, Range: ${startDate} to ${endDate} (Token present: ${!!token})`);
+    this.logger?.debug({ userId, startDate, endDate }, `Querying 50-30-20 rule data`);
 
     const client = token ? getUserSupabase(token) : supabase;
 
@@ -24,9 +32,9 @@ export class AnalyticsService {
       .gte('transaction_date', startDate)
       .lte('transaction_date', endDate);
 
-    console.log('Transactions found:', transactions?.length || 0);
-    if (transactions?.length === 0) {
-      console.log('No transactions found. userId:', userId);
+    this.logger?.debug({ count: transactions?.length || 0 }, `Transactions retrieved`);
+    if (!transactions || transactions.length === 0) {
+      this.logger?.info({ userId }, `No transactions found for period`);
     }
 
     if (error) throw error;
@@ -261,7 +269,7 @@ export class AnalyticsService {
 
     try {
       const { text: responseText, provider } = await aiAdapter.generate(prompt);
-      console.log(`[AI Insight] Gerado via: ${provider}`);
+      this.logger?.info({ provider }, `AI insights generated`);
 
       // Limpa possíveis marcações de markdown do JSON
       const jsonContent = responseText.replace(/```json|```/g, '').trim();
@@ -286,7 +294,7 @@ export class AnalyticsService {
 
       return data;
     } catch (err) {
-      console.error('Gemini error:', err);
+      this.logger?.error({ error: err }, 'Failed to generate AI insights');
       throw new Error('Falha ao gerar insights com IA');
     }
   }

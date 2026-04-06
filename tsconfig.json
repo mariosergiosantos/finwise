@@ -10,5 +10,7 @@
     "outDir": "./build",
     "rootDir": "./src"
   },
-  "include": ["src/**/*"]
+  "include": [
+    "src/**/*"
+  ]
 }

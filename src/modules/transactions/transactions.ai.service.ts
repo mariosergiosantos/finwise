@@ -1,8 +1,11 @@
 import { aiAdapter } from "../../lib/ai-adapter";
+import { supabase, getUserSupabase } from "../../lib/supabase";
+import type pino from 'pino';
+import { createLogger } from "../../lib/logger";
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 
-interface CategorizationResult {
+export interface CategorizationResult {
   categoryId?: string;
   categoryName: string;
   subCategoryId?: string;
@@ -30,6 +33,12 @@ export interface CategorizedResult extends CategorizationResult {
 }
 
 export class TransactionAIService {
+  private logger: any;
+
+  constructor(logger: pino.Logger) {
+    this.logger = createLogger(logger, 'transaction-ai-service');
+  }
+
   /**
    * Extrai uma lista de transações a partir de um texto bruto de extrato (PDF/CSV).
    */
@@ -58,12 +67,12 @@ export class TransactionAIService {
 
     try {
       const { text: responseText, provider } = await aiAdapter.generate(prompt, { format: 'json' });
-      console.log(`[AI Extraction] Gerado via: ${provider}`);
+      this.logger?.info(`Transactions extracted via provider: ${provider}`);
 
-      
+
       const jsonStart = responseText.indexOf('[');
       const jsonEnd = responseText.lastIndexOf(']');
-      
+
       if (jsonStart === -1 || jsonEnd === -1) {
         throw new Error("Resposta da IA para extração não contém um array JSON válido.");
       }
@@ -71,9 +80,49 @@ export class TransactionAIService {
       const jsonStr = responseText.substring(jsonStart, jsonEnd + 1);
       return JSON.parse(jsonStr) as ExtractedTransaction[];
     } catch (error) {
-      console.error("Erro ao extrair transações via IA:", error);
+      this.logger?.error({ error }, "Error extracting transactions via AI");
       return []; // Retorna vazio em caso de erro crítico para não quebrar o fluxo
     }
+  }
+
+  /**
+   * Busca no histórico de transações do usuário se já existe uma classificação para este estabelecimento.
+   * Prioriza dados históricos para manter a consistência.
+   */
+  async findHistoricalMatch(userId: string, description: string, token?: string): Promise<CategorizationResult | null> {
+    const client = token ? getUserSupabase(token) : supabase;
+
+    // Normalização para busca: remove caracteres especiais e converte para uppercase
+    const normalizedDescription = description
+      .replace(/[^a-zA-Z0-9\s]/g, '')
+      .trim()
+      .toUpperCase();
+
+    if (!normalizedDescription) return null;
+
+    const { data, error } = await client
+      .from('transactions')
+      .select('category, sub_category')
+      .eq('user_id', userId)
+      .ilike('description', `%${normalizedDescription}%`)
+      .order('created_at', { ascending: false })
+      .limit(1);
+
+    if (error || !data || data.length === 0) {
+      return null;
+    }
+
+    const match = data[0];
+    if (match.category) {
+      this.logger?.debug({ category: match.category }, `Historical match found`);
+      return {
+        categoryName: match.category,
+        subCategoryName: match.sub_category || undefined,
+        confidence: 1.0
+      };
+    }
+
+    return null;
   }
 
   /**
@@ -199,26 +248,26 @@ export class TransactionAIService {
 
     // 2. Montar prompt para a IA
     const prompt = `
-      Você é um assistente financeiro especialista em categorização de transações.
+      Você é um Especialista em Classificação Transacional Financeira, focado em alta precisão e padronização de dados bancários.
       Sua tarefa é identificar a Categoria (Pai) e a Subcategoria (Filha) mais adequadas para a transação abaixo.
 
       Estabelecimento/Descrição: "${cleanedDescription}"
       Valor: R$ ${(rawAmount / 100).toFixed(2)}
-      
-      Categorias Pai disponíveis:
-      ${mainCategories.map(c => `- ${c.name} (ID: ${c.id})`).join('\n')}
-      
-      Subcategorias disponíveis:
-      ${subCategories.map(s => {
-        const parent = mainCategories.find(m => m.id === s.parent_id);
-        return `- ${s.name} (ID: ${s.id}, Categoria Pai: ${parent?.name || 'Desconhecida'})`;
-      }).join('\n')}
 
-      Instruções:
-      1. Escolha a Categoria Pai e a Subcategoria mais apropriadas.
-      2. Priorize categorias existentes se houver uma correspondência clara.
-      3. Se não houver uma subcategoria correspondente, sugira uma nova em 'subCategoryName' mas tente manter a 'categoryName' dentro das existentes se possível.
-      4. Se sugerir uma nova categoria pai, deixe 'categoryId' vazio. Se sugerir uma nova subcategoria, deixe 'subCategoryId' vazio.
+      Categorias Pai disponíveis (USE APENAS ESTAS):
+      ${mainCategories.map(c => `- ${c.name} (ID: ${c.id})`).join('\n')}
+
+      Subcategorias disponíveis (USE APENAS ESTAS):
+      ${subCategories.map(s => {
+      const parent = mainCategories.find(m => m.id === s.parent_id);
+      return `- ${s.name} (ID: ${s.id}, Categoria Pai: ${parent?.name || 'Desconhecida'})`;
+    }).join('\n')}
+
+      DIRETRIZES DE OPERAÇÃO:
+      1. Escolha a Categoria Pai e a Subcategoria mais apropriadas da lista fornecida.
+      2. RESTRIÇÃO DE SEGURANÇA: NÃO invente categorias fora da lista fornecida.
+      3. Se a transação for ambígua ou o estabelecimento for desconhecido e não houver correspondência clara, utilize a categoria "Outros" e subcategoria "Outros/Não Classificado".
+      4. Evite alucinações sobre o estabelecimento; atenha-se aos dados fornecidos na descrição.
       5. Você DEVE retornar EXATAMENTE um objeto JSON válido no formato:
       {
         "categoryId": "string ou null",
@@ -230,18 +279,18 @@ export class TransactionAIService {
       Não adicione texto explicativo, apenas o JSON.
     `;
 
-    console.log("Processando categorização hierárquica para:", cleanedDescription);
+    this.logger?.debug({ description: cleanedDescription, amount: rawAmount }, "Processing transaction categorization");
 
     try {
       const { text: responseText, provider } = await aiAdapter.generate(prompt, { format: 'json' });
-      console.log(`[AI Categorization] Gerado via: ${provider}`);
+      this.logger?.info({ provider }, `Transaction categorized via AI`);
       return this.parseAIResponse(responseText.trim());
     } catch (error) {
-      console.error("Falha final ao categorizar via AI:", error);
+      this.logger?.error({ error }, "Final failure during AI categorization");
       // Retorna uma classificação padrão caso todas as IAs falhem
       return {
         categoryName: "Outros",
-        subCategoryName: "Geral",
+        subCategoryName: "Outros/Não Classificado",
         confidence: 0
       };
     }
@@ -254,7 +303,7 @@ export class TransactionAIService {
   private parseAIResponse(responseText: string): CategorizationResult {
     const jsonStart = responseText.indexOf('{');
     const jsonEnd = responseText.lastIndexOf('}');
-    
+
     if (jsonStart === -1 || jsonEnd === -1) {
       throw new Error("Resposta inesperada (não JSON) da IA.");
     }

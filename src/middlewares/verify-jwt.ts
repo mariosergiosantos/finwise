@@ -14,7 +14,7 @@ export async function verifyJWT(request: FastifyRequest, reply: FastifyReply) {
     const { data: { user }, error } = await supabase.auth.getUser(token);
 
     if (error || !user) {
-      console.log(error);
+      request.log.warn({ error }, 'JWT verification failed: Invalid token or user not found');
       return reply.status(401).send({ message: 'Unauthorized. Invalid session.' });
     }
 

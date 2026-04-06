@@ -1,7 +1,15 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AnalyticsService } from './analytics.service';
+import { getLogger } from '../../lib/logger-instance';
 
-const analyticsService = new AnalyticsService();
+let analyticsService: AnalyticsService | null = null;
+
+function getAnalyticsService() {
+  if (!analyticsService) {
+    analyticsService = new AnalyticsService(getLogger());
+  }
+  return analyticsService;
+}
 
 export class AnalyticsController {
   /**
@@ -17,7 +25,7 @@ export class AnalyticsController {
 
     try {
       const user = request.user as { sub: string, token: string };
-      const result = await analyticsService.getRule503020(user.sub, targetMonth, targetYear, user.token);
+      const result = await getAnalyticsService().getRule503020(user.sub, targetMonth, targetYear, user.token);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);
@@ -33,7 +41,7 @@ export class AnalyticsController {
 
     try {
       const user = request.user as { sub: string, token: string };
-      const result = await analyticsService.getSaaSHunter(user.sub, user.token);
+      const result = await getAnalyticsService().getSaaSHunter(user.sub, user.token);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);
@@ -54,7 +62,7 @@ export class AnalyticsController {
 
     try {
       const user = request.user as { sub: string, token: string };
-      const result = await analyticsService.getBudgetVariance(user.sub, targetMonth, targetYear, user.token);
+      const result = await getAnalyticsService().getBudgetVariance(user.sub, targetMonth, targetYear, user.token);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);
@@ -68,7 +76,7 @@ export class AnalyticsController {
   static async generateInsights(request: FastifyRequest, reply: FastifyReply) {
     try {
       const user = request.user as { sub: string, token: string };
-      const insights = await analyticsService.generateAIInsights(user.sub, user.token);
+      const insights = await getAnalyticsService().generateAIInsights(user.sub, user.token);
       return reply.send(insights);
     } catch (error) {
       request.log.error(error);
@@ -82,7 +90,7 @@ export class AnalyticsController {
   static async getInsights(request: FastifyRequest, reply: FastifyReply) {
     try {
       const user = request.user as { sub: string, token: string };
-      const insights = await analyticsService.getAIInsights(user.sub, user.token);
+      const insights = await getAnalyticsService().getAIInsights(user.sub, user.token);
       return reply.send(insights);
     } catch (error) {
       request.log.error(error);

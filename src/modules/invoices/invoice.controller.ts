@@ -2,7 +2,6 @@ import { FastifyReply, FastifyRequest } from 'fastify';
 import { InvoiceParserService } from './invoice.parser.service';
 import { TransactionAIService, ExistingCategory } from '../transactions/transactions.ai.service';
 import { getUserSupabase, supabase } from '../../lib/supabase';
-import { getLogger } from '../../lib/logger-instance';
 import { DEFAULT_CATEGORIES } from '../transactions/categories';
 
 let parserService: InvoiceParserService | null = null;
@@ -10,14 +9,14 @@ let aiService: TransactionAIService | null = null;
 
 function getParserService() {
   if (!parserService) {
-    parserService = new InvoiceParserService(getLogger());
+    parserService = new InvoiceParserService();
   }
   return parserService;
 }
 
 function getAIService() {
   if (!aiService) {
-    aiService = new TransactionAIService(getLogger());
+    aiService = new TransactionAIService();
   }
   return aiService;
 }

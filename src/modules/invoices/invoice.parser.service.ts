@@ -1,7 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const pdfParse = require('pdf-parse') as (buffer: Buffer) => Promise<{ text: string; numpages: number }>;
-import type pino from 'pino';
-import { createLogger } from '../../lib/logger';
+import { Logged } from '../../lib/logger.decorator';
+import type { ContextualLogger } from '../../lib/logger';
 
 export interface ExtractedTransaction {
   rawDescription: string;
@@ -10,12 +10,9 @@ export interface ExtractedTransaction {
   type: 'expense' | 'income';
 }
 
+@Logged('InvoiceParser')
 export class InvoiceParserService {
-  private logger: any;
-
-  constructor(logger: pino.Logger) {
-    this.logger = createLogger(logger, 'invoice-parser-service');
-  }
+  private logger: ContextualLogger;
 
   /**
    * Detecta o tipo de arquivo e delega para o parser correto.

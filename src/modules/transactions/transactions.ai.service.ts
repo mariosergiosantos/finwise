@@ -1,7 +1,7 @@
 import { aiAdapter } from "../../lib/ai-adapter";
 import { supabase, getUserSupabase } from "../../lib/supabase";
-import type pino from 'pino';
-import { createLogger } from "../../lib/logger";
+import { Logged } from "../../lib/logger.decorator";
+import type { ContextualLogger } from "../../lib/logger";
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 
@@ -32,12 +32,9 @@ export interface CategorizedResult extends CategorizationResult {
   type?: 'expense' | 'income';
 }
 
+@Logged('TransactionAI')
 export class TransactionAIService {
-  private logger: any;
-
-  constructor(logger: pino.Logger) {
-    this.logger = createLogger(logger, 'transaction-ai-service');
-  }
+  private logger: ContextualLogger;
 
   /**
    * Extrai uma lista de transações a partir de um texto bruto de extrato (PDF/CSV).

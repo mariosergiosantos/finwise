@@ -1,17 +1,14 @@
 import { supabase, getUserSupabase } from '../../lib/supabase';
 import { differenceInDays, parseISO } from 'date-fns';
 import { aiAdapter } from '../../lib/ai-adapter';
-import type pino from 'pino';
-import { createLogger } from '../../lib/logger';
+import { Logged } from '../../lib/logger.decorator';
+import type { ContextualLogger } from '../../lib/logger';
 
 
 
+@Logged('Analytics')
 export class AnalyticsService {
-  private logger: any;
-
-  constructor(logger: pino.Logger) {
-    this.logger = createLogger(logger, 'analytics-service');
-  }
+  private logger: ContextualLogger;
 
   /**
    * Módulo 1: Análise Gastos Fixos vs. Variáveis (Regra 50-30-20)

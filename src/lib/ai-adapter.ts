@@ -1,7 +1,7 @@
 import { geminiModel } from './gemini';
 import { ollamaClient, OLLAMA_MODEL } from './ollama';
-import type pino from 'pino';
-import { createLogger } from './logger';
+import { Logged } from './logger.decorator';
+import type { ContextualLogger } from './logger';
 import { getLogger } from './logger-instance';
 
 export interface AIResponse {
@@ -38,16 +38,16 @@ class OllamaProvider implements AIProvider {
   }
 }
 
+@Logged('AIAdapter')
 export class AIAdapter {
   private providers: AIProvider[];
-  private logger: any;
+  private logger: ContextualLogger;
 
-  constructor(logger?: pino.Logger) {
+  constructor() {
     this.providers = [
       new GeminiProvider(),
       new OllamaProvider()
     ];
-    this.logger = logger ? createLogger(logger, 'ai-adapter') : null;
   }
 
   async generate(prompt: string, options?: { format?: 'json' }): Promise<AIResponse> {
@@ -55,13 +55,13 @@ export class AIAdapter {
 
     for (const provider of this.providers) {
       try {
-        this.logger?.debug(`Attempting to generate content with provider: ${provider.name}`);
+        this.logger.debug(`Attempting to generate content with provider: ${provider.name}`);
         const text = await provider.generate(prompt, options);
-        this.logger?.info({ provider: provider.name, textLength: text.length }, `Successfully generated content using ${provider.name}`);
+        this.logger.info({ provider: provider.name, textLength: text.length }, `Successfully generated content using ${provider.name}`);
         return { text, provider: provider.name };
       } catch (error: any) {
 
-        this.logger?.warn(
+        this.logger.warn(
           { error: error.message, provider: provider.name },
           `Error in provider ${provider.name}, attempting fallback`
         );
@@ -71,7 +71,7 @@ export class AIAdapter {
     }
 
     const errorMessage = `All AI providers failed. Last error: ${lastError?.message}`;
-    this.logger?.error(
+    this.logger.error(
       { error: lastError },
       errorMessage
     );
@@ -85,9 +85,9 @@ let aiAdapterInstance: AIAdapter | null = null;
 export function getAIAdapter(): AIAdapter {
   if (!aiAdapterInstance) {
     try {
-      aiAdapterInstance = new AIAdapter(getLogger());
+      aiAdapterInstance = new AIAdapter();
     } catch {
-      // Se getLogger() falhar (logger não foi inicializado ainda), cria sem logger
+      // Se algo falhar, tenta novamente
       aiAdapterInstance = new AIAdapter();
     }
   }

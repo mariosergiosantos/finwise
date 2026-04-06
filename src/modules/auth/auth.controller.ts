@@ -18,6 +18,8 @@ export class AuthController {
   static async register(request: FastifyRequest, reply: FastifyReply) {
     const data = registerSchema.parse(request.body);
 
+    request.log.debug({ email: data.email }, 'Registration attempt');
+
     // Verifica se já existe
     const { data: existing } = await supabase
       .from('users')
@@ -26,6 +28,7 @@ export class AuthController {
       .maybeSingle();
 
     if (existing) {
+      request.log.warn({ email: data.email }, 'Registration failed: user already exists');
       return reply.status(409).send({ message: 'User already exists.' });
     }
 
@@ -37,14 +40,20 @@ export class AuthController {
       .select('id')
       .single();
 
-    if (error) throw error;
+    if (error) {
+      request.log.error({ email: data.email, error: error.message }, 'Registration failed: database error');
+      throw error;
+    }
 
+    request.log.info({ userId: user.id, email: data.email }, 'User registered successfully');
     const token = await reply.jwtSign({ sub: user.id }, { expiresIn: '1d' });
     return reply.status(201).send({ userId: user.id, token });
   }
 
   static async login(request: FastifyRequest, reply: FastifyReply) {
     const { email, password } = loginSchema.parse(request.body);
+
+    request.log.debug({ email }, 'Login attempt');
 
     const { data: user } = await supabase
       .from('users')
@@ -53,14 +62,17 @@ export class AuthController {
       .maybeSingle();
 
     if (!user) {
+      request.log.warn({ email }, 'Login failed: user not found');
       return reply.status(400).send({ message: 'Invalid credentials.' });
     }
 
     const valid = await argon2.verify(user.password_hash, password);
     if (!valid) {
+      request.log.warn({ email, userId: user.id }, 'Login failed: invalid password');
       return reply.status(400).send({ message: 'Invalid credentials.' });
     }
 
+    request.log.info({ userId: user.id, email }, 'User authenticated successfully');
     const token = await reply.jwtSign({ sub: user.id }, { expiresIn: '1d' });
     return reply.status(200).send({ token });
   }

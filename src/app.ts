@@ -5,6 +5,7 @@ import cors from '@fastify/cors';
 import { env } from './config/env';
 import { pinoConfig } from './config/logger';
 import { requestLoggerPlugin } from './middlewares/request-logger';
+import { logContextPlugin } from './middlewares/log-context';
 import { setLogger } from './lib/logger-instance';
 
 // Importacao das rotas
@@ -40,6 +41,9 @@ app.register(jwt, {
 
 // Plugin de logging de requisições
 app.register(requestLoggerPlugin);
+
+// Plugin de contexto de logging (correlationId, userId, etc)
+app.register(logContextPlugin);
 
 // Health API
 app.get('/health', async () => {

@@ -1,12 +1,11 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AnalyticsService } from './analytics.service';
-import { getLogger } from '../../lib/logger-instance';
 
 let analyticsService: AnalyticsService | null = null;
 
 function getAnalyticsService() {
   if (!analyticsService) {
-    analyticsService = new AnalyticsService(getLogger());
+    analyticsService = new AnalyticsService();
   }
   return analyticsService;
 }

@@ -3,21 +3,20 @@ import { supabase, getUserSupabase } from '../../lib/supabase';
 import { TransactionAIService, ExtractedTransaction } from './transactions.ai.service';
 import { InvoiceParserService } from '../invoices/invoice.parser.service';
 import { FileParser } from '../../lib/file-parser';
-import { getLogger } from '../../lib/logger-instance';
 
 let aiService: TransactionAIService | null = null;
 let parserService: InvoiceParserService | null = null;
 
 function getAIService() {
   if (!aiService) {
-    aiService = new TransactionAIService(getLogger());
+    aiService = new TransactionAIService();
   }
   return aiService;
 }
 
 function getParserService() {
   if (!parserService) {
-    parserService = new InvoiceParserService(getLogger());
+    parserService = new InvoiceParserService();
   }
   return parserService;
 }

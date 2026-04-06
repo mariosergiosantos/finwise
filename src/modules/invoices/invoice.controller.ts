@@ -1,6 +1,7 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { InvoiceParserService } from './invoice.parser.service';
-import { TransactionAIService } from '../transactions/transactions.ai.service';
+import { TransactionAIService, ExistingCategory } from '../transactions/transactions.ai.service';
+import { getUserSupabase, supabase } from '../../lib/supabase';
 
 const parserService = new InvoiceParserService();
 const aiService = new TransactionAIService();
@@ -80,12 +81,15 @@ export class InvoiceController {
    * POST /invoices/parse
    *
    * Recebe um arquivo PDF ou CSV de fatura de cartão de crédito,
-   * extrai as transações usando regex/pdf-parse, categoriza via Ollama,
-   * e retorna o JSON das transações para revisão no frontend.
+   * extrai as transações usando regex/pdf-parse, categoriza via esquema híbrido
+   * (Histórico + Cache + IA), e retorna o JSON das transações para revisão no frontend.
    *
    * Não salva nada no banco — o frontend salva no Supabase após revisão.
    */
   static async parse(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId, token } = request.user as { sub: string, token: string };
+    const client = token ? getUserSupabase(token) : supabase;
+
     let data: Awaited<ReturnType<typeof request.file>>;
     try {
       data = await request.file();
@@ -133,34 +137,43 @@ export class InvoiceController {
       });
     }
 
-    // Categoriza cada transação via Ollama (em paralelo, com limite de concorrência pra não explodir a API)
-    const CONCURRENCY = 3;
-    const results = [];
+    // Busca categorias do usuário (incluindo hierarquia) para a IA escolher
+    const { data: userCategories } = await client
+      .from('categories')
+      .select('id, name, parent_id')
+      .eq('user_id', userId);
 
-    for (let i = 0; i < extractedTransactions.length; i += CONCURRENCY) {
-      const batch = extractedTransactions.slice(i, i + CONCURRENCY);
-      const batchResults = await Promise.all(
-        batch.map(async (tx) => {
-          const categorization = await aiService.categorizeTransaction(
-            tx.rawDescription,
-            tx.rawAmount,
-            DEFAULT_CATEGORIES as any // Cast to any because the interface expects slightly different structure but it works
-          );
-          return {
-            description: tx.rawDescription,
-            amount: tx.rawAmount / 100, // converte centavos para reais
-            date: tx.date,
-            type: tx.type,
-            category: categorization.categoryName,
-            subCategory: categorization.subCategoryName,
-            confidence: categorization.confidence,
-            status: 'review' as const,
-            account: 'Importado',
-          };
-        })
-      );
-      results.push(...batchResults);
-    }
+    const categoriesToUse = (userCategories && userCategories.length > 0)
+      ? userCategories as ExistingCategory[]
+      : DEFAULT_CATEGORIES as ExistingCategory[];
+
+    // Converte para o formato esperado pelo categorizeTransactionsBatch
+    const transactionsToCategorize = extractedTransactions.map(tx => ({
+      description: tx.rawDescription,
+      amount: tx.rawAmount, // em centavos
+      date: tx.date
+    }));
+
+    // Categoriza em lote usando o serviço otimizado
+    const categorizedResults = await aiService.categorizeTransactionsBatch(
+      transactionsToCategorize,
+      userId,
+      client,
+      categoriesToUse
+    );
+
+    // Mapeia de volta para o formato esperado pelo frontend
+    const results = categorizedResults.map(res => ({
+      description: res.description,
+      amount: res.amount / 100, // converte centavos para reais
+      date: res.date,
+      type: res.type,
+      category: res.categoryName,
+      subCategory: res.subCategoryName,
+      confidence: res.confidence,
+      status: 'review' as const,
+      account: 'Importado',
+    }));
 
     return reply.status(200).send({
       fileName: data.filename,

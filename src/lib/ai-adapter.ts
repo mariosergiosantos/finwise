@@ -1,5 +1,7 @@
 import { geminiModel } from './gemini';
 import { ollamaClient, OLLAMA_MODEL } from './ollama';
+import type pino from 'pino';
+import { createLogger } from './logger';
 
 export interface AIResponse {
   text: string;
@@ -37,12 +39,14 @@ class OllamaProvider implements AIProvider {
 
 export class AIAdapter {
   private providers: AIProvider[];
+  private logger: any;
 
-  constructor() {
+  constructor(logger?: pino.Logger) {
     this.providers = [
       new GeminiProvider(),
       new OllamaProvider()
     ];
+    this.logger = logger ? createLogger(logger, 'ai-adapter') : null;
   }
 
   async generate(prompt: string, options?: { format?: 'json' }): Promise<AIResponse> {
@@ -50,18 +54,27 @@ export class AIAdapter {
 
     for (const provider of this.providers) {
       try {
-        console.log(`[AIAdapter] Tentando gerar conteúdo com: ${provider.name}`);
+        this.logger?.debug(`Attempting to generate content with provider: ${provider.name}`);
         const text = await provider.generate(prompt, options);
+        this.logger?.info(`Successfully generated content using ${provider.name}`);
         return { text, provider: provider.name };
       } catch (error: any) {
 
-        console.error(`[AIAdapter] Erro no provedor ${provider.name}:`, error.message);
+        this.logger?.warn(
+          { error: error.message, provider: provider.name },
+          `Error in provider ${provider.name}, attempting fallback`
+        );
         lastError = error;
         // Continua para o próximo provedor (fallback)
       }
     }
 
-    throw new Error(`[AIAdapter] Todos os provedores falharam. Último erro: ${lastError?.message}`);
+    const errorMessage = `All AI providers failed. Last error: ${lastError?.message}`;
+    this.logger?.error(
+      { error: lastError },
+      errorMessage
+    );
+    throw new Error(errorMessage);
   }
 }
 

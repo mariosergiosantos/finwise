@@ -1,5 +1,7 @@
 import { aiAdapter } from "../../lib/ai-adapter";
 import { supabase, getUserSupabase } from "../../lib/supabase";
+import type pino from 'pino';
+import { createLogger } from "../../lib/logger";
 
 
 export interface CategorizationResult {
@@ -23,6 +25,12 @@ export interface ExistingCategory {
 }
 
 export class TransactionAIService {
+  private logger: any;
+
+  constructor(logger?: pino.Logger) {
+    this.logger = logger ? createLogger(logger, 'transaction-ai-service') : null;
+  }
+
   /**
    * Extrai uma lista de transações a partir de um texto bruto de extrato (PDF/CSV).
    */
@@ -51,7 +59,7 @@ export class TransactionAIService {
 
     try {
       const { text: responseText, provider } = await aiAdapter.generate(prompt, { format: 'json' });
-      console.log(`[AI Extraction] Gerado via: ${provider}`);
+      this.logger?.info(`Transactions extracted via provider: ${provider}`);
 
 
       const jsonStart = responseText.indexOf('[');
@@ -64,7 +72,7 @@ export class TransactionAIService {
       const jsonStr = responseText.substring(jsonStart, jsonEnd + 1);
       return JSON.parse(jsonStr) as ExtractedTransaction[];
     } catch (error) {
-      console.error("Erro ao extrair transações via IA:", error);
+      this.logger?.error({ error }, "Error extracting transactions via AI");
       return []; // Retorna vazio em caso de erro crítico para não quebrar o fluxo
     }
   }
@@ -98,7 +106,7 @@ export class TransactionAIService {
 
     const match = data[0];
     if (match.category) {
-      console.log(`[Historical Match] Encontrado para: ${match.category}`);
+      this.logger?.debug({ category: match.category }, `Historical match found`);
       return {
         categoryName: match.category,
         subCategoryName: match.sub_category || undefined,
@@ -128,10 +136,10 @@ export class TransactionAIService {
 
       Estabelecimento/Descrição: "${cleanedDescription}"
       Valor: R$ ${(rawAmount / 100).toFixed(2)}
-      
+
       Categorias Pai disponíveis (USE APENAS ESTAS):
       ${mainCategories.map(c => `- ${c.name} (ID: ${c.id})`).join('\n')}
-      
+
       Subcategorias disponíveis (USE APENAS ESTAS):
       ${subCategories.map(s => {
       const parent = mainCategories.find(m => m.id === s.parent_id);
@@ -154,14 +162,14 @@ export class TransactionAIService {
       Não adicione texto explicativo, apenas o JSON.
     `;
 
-    console.log("Processando categorização via IA para:", cleanedDescription);
+    this.logger?.debug({ description: cleanedDescription, amount: rawAmount }, "Processing transaction categorization");
 
     try {
       const { text: responseText, provider } = await aiAdapter.generate(prompt, { format: 'json' });
-      console.log(`[AI Categorization] Gerado via: ${provider}`);
+      this.logger?.info({ provider }, `Transaction categorized via AI`);
       return this.parseAIResponse(responseText.trim());
     } catch (error) {
-      console.error("Falha final ao categorizar via AI:", error);
+      this.logger?.error({ error }, "Final failure during AI categorization");
       // Retorna uma classificação padrão caso todas as IAs falhem
       return {
         categoryName: "Outros",

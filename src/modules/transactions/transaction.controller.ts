@@ -3,9 +3,9 @@ import { supabase, getUserSupabase } from '../../lib/supabase';
 import { TransactionAIService } from './transactions.ai.service';
 import { FileParser } from '../../lib/file-parser';
 
-const aiService = new TransactionAIService();
-
 export class TransactionController {
+  private static aiService = new TransactionAIService();
+
   static async list(request: FastifyRequest, reply: FastifyReply) {
     const { page = '1', limit = '10', category_id, status } = request.query as any;
     const { sub: userId, token } = request.user as { sub: string, token: string };
@@ -44,12 +44,15 @@ export class TransactionController {
     const { sub: userId, token } = request.user as { sub: string, token: string };
     const client = token ? getUserSupabase(token) : supabase;
 
+    request.log.info({ filename: file.filename }, 'Processing file upload');
+
     // Extrai texto do arquivo
     const buffer = await file.toBuffer();
     const text = await FileParser.extractTextFromBuffer(buffer, file.filename);
 
     // Usa IA para extrair transações estruturadas do texto bruto
-    const extractedTransactions = await aiService.extractTransactionsFromText(text);
+    const extractedTransactions = await this.aiService.extractTransactionsFromText(text);
+    request.log.debug({ count: extractedTransactions.length }, 'Transactions extracted');
 
     // Busca categorias do usuário (incluindo hierarquia) para a IA escolher - limitando a 50 como solicitado
     const { data: categories } = await client
@@ -102,7 +105,7 @@ export class TransactionController {
         batchCache.set(trans.description, { category, subCategory });
       } else {
         // 3. Caso não tenha no histórico, usar IA
-        const aiResult = await aiService.categorizeTransaction(
+        const aiResult = await this.aiService.categorizeTransaction(
           trans.description,
           trans.amount * 100,
           categories ?? [],
@@ -131,7 +134,10 @@ export class TransactionController {
         .single();
 
       if (error) {
-        console.error("Erro ao inserir transação:", error);
+        request.log.error(
+          { error: error.message, description: trans.description },
+          'Error inserting transaction'
+        );
         continue;
       }
 
@@ -144,6 +150,7 @@ export class TransactionController {
       });
     }
 
+    request.log.info({ uploadedCount: results.length }, 'File upload completed successfully');
     return reply.send({ uploaded: results });
   }
 

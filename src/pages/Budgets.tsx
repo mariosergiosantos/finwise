@@ -57,11 +57,11 @@ export default function Budgets() {
 
   const budgetItems: BudgetDisplay[] = isLoggedIn
     ? (dbBudgets || []).map(b => ({
-        id: b.id,
-        category: b.category,
-        limit: Number(b.monthly_limit),
-        spent: spending?.[b.category] ?? 0,
-      }))
+      id: b.id,
+      category: b.category,
+      limit: Number(b.monthly_limit),
+      spent: spending?.[b.category] ?? 0,
+    }))
     : mockBudgets.map(b => ({ id: b.id, category: b.category, limit: b.limit, spent: b.spent }));
 
   const totalBudgeted = budgetItems.reduce((s, b) => s + b.limit, 0);
@@ -136,10 +136,6 @@ export default function Budgets() {
                   <div>
                     <p className="text-xs text-muted-foreground">Total Gasto</p>
                     <p className="text-lg font-heading font-bold text-negative">{formatCurrency(totalSpent)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Orçamento Diário Ideal</p>
-                    <p className="text-lg font-heading font-bold text-foreground">{formatCurrency(totalBudgeted / daysInMonth)}</p>
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground">Gasto Diário Real</p>

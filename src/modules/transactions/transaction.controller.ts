@@ -1,19 +1,28 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { supabase, getUserSupabase } from '../../lib/supabase';
-import { TransactionAIService } from './transactions.ai.service';
+import { TransactionAIService, ExtractedTransaction } from './transactions.ai.service';
+import { InvoiceParserService } from '../invoices/invoice.parser.service';
 import { FileParser } from '../../lib/file-parser';
 import { getLogger } from '../../lib/logger-instance';
 
-export class TransactionController {
-  private static _aiService: TransactionAIService | null = null;
+let aiService: TransactionAIService | null = null;
+let parserService: InvoiceParserService | null = null;
 
-  private static get aiService() {
-    if (!this._aiService) {
-      this._aiService = new TransactionAIService(getLogger());
-    }
-    return this._aiService;
+function getAIService() {
+  if (!aiService) {
+    aiService = new TransactionAIService(getLogger());
   }
+  return aiService;
+}
 
+function getParserService() {
+  if (!parserService) {
+    parserService = new InvoiceParserService(getLogger());
+  }
+  return parserService;
+}
+
+export class TransactionController {
   static async list(request: FastifyRequest, reply: FastifyReply) {
     const { page = '1', limit = '10', category_id, status } = request.query as any;
     const { sub: userId, token } = request.user as { sub: string, token: string };
@@ -54,89 +63,65 @@ export class TransactionController {
 
     request.log.info({ filename: file.filename }, 'Processing file upload');
 
-    // Extrai texto do arquivo
+    // Estratégia de extração híbrida: Primeiro tenta via Regex (ParserService)
+    // Se falhar ou vier vazio, tenta via IA (mais caro/lento).
     const buffer = await file.toBuffer();
-    const text = await FileParser.extractTextFromBuffer(buffer, file.filename);
+    let extractedTransactions: ExtractedTransaction[] = [];
 
-    // Usa IA para extrair transações estruturadas do texto bruto
-    const extractedTransactions = await this.aiService.extractTransactionsFromText(text);
-    request.log.debug({ count: extractedTransactions.length }, 'Transactions extracted');
+    try {
+      const parsed = await getParserService().parse(buffer, file.mimetype, file.filename);
+      extractedTransactions = parsed.map(p => ({
+        description: p.rawDescription,
+        amount: p.rawAmount, // centavos
+        date: p.date,
+      }));
+      request.log.debug({ count: extractedTransactions.length }, 'Transactions extracted via parser');
+    } catch (err) {
+      request.log.warn({ error: (err as any)?.message }, 'Parser determinístico falhou, tentando via IA...');
+    }
 
-    // Busca categorias do usuário (incluindo hierarquia) para a IA escolher - limitando a 50 como solicitado
+    if (extractedTransactions.length === 0) {
+      const text = await FileParser.extractTextFromBuffer(buffer, file.filename);
+      extractedTransactions = await getAIService().extractTransactionsFromText(text);
+      // O extractTransactionsFromText da IA já retorna amount como float (reais) em alguns casos,
+      // mas o categorizeTransactionsBatch espera centavos.
+      // Ajuste: O prompt da IA diz "number (ex: -150.50)".
+      extractedTransactions = extractedTransactions.map(t => ({
+        ...t,
+        amount: Math.round(t.amount * 100)
+      }));
+      request.log.debug({ count: extractedTransactions.length }, 'Transactions extracted via AI');
+    }
+
+    // Busca categorias do usuário
     const { data: categories } = await client
       .from('categories')
       .select('id, name, parent_id')
       .eq('user_id', userId)
       .limit(50);
 
+    // Categoriza em lote usando o serviço centralizado e otimizado
+    const categorized = await getAIService().categorizeTransactionsBatch(
+      extractedTransactions,
+      userId,
+      client,
+      categories ?? []
+    );
+
     const results = [];
-    const batchCache = new Map<string, { category: string, subCategory?: string }>();
 
-    // Otimização: Buscar histórico para todas as descrições únicas de uma vez só (evita N+1 queries)
-    const uniqueDescriptions = Array.from(new Set(extractedTransactions.map(t => t.description)));
-    const { data: historicalData } = await client
-      .from('transactions')
-      .select('description, category, sub_category')
-      .eq('user_id', userId)
-      .in('description', uniqueDescriptions)
-      .order('transaction_date', { ascending: false });
-
-    // Mapear o histórico mais recente para cada descrição
-    const historyMap = new Map<string, { category: string, subCategory: string }>();
-    if (historicalData) {
-      for (const item of historicalData) {
-        if (!historyMap.has(item.description)) {
-          historyMap.set(item.description, {
-            category: item.category,
-            subCategory: item.sub_category || 'Geral'
-          });
-        }
-      }
-    }
-
-    for (const trans of extractedTransactions) {
-      let category = 'Outros';
-      let subCategory = 'Geral';
-      let confidence = 1.0;
-
-      // 1. Verificar Cache de Lote (mesmo estabelecimento no mesmo upload)
-      if (batchCache.has(trans.description)) {
-        const cached = batchCache.get(trans.description)!;
-        category = cached.category;
-        subCategory = cached.subCategory || 'Geral';
-      } else if (historyMap.has(trans.description)) {
-        // 2. Usar Histórico pré-carregado
-        const historical = historyMap.get(trans.description)!;
-        category = historical.category;
-        subCategory = historical.subCategory;
-        // Alimentar o cache de lote para próximas transações iguais no mesmo upload
-        batchCache.set(trans.description, { category, subCategory });
-      } else {
-        // 3. Caso não tenha no histórico, usar IA
-        const aiResult = await this.aiService.categorizeTransaction(
-          trans.description,
-          trans.amount * 100,
-          categories ?? [],
-        );
-        category = aiResult.categoryName;
-        subCategory = aiResult.subCategoryName || 'Geral';
-        confidence = aiResult.confidence;
-
-        // Alimentar o cache de lote para próximas transações iguais no mesmo upload
-        batchCache.set(trans.description, { category, subCategory });
-      }
-
+    for (const trans of categorized) {
       const { data: trx, error } = await client
         .from('transactions')
         .insert({
           user_id: userId,
-          amount: Math.abs(trans.amount),
-          type: trans.amount >= 0 ? 'income' : 'expense',
+          amount: Math.abs(trans.amount) / 100, // Converte para reais para o banco (assumindo que o banco guarda float/decimal)
+          type: trans.type,
           transaction_date: trans.date || new Date().toISOString().split('T')[0],
           description: trans.description,
           status: 'confirmed',
-          category: category,
-          sub_category: subCategory,
+          category: trans.categoryName,
+          sub_category: trans.subCategoryName,
         })
         .select('id')
         .single();
@@ -152,9 +137,9 @@ export class TransactionController {
       results.push({
         transactionId: trx.id,
         description: trans.description,
-        suggestedCategory: category,
-        suggestedSubCategory: subCategory,
-        confidence: confidence,
+        suggestedCategory: trans.categoryName,
+        suggestedSubCategory: trans.subCategoryName,
+        confidence: trans.confidence,
       });
     }
 

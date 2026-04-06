@@ -2,6 +2,7 @@ import { aiAdapter } from "../../lib/ai-adapter";
 import { supabase, getUserSupabase } from "../../lib/supabase";
 import type pino from 'pino';
 import { createLogger } from "../../lib/logger";
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 
 export interface CategorizationResult {
@@ -12,7 +13,7 @@ export interface CategorizationResult {
   confidence: number;
 }
 
-interface ExtractedTransaction {
+export interface ExtractedTransaction {
   description: string;
   amount: number;
   date?: string;
@@ -22,6 +23,13 @@ export interface ExistingCategory {
   id: string;
   name: string;
   parent_id?: string | null;
+}
+
+export interface CategorizedResult extends CategorizationResult {
+  description: string;
+  amount: number;
+  date?: string;
+  type?: 'expense' | 'income';
 }
 
 export class TransactionAIService {
@@ -115,6 +123,115 @@ export class TransactionAIService {
     }
 
     return null;
+  }
+
+  /**
+   * Categoriza um lote de transações usando um esquema híbrido:
+   * 1. Cache em memória para o mesmo lote (mesma descrição).
+   * 2. Histórico no banco de dados (última classificação daquela descrição).
+   * 3. IA como fallback final.
+   */
+  async categorizeTransactionsBatch(
+    transactions: ExtractedTransaction[],
+    userId: string,
+    client: SupabaseClient,
+    categories: ExistingCategory[]
+  ): Promise<CategorizedResult[]> {
+    const results: CategorizedResult[] = [];
+    const batchCache = new Map<string, { categoryName: string, subCategoryName: string, categoryId?: string, subCategoryId?: string }>();
+
+    // Otimização: Buscar histórico para todas as descrições únicas de uma vez só
+    const uniqueDescriptions = Array.from(new Set(transactions.map(t => t.description)));
+
+    const { data: historicalData } = await client
+      .from('transactions')
+      .select('description, category, sub_category')
+      .eq('user_id', userId)
+      .in('description', uniqueDescriptions)
+      .order('transaction_date', { ascending: false });
+
+    // Mapear o histórico mais recente para cada descrição
+    const historyMap = new Map<string, { categoryName: string, subCategoryName: string }>();
+    if (historicalData) {
+      for (const item of historicalData) {
+        if (!historyMap.has(item.description)) {
+          historyMap.set(item.description, {
+            categoryName: item.category,
+            subCategoryName: item.sub_category || 'Geral'
+          });
+        }
+      }
+    }
+
+    // Processamento em lotes para a IA (se necessário) para evitar sobrecarga
+    const CONCURRENCY = 3;
+
+    for (let i = 0; i < transactions.length; i += CONCURRENCY) {
+      const batch = transactions.slice(i, i + CONCURRENCY);
+
+      const batchResults = await Promise.all(batch.map(async (trans) => {
+        let categoryName = 'Outros';
+        let subCategoryName = 'Geral';
+        let categoryId: string | undefined = undefined;
+        let subCategoryId: string | undefined = undefined;
+        let confidence = 1.0;
+
+        // 1. Verificar Cache de Lote (mesmo estabelecimento no mesmo upload)
+        if (batchCache.has(trans.description)) {
+          const cached = batchCache.get(trans.description)!;
+          categoryName = cached.categoryName;
+          subCategoryName = cached.subCategoryName;
+          categoryId = cached.categoryId;
+          subCategoryId = cached.subCategoryId;
+        }
+        // 2. Usar Histórico pré-carregado do banco
+        else if (historyMap.has(trans.description)) {
+          const historical = historyMap.get(trans.description)!;
+          categoryName = historical.categoryName;
+          subCategoryName = historical.subCategoryName;
+
+          // Tentar encontrar os IDs das categorias correspondentes nos nomes do histórico
+          const cat = categories.find(c => c.name === categoryName && !c.parent_id);
+          if (cat) {
+            categoryId = cat.id;
+            const subCat = categories.find(c => c.name === subCategoryName && c.parent_id === cat.id);
+            if (subCat) subCategoryId = subCat.id;
+          }
+
+          batchCache.set(trans.description, { categoryName, subCategoryName, categoryId, subCategoryId });
+        }
+        // 3. Caso não tenha no histórico, usar IA
+        else {
+          const aiResult = await this.categorizeTransaction(
+            trans.description,
+            trans.amount,
+            categories,
+          );
+          categoryName = aiResult.categoryName;
+          subCategoryName = aiResult.subCategoryName || 'Geral';
+          categoryId = aiResult.categoryId || undefined;
+          subCategoryId = aiResult.subCategoryId || undefined;
+          confidence = aiResult.confidence;
+
+          // Alimentar o cache de lote
+          batchCache.set(trans.description, { categoryName, subCategoryName, categoryId, subCategoryId });
+        }
+
+        return {
+          ...trans,
+          categoryName,
+          subCategoryName,
+          categoryId,
+          subCategoryId,
+          confidence,
+          type: trans.amount >= 0 ? 'income' : 'expense' as const
+        };
+      }));
+
+      results.push(...batchResults);
+    }
+
+    return results;
   }
 
   /**

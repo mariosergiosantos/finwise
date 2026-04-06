@@ -2,7 +2,6 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { supabase, getUserSupabase } from '../../lib/supabase';
 import { TransactionAIService } from './transactions.ai.service';
 import { FileParser } from '../../lib/file-parser';
-import { DEFAULT_CATEGORIES } from './categories';
 
 const aiService = new TransactionAIService();
 

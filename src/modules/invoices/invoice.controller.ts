@@ -11,7 +11,7 @@ export class InvoiceController {
    * POST /invoices/parse
    *
    * Recebe um arquivo PDF ou CSV de fatura de cartão de crédito,
-   * extrai as transações usando regex/pdf-parse, categoriza via Ollama,
+   * extrai as transações usando regex/pdf-parse, categoriza via IA,
    * e retorna o JSON das transações para revisão no frontend.
    *
    * Não salva nada no banco — o frontend salva no Supabase após revisão.

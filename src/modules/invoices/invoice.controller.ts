@@ -2,9 +2,24 @@ import { FastifyReply, FastifyRequest } from 'fastify';
 import { InvoiceParserService } from './invoice.parser.service';
 import { TransactionAIService } from '../transactions/transactions.ai.service';
 import { DEFAULT_CATEGORIES } from '../transactions/categories';
+import { getLogger } from '../../lib/logger-instance';
 
-const parserService = new InvoiceParserService();
-const aiService = new TransactionAIService();
+let parserService: InvoiceParserService | null = null;
+let aiService: TransactionAIService | null = null;
+
+function getParserService() {
+  if (!parserService) {
+    parserService = new InvoiceParserService(getLogger());
+  }
+  return parserService;
+}
+
+function getAIService() {
+  if (!aiService) {
+    aiService = new TransactionAIService(getLogger());
+  }
+  return aiService;
+}
 
 export class InvoiceController {
   /**
@@ -45,7 +60,7 @@ export class InvoiceController {
 
     let extractedTransactions;
     try {
-      extractedTransactions = await parserService.parse(
+      extractedTransactions = await getParserService().parse(
         fileBuffer,
         data.mimetype,
         data.filename
@@ -72,7 +87,7 @@ export class InvoiceController {
       const batch = extractedTransactions.slice(i, i + CONCURRENCY);
       const batchResults = await Promise.all(
         batch.map(async (tx) => {
-          const categorization = await aiService.categorizeTransaction(
+          const categorization = await getAIService().categorizeTransaction(
             tx.rawDescription,
             tx.rawAmount,
             DEFAULT_CATEGORIES

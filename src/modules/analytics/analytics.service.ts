@@ -9,8 +9,8 @@ import { createLogger } from '../../lib/logger';
 export class AnalyticsService {
   private logger: any;
 
-  constructor(logger?: pino.Logger) {
-    this.logger = logger ? createLogger(logger, 'analytics-service') : null;
+  constructor(logger: pino.Logger) {
+    this.logger = createLogger(logger, 'analytics-service');
   }
 
   /**

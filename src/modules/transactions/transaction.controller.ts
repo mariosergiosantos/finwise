@@ -2,9 +2,17 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { supabase, getUserSupabase } from '../../lib/supabase';
 import { TransactionAIService } from './transactions.ai.service';
 import { FileParser } from '../../lib/file-parser';
+import { getLogger } from '../../lib/logger-instance';
 
 export class TransactionController {
-  private static aiService = new TransactionAIService();
+  private static _aiService: TransactionAIService | null = null;
+
+  private static get aiService() {
+    if (!this._aiService) {
+      this._aiService = new TransactionAIService(getLogger());
+    }
+    return this._aiService;
+  }
 
   static async list(request: FastifyRequest, reply: FastifyReply) {
     const { page = '1', limit = '10', category_id, status } = request.query as any;

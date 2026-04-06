@@ -27,8 +27,8 @@ export interface ExistingCategory {
 export class TransactionAIService {
   private logger: any;
 
-  constructor(logger?: pino.Logger) {
-    this.logger = logger ? createLogger(logger, 'transaction-ai-service') : null;
+  constructor(logger: pino.Logger) {
+    this.logger = createLogger(logger, 'transaction-ai-service');
   }
 
   /**

@@ -12,7 +12,7 @@ export interface ExtractedTransaction {
 
 @Logged('InvoiceParser')
 export class InvoiceParserService {
-  private logger: ContextualLogger;
+  private logger!: ContextualLogger;
 
   /**
    * Detecta o tipo de arquivo e delega para o parser correto.

@@ -109,7 +109,23 @@ const { data } = await supabase.from('transactions')...
 
 ---
 
-## 9. IA (AI Adapter)
+## 9. Testes Unitários
+
+- Unit tests usam **Jest** para validar controladores e serviços isoladamente.
+- Mocks compartilhados são mantidos em `src/test/mocks/` para:
+  - Supabase (`supabase.mock.ts`)
+  - Fastify request/reply (`fastify.mock.ts`)
+  - AI Adapter (`ai-adapter.mock.ts`)
+- Controladores são testados injetando serviços falsos e substituindo chamadas externas de bancos ou IA por mocks.
+- O padrão recomendado é manter os mocks consistentes com a cadeia de chamadas do Supabase e evitar dependências reais no banco de dados.
+- Os testes de controladores focam em:
+  - resgate de dados e transformação de resposta
+  - tratamento de erros e fluxo de validação
+  - integração do serviço com o cliente Supabase mockado
+
+---
+
+## 10. IA (AI Adapter)
 
 - A classe `AIAdapter` implementa um padrão de **fallback em cadeia**: tenta Gemini primeiro, depois Ollama.
 - **Nunca** chame `geminiModel` ou `ollamaClient` diretamente nos módulos — sempre use `aiAdapter.generate(prompt, options)` ou `getAIAdapter()`.

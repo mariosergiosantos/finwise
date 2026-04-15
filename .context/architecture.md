@@ -126,6 +126,15 @@ investment.routes.ts
 - Tabela: `investments`.
 - Campos principais: `name`, `type`, `institution`, `amount`, `current_value`, `rate`, `rate_type`, `start_date`, `end_date`, `status`.
 
+### Testes Unitários (Arquitetura de Testes)
+- A camada de testes unitários usa **Jest** com mocks isolados para serviços e clientes externos.
+- Arquivos de mock compartilhados foram adicionados em `src/test/mocks/` para:
+  - Supabase (`supabase.mock.ts`)
+  - Fastify request/reply (`fastify.mock.ts`)
+  - AI Adapter (`ai-adapter.mock.ts`)
+- Os controladores são testados isoladamente, injetando serviços e substituindo chamadas de banco/IA por mocks.
+- A solução atual documenta a abordagem de manter mocks reutilizáveis e consistentes com a cadeia de chamadas do Supabase.
+
 ### `/financings` — Financiamentos e Dívidas
 ```
 financing.routes.ts

@@ -1,6 +1,41 @@
 # progress.md — Estado do Projeto (FinWise Hub Backend)
 
-> Última atualização: 2026-04-11. Revisar manualmente conforme o projeto avançar.
+> Última atualização: 2026-04-14. Revisar manualmente conforme o projeto avançar.
+
+---
+
+## 🔧 Alterações recentes não comitadas
+
+> Estas alterações foram identificadas no workspace e ainda não estão comitadas.
+
+- Em progresso: correção de testes unitários de controladores e padronização de mocks compartidos.
+- Novos mocks de teste criados:
+  - `src/test/mocks/supabase.mock.ts`
+  - `src/test/mocks/fastify.mock.ts`
+  - `src/test/mocks/ai-adapter.mock.ts`
+- Testes de controlador atualizados:
+  - `src/modules/analytics/analytics.controller.test.ts`
+  - `src/modules/auth/auth.controller.test.ts`
+  - `src/modules/financings/financing.controller.test.ts`
+  - `src/modules/investments/investment.controller.test.ts`
+  - `src/modules/invoices/invoice.controller.test.ts`
+  - `src/modules/transactions/transaction.controller.test.ts`
+- Ajustes de implementação relacionados a IA e Supabase:
+  - `src/lib/ai-adapter.ts`
+  - `src/lib/ollama.ts`
+  - `src/modules/analytics/analytics.service.ts`
+  - `src/modules/invoices/invoice.parser.service.ts`
+  - `src/modules/transactions/transactions.ai.service.ts`
+- Arquivos de configuração adicionados ou modificados:
+  - `.aiexclude`
+  - `.env.test`
+  - `.vscode/tasks.json`
+  - `jest.config.js`
+  - `jest.setup.ts`
+  - `package-lock.json`
+  - `package.json`
+  - `tsconfig.json`
+  - `tsconfig.test.json`
 
 ---
 

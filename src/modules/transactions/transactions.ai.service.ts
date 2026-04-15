@@ -34,7 +34,7 @@ export interface CategorizedResult extends CategorizationResult {
 
 @Logged('TransactionAI')
 export class TransactionAIService {
-  private logger: ContextualLogger;
+  private logger!: ContextualLogger;
 
   /**
    * Extrai uma lista de transações a partir de um texto bruto de extrato (PDF/CSV).
@@ -265,6 +265,8 @@ export class TransactionAIService {
           );
         }
 
+        const transactionType: 'income' | 'expense' = trans.amount >= 0 ? 'income' : 'expense';
+
         batchResults.push({
           ...trans,
           categoryName,
@@ -272,7 +274,7 @@ export class TransactionAIService {
           categoryId,
           subCategoryId,
           confidence,
-          type: trans.amount >= 0 ? 'income' : 'expense' as const
+          type: transactionType,
         });
       }
 

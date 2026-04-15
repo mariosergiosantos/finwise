@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "tsx watch --env-file=.env src/server.ts",
     "start": "node build/server.js",
-    "build": "tsc"
+    "build": "tsc",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage"
   },
   "keywords": [],
   "author": "",
@@ -27,9 +30,12 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
-    "@types/node": "^25.5.0",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^25.6.0",
     "@types/pdf-parse": "^1.1.5",
+    "jest": "^30.3.0",
     "pino-pretty": "^13.1.3",
+    "ts-jest": "^29.4.9",
     "tsx": "^4.21.0",
     "typescript": "^6.0.2"
   }

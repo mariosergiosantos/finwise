@@ -29,19 +29,23 @@ class OllamaProvider implements AIProvider {
   async generate(prompt: string, options?: { format?: 'json' }): Promise<string> {
     const response = await ollamaClient.generate({
       model: OLLAMA_MODEL,
-      prompt: prompt,
+      prompt,
       stream: false,
       format: options?.format,
-    });
+    } as any);
 
-    return response.response;
+    if (response && typeof response === 'object' && 'response' in response) {
+      return (response as any).response;
+    }
+
+    return String(response);
   }
 }
 
 @Logged('AIAdapter')
 export class AIAdapter {
   private providers: AIProvider[];
-  private logger: ContextualLogger;
+  private logger!: ContextualLogger;
 
   constructor() {
     this.providers = [

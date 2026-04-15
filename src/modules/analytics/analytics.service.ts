@@ -8,7 +8,7 @@ import type { ContextualLogger } from '../../lib/logger';
 
 @Logged('Analytics')
 export class AnalyticsService {
-  private logger: ContextualLogger;
+  private logger!: ContextualLogger;
 
   /**
    * Módulo 1: Análise Gastos Fixos vs. Variáveis (Regra 50-30-20)

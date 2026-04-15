@@ -16,6 +16,13 @@ export async function transactionRoutes(app: FastifyInstance) {
     }
   }, TransactionController.list);
 
-  typedApp.post('/upload', TransactionController.upload);
+  typedApp.post('/upload', {
+    config: {
+      rateLimit: {
+        max: 10,
+        timeWindow: '1 hour'
+      }
+    }
+  }, TransactionController.upload);
   typedApp.get('/dashboard/stats', TransactionController.stats);
 }

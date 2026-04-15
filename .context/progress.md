@@ -74,7 +74,7 @@
 - [ ] **Autenticação dual (inconsistência)**: `auth.controller.ts` usa JWT customizado, enquanto `verifyJWT` foca em tokens Supabase. Alinhar para consistência.
 
 ### Média Prioridade
-- [ ] **Rate limiting**: Sem proteção contra abuso nas rotas públicas (`/auth/register`, `/auth/login`) e nas rotas de IA.
+- [x] **Rate limiting**: Proteção ativa contra abuso nas rotas públicas (`/auth/register`, `/auth/login`), nas rotas de geração de Insights de IA e no endpoint de processamento de extratos. Aplicando HTTP 429 nativamente.
 - [ ] **Paginação nos filtros de analytics**: `getSaaSHunter` carrega todos os registros dos últimos 90 dias sem paginação — pode ser pesado.
 - [ ] **Categorias hardcoded**: O mapeamento da regra 50-30-20 usa categorias fixas em português. Deveria ser dinâmico ou configurável.
 

@@ -2,6 +2,7 @@ import fastify from 'fastify';
 import multipart from '@fastify/multipart';
 import jwt from '@fastify/jwt';
 import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
 import { env } from './config/env';
 import { pinoConfig } from './config/logger';
 import { requestLoggerPlugin } from './middlewares/request-logger';
@@ -47,6 +48,17 @@ app.register(jwt, {
   secret: env.JWT_SECRET
 });
 
+app.register(rateLimit, {
+  global: false,
+  errorResponseBuilder: function (request, context) {
+    return {
+      statusCode: 429,
+      error: 'Too Many Requests',
+      message: `Muitas requisições. Tente novamente em: ${context.after}`
+    }
+  }
+});
+
 // Plugin de logging de requisições
 app.register(requestLoggerPlugin);
 
@@ -72,6 +84,10 @@ app.setErrorHandler((error, _, reply) => {
     return reply.status(400).send({ message: 'Validation Error', errors: err.validation });
   }
   
+  if (err.statusCode) {
+    return reply.status(err.statusCode).send(err);
+  }
+
   if (env.NODE_ENV !== 'production') {
     app.log.error(error);
   }

@@ -33,6 +33,13 @@ export async function analyticsRoutes(app: FastifyInstance) {
 
   // Endpoint: Insights de IA (Listar e Gerar)
   typedApp.get('/ai-insights', AnalyticsController.getInsights);
-  typedApp.post('/ai-insights/generate', AnalyticsController.generateInsights);
+  typedApp.post('/ai-insights/generate', {
+    config: {
+      rateLimit: {
+        max: 5,
+        timeWindow: '1 hour'
+      }
+    }
+  }, AnalyticsController.generateInsights);
 }
 

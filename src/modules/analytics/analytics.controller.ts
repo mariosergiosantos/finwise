@@ -1,5 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import { AnalyticsService } from './analytics.service';
+import { analyticsQuerySchema } from './analytics.schema';
 
 let analyticsService: AnalyticsService | null = null;
 
@@ -14,17 +16,14 @@ export class AnalyticsController {
   /**
    * GET /analytics/financial-rule?month=X&year=Y
    */
-  static async getFinancialRule(request: FastifyRequest, reply: FastifyReply) {
-    const { month, year } = request.query as { month?: string, year?: string };
-    const userId = (request.user as any).sub;
-
-    const now = new Date();
-    const targetMonth = month ? parseInt(month) : now.getMonth() + 1;
-    const targetYear = year ? parseInt(year) : now.getFullYear();
-
+  static async getFinancialRule(
+    request: FastifyRequest<{ Querystring: z.infer<typeof analyticsQuerySchema> }>,
+    reply: FastifyReply
+  ) {
     try {
+      const { month, year } = analyticsQuerySchema.parse(request.query);
       const user = request.user as { sub: string, token: string };
-      const result = await getAnalyticsService().getRule503020(user.sub, targetMonth, targetYear, user.token);
+      const result = await getAnalyticsService().getRule503020(user.sub, month, year, user.token);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);
@@ -51,17 +50,14 @@ export class AnalyticsController {
   /**
    * GET /analytics/budget-variance?month=X&year=Y
    */
-  static async getBudgetVariance(request: FastifyRequest, reply: FastifyReply) {
-    const { month, year } = request.query as { month?: string, year?: string };
-    const userId = (request.user as any).sub;
-
-    const now = new Date();
-    const targetMonth = month ? parseInt(month) : now.getMonth() + 1;
-    const targetYear = year ? parseInt(year) : now.getFullYear();
-
+  static async getBudgetVariance(
+    request: FastifyRequest<{ Querystring: z.infer<typeof analyticsQuerySchema> }>,
+    reply: FastifyReply
+  ) {
     try {
+      const { month, year } = analyticsQuerySchema.parse(request.query);
       const user = request.user as { sub: string, token: string };
-      const result = await getAnalyticsService().getBudgetVariance(user.sub, targetMonth, targetYear, user.token);
+      const result = await getAnalyticsService().getBudgetVariance(user.sub, month, year, user.token);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);

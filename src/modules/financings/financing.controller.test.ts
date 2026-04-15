@@ -9,6 +9,10 @@ jest.mock('../../lib/supabase', () => ({
 
 import { getUserSupabase } from '../../lib/supabase';
 
+const MOCK_ID = '550e8400-e29b-41d4-a716-446655440000';
+const MOCK_ID_2 = '550e8400-e29b-41d4-a716-446655440001';
+const MOCK_ID_999 = '550e8400-e29b-41d4-a716-446655440999';
+
 describe('FinancingController', () => {
   let mockSupabase: MockSupabaseClient;
   let mockRequest: any;
@@ -26,8 +30,8 @@ describe('FinancingController', () => {
   describe('list', () => {
     it('should return paginated financings list', async () => {
       const mockData = [
-        { id: '1', name: 'Financing 1', total_amount: 10000 },
-        { id: '2', name: 'Financing 2', total_amount: 20000 },
+        { id: MOCK_ID, name: 'Financing 1', total_amount: 10000 },
+        { id: MOCK_ID_2, name: 'Financing 2', total_amount: 20000 },
       ];
 
       mockSupabase.response = { data: mockData, count: 2, error: null };
@@ -64,20 +68,20 @@ describe('FinancingController', () => {
 
   describe('getById', () => {
     it('should return financing by id', async () => {
-      const mockFinancing = { id: '1', name: 'Financing 1', total_amount: 10000 };
+      const mockFinancing = { id: MOCK_ID, name: 'Financing 1', total_amount: 10000 };
 
       mockSupabase.single.mockResolvedValue({ data: mockFinancing, error: null });
-      mockRequest.params = { id: '1' };
+      mockRequest.params = { id: MOCK_ID };
 
       await FinancingController.getById(mockRequest, mockReply);
 
-      expect(mockSupabase.eq).toHaveBeenCalledWith('id', '1');
+      expect(mockSupabase.eq).toHaveBeenCalledWith('id', MOCK_ID);
       expect(mockReply.send).toHaveBeenCalledWith(mockFinancing);
     });
 
     it('should throw error when financing not found', async () => {
       mockSupabase.single.mockResolvedValue({ data: null, error: new Error('Not found') });
-      mockRequest.params = { id: '999' };
+      mockRequest.params = { id: MOCK_ID_999 };
 
       await expect(FinancingController.getById(mockRequest, mockReply)).rejects.toThrow('Not found');
     });
@@ -91,9 +95,11 @@ describe('FinancingController', () => {
         institution: 'Bank',
         total_amount: 50000,
         monthly_payment: 1000,
+        interest_rate: 5.5,
+        installments_total: 24,
       };
 
-      const mockCreated = { id: '1', ...financingData };
+      const mockCreated = { id: MOCK_ID, ...financingData };
 
       mockSupabase.single.mockResolvedValue({ data: mockCreated, error: null });
       mockRequest.body = financingData;
@@ -106,9 +112,16 @@ describe('FinancingController', () => {
     });
 
     it('should set default values when not provided', async () => {
-      const financingData = { name: 'Test', total_amount: 10000 };
+      const financingData = { 
+        name: 'Test', 
+        total_amount: 10000,
+        institution: 'Test Bank',
+        monthly_payment: 500,
+        interest_rate: 1.0,
+        installments_total: 12,
+      };
 
-      mockSupabase.single.mockResolvedValue({ data: { id: '1', ...financingData }, error: null });
+      mockSupabase.single.mockResolvedValue({ data: { id: MOCK_ID, ...financingData }, error: null });
       mockRequest.body = financingData;
 
       await FinancingController.create(mockRequest, mockReply);
@@ -126,15 +139,15 @@ describe('FinancingController', () => {
   describe('update', () => {
     it('should update financing', async () => {
       const updateData = { name: 'Updated Name' };
-      const mockUpdated = { id: '1', ...updateData };
+      const mockUpdated = { id: MOCK_ID, ...updateData };
 
       mockSupabase.single.mockResolvedValue({ data: mockUpdated, error: null });
-      mockRequest.params = { id: '1' };
+      mockRequest.params = { id: MOCK_ID };
       mockRequest.body = updateData;
 
       await FinancingController.update(mockRequest, mockReply);
 
-      expect(mockSupabase.update).toHaveBeenCalledWith(updateData);
+      expect(mockSupabase.update).toHaveBeenCalledWith(expect.objectContaining(updateData));
       expect(mockReply.send).toHaveBeenCalledWith(mockUpdated);
     });
   });
@@ -143,7 +156,7 @@ describe('FinancingController', () => {
     it('should delete financing', async () => {
       mockSupabase.response = { error: null };
 
-      mockRequest.params = { id: '1' };
+      mockRequest.params = { id: MOCK_ID };
 
       await FinancingController.delete(mockRequest, mockReply);
 
@@ -191,7 +204,7 @@ describe('FinancingController', () => {
   describe('payInstallment', () => {
     it('should register installment payment', async () => {
       const mockFinancing = {
-        id: '1',
+        id: MOCK_ID,
         installments_paid: 5,
         installments_total: 10,
         outstanding_amount: 5000,
@@ -207,7 +220,7 @@ describe('FinancingController', () => {
 
       mockSupabase.single.mockResolvedValueOnce({ data: mockFinancing, error: null });
       mockSupabase.single.mockResolvedValueOnce({ data: mockUpdated, error: null });
-      mockRequest.params = { id: '1' };
+      mockRequest.params = { id: MOCK_ID };
 
       await FinancingController.payInstallment(mockRequest, mockReply);
 
@@ -222,7 +235,7 @@ describe('FinancingController', () => {
 
     it('should change status to paid_off when all installments are paid', async () => {
       const mockFinancing = {
-        id: '1',
+        id: MOCK_ID,
         installments_paid: 9,
         installments_total: 10,
         outstanding_amount: 500,
@@ -239,7 +252,7 @@ describe('FinancingController', () => {
 
       mockSupabase.single.mockResolvedValueOnce({ data: mockFinancing, error: null });
       mockSupabase.single.mockResolvedValueOnce({ data: mockUpdated, error: null });
-      mockRequest.params = { id: '1' };
+      mockRequest.params = { id: MOCK_ID };
 
       await FinancingController.payInstallment(mockRequest, mockReply);
 
@@ -252,7 +265,7 @@ describe('FinancingController', () => {
 
     it('should return 404 when financing not found', async () => {
       mockSupabase.single.mockResolvedValueOnce({ data: null, error: null });
-      mockRequest.params = { id: '999' };
+      mockRequest.params = { id: MOCK_ID_999 };
 
       await FinancingController.payInstallment(mockRequest, mockReply);
 

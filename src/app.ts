@@ -1,4 +1,4 @@
-﻿import fastify from 'fastify';
+import fastify from 'fastify';
 import multipart from '@fastify/multipart';
 import jwt from '@fastify/jwt';
 import cors from '@fastify/cors';
@@ -7,6 +7,11 @@ import { pinoConfig } from './config/logger';
 import { requestLoggerPlugin } from './middlewares/request-logger';
 import { logContextPlugin } from './middlewares/log-context';
 import { setLogger } from './lib/logger-instance';
+import { 
+  serializerCompiler, 
+  validatorCompiler, 
+  ZodTypeProvider 
+} from 'fastify-type-provider-zod';
 
 // Importacao das rotas
 import { authRoutes } from './modules/auth/auth.routes';
@@ -18,7 +23,10 @@ import { financingRoutes } from './modules/financings/financing.routes';
 
 export const app = fastify({
   logger: pinoConfig
-});
+}).withTypeProvider<ZodTypeProvider>();
+
+app.setValidatorCompiler(validatorCompiler);
+app.setSerializerCompiler(serializerCompiler);
 
 // Inicializa logger global
 setLogger(app.log);

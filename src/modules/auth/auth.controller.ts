@@ -15,7 +15,10 @@ export const loginSchema = z.object({
 });
 
 export class AuthController {
-  static async register(request: FastifyRequest, reply: FastifyReply) {
+  static async register(
+    request: FastifyRequest<{ Body: z.infer<typeof registerSchema> }>,
+    reply: FastifyReply
+  ) {
     const data = registerSchema.parse(request.body);
 
     request.log.debug({ email: data.email }, 'Registration attempt');
@@ -50,7 +53,10 @@ export class AuthController {
     return reply.status(201).send({ userId: user.id, token });
   }
 
-  static async login(request: FastifyRequest, reply: FastifyReply) {
+  static async login(
+    request: FastifyRequest<{ Body: z.infer<typeof loginSchema> }>,
+    reply: FastifyReply
+  ) {
     const { email, password } = loginSchema.parse(request.body);
 
     request.log.debug({ email }, 'Login attempt');

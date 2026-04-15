@@ -30,6 +30,10 @@ jest.mock('../../lib/file-parser', () => ({
 
 import { getUserSupabase } from '../../lib/supabase';
 
+const MOCK_UUID = '550e8400-e29b-41d4-a716-446655440000';
+const MOCK_UUID_2 = '550e8400-e29b-41d4-a716-446655440001';
+const MOCK_CAT_UUID = '550e8400-e29b-41d4-a716-446655440002';
+
 describe('TransactionController', () => {
   let mockSupabase: any;
   let mockRequest: any;
@@ -48,14 +52,14 @@ describe('TransactionController', () => {
     it('should return paginated transactions list', async () => {
       const mockData = [
         {
-          id: '1',
+          id: MOCK_UUID,
           description: 'Transaction 1',
           amount: 100,
           transaction_date: '2024-01-15',
           category_name: 'Food',
         },
         {
-          id: '2',
+          id: MOCK_UUID_2,
           description: 'Transaction 2',
           amount: 200,
           transaction_date: '2024-01-16',
@@ -79,11 +83,11 @@ describe('TransactionController', () => {
 
     it('should filter by category_id when provided', async () => {
       mockSupabase.response = { data: [], count: 0, error: null };
-      mockRequest.query = { page: '1', limit: '10', category_id: 'cat-123' };
+      mockRequest.query = { page: '1', limit: '10', category_id: MOCK_CAT_UUID };
 
       await TransactionController.list(mockRequest, mockReply);
 
-      expect(mockSupabase.eq).toHaveBeenCalledWith('category_id', 'cat-123');
+      expect(mockSupabase.eq).toHaveBeenCalledWith('category_id', MOCK_CAT_UUID);
     });
 
     it('should filter by status when provided', async () => {
@@ -160,7 +164,7 @@ describe('TransactionController', () => {
 
       mockRequest.file = jest.fn().mockResolvedValue(mockFile);
 
-      const mockCategories = [{ id: 'cat-1', name: 'Food', parent_id: null }];
+      const mockCategories = [{ id: MOCK_CAT_UUID, name: 'Food', parent_id: null }];
       const mockCategorized = [
         {
           description: 'Restaurant',
@@ -179,7 +183,7 @@ describe('TransactionController', () => {
       mockService.categorizeTransactionsBatch.mockResolvedValue(mockCategorized);
 
       mockSupabase.single.mockResolvedValueOnce({
-        data: { id: 'trx-1' },
+        data: { id: MOCK_UUID },
         error: null,
       });
 
@@ -188,7 +192,7 @@ describe('TransactionController', () => {
       expect(mockReply.send).toHaveBeenCalledWith({
         uploaded: expect.arrayContaining([
           expect.objectContaining({
-            transactionId: 'trx-1',
+            transactionId: MOCK_UUID,
             description: 'Restaurant',
           }),
         ]),

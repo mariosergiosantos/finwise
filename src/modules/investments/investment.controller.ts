@@ -1,14 +1,24 @@
-﻿import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import { supabase, getUserSupabase } from '../../lib/supabase';
+import { 
+  listInvestmentsSchema, 
+  investmentSchema, 
+  updateInvestmentSchema 
+} from './investment.schema';
+import { idParamSchema } from '../../lib/schemas';
 
 export class InvestmentController {
-  static async list(request: FastifyRequest, reply: FastifyReply) {
-    const { page = '1', limit = '10', type, status } = request.query as any;
+  static async list(
+    request: FastifyRequest<{ Querystring: z.infer<typeof listInvestmentsSchema> }>,
+    reply: FastifyReply
+  ) {
+    const { page, limit, type, status } = listInvestmentsSchema.parse(request.query);
     const { sub: userId, token } = request.user as { sub: string, token: string };
     const client = token ? getUserSupabase(token) : supabase;
 
-    const from = (Number(page) - 1) * Number(limit);
-    const to = from + Number(limit) - 1;
+    const from = (page - 1) * limit;
+    const to = from + limit - 1;
 
     let query = client
       .from('investments')
@@ -23,11 +33,14 @@ export class InvestmentController {
     const { data, count, error } = await query;
     if (error) throw error;
 
-    return reply.send({ data, meta: { page: Number(page), limit: Number(limit), total: count } });
+    return reply.send({ data, meta: { page, limit, total: count } });
   }
 
-  static async getById(request: FastifyRequest, reply: FastifyReply) {
-    const { id } = request.params as { id: string };
+  static async getById(
+    request: FastifyRequest<{ Params: z.infer<typeof idParamSchema> }>,
+    reply: FastifyReply
+  ) {
+    const { id } = idParamSchema.parse(request.params);
     const { sub: userId, token } = request.user as { sub: string, token: string };
     const client = token ? getUserSupabase(token) : supabase;
 
@@ -42,24 +55,19 @@ export class InvestmentController {
     return reply.send(data);
   }
 
-  static async create(request: FastifyRequest, reply: FastifyReply) {
-    const body = request.body as any;
+  static async create(
+    request: FastifyRequest<{ Body: z.infer<typeof investmentSchema> }>,
+    reply: FastifyReply
+  ) {
+    const body = investmentSchema.parse(request.body);
     const { sub: userId, token } = request.user as { sub: string, token: string };
     const client = token ? getUserSupabase(token) : supabase;
 
     const investment = {
       user_id: userId,
-      name: body.name,
-      type: body.type || 'fixed_income',
-      institution: body.institution,
-      amount: body.amount,
-      current_value: body.current_value || body.amount,
-      start_date: body.start_date || new Date().toISOString().split('T')[0],
-      end_date: body.end_date,
-      rate: body.rate,
-      rate_type: body.rate_type,
-      status: body.status || 'active',
-      description: body.description,
+      ...body,
+      current_value: body.current_value ?? body.amount,
+      start_date: body.start_date ?? new Date().toISOString().split('T')[0],
     };
 
     const { data, error } = await client
@@ -72,9 +80,15 @@ export class InvestmentController {
     return reply.status(201).send(data);
   }
 
-  static async update(request: FastifyRequest, reply: FastifyReply) {
-    const { id } = request.params as { id: string };
-    const body = request.body as any;
+  static async update(
+    request: FastifyRequest<{ 
+      Params: z.infer<typeof idParamSchema>,
+      Body: z.infer<typeof updateInvestmentSchema> 
+    }>,
+    reply: FastifyReply
+  ) {
+    const { id } = idParamSchema.parse(request.params);
+    const body = updateInvestmentSchema.parse(request.body);
     const { sub: userId, token } = request.user as { sub: string, token: string };
     const client = token ? getUserSupabase(token) : supabase;
 
@@ -90,8 +104,11 @@ export class InvestmentController {
     return reply.send(data);
   }
 
-  static async delete(request: FastifyRequest, reply: FastifyReply) {
-    const { id } = request.params as { id: string };
+  static async delete(
+    request: FastifyRequest<{ Params: z.infer<typeof idParamSchema> }>,
+    reply: FastifyReply
+  ) {
+    const { id } = idParamSchema.parse(request.params);
     const { sub: userId, token } = request.user as { sub: string, token: string };
     const client = token ? getUserSupabase(token) : supabase;
 

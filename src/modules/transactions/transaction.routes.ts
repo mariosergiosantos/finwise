@@ -1,21 +1,21 @@
 import { FastifyInstance } from 'fastify';
 import { TransactionController } from './transaction.controller';
 import { verifyJWT } from '../../middlewares/verify-jwt';
-
-// Define a tipagem do usuário extraído do Token JWT para o Fastify
-declare module "@fastify/jwt" {
-  interface FastifyJWT {
-    user: {
-      sub: string;
-    };
-  }
-}
+import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { listTransactionsSchema } from './transaction.schema';
 
 export async function transactionRoutes(app: FastifyInstance) {
-  // Configura interceptação via Owner-Only access
-  app.addHook('onRequest', verifyJWT);
+  const typedApp = app.withTypeProvider<ZodTypeProvider>();
 
-  app.get('/', TransactionController.list);
-  app.post('/upload', TransactionController.upload);
-  app.get('/dashboard/stats', TransactionController.stats);
+  // Configura interceptação via Owner-Only access
+  typedApp.addHook('onRequest', verifyJWT);
+
+  typedApp.get('/', {
+    schema: {
+      querystring: listTransactionsSchema
+    }
+  }, TransactionController.list);
+
+  typedApp.post('/upload', TransactionController.upload);
+  typedApp.get('/dashboard/stats', TransactionController.stats);
 }

@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { InvoiceController } from './invoice.controller';
 import { verifyJWT } from '../../middlewares/verify-jwt';
+import { ZodTypeProvider } from 'fastify-type-provider-zod';
 
 /**
  * Rotas de importação de faturas.
@@ -9,7 +10,9 @@ import { verifyJWT } from '../../middlewares/verify-jwt';
  * sem persistência automática no BD (o frontend salva após revisão).
  */
 export async function invoiceRoutes(app: FastifyInstance) {
-  app.addHook('onRequest', verifyJWT);
-  app.post('/parse', InvoiceController.parse);
+  const typedApp = app.withTypeProvider<ZodTypeProvider>();
+  
+  typedApp.addHook('onRequest', verifyJWT);
+  typedApp.post('/parse', InvoiceController.parse);
 }
 

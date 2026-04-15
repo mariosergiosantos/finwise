@@ -9,6 +9,10 @@ jest.mock('../../lib/supabase', () => ({
 
 import { getUserSupabase } from '../../lib/supabase';
 
+const MOCK_ID = '550e8400-e29b-41d4-a716-446655440000';
+const MOCK_ID_2 = '550e8400-e29b-41d4-a716-446655440001';
+const MOCK_ID_999 = '550e8400-e29b-41d4-a716-446655440999';
+
 describe('InvestmentController', () => {
   let mockSupabase: MockSupabaseClient;
   let mockRequest: any;
@@ -26,8 +30,8 @@ describe('InvestmentController', () => {
   describe('list', () => {
     it('should return paginated investments list', async () => {
       const mockData = [
-        { id: '1', name: 'Investment 1', amount: 1000 },
-        { id: '2', name: 'Investment 2', amount: 2000 },
+        { id: MOCK_ID, name: 'Investment 1', amount: 1000 },
+        { id: MOCK_ID_2, name: 'Investment 2', amount: 2000 },
       ];
 
       mockSupabase.response = { data: mockData, count: 2, error: null };
@@ -72,20 +76,20 @@ describe('InvestmentController', () => {
 
   describe('getById', () => {
     it('should return investment by id', async () => {
-      const mockInvestment = { id: '1', name: 'Investment 1', amount: 1000 };
+      const mockInvestment = { id: MOCK_ID, name: 'Investment 1', amount: 1000 };
 
       mockSupabase.single.mockResolvedValue({ data: mockInvestment, error: null });
-      mockRequest.params = { id: '1' };
+      mockRequest.params = { id: MOCK_ID };
 
       await InvestmentController.getById(mockRequest, mockReply);
 
-      expect(mockSupabase.eq).toHaveBeenCalledWith('id', '1');
+      expect(mockSupabase.eq).toHaveBeenCalledWith('id', MOCK_ID);
       expect(mockReply.send).toHaveBeenCalledWith(mockInvestment);
     });
 
     it('should throw error when investment not found', async () => {
       mockSupabase.single.mockResolvedValue({ data: null, error: new Error('Not found') });
-      mockRequest.params = { id: '999' };
+      mockRequest.params = { id: MOCK_ID_999 };
 
       await expect(InvestmentController.getById(mockRequest, mockReply)).rejects.toThrow('Not found');
     });
@@ -100,7 +104,7 @@ describe('InvestmentController', () => {
         amount: 5000,
       };
 
-      const mockCreated = { id: '1', ...investmentData };
+      const mockCreated = { id: MOCK_ID, ...investmentData };
 
       mockSupabase.single.mockResolvedValue({ data: mockCreated, error: null });
       mockRequest.body = investmentData;
@@ -114,7 +118,12 @@ describe('InvestmentController', () => {
 
     it('should throw error when creation fails', async () => {
       mockSupabase.single.mockResolvedValue({ data: null, error: new Error('Creation failed') });
-      mockRequest.body = { name: 'Test' };
+      mockRequest.body = { 
+        name: 'Test',
+        type: 'fixed_income',
+        institution: 'Bank',
+        amount: 1000,
+      };
 
       await expect(InvestmentController.create(mockRequest, mockReply)).rejects.toThrow('Creation failed');
     });
@@ -123,21 +132,21 @@ describe('InvestmentController', () => {
   describe('update', () => {
     it('should update investment', async () => {
       const updateData = { name: 'Updated Name' };
-      const mockUpdated = { id: '1', ...updateData };
+      const mockUpdated = { id: MOCK_ID, ...updateData };
 
       mockSupabase.single.mockResolvedValue({ data: mockUpdated, error: null });
-      mockRequest.params = { id: '1' };
+      mockRequest.params = { id: MOCK_ID };
       mockRequest.body = updateData;
 
       await InvestmentController.update(mockRequest, mockReply);
 
-      expect(mockSupabase.update).toHaveBeenCalledWith(updateData);
+      expect(mockSupabase.update).toHaveBeenCalledWith(expect.objectContaining(updateData));
       expect(mockReply.send).toHaveBeenCalledWith(mockUpdated);
     });
 
     it('should throw error when update fails', async () => {
       mockSupabase.single.mockResolvedValue({ data: null, error: new Error('Update failed') });
-      mockRequest.params = { id: '1' };
+      mockRequest.params = { id: MOCK_ID };
       mockRequest.body = { name: 'Test' };
 
       await expect(InvestmentController.update(mockRequest, mockReply)).rejects.toThrow('Update failed');
@@ -147,7 +156,7 @@ describe('InvestmentController', () => {
   describe('delete', () => {
     it('should delete investment', async () => {
       mockSupabase.response = { error: null };
-      mockRequest.params = { id: '1' };
+      mockRequest.params = { id: MOCK_ID };
 
       await InvestmentController.delete(mockRequest, mockReply);
 
@@ -157,7 +166,7 @@ describe('InvestmentController', () => {
 
     it('should throw error when deletion fails', async () => {
       mockSupabase.response = { error: new Error('Delete failed') };
-      mockRequest.params = { id: '1' };
+      mockRequest.params = { id: MOCK_ID };
 
       await expect(InvestmentController.delete(mockRequest, mockReply)).rejects.toThrow('Delete failed');
     });

@@ -1,6 +1,6 @@
 # architecture.md — Arquitetura do Backend (FinWise Hub)
 
-> Documento gerado automaticamente via análise do código-fonte.
+> Última atualização: 2026-04-15. Revisar manualmente conforme o projeto avançar.
 
 ---
 
@@ -23,6 +23,12 @@ Cliente (React Frontend)
 │  │            Middlewares (onRequest hooks)          │  │
 │  │  requestLoggerPlugin  │  logContextPlugin         │  │
 │  │  verifyJWT (por rota protegida)                  │  │
+│  └──────────────────────────────────────────────────┘  │
+│                                                         │
+│  ┌──────────────────────────────────────────────────┐  │
+│  │           Validação e Tipagem (Zod)              │  │
+│  │  fastify-type-provider-zod (Lifecycle Validation)│  │
+│  │  src/lib/schemas.ts (Shared Registry)            │  │
 │  └──────────────────────────────────────────────────┘  │
 │                                                         │
 │  ┌──────────────────────────────────────────────────┐  │
@@ -53,166 +59,74 @@ server.ts
         └── app.listen(PORT)
               └── app.ts (Fastify instance)
                     ├── Plugins: cors, multipart, jwt
+                    ├── Validation: validatorCompiler, serializerCompiler (Zod)
                     ├── Middlewares: requestLogger, logContext
                     ├── Health: GET /health
                     └── Módulos: authRoutes, transactionRoutes, ...
 ```
 
 1. `server.ts` chama `bootstrap()` e faz o listen.
-2. `app.ts` constrói e exporta a instância Fastify com todos os plugins e rotas registrados.
-3. O logger global (`setLogger`) é inicializado logo após a criação do `app`, permitindo que libs como `supabase.ts` o usem de forma lazy.
+2. `app.ts` constrói a instância Fastify, configura o **Zod Type Provider** para validação automática e registra plugins/rotas.
+3. O logger global (`setLogger`) é inicializado logo após a criação do `app`.
+
+---
+
+## Estratégia de Validação e Tipagem
+
+O projeto utiliza **Zod** para garantir integridade de dados e segurança (Defense in Depth).
+
+1.  **Validação de Perímetro (Route Level)**:
+    - Todas as rotas são definidas usando o `ZodTypeProvider`.
+    - Schemas Zod são anexados à configuração da rota (`body`, `querystring`, `params`).
+    - O Fastify valida automaticamente o input antes de chegar ao controller, retornando `400 Bad Request` em caso de erro.
+2.  **Defesa em Profundidade (Controller Level)**:
+    - Os controladores realizam uma chamada explícita a `schema.parse(request.body/query/params)`.
+    - Isso garante que os controladores sejam tipados corretamente via `z.infer<T>` e funcionem com segurança mesmo se chamados fora do lifecycle do Fastify (ex: em testes unitários).
+3.  **Registro de Schemas Comuns (`src/lib/schemas.ts`)**:
+    - Padronização de UUIDs, paginação e filtros temporais (Month/Year) para manter a API consistente.
 
 ---
 
 ## Módulos de Domínio
 
 ### `/auth` — Autenticação
-```
-auth.routes.ts
-  POST /auth/register  → AuthController.register
-  POST /auth/login     → AuthController.login
-```
-- Registra usuário na tabela `users` (Supabase) com senha hasheada (argon2).
-- Login valida a senha e retorna um JWT assinado pelo Fastify.
-- **Nota**: Há uma dupla camada de auth — o JWT customizado do Fastify (legacy) e o Supabase Auth (usado em `verifyJWT`). Os tokens são do Supabase Auth.
+- `POST /auth/register` e `POST /auth/login`.
+- Validação estrita de e-mail e força de senha via Zod.
+- Tokens JWT são emitidos pelo Supabase Auth.
 
 ### `/transactions` — Transações Financeiras
-```
-transaction.routes.ts
-  GET    /transactions        → TransactionController.list
-  POST   /transactions/upload → TransactionController.upload
-  GET    /transactions/stats  → TransactionController.stats
-```
-- `list`: Paginação com filtros por `category_id` e `status`.
-- `upload`: Pipeline híbrido de extração:
-  1. Tenta `InvoiceParserService` (regex determinístico, mais rápido).
-  2. Se falhar ou retornar vazio, usa `TransactionAIService` (IA, mais lento).
-  3. Categoriza em lote via IA (`categorizeTransactionsBatch`).
-  4. Persiste no banco via Supabase.
-- `stats`: Calcula income/expenses do mês atual com burn rate projetado.
-
-### `/invoices` — Importação de Faturas
-```
-invoice.routes.ts
-  POST /invoices/parse → InvoiceController.parse
-```
-- Recebe arquivo (PDF ou CSV), extrai transações via `InvoiceParserService`.
-- Retorna as transações extraídas para revisão do usuário (sem persistir).
+- Pipeline híbrido de extração (Regex + IA).
+- Filtros de listagem padronizados por UUID e enumerações controladas.
 
 ### `/analytics` — BI e Análise Financeira
-```
-analytics.routes.ts
-  GET  /analytics/financial-rule     → regra 50-30-20
-  GET  /analytics/subscriptions      → SaaS Hunter (recorrências)
-  GET  /analytics/budget-variance    → orçado vs. realizado
-  GET  /analytics/ai-insights        → lê insights da tabela ai_insights
-  POST /analytics/ai-insights/generate → gera e persiste novos insights via IA
-```
-- `AnalyticsService.getRule503020`: Classifica gastos como Essenciais, Estilo de Vida ou Financeiros usando mapeamento estático de categorias.
-- `AnalyticsService.getSaaSHunter`: Detecta padrões recorrentes (~30 dias) nos últimos 90 dias.
-- `AnalyticsService.getBudgetVariance`: Cruza tabela `budgets` com gastos reais do mês.
-- `AnalyticsService.generateAIInsights`: Agrega dados das 3 análises acima, envia para o AI Adapter, parseia JSON, persiste em `ai_insights`.
+- `getRule503020`, `getSaaSHunter`, `getBudgetVariance`, `ai-insights`.
+- Validação de parâmetros de query (month/year) garantindo que as consultas ao banco recebam apenas dados sanitizados.
 
-### `/investments` — Investimentos
-```
-investment.routes.ts
-  GET    /investments          → list (paginado, filtros type/status)
-  GET    /investments/summary  → totais, rentabilidade, breakdown por tipo
-  GET    /investments/:id      → getById
-  POST   /investments          → create
-  PUT    /investments/:id      → update
-  DELETE /investments/:id      → delete
-```
-- Tabela: `investments`.
-- Campos principais: `name`, `type`, `institution`, `amount`, `current_value`, `rate`, `rate_type`, `start_date`, `end_date`, `status`.
+### `/investments` e `/financings` — Ativos e Passivos
+- Operações de CRUD completas com validação de campos obrigatórios e tipos monetários.
+- No `update`, utiliza-se `.partial()` para permitir atualizações parciais mantendo a integridade dos tipos.
 
-### Testes Unitários (Arquitetura de Testes)
-- A camada de testes unitários usa **Jest** com mocks isolados para serviços e clientes externos.
-- Arquivos de mock compartilhados foram adicionados em `src/test/mocks/` para:
-  - Supabase (`supabase.mock.ts`)
-  - Fastify request/reply (`fastify.mock.ts`)
-  - AI Adapter (`ai-adapter.mock.ts`)
-- Os controladores são testados isoladamente, injetando serviços e substituindo chamadas de banco/IA por mocks.
-- A solução atual documenta a abordagem de manter mocks reutilizáveis e consistentes com a cadeia de chamadas do Supabase.
+---
 
-### `/financings` — Financiamentos e Dívidas
-```
-financing.routes.ts
-  GET    /financings                  → list (paginado, filtros type/status)
-  GET    /financings/summary          → totais de dívida, parcelas, breakdown
-  GET    /financings/:id              → getById
-  POST   /financings                  → create
-  PUT    /financings/:id              → update
-  DELETE /financings/:id              → delete
-  POST   /financings/:id/pay          → payInstallment
-```
-- Tabela: `financings`.
-- Campos principais: `name`, `type`, `institution`, `total_amount`, `outstanding_amount`, `monthly_payment`, `interest_rate`, `installments_total`, `installments_paid`, `status`.
-- `payInstallment`: Incrementa `installments_paid`, decrementa `outstanding_amount`, e muda `status` para `paid_off` quando todas as parcelas forem pagas.
+## Camada de Testes (Unitários)
+
+- **Framework**: Jest.
+- **Isolamento**: Mocks centralizados em `src/test/mocks/`.
+- **Estratégia**: Mocking do cliente Supabase e AI Adapter para validar a lógica de negócio dos controladores e serviços.
+- **Zod em Testes**: Como os controladores usam `.parse()`, os testes falham imediatamente ao passar dados inválidos nos mocks, servindo como documentação viva da API.
 
 ---
 
 ## Camada de Dados (src/lib)
 
 ### `supabase.ts`
-Exporta dois clientes:
-
-| Cliente | Uso | RLS |
-|---------|-----|-----|
-| `supabase` | Admin (service role) | Bypassado |
-| `getUserSupabase(token)` | Scoped ao usuário | Respeitado |
+Exporta `supabase` (admin) e `getUserSupabase(token)` (scoped/RLS).
 
 ### `ai-adapter.ts`
-Chain-of-responsibility com fallback automático:
-```
-AIAdapter.generate(prompt)
-  ├── GeminiProvider.generate() → sucesso → retorna { text, provider: 'gemini' }
-  └── [falha] → OllamaProvider.generate() → retorna { text, provider: 'ollama' }
-                 └── [falha] → throw Error('All AI providers failed')
-```
+Chain-of-responsibility com fallback automático: Gemini → Ollama.
 
 ### `crypto.ts`
-- Algoritmo: AES-256-GCM
-- Formato do buffer: `[IV (12 bytes)][AuthTag (16 bytes)][Encrypted Data]`
-- Função de encrypt: `encryptSymmetric(text) → Buffer`
-- Função de decrypt: `decryptSymmetric(buffer) → string`
-
-### `logger-instance.ts` + `logger.decorator.ts`
-- `createServiceLogger(name)`: Cria um logger contextualizado.
-- `@Logged('ModuleName')`: Decorator de classe que injeta `this.logger` automaticamente.
-
-### `file-parser.ts`
-- `FileParser.extractTextFromBuffer(buffer, filename)`: Extração de texto genérica (PDF → pdf-parse, outros → UTF-8).
-
----
-
-## Tabelas Supabase (identificadas pelo código)
-
-| Tabela | Módulo | Campos-chave |
-|--------|--------|-------------|
-| `users` | auth | `id`, `email`, `password_hash`, `currency` |
-| `categories` | transactions | `id`, `name`, `parent_id`, `user_id` |
-| `transactions` | transactions | `id`, `user_id`, `amount`, `type`, `transaction_date`, `description`, `status`, `category`, `sub_category` |
-| `budgets` | analytics | `user_id`, `category`, `monthly_limit` |
-| `ai_insights` | analytics | `user_id`, `title`, `description`, `savings_amount`, `type`, `created_at` |
-| `investments` | investments | `id`, `user_id`, `name`, `type`, `institution`, `amount`, `current_value`, `rate`, `rate_type`, `start_date`, `end_date`, `status` |
-| `financings` | financings | `id`, `user_id`, `name`, `type`, `institution`, `total_amount`, `outstanding_amount`, `monthly_payment`, `interest_rate`, `installments_total`, `installments_paid`, `start_date`, `end_date`, `status` |
-
----
-
-## Fluxo de Autenticação (Request HTTP)
-
-```
-1. Cliente envia: Authorization: Bearer <supabase_jwt>
-2. verifyJWT hook:
-   a. Extrai token do header
-   b. Chama supabase.auth.getUser(token)
-   c. Se válido: request.user = { sub: user.id, token }
-3. Controller:
-   a. Extrai { sub: userId, token } de request.user
-   b. Cria client = getUserSupabase(token)
-   c. Todas as queries usam .eq('user_id', userId) + client com RLS
-```
+Criptografia simétrica AES-256-GCM para dados sensíveis.
 
 ---
 
@@ -225,21 +139,11 @@ AIAdapter.generate(prompt)
 // Recurso único
 T (objeto direto)
 
-// Criação
-status 201 + T
-
-// Deleção
-status 204 (sem body)
-
-// Erro de validação
-status 400 + { message: string, errors: any[] }
-
-// Não autenticado
-status 401 + { message: string }
-
-// Conflito
-status 409 + { message: string }
-
-// Erro interno
-status 500 + { message: 'Internal Server Error' }
+// Erro de validação (Zod)
+status 400 + { 
+  statusCode: 400, 
+  error: 'Bad Request', 
+  message: '...', 
+  details: ZodErrorIssue[] 
+}
 ```

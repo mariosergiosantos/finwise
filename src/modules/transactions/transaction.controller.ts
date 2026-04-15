@@ -1,5 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import { supabase, getUserSupabase } from '../../lib/supabase';
+import { listTransactionsSchema } from './transaction.schema';
 import { TransactionAIService, ExtractedTransaction } from './transactions.ai.service';
 import { InvoiceParserService } from '../invoices/invoice.parser.service';
 import { FileParser } from '../../lib/file-parser';
@@ -22,13 +24,16 @@ function getParserService() {
 }
 
 export class TransactionController {
-  static async list(request: FastifyRequest, reply: FastifyReply) {
-    const { page = '1', limit = '10', category_id, status } = request.query as any;
+  static async list(
+    request: FastifyRequest<{ Querystring: z.infer<typeof listTransactionsSchema> }>,
+    reply: FastifyReply
+  ) {
+    const { page, limit, category_id, status } = listTransactionsSchema.parse(request.query);
     const { sub: userId, token } = request.user as { sub: string, token: string };
     const client = token ? getUserSupabase(token) : supabase;
 
-    const from = (Number(page) - 1) * Number(limit);
-    const to = from + Number(limit) - 1;
+    const from = (page - 1) * limit;
+    const to = from + limit - 1;
 
     let query = client
       .from('transactions')
@@ -50,7 +55,7 @@ export class TransactionController {
       description: t.description || '',
     }));
 
-    return reply.send({ data: result, meta: { page: Number(page), limit: Number(limit), total: count } });
+    return reply.send({ data: result, meta: { page, limit, total: count } });
   }
 
   static async upload(request: FastifyRequest, reply: FastifyReply) {

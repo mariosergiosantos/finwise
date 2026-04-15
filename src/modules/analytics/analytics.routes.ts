@@ -1,26 +1,38 @@
 import { FastifyInstance } from 'fastify';
 import { AnalyticsController } from './analytics.controller';
 import { verifyJWT } from '../../middlewares/verify-jwt';
+import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { analyticsQuerySchema } from './analytics.schema';
 
 /**
  * Registra rotas para BI e Analytics.
  * Todas as rotas requerem o Token JWT do usuário.
  */
 export async function analyticsRoutes(app: FastifyInstance) {
+  const typedApp = app.withTypeProvider<ZodTypeProvider>();
+
   // Configura interceptação via Owner-Only access
-  app.addHook('onRequest', verifyJWT);
+  typedApp.addHook('onRequest', verifyJWT);
 
   // Endpoint: Análise Gastos Fixos vs. Variáveis (Regra 50-30-20)
-  app.get('/financial-rule', AnalyticsController.getFinancialRule);
+  typedApp.get('/financial-rule', {
+    schema: {
+      querystring: analyticsQuerySchema
+    }
+  }, AnalyticsController.getFinancialRule);
 
   // Endpoint: Relatório de Recorrências e Assinaturas (SaaS Hunter)
-  app.get('/subscriptions', AnalyticsController.getSubscriptions);
+  typedApp.get('/subscriptions', AnalyticsController.getSubscriptions);
 
   // Endpoint: Comparativo Orçado vs. Realizado (Variance Analysis)
-  app.get('/budget-variance', AnalyticsController.getBudgetVariance);
+  typedApp.get('/budget-variance', {
+    schema: {
+      querystring: analyticsQuerySchema
+    }
+  }, AnalyticsController.getBudgetVariance);
 
   // Endpoint: Insights de IA (Listar e Gerar)
-  app.get('/ai-insights', AnalyticsController.getInsights);
-  app.post('/ai-insights/generate', AnalyticsController.generateInsights);
+  typedApp.get('/ai-insights', AnalyticsController.getInsights);
+  typedApp.post('/ai-insights/generate', AnalyticsController.generateInsights);
 }
 

@@ -26,7 +26,8 @@
 - [x] `errorHandler` global (400 para validação Zod, 500 para erros genéricos).
 - [x] Health check endpoint (`GET /health`).
 - [x] Build TypeScript configurado (`tsc → ./build`).
-- [x] **Suite de Testes Unitários** (Jest) configurada e com cobertura em todos os controladores.
+- [x] **Suite de Testes de Integração/Automatizados**: Implementada utilizando `app.inject()` para testar o ciclo completo das rotas.
+- [x] **Pipeline de CI/CD (GitHub Actions)**: Configurado para rodar Unit + Integration tests automaticamente em cada commit.
 
 ### Autenticação (`/auth`)
 - [x] `POST /auth/register` — Cria usuário com senha hasheada (Zod validated).

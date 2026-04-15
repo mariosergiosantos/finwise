@@ -82,38 +82,29 @@ O projeto utiliza **Zod** para garantir integridade de dados e segurança (Defen
 2.  **Defesa em Profundidade (Controller Level)**:
     - Os controladores realizam uma chamada explícita a `schema.parse(request.body/query/params)`.
     - Isso garante que os controladores sejam tipados corretamente via `z.infer<T>` e funcionem com segurança mesmo se chamados fora do lifecycle do Fastify (ex: em testes unitários).
-3.  **Registro de Schemas Comuns (`src/lib/schemas.ts`)**:
-    - Padronização de UUIDs, paginação e filtros temporais (Month/Year) para manter a API consistente.
 
 ---
 
-## Módulos de Domínio
+## Estratégia de Testes
 
-### `/auth` — Autenticação
-- `POST /auth/register` e `POST /auth/login`.
-- Validação estrita de e-mail e força de senha via Zod.
-- Tokens JWT são emitidos pelo Supabase Auth.
+O projeto adota uma pirâmide de testes focada em qualidade contínua e automação.
 
-### `/transactions` — Transações Financeiras
-- Pipeline híbrido de extração (Regex + IA).
-- Filtros de listagem padronizados por UUID e enumerações controladas.
-
-### `/analytics` — BI e Análise Financeira
-- `getRule503020`, `getSaaSHunter`, `getBudgetVariance`, `ai-insights`.
-- Validação de parâmetros de query (month/year) garantindo que as consultas ao banco recebam apenas dados sanitizados.
-
-### `/investments` e `/financings` — Ativos e Passivos
-- Operações de CRUD completas com validação de campos obrigatórios e tipos monetários.
-- No `update`, utiliza-se `.partial()` para permitir atualizações parciais mantendo a integridade dos tipos.
-
----
-
-## Camada de Testes (Unitários)
-
+### 1. Testes Unitários
+- **Objetivo**: Validar a lógica de negócio isolada nos controladores e serviços.
 - **Framework**: Jest.
-- **Isolamento**: Mocks centralizados em `src/test/mocks/`.
-- **Estratégia**: Mocking do cliente Supabase e AI Adapter para validar a lógica de negócio dos controladores e serviços.
-- **Zod em Testes**: Como os controladores usam `.parse()`, os testes falham imediatamente ao passar dados inválidos nos mocks, servindo como documentação viva da API.
+- **Isolamento**: Todo o acesso a banco de dados (Supabase) e IA é mockado via `jest.mock`.
+- **Localização**: `src/modules/**/*.test.ts`.
+
+### 2. Testes de Integração (Automatizados)
+- **Objetivo**: Validar o ciclo bi-direcional da API (Request -> Plugins -> Zod -> Controller -> Response).
+- **Framework**: Jest + `app.inject()`.
+- **Isolamento**: Utiliza o núcleo real do Fastify mas mocka a camada de dados no perímetro (`supabase.ts`).
+- **Localização**: `src/test/integration/*.test.ts`.
+
+### 3. Automação (CI/CD)
+- **GitHub Actions**: Configurado em `.github/workflows/test.yml`.
+- Executa em cada push e Pull Request.
+- Rodas as suites: `npm run build` -> `npm run test` -> `npm run test:integration`.
 
 ---
 
@@ -140,10 +131,5 @@ Criptografia simétrica AES-256-GCM para dados sensíveis.
 T (objeto direto)
 
 // Erro de validação (Zod)
-status 400 + { 
-  statusCode: 400, 
-  error: 'Bad Request', 
-  message: '...', 
-  details: ZodErrorIssue[] 
-}
+status 400 + { message: 'Validation Error', errors: [...] }
 ```

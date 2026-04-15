@@ -8,7 +8,7 @@ export async function requestLoggerPlugin(app: FastifyInstance) {
   // Hook onRequest: registra o início da requisição
   app.addHook('onRequest', async (request, reply) => {
     const startTime = Date.now();
-    const { method, path, query } = request;
+    const { method, url, query } = request;
 
     // Tentar extrair user ID do token JWT (se existir)
     let userId: string | undefined;
@@ -24,11 +24,11 @@ export async function requestLoggerPlugin(app: FastifyInstance) {
     request.log.debug(
       {
         method,
-        path,
-        query: Object.keys(query).length > 0 ? query : undefined,
+        url,
+        query: Object.keys(query as object).length > 0 ? query : undefined,
         userId,
       },
-      `${method} ${path} - New request`
+      `${method} ${url} - New request`
     );
 
     // Armazenar informações na request para uso no hook onSend
@@ -41,7 +41,7 @@ export async function requestLoggerPlugin(app: FastifyInstance) {
     const startTime = (request as any).startTime || Date.now();
     const userId = (request as any).logUserId;
     const duration = Date.now() - startTime;
-    const { method, path } = request;
+    const { method, url } = request;
     const statusCode = reply.statusCode;
 
     // Log estruturado com informações completas
@@ -49,15 +49,14 @@ export async function requestLoggerPlugin(app: FastifyInstance) {
     request.log[logLevel](
       {
         method,
-        path,
+        url,
         statusCode,
         responseTime: duration,
         userId,
       },
-      `${method} ${path} - Completed with status ${statusCode} in ${duration}ms`
+      `${method} ${url} - Completed with status ${statusCode} in ${duration}ms`
     );
 
     return payload;
   });
 }
-

@@ -29,7 +29,7 @@ app.setValidatorCompiler(validatorCompiler);
 app.setSerializerCompiler(serializerCompiler);
 
 // Inicializa logger global
-setLogger(app.log);
+setLogger(app.log as any);
 
 // Registra plugins principais
 app.register(cors, {

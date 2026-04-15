@@ -7,7 +7,9 @@
     "dev": "tsx watch --env-file=.env src/server.ts",
     "start": "node build/server.js",
     "build": "tsc",
-    "test": "jest",
+    "test": "jest src/modules",
+    "test:integration": "jest src/test/integration",
+    "test:all": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage"
   },

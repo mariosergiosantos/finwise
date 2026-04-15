@@ -16,26 +16,47 @@ export async function financingRoutes(app: FastifyInstance) {
 
   typedApp.get('/', {
     schema: {
+      tags: ['Financings'],
+      summary: 'Listar financiamentos',
+      description: 'Retorna financiamentos do usuário com filtros.',
+      security: [{ bearerAuth: [] }],
       querystring: listFinancingsSchema
     }
   }, FinancingController.list);
 
-  typedApp.get('/summary', FinancingController.summary);
+  typedApp.get('/summary', {
+    schema: {
+      tags: ['Financings'],
+      summary: 'Resumo de financiamentos',
+      description: 'Retorna total de dívida, parcelas restantes e breakdown por tipo.',
+      security: [{ bearerAuth: [] }],
+    }
+  }, FinancingController.summary);
 
   typedApp.get('/:id', {
     schema: {
+      tags: ['Financings'],
+      summary: 'Buscar financiamento por ID',
+      security: [{ bearerAuth: [] }],
       params: idParamSchema
     }
   }, FinancingController.getById);
 
   typedApp.post('/', {
     schema: {
+      tags: ['Financings'],
+      summary: 'Criar financiamento',
+      description: 'Registra um novo financiamento para o usuário.',
+      security: [{ bearerAuth: [] }],
       body: financingSchema
     }
   }, FinancingController.create);
 
   typedApp.put('/:id', {
     schema: {
+      tags: ['Financings'],
+      summary: 'Atualizar financiamento',
+      security: [{ bearerAuth: [] }],
       params: idParamSchema,
       body: updateFinancingSchema
     }
@@ -43,12 +64,19 @@ export async function financingRoutes(app: FastifyInstance) {
 
   typedApp.delete('/:id', {
     schema: {
+      tags: ['Financings'],
+      summary: 'Excluir financiamento',
+      security: [{ bearerAuth: [] }],
       params: idParamSchema
     }
   }, FinancingController.delete);
 
   typedApp.post('/:id/pay-installment', {
     schema: {
+      tags: ['Financings'],
+      summary: 'Pagar parcela',
+      description: 'Registra o pagamento de uma parcela do financiamento.',
+      security: [{ bearerAuth: [] }],
       params: idParamSchema
     }
   }, FinancingController.payInstallment);

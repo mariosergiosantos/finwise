@@ -13,6 +13,9 @@ export async function authRoutes(app: FastifyInstance) {
       }
     },
     schema: {
+      tags: ['Auth'],
+      summary: 'Registrar novo usuário',
+      description: 'Cria um novo usuário com email e senha. Rate limit: 3 req/hora.',
       body: registerSchema
     }
   }, AuthController.register);
@@ -25,6 +28,9 @@ export async function authRoutes(app: FastifyInstance) {
       }
     },
     schema: {
+      tags: ['Auth'],
+      summary: 'Autenticar usuário',
+      description: 'Realiza login e retorna um JWT válido. Rate limit: 5 req/10min.',
       body: loginSchema
     }
   }, AuthController.login);

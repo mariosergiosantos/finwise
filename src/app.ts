@@ -3,6 +3,8 @@ import multipart from '@fastify/multipart';
 import jwt from '@fastify/jwt';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
 import { env } from './config/env';
 import { pinoConfig } from './config/logger';
 import { requestLoggerPlugin } from './middlewares/request-logger';
@@ -11,6 +13,7 @@ import { setLogger } from './lib/logger-instance';
 import { 
   serializerCompiler, 
   validatorCompiler, 
+  jsonSchemaTransform,
   ZodTypeProvider 
 } from 'fastify-type-provider-zod';
 
@@ -57,6 +60,49 @@ app.register(rateLimit, {
       message: `Muitas requisições. Tente novamente em: ${context.after}`
     }
   }
+});
+
+// OpenAPI / Swagger — documentação automática da API
+app.register(swagger, {
+  openapi: {
+    openapi: '3.0.3',
+    info: {
+      title: 'FinWise Hub API',
+      description: 'API de gestão financeira pessoal com IA — FinWise Hub Backend',
+      version: '1.0.0',
+    },
+    servers: [
+      { url: 'http://localhost:3333', description: 'Local Development' },
+    ],
+    tags: [
+      { name: 'Auth', description: 'Autenticação e registro de usuários' },
+      { name: 'Transactions', description: 'Gestão de transações financeiras' },
+      { name: 'Invoices', description: 'Importação e parse de faturas (PDF/CSV)' },
+      { name: 'Analytics', description: 'BI, regras financeiras e insights de IA' },
+      { name: 'Investments', description: 'CRUD de investimentos' },
+      { name: 'Financings', description: 'CRUD de financiamentos e parcelas' },
+    ],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+          description: 'Token JWT obtido via POST /auth/login'
+        }
+      }
+    },
+  },
+  transform: jsonSchemaTransform,
+});
+
+app.register(swaggerUi, {
+  routePrefix: '/docs',
+  uiConfig: {
+    docExpansion: 'list',
+    deepLinking: true,
+    persistAuthorization: true,
+  },
 });
 
 // Plugin de logging de requisições

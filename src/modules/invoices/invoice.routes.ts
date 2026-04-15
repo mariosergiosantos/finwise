@@ -13,6 +13,13 @@ export async function invoiceRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
   
   typedApp.addHook('onRequest', verifyJWT);
-  typedApp.post('/parse', InvoiceController.parse);
+  typedApp.post('/parse', {
+    schema: {
+      tags: ['Invoices'],
+      summary: 'Parsear fatura (PDF/CSV)',
+      description: 'Realiza parse de extrato sem persistência; retorna preview das transações.',
+      security: [{ bearerAuth: [] }],
+    }
+  }, InvoiceController.parse);
 }
 

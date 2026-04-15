@@ -17,28 +17,54 @@ export async function analyticsRoutes(app: FastifyInstance) {
   // Endpoint: Análise Gastos Fixos vs. Variáveis (Regra 50-30-20)
   typedApp.get('/financial-rule', {
     schema: {
+      tags: ['Analytics'],
+      summary: 'Regra 50-30-20',
+      description: 'Analisa distribuição de gastos fixos, variáveis e investimentos.',
+      security: [{ bearerAuth: [] }],
       querystring: analyticsQuerySchema
     }
   }, AnalyticsController.getFinancialRule);
 
-  // Endpoint: Relatório de Recorrências e Assinaturas (SaaS Hunter)
-  typedApp.get('/subscriptions', AnalyticsController.getSubscriptions);
+  typedApp.get('/subscriptions', {
+    schema: {
+      tags: ['Analytics'],
+      summary: 'SaaS Hunter',
+      description: 'Detecta assinaturas e cobranças recorrentes nos últimos 90 dias.',
+      security: [{ bearerAuth: [] }],
+    }
+  }, AnalyticsController.getSubscriptions);
 
-  // Endpoint: Comparativo Orçado vs. Realizado (Variance Analysis)
   typedApp.get('/budget-variance', {
     schema: {
+      tags: ['Analytics'],
+      summary: 'Orçado vs. Realizado',
+      description: 'Compara orçamento planejado com gastos reais por categoria.',
+      security: [{ bearerAuth: [] }],
       querystring: analyticsQuerySchema
     }
   }, AnalyticsController.getBudgetVariance);
 
-  // Endpoint: Insights de IA (Listar e Gerar)
-  typedApp.get('/ai-insights', AnalyticsController.getInsights);
+  typedApp.get('/ai-insights', {
+    schema: {
+      tags: ['Analytics'],
+      summary: 'Listar insights de IA',
+      description: 'Retorna insights financeiros gerados anteriormente.',
+      security: [{ bearerAuth: [] }],
+    }
+  }, AnalyticsController.getInsights);
+
   typedApp.post('/ai-insights/generate', {
     config: {
       rateLimit: {
         max: 5,
         timeWindow: '1 hour'
       }
+    },
+    schema: {
+      tags: ['Analytics'],
+      summary: 'Gerar insights via IA',
+      description: 'Gera novos insights financeiros personalizados via IA. Rate limit: 5 req/hora.',
+      security: [{ bearerAuth: [] }],
     }
   }, AnalyticsController.generateInsights);
 }

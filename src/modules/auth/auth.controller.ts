@@ -4,14 +4,14 @@ import { supabase } from '../../lib/supabase';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 export const registerSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6),
-  currency: z.string().default('BRL'),
+  email: z.string().email().describe('Endereço de e-mail válido'),
+  password: z.string().min(6).describe('Senha com no mínimo 6 caracteres'),
+  currency: z.string().default('BRL').describe('Moeda padrão do usuário (ex: BRL, USD)'),
 });
 
 export const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string(),
+  email: z.string().email().describe('E-mail do usuário'),
+  password: z.string().describe('Senha do usuário'),
 });
 
 export class AuthController {

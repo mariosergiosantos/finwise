@@ -12,6 +12,10 @@ export async function transactionRoutes(app: FastifyInstance) {
 
   typedApp.get('/', {
     schema: {
+      tags: ['Transactions'],
+      summary: 'Listar transações',
+      description: 'Retorna transações do usuário com filtros e paginação.',
+      security: [{ bearerAuth: [] }],
       querystring: listTransactionsSchema
     }
   }, TransactionController.list);
@@ -22,7 +26,21 @@ export async function transactionRoutes(app: FastifyInstance) {
         max: 10,
         timeWindow: '1 hour'
       }
+    },
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Upload de extrato/fatura',
+      description: 'Envia PDF/CSV para extração e categorização via IA. Rate limit: 10 req/hora.',
+      security: [{ bearerAuth: [] }],
     }
   }, TransactionController.upload);
-  typedApp.get('/dashboard/stats', TransactionController.stats);
+
+  typedApp.get('/dashboard/stats', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Estatísticas do dashboard',
+      description: 'Retorna totais de receitas, despesas e burn rate do mês.',
+      security: [{ bearerAuth: [] }],
+    }
+  }, TransactionController.stats);
 }

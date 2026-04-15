@@ -28,7 +28,9 @@
 - [x] Build TypeScript configurado (`tsc → ./build`).
 - [x] **Suite de Testes de Integração/Automatizados**: Implementada utilizando `app.inject()` para testar o ciclo completo das rotas.
 - [x] **Expansão de Cobertura de Testes**: Cobertura majorada globalmente para **>85%** nas linhas de código (Faturas, Transações IA, Adaptadores).
+- [x] **Documentação de API (OpenAPI/Swagger)**: Documentação interativa disponível em `/docs`.
 - [x] **Pipeline de CI/CD (GitHub Actions)**: Configurado para rodar Unit + Integration tests automaticamente em cada commit.
+- [x] **Rate limiting**: Proteção ativa contra abuso nas rotas públicas (`/auth/register`, `/auth/login`), nas rotas de geração de Insights de IA e no endpoint de processamento de extratos. Aplicando HTTP 429 nativamente.
 
 ### Autenticação (`/auth`)
 - [x] `POST /auth/register` — Cria usuário com senha hasheada (Zod validated).
@@ -74,12 +76,10 @@
 - [ ] **Autenticação dual (inconsistência)**: `auth.controller.ts` usa JWT customizado, enquanto `verifyJWT` foca em tokens Supabase. Alinhar para consistência.
 
 ### Média Prioridade
-- [x] **Rate limiting**: Proteção ativa contra abuso nas rotas públicas (`/auth/register`, `/auth/login`), nas rotas de geração de Insights de IA e no endpoint de processamento de extratos. Aplicando HTTP 429 nativamente.
 - [ ] **Paginação nos filtros de analytics**: `getSaaSHunter` carrega todos os registros dos últimos 90 dias sem paginação — pode ser pesado.
 - [ ] **Categorias hardcoded**: O mapeamento da regra 50-30-20 usa categorias fixas em português. Deveria ser dinâmico ou configurável.
 
 ### Baixa Prioridade
-- [ ] **Documentação de API (OpenAPI/Swagger)**: Adicionar `@fastify/swagger` para gerar documentação automática.
 - [ ] **Módulo `users` ausente**: Endpoints para perfil do usuário (GET/PUT /users/me).
 
 ---

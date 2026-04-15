@@ -5,7 +5,9 @@ export interface MockSupabaseClient {
   order: jest.Mock<any, any>;
   range: jest.Mock<any, any>;
   gte: jest.Mock<any, any>;
+  lte: jest.Mock<any, any>;
   limit: jest.Mock<any, any>;
+  ilike: jest.Mock<any, any>;
   in: jest.Mock<any, any>;
   then: jest.Mock<any, any>;
   catch: jest.Mock<any, any>;
@@ -26,7 +28,9 @@ export function createMockSupabase(): MockSupabaseClient {
     order: jest.fn().mockReturnThis(),
     range: jest.fn().mockReturnThis(),
     gte: jest.fn().mockReturnThis(),
+    lte: jest.fn().mockReturnThis(),
     limit: jest.fn().mockReturnThis(),
+    ilike: jest.fn().mockReturnThis(),
     in: jest.fn().mockReturnThis(),
     then: jest.fn(function (resolve: any, reject: any) {
       return Promise.resolve(mockSupabase.response).then(resolve, reject);

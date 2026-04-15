@@ -27,6 +27,7 @@
 - [x] Health check endpoint (`GET /health`).
 - [x] Build TypeScript configurado (`tsc → ./build`).
 - [x] **Suite de Testes de Integração/Automatizados**: Implementada utilizando `app.inject()` para testar o ciclo completo das rotas.
+- [x] **Expansão de Cobertura de Testes**: Cobertura majorada globalmente para **>85%** nas linhas de código (Faturas, Transações IA, Adaptadores).
 - [x] **Pipeline de CI/CD (GitHub Actions)**: Configurado para rodar Unit + Integration tests automaticamente em cada commit.
 
 ### Autenticação (`/auth`)

@@ -19,6 +19,10 @@ Cliente (React Frontend)
 │  │ CORS Plugin │  │ JWT Plugin   │  │ Multipart    │  │
 │  └─────────────┘  └──────────────┘  │ Plugin       │  │
 │                                     └──────────────┘  │
+│  ┌─────────────┐  ┌──────────────┐                  │
+│  │ Swagger     │  │ Rate Limit   │                  │
+│  │ Plugin      │  │ Plugin       │                  │
+│  └─────────────┘  └──────────────┘                  │
 │  ┌──────────────────────────────────────────────────┐  │
 │  │            Middlewares (onRequest hooks)          │  │
 │  │  requestLoggerPlugin  │  logContextPlugin         │  │
@@ -58,7 +62,7 @@ server.ts
   └── bootstrap()
         └── app.listen(PORT)
               └── app.ts (Fastify instance)
-                    ├── Plugins: cors, multipart, jwt
+                    ├── Plugins: cors, multipart, jwt, swagger, rate-limit
                     ├── Validation: validatorCompiler, serializerCompiler (Zod)
                     ├── Middlewares: requestLogger, logContext
                     ├── Health: GET /health
@@ -79,6 +83,7 @@ O projeto utiliza **Zod** para garantir integridade de dados e segurança (Defen
     - Todas as rotas são definidas usando o `ZodTypeProvider`.
     - Schemas Zod são anexados à configuração da rota (`body`, `querystring`, `params`).
     - O Fastify valida automaticamente o input antes de chegar ao controller, retornando `400 Bad Request` em caso de erro.
+    - Esses schemas também alimentam automaticamente a documentação OpenAPI/Swagger.
 2.  **Defesa em Profundidade (Controller Level)**:
     - Os controladores realizam uma chamada explícita a `schema.parse(request.body/query/params)`.
     - Isso garante que os controladores sejam tipados corretamente via `z.infer<T>` e funcionem com segurança mesmo se chamados fora do lifecycle do Fastify (ex: em testes unitários).
@@ -103,8 +108,8 @@ O projeto adota uma pirâmide de testes focada em qualidade contínua e automaç
 
 ### 3. Automação (CI/CD)
 - **GitHub Actions**: Configurado em `.github/workflows/test.yml`.
-- Executa em cada push e Pull Request.
-- Rodas as suites: `npm run build` -> `npm run test` -> `npm run test:integration`.
+- **Objetivo**: Garantir cobertura mínima global de **85%** e zero regressões.
+- Rodas as suites: `npm run build` -> `npm test`.
 
 ---
 

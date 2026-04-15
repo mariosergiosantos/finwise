@@ -11,14 +11,16 @@
 | Runtime | Node.js (CommonJS) |
 | Linguagem | TypeScript 6 — `strict: true`, target ES2022 |
 | Framework HTTP | Fastify 5 |
+| Documentação | `@fastify/swagger` + `@fastify/swagger-ui` (OpenAPI 3) |
+| Rate Limit | `@fastify/rate-limit` |
 | Banco de Dados | Supabase (PostgreSQL via `@supabase/supabase-js`) |
-| Validação | Zod 4 |
+| Validação | Zod 3 + `fastify-type-provider-zod` |
 | Datas | date-fns 4 |
 | IA | Google Gemini (`@google/generative-ai`) + Ollama (fallback) |
 | Parse de arquivos | pdf-parse (PDF), parser regex próprio (CSV) |
 | Criptografia | Node.js `crypto` — AES-256-GCM |
 | Hashing de senha | argon2 |
-| Dev runner | `tsx watch` (sem compilação) |
+| Cobertura de Testes| Jest (>85% line coverage) |
 | Build | `tsc` → `./build` |
 
 ---
@@ -95,17 +97,23 @@ const { data } = await supabase.from('transactions')...
 ## 7. Tratamento de Erros
 
 - Controllers devem fazer `throw error` diretamente para deixar o `errorHandler` global tratar.
-- O `errorHandler` em `app.ts` já trata erros de validação (Zod/Fastify) com status 400 e erros genéricos com 500.
+- O `errorHandler` em `app.ts` trata:
+  - Erros de validação (Zod): status 400.
+  - Erros de plugins (ex: Rate Limit): respeita o `err.statusCode`.
+  - Erros genéricos: status 500.
 - Use `try/catch` explícito apenas quando houver lógica de fallback específica (ex: fallback de IA no `AIAdapter`).
 - Respostas de erro seguem: `{ message: string }` ou `{ message: string, error: string }`.
+- Erros de negócio devem ser instanciados a partir de classes de erro customizadas (ex: `AppError`) que definem o status code apropriado.
 
 ---
 
 ## 8. Validação de Dados
 
-- Inputs de rotas públicas são validados com **Zod** (`z.parse` no controller ou schema no registro da rota).
+- Toda entrada de rota é validada via **Zod** usando o `ZodTypeProvider`.
+- Schemas são registrados no objeto `schema` da rota (`body`, `querystring`, `params`).
+- O Fastify realiza a coerção e validação automática antes do controller ser executado.
 - Variáveis de ambiente são validadas via Zod em `src/config/env.ts` — a aplicação falha no boot se inválidas.
-- Tipos de `request.query`, `request.params` e `request.body` são anotados com `as any` nos controllers por ora (sem schema JSON-Schema no registro das rotas). **Melhoria futura**: adicionar schemas Fastify.
+- Schemas Zod devem utilizar o método `.describe()` para alimentar a documentação Swagger automaticamente.
 
 ---
 
@@ -157,5 +165,26 @@ Arquivo de referência: `.env.example`. Variáveis obrigatórias:
 ```bash
 npm run dev    # Inicia com tsx watch (hot reload)
 npm run build  # Compila TypeScript → ./build
+npm run test   # Executa suite Jest (Unit + Integration)
 npm start      # Executa o build compilado
 ```
+
+---
+
+## 12. Rate Limiting
+
+- Implementado via `@fastify/rate-limit` (não global).
+- Ativado via configuração na rota: `config: { rateLimit: { max: X, timeWindow: 'Y' } }`.
+- Estratégia focada em rotas sensíveis:
+    - `/auth/login` e `/auth/register` (Brute-force).
+    - `/analytics/ai-insights/generate` (IA / Custo).
+    - `/transactions/upload` (IA / Processamento).
+
+---
+
+## 13. Documentação de API (Swagger)
+
+- Gerada automaticamente a partir dos schemas Zod em `/docs`.
+- Utiliza `@fastify/swagger` + `fastify-type-provider-zod`.
+- Requisito: Todo endpoint deve conter `tags`, `summary` e `security` para uma documentação limpa.
+- Suporta autenticação direta na interface via `bearerAuth`.

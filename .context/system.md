@@ -11,6 +11,8 @@
 | Runtime | Node.js (CommonJS) |
 | Linguagem | TypeScript 6 — `strict: true`, target ES2022 |
 | Framework HTTP | Fastify 5 |
+| Segurança | `@fastify/helmet` (Headers HTTP) |
+| Observabilidade | `fastify-metrics` (Prometheus) |
 | Documentação | `@fastify/swagger` + `@fastify/swagger-ui` (OpenAPI 3) |
 | Rate Limit | `@fastify/rate-limit` |
 | Banco de Dados | Supabase (PostgreSQL via `@supabase/supabase-js`) |
@@ -181,7 +183,13 @@ npm start      # Executa o build compilado
 
 ---
 
-## 13. Documentação de API (Swagger)
+## 13. Observabilidade e Métricas
+
+- Implementado via `fastify-metrics`.
+- Endpoint `/metrics` expõe métricas padrão do Node.js e estatísticas de rotas para o Prometheus.
+- Logs estruturados via Pino com `correlationId` propagado pelo `logContextPlugin`.
+
+## 14. Documentação de API (Swagger)
 
 - Gerada automaticamente a partir dos schemas Zod em `/docs`.
 - Utiliza `@fastify/swagger` + `fastify-type-provider-zod`.

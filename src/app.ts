@@ -4,6 +4,8 @@ import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
+import helmet from '@fastify/helmet';
+import metrics from 'fastify-metrics';
 import { env } from './config/env';
 import { pinoConfig } from './config/logger';
 import { requestLoggerPlugin } from './middlewares/request-logger';
@@ -35,6 +37,8 @@ app.setSerializerCompiler(serializerCompiler);
 setLogger(app.log as any);
 
 // Registra plugins principais
+app.register(helmet);
+
 app.register(cors, {
   origin: true, // Permite qualquer origem em desenvolvimento
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
@@ -98,6 +102,15 @@ app.register(swaggerUi, {
     deepLinking: true,
     persistAuthorization: true,
   },
+});
+
+// Métricas Prometheus
+app.register(metrics, { 
+  endpoint: '/metrics',
+  routeMetrics: {
+    enabled: true,
+    registeredRoutesOnly: false
+  }
 });
 
 // Plugin de logging de requisições

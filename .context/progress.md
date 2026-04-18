@@ -29,6 +29,7 @@
 - [x] **Suite de Testes de Integração/Automatizados**: Implementada utilizando `app.inject()` para testar o ciclo completo das rotas.
 - [x] **Expansão de Cobertura de Testes**: Cobertura majorada globalmente para **>85%** nas linhas de código (Faturas, Transações IA, Adaptadores).
 - [x] **Documentação de API (OpenAPI/Swagger)**: Documentação interativa disponível em `/docs`.
+- [x] **Architecture Decision Record (ADR)**: Estabelecido o "Padrão Ouro" e SSoT da arquitetura em `.context/adr.md`.
 - [x] **Pipeline de CI/CD (GitHub Actions)**: Configurado para rodar Unit + Integration tests automaticamente em cada commit.
 - [x] **Rate limiting**: Proteção ativa contra abuso nas rotas públicas (`/auth/register`, `/auth/login`), nas rotas de geração de Insights de IA e no endpoint de processamento de extratos. Aplicando HTTP 429 nativamente.
 
@@ -72,6 +73,11 @@
 ## 🔶 Melhorias Identificadas / Dívidas Técnicas
 
 ### Alta Prioridade
+- [x] **Segurança (Headers)**: Implementado `@fastify/helmet` para conformidade com ADR Sec 4.3.
+- [x] **Observabilidade (Métricas)**: Implementado endpoint `/metrics` (Prometheus) para conformidade com ADR Sec 3.3.
+- [x] **Infraestrutura (Containerização)**: Criado `Dockerfile` multi-stage (distroless) para conformidade com ADR Sec 3.1.
+- [ ] **Comunicação (Filas)**: Implementar infraestrutura para processamento assíncrono (BullMQ/Redis) para conformidade com ADR Sec 2.3.
+- [ ] **Governança (Segredos)**: Implementar gestão avançada de segredos (Dotenvx/Vault) para conformidade com ADR Sec 4.2.
 - [ ] **Retry e circuit breaker no AIAdapter**: Hoje falha imediatamente ao esgotar providers. Implementar lógica de retry com backoff.
 
 ### Média Prioridade

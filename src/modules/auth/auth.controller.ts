@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import * as argon2 from 'argon2';
 import { supabase } from '../../lib/supabase';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
@@ -21,36 +20,50 @@ export class AuthController {
   ) {
     const data = registerSchema.parse(request.body);
 
-    request.log.debug({ email: data.email }, 'Registration attempt');
+    request.log.debug({ email: data.email }, 'Registration attempt via Supabase Auth');
 
-    // Verifica se já existe
-    const { data: existing } = await supabase
-      .from('users')
-      .select('id')
-      .eq('email', data.email)
-      .maybeSingle();
+    // Tenta registrar no Supabase Auth
+    const { data: authData, error: signUpError } = await supabase.auth.signUp({
+      email: data.email,
+      password: data.password,
+    });
 
-    if (existing) {
-      request.log.warn({ email: data.email }, 'Registration failed: user already exists');
-      return reply.status(409).send({ message: 'User already exists.' });
+    if (signUpError) {
+      request.log.warn({ email: data.email, error: signUpError.message }, 'Registration failed: Supabase Auth error');
+      return reply.status(signUpError.status || 400).send({ message: signUpError.message });
     }
 
-    const password_hash = await argon2.hash(data.password);
-
-    const { data: user, error } = await supabase
-      .from('users')
-      .insert({ email: data.email, password_hash, currency: data.currency })
-      .select('id')
-      .single();
-
-    if (error) {
-      request.log.error({ email: data.email, error: error.message }, 'Registration failed: database error');
-      throw error;
+    if (!authData.user) {
+      request.log.error({ email: data.email }, 'Registration failed: No user returned');
+      return reply.status(500).send({ message: 'Failed to create user.' });
     }
 
-    request.log.info({ userId: user.id, email: data.email }, 'User registered successfully');
-    const token = await reply.jwtSign({ sub: user.id }, { expiresIn: '1d' });
-    return reply.status(201).send({ userId: user.id, token });
+    // Insere metadados na tabela public.users
+    const { error: dbError } = await supabase
+      .from('users')
+      .insert({ 
+        id: authData.user.id, 
+        email: data.email, 
+        currency: data.currency 
+      });
+
+    if (dbError) {
+      request.log.error({ email: data.email, error: dbError.message }, 'Registration failed: Database error inserting profile');
+      // Nota: O usuário foi criado no Auth, mas falhou no profile. 
+      // Em produção, isso deveria ser tratado (ex: deletar usuário auth ou retry).
+      throw dbError;
+    }
+
+    request.log.info({ userId: authData.user.id, email: data.email }, 'User registered successfully');
+    
+    // Se o Supabase retornado uma sessão (email confirm off), retorna o token
+    const token = authData.session?.access_token;
+    
+    return reply.status(201).send({ 
+      userId: authData.user.id, 
+      token,
+      message: token ? 'Registered and logged in' : 'Registration successful. Please verify your email.'
+    });
   }
 
   static async login(
@@ -59,27 +72,29 @@ export class AuthController {
   ) {
     const { email, password } = loginSchema.parse(request.body);
 
-    request.log.debug({ email }, 'Login attempt');
+    request.log.debug({ email }, 'Login attempt via Supabase Auth');
 
-    const { data: user } = await supabase
-      .from('users')
-      .select('id, password_hash')
-      .eq('email', email)
-      .maybeSingle();
+    const { data: authData, error: signInError } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
 
-    if (!user) {
-      request.log.warn({ email }, 'Login failed: user not found');
+    if (signInError) {
+      request.log.warn({ email, error: signInError.message }, 'Login failed: Invalid credentials');
       return reply.status(400).send({ message: 'Invalid credentials.' });
     }
 
-    const valid = await argon2.verify(user.password_hash, password);
-    if (!valid) {
-      request.log.warn({ email, userId: user.id }, 'Login failed: invalid password');
-      return reply.status(400).send({ message: 'Invalid credentials.' });
+    if (!authData.session) {
+      request.log.warn({ email }, 'Login failed: No session returned');
+      return reply.status(401).send({ message: 'Login successful but no session established.' });
     }
 
-    request.log.info({ userId: user.id, email }, 'User authenticated successfully');
-    const token = await reply.jwtSign({ sub: user.id }, { expiresIn: '1d' });
-    return reply.status(200).send({ token });
+    request.log.info({ userId: authData.user.id, email }, 'User authenticated successfully');
+    
+    return reply.status(200).send({ 
+      token: authData.session.access_token,
+      refreshToken: authData.session.refresh_token
+    });
   }
 }
+

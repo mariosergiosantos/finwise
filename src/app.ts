@@ -1,6 +1,5 @@
 import fastify from 'fastify';
 import multipart from '@fastify/multipart';
-import jwt from '@fastify/jwt';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
@@ -45,10 +44,6 @@ app.register(multipart, {
   limits: {
     fileSize: 10 * 1024 * 1024 // Limite de 10MB
   }
-});
-
-app.register(jwt, {
-  secret: env.JWT_SECRET
 });
 
 app.register(rateLimit, {

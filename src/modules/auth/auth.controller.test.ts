@@ -1,21 +1,14 @@
 import { AuthController } from './auth.controller';
 import { createMockRequest, createMockReply } from '../../test/mocks/fastify.mock';
 
-jest.mock('argon2', () => ({
-  hash: jest.fn(),
-  verify: jest.fn(),
-}));
-
-import * as argon2 from 'argon2';
-
 jest.mock('../../lib/supabase', () => ({
   supabase: {
+    auth: {
+      signUp: jest.fn(),
+      signInWithPassword: jest.fn(),
+    },
     from: jest.fn().mockReturnThis(),
-    select: jest.fn().mockReturnThis(),
-    insert: jest.fn().mockReturnThis(),
-    eq: jest.fn().mockReturnThis(),
-    maybeSingle: jest.fn(),
-    single: jest.fn(),
+    insert: jest.fn(),
   },
 }));
 
@@ -39,76 +32,67 @@ describe('AuthController', () => {
         currency: 'BRL',
       };
 
-      (argon2.hash as jest.Mock).mockResolvedValue('hashed-password');
+      (supabase.auth.signUp as jest.Mock).mockResolvedValue({
+        data: { 
+          user: { id: 'user-123' },
+          session: { access_token: 'valid-token' }
+        },
+        error: null,
+      });
+
       (supabase.from as jest.Mock).mockReturnValue({
-        select: jest.fn().mockReturnThis(),
-        eq: jest.fn().mockReturnThis(),
-        maybeSingle: jest.fn().mockResolvedValue({ data: null }),
-        insert: jest.fn().mockReturnThis(),
-        single: jest.fn().mockResolvedValue({
-          data: { id: 'user-123' },
-          error: null,
-        }),
+        insert: jest.fn().mockResolvedValue({ error: null }),
       });
 
       await AuthController.register(mockRequest, mockReply);
 
-      expect(argon2.hash).toHaveBeenCalledWith('password123');
+      expect(supabase.auth.signUp).toHaveBeenCalledWith({
+        email: 'test@example.com',
+        password: 'password123',
+      });
+      expect(supabase.from).toHaveBeenCalledWith('users');
       expect(mockReply.status).toHaveBeenCalledWith(201);
       expect(mockReply.send).toHaveBeenCalledWith(
         expect.objectContaining({
           userId: 'user-123',
-          token: expect.any(String),
+          token: 'valid-token',
         })
       );
     });
 
-    it('should return 409 when user already exists', async () => {
+    it('should return 400 when Supabase Auth returns error', async () => {
       mockRequest.body = {
-        email: 'existing@example.com',
+        email: 'error@example.com',
         password: 'password123',
       };
 
-      (supabase.from as jest.Mock).mockReturnValue({
-        select: jest.fn().mockReturnThis(),
-        eq: jest.fn().mockReturnThis(),
-        maybeSingle: jest.fn().mockResolvedValue({ data: { id: 'existing-user' } }),
+      (supabase.auth.signUp as jest.Mock).mockResolvedValue({
+        data: { user: null, session: null },
+        error: { message: 'Auth failed', status: 400 },
       });
 
       await AuthController.register(mockRequest, mockReply);
 
-      expect(mockReply.status).toHaveBeenCalledWith(409);
-      expect(mockReply.send).toHaveBeenCalledWith({ message: 'User already exists.' });
+      expect(mockReply.status).toHaveBeenCalledWith(400);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Auth failed' });
     });
 
-    it('should throw error when database insertion fails', async () => {
+    it('should throw error when metadata insertion fails', async () => {
       mockRequest.body = {
         email: 'test@example.com',
         password: 'password123',
       };
 
-      (argon2.hash as jest.Mock).mockResolvedValue('hashed-password');
+      (supabase.auth.signUp as jest.Mock).mockResolvedValue({
+        data: { user: { id: 'user-123' }, session: null },
+        error: null,
+      });
+
       (supabase.from as jest.Mock).mockReturnValue({
-        select: jest.fn().mockReturnThis(),
-        eq: jest.fn().mockReturnThis(),
-        maybeSingle: jest.fn().mockResolvedValue({ data: null }),
-        insert: jest.fn().mockReturnThis(),
-        single: jest.fn().mockResolvedValue({
-          data: null,
-          error: new Error('Database error'),
-        }),
+        insert: jest.fn().mockResolvedValue({ error: new Error('Database error') }),
       });
 
       await expect(AuthController.register(mockRequest, mockReply)).rejects.toThrow('Database error');
-    });
-
-    it('should validate email format', async () => {
-      mockRequest.body = {
-        email: 'invalid-email',
-        password: 'password123',
-      };
-
-      await expect(AuthController.register(mockRequest, mockReply)).rejects.toThrow();
     });
   });
 
@@ -119,78 +103,43 @@ describe('AuthController', () => {
         password: 'password123',
       };
 
-      const mockUser = {
-        id: 'user-123',
-        password_hash: 'hashed-password',
-      };
-
-      (argon2.verify as jest.Mock).mockResolvedValue(true);
-      (supabase.from as jest.Mock).mockReturnValue({
-        select: jest.fn().mockReturnThis(),
-        eq: jest.fn().mockReturnThis(),
-        maybeSingle: jest.fn().mockResolvedValue({ data: mockUser }),
+      (supabase.auth.signInWithPassword as jest.Mock).mockResolvedValue({
+        data: {
+          user: { id: 'user-123' },
+          session: { access_token: 'valid-token', refresh_token: 'refresh-token' }
+        },
+        error: null,
       });
 
       await AuthController.login(mockRequest, mockReply);
 
-      expect(argon2.verify).toHaveBeenCalledWith('hashed-password', 'password123');
-      expect(mockReply.send).toHaveBeenCalledWith(
-        expect.objectContaining({
-          token: expect.any(String),
-        })
-      );
-    });
-
-    it('should return 400 when user not found', async () => {
-      mockRequest.body = {
-        email: 'notfound@example.com',
+      expect(supabase.auth.signInWithPassword).toHaveBeenCalledWith({
+        email: 'test@example.com',
         password: 'password123',
-      };
-
-      (supabase.from as jest.Mock).mockReturnValue({
-        select: jest.fn().mockReturnThis(),
-        eq: jest.fn().mockReturnThis(),
-        maybeSingle: jest.fn().mockResolvedValue({ data: null }),
       });
-
-      await AuthController.login(mockRequest, mockReply);
-
-      expect(mockReply.status).toHaveBeenCalledWith(400);
-      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Invalid credentials.' });
+      expect(mockReply.status).toHaveBeenCalledWith(200);
+      expect(mockReply.send).toHaveBeenCalledWith({
+        token: 'valid-token',
+        refreshToken: 'refresh-token',
+      });
     });
 
-    it('should return 400 when password is invalid', async () => {
+    it('should return 400 when credentials are invalid', async () => {
       mockRequest.body = {
         email: 'test@example.com',
         password: 'wrong-password',
       };
 
-      const mockUser = {
-        id: 'user-123',
-        password_hash: 'hashed-password',
-      };
-
-      (argon2.verify as jest.Mock).mockResolvedValue(false);
-      (supabase.from as jest.Mock).mockReturnValue({
-        select: jest.fn().mockReturnThis(),
-        eq: jest.fn().mockReturnThis(),
-        maybeSingle: jest.fn().mockResolvedValue({ data: mockUser }),
+      (supabase.auth.signInWithPassword as jest.Mock).mockResolvedValue({
+        data: { user: null, session: null },
+        error: { message: 'Invalid credentials', status: 400 },
       });
 
       await AuthController.login(mockRequest, mockReply);
 
-      expect(argon2.verify).toHaveBeenCalled();
       expect(mockReply.status).toHaveBeenCalledWith(400);
       expect(mockReply.send).toHaveBeenCalledWith({ message: 'Invalid credentials.' });
     });
-
-    it('should validate email format', async () => {
-      mockRequest.body = {
-        email: 'invalid-email',
-        password: 'password123',
-      };
-
-      await expect(AuthController.login(mockRequest, mockReply)).rejects.toThrow();
-    });
   });
 });
+

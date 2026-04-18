@@ -33,8 +33,8 @@
 - [x] **Rate limiting**: Proteção ativa contra abuso nas rotas públicas (`/auth/register`, `/auth/login`), nas rotas de geração de Insights de IA e no endpoint de processamento de extratos. Aplicando HTTP 429 nativamente.
 
 ### Autenticação (`/auth`)
-- [x] `POST /auth/register` — Cria usuário com senha hasheada (Zod validated).
-- [x] `POST /auth/login` — Valida credenciais e retorna JWT (Zod validated).
+- [x] `POST /auth/register` — Cria usuário via Supabase Auth e inicializa profile em `public.users`.
+- [x] `POST /auth/login` — Autentica via Supabase Auth e retorna tokens nativos.
 - [x] Middleware `verifyJWT` — Valida token via Supabase Auth, injeta `request.user`.
 
 ### Transações (`/transactions`)
@@ -73,7 +73,6 @@
 
 ### Alta Prioridade
 - [ ] **Retry e circuit breaker no AIAdapter**: Hoje falha imediatamente ao esgotar providers. Implementar lógica de retry com backoff.
-- [ ] **Autenticação dual (inconsistência)**: `auth.controller.ts` usa JWT customizado, enquanto `verifyJWT` foca em tokens Supabase. Alinhar para consistência.
 
 ### Média Prioridade
 - [ ] **Paginação nos filtros de analytics**: `getSaaSHunter` carrega todos os registros dos últimos 90 dias sem paginação — pode ser pesado.

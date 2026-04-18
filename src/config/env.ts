@@ -10,8 +10,7 @@ const envSchema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).default('placeholder-key'),
   ENCRYPTION_KEY: z.string().length(32),
   GEMINI_API_KEY: z.string().min(1).default('dummykeystring'),
-  JWT_SECRET: z.string().min(1),
-  OLLAMA_HOST: z.string().url().default('http://localhost:11434'),
+  OLLAMA_HOST: z.string().min(1).default('http://localhost:11434'),
   OLLAMA_MODEL: z.string().min(1).default('llama3'),
 });
 

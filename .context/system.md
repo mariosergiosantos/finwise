@@ -19,7 +19,6 @@
 | IA | Google Gemini (`@google/generative-ai`) + Ollama (fallback) |
 | Parse de arquivos | pdf-parse (PDF), parser regex próprio (CSV) |
 | Criptografia | Node.js `crypto` — AES-256-GCM |
-| Hashing de senha | argon2 |
 | Cobertura de Testes| Jest (>85% line coverage) |
 | Build | `tsc` → `./build` |
 
@@ -55,9 +54,10 @@ Cada domínio de negócio vive em `src/modules/<nome>/` e **deve** conter:
 ## 4. Autenticação e Autorização
 
 - **Toda rota protegida** usa o hook `verifyJWT` via `app.addHook('onRequest', verifyJWT)` no arquivo de rotas.
-- O token JWT é emitido pelo Fastify (`reply.jwtSign`) e **validado pelo Supabase Auth** (`supabase.auth.getUser(token)`).
+- A autenticação é delegada inteiramente ao **Supabase Auth**.
+- Os tokens JWT são emitidos pelo Supabase e validados via `supabase.auth.getUser(token)`.
 - Após validação, `request.user` é tipado como `{ sub: string; token: string }`.
-  - `sub` = UUID do usuário no Supabase.
+  - `sub` = UUID do usuário no Supabase (`auth.users.id`).
   - `token` = Bearer token original, usado para criar um client Supabase com escopo de usuário.
 - **Nunca** use o client admin (`supabase`) para queries de dados do usuário em rotas autenticadas — use `getUserSupabase(token)`.
 
@@ -152,7 +152,6 @@ Arquivo de referência: `.env.example`. Variáveis obrigatórias:
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role key (acesso admin) |
 | `ENCRYPTION_KEY` | Chave AES-256 (exatamente 32 caracteres) |
 | `GEMINI_API_KEY` | Chave da API Google Gemini |
-| `JWT_SECRET` | Segredo para assinar tokens JWT |
 | `OLLAMA_HOST` | URL do servidor Ollama (default: `http://localhost:11434`) |
 | `OLLAMA_MODEL` | Modelo Ollama a usar (default: `llama3`) |
 | `PORT` | Porta HTTP (default: `3333`) |

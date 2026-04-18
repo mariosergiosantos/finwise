@@ -1,11 +1,10 @@
-import '@fastify/jwt';
+import 'fastify';
 
-declare module '@fastify/jwt' {
-  interface FastifyJWT {
+declare module 'fastify' {
+  interface FastifyRequest {
     user: {
       sub: string;
       token: string;
     };
   }
 }
-

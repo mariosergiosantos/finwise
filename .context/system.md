@@ -2,6 +2,9 @@
 
 Regras e convenções de código identificadas no projeto. Use como referência ao criar ou modificar qualquer arquivo.
 
+> [!IMPORTANT]
+> A fonte primária de verdade para decisões arquiteturais, infraestrutura e segurança é o [adr.md](.context/adr.md).
+
 ---
 
 ## Stack Técnica

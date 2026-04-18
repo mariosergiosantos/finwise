@@ -16,6 +16,7 @@ Snapshot do estado atual do projeto. Atualizar conforme funcionalidades forem co
 - [x] Layout global (`AppLayout` + `AppSidebar` colapsável) com navegação completa
 - [x] 7 migrations SQL aplicadas (tabelas, enums, colunas adicionais)
 - [x] Configuração de testes (Vitest + Playwright)
+- [x] Criação do ADR Corporativo (Padrão Ouro de Arquitetura)
 
 ### Transações
 - [x] Listagem com filtro e ordenação

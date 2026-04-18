@@ -98,6 +98,25 @@ Snapshot do estado atual do projeto. Atualizar conforme funcionalidades forem co
 
 ---
 
+## ⚠️ Débitos Técnicos (ADR Compliance)
+
+### Infraestrutura
+- [ ] Criar `Dockerfile` multi-stage para o Frontend (`finwise-hub`)
+- [ ] Configurar GitHub Actions (CI/CD) para o Frontend
+- [ ] Desenvolver manifestos de orquestração (Kubernetes / Helm Charts)
+- [ ] Padronizar gerenciador de pacotes no Frontend (remover `bun.lock` ou `package-lock.json`)
+
+### Código e Qualidade
+- [ ] Habilitar `strict: true` no `tsconfig.json` do Frontend e corrigir tipos
+- [ ] Implementar cobertura de testes unitários mínima de 85% no Frontend
+- [ ] Refatorar Hooks de integração para seguir padrão Ports & Adapters (Hexagonal Lite)
+
+### Observabilidade
+- [ ] Configurar monitoramento de Web Vitals e Logs estruturados no Frontend
+- [ ] Implementar Tracing (Correlation ID) cross-service entre FE e BE
+
+---
+
 ## 💡 Backlog / Próximas Features Sugeridas
 
 - [ ] Metas financeiras (savings goals)

@@ -2,7 +2,7 @@
 
 Snapshot do estado atual do projeto. Atualizar conforme funcionalidades forem concluídas ou iniciadas.
 
-> Última atualização: 2026-04-11
+> Última atualização: 2026-04-18
 
 ---
 
@@ -17,6 +17,9 @@ Snapshot do estado atual do projeto. Atualizar conforme funcionalidades forem co
 - [x] 7 migrations SQL aplicadas (tabelas, enums, colunas adicionais)
 - [x] Configuração de testes (Vitest + Playwright)
 - [x] Criação do ADR Corporativo (Padrão Ouro de Arquitetura)
+- [x] Dockerização do Frontend (Dockerfile multi-stage + Nginx)
+- [x] Esteira CI/CD configurada via GitHub Actions (Lint, Test, Build)
+- [x] Ativação do TypeScript Strict Mode no Frontend
 
 ### Transações
 - [x] Listagem com filtro e ordenação
@@ -101,13 +104,13 @@ Snapshot do estado atual do projeto. Atualizar conforme funcionalidades forem co
 ## ⚠️ Débitos Técnicos (ADR Compliance)
 
 ### Infraestrutura
-- [ ] Criar `Dockerfile` multi-stage para o Frontend (`finwise-hub`)
-- [ ] Configurar GitHub Actions (CI/CD) para o Frontend
+- [x] Criar `Dockerfile` multi-stage para o Frontend (`finwise-hub`)
+- [x] Configurar GitHub Actions (CI/CD) para o Frontend
 - [ ] Desenvolver manifestos de orquestração (Kubernetes / Helm Charts)
 - [ ] Padronizar gerenciador de pacotes no Frontend (remover `bun.lock` ou `package-lock.json`)
 
 ### Código e Qualidade
-- [ ] Habilitar `strict: true` no `tsconfig.json` do Frontend e corrigir tipos
+- [x] Habilitar `strict: true` no `tsconfig.json` do Frontend e corrigir tipos
 - [ ] Implementar cobertura de testes unitários mínima de 85% no Frontend
 - [ ] Refatorar Hooks de integração para seguir padrão Ports & Adapters (Hexagonal Lite)
 

@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import type { Tables, TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
+import type { Tables, TablesInsert } from "@/integrations/supabase/types";
 
 type Budget = Tables<"budgets">;
 type BudgetInsert = TablesInsert<"budgets">;
@@ -15,7 +15,7 @@ export function useBudgets() {
       const { data, error } = await supabase
         .from("budgets")
         .select("*")
-        .eq("user_id", user?.id)
+        .eq("user_id", user!.id)
         .order("category");
       if (error) throw error;
       return data as Budget[];

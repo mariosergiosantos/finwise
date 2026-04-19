@@ -7,13 +7,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
-import { TrendingUp, TrendingDown, Plus, Pencil, Trash2, Wallet, Building2, Calendar, Percent } from "lucide-react";
+import { TrendingUp, TrendingDown, Plus, Trash2, Wallet, Building2, Percent } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary } from "@/hooks/useInvestments";
+import { useInvestments, useCreateInvestment, useDeleteInvestment, useInvestmentsSummary } from "@/hooks/useInvestments";
 import { useToast } from "@/hooks/use-toast";
-import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
 
 const investmentTypes = [
   { value: 'fixed_income', label: 'Renda Fixa' },
@@ -45,12 +43,10 @@ export default function Investments() {
   const { data: investments, isLoading } = useInvestments();
   const { data: summary } = useInvestmentsSummary();
   const createInvestment = useCreateInvestment();
-  const updateInvestment = useUpdateInvestment();
   const deleteInvestment = useDeleteInvestment();
   const { toast } = useToast();
 
   const [showNew, setShowNew] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     name: '',
     type: 'fixed_income' as const,

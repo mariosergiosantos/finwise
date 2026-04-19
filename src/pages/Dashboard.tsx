@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
-import { Wallet, TrendingDown, CalendarClock, Sparkles, Lightbulb, AlertTriangle, ArrowUpRight, ArrowDownRight } from "lucide-react";
+import { Wallet, Sparkles, Lightbulb, AlertTriangle, ArrowUpRight, ArrowDownRight, Building2, TrendingUp, RefreshCw } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { cashFlowData, budgets as mockBudgets, aiInsights, formatCurrency } from "@/lib/mock-data";
 import { Badge } from "@/components/ui/badge";
@@ -13,8 +13,14 @@ import { useBudgets, useBudgetSpending } from "@/hooks/useBudgets";
 import { useAIInsights, useGenerateAIInsights } from "@/hooks/useAnalytics";
 import { useInvestmentsSummary } from "@/hooks/useInvestments";
 import { useFinancingsSummary } from "@/hooks/useFinancings";
-import { RefreshCw, Building2, TrendingUp } from "lucide-react";
 
+interface Insight {
+  id: string;
+  type: 'saving' | 'alert' | 'general';
+  title: string;
+  description: string;
+  savingsAmount: number;
+}
 
 function SummaryCard({ title, value, change, changeType, icon: Icon, loading }: {
   title: string; value: string; change: string; changeType: 'positive' | 'negative' | 'neutral';
@@ -86,7 +92,7 @@ function BudgetProgressItem({ category, limit, spent }: { category: string; limi
   );
 }
 
-function InsightCard({ insight }: { insight: typeof aiInsights[0] }) {
+function InsightCard({ insight }: { insight: Insight }) {
   const getIcon = () => {
     switch (insight.type) {
       case 'saving': return Sparkles;
@@ -145,15 +151,11 @@ export default function Dashboard() {
   const isLoggedIn = !!user;
   const loading = isLoggedIn ? (dashLoading || budgetsLoading || invLoading || finLoading) : false;
 
-  // Use real data or mock fallback
-  const income = isLoggedIn ? (dashData?.income ?? 0) : 16000;
-  const expenses = isLoggedIn ? (dashData?.expenses ?? 0) : 7241.32;
   const balance = isLoggedIn ? (dashData?.balance ?? 0) : 47832.45;
   const investedAmount = isLoggedIn ? (investmentsSummary?.totalCurrentValue ?? 0) : 15000;
   const debtAmount = isLoggedIn ? (financingsSummary?.totalDebt ?? 0) : 8500;
   const netWorth = balance + investedAmount - debtAmount;
   
-  const prediction = balance + (income - expenses) * 0.6;
   const chartData = isLoggedIn ? (dashData?.cashFlow ?? []) : cashFlowData;
 
   const { data: dbInsights, isLoading: insightsLoading } = useAIInsights();
@@ -162,7 +164,6 @@ export default function Dashboard() {
   const currentInsights = isLoggedIn && dbInsights ? dbInsights : aiInsights;
 
   const budgetItems = isLoggedIn
-
     ? (budgetsData || []).map(b => ({
       category: b.category,
       limit: Number(b.monthly_limit),
@@ -311,7 +312,7 @@ export default function Dashboard() {
                     </Button>
                   </div>
                 ) : (
-                  currentInsights.map(insight => (
+                  currentInsights.map((insight: Insight) => (
                     <InsightCard key={insight.id} insight={insight} />
                   ))
                 )}

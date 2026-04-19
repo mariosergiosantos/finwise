@@ -169,3 +169,18 @@ Autenticação no backend: valida o JWT via Supabase (`supabase.auth.getUser(tok
 | `VITE_SUPABASE_PROJECT_ID` | ID do projeto (usado em integrações) |
 | `VITE_BACKEND_URL` | URL do backend Fastify (default: `http://localhost:3333`) |
 | `VITE_GROQ_API_KEY` | Chave Groq para categorização (pode estar no backend) |
+
+---
+
+## Estratégia de Deploy
+
+### 1. Containerização (Docker)
+O Frontend é encapsulado em uma imagem Docker multi-stage:
+- **Build Stage:** `node:22-alpine` para compilação (`npm run build`).
+- **Final Stage:** `nginx:alpine` para servir arquivos estáticos em `/usr/share/nginx/html`.
+- **Nginx Config:** Configurado com `try_files` para suportar roteamento SPA.
+
+### 2. CI/CD (GitHub Actions)
+Definido em `.github/workflows/frontend.yml`:
+- Trigger: `push` ou `pull_request` no branch `main`.
+- Etapas: Linting → Testes Unitários → Verificação de Build.

@@ -11,7 +11,7 @@ import { UtensilsCrossed, Home, Car, Gamepad2, Heart, GraduationCap, Zap, Pencil
 import { budgets as mockBudgets, formatCurrency, categories } from "@/lib/mock-data";
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { useBudgets, useBudgetSpending, useUpsertBudget, useDeleteBudget } from "@/hooks/useBudgets";
+import { useBudgets, useBudgetSpending, useUpsertBudget } from "@/hooks/useBudgets";
 import { useToast } from "@/hooks/use-toast";
 
 const iconMap: Record<string, React.ElementType> = {
@@ -32,7 +32,6 @@ export default function Budgets() {
   const { data: dbBudgets, isLoading } = useBudgets();
   const { data: spending } = useBudgetSpending();
   const upsertBudget = useUpsertBudget();
-  const deleteBudget = useDeleteBudget();
   const { toast } = useToast();
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -67,7 +66,7 @@ export default function Budgets() {
   const totalBudgeted = budgetItems.reduce((s, b) => s + b.limit, 0);
   const totalSpent = budgetItems.reduce((s, b) => s + b.spent, 0);
 
-  const handleSaveEdit = async (budgetId: string, category: string) => {
+  const handleSaveEdit = async (_budgetId: string, category: string) => {
     if (!isLoggedIn || !editLimit) { setEditingId(null); return; }
     try {
       await upsertBudget.mutateAsync({

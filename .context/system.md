@@ -18,8 +18,9 @@ Regras e convenções de código identificadas no projeto. Use como referência 
 | Banco de dados | Supabase (PostgreSQL via `@supabase/supabase-js`) |
 | Formulários | React Hook Form + Zod |
 | Gráficos | Recharts |
-| Testes | Vitest + Testing Library + Playwright (e2e) |
-| Package manager | npm (lock: `package-lock.json`) — também existe `bun.lock`, mas o padrão é npm |
+| Package manager | npm (lock: `package-lock.json`) |
+| Containerização | Docker (multi-stage) + Nginx (SPA routing) |
+| CI/CD | GitHub Actions |
 
 ---
 
@@ -110,6 +111,16 @@ export function useXxx() {
 | `rate_type` | `prefixado`, `posfixado`, `hibrido` |
 | `financing_type` | `real_estate`, `vehicle`, `personal`, `education`, `other` |
 | `financing_status` | `active`, `paid_off`, `cancelled` |
+| `insight_type` | `saving`, `alert`, `general` |
+
+---
+
+## Qualidade e Tipagem
+
+- **Strict Mode:** Todo o projeto deve rodar com `strict: true` no `tsconfig.json`.
+- **No Implicit Any:** Proibido o uso de `any` sem justificativa e comentário `// eslint-disable-next-line`.
+- **Unused Locals/Parameters:** Variáveis e parâmetros não utilizados causam erro de compilação (preventivo via `tsc`).
+- **Null Safety:** Hooks que dependem de sessão devem usar a flag `enabled: !!user` e opcionalmente non-null assertions `user!.id` após garantir que a query só roda se houver usuário.
 
 ---
 

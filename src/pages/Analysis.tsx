@@ -1,7 +1,7 @@
 import { AppLayout } from "@/components/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useTransactions } from "@/hooks/useTransactions";
-import { formatCurrency, categories as mockCategories } from "@/lib/mock-data";
+import { formatCurrency } from "@/lib/mock-data";
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
   PieChart, Pie, Cell, Legend 
@@ -9,7 +9,7 @@ import {
 import { useState, useMemo } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
-import { TrendingDown, PieChart as PieChartIcon, Landmark, Layers, Target, Repeat, ShieldCheck, AlertCircle } from "lucide-react";
+import { PieChart as PieChartIcon, Landmark, Layers, Target, Repeat, ShieldCheck, AlertCircle } from "lucide-react";
 import { useFinancialRule, useSaaSHunter, useBudgetVariance } from "@/hooks/useAnalytics";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -304,7 +304,7 @@ export default function Analysis() {
                         paddingAngle={5}
                         dataKey="value"
                       >
-                        {categoryData.map((entry, index) => (
+                        {categoryData.map((_entry, index) => (
                           <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                         ))}
                       </Pie>

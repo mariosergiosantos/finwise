@@ -166,7 +166,7 @@ export default function Dashboard() {
   const budgetItems = isLoggedIn
     ? (budgetsData || []).map(b => ({
       category: b.category,
-      limit: Number(b.monthly_limit),
+      limit: Number(b.monthlyLimit),
       spent: spending?.[b.category] ?? 0,
     }))
     : mockBudgets.map(b => ({ category: b.category, limit: b.limit, spent: b.spent }));

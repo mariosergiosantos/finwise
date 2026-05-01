@@ -21,8 +21,8 @@
 *   **Gestão de Estado/Cache:** **TanStack Query (React Query)** para o frontend, garantindo sincronização de estado servidor-cliente e cache automático.
 
 ### 1.3 Persistência de Dados
-*   **Relacional (SQL):** **PostgreSQL (via Supabase)**. Banco principal para dados transacionais, garantindo consistência ACID e suporte nativo a Row Level Security (RLS).
-*   **Estratégia de Schema:** Migrações SQL numeradas e versionadas, garantindo que o banco de dados evolua de forma previsível e auditável.
+*   **Relacional (SQL):** **PostgreSQL (via Prisma ORM no Backend)**. Banco principal para dados transacionais, garantindo consistência ACID.
+*   **Estratégia de Schema:** Migrações Prisma versionadas, garantindo que o banco de dados evolua de forma previsível e auditável via backend. O frontend não possui acesso direto ao banco.
 
 ---
 
@@ -32,13 +32,13 @@
 Adotamos o **Monolito Modular** como padrão inicial. Cada domínio de negócio (ex: *transactions*, *analytics*) deve ser isolado em seu próprio módulo com fronteiras claras. Isso permite escalabilidade organizacional sem a complexidade prematura de microserviços, facilitando uma futura extração se necessário.
 
 ### 2.2 Design de Código e Princípios
-*   **Clean Architecture & SOLID:** Separação rigorosa entre a camada de transporte (Routes/Controllers) e a lógica de negócio (Services/Hooks).
-*   **Hexagonal Architecture (Ports & Adapters):** Dependências externas (IA, Banco, APIs de terceiros) devem ser abstraídas por `Adapters` ou `Providers` (localizados em `src/lib` ou `src/integrations`), permitindo a troca de provedores com impacto mínimo no core.
-*   **Validation:** Uso obrigatório de **Zod** para validação de esquemas de entrada (Input Validation) e coerção de tipos.
+*   **Clean Architecture & SOLID:** Separação rigorosa entre a camada de visualização (Componentes) e a lógica de negócio (Custom Hooks que chamam a API).
+*   **Hexagonal Architecture (Ports & Adapters):** Dependências externas devem ser abstraídas por `Adapters` ou `Providers` (localizados em `src/lib` ou `src/integrations`), permitindo a troca de provedores com impacto mínimo no core.
+*   **Validation:** Uso obrigatório de **Zod** para validação de esquemas de entrada (Input Validation) e coerção de tipos tanto no backend quanto no frontend (formulários).
 
 ### 2.3 Comunicação
-*   **Síncrona:** RESTful APIs utilizando JSON, rigorosamente documentadas via **OpenAPI 3 (Swagger)**.
-*   **Assíncrona:** Padrão **Event-driven** para tarefas de background e processamento pesado, utilizando filas de mensagens ou webhooks.
+*   **Síncrona:** RESTful APIs utilizando JSON, rigorosamente documentadas via **OpenAPI 3 (Swagger)** fornecidas pelo Fastify. O frontend utiliza `axios` ou `fetch` para consumir os endpoints.
+*   **Assíncrona:** Padrão **Event-driven** para tarefas de background no backend.
 
 ---
 
@@ -56,7 +56,7 @@ Toda esteira de automação (GitHub Actions/GitLab CI) deve executar obrigatoria
 3.  **Security Scan:** Auditoria de vulnerabilidades em dependências (`npm audit`) e analise estática (SAST).
 
 ### 3.3 Observabilidade
-*   **Logs:** Estruturados em JSON via **Pino**. Proibido o uso de `console.log`.
+*   **Logs:** Estruturados em JSON via **Pino** no backend.
 *   **Métricas:** Exposição de endpoints `/metrics` (Prometheus) para monitoramento de latência (P99), taxa de erro e consumo de recursos.
 *   **Tracing:** Implementação de `Correlation IDs` para rastreabilidade de requisições de ponta a ponta.
 
@@ -65,9 +65,9 @@ Toda esteira de automação (GitHub Actions/GitLab CI) deve executar obrigatoria
 ## 4. Segurança e Governança
 
 ### 4.1 Autenticação e Autorização
-*   **Protocolo:** OIDC / JWT.
-*   **Provedor:** **Supabase Auth**.
-*   **Políticas:** Uso mandatório de **Row Level Security (RLS)** no banco de dados. O backend nunca confia exclusivamente nas claims do cliente; toda ação deve ser validada no servidor.
+*   **Protocolo:** JWT.
+*   **Provedor:** Autenticação nativa implementada no Backend Fastify.
+*   **Políticas:** O frontend armazena o token de forma segura (LocalStorage/Cookies) e o anexa em toda requisição (`Authorization: Bearer <token>`). Toda ação de negócio deve ser validada e autorizada pelo servidor (Backend).
 
 ### 4.2 Gestão de Segredos
 *   **Proibição:** Nunca comitar segredos ou arquivos `.env` no controle de versão.
@@ -75,8 +75,8 @@ Toda esteira de automação (GitHub Actions/GitLab CI) deve executar obrigatoria
 
 ### 4.3 Proteção de Dados (OWASP & LGPD)
 *   **Sanitização:** Validação estrita de todos os inputs (Zod) para prevenir SQL Injection e XSS.
-*   **Criptografia:** Dados sensíveis (PII) devem ser criptografados em repouso utilizando **AES-256-GCM**.
-*   **Headers:** Uso mandatório de `@fastify/helmet` e políticas de CORS restritivas.
+*   **Criptografia:** Dados sensíveis (PII) devem ser criptografados em repouso.
+*   **Headers:** Uso mandatório de `@fastify/helmet` no backend e políticas de CORS restritivas.
 
 ---
 

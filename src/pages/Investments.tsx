@@ -52,11 +52,11 @@ export default function Investments() {
     type: 'fixed_income' as const,
     institution: '',
     amount: '',
-    current_value: '',
-    start_date: new Date().toISOString().split('T')[0],
-    end_date: '',
+    currentValue: '',
+    startDate: new Date().toISOString().split('T')[0],
+    endDate: '',
     rate: '',
-    rate_type: 'prefixado' as const,
+    rateType: 'prefixado' as const,
     status: 'active' as const,
     description: '',
   });
@@ -70,11 +70,11 @@ export default function Investments() {
       type: 'fixed_income',
       institution: '',
       amount: '',
-      current_value: '',
-      start_date: new Date().toISOString().split('T')[0],
-      end_date: '',
+      currentValue: '',
+      startDate: new Date().toISOString().split('T')[0],
+      endDate: '',
       rate: '',
-      rate_type: 'prefixado',
+      rateType: 'prefixado',
       status: 'active',
       description: '',
     });
@@ -96,11 +96,11 @@ export default function Investments() {
         type: formData.type,
         institution: formData.institution || null,
         amount: parseFloat(formData.amount),
-        current_value: formData.current_value ? parseFloat(formData.current_value) : null,
-        start_date: formData.start_date,
-        end_date: formData.end_date || null,
+        currentValue: formData.currentValue ? parseFloat(formData.currentValue) : null,
+        startDate: formData.startDate,
+        endDate: formData.endDate || null,
         rate: formData.rate ? parseFloat(formData.rate) : null,
-        rate_type: formData.rate_type || null,
+        rateType: formData.rateType || null,
         status: formData.status,
         description: formData.description || null,
       });
@@ -218,7 +218,7 @@ export default function Investments() {
             ) : (
               <div className="space-y-3">
                 {investments.map((inv) => {
-                  const returns = (inv.current_value || inv.amount) - inv.amount;
+                  const returns = (inv.currentValue || inv.amount) - inv.amount;
                   const returnPct = inv.amount > 0 ? (returns / inv.amount) * 100 : 0;
                   return (
                     <Card key={inv.id} className="border">
@@ -247,7 +247,7 @@ export default function Investments() {
                           </div>
                           <div>
                             <p className="text-xs text-muted-foreground">Atual</p>
-                            <p className="font-semibold">{formatCurrency(inv.current_value || inv.amount)}</p>
+                            <p className="font-semibold">{formatCurrency(inv.currentValue || inv.amount)}</p>
                           </div>
                           <div>
                             <p className="text-xs text-muted-foreground">Rendimento</p>
@@ -306,17 +306,17 @@ export default function Investments() {
               </div>
               <div>
                 <Label>Valor Atual (R$)</Label>
-                <Input type="number" placeholder="0,00" className="mt-1" value={formData.current_value} onChange={e => setFormData({ ...formData, current_value: e.target.value })} />
+                <Input type="number" placeholder="0,00" className="mt-1" value={formData.currentValue} onChange={e => setFormData({ ...formData, currentValue: e.target.value })} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label>Data Início</Label>
-                <Input type="date" className="mt-1" value={formData.start_date} onChange={e => setFormData({ ...formData, start_date: e.target.value })} />
+                <Input type="date" className="mt-1" value={formData.startDate} onChange={e => setFormData({ ...formData, startDate: e.target.value })} />
               </div>
               <div>
                 <Label>Data Vencimento</Label>
-                <Input type="date" className="mt-1" value={formData.end_date} onChange={e => setFormData({ ...formData, end_date: e.target.value })} />
+                <Input type="date" className="mt-1" value={formData.endDate} onChange={e => setFormData({ ...formData, endDate: e.target.value })} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -326,7 +326,7 @@ export default function Investments() {
               </div>
               <div>
                 <Label>Tipo Taxa</Label>
-                <Select value={formData.rate_type} onValueChange={(v: any) => setFormData({ ...formData, rate_type: v })}>
+                <Select value={formData.rateType} onValueChange={(v: any) => setFormData({ ...formData, rateType: v })}>
                   <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {rateTypes.map(r => (

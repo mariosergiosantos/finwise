@@ -67,14 +67,14 @@ export default function Financings() {
     name: '',
     type: 'personal' as const,
     institution: '',
-    total_amount: '',
-    outstanding_amount: '',
-    monthly_payment: '',
-    interest_rate: '',
-    installments_total: '',
-    installments_paid: '0',
-    start_date: new Date().toISOString().split('T')[0],
-    end_date: '',
+    totalAmount: '',
+    outstandingAmount: '',
+    monthlyPayment: '',
+    interestRate: '',
+    installmentsTotal: '',
+    installmentsPaid: '0',
+    startDate: new Date().toISOString().split('T')[0],
+    endDate: '',
     status: 'active' as const,
     description: '',
   });
@@ -87,14 +87,14 @@ export default function Financings() {
       name: '',
       type: 'personal',
       institution: '',
-      total_amount: '',
-      outstanding_amount: '',
-      monthly_payment: '',
-      interest_rate: '',
-      installments_total: '',
-      installments_paid: '0',
-      start_date: new Date().toISOString().split('T')[0],
-      end_date: '',
+      totalAmount: '',
+      outstandingAmount: '',
+      monthlyPayment: '',
+      interestRate: '',
+      installmentsTotal: '',
+      installmentsPaid: '0',
+      startDate: new Date().toISOString().split('T')[0],
+      endDate: '',
       status: 'active',
       description: '',
     });
@@ -115,14 +115,14 @@ export default function Financings() {
         name: formData.name,
         type: formData.type,
         institution: formData.institution || null,
-        total_amount: parseFloat(formData.total_amount),
-        outstanding_amount: formData.outstanding_amount ? parseFloat(formData.outstanding_amount) : parseFloat(formData.total_amount),
-        monthly_payment: parseFloat(formData.monthly_payment),
-        interest_rate: formData.interest_rate ? parseFloat(formData.interest_rate) : null,
-        installments_total: parseInt(formData.installments_total),
-        installments_paid: parseInt(formData.installments_paid) || 0,
-        start_date: formData.start_date,
-        end_date: formData.end_date || null,
+        totalAmount: parseFloat(formData.totalAmount),
+        outstandingAmount: formData.outstandingAmount ? parseFloat(formData.outstandingAmount) : parseFloat(formData.totalAmount),
+        monthlyPayment: parseFloat(formData.monthlyPayment),
+        interestRate: formData.interestRate ? parseFloat(formData.interestRate) : null,
+        installmentsTotal: parseInt(formData.installmentsTotal),
+        installmentsPaid: parseInt(formData.installmentsPaid) || 0,
+        startDate: formData.startDate,
+        endDate: formData.endDate || null,
         status: formData.status,
         description: formData.description || null,
       });
@@ -228,8 +228,8 @@ export default function Financings() {
             ) : (
               <div className="space-y-3">
                 {financings.map((fin) => {
-                  const progress = fin.installments_total > 0
-                    ? (fin.installments_paid / fin.installments_total) * 100
+                  const progress = fin.installmentsTotal > 0
+                    ? (fin.installmentsPaid / fin.installmentsTotal) * 100
                     : 0;
                   const TypeIcon = getTypeIcon(fin.type);
                   return (
@@ -269,7 +269,7 @@ export default function Financings() {
 
                         <div className="mt-4 mb-3">
                           <div className="flex justify-between text-xs text-muted-foreground mb-1">
-                            <span>{fin.installments_paid} de {fin.installments_total} parcelas</span>
+                            <span>{fin.installmentsPaid} de {fin.installmentsTotal} parcelas</span>
                             <span>{progress.toFixed(0)}%</span>
                           </div>
                           <Progress value={progress} className="h-2" />
@@ -278,15 +278,15 @@ export default function Financings() {
                         <div className="grid grid-cols-3 gap-4">
                           <div>
                             <p className="text-xs text-muted-foreground">Valor Total</p>
-                            <p className="font-semibold">{formatCurrency(fin.total_amount)}</p>
+                            <p className="font-semibold">{formatCurrency(fin.totalAmount)}</p>
                           </div>
                           <div>
                             <p className="text-xs text-muted-foreground">Saldo Devedor</p>
-                            <p className="font-semibold text-negative">{formatCurrency(fin.outstanding_amount)}</p>
+                            <p className="font-semibold text-negative">{formatCurrency(fin.outstandingAmount)}</p>
                           </div>
                           <div>
                             <p className="text-xs text-muted-foreground">Parcela</p>
-                            <p className="font-semibold">{formatCurrency(fin.monthly_payment)}/mes</p>
+                            <p className="font-semibold">{formatCurrency(fin.monthlyPayment)}/mes</p>
                           </div>
                         </div>
 
@@ -336,41 +336,41 @@ export default function Financings() {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label>Valor Total (R$) *</Label>
-                <Input type="number" placeholder="0,00" className="mt-1" value={formData.total_amount} onChange={e => setFormData({ ...formData, total_amount: e.target.value })} />
+                <Input type="number" placeholder="0,00" className="mt-1" value={formData.totalAmount} onChange={e => setFormData({ ...formData, totalAmount: e.target.value })} />
               </div>
               <div>
                 <Label>Saldo Devedor (R$)</Label>
-                <Input type="number" placeholder="0,00" className="mt-1" value={formData.outstanding_amount} onChange={e => setFormData({ ...formData, outstanding_amount: e.target.value })} />
+                <Input type="number" placeholder="0,00" className="mt-1" value={formData.outstandingAmount} onChange={e => setFormData({ ...formData, outstandingAmount: e.target.value })} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label>Parcela Mensal (R$) *</Label>
-                <Input type="number" placeholder="0,00" className="mt-1" value={formData.monthly_payment} onChange={e => setFormData({ ...formData, monthly_payment: e.target.value })} />
+                <Input type="number" placeholder="0,00" className="mt-1" value={formData.monthlyPayment} onChange={e => setFormData({ ...formData, monthlyPayment: e.target.value })} />
               </div>
               <div>
                 <Label>Taxa Juros (% a.a.)</Label>
-                <Input type="number" step="0.01" placeholder="0,00" className="mt-1" value={formData.interest_rate} onChange={e => setFormData({ ...formData, interest_rate: e.target.value })} />
+                <Input type="number" step="0.01" placeholder="0,00" className="mt-1" value={formData.interestRate} onChange={e => setFormData({ ...formData, interestRate: e.target.value })} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label>Total Parcelas *</Label>
-                <Input type="number" placeholder="48" className="mt-1" value={formData.installments_total} onChange={e => setFormData({ ...formData, installments_total: e.target.value })} />
+                <Input type="number" placeholder="48" className="mt-1" value={formData.installmentsTotal} onChange={e => setFormData({ ...formData, installmentsTotal: e.target.value })} />
               </div>
               <div>
                 <Label>Parcelas Pagas</Label>
-                <Input type="number" placeholder="0" className="mt-1" value={formData.installments_paid} onChange={e => setFormData({ ...formData, installments_paid: e.target.value })} />
+                <Input type="number" placeholder="0" className="mt-1" value={formData.installmentsPaid} onChange={e => setFormData({ ...formData, installmentsPaid: e.target.value })} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label>Data Início</Label>
-                <Input type="date" className="mt-1" value={formData.start_date} onChange={e => setFormData({ ...formData, start_date: e.target.value })} />
+                <Input type="date" className="mt-1" value={formData.startDate} onChange={e => setFormData({ ...formData, startDate: e.target.value })} />
               </div>
               <div>
                 <Label>Data Término</Label>
-                <Input type="date" className="mt-1" value={formData.end_date} onChange={e => setFormData({ ...formData, end_date: e.target.value })} />
+                <Input type="date" className="mt-1" value={formData.endDate} onChange={e => setFormData({ ...formData, endDate: e.target.value })} />
               </div>
             </div>
             <div>

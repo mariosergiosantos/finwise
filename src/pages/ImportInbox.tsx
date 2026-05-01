@@ -112,14 +112,14 @@ export default function ImportInbox() {
       
       // 1. Create entry in imported_files history
       await createImportedFile.mutateAsync({
-        file_name: fileName || 'fatura_importada.pdf',
-        file_type: fileName?.split('.').pop() || 'pdf',
+        fileName: fileName || 'fatura_importada.pdf',
+        fileType: fileName?.split('.').pop() || 'pdf',
         status: 'completed',
-        transactions_count: validTxs.length,
+        transactionsCount: validTxs.length,
         bank: selectedBank,
-        total_amount: totalAmount,
-        reference_month: parseInt(refMonth) + 1,
-        reference_year: parseInt(refYear),
+        totalAmount: totalAmount,
+        referenceMonth: parseInt(refMonth) + 1,
+        referenceYear: parseInt(refYear),
       });
 
       // 2. Map and save transactions
@@ -132,8 +132,8 @@ export default function ImportInbox() {
           amount: tx.amount,
           type: tx.type as 'income' | 'expense',
           category: cat,
-          sub_category: subCat || null,
-          transaction_date: tx.date,
+          subCategory: subCat || null,
+          transactionDate: tx.date,
           account: selectedBank,
           status: 'confirmed' as const,
         };
@@ -312,8 +312,8 @@ export default function ImportInbox() {
                               <TableCell>
                                 <div className="flex items-center gap-2">
                                   <FileText className="h-4 w-4 text-primary/60" />
-                                  <span className="font-medium truncate max-w-[150px]" title={file.file_name}>
-                                    {file.file_name}
+                                  <span className="font-medium truncate max-w-[150px]" title={file.fileName}>
+                                    {file.fileName}
                                   </span>
                                 </div>
                               </TableCell>
@@ -321,7 +321,7 @@ export default function ImportInbox() {
                                 <div className="flex items-center gap-2 text-muted-foreground text-xs">
                                   <Calendar className="h-3.5 w-3.5" />
                                   <span className="capitalize">
-                                    {format(new Date(file.created_at), "MMMM yyyy", { locale: ptBR })}
+                                    {format(new Date(file.createdAt), "MMMM yyyy", { locale: ptBR })}
                                   </span>
                                 </div>
                               </TableCell>
@@ -332,10 +332,10 @@ export default function ImportInbox() {
                                 </div>
                               </TableCell>
                               <TableCell className="font-medium text-xs">
-                                {file.transactions_count} itens
+                                {file.transactionsCount} itens
                               </TableCell>
                               <TableCell className="font-semibold text-foreground text-xs">
-                                {formatCurrency(file.total_amount || 0)}
+                                {formatCurrency(file.totalAmount || 0)}
                               </TableCell>
                               <TableCell>
                                 <Badge variant="secondary" className="gap-1 bg-positive/10 text-positive border-none hover:bg-positive/20 text-[10px] h-5">

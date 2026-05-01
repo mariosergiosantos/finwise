@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useAuth } from './useAuth';
+import { api } from '@/lib/api';
 
 export interface ParsedTransaction {
   description: string;
@@ -28,17 +29,16 @@ interface UseInvoiceUploadReturn {
   reset: () => void;
 }
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:3333';
-
 export function useInvoiceUpload(): UseInvoiceUploadReturn {
-  const { session } = useAuth();
+  const { user } = useAuth();
   const [isUploading, setIsUploading] = useState(false);
   const [parsedTransactions, setParsedTransactions] = useState<ParsedTransaction[]>([]);
   const [fileName, setFileName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const upload = useCallback(async (file: File) => {
-    if (!session?.access_token) {
+    const token = localStorage.getItem('finwise-token');
+    if (!token) {
       setError('Você precisa estar autenticado para fazer upload de faturas.');
       return;
     }
@@ -49,23 +49,7 @@ export function useInvoiceUpload(): UseInvoiceUploadReturn {
     setFileName(null);
 
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-
-      const response = await fetch(`${BACKEND_URL}/invoices/parse`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${session.access_token}`,
-        },
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({})) as { message?: string, error?: string };
-        throw new Error(body?.message ?? body?.error ?? `Erro ${response.status} ao processar o arquivo.`);
-      }
-
-      const result = await response.json() as UploadResult;
+      const result = await api.upload<UploadResult>('/invoices/parse', file);
       setParsedTransactions(result.transactions);
       setFileName(result.fileName);
     } catch (err: unknown) {
@@ -74,7 +58,7 @@ export function useInvoiceUpload(): UseInvoiceUploadReturn {
     } finally {
       setIsUploading(false);
     }
-  }, [session?.access_token]);
+  }, []);
 
   const reset = useCallback(() => {
     setParsedTransactions([]);

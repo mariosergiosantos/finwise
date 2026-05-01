@@ -25,9 +25,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Trash2 } from "lucide-react";
-import type { Tables } from "@/integrations/supabase/types";
-
-type DbTransaction = Tables<"transactions">;
+import { Transaction as DbTransaction } from "@/hooks/useTransactions";
 
 // Unified shape used by UI
 interface DisplayTransaction {
@@ -45,14 +43,14 @@ interface DisplayTransaction {
 function toDisplay(tx: DbTransaction): DisplayTransaction {
   return {
     id: tx.id,
-    date: tx.transaction_date,
+    date: tx.transactionDate,
     description: tx.description,
     category: tx.category,
-    subCategory: tx.sub_category,
+    subCategory: tx.subCategory || null,
     type: tx.type,
-    amount: Number(tx.amount),
+    amount: tx.amount,
     account: tx.account || '',
-    status: tx.status,
+    status: tx.status === 'review' ? 'review' : tx.status,
   };
 }
 
@@ -119,8 +117,8 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
         amount: parseFloat(amount),
         type,
         category,
-        sub_category: subCategory || null,
-        transaction_date: date,
+        subCategory: subCategory || null,
+        transactionDate: date,
         account: account || null,
         status: 'confirmed',
       });

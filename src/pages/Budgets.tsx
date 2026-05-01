@@ -58,7 +58,7 @@ export default function Budgets() {
     ? (dbBudgets || []).map(b => ({
       id: b.id,
       category: b.category,
-      limit: Number(b.monthly_limit),
+      limit: Number(b.monthlyLimit),
       spent: spending?.[b.category] ?? 0,
     }))
     : mockBudgets.map(b => ({ id: b.id, category: b.category, limit: b.limit, spent: b.spent }));
@@ -71,7 +71,7 @@ export default function Budgets() {
     try {
       await upsertBudget.mutateAsync({
         category,
-        monthly_limit: parseFloat(editLimit),
+        monthlyLimit: parseFloat(editLimit),
         month: null as any,
         year: null as any,
       });
@@ -94,7 +94,7 @@ export default function Budgets() {
     try {
       await upsertBudget.mutateAsync({
         category: newCategory,
-        monthly_limit: parseFloat(newLimit),
+        monthlyLimit: parseFloat(newLimit),
         month: null as any,
         year: null as any,
       });

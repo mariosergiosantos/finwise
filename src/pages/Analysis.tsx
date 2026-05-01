@@ -39,7 +39,7 @@ export default function Analysis() {
   const filteredTransactions = useMemo(() => {
     if (!transactions) return [];
     return transactions.filter(tx => {
-      const date = new Date(tx.transaction_date);
+      const date = new Date(tx.transactionDate);
       return date.getMonth().toString() === selectedMonth && 
              date.getFullYear().toString() === selectedYear;
     });
@@ -61,8 +61,8 @@ export default function Analysis() {
   const subCategoryData = useMemo(() => {
     const groups: Record<string, number> = {};
     filteredTransactions.forEach(tx => {
-      if (tx.type === 'expense' && tx.sub_category) {
-        groups[tx.sub_category] = (groups[tx.sub_category] || 0) + Number(tx.amount);
+      if (tx.type === 'expense' && tx.subCategory) {
+        groups[tx.subCategory] = (groups[tx.subCategory] || 0) + Number(tx.amount);
       }
     });
     return Object.entries(groups)
@@ -142,21 +142,21 @@ export default function Analysis() {
                   <div className="grid grid-cols-3 gap-4 text-center">
                     <div className="space-y-1">
                       <p className="text-[10px] font-bold uppercase text-muted-foreground">Essencial (50%)</p>
-                      <p className="text-2xl font-bold text-primary">{ruleData.essential_percent}%</p>
+                      <p className="text-2xl font-bold text-primary">{ruleData.essentialPercent}%</p>
                     </div>
                     <div className="space-y-1">
                       <p className="text-[10px] font-bold uppercase text-muted-foreground">Lifestyle (30%)</p>
-                      <p className="text-2xl font-bold text-warning">{ruleData.lifestyle_percent}%</p>
+                      <p className="text-2xl font-bold text-warning">{ruleData.lifestylePercent}%</p>
                     </div>
                     <div className="space-y-1">
                       <p className="text-[10px] font-bold uppercase text-muted-foreground">Financeiro (20%)</p>
-                      <p className="text-2xl font-bold text-positive">{ruleData.savings_percent}%</p>
+                      <p className="text-2xl font-bold text-positive">{ruleData.savingsPercent}%</p>
                     </div>
                   </div>
                   <div className="flex h-3 w-full rounded-full overflow-hidden bg-secondary">
-                    <div className="bg-primary transition-all duration-500" style={{ width: `${ruleData.essential_percent}%` }} />
-                    <div className="bg-warning transition-all duration-500" style={{ width: `${ruleData.lifestyle_percent}%` }} />
-                    <div className="bg-positive transition-all duration-500" style={{ width: `${ruleData.savings_percent}%` }} />
+                    <div className="bg-primary transition-all duration-500" style={{ width: `${ruleData.essentialPercent}%` }} />
+                    <div className="bg-warning transition-all duration-500" style={{ width: `${ruleData.lifestylePercent}%` }} />
+                    <div className="bg-positive transition-all duration-500" style={{ width: `${ruleData.savingsPercent}%` }} />
                   </div>
                 </div>
               ) : null}
@@ -171,7 +171,7 @@ export default function Analysis() {
             </CardHeader>
             <CardContent className="flex items-center justify-center h-[100px]">
               <div className="text-center">
-                {ruleData?.savings_percent >= 20 ? (
+                {ruleData?.savingsPercent >= 20 ? (
                   <p className="text-sm font-medium text-positive">✅ Você atingiu sua meta de economia!</p>
                 ) : (
                   <p className="text-sm font-medium text-muted-foreground">💡 Tente reduzir gastos variáveis para economizar mais.</p>
@@ -203,10 +203,10 @@ export default function Analysis() {
                       <div key={i} className="p-4 hover:bg-muted/50 transition-colors flex items-center justify-between">
                         <div>
                           <p className="font-semibold text-sm">{sub.name}</p>
-                          <p className="text-xs text-muted-foreground">Próximo: {sub.next_expected_date}</p>
+                          <p className="text-xs text-muted-foreground">Próximo: {sub.nextExpectedDate}</p>
                         </div>
                         <div className="text-right space-y-1">
-                          <p className="text-sm font-bold">{formatCurrency(sub.last_amount)}</p>
+                          <p className="text-sm font-bold">{formatCurrency(sub.lastAmount)}</p>
                           <Badge 
                             variant={sub.status === 'increased' ? 'destructive' : sub.status === 'duplicate' ? 'destructive' : 'secondary'}
                             className="text-[10px] h-5"
@@ -253,14 +253,14 @@ export default function Analysis() {
                     {varianceData.map((v: any, i: number) => (
                       <TableRow key={i}>
                         <TableCell className="font-medium text-sm">{v.category}</TableCell>
-                        <TableCell className="text-right text-xs">{formatCurrency(v.budget_limit)}</TableCell>
-                        <TableCell className="text-right text-xs font-semibold">{formatCurrency(v.actual_spent)}</TableCell>
+                        <TableCell className="text-right text-xs">{formatCurrency(v.budgetLimit)}</TableCell>
+                        <TableCell className="text-right text-xs font-semibold">{formatCurrency(v.actualSpent)}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex flex-col items-end gap-1">
-                            <span className={`text-[10px] font-bold ${v.is_over_budget ? 'text-negative' : 'text-positive'}`}>
-                              {v.is_over_budget ? `Excesso ${formatCurrency(Math.abs(v.remaining))}` : `Saldo ${formatCurrency(v.remaining)}`}
+                            <span className={`text-[10px] font-bold ${v.isOverBudget ? 'text-negative' : 'text-positive'}`}>
+                              {v.isOverBudget ? `Excesso ${formatCurrency(Math.abs(v.remaining))}` : `Saldo ${formatCurrency(v.remaining)}`}
                             </span>
-                            <Progress value={v.variance_percentage} className={`h-1 w-20 ${v.is_over_budget ? 'bg-negative/20 text-negative' : ''}`} />
+                            <Progress value={v.variancePercentage} className={`h-1 w-20 ${v.isOverBudget ? 'bg-negative/20 text-negative' : ''}`} />
                           </div>
                         </TableCell>
                       </TableRow>

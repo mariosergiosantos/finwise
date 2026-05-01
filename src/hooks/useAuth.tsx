@@ -1,19 +1,25 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import type { User, Session, SignInWithPasswordCredentials, SignUpWithPasswordCredentials } from "@supabase/supabase-js";
+import { api } from "@/lib/api";
+
+interface User {
+  id: string;
+  email: string;
+  profile?: {
+    displayName?: string;
+    avatarUrl?: string;
+  }
+}
 
 interface AuthContextType {
   user: User | null;
-  session: Session | null;
   loading: boolean;
-  signIn: (credentials: SignInWithPasswordCredentials) => Promise<void>;
-  signUp: (credentials: SignUpWithPasswordCredentials) => Promise<void>;
+  signIn: (credentials: any) => Promise<void>;
+  signUp: (credentials: any) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({
   user: null,
-  session: null,
   loading: true,
   signIn: async () => {},
   signUp: async () => {},
@@ -22,42 +28,48 @@ const AuthContext = createContext<AuthContextType>({
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
+    const token = localStorage.getItem('finwise-token');
+    if (token) {
+      api.get<User>('/auth/me')
+        .then(userData => {
+          setUser(userData);
+        })
+        .catch(() => {
+          localStorage.removeItem('finwise-token');
+          setUser(null);
+        })
+        .finally(() => {
+          setLoading(false);
+        });
+    } else {
       setLoading(false);
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      setLoading(false);
-    });
-
-    return () => subscription.unsubscribe();
+    }
   }, []);
 
-  const signIn = async (credentials: SignInWithPasswordCredentials) => {
-    const { error } = await supabase.auth.signInWithPassword(credentials);
-    if (error) throw error;
+  const signIn = async (credentials: any) => {
+    const { token } = await api.post<{ token: string }>('/auth/login', credentials);
+    localStorage.setItem('finwise-token', token);
+    const userData = await api.get<User>('/auth/me');
+    setUser(userData);
   };
 
-  const signUp = async (credentials: SignUpWithPasswordCredentials) => {
-    const { error } = await supabase.auth.signUp(credentials);
-    if (error) throw error;
+  const signUp = async (credentials: any) => {
+    const { token } = await api.post<{ token: string }>('/auth/register', credentials);
+    localStorage.setItem('finwise-token', token);
+    const userData = await api.get<User>('/auth/me');
+    setUser(userData);
   };
 
   const signOut = async () => {
-    const { error } = await supabase.auth.signOut();
-    if (error) throw error;
+    localStorage.removeItem('finwise-token');
+    setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signIn, signUp, signOut }}>
+    <AuthContext.Provider value={{ user, loading, signIn, signUp, signOut }}>
       {children}
     </AuthContext.Provider>
   );

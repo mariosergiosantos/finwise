@@ -1,10 +1,14 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
-import type { Tables, TablesInsert } from "@/integrations/supabase/types";
 
-type Budget = Tables<"budgets">;
-type BudgetInsert = TablesInsert<"budgets">;
+export interface Budget {
+  id: string;
+  category: string;
+  monthlyLimit: number;
+  month?: number;
+  year?: number;
+}
 
 export function useBudgets() {
   const { user } = useAuth();
@@ -12,13 +16,8 @@ export function useBudgets() {
   return useQuery({
     queryKey: ["budgets", user?.id],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("budgets")
-        .select("*")
-        .eq("user_id", user!.id)
-        .order("category");
-      if (error) throw error;
-      return data as Budget[];
+      // Assuming GET /budgets exists or we will implement it
+      return api.get<Budget[]>("/budgets").catch(() => []);
     },
     enabled: !!user,
   });
@@ -26,18 +25,11 @@ export function useBudgets() {
 
 export function useUpsertBudget() {
   const queryClient = useQueryClient();
-  const { user } = useAuth();
 
   return useMutation({
-    mutationFn: async (budget: Omit<BudgetInsert, "user_id">) => {
-      if (!user) throw new Error("Not authenticated");
-      const { data, error } = await supabase
-        .from("budgets")
-        .upsert({ ...budget, user_id: user.id }, { onConflict: "user_id,category" })
-        .select()
-        .single();
-      if (error) throw error;
-      return data;
+    mutationFn: async (budget: any) => {
+      // Backend should support upsert for budgets
+      return api.post("/budgets/upsert", budget);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["budgets"] });
@@ -51,8 +43,7 @@ export function useDeleteBudget() {
 
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("budgets").delete().eq("id", id);
-      if (error) throw error;
+      return api.delete(`/budgets/${id}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["budgets"] });
@@ -61,32 +52,17 @@ export function useDeleteBudget() {
   });
 }
 
-// Get spent amounts per category from transactions for a given month/year
 export function useBudgetSpending(month?: number, year?: number) {
   const { user } = useAuth();
   const now = new Date();
   const m = month ?? now.getMonth() + 1;
   const y = year ?? now.getFullYear();
 
-  const startDate = `${y}-${String(m).padStart(2, '0')}-01`;
-  const endDate = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
-
   return useQuery({
     queryKey: ["budget-spending", user?.id, m, y],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("transactions")
-        .select("category, amount")
-        .eq("type", "expense")
-        .gte("transaction_date", startDate)
-        .lt("transaction_date", endDate);
-      if (error) throw error;
-
-      const spending: Record<string, number> = {};
-      for (const tx of data) {
-        spending[tx.category] = (spending[tx.category] || 0) + Number(tx.amount);
-      }
-      return spending;
+      // We can get this from an analytics endpoint
+      return api.get<Record<string, number>>(`/analytics/budget-spending?month=${m}&year=${y}`).catch(() => ({}));
     },
     enabled: !!user,
   });

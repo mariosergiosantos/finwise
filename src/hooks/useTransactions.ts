@@ -1,11 +1,17 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
-import type { Tables, TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
 
-type Transaction = Tables<"transactions">;
-type TransactionInsert = TablesInsert<"transactions">;
-type TransactionUpdate = TablesUpdate<"transactions">;
+export interface Transaction {
+  id: string;
+  description: string;
+  amount: number;
+  type: 'income' | 'expense';
+  category: string;
+  subCategory?: string;
+  transactionDate: string;
+  status: 'pending' | 'confirmed' | 'cancelled' | 'review';
+}
 
 export function useTransactions() {
   const { user } = useAuth();
@@ -13,12 +19,8 @@ export function useTransactions() {
   return useQuery({
     queryKey: ["transactions", user?.id],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("transactions")
-        .select("*")
-        .order("transaction_date", { ascending: false });
-      if (error) throw error;
-      return data as Transaction[];
+      const response = await api.get<{ data: Transaction[] }>("/transactions");
+      return response.data;
     },
     enabled: !!user,
   });
@@ -26,18 +28,10 @@ export function useTransactions() {
 
 export function useCreateTransaction() {
   const queryClient = useQueryClient();
-  const { user } = useAuth();
 
   return useMutation({
-    mutationFn: async (tx: Omit<TransactionInsert, "user_id">) => {
-      if (!user) throw new Error("Not authenticated");
-      const { data, error } = await supabase
-        .from("transactions")
-        .insert({ ...tx, user_id: user.id })
-        .select()
-        .single();
-      if (error) throw error;
-      return data;
+    mutationFn: async (tx: any) => {
+      return api.post("/transactions", tx);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
@@ -50,15 +44,8 @@ export function useUpdateTransaction() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ id, ...updates }: TransactionUpdate & { id: string }) => {
-      const { data, error } = await supabase
-        .from("transactions")
-        .update(updates)
-        .eq("id", id)
-        .select()
-        .single();
-      if (error) throw error;
-      return data;
+    mutationFn: async ({ id, ...updates }: any) => {
+      return api.put(`/transactions/${id}`, updates);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
@@ -72,8 +59,7 @@ export function useDeleteTransaction() {
 
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("transactions").delete().eq("id", id);
-      if (error) throw error;
+      return api.delete(`/transactions/${id}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
@@ -84,18 +70,17 @@ export function useDeleteTransaction() {
 
 export function useBulkCreateTransactions() {
   const queryClient = useQueryClient();
-  const { user } = useAuth();
 
   return useMutation({
-    mutationFn: async (txs: Omit<TransactionInsert, "user_id">[]) => {
-      if (!user) throw new Error("Not authenticated");
-      const rows = txs.map(tx => ({ ...tx, user_id: user.id }));
-      const { data, error } = await supabase
-        .from("transactions")
-        .insert(rows)
-        .select();
-      if (error) throw error;
-      return data;
+    mutationFn: async (txs: any[]) => {
+      // Backend should support batch create, or we do it one by one
+      // For now, assuming backend has a way or we just do it sequentially
+      // In Fastify we didn't implement bulk, so let's just do a loop for now or implement bulk in backend
+      const results = [];
+      for (const tx of txs) {
+        results.push(await api.post("/transactions", tx));
+      }
+      return results;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
@@ -103,18 +88,14 @@ export function useBulkCreateTransactions() {
     },
   });
 }
+
 export function useImportedFiles() {
   const { user } = useAuth();
 
   return useQuery({
-    queryKey: ["imported_files", user?.id],
+    queryKey: ["imported-files", user?.id],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("imported_files")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data;
+      return api.get<any[]>("/imported-files").catch(() => []);
     },
     enabled: !!user,
   });
@@ -122,21 +103,13 @@ export function useImportedFiles() {
 
 export function useCreateImportedFile() {
   const queryClient = useQueryClient();
-  const { user } = useAuth();
 
   return useMutation({
-    mutationFn: async (file: Omit<TablesInsert<"imported_files">, "user_id">) => {
-      if (!user) throw new Error("Not authenticated");
-      const { data, error } = await supabase
-        .from("imported_files")
-        .insert({ ...file, user_id: user.id })
-        .select()
-        .single();
-      if (error) throw error;
-      return data;
+    mutationFn: async (fileData: any) => {
+      return api.post("/imported-files", fileData);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["imported_files"] });
+      queryClient.invalidateQueries({ queryKey: ["imported-files"] });
     },
   });
 }

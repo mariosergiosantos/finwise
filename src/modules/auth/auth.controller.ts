@@ -45,7 +45,7 @@ export class AuthController {
     request.log.info({ userId: user.id, email: data.email }, 'User registered successfully');
     
     // Auto login
-    const token = await reply.jwtSign({ id: user.id, email: user.email });
+    const token = await reply.jwtSign({ sub: user.id, email: user.email });
     
     return reply.status(201).send({ 
       userId: user.id, 
@@ -78,7 +78,7 @@ export class AuthController {
 
     request.log.info({ userId: user.id, email }, 'User authenticated successfully');
     
-    const token = await reply.jwtSign({ id: user.id, email: user.email });
+    const token = await reply.jwtSign({ sub: user.id, email: user.email });
     
     return reply.status(200).send({ 
       token,

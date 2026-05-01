@@ -25,6 +25,8 @@ import { invoiceRoutes } from './modules/invoices/invoice.routes';
 import { analyticsRoutes } from './modules/analytics/analytics.routes';
 import { investmentRoutes } from './modules/investments/investment.routes';
 import { financingRoutes } from './modules/financings/financing.routes';
+import { budgetRoutes } from './modules/budgets/budget.routes';
+import { importedFileRoutes } from './modules/imported-files/imported-file.routes';
 
 export const app = fastify({
   logger: pinoConfig
@@ -46,8 +48,13 @@ app.register(require('@fastify/jwt'), {
 app.decorate('authenticate', async (request: any, reply: any) => {
   try {
     await request.jwtVerify();
+    const decoded = request.user as any;
+    request.user = {
+      sub: decoded.sub || decoded.id,
+      email: decoded.email
+    };
   } catch (err) {
-    reply.send(err);
+    reply.status(401).send(err);
   }
 });
 
@@ -143,6 +150,8 @@ app.register(invoiceRoutes, { prefix: '/invoices' });
 app.register(analyticsRoutes, { prefix: '/analytics' });
 app.register(investmentRoutes, { prefix: '/investments' });
 app.register(financingRoutes, { prefix: '/financings' });
+app.register(budgetRoutes, { prefix: '/budgets' });
+app.register(importedFileRoutes, { prefix: '/imported-files' });
 
 app.setErrorHandler((error, _, reply) => {
   const err = error as any;

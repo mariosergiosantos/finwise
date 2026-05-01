@@ -70,10 +70,10 @@ export class AnalyticsService {
     const savingsPercent = totalIncome > 0 ? (savings / totalIncome) * 100 : 0;
 
     return {
-      total_income: Math.round(totalIncome * 100) / 100,
-      essential_percent: Math.round(essentialPercent),
-      lifestyle_percent: Math.round(lifestylePercent),
-      savings_percent: Math.round(savingsPercent)
+      totalIncome: Math.round(totalIncome * 100) / 100,
+      essentialPercent: Math.round(essentialPercent),
+      lifestylePercent: Math.round(lifestylePercent),
+      savingsPercent: Math.round(savingsPercent)
     };
   }
 
@@ -154,8 +154,8 @@ export class AnalyticsService {
 
         result.push({
           name,
-          last_amount: last.amount,
-          next_expected_date: nextExpectedDate.toISOString().split('T')[0],
+          lastAmount: last.amount,
+          nextExpectedDate: nextExpectedDate.toISOString().split('T')[0],
           status: hasIncreased ? 'increased' : hasDuplicate ? 'duplicate' : 'active'
         });
       }
@@ -202,12 +202,12 @@ export class AnalyticsService {
       const remaining = Number(b.monthlyLimit) - spent;
       return {
         category: b.category,
-        budget_limit: Number(b.monthlyLimit),
-        actual_spent: Math.round(spent * 100) / 100,
+        budgetLimit: Number(b.monthlyLimit),
+        actualSpent: Math.round(spent * 100) / 100,
         remaining: Math.round(remaining * 100) / 100,
-        variance_amount: Math.round(Math.abs(remaining) * 100) / 100,
-        variance_percentage: Number(b.monthlyLimit) > 0 ? (spent / Number(b.monthlyLimit)) * 100 : 0,
-        is_over_budget: spent > Number(b.monthlyLimit)
+        varianceAmount: Math.round(Math.abs(remaining) * 100) / 100,
+        variancePercentage: Number(b.monthlyLimit) > 0 ? (spent / Number(b.monthlyLimit)) * 100 : 0,
+        isOverBudget: spent > Number(b.monthlyLimit)
       };
     });
   }
@@ -307,8 +307,8 @@ export class AnalyticsService {
 
     return data.map(d => ({
       ...d,
-      savings_amount: Number(d.savingsAmount),
-      created_at: d.createdAt
+      savingsAmount: Number(d.savingsAmount),
+      createdAt: d.createdAt
     }));
   }
 }

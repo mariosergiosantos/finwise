@@ -64,6 +64,38 @@ export class AnalyticsController {
   }
 
   /**
+   * GET /analytics/budget-spending?month=X&year=Y
+   */
+  static async getBudgetSpending(
+    request: FastifyRequest<{ Querystring: z.infer<typeof analyticsQuerySchema> }>,
+    reply: FastifyReply
+  ) {
+    try {
+      const { month, year } = analyticsQuerySchema.parse(request.query);
+      const user = request.user as { sub: string };
+      const result = await getAnalyticsService().getBudgetSpending(user.sub, month, year);
+      return reply.send(result);
+    } catch (error) {
+      request.log.error(error);
+      return reply.status(500).send({ message: 'Error fetching budget spending' });
+    }
+  }
+
+  /**
+   * GET /analytics/summary
+   */
+  static async getSummary(request: FastifyRequest, reply: FastifyReply) {
+    try {
+      const user = request.user as { sub: string };
+      const result = await getAnalyticsService().getSummary(user.sub);
+      return reply.send(result);
+    } catch (error) {
+      request.log.error(error);
+      return reply.status(500).send({ message: 'Error fetching analytics summary' });
+    }
+  }
+
+  /**
    * POST /analytics/ai-insights/generate
    */
   static async generateInsights(request: FastifyRequest, reply: FastifyReply) {

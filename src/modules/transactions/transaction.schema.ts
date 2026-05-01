@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { paginationSchema } from '../../lib/schemas';
 
 export const listTransactionsSchema = paginationSchema.extend({
-  category_id: z.string().uuid().optional().describe('Filtrar por ID da categoria'),
-  status: z.enum(['pending', 'confirmed', 'cancelled']).optional().describe('Filtrar por status da transação'),
+  category_id: z.string().optional().describe('Filtrar por nome ou ID da categoria'),
+  status: z.enum(['pending', 'confirmed', 'review']).optional().describe('Filtrar por status da transação'),
 });
 
 export const uploadTransactionSchema = z.object({

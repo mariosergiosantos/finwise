@@ -35,7 +35,7 @@ export async function transactionRoutes(app: FastifyInstance) {
     }
   }, TransactionController.upload);
 
-  typedApp.get('/dashboard/stats', {
+  typedApp.get('/stats', {
     schema: {
       tags: ['Transactions'],
       summary: 'Estatísticas do dashboard',

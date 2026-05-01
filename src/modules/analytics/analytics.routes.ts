@@ -44,6 +44,25 @@ export async function analyticsRoutes(app: FastifyInstance) {
     }
   }, AnalyticsController.getBudgetVariance);
 
+  typedApp.get('/budget-spending', {
+    schema: {
+      tags: ['Analytics'],
+      summary: 'Gastos por Orçamento',
+      description: 'Retorna gastos reais agrupados por categoria no formato Record.',
+      security: [{ bearerAuth: [] }],
+      querystring: analyticsQuerySchema
+    }
+  }, AnalyticsController.getBudgetSpending);
+
+  typedApp.get('/summary', {
+    schema: {
+      tags: ['Analytics'],
+      summary: 'Resumo de Fluxo de Caixa',
+      description: 'Retorna dados de receitas e despesas dos últimos 6 meses.',
+      security: [{ bearerAuth: [] }],
+    }
+  }, AnalyticsController.getSummary);
+
   typedApp.get('/ai-insights', {
     schema: {
       tags: ['Analytics'],

@@ -213,6 +213,71 @@ export class AnalyticsService {
   }
 
   /**
+   * Módulo 3.1: Gastos por Orçamento (Formato Record para UI)
+   */
+  async getBudgetSpending(userId: string, month: number, year: number) {
+    const startDate = new Date(year, month - 1, 1);
+    const endDate = new Date(year, month, 0);
+
+    const expenses = await prisma.transaction.findMany({
+      where: {
+        userId,
+        type: 'expense',
+        transactionDate: { gte: startDate, lte: endDate }
+      },
+      select: { category: true, amount: true }
+    });
+
+    const spending: Record<string, number> = {};
+    for (const ex of expenses ?? []) {
+      spending[ex.category] = (spending[ex.category] || 0) + Number(ex.amount);
+    }
+    return spending;
+  }
+
+  /**
+   * Módulo 5: Resumo de Fluxo de Caixa (Últimos 6 meses)
+   */
+  async getSummary(userId: string) {
+    const results = [];
+    const now = new Date();
+
+    for (let i = 5; i >= 0; i--) {
+      const date = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const month = date.getMonth() + 1;
+      const year = date.getFullYear();
+      const monthName = date.toLocaleString('pt-BR', { month: 'short' });
+
+      const startDate = new Date(year, month - 1, 1);
+      const endDate = new Date(year, month, 0);
+
+      const transactions = await prisma.transaction.findMany({
+        where: {
+          userId,
+          transactionDate: { gte: startDate, lte: endDate }
+        },
+        select: { amount: true, type: true }
+      });
+
+      let income = 0;
+      let expenses = 0;
+
+      for (const tx of transactions ?? []) {
+        if (tx.type === 'income') income += Number(tx.amount);
+        else expenses += Number(tx.amount);
+      }
+
+      results.push({
+        month: monthName.charAt(0).toUpperCase() + monthName.slice(1).replace('.', ''),
+        income: Math.round(income),
+        expenses: Math.round(expenses)
+      });
+    }
+
+    return results;
+  }
+
+  /**
    * Módulo 4: Geração de Insights com Gemini AI
    */
   async generateAIInsights(userId: string) {

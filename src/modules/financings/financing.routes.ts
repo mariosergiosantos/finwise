@@ -1,11 +1,12 @@
 import { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { FinancingController } from './financing.controller';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { 
-  listFinancingsSchema, 
-  financingSchema, 
-  updateFinancingSchema 
+import {
+  listFinancingsSchema,
+  financingSchema,
+  updateFinancingSchema
 } from './financing.schema';
 import { idParamSchema } from '../../lib/schemas';
 
@@ -67,11 +68,12 @@ export async function financingRoutes(app: FastifyInstance) {
       tags: ['Financings'],
       summary: 'Excluir financiamento',
       security: [{ bearerAuth: [] }],
-      params: idParamSchema
+      params: idParamSchema,
+      body: z.any().optional(),
     }
   }, FinancingController.delete);
 
-  typedApp.post('/:id/pay-installment', {
+  typedApp.post('/:id/pay', {
     schema: {
       tags: ['Financings'],
       summary: 'Pagar parcela',

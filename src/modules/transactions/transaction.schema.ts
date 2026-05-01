@@ -6,9 +6,16 @@ export const listTransactionsSchema = paginationSchema.extend({
   status: z.enum(['pending', 'confirmed', 'review']).optional().describe('Filtrar por status da transação'),
 });
 
-export const uploadTransactionSchema = z.object({
-  // Multipart body validation for @fastify/multipart is slightly different,
-  // but if we are using it with a simple file, we usually don't validate the body fields here
-  // unless we are using it for JSON fields sent along with the file.
-  // For now, we'll leave it empty or add fields if they are sent.
+export const uploadTransactionSchema = z.object({});
+
+export const transactionSchema = z.object({
+  description: z.string().min(1).describe('Descrição da transação'),
+  amount: z.number().describe('Valor da transação'),
+  type: z.enum(['income', 'expense']).describe('Tipo da transação'),
+  category: z.string().min(1).describe('Categoria'),
+  subCategory: z.string().optional().describe('Subcategoria'),
+  transactionDate: z.string().describe('Data da transação (YYYY-MM-DD)'),
+  status: z.enum(['pending', 'confirmed', 'review']).default('confirmed').describe('Status da transação'),
 });
+
+export const updateTransactionSchema = transactionSchema.partial();

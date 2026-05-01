@@ -1,8 +1,9 @@
 import { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { TransactionController } from './transaction.controller';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { listTransactionsSchema } from './transaction.schema';
+import { listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
 
 export async function transactionRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
@@ -43,4 +44,33 @@ export async function transactionRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     }
   }, TransactionController.stats);
+
+  typedApp.post('/', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Criar transação',
+      security: [{ bearerAuth: [] }],
+      body: transactionSchema
+    }
+  }, TransactionController.create);
+
+  typedApp.put('/:id', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Atualizar transação',
+      security: [{ bearerAuth: [] }],
+      params: z.object({ id: z.string().uuid() }),
+      body: updateTransactionSchema
+    }
+  }, TransactionController.update);
+
+  typedApp.delete('/:id', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Excluir transação',
+      security: [{ bearerAuth: [] }],
+      params: z.object({ id: z.string().uuid() }),
+      body: z.any().optional(),
+    }
+  }, TransactionController.delete);
 }

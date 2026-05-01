@@ -35,6 +35,20 @@ export const app = fastify({
 app.setValidatorCompiler(validatorCompiler);
 app.setSerializerCompiler(serializerCompiler);
 
+// Permite corpos vazios para Content-Type application/json
+app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+  if (!body || body === '') {
+    return done(null, {});
+  }
+  try {
+    const json = JSON.parse(body as string);
+    done(null, json);
+  } catch (err: any) {
+    err.statusCode = 400;
+    done(err);
+  }
+});
+
 // Inicializa logger global
 setLogger(app.log as any);
 

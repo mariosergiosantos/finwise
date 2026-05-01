@@ -183,4 +183,80 @@ export class TransactionController {
       },
     });
   }
+
+  static async create(
+    request: FastifyRequest<{ Body: z.infer<typeof import('./transaction.schema').transactionSchema> }>,
+    reply: FastifyReply
+  ) {
+    const body = request.body;
+    const { sub: userId } = request.user as { sub: string };
+
+    const data = await prisma.transaction.create({
+      data: {
+        userId,
+        description: body.description,
+        amount: body.amount,
+        type: body.type,
+        category: body.category,
+        subCategory: body.subCategory,
+        transactionDate: new Date(body.transactionDate),
+        status: body.status as any,
+      }
+    });
+
+    return reply.status(201).send({
+      ...data,
+      amount: Number(data.amount),
+      date: data.transactionDate,
+    });
+  }
+
+  static async update(
+    request: FastifyRequest<{ 
+      Params: { id: string },
+      Body: z.infer<typeof import('./transaction.schema').updateTransactionSchema> 
+    }>,
+    reply: FastifyReply
+  ) {
+    const { id } = request.params;
+    const body = request.body;
+    const { sub: userId } = request.user as { sub: string };
+
+    const existing = await prisma.transaction.findUnique({ where: { id, userId } });
+    if (!existing) return reply.status(404).send({ message: 'Transaction not found' });
+
+    const data = await prisma.transaction.update({
+      where: { id },
+      data: {
+        description: body.description,
+        amount: body.amount,
+        type: body.type,
+        category: body.category,
+        subCategory: body.subCategory,
+        transactionDate: body.transactionDate ? new Date(body.transactionDate) : undefined,
+        status: body.status as any,
+      }
+    });
+
+    return reply.send({
+      ...data,
+      amount: Number(data.amount),
+      date: data.transactionDate,
+    });
+  }
+
+  static async delete(
+    request: FastifyRequest<{ Params: { id: string } }>,
+    reply: FastifyReply
+  ) {
+    const { id } = request.params;
+    const { sub: userId } = request.user as { sub: string };
+
+    const existing = await prisma.transaction.findUnique({ where: { id, userId } });
+    if (!existing) return reply.status(404).send({ message: 'Transaction not found' });
+
+    await prisma.transaction.delete({ where: { id } });
+
+    return reply.status(204).send();
+  }
 }

@@ -1,4 +1,5 @@
 import { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { BudgetController } from './budget.controller';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -31,7 +32,8 @@ export async function budgetRoutes(app: FastifyInstance) {
       tags: ['Budgets'],
       summary: 'Excluir orçamento',
       security: [{ bearerAuth: [] }],
-      params: budgetParamsSchema
+      params: z.object({ id: z.string().uuid() }),
+      body: z.any().optional(),
     }
   }, BudgetController.delete);
 }

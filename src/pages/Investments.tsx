@@ -7,10 +7,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
-import { TrendingUp, TrendingDown, Plus, Trash2, Wallet, Building2, Percent } from "lucide-react";
+import { TrendingUp, TrendingDown, Plus, Trash2, Wallet, Building2, Percent, Pencil } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { useInvestments, useCreateInvestment, useDeleteInvestment, useInvestmentsSummary } from "@/hooks/useInvestments";
+import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary } from "@/hooks/useInvestments";
 import { useToast } from "@/hooks/use-toast";
 
 const investmentTypes = [
@@ -43,8 +43,11 @@ export default function Investments() {
   const { data: investments, isLoading } = useInvestments();
   const { data: summary } = useInvestmentsSummary();
   const createInvestment = useCreateInvestment();
+  const updateInvestment = useUpdateInvestment();
   const deleteInvestment = useDeleteInvestment();
   const { toast } = useToast();
+  
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const [showNew, setShowNew] = useState(false);
   const [formData, setFormData] = useState({
@@ -65,6 +68,7 @@ export default function Investments() {
   const loading = isLoggedIn ? isLoading : false;
 
   const resetForm = () => {
+    setEditingId(null);
     setFormData({
       name: '',
       type: 'fixed_income',
@@ -80,9 +84,9 @@ export default function Investments() {
     });
   };
 
-  const handleCreate = async () => {
+  const handleSave = async () => {
     if (!isLoggedIn) {
-      toast({ title: "Faça login para criar investimentos", variant: "destructive" });
+      toast({ title: "Faça login para salvar investimentos", variant: "destructive" });
       return;
     }
     if (!formData.name || !formData.amount) {
@@ -90,26 +94,51 @@ export default function Investments() {
       return;
     }
 
+    const payload = {
+      name: formData.name,
+      type: formData.type,
+      institution: formData.institution || null,
+      amount: parseFloat(formData.amount),
+      current_value: formData.currentValue ? parseFloat(formData.currentValue) : null,
+      start_date: formData.startDate,
+      end_date: formData.endDate || null,
+      rate: formData.rate ? parseFloat(formData.rate) : null,
+      rate_type: formData.rateType || null,
+      status: formData.status,
+      description: formData.description || null,
+    };
+
     try {
-      await createInvestment.mutateAsync({
-        name: formData.name,
-        type: formData.type,
-        institution: formData.institution || null,
-        amount: parseFloat(formData.amount),
-        currentValue: formData.currentValue ? parseFloat(formData.currentValue) : null,
-        startDate: formData.startDate,
-        endDate: formData.endDate || null,
-        rate: formData.rate ? parseFloat(formData.rate) : null,
-        rateType: formData.rateType || null,
-        status: formData.status,
-        description: formData.description || null,
-      });
-      toast({ title: "Investimento criado!" });
+      if (editingId) {
+        await updateInvestment.mutateAsync({ id: editingId, ...payload });
+        toast({ title: "Investimento atualizado!" });
+      } else {
+        await createInvestment.mutateAsync(payload);
+        toast({ title: "Investimento criado!" });
+      }
       resetForm();
       setShowNew(false);
     } catch {
-      toast({ title: "Erro ao criar investimento", variant: "destructive" });
+      toast({ title: `Erro ao ${editingId ? 'atualizar' : 'criar'} investimento`, variant: "destructive" });
     }
+  };
+
+  const handleEdit = (inv: any) => {
+    setEditingId(inv.id);
+    setFormData({
+      name: inv.name,
+      type: inv.type,
+      institution: inv.institution || '',
+      amount: String(inv.amount),
+      currentValue: inv.currentValue ? String(inv.currentValue) : '',
+      startDate: inv.startDate ? new Date(inv.startDate).toISOString().split('T')[0] : '',
+      endDate: inv.endDate ? new Date(inv.endDate).toISOString().split('T')[0] : '',
+      rate: inv.rate ? String(inv.rate) : '',
+      rateType: inv.rateType || 'prefixado',
+      status: inv.status,
+      description: inv.description || '',
+    });
+    setShowNew(true);
   };
 
   const handleDelete = async (id: string) => {
@@ -196,7 +225,7 @@ export default function Investments() {
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
               <CardTitle className="text-base font-heading">Meus Investimentos</CardTitle>
-              <Button size="sm" onClick={() => setShowNew(true)} className="gap-1">
+              <Button size="sm" onClick={() => { resetForm(); setShowNew(true); }} className="gap-1">
                 <Plus className="h-3 w-3" /> Novo Investimento
               </Button>
             </div>
@@ -233,9 +262,12 @@ export default function Investments() {
                               </Badge>
                             </div>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => handleDelete(inv.id)}>
-                              <Trash2 className="h-4 w-4 text-muted-foreground" />
+                          <div className="flex items-center gap-1">
+                            <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-primary" onClick={() => handleEdit(inv)}>
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-negative" onClick={() => handleDelete(inv.id)}>
+                              <Trash2 className="h-4 w-4" />
                             </Button>
                           </div>
                         </div>
@@ -273,11 +305,14 @@ export default function Investments() {
         </Card>
       </div>
 
-      <Sheet open={showNew} onOpenChange={setShowNew}>
+      <Sheet open={showNew} onOpenChange={(open) => {
+        if (!open) resetForm();
+        setShowNew(open);
+      }}>
         <SheetContent>
           <SheetHeader>
-            <SheetTitle className="font-heading">Novo Investimento</SheetTitle>
-            <SheetDescription>Cadastre um novo investimento</SheetDescription>
+            <SheetTitle className="font-heading">{editingId ? 'Editar Investimento' : 'Novo Investimento'}</SheetTitle>
+            <SheetDescription>{editingId ? 'Altere as informações do seu investimento' : 'Cadastre um novo investimento'}</SheetDescription>
           </SheetHeader>
           <div className="mt-6 space-y-4">
             <div>
@@ -351,8 +386,8 @@ export default function Investments() {
               <Label>Descrição</Label>
               <Input placeholder="Observações" className="mt-1" value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })} />
             </div>
-            <Button className="w-full mt-4" onClick={handleCreate} disabled={createInvestment.isPending}>
-              {createInvestment.isPending ? 'Salvando...' : 'Criar Investimento'}
+            <Button className="w-full mt-4" onClick={handleSave} disabled={createInvestment.isPending || updateInvestment.isPending}>
+              {createInvestment.isPending || updateInvestment.isPending ? 'Salvando...' : editingId ? 'Salvar Alterações' : 'Criar Investimento'}
             </Button>
           </div>
         </SheetContent>

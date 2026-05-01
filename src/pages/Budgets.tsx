@@ -7,11 +7,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
-import { UtensilsCrossed, Home, Car, Gamepad2, Heart, GraduationCap, Zap, Pencil, Check, Plus } from "lucide-react";
+import { UtensilsCrossed, Home, Car, Gamepad2, Heart, GraduationCap, Zap, Pencil, Check, Plus, Trash2 } from "lucide-react";
 import { budgets as mockBudgets, formatCurrency, categories } from "@/lib/mock-data";
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { useBudgets, useBudgetSpending, useUpsertBudget } from "@/hooks/useBudgets";
+import { useBudgets, useBudgetSpending, useUpsertBudget, useDeleteBudget } from "@/hooks/useBudgets";
 import { useToast } from "@/hooks/use-toast";
 
 const iconMap: Record<string, React.ElementType> = {
@@ -32,6 +32,7 @@ export default function Budgets() {
   const { data: dbBudgets, isLoading } = useBudgets();
   const { data: spending } = useBudgetSpending();
   const upsertBudget = useUpsertBudget();
+  const deleteBudget = useDeleteBudget();
   const { toast } = useToast();
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -103,6 +104,18 @@ export default function Budgets() {
       setShowNew(false);
     } catch {
       toast({ title: "Erro ao criar orçamento", variant: "destructive" });
+    }
+  };
+
+  const handleDeleteBudget = async (id: string) => {
+    if (!isLoggedIn) return;
+    if (!window.confirm("Tem certeza que deseja excluir este orçamento?")) return;
+    
+    try {
+      await deleteBudget.mutateAsync(id);
+      toast({ title: "Orçamento excluído!" });
+    } catch {
+      toast({ title: "Erro ao excluir orçamento", variant: "destructive" });
     }
   };
 
@@ -182,12 +195,17 @@ export default function Budgets() {
                       </div>
                       {editingId === budget.id ? (
                         <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleSaveEdit(budget.id, budget.category)}>
-                          <Check className="h-3 w-3" />
+                          <Check className="h-3 w-3 text-positive" />
                         </Button>
                       ) : (
-                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setEditingId(budget.id); setEditLimit(String(budget.limit)); }}>
-                          <Pencil className="h-3 w-3" />
-                        </Button>
+                        <div className="flex gap-1">
+                          <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => { setEditingId(budget.id); setEditLimit(String(budget.limit)); }}>
+                            <Pencil className="h-3 w-3" />
+                          </Button>
+                          <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-negative" onClick={() => handleDeleteBudget(budget.id)}>
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        </div>
                       )}
                     </div>
 

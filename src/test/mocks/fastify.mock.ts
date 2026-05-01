@@ -20,7 +20,7 @@ export interface MockReplyOptions {
 
 export function createMockRequest(options: MockRequestOptions = {}): Partial<FastifyRequest> {
   return {
-    user: options.user || { sub: 'test-user-id', token: 'test-token' },
+    user: options.user || { sub: 'user-1', token: 'test-token' },
     body: options.body || {},
     params: options.params || {},
     query: options.query || {},

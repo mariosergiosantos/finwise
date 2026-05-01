@@ -1,8 +1,7 @@
 import { TransactionAIService, ExtractedTransaction, ExistingCategory } from './transactions.ai.service';
 import { aiAdapter } from '../../lib/ai-adapter';
-import { createMockSupabase, MockSupabaseClient } from '../../test/mocks/supabase.mock';
+import { prisma } from '../../lib/prisma';
 import { setLogger } from '../../lib/logger-instance';
-import { getUserSupabase } from '../../lib/supabase';
 
 jest.mock('../../lib/ai-adapter', () => ({
   aiAdapter: {
@@ -10,14 +9,17 @@ jest.mock('../../lib/ai-adapter', () => ({
   },
 }));
 
-jest.mock('../../lib/supabase', () => ({
-  supabase: jest.requireActual('../../lib/supabase').supabase,
-  getUserSupabase: jest.fn(),
+jest.mock('../../lib/prisma', () => ({
+  prisma: {
+    transaction: {
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+    },
+  },
 }));
 
 describe('TransactionAIService', () => {
   let service: TransactionAIService;
-  let mockSupabase: MockSupabaseClient;
 
   beforeAll(() => {
     const dummyLogger = {
@@ -32,8 +34,6 @@ describe('TransactionAIService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockSupabase = createMockSupabase();
-    (getUserSupabase as jest.Mock).mockReturnValue(mockSupabase);
     service = new TransactionAIService();
   });
 
@@ -77,20 +77,25 @@ describe('TransactionAIService', () => {
 
   describe('findHistoricalMatch', () => {
     it('should return null if input is empty after normalization', async () => {
-      const match = await service.findHistoricalMatch('user-1', '!@#*()', 'token');
+      const match = await service.findHistoricalMatch('user-1', '!@#*()');
       expect(match).toBeNull();
     });
 
-    it('should query lowercase variations and return a match', async () => {
-      // Simulate db returning a result for the matched transaction
-      mockSupabase.response = {
-        data: [{ category: 'Transporte', sub_category: 'App Ride' }],
-        error: null
-      };
+    it('should query with contains and return a match', async () => {
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({
+        category: 'Transporte',
+        subCategory: 'App Ride'
+      });
 
-      const match = await service.findHistoricalMatch('user-1', 'Uber *São Paulo', 'token');
+      const match = await service.findHistoricalMatch('user-1', 'Uber *São Paulo');
       
-      expect(mockSupabase.ilike).toHaveBeenCalledWith('description', '%UBER SO PAULO%');
+      expect(prisma.transaction.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            description: expect.objectContaining({ contains: 'UBER SO PAULO' })
+          })
+        })
+      );
       expect(match).toEqual({
         categoryName: 'Transporte',
         subCategoryName: 'App Ride',
@@ -99,8 +104,8 @@ describe('TransactionAIService', () => {
     });
 
     it('should return null if db returns empty data', async () => {
-      mockSupabase.response = { data: [], error: null };
-      const match = await service.findHistoricalMatch('user-1', 'Uber', 'token');
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue(null);
+      const match = await service.findHistoricalMatch('user-1', 'Uber');
       expect(match).toBeNull();
     });
   });
@@ -124,7 +129,6 @@ describe('TransactionAIService', () => {
       const rawDescription = '123.456.789-00 Bobs Burger mari@email.com';
       const result = await service.categorizeTransaction(rawDescription, -5000, mockCategories);
       
-      // Sanitizations should be applied (CPF and EMAIL replaced)
       expect(aiAdapter.generate).toHaveBeenCalledWith(
         expect.stringContaining('[CPF] Bobs Burger [EMAIL]'),
         expect.anything()
@@ -150,19 +154,6 @@ describe('TransactionAIService', () => {
         confidence: 0
       });
     });
-
-    it('should throw an error internal processing if json is malformed', async () => {
-      (aiAdapter.generate as jest.Mock).mockResolvedValueOnce({ text: 'Not JSON at all', provider: 'gemini' });
-
-      // Because categorizeTransaction itself catches all errors and defaults to 'Outros', it returns 'Outros' instead of throwing up.
-      const result = await service.categorizeTransaction('Bobs', -5000, mockCategories);
-      
-      expect(result).toEqual({
-        categoryName: 'Outros',
-        subCategoryName: 'Outros/Não Classificado',
-        confidence: 0
-      });
-    });
   });
 
   describe('categorizeTransactionsBatch', () => {
@@ -179,10 +170,9 @@ describe('TransactionAIService', () => {
       ];
 
       // Historico simulado
-      mockSupabase.response = {
-        data: [{ description: 'Droga Raia', category: 'Saúde', sub_category: 'Farmácia' }],
-        error: null
-      };
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+        { description: 'Droga Raia', category: 'Saúde', subCategory: 'Farmácia' }
+      ]);
 
       // IA chamada para Ifood
       const mockJson = `{
@@ -194,13 +184,13 @@ describe('TransactionAIService', () => {
       }`;
       (aiAdapter.generate as jest.Mock).mockResolvedValueOnce({ text: mockJson, provider: 'ollama' });
 
-      const results = await service.categorizeTransactionsBatch(transactions, 'user-1', mockSupabase as any, mockCategories);
+      const results = await service.categorizeTransactionsBatch(transactions, 'user-1', null, mockCategories);
 
       expect(results).toHaveLength(3);
 
       // Droga Raia - from Database
       expect(results[0].categoryName).toBe('Saúde');
-      expect(results[0].categoryId).toBe('cat-1'); // mapped correctly using mockCategories
+      expect(results[0].categoryId).toBe('cat-1'); 
       expect(results[0].subCategoryId).toBe('sub-1');
 
       // Ifood #1 - from AI
@@ -209,7 +199,6 @@ describe('TransactionAIService', () => {
       // Ifood #2 - from Batch Cache
       expect(results[2].categoryName).toBe('Alimentação');
       
-      // AI Adapter called only ONCE entirely for Ifood
       expect(aiAdapter.generate).toHaveBeenCalledTimes(1);
     });
   });

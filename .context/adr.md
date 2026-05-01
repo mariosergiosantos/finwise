@@ -23,10 +23,10 @@ O framework padrão é o **Fastify**.
 ### 1.3 Persistência de Dados
 | Tipo | Tecnologia Recomenda | Estratégia |
 |------|----------------------|------------|
-| **Relacional (SQL)** | **PostgreSQL (Supabase)** | Banco principal para dados transacionais e consistência ACID. |
+| **Relacional (SQL)** | **PostgreSQL + Prisma ORM** | Banco principal para dados transacionais e consistência ACID. Prisma garante tipagem segura e migrations fáceis. |
 | **Documento (NoSQL)** | **Redis / MongoDB** | Uso exclusivo para cache, sessões voláteis ou dados não-estruturados de alta volatilidade. |
 
-**Regra de Acesso:** Toda interação com o banco deve seguir políticas de **Row Level Security (RLS)** quando acessado via clients scoped, garantindo segurança a nível de dado.
+**Regra de Acesso:** Toda interação com o banco é mediada pelo Prisma, com regras de isolamento multi-tenant garantidas por lógicas nos serviços do backend.
 
 ---
 
@@ -42,7 +42,7 @@ Adotamos o **Monolito Modular** como ponto de partida. Cada domínio de negócio
 
 ### 2.3 Comunicação e APIs
 - **Síncrona:** RESTful APIs utilizando JSON, documentadas rigorosamente via **OpenAPI 3 (Swagger)**.
-- **Assíncrona:** Padrão **Event-driven** para tarefas de background (processamento de arquivos, envio de e-mails) utilizando filas (BullMQ ou Supabase Edge Functions/Webhooks).
+- **Assíncrona:** Padrão **Event-driven** para tarefas de background (processamento de arquivos, envio de e-mails) utilizando filas (BullMQ ou Webhooks).
 
 ---
 
@@ -70,9 +70,9 @@ Toda esteira de automação deve obrigatóriamente executar:
 ## 4. Segurança e Governança
 
 ### 4.1 Autenticação e Autorização
-- **Padrão:** OIDC / JWT.
-- **Provedor:** Supabase Auth (GoTrue).
-- **Validação:** O backend nunca deve confiar no claim do cliente. Todo token deve ser validado via `getUser` no servidor em cada requisição protegida.
+- **Padrão:** JWT (JSON Web Token).
+- **Implementação:** Autenticação nativa gerida pelo backend.
+- **Validação:** O backend nunca deve confiar no claim do cliente. Todo token deve ser validado via middleware no servidor em cada requisição protegida, extraindo a identidade do token.
 
 ### 4.2 Gestão de Segredos
 - **Proibição:** Nunca comitar arquivos `.env` ou segredos no Git.

@@ -1,10 +1,12 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { supabase, getUserSupabase } from '../../lib/supabase';
+import { prisma } from '../../lib/prisma';
 import { listTransactionsSchema } from './transaction.schema';
 import { TransactionAIService, ExtractedTransaction } from './transactions.ai.service';
 import { InvoiceParserService } from '../invoices/invoice.parser.service';
 import { FileParser } from '../../lib/file-parser';
+import { DEFAULT_CATEGORIES } from './categories';
+import { Prisma } from '@prisma/client';
 
 let aiService: TransactionAIService | null = null;
 let parserService: InvoiceParserService | null = null;
@@ -29,30 +31,35 @@ export class TransactionController {
     reply: FastifyReply
   ) {
     const { page, limit, category_id, status } = listTransactionsSchema.parse(request.query);
-    const { sub: userId, token } = request.user as { sub: string, token: string };
-    const client = token ? getUserSupabase(token) : supabase;
+    const { sub: userId } = request.user as { sub: string };
 
-    const from = (page - 1) * limit;
-    const to = from + limit - 1;
+    const skip = (page - 1) * limit;
 
-    let query = client
-      .from('transactions')
-      .select('*, category_name:category', { count: 'exact' })
-      .eq('user_id', userId)
-      .order('transaction_date', { ascending: false })
-      .range(from, to);
+    const where: any = { userId };
+    
+    // Na estrutura antiga category_id filtrava por category, vamos suportar isso caso precise
+    if (category_id) {
+      where.category = category_id;
+    }
+    if (status) {
+      where.status = status;
+    }
 
-    if (category_id) query = query.eq('category_id', category_id);
-    if (status) query = query.eq('status', status);
+    const [data, count] = await Promise.all([
+      prisma.transaction.findMany({
+        where,
+        orderBy: { transactionDate: 'desc' },
+        skip,
+        take: limit,
+      }),
+      prisma.transaction.count({ where }),
+    ]);
 
-    const { data, count, error } = await query;
-    if (error) throw error;
-
-    // Usa description diretamente e mapeia campos para o frontend
-    const result = (data ?? []).map((t: any) => ({
+    const result = data.map(t => ({
       ...t,
-      date: t.transaction_date,
-      description: t.description || '',
+      date: t.transactionDate,
+      category_name: t.category, // Mapeamento retrocompatível
+      amount: Number(t.amount), // Convertendo decimal
     }));
 
     return reply.send({ data: result, meta: { page, limit, total: count } });
@@ -62,13 +69,10 @@ export class TransactionController {
     const file = await request.file();
     if (!file) return reply.status(400).send({ message: 'No file provided.' });
 
-    const { sub: userId, token } = request.user as { sub: string, token: string };
-    const client = token ? getUserSupabase(token) : supabase;
+    const { sub: userId } = request.user as { sub: string };
 
     request.log.info({ filename: file.filename }, 'Processing file upload');
 
-    // Estratégia de extração híbrida: Primeiro tenta via Regex (ParserService)
-    // Se falhar ou vier vazio, tenta via IA (mais caro/lento).
     const buffer = await file.toBuffer();
     let extractedTransactions: ExtractedTransaction[] = [];
 
@@ -87,9 +91,6 @@ export class TransactionController {
     if (extractedTransactions.length === 0) {
       const text = await FileParser.extractTextFromBuffer(buffer, file.filename);
       extractedTransactions = await getAIService().extractTransactionsFromText(text);
-      // O extractTransactionsFromText da IA já retorna amount como float (reais) em alguns casos,
-      // mas o categorizeTransactionsBatch espera centavos.
-      // Ajuste: O prompt da IA diz "number (ex: -150.50)".
       extractedTransactions = extractedTransactions.map(t => ({
         ...t,
         amount: Math.round(t.amount * 100)
@@ -97,54 +98,47 @@ export class TransactionController {
       request.log.debug({ count: extractedTransactions.length }, 'Transactions extracted via AI');
     }
 
-    // Busca categorias do usuário
-    const { data: categories } = await client
-      .from('categories')
-      .select('id, name, parent_id')
-      .eq('user_id', userId)
-      .limit(50);
+    // Como as categorias nativas não existem no DB, usamos as Default
+    const categories = DEFAULT_CATEGORIES;
 
-    // Categoriza em lote usando o serviço centralizado e otimizado
+    // O aiService foi atualizado para não exigir mais o client do Supabase
     const categorized = await getAIService().categorizeTransactionsBatch(
       extractedTransactions,
       userId,
-      client,
-      categories ?? []
+      null as any, // Substituído no AI Service se precisar
+      categories
     );
 
     const results = [];
 
     for (const trans of categorized) {
-      const { data: trx, error } = await client
-        .from('transactions')
-        .insert({
-          user_id: userId,
-          amount: Math.abs(trans.amount) / 100, // Converte para reais para o banco (assumindo que o banco guarda float/decimal)
-          type: trans.type,
-          transaction_date: trans.date || new Date().toISOString().split('T')[0],
-          description: trans.description,
-          status: 'confirmed',
-          category: trans.categoryName,
-          sub_category: trans.subCategoryName,
-        })
-        .select('id')
-        .single();
+      try {
+        const trx = await prisma.transaction.create({
+          data: {
+            userId,
+            amount: Math.abs(trans.amount) / 100, // Reais
+            type: trans.type as any,
+            transactionDate: new Date(trans.date || new Date().toISOString().split('T')[0]),
+            description: trans.description,
+            status: 'confirmed',
+            category: trans.categoryName,
+            subCategory: trans.subCategoryName,
+          }
+        });
 
-      if (error) {
+        results.push({
+          transactionId: trx.id,
+          description: trans.description,
+          suggestedCategory: trans.categoryName,
+          suggestedSubCategory: trans.subCategoryName,
+          confidence: trans.confidence,
+        });
+      } catch (error: any) {
         request.log.error(
           { error: error.message, description: trans.description },
           'Error inserting transaction'
         );
-        continue;
       }
-
-      results.push({
-        transactionId: trx.id,
-        description: trans.description,
-        suggestedCategory: trans.categoryName,
-        suggestedSubCategory: trans.subCategoryName,
-        confidence: trans.confidence,
-      });
     }
 
     request.log.info({ uploadedCount: results.length }, 'File upload completed successfully');
@@ -152,26 +146,27 @@ export class TransactionController {
   }
 
   static async stats(request: FastifyRequest, reply: FastifyReply) {
-    const { sub: userId, token } = request.user as { sub: string, token: string };
-    const client = token ? getUserSupabase(token) : supabase;
+    const { sub: userId } = request.user as { sub: string };
     const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-    const { data, error } = await client
-      .from('transactions')
-      .select('amount, type, status')
-      .eq('user_id', userId)
-      .gte('transaction_date', startOfMonth);
+    const data = await prisma.transaction.findMany({
+      where: {
+        userId,
+        transactionDate: {
+          gte: startOfMonth
+        }
+      },
+      select: { amount: true, type: true, status: true }
+    });
 
-    if (error) throw error;
+    const income = data
+      .filter(t => t.type === 'income')
+      .reduce((s, t) => s + Number(t.amount), 0);
 
-    const income = (data ?? [])
-      .filter((t: any) => t.type === 'income')
-      .reduce((s: number, t: any) => s + Number(t.amount), 0);
-
-    const expenses = (data ?? [])
-      .filter((t: any) => t.type === 'expense')
-      .reduce((s: number, t: any) => s + Number(t.amount), 0);
+    const expenses = data
+      .filter(t => t.type === 'expense')
+      .reduce((s, t) => s + Number(t.amount), 0);
 
     const dayOfMonth = now.getDate();
     const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();

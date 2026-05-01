@@ -1,11 +1,22 @@
 import { AnalyticsService } from './analytics.service';
-import { createMockSupabase, MockSupabaseClient } from '../../test/mocks/supabase.mock';
 import { aiAdapter } from '../../lib/ai-adapter';
 import { setLogger } from '../../lib/logger-instance';
+import { prisma } from '../../lib/prisma';
 
-jest.mock('../../lib/supabase', () => ({
-  supabase: jest.requireActual('../../lib/supabase').supabase,
-  getUserSupabase: jest.fn(),
+jest.mock('../../lib/prisma', () => ({
+  prisma: {
+    transaction: {
+      findMany: jest.fn(),
+    },
+    budget: {
+      findMany: jest.fn(),
+    },
+    aiInsight: {
+      deleteMany: jest.fn(),
+      createMany: jest.fn(),
+      findMany: jest.fn(),
+    },
+  },
 }));
 
 jest.mock('../../lib/ai-adapter', () => ({
@@ -14,11 +25,8 @@ jest.mock('../../lib/ai-adapter', () => ({
   },
 }));
 
-import { getUserSupabase } from '../../lib/supabase';
-
 describe('AnalyticsService', () => {
   let service: AnalyticsService;
-  let mockSupabase: MockSupabaseClient;
 
   beforeAll(() => {
     // Inicializa o logger para satisfazer o decorator @Logged
@@ -34,25 +42,23 @@ describe('AnalyticsService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockSupabase = createMockSupabase();
-    (getUserSupabase as jest.Mock).mockReturnValue(mockSupabase);
     service = new AnalyticsService();
   });
 
   describe('getRule503020', () => {
     it('should calculate 50-30-20 rule correctly based on transactions', async () => {
       const mockTransactions = [
-        { amount: '5000', type: 'income', category: 'Salário' },
-        { amount: '1500', type: 'expense', category: 'Moradia' }, // ESSENTIAL
-        { amount: '500', type: 'expense', category: 'Supermercado' }, // ESSENTIAL
-        { amount: '1000', type: 'expense', category: 'Restaurante' }, // LIFESTYLE
-        { amount: '500', type: 'expense', category: 'Investimentos' }, // FINANCIAL_GOALS
-        { amount: '500', type: 'expense', category: 'Desconhecida' }, // Default to LIFESTYLE
+        { amount: 5000, type: 'income', category: 'Salário' },
+        { amount: 1500, type: 'expense', category: 'Moradia' }, // ESSENTIAL
+        { amount: 500, type: 'expense', category: 'Supermercado' }, // ESSENTIAL
+        { amount: 1000, type: 'expense', category: 'Restaurante' }, // LIFESTYLE
+        { amount: 500, type: 'expense', category: 'Investimentos' }, // FINANCIAL_GOALS
+        { amount: 500, type: 'expense', category: 'Desconhecida' }, // Default to LIFESTYLE
       ];
 
-      mockSupabase.response = { data: mockTransactions, error: null };
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue(mockTransactions);
 
-      const result = await service.getRule503020('user-1', 4, 2024, 'token');
+      const result = await service.getRule503020('user-1', 4, 2024);
 
       // Total Income: 5000
       // Essential: 2000 (40%)
@@ -64,13 +70,13 @@ describe('AnalyticsService', () => {
         lifestyle_percent: 30,
         savings_percent: 10,
       });
-      expect(mockSupabase.from).toHaveBeenCalledWith('transactions');
+      expect(prisma.transaction.findMany).toHaveBeenCalled();
     });
 
     it('should return zeros if no transactions are found', async () => {
-      mockSupabase.response = { data: [], error: null };
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
 
-      const result = await service.getRule503020('user-1', 4, 2024, 'token');
+      const result = await service.getRule503020('user-1', 4, 2024);
 
       expect(result).toEqual({
         total_income: 0,
@@ -81,25 +87,25 @@ describe('AnalyticsService', () => {
     });
 
     it('should throw an error if database query fails', async () => {
-      mockSupabase.response = { data: null, error: new Error('DB Error') };
-      await expect(service.getRule503020('user-1', 4, 2024, 'token')).rejects.toThrow('DB Error');
+      (prisma.transaction.findMany as jest.Mock).mockRejectedValue(new Error('DB Error'));
+      await expect(service.getRule503020('user-1', 4, 2024)).rejects.toThrow('DB Error');
     });
   });
 
   describe('getSaaSHunter', () => {
     it('should identify recurring subscriptions', async () => {
       const txs = [
-        { description: 'Netflix', amount: '45.90', transaction_date: '2024-04-15' },
-        { description: 'Netflix', amount: '45.90', transaction_date: '2024-03-16' },
-        { description: 'Netflix', amount: '39.90', transaction_date: '2024-02-15' }, // increased
-        { description: 'Spotify', amount: '21.90', transaction_date: '2024-04-10' },
-        { description: 'Spotify', amount: '21.90', transaction_date: '2024-04-05' }, // duplicate (less than 20 days)
-        { description: 'Spotify', amount: '21.90', transaction_date: '2024-03-05' }, // recurring
+        { description: 'Netflix', amount: 45.90, transactionDate: new Date('2024-04-15') },
+        { description: 'Netflix', amount: 45.90, transactionDate: new Date('2024-03-16') },
+        { description: 'Netflix', amount: 39.90, transactionDate: new Date('2024-02-15') }, // increased
+        { description: 'Spotify', amount: 21.90, transactionDate: new Date('2024-04-10') },
+        { description: 'Spotify', amount: 21.90, transactionDate: new Date('2024-04-05') }, // duplicate (less than 20 days)
+        { description: 'Spotify', amount: 21.90, transactionDate: new Date('2024-03-05') }, // recurring
       ];
 
-      mockSupabase.response = { data: txs, error: null };
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue(txs);
 
-      const result = await service.getSaaSHunter('user-1', 'token');
+      const result = await service.getSaaSHunter('user-1');
 
       expect(result).toBeDefined();
       expect(result).toContainEqual(
@@ -121,26 +127,19 @@ describe('AnalyticsService', () => {
   describe('getBudgetVariance', () => {
     it('should calculate variance correctly', async () => {
       const mockBudgets = [
-        { category: 'Moradia', monthly_limit: '2000' },
-        { category: 'Lazer', monthly_limit: '500' },
+        { category: 'Moradia', monthlyLimit: 2000 },
+        { category: 'Lazer', monthlyLimit: 500 },
       ];
       
       const mockExpenses = [
-        { category: 'Moradia', amount: '1800' },
-        { category: 'Lazer', amount: '600' }, // over budget
+        { category: 'Moradia', amount: 1800 },
+        { category: 'Lazer', amount: 600 }, // over budget
       ];
 
-      // Primeira chamada: budgets. Segunda chamada: transactions.
-      mockSupabase.from.mockImplementation((table: string) => {
-        if (table === 'budgets') {
-          mockSupabase.response = { data: mockBudgets, error: null };
-        } else if (table === 'transactions') {
-          mockSupabase.response = { data: mockExpenses, error: null };
-        }
-        return mockSupabase;
-      });
+      (prisma.budget.findMany as jest.Mock).mockResolvedValue(mockBudgets);
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue(mockExpenses);
 
-      const result = await service.getBudgetVariance('user-1', 4, 2024, 'token');
+      const result = await service.getBudgetVariance('user-1', 4, 2024);
 
       expect(result).toHaveLength(2);
       
@@ -168,13 +167,12 @@ describe('AnalyticsService', () => {
       jest.spyOn(service, 'getSaaSHunter').mockResolvedValueOnce([] as any);
       jest.spyOn(service, 'getBudgetVariance').mockResolvedValueOnce([] as any);
       
-      // select the recent transactions
-      mockSupabase.from.mockImplementation((table: string) => {
-        if (table === 'ai_insights') {
-          mockSupabase.response = { data: [{ id: 'insight-1' }], error: null };
-        }
-        return mockSupabase;
-      });
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.aiInsight.findMany as jest.Mock).mockResolvedValue([
+        { id: 'insight-1', savingsAmount: 100, createdAt: new Date() }
+      ]);
+      (prisma.aiInsight.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
+      (prisma.aiInsight.createMany as jest.Mock).mockResolvedValue({ count: 1 });
 
       // AI Adapter mock response
       const mockAiResponse = `\`\`\`json
@@ -188,13 +186,12 @@ describe('AnalyticsService', () => {
 ]\`\`\``;
       (aiAdapter.generate as jest.Mock).mockResolvedValueOnce({ text: mockAiResponse, provider: 'gemini' });
 
-      // Mock database operations for persisting insights
-      mockSupabase.delete.mockReturnThis();
-
-      const result = await service.generateAIInsights('user-1', 'token');
+      const result = await service.generateAIInsights('user-1');
 
       expect(aiAdapter.generate).toHaveBeenCalled();
-      expect(result).toEqual([{ id: 'insight-1' }]);
+      expect(result).toEqual([
+        expect.objectContaining({ id: 'insight-1', savings_amount: 100 })
+      ]);
     });
 
     it('should throw an error on AI failure', async () => {
@@ -202,21 +199,26 @@ describe('AnalyticsService', () => {
       jest.spyOn(service, 'getSaaSHunter').mockResolvedValueOnce([] as any);
       jest.spyOn(service, 'getBudgetVariance').mockResolvedValueOnce([] as any);
 
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
       (aiAdapter.generate as jest.Mock).mockRejectedValueOnce(new Error('AI Failed'));
 
-      await expect(service.generateAIInsights('user-1', 'token')).rejects.toThrow('Falha ao gerar insights com IA');
+      await expect(service.generateAIInsights('user-1')).rejects.toThrow('Falha ao gerar insights com IA');
     });
   });
 
   describe('getAIInsights', () => {
     it('should return persisted insights', async () => {
-      const mockInsights = [{ id: '1', title: 'Insight 1' }];
-      mockSupabase.response = { data: mockInsights, error: null };
+      const mockInsights = [
+        { id: '1', title: 'Insight 1', savingsAmount: 0, createdAt: new Date() }
+      ];
+      (prisma.aiInsight.findMany as jest.Mock).mockResolvedValue(mockInsights);
 
-      const result = await service.getAIInsights('user-1', 'token');
+      const result = await service.getAIInsights('user-1');
 
-      expect(mockSupabase.from).toHaveBeenCalledWith('ai_insights');
-      expect(result).toEqual(mockInsights);
+      expect(prisma.aiInsight.findMany).toHaveBeenCalled();
+      expect(result).toEqual([
+        expect.objectContaining({ id: '1', title: 'Insight 1', savings_amount: 0 })
+      ]);
     });
   });
 });

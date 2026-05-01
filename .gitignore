@@ -9,3 +9,5 @@ dist/
 *.log
 coverage
 package-lock.json
+
+/src/generated/prisma

@@ -1,14 +1,12 @@
 import { app } from '../../app';
 
-const mockMaybeSingle = jest.fn();
-jest.mock('../../lib/supabase', () => ({
-  supabase: {
-    from: jest.fn().mockReturnThis(),
-    select: jest.fn().mockReturnThis(),
-    eq: jest.fn().mockReturnThis(),
-    maybeSingle: (...args: any[]) => mockMaybeSingle(...args),
+const mockFindUnique = jest.fn();
+jest.mock('../../lib/prisma', () => ({
+  prisma: {
+    user: {
+      findUnique: (...args: any[]) => mockFindUnique(...args),
+    },
   },
-  getUserSupabase: jest.fn(),
 }));
 
 describe('Integration: Auth', () => {
@@ -50,8 +48,8 @@ describe('Integration: Auth', () => {
     });
 
     it('should return 400 when user not found (mocked database)', async () => {
-      // Configuramos o mock para retornar vazio, disparando o erro de credenciais inválidas
-      mockMaybeSingle.mockResolvedValueOnce({ data: null, error: null });
+      // Configuramos o mock para retornar null, disparando o erro de credenciais inválidas
+      mockFindUnique.mockResolvedValueOnce(null);
 
       const response = await app.inject({
         method: 'POST',

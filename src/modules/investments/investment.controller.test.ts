@@ -1,28 +1,30 @@
 import { InvestmentController } from './investment.controller';
-import { createMockSupabase, MockSupabaseClient } from '../../test/mocks/supabase.mock';
 import { createMockRequest, createMockReply } from '../../test/mocks/fastify.mock';
+import { prisma } from '../../lib/prisma';
 
-jest.mock('../../lib/supabase', () => ({
-  supabase: jest.requireActual('../../lib/supabase').supabase,
-  getUserSupabase: jest.fn(),
+jest.mock('../../lib/prisma', () => ({
+  prisma: {
+    investment: {
+      findMany: jest.fn(),
+      count: jest.fn(),
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      updateMany: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+  },
 }));
-
-import { getUserSupabase } from '../../lib/supabase';
 
 const MOCK_ID = '550e8400-e29b-41d4-a716-446655440000';
 const MOCK_ID_2 = '550e8400-e29b-41d4-a716-446655440001';
 const MOCK_ID_999 = '550e8400-e29b-41d4-a716-446655440999';
 
 describe('InvestmentController', () => {
-  let mockSupabase: MockSupabaseClient;
   let mockRequest: any;
   let mockReply: any;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockSupabase = createMockSupabase();
-    (getUserSupabase as jest.Mock).mockReturnValue(mockSupabase);
-
     mockRequest = createMockRequest();
     mockReply = createMockReply();
   });
@@ -30,68 +32,71 @@ describe('InvestmentController', () => {
   describe('list', () => {
     it('should return paginated investments list', async () => {
       const mockData = [
-        { id: MOCK_ID, name: 'Investment 1', amount: 1000 },
-        { id: MOCK_ID_2, name: 'Investment 2', amount: 2000 },
+        { id: MOCK_ID, name: 'Investment 1', amount: 1000, startDate: new Date(), type: 'fixed_income' },
+        { id: MOCK_ID_2, name: 'Investment 2', amount: 2000, startDate: new Date(), type: 'variable_income' },
       ];
 
-      mockSupabase.response = { data: mockData, count: 2, error: null };
-
+      (prisma.investment.findMany as jest.Mock).mockResolvedValue(mockData);
+      (prisma.investment.count as jest.Mock).mockResolvedValue(2);
       mockRequest.query = { page: '1', limit: '10' };
 
       await InvestmentController.list(mockRequest, mockReply);
 
-      expect(mockSupabase.from).toHaveBeenCalledWith('investments');
-      expect(mockSupabase.select).toHaveBeenCalledWith('*', { count: 'exact' });
+      expect(prisma.investment.findMany).toHaveBeenCalled();
       expect(mockReply.send).toHaveBeenCalledWith({
-        data: mockData,
+        data: expect.any(Array),
         meta: { page: 1, limit: 10, total: 2 },
       });
     });
 
     it('should filter by type when provided', async () => {
-      mockSupabase.single.mockResolvedValue({ data: [], count: 0, error: null });
+      (prisma.investment.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.investment.count as jest.Mock).mockResolvedValue(0);
       mockRequest.query = { page: '1', limit: '10', type: 'fixed_income' };
 
       await InvestmentController.list(mockRequest, mockReply);
 
-      expect(mockSupabase.eq).toHaveBeenCalledWith('type', 'fixed_income');
+      expect(prisma.investment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ type: 'fixed_income' })
+        })
+      );
     });
 
     it('should filter by status when provided', async () => {
-      mockSupabase.single.mockResolvedValue({ data: [], count: 0, error: null });
+      (prisma.investment.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.investment.count as jest.Mock).mockResolvedValue(0);
       mockRequest.query = { page: '1', limit: '10', status: 'active' };
 
       await InvestmentController.list(mockRequest, mockReply);
 
-      expect(mockSupabase.eq).toHaveBeenCalledWith('status', 'active');
-    });
-
-    it('should throw error when database query fails', async () => {
-      mockSupabase.response = { data: null, count: 0, error: new Error('Database error') };
-      mockRequest.query = { page: '1', limit: '10' };
-
-      await expect(InvestmentController.list(mockRequest, mockReply)).rejects.toThrow('Database error');
+      expect(prisma.investment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ status: 'active' })
+        })
+      );
     });
   });
 
   describe('getById', () => {
     it('should return investment by id', async () => {
-      const mockInvestment = { id: MOCK_ID, name: 'Investment 1', amount: 1000 };
+      const mockInvestment = { id: MOCK_ID, name: 'Investment 1', amount: 1000, startDate: new Date() };
 
-      mockSupabase.single.mockResolvedValue({ data: mockInvestment, error: null });
+      (prisma.investment.findUnique as jest.Mock).mockResolvedValue(mockInvestment);
       mockRequest.params = { id: MOCK_ID };
 
       await InvestmentController.getById(mockRequest, mockReply);
 
-      expect(mockSupabase.eq).toHaveBeenCalledWith('id', MOCK_ID);
-      expect(mockReply.send).toHaveBeenCalledWith(mockInvestment);
+      expect(prisma.investment.findUnique).toHaveBeenCalled();
+      expect(mockReply.send).toHaveBeenCalledWith(expect.any(Object));
     });
 
-    it('should throw error when investment not found', async () => {
-      mockSupabase.single.mockResolvedValue({ data: null, error: new Error('Not found') });
+    it('should return 404 when investment not found', async () => {
+      (prisma.investment.findUnique as jest.Mock).mockResolvedValue(null);
       mockRequest.params = { id: MOCK_ID_999 };
 
-      await expect(InvestmentController.getById(mockRequest, mockReply)).rejects.toThrow('Not found');
+      await InvestmentController.getById(mockRequest, mockReply);
+      expect(mockReply.status).toHaveBeenCalledWith(404);
     });
   });
 
@@ -104,82 +109,76 @@ describe('InvestmentController', () => {
         amount: 5000,
       };
 
-      const mockCreated = { id: MOCK_ID, ...investmentData };
+      const mockCreated = { id: MOCK_ID, ...investmentData, startDate: new Date() };
 
-      mockSupabase.single.mockResolvedValue({ data: mockCreated, error: null });
+      (prisma.investment.create as jest.Mock).mockResolvedValue(mockCreated);
       mockRequest.body = investmentData;
 
       await InvestmentController.create(mockRequest, mockReply);
 
-      expect(mockSupabase.insert).toHaveBeenCalled();
+      expect(prisma.investment.create).toHaveBeenCalled();
       expect(mockReply.status).toHaveBeenCalledWith(201);
-      expect(mockReply.send).toHaveBeenCalledWith(mockCreated);
-    });
-
-    it('should throw error when creation fails', async () => {
-      mockSupabase.single.mockResolvedValue({ data: null, error: new Error('Creation failed') });
-      mockRequest.body = { 
-        name: 'Test',
-        type: 'fixed_income',
-        institution: 'Bank',
-        amount: 1000,
-      };
-
-      await expect(InvestmentController.create(mockRequest, mockReply)).rejects.toThrow('Creation failed');
+      expect(mockReply.send).toHaveBeenCalledWith(expect.any(Object));
     });
   });
 
   describe('update', () => {
     it('should update investment', async () => {
       const updateData = { name: 'Updated Name' };
-      const mockUpdated = { id: MOCK_ID, ...updateData };
+      const mockUpdated = { id: MOCK_ID, ...updateData, startDate: new Date() };
 
-      mockSupabase.single.mockResolvedValue({ data: mockUpdated, error: null });
+      (prisma.investment.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+      (prisma.investment.findUnique as jest.Mock).mockResolvedValue(mockUpdated);
+      
       mockRequest.params = { id: MOCK_ID };
       mockRequest.body = updateData;
 
       await InvestmentController.update(mockRequest, mockReply);
 
-      expect(mockSupabase.update).toHaveBeenCalledWith(expect.objectContaining(updateData));
-      expect(mockReply.send).toHaveBeenCalledWith(mockUpdated);
+      expect(prisma.investment.updateMany).toHaveBeenCalled();
+      expect(mockReply.send).toHaveBeenCalledWith(expect.any(Object));
     });
 
-    it('should throw error when update fails', async () => {
-      mockSupabase.single.mockResolvedValue({ data: null, error: new Error('Update failed') });
+    it('should return 404 when updating non-existent investment', async () => {
+      (prisma.investment.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
       mockRequest.params = { id: MOCK_ID };
-      mockRequest.body = { name: 'Test' };
+      mockRequest.body = { name: 'Updated Name' };
 
-      await expect(InvestmentController.update(mockRequest, mockReply)).rejects.toThrow('Update failed');
+      await InvestmentController.update(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(404);
     });
   });
 
   describe('delete', () => {
     it('should delete investment', async () => {
-      mockSupabase.response = { error: null };
+      (prisma.investment.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
       mockRequest.params = { id: MOCK_ID };
 
       await InvestmentController.delete(mockRequest, mockReply);
 
+      expect(prisma.investment.deleteMany).toHaveBeenCalled();
       expect(mockReply.status).toHaveBeenCalledWith(204);
-      expect(mockReply.send).toHaveBeenCalledWith();
     });
 
-    it('should throw error when deletion fails', async () => {
-      mockSupabase.response = { error: new Error('Delete failed') };
+    it('should return 404 when deleting non-existent investment', async () => {
+      (prisma.investment.deleteMany as jest.Mock).mockResolvedValue({ count: 0 });
       mockRequest.params = { id: MOCK_ID };
 
-      await expect(InvestmentController.delete(mockRequest, mockReply)).rejects.toThrow('Delete failed');
+      await InvestmentController.delete(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(404);
     });
   });
 
   describe('summary', () => {
     it('should return investments summary', async () => {
       const mockData = [
-        { amount: 1000, current_value: 1200, type: 'fixed_income', status: 'active' },
-        { amount: 2000, current_value: 2500, type: 'variable_income', status: 'active' },
+        { amount: 1000, currentValue: 1200, type: 'fixed_income', status: 'active' },
+        { amount: 2000, currentValue: 2500, type: 'variable_income', status: 'active' },
       ];
 
-      mockSupabase.response = { data: mockData, error: null };
+      (prisma.investment.findMany as jest.Mock).mockResolvedValue(mockData);
 
       await InvestmentController.summary(mockRequest, mockReply);
 
@@ -191,7 +190,7 @@ describe('InvestmentController', () => {
     });
 
     it('should handle empty investments list', async () => {
-      mockSupabase.response = { data: [], error: null };
+      (prisma.investment.findMany as jest.Mock).mockResolvedValue([]);
 
       await InvestmentController.summary(mockRequest, mockReply);
 

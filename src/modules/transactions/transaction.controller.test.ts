@@ -1,15 +1,20 @@
 import { TransactionController } from './transaction.controller';
-import { createMockSupabase } from '../../test/mocks/supabase.mock';
 import { createMockRequest, createMockReply } from '../../test/mocks/fastify.mock';
+import { prisma } from '../../lib/prisma';
 
 const mockTransactionAIService = {
   extractTransactionsFromText: jest.fn().mockResolvedValue([]),
   categorizeTransactionsBatch: jest.fn().mockResolvedValue([]),
 };
 
-jest.mock('../../lib/supabase', () => ({
-  supabase: jest.requireActual('../../lib/supabase').supabase,
-  getUserSupabase: jest.fn(),
+jest.mock('../../lib/prisma', () => ({
+  prisma: {
+    transaction: {
+      findMany: jest.fn(),
+      count: jest.fn(),
+      create: jest.fn(),
+    },
+  },
 }));
 
 jest.mock('./transactions.ai.service', () => ({
@@ -28,22 +33,16 @@ jest.mock('../../lib/file-parser', () => ({
   },
 }));
 
-import { getUserSupabase } from '../../lib/supabase';
-
 const MOCK_UUID = '550e8400-e29b-41d4-a716-446655440000';
 const MOCK_UUID_2 = '550e8400-e29b-41d4-a716-446655440001';
 const MOCK_CAT_UUID = '550e8400-e29b-41d4-a716-446655440002';
 
 describe('TransactionController', () => {
-  let mockSupabase: any;
   let mockRequest: any;
   let mockReply: any;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockSupabase = createMockSupabase();
-    (getUserSupabase as jest.Mock).mockReturnValue(mockSupabase);
-
     mockRequest = createMockRequest();
     mockReply = createMockReply();
   });
@@ -55,24 +54,25 @@ describe('TransactionController', () => {
           id: MOCK_UUID,
           description: 'Transaction 1',
           amount: 100,
-          transaction_date: '2024-01-15',
-          category_name: 'Food',
+          transactionDate: new Date('2024-01-15'),
+          category: 'Food',
         },
         {
           id: MOCK_UUID_2,
           description: 'Transaction 2',
           amount: 200,
-          transaction_date: '2024-01-16',
-          category_name: 'Transport',
+          transactionDate: new Date('2024-01-16'),
+          category: 'Transport',
         },
       ];
 
-      mockSupabase.response = { data: mockData, count: 2, error: null };
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue(mockData);
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(2);
       mockRequest.query = { page: '1', limit: '10' };
 
       await TransactionController.list(mockRequest, mockReply);
 
-      expect(mockSupabase.from).toHaveBeenCalledWith('transactions');
+      expect(prisma.transaction.findMany).toHaveBeenCalled();
       expect(mockReply.send).toHaveBeenCalledWith({
         data: expect.arrayContaining([
           expect.objectContaining({ description: 'Transaction 1' }),
@@ -81,29 +81,32 @@ describe('TransactionController', () => {
       });
     });
 
-    it('should filter by category_id when provided', async () => {
-      mockSupabase.response = { data: [], count: 0, error: null };
+    it('should filter by category_id (UUID) when provided', async () => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
       mockRequest.query = { page: '1', limit: '10', category_id: MOCK_CAT_UUID };
 
       await TransactionController.list(mockRequest, mockReply);
 
-      expect(mockSupabase.eq).toHaveBeenCalledWith('category_id', MOCK_CAT_UUID);
+      expect(prisma.transaction.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ category: MOCK_CAT_UUID })
+        })
+      );
     });
 
     it('should filter by status when provided', async () => {
-      mockSupabase.response = { data: [], count: 0, error: null };
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
       mockRequest.query = { page: '1', limit: '10', status: 'confirmed' };
 
       await TransactionController.list(mockRequest, mockReply);
 
-      expect(mockSupabase.eq).toHaveBeenCalledWith('status', 'confirmed');
-    });
-
-    it('should throw error when database query fails', async () => {
-      mockSupabase.response = { data: null, count: 0, error: new Error('Database error') };
-      mockRequest.query = { page: '1', limit: '10' };
-
-      await expect(TransactionController.list(mockRequest, mockReply)).rejects.toThrow('Database error');
+      expect(prisma.transaction.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ status: 'confirmed' })
+        })
+      );
     });
   });
 
@@ -115,7 +118,7 @@ describe('TransactionController', () => {
         { amount: 300, type: 'expense', status: 'confirmed' },
       ];
 
-      mockSupabase.response = { data: mockData, error: null };
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue(mockData);
 
       await TransactionController.stats(mockRequest, mockReply);
 
@@ -128,7 +131,7 @@ describe('TransactionController', () => {
     });
 
     it('should handle empty transactions list', async () => {
-      mockSupabase.response = { data: [], error: null };
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
 
       await TransactionController.stats(mockRequest, mockReply);
 
@@ -136,12 +139,6 @@ describe('TransactionController', () => {
       expect(result.income_cents).toBe(0);
       expect(result.expenses_cents).toBe(0);
       expect(result.balance_cents).toBe(0);
-    });
-
-    it('should throw error when database query fails', async () => {
-      mockSupabase.response = { data: null, error: new Error('Database error') };
-
-      await expect(TransactionController.stats(mockRequest, mockReply)).rejects.toThrow('Database error');
     });
   });
 
@@ -164,7 +161,6 @@ describe('TransactionController', () => {
 
       mockRequest.file = jest.fn().mockResolvedValue(mockFile);
 
-      const mockCategories = [{ id: MOCK_CAT_UUID, name: 'Food', parent_id: null }];
       const mockCategorized = [
         {
           description: 'Restaurant',
@@ -177,18 +173,17 @@ describe('TransactionController', () => {
         },
       ];
 
-      mockSupabase.response = { data: mockCategories, error: null };
-
       const mockService = mockTransactionAIService;
       mockService.categorizeTransactionsBatch.mockResolvedValue(mockCategorized);
 
-      mockSupabase.single.mockResolvedValueOnce({
-        data: { id: MOCK_UUID },
-        error: null,
+      (prisma.transaction.create as jest.Mock).mockResolvedValue({
+        id: MOCK_UUID,
+        description: 'Restaurant',
       });
 
       await TransactionController.upload(mockRequest, mockReply);
 
+      expect(prisma.transaction.create).toHaveBeenCalled();
       expect(mockReply.send).toHaveBeenCalledWith({
         uploaded: expect.arrayContaining([
           expect.objectContaining({

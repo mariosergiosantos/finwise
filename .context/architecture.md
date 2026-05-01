@@ -1,12 +1,12 @@
 # architecture.md — Arquitetura do Backend (FinWise Hub)
 
-> Última atualização: 2026-04-15. Revisar manualmente conforme o projeto avançar.
+> Última atualização: 2026-05-01. Revisar manualmente conforme o projeto avançar.
 
 ---
 
 ## Visão Geral
 
-Backend REST API construído com **Fastify** + **TypeScript**, com arquitetura modular orientada a domínios. O banco de dados é gerenciado pelo **Supabase** (PostgreSQL), e a autenticação é delegada ao **Supabase Auth**. Capacidades de IA são fornecidas pelo **Google Gemini** com fallback para **Ollama** (local).
+Backend REST API construído com **Fastify** + **TypeScript**, com arquitetura modular orientada a domínios. O banco de dados é gerenciado por **PostgreSQL** acessado via **Prisma ORM**, e a autenticação é feita de forma nativa com **JWT**. Capacidades de IA são fornecidas pelo **Google Gemini** com fallback para **Ollama** (local).
 
 ```
 Cliente (React Frontend)
@@ -43,14 +43,14 @@ Cliente (React Frontend)
 │                                                         │
 │  ┌──────────────────────────────────────────────────┐  │
 │  │                  Shared Libs (src/lib)            │  │
-│  │  supabase.ts  │  ai-adapter.ts  │  crypto.ts     │  │
+│  │  prisma.ts    │  ai-adapter.ts  │  crypto.ts     │  │
 │  │  logger.ts    │  file-parser.ts                  │  │
 │  └──────────────────────────────────────────────────┘  │
 └───────────────────────────────────────────────────────┘
         │                          │
         ▼                          ▼
-  Supabase (Postgres)      AI Providers
-  + Auth + RLS             (Gemini / Ollama)
+  PostgreSQL (Prisma)      AI Providers
+                           (Gemini / Ollama)
 ```
 
 ---
@@ -97,13 +97,13 @@ O projeto adota uma pirâmide de testes focada em qualidade contínua e automaç
 ### 1. Testes Unitários
 - **Objetivo**: Validar a lógica de negócio isolada nos controladores e serviços.
 - **Framework**: Jest.
-- **Isolamento**: Todo o acesso a banco de dados (Supabase) e IA é mockado via `jest.mock`.
+- **Isolamento**: Todo o acesso a banco de dados (Prisma) e IA é mockado via `jest.mock`.
 - **Localização**: `src/modules/**/*.test.ts`.
 
 ### 2. Testes de Integração (Automatizados)
 - **Objetivo**: Validar o ciclo bi-direcional da API (Request -> Plugins -> Zod -> Controller -> Response).
 - **Framework**: Jest + `app.inject()`.
-- **Isolamento**: Utiliza o núcleo real do Fastify mas mocka a camada de dados no perímetro (`supabase.ts`).
+- **Isolamento**: Utiliza o núcleo real do Fastify mas mocka a camada de dados no perímetro (`prisma.ts`).
 - **Localização**: `src/test/integration/*.test.ts`.
 
 ### 3. Automação (CI/CD)
@@ -115,8 +115,8 @@ O projeto adota uma pirâmide de testes focada em qualidade contínua e automaç
 
 ## Camada de Dados (src/lib)
 
-### `supabase.ts`
-Exporta `supabase` (admin) e `getUserSupabase(token)` (scoped/RLS).
+### `prisma.ts`
+Exporta a instância do `PrismaClient` para ser utilizada pelos controladores na comunicação com o PostgreSQL.
 
 ### `ai-adapter.ts`
 Chain-of-responsibility com fallback automático: Gemini → Ollama.

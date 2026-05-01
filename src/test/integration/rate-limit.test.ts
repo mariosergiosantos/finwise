@@ -1,5 +1,13 @@
 import { app } from '../../app';
 
+jest.mock('../../lib/prisma', () => ({
+  prisma: {
+    user: {
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
+  },
+}));
+
 describe('Rate Limiting Integration', () => {
   beforeAll(async () => {
     await app.ready();

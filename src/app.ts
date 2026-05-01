@@ -39,6 +39,18 @@ setLogger(app.log as any);
 // Registra plugins principais
 app.register(helmet);
 
+app.register(require('@fastify/jwt'), {
+  secret: process.env.JWT_SECRET || 'super-secret-default-key-change-in-prod'
+});
+
+app.decorate('authenticate', async (request: any, reply: any) => {
+  try {
+    await request.jwtVerify();
+  } catch (err) {
+    reply.send(err);
+  }
+});
+
 app.register(cors, {
   origin: true, // Permite qualquer origem em desenvolvimento
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],

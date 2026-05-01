@@ -34,4 +34,13 @@ export async function authRoutes(app: FastifyInstance) {
       body: loginSchema
     }
   }, AuthController.login);
+
+  typedApp.get('/me', {
+    schema: {
+      tags: ['Auth'],
+      summary: 'Obter dados do usuário atual',
+      description: 'Retorna os dados do usuário autenticado via JWT.',
+    },
+    preHandler: [app.authenticate]
+  }, AuthController.me);
 }

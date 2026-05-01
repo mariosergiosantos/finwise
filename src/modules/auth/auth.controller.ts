@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { supabase } from '../../lib/supabase';
+import { prisma } from '../../lib/prisma';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import bcrypt from 'bcrypt';
 
 export const registerSchema = z.object({
   email: z.string().email().describe('Endereço de e-mail válido'),
@@ -20,49 +21,36 @@ export class AuthController {
   ) {
     const data = registerSchema.parse(request.body);
 
-    request.log.debug({ email: data.email }, 'Registration attempt via Supabase Auth');
+    request.log.debug({ email: data.email }, 'Registration attempt');
 
-    // Tenta registrar no Supabase Auth
-    const { data: authData, error: signUpError } = await supabase.auth.signUp({
-      email: data.email,
-      password: data.password,
+    const existingUser = await prisma.user.findUnique({ where: { email: data.email } });
+    if (existingUser) {
+      return reply.status(400).send({ message: 'User already exists.' });
+    }
+
+    const hashedPassword = await bcrypt.hash(data.password, 10);
+
+    const user = await prisma.user.create({
+      data: {
+        email: data.email,
+        password: hashedPassword,
+        profile: {
+          create: {
+            displayName: data.email.split('@')[0],
+          }
+        }
+      }
     });
 
-    if (signUpError) {
-      request.log.warn({ email: data.email, error: signUpError.message }, 'Registration failed: Supabase Auth error');
-      return reply.status(signUpError.status || 400).send({ message: signUpError.message });
-    }
-
-    if (!authData.user) {
-      request.log.error({ email: data.email }, 'Registration failed: No user returned');
-      return reply.status(500).send({ message: 'Failed to create user.' });
-    }
-
-    // Insere metadados na tabela public.users
-    const { error: dbError } = await supabase
-      .from('users')
-      .insert({ 
-        id: authData.user.id, 
-        email: data.email, 
-        currency: data.currency 
-      });
-
-    if (dbError) {
-      request.log.error({ email: data.email, error: dbError.message }, 'Registration failed: Database error inserting profile');
-      // Nota: O usuário foi criado no Auth, mas falhou no profile. 
-      // Em produção, isso deveria ser tratado (ex: deletar usuário auth ou retry).
-      throw dbError;
-    }
-
-    request.log.info({ userId: authData.user.id, email: data.email }, 'User registered successfully');
+    request.log.info({ userId: user.id, email: data.email }, 'User registered successfully');
     
-    // Se o Supabase retornado uma sessão (email confirm off), retorna o token
-    const token = authData.session?.access_token;
+    // Auto login
+    const token = await reply.jwtSign({ id: user.id, email: user.email });
     
     return reply.status(201).send({ 
-      userId: authData.user.id, 
+      userId: user.id, 
       token,
-      message: token ? 'Registered and logged in' : 'Registration successful. Please verify your email.'
+      message: 'Registration successful'
     });
   }
 
@@ -72,29 +60,44 @@ export class AuthController {
   ) {
     const { email, password } = loginSchema.parse(request.body);
 
-    request.log.debug({ email }, 'Login attempt via Supabase Auth');
+    request.log.debug({ email }, 'Login attempt');
 
-    const { data: authData, error: signInError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    const user = await prisma.user.findUnique({ where: { email } });
 
-    if (signInError) {
-      request.log.warn({ email, error: signInError.message }, 'Login failed: Invalid credentials');
+    if (!user) {
+      request.log.warn({ email }, 'Login failed: Invalid credentials');
       return reply.status(400).send({ message: 'Invalid credentials.' });
     }
 
-    if (!authData.session) {
-      request.log.warn({ email }, 'Login failed: No session returned');
-      return reply.status(401).send({ message: 'Login successful but no session established.' });
+    const isPasswordValid = await bcrypt.compare(password, user.password);
+
+    if (!isPasswordValid) {
+      request.log.warn({ email }, 'Login failed: Invalid credentials');
+      return reply.status(400).send({ message: 'Invalid credentials.' });
     }
 
-    request.log.info({ userId: authData.user.id, email }, 'User authenticated successfully');
+    request.log.info({ userId: user.id, email }, 'User authenticated successfully');
+    
+    const token = await reply.jwtSign({ id: user.id, email: user.email });
     
     return reply.status(200).send({ 
-      token: authData.session.access_token,
-      refreshToken: authData.session.refresh_token
+      token,
+      refreshToken: null // Optional if refresh token is implemented
     });
   }
-}
 
+  static async me(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, createdAt: true, profile: true }
+    });
+
+    if (!user) {
+      return reply.status(404).send({ message: 'User not found.' });
+    }
+
+    return reply.send(user);
+  }
+}

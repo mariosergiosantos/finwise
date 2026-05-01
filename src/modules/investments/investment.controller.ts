@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { supabase, getUserSupabase } from '../../lib/supabase';
+import { prisma } from '../../lib/prisma';
 import { 
   listInvestmentsSchema, 
   investmentSchema, 
@@ -14,26 +14,36 @@ export class InvestmentController {
     reply: FastifyReply
   ) {
     const { page, limit, type, status } = listInvestmentsSchema.parse(request.query);
-    const { sub: userId, token } = request.user as { sub: string, token: string };
-    const client = token ? getUserSupabase(token) : supabase;
+    const { sub: userId } = request.user as { sub: string };
 
-    const from = (page - 1) * limit;
-    const to = from + limit - 1;
+    const skip = (page - 1) * limit;
 
-    let query = client
-      .from('investments')
-      .select('*', { count: 'exact' })
-      .eq('user_id', userId)
-      .order('start_date', { ascending: false })
-      .range(from, to);
+    const where: any = { userId };
+    if (type) where.type = type;
+    if (status) where.status = status;
 
-    if (type) query = query.eq('type', type);
-    if (status) query = query.eq('status', status);
+    const [data, count] = await Promise.all([
+      prisma.investment.findMany({
+        where,
+        orderBy: { startDate: 'desc' },
+        skip,
+        take: limit,
+      }),
+      prisma.investment.count({ where }),
+    ]);
 
-    const { data, count, error } = await query;
-    if (error) throw error;
+    // Map to snake_case for frontend compatibility if needed
+    const result = data.map(i => ({
+      ...i,
+      start_date: i.startDate,
+      end_date: i.endDate,
+      current_value: i.currentValue,
+      rate_type: i.rateType,
+      amount: Number(i.amount),
+      currentValue: Number(i.currentValue || i.amount)
+    }));
 
-    return reply.send({ data, meta: { page, limit, total: count } });
+    return reply.send({ data: result, meta: { page, limit, total: count } });
   }
 
   static async getById(
@@ -41,18 +51,22 @@ export class InvestmentController {
     reply: FastifyReply
   ) {
     const { id } = idParamSchema.parse(request.params);
-    const { sub: userId, token } = request.user as { sub: string, token: string };
-    const client = token ? getUserSupabase(token) : supabase;
+    const { sub: userId } = request.user as { sub: string };
 
-    const { data, error } = await client
-      .from('investments')
-      .select('*')
-      .eq('id', id)
-      .eq('user_id', userId)
-      .single();
+    const data = await prisma.investment.findUnique({
+      where: { id_userId: undefined, id, userId }
+    });
 
-    if (error) throw error;
-    return reply.send(data);
+    if (!data) return reply.status(404).send({ message: 'Investment not found' });
+    
+    return reply.send({
+      ...data,
+      start_date: data.startDate,
+      end_date: data.endDate,
+      current_value: data.currentValue,
+      rate_type: data.rateType,
+      amount: Number(data.amount),
+    });
   }
 
   static async create(
@@ -60,24 +74,33 @@ export class InvestmentController {
     reply: FastifyReply
   ) {
     const body = investmentSchema.parse(request.body);
-    const { sub: userId, token } = request.user as { sub: string, token: string };
-    const client = token ? getUserSupabase(token) : supabase;
+    const { sub: userId } = request.user as { sub: string };
 
-    const investment = {
-      user_id: userId,
-      ...body,
-      current_value: body.current_value ?? body.amount,
-      start_date: body.start_date ?? new Date().toISOString().split('T')[0],
-    };
+    const data = await prisma.investment.create({
+      data: {
+        userId,
+        name: body.name,
+        type: body.type as any,
+        institution: body.institution,
+        amount: body.amount,
+        currentValue: body.current_value ?? body.amount,
+        startDate: new Date(body.start_date ?? new Date().toISOString().split('T')[0]),
+        endDate: body.end_date ? new Date(body.end_date) : undefined,
+        rate: body.rate,
+        rateType: body.rate_type as any,
+        status: body.status as any,
+        description: body.description,
+      }
+    });
 
-    const { data, error } = await client
-      .from('investments')
-      .insert(investment)
-      .select()
-      .single();
-
-    if (error) throw error;
-    return reply.status(201).send(data);
+    return reply.status(201).send({
+      ...data,
+      start_date: data.startDate,
+      end_date: data.endDate,
+      current_value: data.currentValue,
+      rate_type: data.rateType,
+      amount: Number(data.amount),
+    });
   }
 
   static async update(
@@ -89,19 +112,36 @@ export class InvestmentController {
   ) {
     const { id } = idParamSchema.parse(request.params);
     const body = updateInvestmentSchema.parse(request.body);
-    const { sub: userId, token } = request.user as { sub: string, token: string };
-    const client = token ? getUserSupabase(token) : supabase;
+    const { sub: userId } = request.user as { sub: string };
 
-    const { data, error } = await client
-      .from('investments')
-      .update(body)
-      .eq('id', id)
-      .eq('user_id', userId)
-      .select()
-      .single();
+    const data = await prisma.investment.updateMany({
+      where: { id, userId },
+      data: {
+        name: body.name,
+        type: body.type as any,
+        institution: body.institution,
+        amount: body.amount,
+        currentValue: body.current_value,
+        startDate: body.start_date ? new Date(body.start_date) : undefined,
+        endDate: body.end_date ? new Date(body.end_date) : undefined,
+        rate: body.rate,
+        rateType: body.rate_type as any,
+        status: body.status as any,
+        description: body.description,
+      }
+    });
 
-    if (error) throw error;
-    return reply.send(data);
+    if (data.count === 0) return reply.status(404).send({ message: 'Investment not found' });
+
+    const updated = await prisma.investment.findUnique({ where: { id } });
+    return reply.send({
+      ...updated,
+      start_date: updated?.startDate,
+      end_date: updated?.endDate,
+      current_value: updated?.currentValue,
+      rate_type: updated?.rateType,
+      amount: Number(updated?.amount),
+    });
   }
 
   static async delete(
@@ -109,50 +149,44 @@ export class InvestmentController {
     reply: FastifyReply
   ) {
     const { id } = idParamSchema.parse(request.params);
-    const { sub: userId, token } = request.user as { sub: string, token: string };
-    const client = token ? getUserSupabase(token) : supabase;
+    const { sub: userId } = request.user as { sub: string };
 
-    const { error } = await client
-      .from('investments')
-      .delete()
-      .eq('id', id)
-      .eq('user_id', userId);
+    const data = await prisma.investment.deleteMany({
+      where: { id, userId }
+    });
 
-    if (error) throw error;
+    if (data.count === 0) return reply.status(404).send({ message: 'Investment not found' });
+
     return reply.status(204).send();
   }
 
   static async summary(request: FastifyRequest, reply: FastifyReply) {
-    const { sub: userId, token } = request.user as { sub: string, token: string };
-    const client = token ? getUserSupabase(token) : supabase;
+    const { sub: userId } = request.user as { sub: string };
 
-    const { data, error } = await client
-      .from('investments')
-      .select('amount, current_value, type, status')
-      .eq('user_id', userId)
-      .eq('status', 'active');
+    const data = await prisma.investment.findMany({
+      where: { userId, status: 'active' },
+      select: { amount: true, currentValue: true, type: true, status: true }
+    });
 
-    if (error) throw error;
-
-    const totalInvested = (data ?? []).reduce((sum: number, inv: any) => sum + Number(inv.amount || 0), 0);
-    const totalCurrentValue = (data ?? []).reduce((sum: number, inv: any) => sum + Number(inv.current_value || inv.amount || 0), 0);
+    const totalInvested = data.reduce((sum: number, inv) => sum + Number(inv.amount || 0), 0);
+    const totalCurrentValue = data.reduce((sum: number, inv) => sum + Number(inv.currentValue || inv.amount || 0), 0);
     const totalReturns = totalCurrentValue - totalInvested;
     const returnPercentage = totalInvested > 0 ? (totalReturns / totalInvested) * 100 : 0;
 
-    const byType = (data ?? []).reduce((acc: Record<string, { invested: number; current: number }>, inv: any) => {
+    const byType = data.reduce((acc: Record<string, { invested: number; current: number }>, inv) => {
       if (!acc[inv.type]) acc[inv.type] = { invested: 0, current: 0 };
       acc[inv.type].invested += Number(inv.amount || 0);
-      acc[inv.type].current += Number(inv.current_value || inv.amount || 0);
+      acc[inv.type].current += Number(inv.currentValue || inv.amount || 0);
       return acc;
     }, {});
 
     return reply.send({
-      total_invested: Math.round(totalInvested * 100),
-      total_current_value: Math.round(totalCurrentValue * 100),
-      total_returns: Math.round(totalReturns * 100),
-      return_percentage: Math.round(returnPercentage * 100) / 100,
-      by_type: byType,
-      count: data?.length ?? 0,
+      totalInvested: Number(totalInvested.toFixed(2)),
+      totalCurrentValue: Number(totalCurrentValue.toFixed(2)),
+      totalReturns: Number(totalReturns.toFixed(2)),
+      returnPercentage: Number(returnPercentage.toFixed(2)),
+      byType,
+      count: data.length,
     });
   }
 }

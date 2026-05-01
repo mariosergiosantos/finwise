@@ -1,5 +1,5 @@
 import { AnalyticsController } from './analytics.controller';
-import { createMockSupabase, MockSupabaseClient } from '../../test/mocks/supabase.mock';
+
 import { createMockRequest, createMockReply } from '../../test/mocks/fastify.mock';
 
 const mockAnalyticsService = {
@@ -10,26 +10,16 @@ const mockAnalyticsService = {
   getAIInsights: jest.fn(),
 };
 
-jest.mock('../../lib/supabase', () => ({
-  supabase: jest.requireActual('../../lib/supabase').supabase,
-  getUserSupabase: jest.fn(),
-}));
-
 jest.mock('./analytics.service', () => ({
   AnalyticsService: jest.fn().mockImplementation(() => mockAnalyticsService),
 }));
 
-import { getUserSupabase } from '../../lib/supabase';
-
 describe('AnalyticsController', () => {
-  let mockSupabase: MockSupabaseClient;
   let mockRequest: any;
   let mockReply: any;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockSupabase = createMockSupabase();
-    (getUserSupabase as jest.Mock).mockReturnValue(mockSupabase);
 
     mockRequest = createMockRequest();
     mockReply = createMockReply();

@@ -1,7 +1,6 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { InvoiceParserService } from './invoice.parser.service';
 import { TransactionAIService, ExistingCategory } from '../transactions/transactions.ai.service';
-import { getUserSupabase, supabase } from '../../lib/supabase';
 import { DEFAULT_CATEGORIES } from '../transactions/categories';
 
 let parserService: InvoiceParserService | null = null;
@@ -29,14 +28,13 @@ export class InvoiceController {
    * extrai as transações usando regex/pdf-parse, categoriza via esquema híbrido
    * (Histórico + Cache + IA), e retorna o JSON das transações para revisão no frontend.
    *
-   * Não salva nada no banco — o frontend salva no Supabase após revisão.
+   * Não salva nada no banco — o frontend salva no banco após revisão.
    */
   static async parse(request: FastifyRequest, reply: FastifyReply) {
-    const { sub: userId, token } = request.user as { sub: string, token: string };
-    const client = token ? getUserSupabase(token) : supabase;
+    const { sub: userId } = request.user as { sub: string };
 
     request.log.info(
-      { userId, hasToken: !!token, contentType: request.headers['content-type'] },
+      { userId, contentType: request.headers['content-type'] },
       'Invoice parse request received'
     );
 
@@ -51,15 +49,6 @@ export class InvoiceController {
     if (!data) {
       return reply.status(400).send({ message: 'Nenhum arquivo encontrado no campo "file".' });
     }
-
-    const allowedMimetypes = [
-      'application/pdf',
-      'text/csv',
-      'application/csv',
-      'text/plain',
-      'application/vnd.ms-excel',
-      'application/octet-stream',
-    ];
 
     const fileBuffer = await data.toBuffer();
 
@@ -88,15 +77,8 @@ export class InvoiceController {
       });
     }
 
-    // Busca categorias do usuário (incluindo hierarquia) para a IA escolher
-    const { data: userCategories } = await client
-      .from('categories')
-      .select('id, name, parent_id')
-      .eq('user_id', userId);
-
-    const categoriesToUse: ExistingCategory[] = (userCategories && userCategories.length > 0)
-      ? userCategories as ExistingCategory[]
-      : DEFAULT_CATEGORIES;
+    // Categorias default
+    const categoriesToUse: ExistingCategory[] = DEFAULT_CATEGORIES;
 
     // Converte para o formato esperado pelo categorizeTransactionsBatch
     const transactionsToCategorize = extractedTransactions.map(tx => ({
@@ -109,7 +91,7 @@ export class InvoiceController {
     const categorizedResults = await getAIService().categorizeTransactionsBatch(
       transactionsToCategorize,
       userId,
-      client,
+      null as any,
       categoriesToUse
     );
 

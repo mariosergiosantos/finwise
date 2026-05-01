@@ -1,5 +1,4 @@
 import { InvoiceController } from './invoice.controller';
-import { createMockSupabase, MockSupabaseClient } from '../../test/mocks/supabase.mock';
 import { createMockRequest, createMockReply } from '../../test/mocks/fastify.mock';
 
 const mockInvoiceParserService = {
@@ -9,11 +8,6 @@ const mockInvoiceParserService = {
 const mockTransactionAIService = {
   categorizeTransactionsBatch: jest.fn().mockResolvedValue([]),
 };
-
-jest.mock('../../lib/supabase', () => ({
-  supabase: jest.requireActual('../../lib/supabase').supabase,
-  getUserSupabase: jest.fn(),
-}));
 
 jest.mock('./invoice.parser.service', () => ({
   InvoiceParserService: jest.fn().mockImplementation(() => mockInvoiceParserService),
@@ -29,18 +23,12 @@ jest.mock('../../lib/file-parser', () => ({
   },
 }));
 
-import { getUserSupabase } from '../../lib/supabase';
-
 describe('InvoiceController', () => {
-  let mockSupabase: MockSupabaseClient;
   let mockRequest: any;
   let mockReply: any;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockSupabase = createMockSupabase();
-    (getUserSupabase as jest.Mock).mockReturnValue(mockSupabase);
-
     mockRequest = createMockRequest();
     mockReply = createMockReply();
   });
@@ -85,7 +73,6 @@ describe('InvoiceController', () => {
         },
       ]);
       mockTransactionAIService.categorizeTransactionsBatch.mockResolvedValue(mockCategorized);
-      mockSupabase.response = { data: [], error: null };
 
       await InvoiceController.parse(mockRequest, mockReply);
 

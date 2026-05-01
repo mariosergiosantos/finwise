@@ -1,8 +1,7 @@
 import { aiAdapter } from "../../lib/ai-adapter";
-import { supabase, getUserSupabase } from "../../lib/supabase";
+import { prisma } from "../../lib/prisma";
 import { Logged } from "../../lib/logger.decorator";
 import type { ContextualLogger } from "../../lib/logger";
-import type { SupabaseClient } from '@supabase/supabase-js';
 
 
 export interface CategorizationResult {
@@ -86,9 +85,7 @@ export class TransactionAIService {
    * Busca no histórico de transações do usuário se já existe uma classificação para este estabelecimento.
    * Prioriza dados históricos para manter a consistência.
    */
-  async findHistoricalMatch(userId: string, description: string, token?: string): Promise<CategorizationResult | null> {
-    const client = token ? getUserSupabase(token) : supabase;
-
+  async findHistoricalMatch(userId: string, description: string): Promise<CategorizationResult | null> {
     // Normalização para busca: remove caracteres especiais e converte para uppercase
     const normalizedDescription = description
       .replace(/[^a-zA-Z0-9\s]/g, '')
@@ -97,24 +94,27 @@ export class TransactionAIService {
 
     if (!normalizedDescription) return null;
 
-    const { data, error } = await client
-      .from('transactions')
-      .select('category, sub_category')
-      .eq('user_id', userId)
-      .ilike('description', `%${normalizedDescription}%`)
-      .order('created_at', { ascending: false })
-      .limit(1);
+    const data = await prisma.transaction.findFirst({
+      where: {
+        userId,
+        description: {
+          contains: normalizedDescription,
+          mode: 'insensitive',
+        }
+      },
+      select: { category: true, subCategory: true },
+      orderBy: { createdAt: 'desc' }
+    });
 
-    if (error || !data || data.length === 0) {
+    if (!data) {
       return null;
     }
 
-    const match = data[0];
-    if (match.category) {
-      this.logger?.debug({ category: match.category }, `Historical match found`);
+    if (data.category) {
+      this.logger?.debug({ category: data.category }, `Historical match found`);
       return {
-        categoryName: match.category,
-        subCategoryName: match.sub_category || undefined,
+        categoryName: data.category,
+        subCategoryName: data.subCategory || undefined,
         confidence: 1.0
       };
     }
@@ -131,7 +131,7 @@ export class TransactionAIService {
   async categorizeTransactionsBatch(
     transactions: ExtractedTransaction[],
     userId: string,
-    client: SupabaseClient,
+    _client: any, // Retrocompatibilidade removida no uso, mantida assinatura
     categories: ExistingCategory[]
   ): Promise<CategorizedResult[]> {
     const results: CategorizedResult[] = [];
@@ -149,23 +149,23 @@ export class TransactionAIService {
       'Starting batch categorization'
     );
 
-    const { data: historicalData } = await client
-      .from('transactions')
-      .select('description, category, sub_category')
-      .eq('user_id', userId)
-      .in('description', uniqueDescriptions)
-      .order('transaction_date', { ascending: false });
+    const historicalData = await prisma.transaction.findMany({
+      where: {
+        userId,
+        description: { in: uniqueDescriptions }
+      },
+      select: { description: true, category: true, subCategory: true },
+      orderBy: { transactionDate: 'desc' }
+    });
 
     // Mapear o histórico mais recente para cada descrição
     const historyMap = new Map<string, { categoryName: string, subCategoryName: string }>();
-    if (historicalData) {
-      for (const item of historicalData) {
-        if (!historyMap.has(item.description)) {
-          historyMap.set(item.description, {
-            categoryName: item.category,
-            subCategoryName: item.sub_category || 'Geral'
-          });
-        }
+    for (const item of historicalData) {
+      if (!historyMap.has(item.description)) {
+        historyMap.set(item.description, {
+          categoryName: item.category,
+          subCategoryName: item.subCategory || 'Geral'
+        });
       }
     }
 

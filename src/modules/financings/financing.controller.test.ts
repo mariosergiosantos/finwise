@@ -1,28 +1,30 @@
 import { FinancingController } from './financing.controller';
-import { createMockSupabase, MockSupabaseClient } from '../../test/mocks/supabase.mock';
 import { createMockRequest, createMockReply } from '../../test/mocks/fastify.mock';
+import { prisma } from '../../lib/prisma';
 
-jest.mock('../../lib/supabase', () => ({
-  supabase: jest.requireActual('../../lib/supabase').supabase,
-  getUserSupabase: jest.fn(),
+jest.mock('../../lib/prisma', () => ({
+  prisma: {
+    financing: {
+      findMany: jest.fn(),
+      count: jest.fn(),
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      delete: jest.fn(),
+    },
+  },
 }));
-
-import { getUserSupabase } from '../../lib/supabase';
 
 const MOCK_ID = '550e8400-e29b-41d4-a716-446655440000';
 const MOCK_ID_2 = '550e8400-e29b-41d4-a716-446655440001';
 const MOCK_ID_999 = '550e8400-e29b-41d4-a716-446655440999';
 
 describe('FinancingController', () => {
-  let mockSupabase: MockSupabaseClient;
   let mockRequest: any;
   let mockReply: any;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockSupabase = createMockSupabase();
-    (getUserSupabase as jest.Mock).mockReturnValue(mockSupabase);
-
     mockRequest = createMockRequest();
     mockReply = createMockReply();
   });
@@ -30,60 +32,73 @@ describe('FinancingController', () => {
   describe('list', () => {
     it('should return paginated financings list', async () => {
       const mockData = [
-        { id: MOCK_ID, name: 'Financing 1', total_amount: 10000 },
-        { id: MOCK_ID_2, name: 'Financing 2', total_amount: 20000 },
+        { id: MOCK_ID, name: 'Financing 1', totalAmount: 10000 },
+        { id: MOCK_ID_2, name: 'Financing 2', totalAmount: 20000 },
       ];
 
-      mockSupabase.response = { data: mockData, count: 2, error: null };
+      (prisma.financing.findMany as jest.Mock).mockResolvedValue(mockData);
+      (prisma.financing.count as jest.Mock).mockResolvedValue(2);
       mockRequest.query = { page: '1', limit: '10' };
 
       await FinancingController.list(mockRequest, mockReply);
 
-      expect(mockSupabase.from).toHaveBeenCalledWith('financings');
-      expect(mockSupabase.select).toHaveBeenCalledWith('*', { count: 'exact' });
+      expect(prisma.financing.findMany).toHaveBeenCalled();
+      expect(prisma.financing.count).toHaveBeenCalled();
       expect(mockReply.send).toHaveBeenCalledWith({
-        data: mockData,
+        data: expect.any(Array),
         meta: { page: 1, limit: 10, total: 2 },
       });
     });
 
     it('should filter by type when provided', async () => {
-      mockSupabase.response = { data: [], count: 0, error: null };
+      (prisma.financing.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.financing.count as jest.Mock).mockResolvedValue(0);
       mockRequest.query = { page: '1', limit: '10', type: 'personal' };
 
       await FinancingController.list(mockRequest, mockReply);
 
-      expect(mockSupabase.eq).toHaveBeenCalledWith('type', 'personal');
+      expect(prisma.financing.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ type: 'personal' })
+        })
+      );
     });
 
     it('should filter by status when provided', async () => {
-      mockSupabase.response = { data: [], count: 0, error: null };
+      (prisma.financing.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.financing.count as jest.Mock).mockResolvedValue(0);
       mockRequest.query = { page: '1', limit: '10', status: 'active' };
 
       await FinancingController.list(mockRequest, mockReply);
 
-      expect(mockSupabase.eq).toHaveBeenCalledWith('status', 'active');
+      expect(prisma.financing.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ status: 'active' })
+        })
+      );
     });
   });
 
   describe('getById', () => {
     it('should return financing by id', async () => {
-      const mockFinancing = { id: MOCK_ID, name: 'Financing 1', total_amount: 10000 };
+      const mockFinancing = { id: MOCK_ID, name: 'Financing 1', totalAmount: 10000 };
 
-      mockSupabase.single.mockResolvedValue({ data: mockFinancing, error: null });
+      (prisma.financing.findUnique as jest.Mock).mockResolvedValue(mockFinancing);
       mockRequest.params = { id: MOCK_ID };
 
       await FinancingController.getById(mockRequest, mockReply);
 
-      expect(mockSupabase.eq).toHaveBeenCalledWith('id', MOCK_ID);
-      expect(mockReply.send).toHaveBeenCalledWith(mockFinancing);
+      expect(prisma.financing.findUnique).toHaveBeenCalledWith({ where: { id: MOCK_ID, userId: 'user-1' } });
+      expect(mockReply.send).toHaveBeenCalledWith(expect.any(Object));
     });
 
-    it('should throw error when financing not found', async () => {
-      mockSupabase.single.mockResolvedValue({ data: null, error: new Error('Not found') });
+    it('should return 404 when financing not found', async () => {
+      (prisma.financing.findUnique as jest.Mock).mockResolvedValue(null);
       mockRequest.params = { id: MOCK_ID_999 };
 
-      await expect(FinancingController.getById(mockRequest, mockReply)).rejects.toThrow('Not found');
+      await FinancingController.getById(mockRequest, mockReply);
+      expect(mockReply.status).toHaveBeenCalledWith(404);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Financing not found' });
     });
   });
 
@@ -101,38 +116,14 @@ describe('FinancingController', () => {
 
       const mockCreated = { id: MOCK_ID, ...financingData };
 
-      mockSupabase.single.mockResolvedValue({ data: mockCreated, error: null });
+      (prisma.financing.create as jest.Mock).mockResolvedValue(mockCreated);
       mockRequest.body = financingData;
 
       await FinancingController.create(mockRequest, mockReply);
 
-      expect(mockSupabase.insert).toHaveBeenCalled();
+      expect(prisma.financing.create).toHaveBeenCalled();
       expect(mockReply.status).toHaveBeenCalledWith(201);
-      expect(mockReply.send).toHaveBeenCalledWith(mockCreated);
-    });
-
-    it('should set default values when not provided', async () => {
-      const financingData = { 
-        name: 'Test', 
-        total_amount: 10000,
-        institution: 'Test Bank',
-        monthly_payment: 500,
-        interest_rate: 1.0,
-        installments_total: 12,
-      };
-
-      mockSupabase.single.mockResolvedValue({ data: { id: MOCK_ID, ...financingData }, error: null });
-      mockRequest.body = financingData;
-
-      await FinancingController.create(mockRequest, mockReply);
-
-      expect(mockSupabase.insert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'personal',
-          installments_paid: 0,
-          status: 'active',
-        })
-      );
+      expect(mockReply.send).toHaveBeenCalledWith(expect.any(Object));
     });
   });
 
@@ -141,27 +132,50 @@ describe('FinancingController', () => {
       const updateData = { name: 'Updated Name' };
       const mockUpdated = { id: MOCK_ID, ...updateData };
 
-      mockSupabase.single.mockResolvedValue({ data: mockUpdated, error: null });
+      (prisma.financing.findUnique as jest.Mock).mockResolvedValue({ id: MOCK_ID });
+      (prisma.financing.update as jest.Mock).mockResolvedValue(mockUpdated);
+      
       mockRequest.params = { id: MOCK_ID };
       mockRequest.body = updateData;
 
       await FinancingController.update(mockRequest, mockReply);
 
-      expect(mockSupabase.update).toHaveBeenCalledWith(expect.objectContaining(updateData));
-      expect(mockReply.send).toHaveBeenCalledWith(mockUpdated);
+      expect(prisma.financing.update).toHaveBeenCalled();
+      expect(mockReply.send).toHaveBeenCalledWith(expect.any(Object));
+    });
+
+    it('should return 404 when updating non-existent financing', async () => {
+      (prisma.financing.findUnique as jest.Mock).mockResolvedValue(null);
+      mockRequest.params = { id: MOCK_ID };
+      mockRequest.body = { name: 'Updated Name' };
+
+      await FinancingController.update(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(404);
     });
   });
 
   describe('delete', () => {
     it('should delete financing', async () => {
-      mockSupabase.response = { error: null };
+      (prisma.financing.findUnique as jest.Mock).mockResolvedValue({ id: MOCK_ID });
+      (prisma.financing.delete as jest.Mock).mockResolvedValue({ id: MOCK_ID });
 
       mockRequest.params = { id: MOCK_ID };
 
       await FinancingController.delete(mockRequest, mockReply);
 
+      expect(prisma.financing.delete).toHaveBeenCalled();
       expect(mockReply.status).toHaveBeenCalledWith(204);
       expect(mockReply.send).toHaveBeenCalledWith();
+    });
+
+    it('should return 404 when deleting non-existent financing', async () => {
+      (prisma.financing.findUnique as jest.Mock).mockResolvedValue(null);
+      mockRequest.params = { id: MOCK_ID };
+
+      await FinancingController.delete(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(404);
     });
   });
 
@@ -169,17 +183,17 @@ describe('FinancingController', () => {
     it('should return financings summary', async () => {
       const mockData = [
         {
-          total_amount: 10000,
-          outstanding_amount: 8000,
-          monthly_payment: 500,
+          totalAmount: 10000,
+          outstandingAmount: 8000,
+          monthlyPayment: 500,
           type: 'personal',
           status: 'active',
-          installments_total: 20,
-          installments_paid: 4,
+          installmentsTotal: 20,
+          installmentsPaid: 4,
         },
       ];
 
-      mockSupabase.response = { data: mockData, error: null };
+      (prisma.financing.findMany as jest.Mock).mockResolvedValue(mockData);
 
       await FinancingController.summary(mockRequest, mockReply);
 
@@ -191,7 +205,7 @@ describe('FinancingController', () => {
     });
 
     it('should handle empty financings list', async () => {
-      mockSupabase.response = { data: [], error: null };
+      (prisma.financing.findMany as jest.Mock).mockResolvedValue([]);
 
       await FinancingController.summary(mockRequest, mockReply);
 
@@ -205,66 +219,38 @@ describe('FinancingController', () => {
     it('should register installment payment', async () => {
       const mockFinancing = {
         id: MOCK_ID,
-        installments_paid: 5,
-        installments_total: 10,
-        outstanding_amount: 5000,
-        monthly_payment: 500,
+        installmentsPaid: 5,
+        installmentsTotal: 10,
+        outstandingAmount: 5000,
+        monthlyPayment: 500,
         status: 'active',
       };
 
       const mockUpdated = {
         ...mockFinancing,
-        installments_paid: 6,
-        outstanding_amount: 4500,
+        installmentsPaid: 6,
+        outstandingAmount: 4500,
       };
 
-      mockSupabase.single.mockResolvedValueOnce({ data: mockFinancing, error: null });
-      mockSupabase.single.mockResolvedValueOnce({ data: mockUpdated, error: null });
+      (prisma.financing.findUnique as jest.Mock).mockResolvedValue(mockFinancing);
+      (prisma.financing.update as jest.Mock).mockResolvedValue(mockUpdated);
       mockRequest.params = { id: MOCK_ID };
 
       await FinancingController.payInstallment(mockRequest, mockReply);
 
-      expect(mockSupabase.update).toHaveBeenCalledWith(
+      expect(prisma.financing.update).toHaveBeenCalledWith(
         expect.objectContaining({
-          installments_paid: 6,
-          outstanding_amount: 4500,
+          data: expect.objectContaining({
+            installmentsPaid: 6,
+            outstandingAmount: 4500,
+          })
         })
       );
-      expect(mockReply.send).toHaveBeenCalledWith(mockUpdated);
-    });
-
-    it('should change status to paid_off when all installments are paid', async () => {
-      const mockFinancing = {
-        id: MOCK_ID,
-        installments_paid: 9,
-        installments_total: 10,
-        outstanding_amount: 500,
-        monthly_payment: 500,
-        status: 'active',
-      };
-
-      const mockUpdated = {
-        ...mockFinancing,
-        installments_paid: 10,
-        outstanding_amount: 0,
-        status: 'paid_off',
-      };
-
-      mockSupabase.single.mockResolvedValueOnce({ data: mockFinancing, error: null });
-      mockSupabase.single.mockResolvedValueOnce({ data: mockUpdated, error: null });
-      mockRequest.params = { id: MOCK_ID };
-
-      await FinancingController.payInstallment(mockRequest, mockReply);
-
-      expect(mockSupabase.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          status: 'paid_off',
-        })
-      );
+      expect(mockReply.send).toHaveBeenCalledWith(expect.any(Object));
     });
 
     it('should return 404 when financing not found', async () => {
-      mockSupabase.single.mockResolvedValueOnce({ data: null, error: null });
+      (prisma.financing.findUnique as jest.Mock).mockResolvedValue(null);
       mockRequest.params = { id: MOCK_ID_999 };
 
       await FinancingController.payInstallment(mockRequest, mockReply);

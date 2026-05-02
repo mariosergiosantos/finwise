@@ -164,5 +164,11 @@ export const formatCurrency = (value: number) => {
 };
 
 export const formatDate = (dateStr: string) => {
-  return new Date(dateStr + 'T12:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  if (!dateStr) return '-';
+  // Se a data já for um ISO completo ou tiver o formato correto, tenta criar o objeto Date
+  const date = dateStr.includes('T') ? new Date(dateStr) : new Date(dateStr + 'T12:00:00');
+  
+  if (isNaN(date.getTime())) return 'Data Inválida';
+  
+  return date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 };

@@ -237,10 +237,10 @@ export default function Transactions() {
       if (categoryFilter !== 'all' && tx.category !== categoryFilter) return false;
       if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
 
-      // Filtro de mês e ano (usando string splitting para evitar problemas de fuso horário)
-      const dateParts = tx.date.split('-');
-      const txYear = Number(dateParts[0]);
-      const txMonth = Number(dateParts[1]);
+      // Filtro de mês e ano usando objeto Date
+      const txDate = new Date(tx.date);
+      const txYear = txDate.getFullYear();
+      const txMonth = txDate.getMonth() + 1;
 
       if (selectedMonth !== 'all' && txMonth !== Number(selectedMonth)) return false;
       if (selectedYear !== 'all' && txYear !== Number(selectedYear)) return false;

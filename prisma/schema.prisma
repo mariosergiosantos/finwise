@@ -211,3 +211,19 @@ model AiInsight {
   @@index([userId])
   @@map("ai_insights")
 }
+
+model CompanyIntelligence {
+  id              String   @id @default(uuid()) @db.Uuid
+  rawDescription  String   @unique @map("raw_description")
+  companyName     String?  @map("company_name")
+  cnpj            String?
+  cnae            String?
+  category        String
+  subCategory     String?  @map("sub_category")
+  confidence      Decimal  @db.Decimal(3, 2)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([rawDescription])
+  @@map("company_intelligence")
+}

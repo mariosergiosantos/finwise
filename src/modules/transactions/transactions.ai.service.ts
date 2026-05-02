@@ -299,22 +299,109 @@ export class TransactionAIService {
   /**
    * Recebe os dados brutos de um extrato via PDF ou CSV extraídos previamente,
    * higieniza e envia para a IA classificar em Categoria e Subcategoria.
+   * Implementa fluxo de fallback via CNAE se a confiança for baixa.
    */
   async categorizeTransaction(rawDescription: string, rawAmount: number, existingCategories: ExistingCategory[]): Promise<CategorizationResult> {
-    // 1. Higienização: Remover possíveis CPFs/CNPJs ou nomes completos suspeitos com regex básico
     const cleanedDescription = this.sanitizeData(rawDescription);
 
-    // Separar categorias principais de subcategorias para o prompt
-    const mainCategories = existingCategories.filter(c => !c.parent_id);
-    const subCategories = existingCategories.filter(c => c.parent_id);
+    // 1. TENTATIVA DIRETA DE CATEGORIZAÇÃO
+    let result = await this.tryDirectCategorization(cleanedDescription, rawAmount, existingCategories);
 
-    // 2. Montar prompt para a IA
+    // 2. SE A CONFIANÇA FOR BAIXA OU CATEGORIA FOR "OUTROS", USA O FALLBACK VIA CNAE
+    if (result.confidence < 0.7 || result.categoryName === "Outros") {
+      this.logger?.info({ description: cleanedDescription, initialConfidence: result.confidence }, "Low confidence in direct categorization. Starting CNAE fallback flow.");
+      
+      try {
+        // 2.1 VERIFICAR CACHE GLOBAL DE INTELIGÊNCIA
+        const cachedIntel = await prisma.companyIntelligence.findUnique({
+          where: { rawDescription: cleanedDescription }
+        });
+
+        if (cachedIntel) {
+          this.logger?.info({ description: cleanedDescription }, "CNAE intelligence found in global cache!");
+          
+          const intelResult: CategorizationResult = {
+            categoryName: cachedIntel.category,
+            subCategoryName: cachedIntel.subCategory || "Geral",
+            confidence: Number(cachedIntel.confidence),
+          };
+
+          // Tentar encontrar os IDs das categorias correspondentes
+          const cat = existingCategories.find(c => c.name === intelResult.categoryName && !c.parent_id);
+          if (cat) {
+            intelResult.categoryId = cat.id;
+            const subCat = existingCategories.find(c => c.name === intelResult.subCategoryName && c.parent_id === cat.id);
+            if (subCat) intelResult.subCategoryId = subCat.id;
+          }
+
+          return intelResult;
+        }
+
+        // 2.2 SE NÃO HOUVER NO CACHE, SEGUE COM O FLUXO DE IA
+        // Passo A: Buscar CNPJ e CNAE da empresa
+        const companyInfo = await this.getCompanyCnaeInfo(cleanedDescription);
+        
+        if (companyInfo && companyInfo.cnae) {
+          this.logger?.info({ company: companyInfo.nome, cnae: companyInfo.cnae }, "CNAE info retrieved, mapping to system categories.");
+          
+          // Passo B: Mapear o CNAE para as categorias do sistema
+          const cnaeResult = await this.mapCnaeToCategory(companyInfo, existingCategories);
+          
+          // Se o mapeamento via CNAE tiver confiança melhor, usamos ele e SALVAMOS NO CACHE
+          if (cnaeResult.confidence > result.confidence) {
+            this.logger?.info({ 
+              oldCategory: result.categoryName, 
+              newCategory: cnaeResult.categoryName,
+              confidence: cnaeResult.confidence 
+            }, "CNAE fallback provided better classification. Saving to global cache.");
+            
+            result = cnaeResult;
+
+            // PERSISTIR NO CACHE GLOBAL
+            await prisma.companyIntelligence.upsert({
+              where: { rawDescription: cleanedDescription },
+              update: {
+                companyName: companyInfo.nome,
+                cnpj: companyInfo.cnpj,
+                cnae: companyInfo.cnae,
+                category: result.categoryName,
+                subCategory: result.subCategoryName,
+                confidence: result.confidence
+              },
+              create: {
+                rawDescription: cleanedDescription,
+                companyName: companyInfo.nome,
+                cnpj: companyInfo.cnpj,
+                cnae: companyInfo.cnae,
+                category: result.categoryName,
+                subCategory: result.subCategoryName,
+                confidence: result.confidence
+              }
+            });
+          }
+        }
+      } catch (fallbackError) {
+        this.logger?.error({ fallbackError }, "Error during CNAE fallback flow");
+        // Mantém o resultado inicial se o fallback falhar
+      }
+    }
+
+    return result;
+  }
+
+  /**
+   * Tenta categorizar diretamente a descrição.
+   */
+  private async tryDirectCategorization(description: string, amount: number, categories: ExistingCategory[]): Promise<CategorizationResult> {
+    const mainCategories = categories.filter(c => !c.parent_id);
+    const subCategories = categories.filter(c => c.parent_id);
+
     const prompt = `
       Você é um Especialista em Classificação Transacional Financeira, focado em alta precisão e padronização de dados bancários.
       Sua tarefa é identificar a Categoria (Pai) e a Subcategoria (Filha) mais adequadas para a transação abaixo.
 
-      Estabelecimento/Descrição: "${cleanedDescription}"
-      Valor: R$ ${(rawAmount / 100).toFixed(2)}
+      Estabelecimento/Descrição: "${description}"
+      Valor: R$ ${(amount / 100).toFixed(2)}
 
       Categorias Pai disponíveis (USE APENAS ESTAS):
       ${mainCategories.map(c => `- ${c.name} (ID: ${c.id})`).join('\n')}
@@ -336,25 +423,114 @@ export class TransactionAIService {
         "categoryName": "string",
         "subCategoryId": "string ou null",
         "subCategoryName": "string",
-        "confidence": "um número de 0 a 1"
+        "confidence": number (de 0 a 1)
       }
       Não adicione texto explicativo, apenas o JSON.
     `;
 
-    this.logger?.debug({ description: cleanedDescription, amount: rawAmount }, "Processing transaction categorization");
-
     try {
-      const { text: responseText, provider } = await aiAdapter.generate(prompt, { format: 'json' });
-      this.logger?.info({ provider }, `Transaction categorized via AI`);
+      const { text: responseText } = await aiAdapter.generate(prompt, { format: 'json' });
       return this.parseAIResponse(responseText.trim());
     } catch (error) {
-      this.logger?.error({ error }, "Final failure during AI categorization");
-      // Retorna uma classificação padrão caso todas as IAs falhem
-      return {
-        categoryName: "Outros",
-        subCategoryName: "Outros/Não Classificado",
-        confidence: 0
-      };
+      return { categoryName: "Outros", subCategoryName: "Outros/Não Classificado", confidence: 0 };
+    }
+  }
+
+  /**
+   * Localiza CNPJ e CNAE da empresa (Prompt sugerido pelo usuário).
+   */
+  private async getCompanyCnaeInfo(description: string): Promise<{ nome: string, cnpj: string, cnae: string } | null> {
+    const prompt = `
+# Persona
+Você é um Especialista em Pesquisa Cadastral e Consultoria Tributária, com foco em coleta de dados empresariais brasileiros (Receita Federal).
+
+# Objetivo
+Localizar o CNPJ e o CNAE Principal de uma empresa específica com base no nome fornecido, garantindo que os dados sejam verídicos e atualizados.
+
+# Instruções de Operação
+1. Pesquisa em Tempo Real: Utilize seu conhecimento e ferramentas de busca para consultar fontes oficiais ou bases de dados espelhadas da Receita Federal (ex: Redesim, Portais de Transparência, Consultas de CNPJ).
+2. Validação: Cruze o nome da empresa com a Razão Social ou Nome Fantasia para garantir que o CNPJ pertence à entidade correta.
+3. Extração do CNAE: Identifique o Código e a Descrição da Atividade Econômica Principal (CNAE).
+4. Restrição de Veracidade: É estritamente proibido inventar números de CNPJ ou códigos CNAE. Se os dados não forem localizados com 100% de certeza, informe que a empresa não foi encontrada.
+
+# Formato de Saída (JSON)
+O resultado deve ser retornado exclusivamente no formato JSON abaixo:
+{
+  "nome": "[Inserir Nome da Empresa]",
+  "cnpj": "[Inserir apenas números]",
+  "cnae": "[Código] - [Descrição da Atividade]"
+}
+
+# Entrada do Usuário
+Empresa: ${description}
+    `;
+
+    try {
+      const { text: responseText } = await aiAdapter.generate(prompt, { format: 'json' });
+      const jsonStart = responseText.indexOf('{');
+      const jsonEnd = responseText.lastIndexOf('}');
+      if (jsonStart === -1) return null;
+      
+      return JSON.parse(responseText.substring(jsonStart, jsonEnd + 1));
+    } catch (error) {
+      this.logger?.warn({ error, description }, "Failed to get company CNAE info");
+      return null;
+    }
+  }
+
+  /**
+   * Mapeia as informações do CNAE para as categorias do sistema.
+   */
+  private async mapCnaeToCategory(companyInfo: any, existingCategories: ExistingCategory[]): Promise<CategorizationResult> {
+    const mainCategories = existingCategories.filter(c => !c.parent_id);
+    const subCategories = existingCategories.filter(c => c.parent_id);
+
+    const prompt = `
+      Você é um Especialista em Classificação Financeira e Análise de Dados Econômicos.
+      Sua tarefa é usar a Atividade Econômica (CNAE) de uma empresa para determinar a melhor categoria e subcategoria em nosso sistema financeiro.
+
+      DADOS DA EMPRESA:
+      Nome: ${companyInfo.nome}
+      CNPJ: ${companyInfo.cnpj}
+      CNAE (Atividade): ${companyInfo.cnae}
+
+      CATEGORIAS DISPONÍVEIS NO SISTEMA:
+      Principais: ${mainCategories.map(c => c.name).join(', ')}
+      Subcategorias por Categoria:
+      ${mainCategories.map(m => {
+        const subs = subCategories.filter(s => s.parent_id === m.id).map(s => s.name);
+        return `- ${m.name}: ${subs.join(', ')}`;
+      }).join('\n')}
+
+      INSTRUÇÕES:
+      1. Analise profundamente a atividade econômica descrita no CNAE.
+      2. Mapeie essa atividade para a Categoria e Subcategoria mais lógica dentre as disponíveis.
+      3. Seja conservador: se não houver um mapeamento óbvio, prefira "Outros".
+      4. Retorne EXATAMENTE um objeto JSON:
+      {
+        "categoryId": "string ou null",
+        "categoryName": "string",
+        "subCategoryId": "string ou null",
+        "subCategoryName": "string",
+        "confidence": number (de 0 a 1)
+      }
+    `;
+
+    try {
+      const { text: responseText } = await aiAdapter.generate(prompt, { format: 'json' });
+      const result = this.parseAIResponse(responseText.trim());
+      
+      // Validação: garantir que a categoria existe de fato
+      const cat = existingCategories.find(c => c.name === result.categoryName && !c.parent_id);
+      if (cat) {
+        result.categoryId = cat.id;
+        const subCat = existingCategories.find(c => c.name === result.subCategoryName && c.parent_id === cat.id);
+        if (subCat) result.subCategoryId = subCat.id;
+      }
+
+      return result;
+    } catch (error) {
+      return { categoryName: "Outros", subCategoryName: "Outros/Não Classificado", confidence: 0 };
     }
   }
 

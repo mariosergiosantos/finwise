@@ -25,10 +25,16 @@ export const geminiModel = {
   async generateContent(prompt: string) {
     try {
       getLogger()?.debug({ promptLength: prompt.length }, 'Calling Gemini API');
+      const startTime = performance.now();
       const result = await baseModel.generateContent(prompt);
+      const durationMs = Math.round(performance.now() - startTime);
       const textLength = result.response.text().length;
       getLogger()?.info(
-        { textLength, finishReason: result.response.candidates?.[0]?.finishReason },
+        { 
+          textLength, 
+          durationMs,
+          finishReason: result.response.candidates?.[0]?.finishReason 
+        },
         'Gemini API call successful'
       );
       return result;

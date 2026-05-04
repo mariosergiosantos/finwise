@@ -31,19 +31,33 @@ export class TransactionController {
     request: FastifyRequest<{ Querystring: z.infer<typeof listTransactionsSchema> }>,
     reply: FastifyReply
   ) {
-    const { page, limit, category_id, status } = listTransactionsSchema.parse(request.query);
+    const { page, limit, category_id, status, month, year, search } = listTransactionsSchema.parse(request.query);
     const { sub: userId } = request.user as { sub: string };
 
     const skip = (page - 1) * limit;
 
-    const where: any = { userId };
+    const startDate = new Date(year, month - 1, 1);
+    const endDate = new Date(year, month, 0, 23, 59, 59, 999);
+
+    const where: any = { 
+      userId,
+      transactionDate: {
+        gte: startDate,
+        lte: endDate,
+      }
+    };
     
-    // Na estrutura antiga category_id filtrava por category, vamos suportar isso caso precise
     if (category_id) {
       where.category = category_id;
     }
     if (status) {
       where.status = status;
+    }
+    if (search) {
+      where.description = {
+        contains: search,
+        mode: 'insensitive',
+      };
     }
 
     const [data, count] = await Promise.all([

@@ -7,6 +7,7 @@ import { getLogger } from './logger-instance';
 export interface AIResponse {
   text: string;
   provider: 'gemini' | 'ollama';
+  durationMs: number;
 }
 
 export interface AIProvider {
@@ -60,9 +61,20 @@ export class AIAdapter {
     for (const provider of this.providers) {
       try {
         this.logger.debug(`Attempting to generate content with provider: ${provider.name}`);
+        const startTime = performance.now();
         const text = await provider.generate(prompt, options);
-        this.logger.info({ provider: provider.name, textLength: text.length }, `Successfully generated content using ${provider.name}`);
-        return { text, provider: provider.name };
+        const endTime = performance.now();
+        const durationMs = Math.round(endTime - startTime);
+
+        this.logger.info(
+          { 
+            provider: provider.name, 
+            textLength: text.length,
+            durationMs 
+          }, 
+          `Successfully generated content using ${provider.name}`
+        );
+        return { text, provider: provider.name, durationMs };
       } catch (error: any) {
 
         this.logger.warn(

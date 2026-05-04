@@ -29,10 +29,12 @@ export const ollamaClient = {
     const { model = OLLAMA_MODEL, prompt } = options;
     try {
       getLogger()?.debug({ model, promptLength: prompt?.length || 0 }, 'Calling Ollama API');
+      const startTime = performance.now();
       const result = await baseClient.generate({ ...options, model, stream: false } as any);
+      const durationMs = Math.round(performance.now() - startTime);
       const responseText = typeof (result as any).response === 'string' ? (result as any).response : '';
       getLogger()?.info(
-        { model, responseLength: responseText.length },
+        { model, responseLength: responseText.length, durationMs },
         'Ollama API call successful'
       );
       return result;

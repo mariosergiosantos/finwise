@@ -62,8 +62,8 @@ export class TransactionAIService {
     `;
 
     try {
-      const { text: responseText, provider } = await aiAdapter.generate(prompt, { format: 'json' });
-      this.logger?.info(`Transactions extracted via provider: ${provider}`);
+      const { text: responseText, provider, durationMs } = await aiAdapter.generate(prompt, { format: 'json' });
+      this.logger?.info({ provider, durationMs }, `Transactions extracted via provider: ${provider}`);
 
 
       const jsonStart = responseText.indexOf('[');
@@ -134,6 +134,7 @@ export class TransactionAIService {
     _client: any, // Retrocompatibilidade removida no uso, mantida assinatura
     categories: ExistingCategory[]
   ): Promise<CategorizedResult[]> {
+    const startTime = performance.now();
     const results: CategorizedResult[] = [];
     const batchCache = new Map<string, { categoryName: string, subCategoryName: string, categoryId?: string, subCategoryId?: string }>();
 
@@ -288,7 +289,8 @@ export class TransactionAIService {
         cacheHitCount: cacheHitsCount,
         historyHitCount: historyHitsCount,
         totalOptimized: cacheHitsCount + historyHitsCount,
-        optimizationPercentage: transactions.length > 0 ? Math.round(((cacheHitsCount + historyHitsCount) / transactions.length) * 100) : 0
+        optimizationPercentage: transactions.length > 0 ? Math.round(((cacheHitsCount + historyHitsCount) / transactions.length) * 100) : 0,
+        totalDurationMs: Math.round(performance.now() - startTime)
       },
       '✅ OPTIMIZATION SUMMARY: Batch categorization completed'
     );
@@ -310,7 +312,7 @@ export class TransactionAIService {
     // 2. SE A CONFIANÇA FOR BAIXA OU CATEGORIA FOR "OUTROS", USA O FALLBACK VIA CNAE
     if (result.confidence < 0.7 || result.categoryName === "Outros") {
       this.logger?.info({ description: cleanedDescription, initialConfidence: result.confidence }, "Low confidence in direct categorization. Starting CNAE fallback flow.");
-      
+
       try {
         // 2.1 VERIFICAR CACHE GLOBAL DE INTELIGÊNCIA
         const cachedIntel = await prisma.companyIntelligence.findUnique({
@@ -319,7 +321,7 @@ export class TransactionAIService {
 
         if (cachedIntel) {
           this.logger?.info({ description: cleanedDescription }, "CNAE intelligence found in global cache!");
-          
+
           const intelResult: CategorizationResult = {
             categoryName: cachedIntel.category,
             subCategoryName: cachedIntel.subCategory || "Geral",
@@ -340,21 +342,21 @@ export class TransactionAIService {
         // 2.2 SE NÃO HOUVER NO CACHE, SEGUE COM O FLUXO DE IA
         // Passo A: Buscar CNPJ e CNAE da empresa
         const companyInfo = await this.getCompanyCnaeInfo(cleanedDescription);
-        
+
         if (companyInfo && companyInfo.cnae) {
           this.logger?.info({ company: companyInfo.nome, cnae: companyInfo.cnae }, "CNAE info retrieved, mapping to system categories.");
-          
+
           // Passo B: Mapear o CNAE para as categorias do sistema
           const cnaeResult = await this.mapCnaeToCategory(companyInfo, existingCategories);
-          
+
           // Se o mapeamento via CNAE tiver confiança melhor, usamos ele e SALVAMOS NO CACHE
           if (cnaeResult.confidence > result.confidence) {
-            this.logger?.info({ 
-              oldCategory: result.categoryName, 
+            this.logger?.info({
+              oldCategory: result.categoryName,
               newCategory: cnaeResult.categoryName,
-              confidence: cnaeResult.confidence 
+              confidence: cnaeResult.confidence
             }, "CNAE fallback provided better classification. Saving to global cache.");
-            
+
             result = cnaeResult;
 
             // PERSISTIR NO CACHE GLOBAL
@@ -456,7 +458,7 @@ Localizar o CNPJ e o CNAE Principal de uma empresa específica com base no nome 
 # Formato de Saída (JSON)
 O resultado deve ser retornado exclusivamente no formato JSON abaixo:
 {
-  "nome": "[Inserir Nome da Empresa]",
+  "nome": "[Inserir Nome da Fantasia da Empresa]",
   "cnpj": "[Inserir apenas números]",
   "cnae": "[Código] - [Descrição da Atividade]"
 }
@@ -470,7 +472,7 @@ Empresa: ${description}
       const jsonStart = responseText.indexOf('{');
       const jsonEnd = responseText.lastIndexOf('}');
       if (jsonStart === -1) return null;
-      
+
       return JSON.parse(responseText.substring(jsonStart, jsonEnd + 1));
     } catch (error) {
       this.logger?.warn({ error, description }, "Failed to get company CNAE info");
@@ -498,9 +500,9 @@ Empresa: ${description}
       Principais: ${mainCategories.map(c => c.name).join(', ')}
       Subcategorias por Categoria:
       ${mainCategories.map(m => {
-        const subs = subCategories.filter(s => s.parent_id === m.id).map(s => s.name);
-        return `- ${m.name}: ${subs.join(', ')}`;
-      }).join('\n')}
+      const subs = subCategories.filter(s => s.parent_id === m.id).map(s => s.name);
+      return `- ${m.name}: ${subs.join(', ')}`;
+    }).join('\n')}
 
       INSTRUÇÕES:
       1. Analise profundamente a atividade econômica descrita no CNAE.
@@ -519,7 +521,7 @@ Empresa: ${description}
     try {
       const { text: responseText } = await aiAdapter.generate(prompt, { format: 'json' });
       const result = this.parseAIResponse(responseText.trim());
-      
+
       // Validação: garantir que a categoria existe de fato
       const cat = existingCategories.find(c => c.name === result.categoryName && !c.parent_id);
       if (cat) {

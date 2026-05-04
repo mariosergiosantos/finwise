@@ -18,24 +18,32 @@ export class InvoiceParserService {
    * Detecta o tipo de arquivo e delega para o parser correto.
    */
   async parse(buffer: Buffer, mimetype: string, filename: string): Promise<ExtractedTransaction[]> {
+    const startTime = performance.now();
     const extension = filename.split('.').pop()?.toLowerCase();
 
     this.logger.debug({ filename, mimetype, extension }, 'Parsing file');
 
+    let transactions: ExtractedTransaction[] = [];
     if (mimetype === 'application/pdf' || extension === 'pdf') {
-      return this.parsePDF(buffer);
-    }
-
-    if (
+      transactions = await this.parsePDF(buffer);
+    } else if (
       mimetype === 'text/csv' ||
       mimetype === 'application/csv' ||
       extension === 'csv'
     ) {
-      return this.parseCSV(buffer.toString('utf-8'));
+      transactions = this.parseCSV(buffer.toString('utf-8'));
+    } else {
+      // Tentativa de parse genérico como texto
+      transactions = this.parseCSV(buffer.toString('utf-8'));
     }
 
-    // Tentativa de parse genérico como texto
-    return this.parseCSV(buffer.toString('utf-8'));
+    const durationMs = Math.round(performance.now() - startTime);
+    this.logger.info(
+      { filename, count: transactions.length, durationMs }, 
+      'File parsing completed'
+    );
+    
+    return transactions;
   }
 
   // ---------------------------------------------------------------------------
@@ -101,7 +109,6 @@ export class InvoiceParserService {
       });
     }
 
-    this.logger.info({ count: results.length }, 'CSV parsing completed');
     return results;
   }
 

@@ -2,6 +2,7 @@ import { FastifyReply, FastifyRequest } from 'fastify';
 import { InvoiceParserService } from './invoice.parser.service';
 import { TransactionAIService, ExistingCategory } from '../transactions/transactions.ai.service';
 import { DEFAULT_CATEGORIES } from '../transactions/categories';
+import { runWithLogContextAsync } from '../../lib/logger-instance';
 
 let parserService: InvoiceParserService | null = null;
 let aiService: TransactionAIService | null = null;

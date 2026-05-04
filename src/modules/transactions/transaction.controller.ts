@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
+import { runWithLogContextAsync } from '../../lib/logger-instance';
 import { listTransactionsSchema } from './transaction.schema';
 import { TransactionAIService, ExtractedTransaction } from './transactions.ai.service';
 import { InvoiceParserService } from '../invoices/invoice.parser.service';

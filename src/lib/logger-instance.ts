@@ -40,6 +40,7 @@ export function getLogContext(): LogContext {
   if (existing) {
     return existing;
   }
+  
   return {
     correlationId: randomUUID(),
   };

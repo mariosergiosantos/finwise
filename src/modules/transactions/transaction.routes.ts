@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { TransactionController } from './transaction.controller';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
+import { listTransactionsSchema, transactionSchema, updateTransactionSchema, bulkTransactionSchema } from './transaction.schema';
 
 export async function transactionRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
@@ -53,6 +53,15 @@ export async function transactionRoutes(app: FastifyInstance) {
       body: transactionSchema
     }
   }, TransactionController.create);
+
+  typedApp.post('/bulk', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Criar transações em lote',
+      security: [{ bearerAuth: [] }],
+      body: bulkTransactionSchema
+    }
+  }, TransactionController.bulk);
 
   typedApp.put('/:id', {
     schema: {

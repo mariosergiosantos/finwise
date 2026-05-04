@@ -109,6 +109,18 @@ export class TransactionController {
       categories
     );
 
+    // 1. Criar registro do arquivo importado
+    const importedFile = await prisma.importedFile.create({
+      data: {
+        userId,
+        fileName: file.filename,
+        fileType: file.mimetype,
+        status: 'completed',
+        transactionsCount: categorized.length,
+        totalAmount: categorized.reduce((sum, t) => sum + (Math.abs(t.amount) / 100), 0),
+      }
+    });
+
     const results = [];
 
     for (const trans of categorized) {
@@ -123,6 +135,7 @@ export class TransactionController {
             status: 'confirmed',
             category: trans.categoryName,
             subCategory: trans.subCategoryName,
+            importedFileId: importedFile.id, // VINCULADO!
           }
         });
 
@@ -209,6 +222,39 @@ export class TransactionController {
       amount: Number(data.amount),
       date: data.transactionDate,
     });
+  }
+
+  static async bulk(
+    request: FastifyRequest<{ Body: z.infer<typeof import('./transaction.schema').bulkTransactionSchema> }>,
+    reply: FastifyReply
+  ) {
+    const { transactions, importedFileId } = request.body;
+    const { sub: userId } = request.user as { sub: string };
+
+    request.log.info({ count: transactions.length, importedFileId, userId }, 'Bulk creating transactions');
+
+    try {
+      const data = await prisma.transaction.createMany({
+        data: transactions.map(tx => ({
+          userId,
+          description: tx.description,
+          amount: tx.amount,
+          type: tx.type,
+          category: tx.category,
+          subCategory: tx.subCategory,
+          transactionDate: new Date(tx.transactionDate),
+          status: tx.status as any,
+          account: tx.account,
+          importedFileId: importedFileId || tx.importedFileId,
+        }))
+      });
+
+      request.log.info({ createdCount: data.count }, 'Bulk creation successful');
+      return reply.status(201).send({ count: data.count });
+    } catch (error: any) {
+      request.log.error({ error: error.message, stack: error.stack }, 'Error in bulk transaction creation');
+      return reply.status(500).send({ message: 'Erro ao salvar transações em lote', error: error.message });
+    }
   }
 
   static async update(

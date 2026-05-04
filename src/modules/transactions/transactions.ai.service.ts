@@ -265,7 +265,7 @@ export class TransactionAIService {
           );
         }
 
-        const transactionType: 'income' | 'expense' = trans.amount >= 0 ? 'income' : 'expense';
+        const transactionType: 'income' | 'expense' = (trans as any).type || (trans.amount >= 0 ? 'income' : 'expense');
 
         batchResults.push({
           ...trans,

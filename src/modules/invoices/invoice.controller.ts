@@ -84,7 +84,8 @@ export class InvoiceController {
     const transactionsToCategorize = extractedTransactions.map(tx => ({
       description: tx.rawDescription,
       amount: tx.rawAmount, // em centavos
-      date: tx.date
+      date: tx.date,
+      type: tx.type // 'expense' ou 'income'
     }));
 
     // Categoriza em lote usando o serviço otimizado

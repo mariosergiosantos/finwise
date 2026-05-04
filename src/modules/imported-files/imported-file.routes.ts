@@ -23,4 +23,12 @@ export async function importedFileRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     }
   }, ImportedFileController.create);
+
+  typedApp.delete('/:id', {
+    schema: {
+      tags: ['Imported Files'],
+      summary: 'Excluir importação e transações vinculadas',
+      security: [{ bearerAuth: [] }],
+    }
+  }, ImportedFileController.delete);
 }

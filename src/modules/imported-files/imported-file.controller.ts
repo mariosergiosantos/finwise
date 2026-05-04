@@ -52,4 +52,23 @@ export class ImportedFileController {
       totalAmount: Number(file.totalAmount),
     });
   }
+
+  static async delete(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+
+    const file = await prisma.importedFile.findUnique({
+      where: { id, userId }
+    });
+
+    if (!file) {
+      return reply.status(404).send({ message: 'Imported file not found' });
+    }
+
+    await prisma.importedFile.delete({
+      where: { id }
+    });
+
+    return reply.status(204).send();
+  }
 }

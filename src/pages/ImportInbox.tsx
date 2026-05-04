@@ -7,11 +7,11 @@ import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   Upload, FileText, Check, ArrowUpRight, ArrowDownRight,
-  AlertCircle, Sparkles, RotateCcw, Brain, FileUp, X, CheckCircle2
+  AlertCircle, Sparkles, RotateCcw, Brain, FileUp, X, CheckCircle2, Trash2
 } from "lucide-react";
 import { categories, formatCurrency, formatDate } from "@/lib/mock-data";
 import { useState, useCallback, useRef, type DragEvent, type ChangeEvent } from "react";
-import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles } from "@/hooks/useTransactions";
+import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
 import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUpload";
 import { useToast } from "@/hooks/use-toast";
 import { Label } from "@/components/ui/label";
@@ -26,6 +26,7 @@ export default function ImportInbox() {
   const bulkCreate = useBulkCreateTransactions();
   const createImportedFile = useCreateImportedFile();
   const { data: files, isLoading: isLoadingHistory } = useImportedFiles();
+  const deleteFile = useDeleteImportedFile();
   const { upload, isUploading, parsedTransactions, fileName, error, reset: resetUpload } = useInvoiceUpload();
 
   const [isDragging, setIsDragging] = useState(false);
@@ -111,7 +112,7 @@ export default function ImportInbox() {
       }, 0);
       
       // 1. Create entry in imported_files history
-      await createImportedFile.mutateAsync({
+      const fileResponse = await createImportedFile.mutateAsync({
         fileName: fileName || 'fatura_importada.pdf',
         fileType: fileName?.split('.').pop() || 'pdf',
         status: 'completed',
@@ -121,6 +122,8 @@ export default function ImportInbox() {
         referenceMonth: parseInt(refMonth) + 1,
         referenceYear: parseInt(refYear),
       });
+
+      const importedFileId = (fileResponse as any).id;
 
       // 2. Map and save transactions
       const txs = validTxs.map(tx => {
@@ -138,11 +141,13 @@ export default function ImportInbox() {
           status: 'confirmed' as const,
         };
       });
-      await bulkCreate.mutateAsync(txs);
+      
+      await bulkCreate.mutateAsync({ transactions: txs, importedFileId });
       toast({ title: `✅ ${txs.length} transações importadas com sucesso!` });
       setSaved(true);
-    } catch {
-      toast({ title: 'Erro ao salvar transações', variant: 'destructive' });
+    } catch (err) {
+      console.error('Erro ao salvar transações:', err);
+      toast({ title: 'Erro ao salvar transações', description: err instanceof Error ? err.message : 'Erro desconhecido', variant: 'destructive' });
     }
   };
 
@@ -289,6 +294,7 @@ export default function ImportInbox() {
                           <TableHead>Transações</TableHead>
                           <TableHead>Valor Total</TableHead>
                           <TableHead>Status</TableHead>
+                          <TableHead className="w-[50px]"></TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -342,6 +348,21 @@ export default function ImportInbox() {
                                   <CheckCircle2 className="h-3 w-3" />
                                   Concluído
                                 </Badge>
+                              </TableCell>
+                              <TableCell>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 text-muted-foreground hover:text-negative"
+                                  onClick={() => {
+                                    if (confirm('Tem certeza que deseja excluir esta importação? Todas as transações vinculadas também serão removidas.')) {
+                                      deleteFile.mutate(file.id);
+                                    }
+                                  }}
+                                  disabled={deleteFile.isPending}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
                               </TableCell>
                             </TableRow>
                           ))

@@ -72,17 +72,25 @@ export function useBulkCreateTransactions() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (txs: any[]) => {
-      // Backend should support batch create, or we do it one by one
-      // For now, assuming backend has a way or we just do it sequentially
-      // In Fastify we didn't implement bulk, so let's just do a loop for now or implement bulk in backend
-      const results = [];
-      for (const tx of txs) {
-        results.push(await api.post("/transactions", tx));
-      }
-      return results;
+    mutationFn: async ({ transactions, importedFileId }: { transactions: any[], importedFileId?: string }) => {
+      return api.post("/transactions/bulk", { transactions, importedFileId });
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+}
+
+export function useDeleteImportedFile() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (id: string) => {
+      return api.delete(`/imported-files/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["imported-files"] });
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },

@@ -208,7 +208,6 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
 
 export default function Transactions() {
   const { user } = useAuth();
-  const { data: dbTransactions, isLoading } = useTransactions();
   const updateTx = useUpdateTransaction();
   const deleteTx = useDeleteTransaction();
   const { toast } = useToast();
@@ -221,6 +220,7 @@ export default function Transactions() {
   const [editCategory, setEditCategory] = useState('');
   const [selectedMonth, setSelectedMonth] = useState<string>(String(new Date().getMonth() + 1));
   const [selectedYear, setSelectedYear] = useState<string>(String(new Date().getFullYear()));
+  const { data: dbTransactions, isLoading } = useTransactions(selectedMonth, selectedYear);
 
   const isLoggedIn = !!user;
   const loading = isLoggedIn ? isLoading : false;

@@ -327,7 +327,12 @@ export default function ImportInbox() {
                                 <div className="flex items-center gap-2 text-muted-foreground text-xs">
                                   <Calendar className="h-3.5 w-3.5" />
                                   <span className="capitalize">
-                                    {format(new Date(file.createdAt), "MMMM yyyy", { locale: ptBR })}
+                                    {(() => {
+                                      const date = file.referenceMonth && file.referenceYear 
+                                        ? new Date(file.referenceYear, file.referenceMonth - 1, 1)
+                                        : new Date(file.createdAt);
+                                      return format(date, "MMMM yyyy", { locale: ptBR });
+                                    })()}
                                   </span>
                                 </div>
                               </TableCell>

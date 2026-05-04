@@ -13,13 +13,26 @@ export interface Transaction {
   status: 'pending' | 'confirmed' | 'cancelled' | 'review';
 }
 
-export function useTransactions() {
+export function useTransactions(month: string, year: string) {
+  const { user } = useAuth();
+
+  return useQuery({
+    queryKey: ["transactions", user?.id, month, year],
+    queryFn: async () => {
+      const response = await api.get<{ data: Transaction[] }>("/transactions?month=" + month + "&year=" + year);
+      return response.data;
+    },
+    enabled: !!user,
+  });
+}
+
+export function useAnalyticsTransactions() {
   const { user } = useAuth();
 
   return useQuery({
     queryKey: ["transactions", user?.id],
     queryFn: async () => {
-      const response = await api.get<{ data: Transaction[] }>("/transactions");
+      const response = await api.get<{ data: Transaction[] }>("/transactions/analytics");
       return response.data;
     },
     enabled: !!user,

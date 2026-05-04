@@ -1,10 +1,10 @@
 import { AppLayout } from "@/components/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useTransactions } from "@/hooks/useTransactions";
+import { useAnalyticsTransactions } from "@/hooks/useTransactions";
 import { formatCurrency } from "@/lib/mock-data";
-import { 
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
-  PieChart, Pie, Cell, Legend 
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  PieChart, Pie, Cell, Legend
 } from "recharts";
 import { useState, useMemo } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -27,7 +27,7 @@ const COLORS = [
 ];
 
 export default function Analysis() {
-  const { data: transactions, isLoading } = useTransactions();
+  const { data: transactions, isLoading } = useAnalyticsTransactions();
   const [selectedMonth, setSelectedMonth] = useState<string>(new Date().getMonth().toString());
   const [selectedYear, setSelectedYear] = useState<string>(new Date().getFullYear().toString());
 
@@ -40,8 +40,10 @@ export default function Analysis() {
     if (!transactions) return [];
     return transactions.filter(tx => {
       const date = new Date(tx.transactionDate);
-      return date.getMonth().toString() === selectedMonth && 
-             date.getFullYear().toString() === selectedYear;
+      // TODO: Since the backend now filters, we can remove this client-side filter, but we keep it as a safety check for now.
+      // The API call now handles this.
+      return date.getMonth().toString() === selectedMonth &&
+        date.getFullYear().toString() === selectedYear;
     });
   }, [transactions, selectedMonth, selectedYear]);
 
@@ -89,7 +91,7 @@ export default function Analysis() {
   return (
     <AppLayout title="Análise Financeira" subtitle="Insights detalhados dos seus gastos e instituições">
       <div className="space-y-6">
-        
+
         {/* Filters */}
         <Card className="border-primary/20 bg-primary/3">
           <CardContent className="p-4 flex flex-col sm:flex-row items-end gap-4">
@@ -183,7 +185,7 @@ export default function Analysis() {
 
         {/* ── SAAS HUNTER & BUDGET VARIANCE ────────────────────────────── */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          
+
           {/* SaaS Hunter: Recurrent Subscriptions */}
           <Card className="lg:col-span-1 shadow-sm border-primary/20">
             <CardHeader className="pb-2 border-b">
@@ -195,7 +197,7 @@ export default function Analysis() {
               <div className="max-h-[400px] overflow-auto">
                 {subsLoading ? (
                   <div className="p-4 space-y-4">
-                    {[1,2,3].map(i => <div key={i} className="h-10 bg-secondary/20 animate-pulse rounded" />)}
+                    {[1, 2, 3].map(i => <div key={i} className="h-10 bg-secondary/20 animate-pulse rounded" />)}
                   </div>
                 ) : subsData?.length > 0 ? (
                   <div className="divide-y">
@@ -207,7 +209,7 @@ export default function Analysis() {
                         </div>
                         <div className="text-right space-y-1">
                           <p className="text-sm font-bold">{formatCurrency(sub.lastAmount)}</p>
-                          <Badge 
+                          <Badge
                             variant={sub.status === 'increased' ? 'destructive' : sub.status === 'duplicate' ? 'destructive' : 'secondary'}
                             className="text-[10px] h-5"
                           >
@@ -237,7 +239,7 @@ export default function Analysis() {
             <CardContent className="p-0">
               {varianceLoading ? (
                 <div className="p-8 space-y-4">
-                  {[1,2,3,4].map(i => <div key={i} className="h-8 bg-secondary/20 animate-pulse rounded" />)}
+                  {[1, 2, 3, 4].map(i => <div key={i} className="h-8 bg-secondary/20 animate-pulse rounded" />)}
                 </div>
               ) : varianceData?.length > 0 ? (
                 <Table>
@@ -278,7 +280,7 @@ export default function Analysis() {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          
+
           {/* Categories Chart */}
           <Card className="animate-fade-in shadow-sm">
             <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
@@ -308,11 +310,11 @@ export default function Analysis() {
                           <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                         ))}
                       </Pie>
-                      <Tooltip 
+                      <Tooltip
                         formatter={(value: number) => formatCurrency(value)}
                         contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
                       />
-                      <Legend verticalAlign="bottom" height={36}/>
+                      <Legend verticalAlign="bottom" height={36} />
                     </PieChart>
                   </ResponsiveContainer>
                 ) : (
@@ -342,15 +344,15 @@ export default function Analysis() {
                     <BarChart layout="vertical" data={subCategoryData} margin={{ left: 40, right: 20 }}>
                       <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="hsl(var(--muted)/0.3)" />
                       <XAxis type="number" hide />
-                      <YAxis 
-                        dataKey="name" 
-                        type="category" 
-                        tick={{ fontSize: 11 }} 
+                      <YAxis
+                        dataKey="name"
+                        type="category"
+                        tick={{ fontSize: 11 }}
                         width={100}
                         axisLine={false}
                         tickLine={false}
                       />
-                      <Tooltip 
+                      <Tooltip
                         formatter={(value: number) => formatCurrency(value)}
                         cursor={{ fill: 'hsl(var(--primary)/0.05)' }}
                         contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
@@ -385,8 +387,8 @@ export default function Analysis() {
                     <BarChart data={institutionData} margin={{ top: 20, right: 20, bottom: 20 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--muted)/0.3)" />
                       <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 12 }} />
-                      <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12 }} tickFormatter={(v) => `${(v/1000).toFixed(1)}k`} />
-                      <Tooltip 
+                      <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12 }} tickFormatter={(v) => `${(v / 1000).toFixed(1)}k`} />
+                      <Tooltip
                         formatter={(value: number) => formatCurrency(value)}
                         contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
                       />

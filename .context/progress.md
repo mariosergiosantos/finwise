@@ -89,6 +89,7 @@ Snapshot do estado atual do projeto. Atualizar conforme funcionalidades forem co
 
 ### UX / Polish
 - [x] Padronização da entrada de datas para o formato brasileiro (dd/mm/yyyy)
+- [x] Aceitação de vírgula (',') como separador decimal nos inputs de valores financeiros
 - [ ] Skeleton loading states consistentes em todas as páginas
 - [ ] Tratamento de erro unificado (hoje cada hook lança exceção individualmente)
 - [ ] Página NotFound sem link de retorno

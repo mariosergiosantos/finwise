@@ -142,6 +142,10 @@ export function useXxx() {
   - **O quê:** Criação e padronização do componente `DateInput` com máscara `dd/mm/yyyy`.
   - **Porquê:** O input nativo `type="date"` varia de formato visual de acordo com o navegador e idioma do SO. O novo componente garante aderência absoluta ao padrão brasileiro (`dd/mm/yyyy`) em qualquer dispositivo.
   - **Impacto:** Menor risco de confusão na entrada de datas; forms de Transações, Investimentos e Financiamentos foram refatorados para utilizar essa abordagem.
+- **Entrada de Valores Financeiros:** Inputs de moeda e taxas devem usar `type="text"` com `inputMode="decimal"`.
+  - **O quê:** Substituição de `type="number"` por `type="text" inputMode="decimal"` e tratamento no parse de dados utilizando `.replace(',', '.')`.
+  - **Porquê:** O input nativo `type="number"` restringe a entrada da vírgula (',') em alguns navegadores/SO com locale em inglês. A alteração garante que os usuários possam preencher os campos com precisão utilizando o padrão brasileiro de separador decimal.
+  - **Impacto:** Melhoria na usabilidade nos formulários das páginas de Transações, Investimentos, Financiamentos e Orçamentos.
 
 ---
 

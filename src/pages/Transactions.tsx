@@ -124,7 +124,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
     try {
       await createTx.mutateAsync({
         description: desc,
-        amount: parseFloat(amount),
+        amount: parseFloat(amount.replace(',', '.')),
         type,
         category,
         subCategory: subCategory || null,
@@ -154,7 +154,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </div>
           <div>
             <Label>Valor (R$) *</Label>
-            <Input type="number" placeholder="0,00" className="mt-1" value={amount} onChange={e => setAmount(e.target.value)} />
+            <Input type="text" inputMode="decimal" placeholder="0,00" className="mt-1" value={amount} onChange={e => setAmount(e.target.value)} />
           </div>
           <div>
             <Label>Tipo</Label>

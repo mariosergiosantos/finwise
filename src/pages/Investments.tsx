@@ -115,11 +115,11 @@ export default function Investments() {
       name: formData.name,
       type: formData.type,
       institution: formData.institution || null,
-      amount: parseFloat(formData.amount),
-      current_value: formData.currentValue ? parseFloat(formData.currentValue) : null,
+      amount: parseFloat(formData.amount.replace(',', '.')),
+      current_value: formData.currentValue ? parseFloat(formData.currentValue.replace(',', '.')) : null,
       start_date: formData.startDate,
       end_date: formData.endDate || null,
-      rate: formData.rate ? parseFloat(formData.rate) : null,
+      rate: formData.rate ? parseFloat(formData.rate.replace(',', '.')) : null,
       rate_type: formData.rateType || null,
       status: formData.status,
       description: formData.description || null,
@@ -146,11 +146,11 @@ export default function Investments() {
       name: inv.name,
       type: inv.type,
       institution: inv.institution || '',
-      amount: String(inv.amount),
-      currentValue: inv.currentValue ? String(inv.currentValue) : '',
+      amount: String(inv.amount).replace('.', ','),
+      currentValue: inv.currentValue ? String(inv.currentValue).replace('.', ',') : '',
       startDate: inv.startDate ? new Date(inv.startDate).toISOString().split('T')[0] : '',
       endDate: inv.endDate ? new Date(inv.endDate).toISOString().split('T')[0] : '',
-      rate: inv.rate ? String(inv.rate) : '',
+      rate: inv.rate ? String(inv.rate).replace('.', ',') : '',
       rateType: inv.rateType || 'prefixado',
       status: inv.status,
       description: inv.description || '',
@@ -412,11 +412,11 @@ export default function Investments() {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label>Valor Investido (R$) *</Label>
-                <Input type="number" placeholder="0,00" className="mt-1" value={formData.amount} onChange={e => setFormData({ ...formData, amount: e.target.value })} />
+                <Input type="text" inputMode="decimal" placeholder="0,00" className="mt-1" value={formData.amount} onChange={e => setFormData({ ...formData, amount: e.target.value })} />
               </div>
               <div>
                 <Label>Valor Atual (R$)</Label>
-                <Input type="number" placeholder="0,00" className="mt-1" value={formData.currentValue} onChange={e => setFormData({ ...formData, currentValue: e.target.value })} />
+                <Input type="text" inputMode="decimal" placeholder="0,00" className="mt-1" value={formData.currentValue} onChange={e => setFormData({ ...formData, currentValue: e.target.value })} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -432,7 +432,7 @@ export default function Investments() {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label>Taxa (%) </Label>
-                <Input type="number" step="0.01" placeholder="0,00" className="mt-1" value={formData.rate} onChange={e => setFormData({ ...formData, rate: e.target.value })} />
+                <Input type="text" inputMode="decimal" placeholder="0,00" className="mt-1" value={formData.rate} onChange={e => setFormData({ ...formData, rate: e.target.value })} />
               </div>
               <div>
                 <Label>Tipo Taxa</Label>

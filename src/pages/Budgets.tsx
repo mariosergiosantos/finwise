@@ -72,7 +72,7 @@ export default function Budgets() {
     try {
       await upsertBudget.mutateAsync({
         category,
-        monthlyLimit: parseFloat(editLimit),
+        monthlyLimit: parseFloat(editLimit.replace(',', '.')),
         month: null as any,
         year: null as any,
       });
@@ -95,7 +95,7 @@ export default function Budgets() {
     try {
       await upsertBudget.mutateAsync({
         category: newCategory,
-        monthlyLimit: parseFloat(newLimit),
+        monthlyLimit: parseFloat(newLimit.replace(',', '.')),
         month: null as any,
         year: null as any,
       });
@@ -199,7 +199,7 @@ export default function Budgets() {
                         </Button>
                       ) : (
                         <div className="flex gap-1">
-                          <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => { setEditingId(budget.id); setEditLimit(String(budget.limit)); }}>
+                          <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => { setEditingId(budget.id); setEditLimit(String(budget.limit).replace('.', ',')); }}>
                             <Pencil className="h-3 w-3" />
                           </Button>
                           <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-negative" onClick={() => handleDeleteBudget(budget.id)}>
@@ -212,7 +212,7 @@ export default function Budgets() {
                     {editingId === budget.id ? (
                       <div className="space-y-2">
                         <Label className="text-xs">Limite Mensal (R$)</Label>
-                        <Input type="number" value={editLimit} onChange={e => setEditLimit(e.target.value)} className="h-8 text-sm" />
+                        <Input type="text" inputMode="decimal" value={editLimit} onChange={e => setEditLimit(e.target.value)} className="h-8 text-sm" />
                       </div>
                     ) : (
                       <>
@@ -256,7 +256,7 @@ export default function Budgets() {
             </div>
             <div>
               <Label>Limite Mensal (R$)</Label>
-              <Input type="number" placeholder="0,00" className="mt-1" value={newLimit} onChange={e => setNewLimit(e.target.value)} />
+              <Input type="text" inputMode="decimal" placeholder="0,00" className="mt-1" value={newLimit} onChange={e => setNewLimit(e.target.value)} />
             </div>
             <Button className="w-full mt-4" onClick={handleCreateBudget} disabled={upsertBudget.isPending}>
               {upsertBudget.isPending ? 'Salvando...' : 'Criar Orçamento'}

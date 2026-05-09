@@ -132,10 +132,10 @@ export default function Financings() {
         name: formData.name,
         type: formData.type,
         institution: formData.institution || null,
-        total_amount: parseFloat(formData.totalAmount),
-        outstanding_amount: formData.outstandingAmount ? parseFloat(formData.outstandingAmount) : parseFloat(formData.totalAmount),
-        monthly_payment: parseFloat(formData.monthlyPayment),
-        interest_rate: formData.interestRate ? parseFloat(formData.interestRate) : null,
+        total_amount: parseFloat(formData.totalAmount.replace(',', '.')),
+        outstanding_amount: formData.outstandingAmount ? parseFloat(formData.outstandingAmount.replace(',', '.')) : parseFloat(formData.totalAmount.replace(',', '.')),
+        monthly_payment: parseFloat(formData.monthlyPayment.replace(',', '.')),
+        interest_rate: formData.interestRate ? parseFloat(formData.interestRate.replace(',', '.')) : null,
         installments_total: parseInt(formData.installmentsTotal),
         installments_paid: parseInt(formData.installmentsPaid) || 0,
         start_date: formData.startDate,
@@ -411,21 +411,21 @@ export default function Financings() {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label>Valor Total (R$) *</Label>
-                <Input type="number" placeholder="0,00" className="mt-1" value={formData.totalAmount} onChange={e => setFormData({ ...formData, totalAmount: e.target.value })} />
+                <Input type="text" inputMode="decimal" placeholder="0,00" className="mt-1" value={formData.totalAmount} onChange={e => setFormData({ ...formData, totalAmount: e.target.value })} />
               </div>
               <div>
                 <Label>Saldo Devedor (R$)</Label>
-                <Input type="number" placeholder="0,00" className="mt-1" value={formData.outstandingAmount} onChange={e => setFormData({ ...formData, outstandingAmount: e.target.value })} />
+                <Input type="text" inputMode="decimal" placeholder="0,00" className="mt-1" value={formData.outstandingAmount} onChange={e => setFormData({ ...formData, outstandingAmount: e.target.value })} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label>Parcela Mensal (R$) *</Label>
-                <Input type="number" placeholder="0,00" className="mt-1" value={formData.monthlyPayment} onChange={e => setFormData({ ...formData, monthlyPayment: e.target.value })} />
+                <Input type="text" inputMode="decimal" placeholder="0,00" className="mt-1" value={formData.monthlyPayment} onChange={e => setFormData({ ...formData, monthlyPayment: e.target.value })} />
               </div>
               <div>
                 <Label>Taxa Juros (% a.a.) *</Label>
-                <Input type="number" step="0.01" placeholder="0,00" className="mt-1" value={formData.interestRate} onChange={e => setFormData({ ...formData, interestRate: e.target.value })} />
+                <Input type="text" inputMode="decimal" placeholder="0,00" className="mt-1" value={formData.interestRate} onChange={e => setFormData({ ...formData, interestRate: e.target.value })} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">

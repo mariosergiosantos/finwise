@@ -68,13 +68,23 @@ export function useDeleteInvestment() {
   });
 }
 
+export interface InvestmentSummary {
+  totalInvested: number;
+  totalCurrentValue: number;
+  totalReturns: number;
+  returnPercentage: number;
+  byType: Record<string, { invested: number; current: number }>;
+  byInstitution: Record<string, { invested: number; current: number }>;
+  count: number;
+}
+
 export function useInvestmentsSummary() {
   const { user } = useAuth();
 
   return useQuery({
     queryKey: ["investments-summary", user?.id],
     queryFn: async () => {
-      return api.get<any>("/investments/summary");
+      return api.get<InvestmentSummary>("/investments/summary");
     },
     enabled: !!user,
   });

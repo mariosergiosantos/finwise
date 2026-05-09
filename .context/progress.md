@@ -50,6 +50,7 @@ Snapshot do estado atual do projeto. Atualizar conforme funcionalidades forem co
 - [x] Tipos: renda fixa, variável, fundos, poupança, crypto, outros
 - [x] Status: ativo, resgatado, vencido
 - [x] Taxas pré/pós/híbrido
+- [x] Gráficos de alocação por tipo e instituição
 
 ### Financiamentos
 - [x] CRUD completo de financiamentos

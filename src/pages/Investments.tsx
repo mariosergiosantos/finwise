@@ -22,6 +22,7 @@ import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary } from "@/hooks/useInvestments";
 import { useToast } from "@/hooks/use-toast";
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from "recharts";
 
 const investmentTypes = [
   { value: 'fixed_income', label: 'Renda Fixa' },
@@ -179,6 +180,24 @@ export default function Investments() {
     }
   };
 
+  const getTypeChartData = () => {
+    if (!summary?.byType) return [];
+    return Object.entries(summary.byType).map(([key, value]) => ({
+      name: getTypeLabel(key),
+      value: value.current,
+    })).sort((a, b) => b.value - a.value);
+  };
+
+  const getInstitutionChartData = () => {
+    if (!summary?.byInstitution) return [];
+    return Object.entries(summary.byInstitution).map(([key, value]) => ({
+      name: key,
+      value: value.current,
+    })).sort((a, b) => b.value - a.value);
+  };
+
+  const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316', '#64748b'];
+
   return (
     <AppLayout title="Investimentos" subtitle="Gerencie seus investimentos e acompanhe a evolução">
       <div className="space-y-6">
@@ -237,6 +256,48 @@ export default function Investments() {
             </CardContent>
           </Card>
         </div>
+
+        {summary && summary.totalCurrentValue > 0 && (
+          <div className="grid gap-4 md:grid-cols-2">
+            <Card className="animate-fade-in" style={{ animationDelay: '0.4s' }}>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base font-heading">Alocação por Instituição</CardTitle>
+              </CardHeader>
+              <CardContent className="h-[280px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={getInstitutionChartData()} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
+                      {getInstitutionChartData().map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip formatter={(value: number) => formatCurrency(value)} />
+                    <Legend />
+                  </PieChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+
+            <Card className="animate-fade-in" style={{ animationDelay: '0.5s' }}>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base font-heading">Alocação por Tipo</CardTitle>
+              </CardHeader>
+              <CardContent className="h-[280px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={getTypeChartData()} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
+                      {getTypeChartData().map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip formatter={(value: number) => formatCurrency(value)} />
+                    <Legend />
+                  </PieChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+          </div>
+        )}
 
         <Card>
           <CardHeader className="pb-2">

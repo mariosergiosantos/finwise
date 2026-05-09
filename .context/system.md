@@ -146,6 +146,10 @@ export function useXxx() {
   - **O quê:** Substituição de `type="number"` por `type="text" inputMode="decimal"` e tratamento no parse de dados utilizando `.replace(',', '.')`.
   - **Porquê:** O input nativo `type="number"` restringe a entrada da vírgula (',') em alguns navegadores/SO com locale em inglês. A alteração garante que os usuários possam preencher os campos com precisão utilizando o padrão brasileiro de separador decimal.
   - **Impacto:** Melhoria na usabilidade nos formulários das páginas de Transações, Investimentos, Financiamentos e Orçamentos.
+- **Gráficos e Visualização de Dados:** Utilizar a biblioteca `recharts` para exibição de dados analíticos.
+  - **O quê:** Inclusão de gráficos (ex: PieChart) na página de Investimentos consumindo agregados diretamente do backend via endpoint de summary.
+  - **Porquê:** Oferecer uma visão geral rápida da alocação da carteira (por instituição e por tipo de ativo), aliviando processamento no frontend ao repassar a responsabilidade de agregação para o backend Fastify.
+  - **Impacto:** Melhoria na experiência do usuário para análise de portfólio; backend precisou ser estendido para retornar agrupamentos adicionais (ex: `byInstitution`).
 
 ---
 

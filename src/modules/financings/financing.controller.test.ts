@@ -79,9 +79,35 @@ describe('FinancingController', () => {
     });
   });
 
+  describe('list', () => {
+    it('should map interestRate to null when absent', async () => {
+      const mockData = [{ id: MOCK_ID, name: 'F1', totalAmount: 10000, outstandingAmount: 8000, monthlyPayment: 500, interestRate: null, installmentsTotal: 12, installmentsPaid: 2, startDate: new Date(), endDate: null, type: 'personal', status: 'active' }];
+      (prisma.financing.findMany as jest.Mock).mockResolvedValue(mockData);
+      (prisma.financing.count as jest.Mock).mockResolvedValue(1);
+      mockRequest.query = { page: '1', limit: '10' };
+
+      await FinancingController.list(mockRequest, mockReply);
+
+      const sent = (mockReply.send as jest.Mock).mock.calls[0][0];
+      expect(sent.data[0].interest_rate).toBeNull();
+    });
+
+    it('should map interestRate when present', async () => {
+      const mockData = [{ id: MOCK_ID, name: 'F1', totalAmount: 10000, outstandingAmount: 8000, monthlyPayment: 500, interestRate: 5.5, installmentsTotal: 12, installmentsPaid: 2, startDate: new Date(), endDate: new Date(), type: 'personal', status: 'active' }];
+      (prisma.financing.findMany as jest.Mock).mockResolvedValue(mockData);
+      (prisma.financing.count as jest.Mock).mockResolvedValue(1);
+      mockRequest.query = { page: '1', limit: '10' };
+
+      await FinancingController.list(mockRequest, mockReply);
+
+      const sent = (mockReply.send as jest.Mock).mock.calls[0][0];
+      expect(sent.data[0].interest_rate).toBe(5.5);
+    });
+  });
+
   describe('getById', () => {
     it('should return financing by id', async () => {
-      const mockFinancing = { id: MOCK_ID, name: 'Financing 1', totalAmount: 10000 };
+      const mockFinancing = { id: MOCK_ID, name: 'Financing 1', totalAmount: 10000, outstandingAmount: 8000, monthlyPayment: 500, interestRate: 3.5, installmentsTotal: 12, installmentsPaid: 2, startDate: new Date(), endDate: new Date() };
 
       (prisma.financing.findUnique as jest.Mock).mockResolvedValue(mockFinancing);
       mockRequest.params = { id: MOCK_ID };
@@ -90,6 +116,17 @@ describe('FinancingController', () => {
 
       expect(prisma.financing.findUnique).toHaveBeenCalledWith({ where: { id: MOCK_ID, userId: 'user-1' } });
       expect(mockReply.send).toHaveBeenCalledWith(expect.any(Object));
+    });
+
+    it('should return financing with null interestRate', async () => {
+      const mockFinancing = { id: MOCK_ID, name: 'F1', totalAmount: 10000, outstandingAmount: 8000, monthlyPayment: 500, interestRate: null, installmentsTotal: 12, installmentsPaid: 2, startDate: new Date(), endDate: null };
+      (prisma.financing.findUnique as jest.Mock).mockResolvedValue(mockFinancing);
+      mockRequest.params = { id: MOCK_ID };
+
+      await FinancingController.getById(mockRequest, mockReply);
+
+      const sent = (mockReply.send as jest.Mock).mock.calls[0][0];
+      expect(sent.interest_rate).toBeNull();
     });
 
     it('should return 404 when financing not found', async () => {

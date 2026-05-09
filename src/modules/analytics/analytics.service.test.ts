@@ -206,6 +206,60 @@ describe('AnalyticsService', () => {
     });
   });
 
+  describe('getBudgetSpending', () => {
+    it('should return spending grouped by category', async () => {
+      const mockExpenses = [
+        { category: 'Moradia', amount: 1800 },
+        { category: 'Moradia', amount: 200 },
+        { category: 'Lazer', amount: 300 },
+      ];
+
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue(mockExpenses);
+
+      const result = await service.getBudgetSpending('user-1', 4, 2024);
+
+      expect(result).toEqual({ Moradia: 2000, Lazer: 300 });
+    });
+
+    it('should return empty object when no expenses exist', async () => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+
+      const result = await service.getBudgetSpending('user-1', 4, 2024);
+
+      expect(result).toEqual({});
+    });
+  });
+
+  describe('getSummary', () => {
+    it('should return cash flow for last 6 months', async () => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+        { amount: 5000, type: 'income' },
+        { amount: 2000, type: 'expense' },
+      ]);
+
+      const result = await service.getSummary('user-1');
+
+      expect(result).toHaveLength(6);
+      expect(result[0]).toHaveProperty('month');
+      expect(result[0]).toHaveProperty('income');
+      expect(result[0]).toHaveProperty('expenses');
+      expect(result[5].income).toBe(5000);
+      expect(result[5].expenses).toBe(2000);
+    });
+
+    it('should handle months with no transactions', async () => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+
+      const result = await service.getSummary('user-1');
+
+      expect(result).toHaveLength(6);
+      result.forEach(month => {
+        expect(month.income).toBe(0);
+        expect(month.expenses).toBe(0);
+      });
+    });
+  });
+
   describe('getAIInsights', () => {
     it('should return persisted insights', async () => {
       const mockInsights = [

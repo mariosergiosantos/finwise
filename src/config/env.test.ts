@@ -1,5 +1,25 @@
 import { z } from 'zod';
 
+describe('env module', () => {
+  it('should throw when ENCRYPTION_KEY is invalid at module load time', () => {
+    jest.resetModules();
+    const saved = process.env.ENCRYPTION_KEY;
+    process.env.ENCRYPTION_KEY = 'tooshort';
+
+    expect(() => require('./env')).toThrow('Invalid environment variables.');
+
+    process.env.ENCRYPTION_KEY = saved;
+    jest.resetModules();
+  });
+
+  it('should export env object with valid environment', () => {
+    jest.resetModules();
+    const { env } = require('./env');
+    expect(env).toHaveProperty('ENCRYPTION_KEY');
+    expect(env.ENCRYPTION_KEY).toHaveLength(32);
+  });
+});
+
 describe('env', () => {
   const originalEnv = process.env;
 

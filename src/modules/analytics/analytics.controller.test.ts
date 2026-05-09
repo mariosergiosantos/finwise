@@ -6,6 +6,8 @@ const mockAnalyticsService = {
   getRule503020: jest.fn(),
   getSaaSHunter: jest.fn(),
   getBudgetVariance: jest.fn(),
+  getBudgetSpending: jest.fn(),
+  getSummary: jest.fn(),
   generateAIInsights: jest.fn(),
   getAIInsights: jest.fn(),
 };
@@ -51,10 +53,10 @@ describe('AnalyticsController', () => {
     it('should use current month/year when not provided', async () => {
       const mockService = mockAnalyticsService;
       mockService.getRule503020.mockResolvedValue({
-        total_income: 3000,
-        essential_percent: 60,
-        lifestyle_percent: 25,
-        savings_percent: 15,
+        totalIncome: 3000,
+        essentialPercent: 60,
+        lifestylePercent: 25,
+        savingsPercent: 15,
       });
 
       mockRequest.query = {};
@@ -62,6 +64,15 @@ describe('AnalyticsController', () => {
       await AnalyticsController.getFinancialRule(mockRequest, mockReply);
 
       expect(mockService.getRule503020).toHaveBeenCalled();
+    });
+
+    it('should return 500 on service error', async () => {
+      mockAnalyticsService.getRule503020.mockRejectedValue(new Error('DB error'));
+
+      await AnalyticsController.getFinancialRule(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(500);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Error calculating 50-30-20 rule' });
     });
   });
 
@@ -71,8 +82,8 @@ describe('AnalyticsController', () => {
       mockService.getSaaSHunter.mockResolvedValue([
         {
           name: 'NETFLIX.COM',
-          last_amount: 5590,
-          next_expected_date: '2024-02-15',
+          lastAmount: 5590,
+          nextExpectedDate: '2024-02-15',
           status: 'active',
         },
       ]);
@@ -84,6 +95,15 @@ describe('AnalyticsController', () => {
         expect.objectContaining({ name: 'NETFLIX.COM' }),
       ]);
     });
+
+    it('should return 500 on service error', async () => {
+      mockAnalyticsService.getSaaSHunter.mockRejectedValue(new Error('fail'));
+
+      await AnalyticsController.getSubscriptions(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(500);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Error identifying active subscriptions' });
+    });
   });
 
   describe('getBudgetVariance', () => {
@@ -92,12 +112,12 @@ describe('AnalyticsController', () => {
       mockService.getBudgetVariance.mockResolvedValue([
         {
           category: 'Food',
-          budget_limit: 1000,
-          actual_spent: 850,
+          budgetLimit: 1000,
+          actualSpent: 850,
           remaining: 150,
-          variance_amount: 150,
-          variance_percentage: 85,
-          is_over_budget: false,
+          varianceAmount: 150,
+          variancePercentage: 85,
+          isOverBudget: false,
         },
       ]);
 
@@ -109,6 +129,58 @@ describe('AnalyticsController', () => {
       expect(mockReply.send).toHaveBeenCalledWith([
         expect.objectContaining({ category: 'Food' }),
       ]);
+    });
+
+    it('should return 500 on service error', async () => {
+      mockAnalyticsService.getBudgetVariance.mockRejectedValue(new Error('fail'));
+
+      await AnalyticsController.getBudgetVariance(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(500);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Error calculating budget variance' });
+    });
+  });
+
+  describe('getBudgetSpending', () => {
+    it('should return spending per category', async () => {
+      const mockResult = { Moradia: 1800, Lazer: 300 };
+      mockAnalyticsService.getBudgetSpending.mockResolvedValue(mockResult);
+      mockRequest.query = { month: '5', year: '2026' };
+
+      await AnalyticsController.getBudgetSpending(mockRequest, mockReply);
+
+      expect(mockAnalyticsService.getBudgetSpending).toHaveBeenCalledWith('user-1', 5, 2026);
+      expect(mockReply.send).toHaveBeenCalledWith(mockResult);
+    });
+
+    it('should return 500 on service error', async () => {
+      mockAnalyticsService.getBudgetSpending.mockRejectedValue(new Error('fail'));
+
+      await AnalyticsController.getBudgetSpending(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(500);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Error fetching budget spending' });
+    });
+  });
+
+  describe('getSummary', () => {
+    it('should return cash flow summary for last 6 months', async () => {
+      const mockResult = [{ month: 'Mai', income: 5000, expenses: 3000 }];
+      mockAnalyticsService.getSummary.mockResolvedValue(mockResult);
+
+      await AnalyticsController.getSummary(mockRequest, mockReply);
+
+      expect(mockAnalyticsService.getSummary).toHaveBeenCalledWith('user-1');
+      expect(mockReply.send).toHaveBeenCalledWith(mockResult);
+    });
+
+    it('should return 500 on service error', async () => {
+      mockAnalyticsService.getSummary.mockRejectedValue(new Error('fail'));
+
+      await AnalyticsController.getSummary(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(500);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Error fetching analytics summary' });
     });
   });
 

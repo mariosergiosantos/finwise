@@ -15,6 +15,10 @@ jest.mock('../../lib/prisma', () => ({
       findFirst: jest.fn(),
       findMany: jest.fn(),
     },
+    companyIntelligence: {
+      findUnique: jest.fn(),
+      upsert: jest.fn(),
+    },
   },
 }));
 
@@ -108,6 +112,12 @@ describe('TransactionAIService', () => {
       const match = await service.findHistoricalMatch('user-1', 'Uber');
       expect(match).toBeNull();
     });
+
+    it('should return null when data exists but category is empty', async () => {
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ category: null, subCategory: null });
+      const match = await service.findHistoricalMatch('user-1', 'Estabelecimento');
+      expect(match).toBeNull();
+    });
   });
 
   describe('categorizeTransaction', () => {
@@ -147,12 +157,54 @@ describe('TransactionAIService', () => {
       (aiAdapter.generate as jest.Mock).mockRejectedValueOnce(new Error('AI failed'));
 
       const result = await service.categorizeTransaction('Bobs', -5000, mockCategories);
-      
+
       expect(result).toEqual({
         categoryName: 'Outros',
         subCategoryName: 'Outros/Não Classificado',
         confidence: 0
       });
+    });
+
+    it('should use cached company intelligence when confidence is low', async () => {
+      const lowConfidenceJson = `{ "categoryName": "Outros", "subCategoryName": "Geral", "confidence": 0.3 }`;
+      (aiAdapter.generate as jest.Mock).mockResolvedValueOnce({ text: lowConfidenceJson, provider: 'gemini' });
+
+      const cachedIntel = { category: 'Alimentação', subCategory: 'Restaurante', confidence: 0.95 };
+      (prisma.companyIntelligence.findUnique as jest.Mock).mockResolvedValueOnce(cachedIntel);
+
+      const result = await service.categorizeTransaction('McDonalds', -3000, mockCategories);
+
+      expect(prisma.companyIntelligence.findUnique).toHaveBeenCalled();
+      expect(result.categoryName).toBe('Alimentação');
+      expect(result.confidence).toBe(0.95);
+    });
+
+    it('should trigger CNAE fallback and save to cache when company info is found', async () => {
+      const lowConfidenceJson = `{ "categoryName": "Outros", "subCategoryName": "Geral", "confidence": 0.2 }`;
+      const highConfidenceJson = `{ "categoryName": "Alimentação", "subCategoryName": "Restaurante", "confidence": 0.92 }`;
+      const companyJson = `{ "nome": "MC Donalds", "cnpj": "12345678000100", "cnae": "56.11-2-01 - Restaurantes" }`;
+
+      (aiAdapter.generate as jest.Mock)
+        .mockResolvedValueOnce({ text: lowConfidenceJson, provider: 'gemini' }) // direct categorization
+        .mockResolvedValueOnce({ text: companyJson, provider: 'gemini' })       // getCompanyCnaeInfo
+        .mockResolvedValueOnce({ text: highConfidenceJson, provider: 'gemini' }); // mapCnaeToCategory
+
+      (prisma.companyIntelligence.findUnique as jest.Mock).mockResolvedValueOnce(null);
+      (prisma.companyIntelligence.upsert as jest.Mock).mockResolvedValueOnce({});
+
+      const result = await service.categorizeTransaction('MC Donalds 1234', -3000, mockCategories);
+
+      expect(prisma.companyIntelligence.upsert).toHaveBeenCalled();
+      expect(result.categoryName).toBe('Alimentação');
+    });
+
+    it('should handle parseAIResponse throwing on invalid JSON', async () => {
+      (aiAdapter.generate as jest.Mock).mockResolvedValueOnce({ text: 'texto sem json algum aqui', provider: 'gemini' });
+      (prisma.companyIntelligence.findUnique as jest.Mock).mockResolvedValueOnce(null);
+
+      const result = await service.categorizeTransaction('MercadoLivre', -2000, mockCategories);
+
+      expect(result.categoryName).toBe('Outros');
     });
   });
 

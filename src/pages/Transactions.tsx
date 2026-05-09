@@ -349,16 +349,6 @@ export default function Transactions() {
               </SelectContent>
             </Select>
 
-            <Select value={String(limit)} onValueChange={v => { setLimit(Number(v)); setPage(1); }}>
-              <SelectTrigger className="w-[110px]">
-                <SelectValue placeholder="Itens" />
-              </SelectTrigger>
-              <SelectContent>
-                {[10, 20, 50, 100].map(l => (
-                  <SelectItem key={l} value={String(l)}>{l} / pág</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
 
             <Select value={categoryFilter} onValueChange={setCategoryFilter}>
               <SelectTrigger className="w-[160px]">
@@ -548,9 +538,21 @@ export default function Transactions() {
 
             {meta && meta.total > 0 && (
               <div className="p-4 border-t border-secondary/30 flex items-center justify-between">
-                <p className="text-sm text-muted-foreground">
-                  Mostrando {((meta.page - 1) * meta.limit) + 1} a {Math.min(meta.page * meta.limit, meta.total)} de {meta.total} registros
-                </p>
+                <div className="flex items-center gap-4">
+                  <p className="text-sm text-muted-foreground hidden sm:block">
+                    Mostrando {((meta.page - 1) * meta.limit) + 1} a {Math.min(meta.page * meta.limit, meta.total)} de {meta.total}
+                  </p>
+                  <Select value={String(limit)} onValueChange={v => { setLimit(Number(v)); setPage(1); }}>
+                    <SelectTrigger className="w-[110px] h-8 text-xs">
+                      <SelectValue placeholder="Itens" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[10, 20, 50, 100].map(l => (
+                        <SelectItem key={l} value={String(l)}>{l} / pág</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
                 <Pagination className="w-auto mx-0">
                   <PaginationContent>
                     <PaginationItem>

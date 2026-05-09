@@ -56,7 +56,8 @@ setLogger(app.log as any);
 app.register(helmet);
 
 app.register(require('@fastify/jwt'), {
-  secret: process.env.JWT_SECRET || 'super-secret-default-key-change-in-prod'
+  secret: process.env.JWT_SECRET || 'super-secret-default-key-change-in-prod',
+  sign: { expiresIn: '15m' }
 });
 
 app.decorate('authenticate', async (request: any, reply: any) => {

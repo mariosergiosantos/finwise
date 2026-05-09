@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -13,6 +14,27 @@ export const loginSchema = z.object({
   email: z.string().email().describe('E-mail do usuário'),
   password: z.string().describe('Senha do usuário'),
 });
+
+export const refreshSchema = z.object({
+  refreshToken: z.string().describe('Refresh token opaco para renovar o access token'),
+});
+
+export const logoutSchema = z.object({
+  refreshToken: z.string().describe('Refresh token a ser revogado'),
+});
+
+function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+async function createRefreshToken(userId: string): Promise<string> {
+  const token = crypto.randomBytes(40).toString('hex');
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 dias
+  await prisma.refreshToken.create({
+    data: { userId, tokenHash: hashToken(token), expiresAt }
+  });
+  return token;
+}
 
 export class AuthController {
   static async register(
@@ -43,13 +65,14 @@ export class AuthController {
     });
 
     request.log.info({ userId: user.id, email: data.email }, 'User registered successfully');
-    
-    // Auto login
+
     const token = await reply.jwtSign({ sub: user.id, email: user.email });
-    
-    return reply.status(201).send({ 
-      userId: user.id, 
+    const refreshToken = await createRefreshToken(user.id);
+
+    return reply.status(201).send({
+      userId: user.id,
       token,
+      refreshToken,
       message: 'Registration successful'
     });
   }
@@ -77,13 +100,59 @@ export class AuthController {
     }
 
     request.log.info({ userId: user.id, email }, 'User authenticated successfully');
-    
+
     const token = await reply.jwtSign({ sub: user.id, email: user.email });
-    
-    return reply.status(200).send({ 
-      token,
-      refreshToken: null // Optional if refresh token is implemented
+    const refreshToken = await createRefreshToken(user.id);
+
+    return reply.status(200).send({ token, refreshToken });
+  }
+
+  static async refresh(
+    request: FastifyRequest<{ Body: z.infer<typeof refreshSchema> }>,
+    reply: FastifyReply
+  ) {
+    const { refreshToken } = refreshSchema.parse(request.body);
+    const tokenHash = hashToken(refreshToken);
+
+    const stored = await prisma.refreshToken.findUnique({ where: { tokenHash } });
+
+    if (!stored || stored.revoked || stored.expiresAt < new Date()) {
+      request.log.warn('Refresh token inválido, revogado ou expirado');
+      return reply.status(401).send({ message: 'Invalid or expired refresh token.' });
+    }
+
+    // Revogar token atual (rotação)
+    await prisma.refreshToken.update({
+      where: { id: stored.id },
+      data: { revoked: true }
     });
+
+    const user = await prisma.user.findUnique({ where: { id: stored.userId } });
+    if (!user) {
+      return reply.status(401).send({ message: 'User not found.' });
+    }
+
+    const newToken = await reply.jwtSign({ sub: user.id, email: user.email });
+    const newRefreshToken = await createRefreshToken(user.id);
+
+    request.log.info({ userId: user.id }, 'Token renovado com sucesso');
+
+    return reply.status(200).send({ token: newToken, refreshToken: newRefreshToken });
+  }
+
+  static async logout(
+    request: FastifyRequest<{ Body: z.infer<typeof logoutSchema> }>,
+    reply: FastifyReply
+  ) {
+    const { refreshToken } = logoutSchema.parse(request.body);
+    const tokenHash = hashToken(refreshToken);
+
+    await prisma.refreshToken.updateMany({
+      where: { tokenHash, revoked: false },
+      data: { revoked: true }
+    });
+
+    return reply.status(204).send();
   }
 
   static async me(request: FastifyRequest, reply: FastifyReply) {

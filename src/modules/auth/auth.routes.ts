@@ -1,5 +1,6 @@
 import { FastifyInstance } from 'fastify';
-import { AuthController, registerSchema, loginSchema } from './auth.controller';
+import { z } from 'zod';
+import { AuthController, registerSchema, loginSchema, refreshSchema, logoutSchema } from './auth.controller';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 
 export async function authRoutes(app: FastifyInstance) {
@@ -30,10 +31,34 @@ export async function authRoutes(app: FastifyInstance) {
     schema: {
       tags: ['Auth'],
       summary: 'Autenticar usuário',
-      description: 'Realiza login e retorna um JWT válido. Rate limit: 5 req/10min.',
+      description: 'Realiza login e retorna um JWT + refresh token. Rate limit: 5 req/10min.',
       body: loginSchema
     }
   }, AuthController.login);
+
+  typedApp.post('/refresh', {
+    config: {
+      rateLimit: {
+        max: 10,
+        timeWindow: '10 minutes'
+      }
+    },
+    schema: {
+      tags: ['Auth'],
+      summary: 'Renovar access token',
+      description: 'Recebe um refresh token válido e retorna um novo par de tokens (rotação). Rate limit: 10 req/10min.',
+      body: refreshSchema
+    }
+  }, AuthController.refresh);
+
+  typedApp.post('/logout', {
+    schema: {
+      tags: ['Auth'],
+      summary: 'Encerrar sessão',
+      description: 'Revoga o refresh token, impedindo renovação futura.',
+      body: logoutSchema
+    }
+  }, AuthController.logout);
 
   typedApp.get('/me', {
     schema: {

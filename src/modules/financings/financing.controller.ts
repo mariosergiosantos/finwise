@@ -136,7 +136,7 @@ export class FinancingController {
         type: body.type as any,
         institution: body.institution,
         totalAmount: body.total_amount,
-        outstandingAmount: body.outstanding_amount,
+        outstandingAmount: body.outstanding_amount ?? undefined,
         monthlyPayment: body.monthly_payment,
         interestRate: body.interest_rate,
         installmentsTotal: body.installments_total,

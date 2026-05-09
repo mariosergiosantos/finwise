@@ -13,15 +13,30 @@ model User {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  profile       Profile?
-  transactions  Transaction[]
-  budgets       Budget[]
-  importedFiles ImportedFile[]
-  investments   Investment[]
-  financings    Financing[]
-  aiInsights    AiInsight[]
+  profile        Profile?
+  transactions   Transaction[]
+  budgets        Budget[]
+  importedFiles  ImportedFile[]
+  investments    Investment[]
+  financings     Financing[]
+  aiInsights     AiInsight[]
+  refreshTokens  RefreshToken[]
 
   @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid @map("user_id")
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
 }
 
 model Profile {

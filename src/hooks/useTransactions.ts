@@ -19,7 +19,7 @@ export function useTransactions(month: string, year: string) {
   return useQuery({
     queryKey: ["transactions", user?.id, month, year],
     queryFn: async () => {
-      const response = await api.get<{ data: Transaction[] }>("/transactions?month=" + month + "&year=" + year);
+      const response = await api.get<{ data: Transaction[] }>(`/transactions?month=${month}&year=${year}&limit=50`);
       return response.data;
     },
     enabled: !!user,

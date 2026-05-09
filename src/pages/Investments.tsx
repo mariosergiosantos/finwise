@@ -16,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 const investmentTypes = [
   { value: 'fixed_income', label: 'Renda Fixa' },
   { value: 'variable_income', label: 'Renda Variável' },
+  { value: 'private_pension', label: 'Previdência Privada' },
   { value: 'funds', label: 'Fundos' },
   { value: 'savings', label: 'Poupança' },
   { value: 'crypto', label: 'Criptomoedas' },
@@ -46,7 +47,7 @@ export default function Investments() {
   const updateInvestment = useUpdateInvestment();
   const deleteInvestment = useDeleteInvestment();
   const { toast } = useToast();
-  
+
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const [showNew, setShowNew] = useState(false);
@@ -165,11 +166,11 @@ export default function Investments() {
   return (
     <AppLayout title="Investimentos" subtitle="Gerencie seus investimentos e acompanhe a evolução">
       <div className="space-y-6">
-        {}
+        { }
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4"
->
+        >
           <Card className="animate-fade-in"
->
+          >
             <CardContent className="p-6">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-medium text-muted-foreground">Total Investido</span>

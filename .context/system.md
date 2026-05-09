@@ -138,6 +138,10 @@ export function useXxx() {
 - **Não instalar Radix diretamente** — usar o CLI do shadcn ou adicionar via copy-paste no padrão existente.
 - Layout global: `AppLayout.tsx` + `AppSidebar.tsx` wrappam todas as páginas autenticadas.
 - Toasts: usar `sonner` (componente `<Sonner />`) ou o `use-toast` hook conforme o contexto.
+- **Entrada de Datas:** Todo input de data do usuário deve obrigatoriamente utilizar o componente `<DateInput>` (localizado em `src/components/ui/date-input.tsx`).
+  - **O quê:** Criação e padronização do componente `DateInput` com máscara `dd/mm/yyyy`.
+  - **Porquê:** O input nativo `type="date"` varia de formato visual de acordo com o navegador e idioma do SO. O novo componente garante aderência absoluta ao padrão brasileiro (`dd/mm/yyyy`) em qualquer dispositivo.
+  - **Impacto:** Menor risco de confusão na entrada de datas; forms de Transações, Investimentos e Financiamentos foram refatorados para utilizar essa abordagem.
 
 ---
 

@@ -3,6 +3,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { DateInput } from "@/components/ui/date-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Label } from "@/components/ui/label";
@@ -195,7 +196,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </div>
           <div>
             <Label>Data</Label>
-            <Input type="date" className="mt-1" value={date} onChange={e => setDate(e.target.value)} />
+            <DateInput className="mt-1" value={date} onChange={e => setDate(e.target.value)} />
           </div>
           <div>
             <Label>Conta</Label>

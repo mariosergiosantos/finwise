@@ -165,7 +165,7 @@ export class InvestmentController {
 
     const data = await prisma.investment.findMany({
       where: { userId, status: 'active' },
-      select: { amount: true, currentValue: true, type: true, status: true }
+      select: { amount: true, currentValue: true, type: true, status: true, institution: true }
     });
 
     const totalInvested = data.reduce((sum: number, inv) => sum + Number(inv.amount || 0), 0);
@@ -180,12 +180,21 @@ export class InvestmentController {
       return acc;
     }, {});
 
+    const byInstitution = data.reduce((acc: Record<string, { invested: number; current: number }>, inv) => {
+      const inst = inv.institution || 'Outros';
+      if (!acc[inst]) acc[inst] = { invested: 0, current: 0 };
+      acc[inst].invested += Number(inv.amount || 0);
+      acc[inst].current += Number(inv.currentValue || inv.amount || 0);
+      return acc;
+    }, {});
+
     return reply.send({
       totalInvested: Number(totalInvested.toFixed(2)),
       totalCurrentValue: Number(totalCurrentValue.toFixed(2)),
       totalReturns: Number(totalReturns.toFixed(2)),
       returnPercentage: Number(returnPercentage.toFixed(2)),
       byType,
+      byInstitution,
       count: data.length,
     });
   }

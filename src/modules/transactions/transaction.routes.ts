@@ -36,6 +36,16 @@ export async function transactionRoutes(app: FastifyInstance) {
     }
   }, TransactionController.upload);
 
+  typedApp.get('/summary', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Resumo para listagem de transações',
+      description: 'Retorna totais consolidados e categorias de acordo com os filtros informados.',
+      security: [{ bearerAuth: [] }],
+      querystring: listTransactionsSchema
+    }
+  }, TransactionController.summary);
+
   typedApp.get('/stats', {
     schema: {
       tags: ['Transactions'],

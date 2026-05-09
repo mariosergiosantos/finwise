@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 export const paginationSchema = z.object({
   page: z.coerce.number().optional().default(1).describe('Número da página'),
-  limit: z.coerce.number().optional().default(10).describe('Quantidade de itens por página'),
+  limit: z.coerce.number().optional().default(20).describe('Quantidade de itens por página'),
 });
 
 export const idParamSchema = z.object({

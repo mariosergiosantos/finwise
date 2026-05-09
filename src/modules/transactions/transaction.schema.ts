@@ -2,11 +2,12 @@ import { z } from 'zod';
 import { paginationSchema } from '../../lib/schemas';
 
 export const listTransactionsSchema = paginationSchema.extend({
-  month: z.coerce.number().min(1).max(12).describe('Mês da consulta (1-12)'),
-  year: z.coerce.number().min(2000).describe('Ano da consulta'),
+  month: z.coerce.number().min(1).max(12).optional().describe('Mês da consulta (1-12)'),
+  year: z.coerce.number().min(2000).optional().describe('Ano da consulta'),
   category_id: z.string().optional().describe('Filtrar por nome ou ID da categoria'),
   status: z.enum(['pending', 'confirmed', 'review']).optional().describe('Filtrar por status da transação'),
   search: z.string().optional().describe('Busca por descrição'),
+  type: z.enum(['income', 'expense']).optional().describe('Filtrar por tipo da transação'),
 });
 
 export const uploadTransactionSchema = z.object({});

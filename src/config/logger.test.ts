@@ -68,5 +68,24 @@ describe('config/logger', () => {
       const { pinoConfig } = require('./logger');
       expect(pinoConfig.transport).toBeUndefined();
     });
+
+    it('should use info level in production environment', () => {
+      jest.resetModules();
+      jest.doMock('./env', () => ({ env: { NODE_ENV: 'production' } }));
+      const { pinoConfig } = require('./logger');
+      expect(pinoConfig.level).toBe('info');
+      expect(pinoConfig.transport).toBeUndefined();
+      jest.resetModules();
+    });
+
+    it('should use debug level and pino-pretty transport in development environment', () => {
+      jest.resetModules();
+      jest.doMock('./env', () => ({ env: { NODE_ENV: 'development' } }));
+      const { pinoConfig } = require('./logger');
+      expect(pinoConfig.level).toBe('debug');
+      expect(pinoConfig.transport).toBeDefined();
+      expect(pinoConfig.transport.target).toBe('pino-pretty');
+      jest.resetModules();
+    });
   });
 });

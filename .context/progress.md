@@ -10,7 +10,7 @@
 
 - ✅ Refatoração final de validação de rotas com **Zod + Fastify Type Provider**.
 - ✅ Suite de testes unitários de controladores completada e passando (79 testes).
-- ✅ Padronização de mocks de teste (`supabase.mock`, `fastify.mock`, `ai-adapter.mock`).
+- ✅ Padronização de mocks de teste (`prisma.mock`, `fastify.mock`, `ai-adapter.mock`).
 
 ---
 
@@ -34,9 +34,9 @@
 - [x] **Rate limiting**: Proteção ativa contra abuso nas rotas públicas (`/auth/register`, `/auth/login`), nas rotas de geração de Insights de IA e no endpoint de processamento de extratos. Aplicando HTTP 429 nativamente.
 
 ### Autenticação (`/auth`)
-- [x] `POST /auth/register` — Cria usuário via Supabase Auth e inicializa profile em `public.users`.
-- [x] `POST /auth/login` — Autentica via Supabase Auth e retorna tokens nativos.
-- [x] Middleware `verifyJWT` — Valida token via Supabase Auth, injeta `request.user`.
+- [x] `POST /auth/register` — Cria usuário no banco via Prisma e retorna JWT.
+- [x] `POST /auth/login` — Autentica credenciais e retorna access/refresh tokens.
+- [x] Middleware `verifyJWT` — Valida token JWT assinado pelo backend, injeta `request.user`.
 
 ### Transações (`/transactions`)
 - [x] `GET /transactions` — Listagem paginada com filtros (`category_id`, `status`).

@@ -37,6 +37,24 @@ describe('ollama module', () => {
     expect(result).toBeDefined();
   });
 
+  it('should use custom model from options when model is provided', async () => {
+    mockGenerate.mockResolvedValueOnce({ response: 'custom model response' });
+    const result = await ollamaClient.generate({ model: 'mistral', prompt: 'test custom' });
+    expect(mockGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'mistral', prompt: 'test custom', stream: false })
+    );
+    expect(result).toBeDefined();
+  });
+
+  it('should use OLLAMA_MODEL as default when model is not provided', async () => {
+    mockGenerate.mockResolvedValueOnce({ response: 'default model response' });
+    const { OLLAMA_MODEL } = require('./ollama');
+    await ollamaClient.generate({ prompt: 'test default' });
+    expect(mockGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({ model: OLLAMA_MODEL })
+    );
+  });
+
   it('should work when createServiceLogger fails (catch branch)', async () => {
     jest.resetModules();
 
@@ -54,5 +72,51 @@ describe('ollama module', () => {
     expect(result).toEqual({ response: 'ok' });
 
     jest.resetModules();
+  });
+
+  it('should use default OLLAMA_HOST when env var is not set', async () => {
+    // Save and unset the env var
+    const savedHost = process.env.OLLAMA_HOST;
+    delete process.env.OLLAMA_HOST;
+
+    jest.resetModules();
+    jest.doMock('ollama', () => ({
+      Ollama: jest.fn().mockImplementation(() => ({ generate: mockGenerate })),
+    }));
+
+    const { ollamaClient: freshClient } = require('./ollama');
+    mockGenerate.mockResolvedValueOnce({ response: 'default host response' });
+
+    const result = await freshClient.generate({ prompt: 'test' });
+    expect(result).toBeDefined();
+
+    // Restore env var
+    if (savedHost !== undefined) process.env.OLLAMA_HOST = savedHost;
+    jest.resetModules();
+  });
+
+  it('should use default OLLAMA_MODEL when env var is not set', async () => {
+    const savedModel = process.env.OLLAMA_MODEL;
+    delete process.env.OLLAMA_MODEL;
+
+    jest.resetModules();
+    jest.doMock('ollama', () => ({
+      Ollama: jest.fn().mockImplementation(() => ({ generate: mockGenerate })),
+    }));
+
+    const { OLLAMA_MODEL: defaultModel } = require('./ollama');
+    expect(defaultModel).toBe('llama3');
+
+    if (savedModel !== undefined) process.env.OLLAMA_MODEL = savedModel;
+    jest.resetModules();
+  });
+
+  it('should throw and log error when generation fails with initialized logger', async () => {
+    // First call succeeds (initializes logger), second call fails
+    mockGenerate.mockResolvedValueOnce({ response: 'first call ok' });
+    await ollamaClient.generate({ prompt: 'first' });
+
+    mockGenerate.mockRejectedValueOnce(new Error('Second call failed'));
+    await expect(ollamaClient.generate({ prompt: 'second fail' })).rejects.toThrow('Second call failed');
   });
 });

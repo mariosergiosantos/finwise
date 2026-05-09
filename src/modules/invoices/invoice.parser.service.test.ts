@@ -147,12 +147,12 @@ describe('InvoiceParserService', () => {
     it('should parse different amount formats', async () => {
       const csvStr = `data,desc,valor\n01/01,A,"1.234,56"\n01/01,B,"1,234.56"\n01/01,C,"-50,00"\n01/01,D,+10.50\n`;
       const result = await parser.parse(Buffer.from(csvStr), 'text/csv', 'amounts.csv');
-      
+
       expect(result[0].rawAmount).toBe(123456); // BR format 1.234,56
       expect(result[1].rawAmount).toBe(123456); // US format 1,234.56
       expect(result[2].rawAmount).toBe(5000);   // -50,00 -> income
       expect(result[2].type).toBe('income');
-      expect(result[3].rawAmount).toBe(1050);   // +10.50 
+      expect(result[3].rawAmount).toBe(1050);   // +10.50
     });
 
     it('should parse YYYY-MM-DD correctly', async () => {
@@ -160,12 +160,103 @@ describe('InvoiceParserService', () => {
       const result = await parser.parse(Buffer.from(csvStr), 'text/csv', 'a.csv');
       expect(result[0].date).toBe('2024-12-31');
     });
-    
+
     it('should fallback to today when date is invalid', async () => {
       const csvStr = `data,desc,valor\nINVALID_DATE,Test,10\n`;
       const result = await parser.parse(Buffer.from(csvStr), 'text/csv', 'a.csv');
       const today = new Date().toISOString().split('T')[0];
       expect(result[0].date).toBe(today);
+    });
+
+    it('should return empty array for empty CSV', async () => {
+      const result = await parser.parse(Buffer.from(''), 'text/csv', 'empty.csv');
+      expect(result).toEqual([]);
+    });
+
+    it('should use today date when no raw date provided (empty string)', async () => {
+      const csvStr = `data,desc,valor\n,Some Description,10\n`;
+      const result = await parser.parse(Buffer.from(csvStr), 'text/csv', 'nodate.csv');
+      const today = new Date().toISOString().split('T')[0];
+      // date column exists (index 0) but value is empty string
+      expect(result[0].date).toBe(today);
+    });
+
+    it('should parse DD-MM-YYYY date format', async () => {
+      const csvStr = `data,desc,valor\n25-12-2024,Christmas,100\n`;
+      const result = await parser.parse(Buffer.from(csvStr), 'text/csv', 'dash.csv');
+      expect(result[0].date).toBe('2024-12-25');
+    });
+
+    it('should expand 2-digit year to 4 digits', async () => {
+      const csvStr = `data,desc,valor\n01/01/25,NewYear,50\n`;
+      const result = await parser.parse(Buffer.from(csvStr), 'text/csv', 'short_year.csv');
+      expect(result[0].date).toBe('2025-01-01');
+    });
+
+    it('should handle null/empty amount by returning null from parseAmount', async () => {
+      const csvStr = `data,desc,valor\n01/01,Skip,\n01/01,Keep,100\n`;
+      const result = await parser.parse(Buffer.from(csvStr), 'text/csv', 'null_amount.csv');
+      // The empty amount line should be skipped (parseAmount returns null)
+      expect(result).toHaveLength(1);
+      expect(result[0].rawDescription).toBe('Keep');
+    });
+
+    it('should handle amount with only dash/plus (returns null)', async () => {
+      const csvStr = `data,desc,valor\n01/01,Invalid,-\n01/01,Valid,50\n`;
+      const result = await parser.parse(Buffer.from(csvStr), 'text/csv', 'dash_amount.csv');
+      expect(result).toHaveLength(1);
+      expect(result[0].rawDescription).toBe('Valid');
+    });
+
+    it('should parse amount with R$ prefix', async () => {
+      const csvStr = `data,desc,valor\n01/01/2024,Mercado,R$ 150,00\n`;
+      const result = await parser.parse(Buffer.from(csvStr), 'text/csv', 'real.csv');
+      expect(result[0].rawAmount).toBe(15000);
+    });
+
+    it('should parse simple comma decimal format (34,50) — line 217', async () => {
+      // "34,50" matches /^\-?\d+,\d{1,2}$/ — the "formato simples" branch
+      // Use semicolon delimiter so comma in amount doesn't split columns
+      const csvStr = `data;desc;valor\n01/01/2024;Coffee;34,50\n`;
+      const result = await parser.parse(Buffer.from(csvStr), 'text/csv', 'simple_comma.csv');
+      // 34,50 -> 34.50 -> 3450 centavos
+      expect(result[0].rawAmount).toBe(3450);
+    });
+
+    it('should parse date via native Date fallback (line 268-269) — e.g. "January 15 2024"', async () => {
+      // A date string that does not match YYYY-MM-DD, DD/MM/YYYY or DD/MM patterns
+      // but can be parsed by new Date()
+      const csvStr = `data,desc,valor\n2024-01-15T00:00:00Z,Test Native Date,50\n`;
+      const result = await parser.parse(Buffer.from(csvStr), 'text/csv', 'native_date.csv');
+      // Timestamp format doesn't match regex patterns but new Date() parses it
+      // The date parsed from ISO timestamp should be 2024-01-15
+      expect(result[0].date).toBeDefined();
+      expect(result[0].rawDescription).toBe('Test Native Date');
+    });
+
+    it('should use tab delimiter for CSV', async () => {
+      const csvStr = `data\tdesc\tvalor\n01/01/2024\tTab Store\t75.00\n`;
+      const result = await parser.parse(Buffer.from(csvStr), 'text/csv', 'tab.csv');
+      expect(result).toHaveLength(1);
+      expect(result[0].rawDescription).toBe('Tab Store');
+    });
+
+    it('should use today for missing date (empty string in parseDate)', async () => {
+      // Directly exercise parseDate('') path via CSV with empty date column
+      const csvStr = `data,desc,valor\n,DescriptionOnly,20\n`;
+      const result = await parser.parse(Buffer.from(csvStr), 'text/csv', 'nodate2.csv');
+      const today = new Date().toISOString().split('T')[0];
+      expect(result[0].date).toBe(today);
+    });
+
+    it('should handle pattern2 amount null from extractFromText', async () => {
+      // Pattern 2 matches but parseAmount returns null (non-numeric)
+      pdfParse.PDFParse.mockResolvedValueOnce({
+        text: 'COMPRA MERCADO 15/05 ABC'
+      });
+      const result = await parser.parse(Buffer.from(''), 'application/pdf', 'file.pdf');
+      // amount 'ABC' is not parseable -> null -> skip
+      expect(result).toHaveLength(0);
     });
   });
 });

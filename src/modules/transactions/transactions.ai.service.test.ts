@@ -206,6 +206,82 @@ describe('TransactionAIService', () => {
 
       expect(result.categoryName).toBe('Outros');
     });
+
+    it('should use direct result when companyInfo.cnae is absent', async () => {
+      // Low confidence triggers CNAE fallback, no cached intel
+      const lowConfidenceJson = `{ "categoryName": "Outros", "subCategoryName": "Geral", "confidence": 0.3 }`;
+      // getCompanyCnaeInfo returns info without cnae field
+      const companyInfoNoChae = `{ "nome": "SomeCompany", "cnpj": "123" }`;
+
+      (aiAdapter.generate as jest.Mock)
+        .mockResolvedValueOnce({ text: lowConfidenceJson, provider: 'gemini' }) // tryDirect
+        .mockResolvedValueOnce({ text: companyInfoNoChae, provider: 'gemini' }); // getCompanyCnaeInfo
+
+      (prisma.companyIntelligence.findUnique as jest.Mock).mockResolvedValueOnce(null);
+
+      const result = await service.categorizeTransaction('SomeCompany', -500, mockCategories);
+
+      // No cnae => no fallback improvement => keeps initial low-confidence result
+      expect(result.categoryName).toBe('Outros');
+      expect(result.confidence).toBe(0.3);
+    });
+
+    it('should keep initial result when cnaeResult confidence is not better', async () => {
+      // Low initial confidence but CNAE result is also low
+      const lowConfidenceJson = `{ "categoryName": "Outros", "subCategoryName": "Geral", "confidence": 0.5 }`;
+      const companyJson = `{ "nome": "SomeBiz", "cnpj": "99887766000100", "cnae": "47.11-3-02 - Varejo" }`;
+      const lowerCnaeJson = `{ "categoryName": "Compras", "subCategoryName": "Geral", "confidence": 0.3 }`;
+
+      (aiAdapter.generate as jest.Mock)
+        .mockResolvedValueOnce({ text: lowConfidenceJson, provider: 'gemini' })
+        .mockResolvedValueOnce({ text: companyJson, provider: 'gemini' })
+        .mockResolvedValueOnce({ text: lowerCnaeJson, provider: 'gemini' });
+
+      (prisma.companyIntelligence.findUnique as jest.Mock).mockResolvedValueOnce(null);
+
+      const result = await service.categorizeTransaction('SomeBiz', -1000, mockCategories);
+
+      // cnae confidence (0.3) <= initial (0.5) => no upsert => keeps initial
+      expect(result.confidence).toBe(0.5);
+      expect(prisma.companyIntelligence.upsert).not.toHaveBeenCalled();
+    });
+
+    it('should handle fallback error gracefully (line 386) when prisma throws', async () => {
+      const lowConfidenceJson = `{ "categoryName": "Outros", "subCategoryName": "Geral", "confidence": 0.2 }`;
+
+      (aiAdapter.generate as jest.Mock)
+        .mockResolvedValueOnce({ text: lowConfidenceJson, provider: 'gemini' }); // tryDirect
+
+      // Make prisma.companyIntelligence.findUnique THROW (not just return null)
+      // This throws inside the outer try block, triggering the catch on line 385-388
+      (prisma.companyIntelligence.findUnique as jest.Mock).mockRejectedValueOnce(new Error('DB error in fallback'));
+
+      const result = await service.categorizeTransaction('CrashCompany', -999, mockCategories);
+
+      // Fallback error caught -> keeps initial result
+      expect(result.categoryName).toBe('Outros');
+      expect(result.confidence).toBe(0.2);
+    });
+
+    it('should handle mapCnaeToCategory catch (line 535) when AI throws inside mapCnae', async () => {
+      // Trigger CNAE fallback: low confidence, no cache, company info found with cnae
+      const lowConfidenceJson = `{ "categoryName": "Outros", "subCategoryName": "Geral", "confidence": 0.2 }`;
+      const companyJson = `{ "nome": "TestCo", "cnpj": "12345678000100", "cnae": "47.11-3 - Varejo" }`;
+
+      (aiAdapter.generate as jest.Mock)
+        .mockResolvedValueOnce({ text: lowConfidenceJson, provider: 'gemini' }) // tryDirect
+        .mockResolvedValueOnce({ text: companyJson, provider: 'gemini' })       // getCompanyCnaeInfo
+        .mockRejectedValueOnce(new Error('mapCnae AI error'));                  // mapCnaeToCategory AI throws
+
+      (prisma.companyIntelligence.findUnique as jest.Mock).mockResolvedValueOnce(null);
+
+      const result = await service.categorizeTransaction('TestCo', -1000, mockCategories);
+
+      // mapCnaeToCategory catch returns Outros with confidence 0
+      // 0 is not > 0.2 (initial confidence), so result keeps initial
+      expect(result.categoryName).toBe('Outros');
+      expect(result.confidence).toBe(0.2);
+    });
   });
 
   describe('categorizeTransactionsBatch', () => {

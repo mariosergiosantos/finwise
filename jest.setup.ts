@@ -1,7 +1,5 @@
 process.env.NODE_ENV = 'test';
 process.env.PORT = '3333';
-process.env.SUPABASE_URL = 'https://test.supabase.co';
-process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-role-key';
 process.env.ENCRYPTION_KEY = '01234567890123456789012345678901';
 process.env.GEMINI_API_KEY = 'test-gemini-api-key';
 process.env.JWT_SECRET = 'test-jwt-secret';

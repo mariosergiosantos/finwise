@@ -15,7 +15,7 @@
 | Observabilidade | `fastify-metrics` (Prometheus) |
 | Documentação | `@fastify/swagger` + `@fastify/swagger-ui` (OpenAPI 3) |
 | Rate Limit | `@fastify/rate-limit` |
-| Banco de Dados | Supabase (PostgreSQL via `@supabase/supabase-js`) |
+| Banco de Dados | PostgreSQL (via Prisma ORM) |
 | Validação | Zod 3 + `fastify-type-provider-zod` |
 | Datas | date-fns 4 |
 | IA | Google Gemini (`@google/generative-ai`) + Ollama (fallback) |
@@ -48,7 +48,7 @@ Cada domínio de negócio vive em `src/modules/<nome>/` e **deve** conter:
 - Arquivos: `kebab-case` com sufixo descritivo (`auth.controller.ts`, `invoice.parser.service.ts`).
 - Classes: `PascalCase` (`TransactionController`, `InvoiceParserService`).
 - Funções e variáveis: `camelCase`.
-- Tabelas Supabase: `snake_case` (ex: `transaction_date`, `user_id`, `monthly_payment`).
+- Tabelas: `snake_case` (ex: `transaction_date`, `user_id`, `monthly_payment`).
 - Variáveis de ambiente: `UPPER_SNAKE_CASE`.
 
 ---
@@ -56,27 +56,14 @@ Cada domínio de negócio vive em `src/modules/<nome>/` e **deve** conter:
 ## 4. Autenticação e Autorização
 
 - **Toda rota protegida** usa o hook `verifyJWT` via `app.addHook('onRequest', verifyJWT)` no arquivo de rotas.
-- A autenticação é delegada inteiramente ao **Supabase Auth**.
-- Os tokens JWT são emitidos pelo Supabase e validados via `supabase.auth.getUser(token)`.
-- Após validação, `request.user` é tipado como `{ sub: string; token: string }`.
-  - `sub` = UUID do usuário no Supabase (`auth.users.id`).
-  - `token` = Bearer token original, usado para criar um client Supabase com escopo de usuário.
-- **Nunca** use o client admin (`supabase`) para queries de dados do usuário em rotas autenticadas — use `getUserSupabase(token)`.
+- Os tokens JWT são assinados e validados pelo backend usando `JWT_SECRET`.
+- Após validação, `request.user` é tipado como `{ sub: string }` onde `sub` = UUID do usuário no banco.
 
 ---
 
-## 5. Padrão de Acesso ao Banco (Supabase)
+## 5. Padrão de Acesso ao Banco (Prisma)
 
-```ts
-// ✅ CORRETO — client com escopo de usuário (respeita RLS)
-const client = token ? getUserSupabase(token) : supabase;
-
-// ❌ EVITAR — client admin para queries de dados de usuário
-const { data } = await supabase.from('transactions')...
-```
-
-- Use `getUserSupabase(token)` em todos os controllers de rota autenticada.
-- Use `supabase` (admin) apenas para operações privilegiadas (ex: verificar existência de e-mail no registro).
+- Todas as queries usam o singleton `prisma` importado de `src/lib/prisma.ts`.
 - Responses paginadas seguem o padrão: `{ data: T[], meta: { page, limit, total } }`.
 - Valores monetários são armazenados como **float/decimal** (em reais) no banco. A conversão para centavos (`* 100`) acontece apenas nas respostas da API.
 
@@ -123,15 +110,14 @@ const { data } = await supabase.from('transactions')...
 
 - Unit tests usam **Jest** para validar controladores e serviços isoladamente.
 - Mocks compartilhados são mantidos em `src/test/mocks/` para:
-  - Supabase (`supabase.mock.ts`)
+  - Prisma client (`prisma.mock.ts` via `jest-mock-extended`)
   - Fastify request/reply (`fastify.mock.ts`)
   - AI Adapter (`ai-adapter.mock.ts`)
-- Controladores são testados injetando serviços falsos e substituindo chamadas externas de bancos ou IA por mocks.
-- O padrão recomendado é manter os mocks consistentes com a cadeia de chamadas do Supabase e evitar dependências reais no banco de dados.
+- Controladores são testados injetando serviços falsos e substituindo chamadas externas de banco ou IA por mocks.
 - Os testes de controladores focam em:
   - resgate de dados e transformação de resposta
   - tratamento de erros e fluxo de validação
-  - integração do serviço com o cliente Supabase mockado
+  - integração do serviço com o cliente Prisma mockado
 
 ---
 
@@ -150,8 +136,8 @@ Arquivo de referência: `.env.example`. Variáveis obrigatórias:
 
 | Variável | Descrição |
 |----------|-----------|
-| `SUPABASE_URL` | URL do projeto Supabase |
-| `SUPABASE_SERVICE_ROLE_KEY` | Service role key (acesso admin) |
+| `DATABASE_URL` | Connection string PostgreSQL |
+| `JWT_SECRET` | Segredo para assinatura dos tokens JWT |
 | `ENCRYPTION_KEY` | Chave AES-256 (exatamente 32 caracteres) |
 | `GEMINI_API_KEY` | Chave da API Google Gemini |
 | `OLLAMA_HOST` | URL do servidor Ollama (default: `http://localhost:11434`) |

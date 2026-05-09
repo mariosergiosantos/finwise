@@ -36,8 +36,6 @@ describe('env', () => {
     const envSchema = z.object({
       NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
       PORT: z.coerce.number().default(3333),
-      SUPABASE_URL: z.string().url().default('https://placeholder.supabase.co'),
-      SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).default('placeholder-key'),
       ENCRYPTION_KEY: z.string().length(32),
       GEMINI_API_KEY: z.string().min(1).default('dummykeystring'),
       JWT_SECRET: z.string().min(1),
@@ -49,8 +47,6 @@ describe('env', () => {
       process.env = {
         NODE_ENV: 'test',
         PORT: '3333',
-        SUPABASE_URL: 'https://test.supabase.co',
-        SUPABASE_SERVICE_ROLE_KEY: 'test-key',
         ENCRYPTION_KEY: '01234567890123456789012345678901',
         GEMINI_API_KEY: 'test-gemini-key',
         JWT_SECRET: 'test-jwt-secret',
@@ -89,17 +85,6 @@ describe('env', () => {
     it('should fail when JWT_SECRET is missing', () => {
       process.env = {
         ENCRYPTION_KEY: '01234567890123456789012345678901',
-      };
-
-      const result = envSchema.safeParse(process.env);
-      expect(result.success).toBe(false);
-    });
-
-    it('should fail when SUPABASE_URL is invalid', () => {
-      process.env = {
-        ENCRYPTION_KEY: '01234567890123456789012345678901',
-        JWT_SECRET: 'test-secret',
-        SUPABASE_URL: 'not-a-url',
       };
 
       const result = envSchema.safeParse(process.env);

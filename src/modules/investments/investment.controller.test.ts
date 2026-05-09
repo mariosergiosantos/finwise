@@ -107,9 +107,16 @@ describe('InvestmentController', () => {
         type: 'fixed_income',
         institution: 'Bank',
         amount: 5000,
+        start_date: '2026-01-01',
+        end_date: '2027-01-01',
+        current_value: 5200,
       };
 
-      const mockCreated = { id: MOCK_ID, ...investmentData, startDate: new Date() };
+      const mockCreated = {
+        id: MOCK_ID, name: 'New Investment', type: 'fixed_income', institution: 'Bank',
+        amount: 5000, currentValue: 5200, startDate: new Date('2026-01-01'),
+        endDate: new Date('2027-01-01'), rate: null, rateType: null, status: 'active', description: null
+      };
 
       (prisma.investment.create as jest.Mock).mockResolvedValue(mockCreated);
       mockRequest.body = investmentData;
@@ -120,16 +127,46 @@ describe('InvestmentController', () => {
       expect(mockReply.status).toHaveBeenCalledWith(201);
       expect(mockReply.send).toHaveBeenCalledWith(expect.any(Object));
     });
+
+    it('should create investment using amount as currentValue when current_value not provided', async () => {
+      const investmentData = {
+        name: 'No Current Value',
+        type: 'fixed_income',
+        institution: 'Bank',
+        amount: 3000,
+      };
+
+      const mockCreated = {
+        id: MOCK_ID, name: 'No Current Value', type: 'fixed_income', institution: 'Bank',
+        amount: 3000, currentValue: 3000, startDate: new Date(), endDate: null,
+        rate: null, rateType: null, status: 'active', description: null
+      };
+
+      (prisma.investment.create as jest.Mock).mockResolvedValue(mockCreated);
+      mockRequest.body = investmentData;
+
+      await InvestmentController.create(mockRequest, mockReply);
+
+      expect(prisma.investment.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ currentValue: 3000 })
+        })
+      );
+    });
   });
 
   describe('update', () => {
     it('should update investment', async () => {
       const updateData = { name: 'Updated Name' };
-      const mockUpdated = { id: MOCK_ID, ...updateData, startDate: new Date() };
+      const mockUpdated = {
+        id: MOCK_ID, name: 'Updated Name', type: 'fixed_income', institution: 'Bank',
+        amount: 5000, currentValue: 5200, startDate: new Date(), endDate: null,
+        rate: null, rateType: null, status: 'active', description: null
+      };
 
       (prisma.investment.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
       (prisma.investment.findUnique as jest.Mock).mockResolvedValue(mockUpdated);
-      
+
       mockRequest.params = { id: MOCK_ID };
       mockRequest.body = updateData;
 
@@ -147,6 +184,49 @@ describe('InvestmentController', () => {
       await InvestmentController.update(mockRequest, mockReply);
 
       expect(mockReply.status).toHaveBeenCalledWith(404);
+    });
+
+    it('should pass start_date and end_date to updateMany when provided', async () => {
+      const mockUpdated = {
+        id: MOCK_ID, name: 'Updated', type: 'fixed_income', institution: 'Bank',
+        amount: 5000, currentValue: 5500, startDate: new Date('2026-01-01'),
+        endDate: new Date('2027-01-01'), rate: null, rateType: null, status: 'active', description: null
+      };
+
+      (prisma.investment.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+      (prisma.investment.findUnique as jest.Mock).mockResolvedValue(mockUpdated);
+
+      mockRequest.params = { id: MOCK_ID };
+      mockRequest.body = { name: 'Updated', start_date: '2026-01-01', end_date: '2027-01-01', current_value: 5500 };
+
+      await InvestmentController.update(mockRequest, mockReply);
+
+      const updateCall = (prisma.investment.updateMany as jest.Mock).mock.calls[0][0];
+      expect(updateCall.data.startDate).toBeDefined();
+      expect(updateCall.data.endDate).toBeDefined();
+      expect(updateCall.data.currentValue).toBe(5500);
+    });
+
+    it('should map optional fields (endDate, rateType) from findUnique result', async () => {
+      const mockUpdated = {
+        id: MOCK_ID, name: 'Updated', type: 'fixed_income', institution: 'Bank',
+        amount: 5000, currentValue: null, startDate: new Date(), endDate: new Date(),
+        rate: 5.0, rateType: 'prefixed', status: 'active', description: null
+      };
+
+      (prisma.investment.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+      (prisma.investment.findUnique as jest.Mock).mockResolvedValue(mockUpdated);
+
+      mockRequest.params = { id: MOCK_ID };
+      mockRequest.body = { name: 'Updated' };
+
+      await InvestmentController.update(mockRequest, mockReply);
+
+      const sent = (mockReply.send as jest.Mock).mock.calls[0][0];
+      expect(sent.end_date).toBeDefined();
+      expect(sent.rate_type).toBe('prefixed');
+      // currentValue is null, so Number(null) = 0
+      expect(sent.amount).toBe(5000);
     });
   });
 
@@ -197,6 +277,52 @@ describe('InvestmentController', () => {
       const result = (mockReply.send as jest.Mock).mock.calls[0][0];
       expect(result.totalInvested).toBe(0);
       expect(result.count).toBe(0);
+    });
+
+    it('should fall back to amount when currentValue is null', async () => {
+      const mockData = [
+        { amount: 1000, currentValue: null, type: 'fixed_income', status: 'active' },
+      ];
+
+      (prisma.investment.findMany as jest.Mock).mockResolvedValue(mockData);
+
+      await InvestmentController.summary(mockRequest, mockReply);
+
+      const result = (mockReply.send as jest.Mock).mock.calls[0][0];
+      expect(result.totalInvested).toBe(1000);
+      expect(result.totalCurrentValue).toBe(1000); // falls back to amount
+      expect(result.totalReturns).toBe(0);
+      expect(result.returnPercentage).toBe(0);
+    });
+
+    it('should calculate return percentage of 0 when totalInvested is 0', async () => {
+      const mockData = [
+        { amount: 0, currentValue: 0, type: 'fixed_income', status: 'active' },
+      ];
+
+      (prisma.investment.findMany as jest.Mock).mockResolvedValue(mockData);
+
+      await InvestmentController.summary(mockRequest, mockReply);
+
+      const result = (mockReply.send as jest.Mock).mock.calls[0][0];
+      expect(result.returnPercentage).toBe(0);
+    });
+
+    it('should group byType across multiple investments of the same type', async () => {
+      const mockData = [
+        { amount: 1000, currentValue: 1100, type: 'fixed_income', status: 'active' },
+        { amount: 2000, currentValue: 2200, type: 'fixed_income', status: 'active' },
+        { amount: 500, currentValue: 600, type: 'variable_income', status: 'active' },
+      ];
+
+      (prisma.investment.findMany as jest.Mock).mockResolvedValue(mockData);
+
+      await InvestmentController.summary(mockRequest, mockReply);
+
+      const result = (mockReply.send as jest.Mock).mock.calls[0][0];
+      expect(result.byType.fixed_income.invested).toBe(3000);
+      expect(result.byType.fixed_income.current).toBe(3300);
+      expect(result.byType.variable_income.invested).toBe(500);
     });
   });
 });

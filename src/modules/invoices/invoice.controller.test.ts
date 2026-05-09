@@ -43,6 +43,30 @@ describe('InvoiceController', () => {
       expect(mockReply.send).toHaveBeenCalledWith({ message: 'Nenhum arquivo encontrado no campo "file".' });
     });
 
+    it('should return 400 when request.file throws an error', async () => {
+      mockRequest.file = jest.fn().mockRejectedValue(new Error('Multipart error'));
+
+      await InvoiceController.parse(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(400);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Nenhum arquivo enviado.' });
+    });
+
+    it('should return 400 when file buffer is empty', async () => {
+      const mockFile = {
+        filename: 'empty.pdf',
+        mimetype: 'application/pdf',
+        toBuffer: jest.fn().mockResolvedValue(Buffer.alloc(0)),
+      };
+
+      mockRequest.file = jest.fn().mockResolvedValue(mockFile);
+
+      await InvoiceController.parse(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(400);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Arquivo vazio.' });
+    });
+
     it('should parse invoice file and return extracted transactions', async () => {
       const mockFile = {
         filename: 'invoice.pdf',
@@ -128,6 +152,41 @@ describe('InvoiceController', () => {
         message: 'Não foi possível extrair transações do arquivo. Verifique o formato.',
         detail: 'Failed to parse PDF',
       }));
+    });
+
+    it('should use cached aiService singleton on second successful parse', async () => {
+      // This test exercises the false branch of if (!aiService) in getAIService()
+      // It runs AFTER the success test above which sets the aiService singleton
+      const mockFile = {
+        filename: 'invoice2.csv',
+        mimetype: 'text/csv',
+        toBuffer: jest.fn().mockResolvedValue(Buffer.from('csv-content')),
+      };
+
+      mockRequest.file = jest.fn().mockResolvedValue(mockFile);
+
+      const mockCategorized = [
+        {
+          description: 'Compra CSV',
+          amount: 1000,
+          date: '2024-02-01',
+          type: 'expense',
+          categoryName: 'Compras',
+          subCategoryName: 'Online',
+          confidence: 0.88,
+        },
+      ];
+
+      mockInvoiceParserService.parse.mockResolvedValue([
+        { rawDescription: 'Compra CSV', rawAmount: 1000, date: '2024-02-01', type: 'expense' },
+      ]);
+      mockTransactionAIService.categorizeTransactionsBatch.mockResolvedValue(mockCategorized);
+
+      await InvoiceController.parse(mockRequest, mockReply);
+
+      expect(mockReply.send).toHaveBeenCalledWith(
+        expect.objectContaining({ totalFound: 1 })
+      );
     });
   });
 });

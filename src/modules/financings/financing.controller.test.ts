@@ -153,7 +153,12 @@ describe('FinancingController', () => {
         end_date: '2028-01-01',
       };
 
-      const mockCreated = { id: MOCK_ID, ...financingData };
+      const mockCreated = {
+        id: MOCK_ID, name: 'New Financing', type: 'personal', institution: 'Bank',
+        totalAmount: 50000, outstandingAmount: 50000, monthlyPayment: 1000, interestRate: 5.5,
+        installmentsTotal: 24, installmentsPaid: 0, startDate: new Date('2026-01-01'),
+        endDate: new Date('2028-01-01'), status: 'active', description: null
+      };
 
       (prisma.financing.create as jest.Mock).mockResolvedValue(mockCreated);
       mockRequest.body = financingData;
@@ -164,16 +169,85 @@ describe('FinancingController', () => {
       expect(mockReply.status).toHaveBeenCalledWith(201);
       expect(mockReply.send).toHaveBeenCalledWith(expect.any(Object));
     });
+
+    it('should create financing with null interestRate (interestRate=0) in response', async () => {
+      const financingData = {
+        name: 'Zero Rate',
+        type: 'personal',
+        institution: 'Bank',
+        total_amount: 10000,
+        monthly_payment: 500,
+        interest_rate: 0,
+        installments_total: 12,
+        start_date: '2026-01-01',
+        end_date: '2027-01-01',
+      };
+
+      const mockCreated = {
+        id: MOCK_ID, name: 'Zero Rate', type: 'personal', institution: 'Bank',
+        totalAmount: 10000, outstandingAmount: 10000, monthlyPayment: 500, interestRate: null,
+        installmentsTotal: 12, installmentsPaid: 0, startDate: new Date('2026-01-01'),
+        endDate: new Date('2027-01-01'), status: 'active', description: null
+      };
+
+      (prisma.financing.create as jest.Mock).mockResolvedValue(mockCreated);
+      mockRequest.body = financingData;
+
+      await FinancingController.create(mockRequest, mockReply);
+
+      const sent = (mockReply.send as jest.Mock).mock.calls[0][0];
+      // interestRate is null in DB, so should map to null
+      expect(sent.interest_rate).toBeNull();
+    });
+
+    it('should use outstanding_amount from body when provided', async () => {
+      const financingData = {
+        name: 'Custom Outstanding',
+        type: 'personal',
+        institution: 'Bank',
+        total_amount: 20000,
+        outstanding_amount: 15000,
+        monthly_payment: 1000,
+        interest_rate: 2.5,
+        installments_total: 15,
+        installments_paid: 5,
+        start_date: '2026-01-01',
+        end_date: '2027-03-01',
+      };
+
+      const mockCreated = {
+        id: MOCK_ID, name: 'Custom Outstanding', type: 'personal', institution: 'Bank',
+        totalAmount: 20000, outstandingAmount: 15000, monthlyPayment: 1000, interestRate: 2.5,
+        installmentsTotal: 15, installmentsPaid: 5, startDate: new Date('2026-01-01'),
+        endDate: new Date('2027-03-01'), status: 'active', description: null
+      };
+
+      (prisma.financing.create as jest.Mock).mockResolvedValue(mockCreated);
+      mockRequest.body = financingData;
+
+      await FinancingController.create(mockRequest, mockReply);
+
+      expect(prisma.financing.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ outstandingAmount: 15000, installmentsPaid: 5 })
+        })
+      );
+    });
   });
 
   describe('update', () => {
     it('should update financing', async () => {
       const updateData = { name: 'Updated Name' };
-      const mockUpdated = { id: MOCK_ID, ...updateData };
+      const mockUpdated = {
+        id: MOCK_ID, name: 'Updated Name', type: 'personal', institution: 'Bank',
+        totalAmount: 10000, outstandingAmount: 8000, monthlyPayment: 500, interestRate: 3.5,
+        installmentsTotal: 12, installmentsPaid: 2, startDate: new Date(), endDate: new Date(),
+        status: 'active', description: null
+      };
 
       (prisma.financing.findUnique as jest.Mock).mockResolvedValue({ id: MOCK_ID });
       (prisma.financing.update as jest.Mock).mockResolvedValue(mockUpdated);
-      
+
       mockRequest.params = { id: MOCK_ID };
       mockRequest.body = updateData;
 
@@ -191,6 +265,49 @@ describe('FinancingController', () => {
       await FinancingController.update(mockRequest, mockReply);
 
       expect(mockReply.status).toHaveBeenCalledWith(404);
+    });
+
+    it('should update financing with null interestRate', async () => {
+      const mockUpdated = {
+        id: MOCK_ID, name: 'Updated', type: 'personal', institution: 'Bank',
+        totalAmount: 10000, outstandingAmount: 8000, monthlyPayment: 500, interestRate: null,
+        installmentsTotal: 12, installmentsPaid: 2, startDate: new Date(), endDate: null,
+        status: 'active', description: null
+      };
+
+      (prisma.financing.findUnique as jest.Mock).mockResolvedValue({ id: MOCK_ID });
+      (prisma.financing.update as jest.Mock).mockResolvedValue(mockUpdated);
+
+      mockRequest.params = { id: MOCK_ID };
+      mockRequest.body = { name: 'Updated' };
+
+      await FinancingController.update(mockRequest, mockReply);
+
+      const sent = (mockReply.send as jest.Mock).mock.calls[0][0];
+      expect(sent.interest_rate).toBeNull();
+      expect(sent.end_date).toBeNull();
+    });
+
+    it('should pass start_date and end_date when provided in body', async () => {
+      const mockUpdated = {
+        id: MOCK_ID, name: 'Updated', type: 'personal', institution: 'Bank',
+        totalAmount: 10000, outstandingAmount: 8000, monthlyPayment: 500, interestRate: 5.0,
+        installmentsTotal: 12, installmentsPaid: 2, startDate: new Date('2026-01-01'),
+        endDate: new Date('2028-01-01'), status: 'active', description: null
+      };
+
+      (prisma.financing.findUnique as jest.Mock).mockResolvedValue({ id: MOCK_ID });
+      (prisma.financing.update as jest.Mock).mockResolvedValue(mockUpdated);
+
+      mockRequest.params = { id: MOCK_ID };
+      mockRequest.body = { name: 'Updated', start_date: '2026-01-01', end_date: '2028-01-01', outstanding_amount: 8000 };
+
+      await FinancingController.update(mockRequest, mockReply);
+
+      const updateCall = (prisma.financing.update as jest.Mock).mock.calls[0][0];
+      expect(updateCall.data.startDate).toBeDefined();
+      expect(updateCall.data.endDate).toBeDefined();
+      expect(updateCall.data.outstandingAmount).toBe(8000);
     });
   });
 
@@ -252,6 +369,57 @@ describe('FinancingController', () => {
       expect(result.totalDebt).toBe(0);
       expect(result.count).toBe(0);
     });
+
+    it('should handle null outstandingAmount/monthlyPayment/totalAmount with || 0 fallback', async () => {
+      const mockData = [
+        {
+          totalAmount: null,
+          outstandingAmount: null,
+          monthlyPayment: null,
+          type: 'personal',
+          status: 'active',
+          installmentsTotal: 10,
+          installmentsPaid: 5,
+        },
+        {
+          totalAmount: 5000,
+          outstandingAmount: 3000,
+          monthlyPayment: 250,
+          type: 'personal',
+          status: 'active',
+          installmentsTotal: 20,
+          installmentsPaid: 10,
+        },
+      ];
+
+      (prisma.financing.findMany as jest.Mock).mockResolvedValue(mockData);
+
+      await FinancingController.summary(mockRequest, mockReply);
+
+      const result = (mockReply.send as jest.Mock).mock.calls[0][0];
+      // null values fall back to 0
+      expect(result.totalDebt).toBe(3000);
+      expect(result.totalMonthlyPayment).toBe(250);
+      expect(result.byType.personal.total).toBe(5000);
+      expect(result.byType.personal.outstanding).toBe(3000);
+    });
+
+    it('should accumulate byType for existing type key', async () => {
+      const mockData = [
+        { totalAmount: 1000, outstandingAmount: 800, monthlyPayment: 100, type: 'personal', status: 'active', installmentsTotal: 10, installmentsPaid: 2 },
+        { totalAmount: 2000, outstandingAmount: 1500, monthlyPayment: 200, type: 'personal', status: 'active', installmentsTotal: 20, installmentsPaid: 4 },
+        { totalAmount: 500, outstandingAmount: 400, monthlyPayment: 50, type: 'vehicle', status: 'active', installmentsTotal: 5, installmentsPaid: 1 },
+      ];
+
+      (prisma.financing.findMany as jest.Mock).mockResolvedValue(mockData);
+
+      await FinancingController.summary(mockRequest, mockReply);
+
+      const result = (mockReply.send as jest.Mock).mock.calls[0][0];
+      expect(result.byType.personal.total).toBe(3000);
+      expect(result.byType.personal.outstanding).toBe(2300);
+      expect(result.byType.vehicle.total).toBe(500);
+    });
   });
 
   describe('payInstallment', () => {
@@ -266,9 +434,10 @@ describe('FinancingController', () => {
       };
 
       const mockUpdated = {
-        ...mockFinancing,
-        installmentsPaid: 6,
-        outstandingAmount: 4500,
+        id: MOCK_ID, installmentsPaid: 6, installmentsTotal: 10,
+        outstandingAmount: 4500, monthlyPayment: 500, totalAmount: 10000,
+        interestRate: 3.5, startDate: new Date(), endDate: null,
+        status: 'active', name: 'Test', type: 'personal', institution: 'Bank', description: null
       };
 
       (prisma.financing.findUnique as jest.Mock).mockResolvedValue(mockFinancing);
@@ -285,7 +454,63 @@ describe('FinancingController', () => {
           })
         })
       );
-      expect(mockReply.send).toHaveBeenCalledWith(expect.any(Object));
+      const sent = (mockReply.send as jest.Mock).mock.calls[0][0];
+      expect(sent.interest_rate).toBe(3.5); // covers the truthy branch of interest_rate ternary
+    });
+
+    it('should set status to paid_off when last installment is paid', async () => {
+      const mockFinancing = {
+        id: MOCK_ID,
+        installmentsPaid: 11,
+        installmentsTotal: 12,
+        outstandingAmount: 500,
+        monthlyPayment: 500,
+        status: 'active',
+      };
+
+      const mockUpdated = {
+        id: MOCK_ID, installmentsPaid: 12, installmentsTotal: 12,
+        outstandingAmount: 0, monthlyPayment: 500, totalAmount: 6000,
+        interestRate: null, startDate: new Date(), endDate: null,
+        status: 'paid_off', name: 'Finished', type: 'personal', institution: 'Bank', description: null
+      };
+
+      (prisma.financing.findUnique as jest.Mock).mockResolvedValue(mockFinancing);
+      (prisma.financing.update as jest.Mock).mockResolvedValue(mockUpdated);
+      mockRequest.params = { id: MOCK_ID };
+
+      await FinancingController.payInstallment(mockRequest, mockReply);
+
+      const updateCall = (prisma.financing.update as jest.Mock).mock.calls[0][0];
+      expect(updateCall.data.status).toBe('paid_off');
+      expect(updateCall.data.outstandingAmount).toBe(0);
+    });
+
+    it('should not let outstandingAmount go below 0', async () => {
+      const mockFinancing = {
+        id: MOCK_ID,
+        installmentsPaid: 9,
+        installmentsTotal: 10,
+        outstandingAmount: 100,
+        monthlyPayment: 500,  // payment > outstanding
+        status: 'active',
+      };
+
+      const mockUpdated = {
+        id: MOCK_ID, installmentsPaid: 10, installmentsTotal: 10,
+        outstandingAmount: 0, monthlyPayment: 500, totalAmount: 5000,
+        interestRate: null, startDate: new Date(), endDate: null,
+        status: 'paid_off', name: 'Overpaid', type: 'personal', institution: 'Bank', description: null
+      };
+
+      (prisma.financing.findUnique as jest.Mock).mockResolvedValue(mockFinancing);
+      (prisma.financing.update as jest.Mock).mockResolvedValue(mockUpdated);
+      mockRequest.params = { id: MOCK_ID };
+
+      await FinancingController.payInstallment(mockRequest, mockReply);
+
+      const updateCall = (prisma.financing.update as jest.Mock).mock.calls[0][0];
+      expect(updateCall.data.outstandingAmount).toBe(0);
     });
 
     it('should return 404 when financing not found', async () => {

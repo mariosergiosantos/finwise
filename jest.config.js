@@ -28,9 +28,9 @@ module.exports = {
   coverageReporters: ['text', 'lcov', 'html'],
   coverageThreshold: {
     global: {
-      branches: 70,
-      functions: 70,
-      lines: 70,
+      branches: 80,
+      functions: 90,
+      lines: 90,
     },
   },
   moduleNameMapper: {

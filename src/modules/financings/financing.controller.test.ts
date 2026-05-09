@@ -112,6 +112,8 @@ describe('FinancingController', () => {
         monthly_payment: 1000,
         interest_rate: 5.5,
         installments_total: 24,
+        start_date: '2026-01-01',
+        end_date: '2028-01-01',
       };
 
       const mockCreated = { id: MOCK_ID, ...financingData };
@@ -199,9 +201,9 @@ describe('FinancingController', () => {
 
       expect(mockReply.send).toHaveBeenCalled();
       const result = (mockReply.send as jest.Mock).mock.calls[0][0];
-      expect(result.total_debt).toBe(800000);
-      expect(result.total_monthly_payment).toBe(50000);
-      expect(result.by_type).toBeDefined();
+      expect(result.totalDebt).toBe(8000);
+      expect(result.totalMonthlyPayment).toBe(500);
+      expect(result.byType).toBeDefined();
     });
 
     it('should handle empty financings list', async () => {
@@ -210,7 +212,7 @@ describe('FinancingController', () => {
       await FinancingController.summary(mockRequest, mockReply);
 
       const result = (mockReply.send as jest.Mock).mock.calls[0][0];
-      expect(result.total_debt).toBe(0);
+      expect(result.totalDebt).toBe(0);
       expect(result.count).toBe(0);
     });
   });

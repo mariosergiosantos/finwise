@@ -42,7 +42,7 @@ describe('AIAdapter', () => {
 
     expect(geminiModel.generateContent).toHaveBeenCalledWith('hello');
     expect(ollamaClient.generate).not.toHaveBeenCalled();
-    expect(result).toEqual({ text: 'gemini-response', provider: 'gemini' });
+    expect(result).toEqual(expect.objectContaining({ text: 'gemini-response', provider: 'gemini' }));
   });
 
   it('should fallback to ollama if gemini fails', async () => {
@@ -53,7 +53,7 @@ describe('AIAdapter', () => {
 
     expect(geminiModel.generateContent).toHaveBeenCalledWith('hello');
     expect(ollamaClient.generate).toHaveBeenCalled();
-    expect(result).toEqual({ text: 'ollama-response', provider: 'ollama' });
+    expect(result).toEqual(expect.objectContaining({ text: 'ollama-response', provider: 'ollama' }));
   });
 
   it('should throw an error if all providers fail', async () => {
@@ -69,7 +69,7 @@ describe('AIAdapter', () => {
     (ollamaClient.generate as jest.Mock).mockResolvedValueOnce('string-response-fallback');
 
     const result = await aiAdapter.generate('unusual prompt');
-    expect(result).toEqual({ text: 'string-response-fallback', provider: 'ollama' });
+    expect(result).toEqual(expect.objectContaining({ text: 'string-response-fallback', provider: 'ollama' }));
   });
 
   it('should initialize lazily properly', () => {

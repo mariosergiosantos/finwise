@@ -14,6 +14,9 @@ jest.mock('../../lib/prisma', () => ({
       count: jest.fn(),
       create: jest.fn(),
     },
+    importedFile: {
+      create: jest.fn(),
+    },
   },
 }));
 
@@ -68,7 +71,7 @@ describe('TransactionController', () => {
 
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue(mockData);
       (prisma.transaction.count as jest.Mock).mockResolvedValue(2);
-      mockRequest.query = { page: '1', limit: '10' };
+      mockRequest.query = { page: '1', limit: '10', month: '1', year: '2024' };
 
       await TransactionController.list(mockRequest, mockReply);
 
@@ -84,7 +87,7 @@ describe('TransactionController', () => {
     it('should filter by category_id (UUID) when provided', async () => {
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
-      mockRequest.query = { page: '1', limit: '10', category_id: MOCK_CAT_UUID };
+      mockRequest.query = { page: '1', limit: '10', month: '1', year: '2024', category_id: MOCK_CAT_UUID };
 
       await TransactionController.list(mockRequest, mockReply);
 
@@ -98,7 +101,7 @@ describe('TransactionController', () => {
     it('should filter by status when provided', async () => {
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
-      mockRequest.query = { page: '1', limit: '10', status: 'confirmed' };
+      mockRequest.query = { page: '1', limit: '10', month: '1', year: '2024', status: 'confirmed' };
 
       await TransactionController.list(mockRequest, mockReply);
 
@@ -176,6 +179,7 @@ describe('TransactionController', () => {
       const mockService = mockTransactionAIService;
       mockService.categorizeTransactionsBatch.mockResolvedValue(mockCategorized);
 
+      (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-1' });
       (prisma.transaction.create as jest.Mock).mockResolvedValue({
         id: MOCK_UUID,
         description: 'Restaurant',

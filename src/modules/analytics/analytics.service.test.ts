@@ -65,10 +65,10 @@ describe('AnalyticsService', () => {
       // Lifestyle: 1500 (30%)
       // Savings: 500 (10%)
       expect(result).toEqual({
-        total_income: 5000,
-        essential_percent: 40,
-        lifestyle_percent: 30,
-        savings_percent: 10,
+        totalIncome: 5000,
+        essentialPercent: 40,
+        lifestylePercent: 30,
+        savingsPercent: 10,
       });
       expect(prisma.transaction.findMany).toHaveBeenCalled();
     });
@@ -79,10 +79,10 @@ describe('AnalyticsService', () => {
       const result = await service.getRule503020('user-1', 4, 2024);
 
       expect(result).toEqual({
-        total_income: 0,
-        essential_percent: 0,
-        lifestyle_percent: 0,
-        savings_percent: 0,
+        totalIncome: 0,
+        essentialPercent: 0,
+        lifestylePercent: 0,
+        savingsPercent: 0,
       });
     });
 
@@ -112,7 +112,7 @@ describe('AnalyticsService', () => {
         expect.objectContaining({
           name: 'NETFLIX',
           status: 'increased',
-          last_amount: 45.9,
+          lastAmount: 45.9,
         })
       );
       expect(result).toContainEqual(
@@ -145,18 +145,18 @@ describe('AnalyticsService', () => {
       
       const moradia = result.find(r => r.category === 'Moradia');
       expect(moradia).toEqual(expect.objectContaining({
-        budget_limit: 2000,
-        actual_spent: 1800,
+        budgetLimit: 2000,
+        actualSpent: 1800,
         remaining: 200,
-        is_over_budget: false,
+        isOverBudget: false,
       }));
 
       const lazer = result.find(r => r.category === 'Lazer');
       expect(lazer).toEqual(expect.objectContaining({
-        budget_limit: 500,
-        actual_spent: 600,
+        budgetLimit: 500,
+        actualSpent: 600,
         remaining: -100,
-        is_over_budget: true,
+        isOverBudget: true,
       }));
     });
   });
@@ -190,7 +190,7 @@ describe('AnalyticsService', () => {
 
       expect(aiAdapter.generate).toHaveBeenCalled();
       expect(result).toEqual([
-        expect.objectContaining({ id: 'insight-1', savings_amount: 100 })
+        expect.objectContaining({ id: 'insight-1', savingsAmount: 100 })
       ]);
     });
 
@@ -217,7 +217,7 @@ describe('AnalyticsService', () => {
 
       expect(prisma.aiInsight.findMany).toHaveBeenCalled();
       expect(result).toEqual([
-        expect.objectContaining({ id: '1', title: 'Insight 1', savings_amount: 0 })
+        expect.objectContaining({ id: '1', title: 'Insight 1', savingsAmount: 0 })
       ]);
     });
   });

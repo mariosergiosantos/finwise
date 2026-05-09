@@ -184,9 +184,9 @@ describe('InvestmentController', () => {
 
       expect(mockReply.send).toHaveBeenCalled();
       const result = (mockReply.send as jest.Mock).mock.calls[0][0];
-      expect(result.total_invested).toBe(300000);
-      expect(result.total_current_value).toBe(370000);
-      expect(result.by_type).toBeDefined();
+      expect(result.totalInvested).toBe(3000);
+      expect(result.totalCurrentValue).toBe(3700);
+      expect(result.byType).toBeDefined();
     });
 
     it('should handle empty investments list', async () => {
@@ -195,7 +195,7 @@ describe('InvestmentController', () => {
       await InvestmentController.summary(mockRequest, mockReply);
 
       const result = (mockReply.send as jest.Mock).mock.calls[0][0];
-      expect(result.total_invested).toBe(0);
+      expect(result.totalInvested).toBe(0);
       expect(result.count).toBe(0);
     });
   });

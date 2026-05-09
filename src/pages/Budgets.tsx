@@ -7,6 +7,17 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { UtensilsCrossed, Home, Car, Gamepad2, Heart, GraduationCap, Zap, Pencil, Check, Plus, Trash2 } from "lucide-react";
 import { budgets as mockBudgets, formatCurrency, categories } from "@/lib/mock-data";
 import { useState } from "react";
@@ -109,8 +120,6 @@ export default function Budgets() {
 
   const handleDeleteBudget = async (id: string) => {
     if (!isLoggedIn) return;
-    if (!window.confirm("Tem certeza que deseja excluir este orçamento?")) return;
-    
     try {
       await deleteBudget.mutateAsync(id);
       toast({ title: "Orçamento excluído!" });
@@ -202,9 +211,30 @@ export default function Budgets() {
                           <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => { setEditingId(budget.id); setEditLimit(String(budget.limit).replace('.', ',')); }}>
                             <Pencil className="h-3 w-3" />
                           </Button>
-                          <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-negative" onClick={() => handleDeleteBudget(budget.id)}>
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
+                          <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                              <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-negative">
+                                <Trash2 className="h-3 w-3" />
+                              </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>Excluir Orçamento</AlertDialogTitle>
+                                <AlertDialogDescription>
+                                  Tem certeza que deseja excluir o orçamento de <strong>{budget.category}</strong>? Esta ação não pode ser desfeita.
+                                </AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                                <AlertDialogAction
+                                  className="bg-negative hover:bg-negative/90"
+                                  onClick={() => handleDeleteBudget(budget.id)}
+                                >
+                                  Excluir
+                                </AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
                         </div>
                       )}
                     </div>

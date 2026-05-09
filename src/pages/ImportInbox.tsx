@@ -18,6 +18,18 @@ import { Label } from "@/components/ui/label";
 import { History, Landmark, Calendar } from "lucide-react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+
 
 type ReviewItem = ParsedTransaction & { id: string };
 
@@ -95,7 +107,7 @@ export default function ImportInbox() {
       // Exclude "Pagamento de Fatura"
       // Subtract "Extornos" (positive amounts) from the total expenses (negative amounts)
       // Note: in our state, all amounts are positive, type distinguishes them.
-      
+
       const isPayment = (tx: ReviewItem) => {
         const desc = tx.description.toLowerCase();
         return desc.includes('pagamento') || desc.includes('pagto') || tx.category === 'Pagamento';
@@ -107,7 +119,7 @@ export default function ImportInbox() {
         if (tx.type === 'income') return sum - tx.amount; // Refund abating the invoice
         return sum;
       }, 0);
-      
+
       // 1. Create entry in imported_files history
       const fileResponse = await createImportedFile.mutateAsync({
         fileName: fileName || 'fatura_importada.pdf',
@@ -126,7 +138,7 @@ export default function ImportInbox() {
       const txs = validTxs.map(tx => {
         const cat = reviewCategories[tx.id] || tx.category;
         const subCat = reviewSubCategories[tx.id] || tx.subCategory;
-        
+
         return {
           description: tx.description,
           amount: tx.amount,
@@ -138,7 +150,7 @@ export default function ImportInbox() {
           status: 'confirmed' as const,
         };
       });
-      
+
       await bulkCreate.mutateAsync({ transactions: txs, importedFileId });
       toast({ title: `✅ ${txs.length} transações importadas com sucesso!` });
       setSaved(true);
@@ -154,15 +166,14 @@ export default function ImportInbox() {
     setReviewCategories({});
     setSaved(false);
     setUploadProgress(0);
-    setPrevParsed([]);
   };
 
   const isProcessing = isUploading || (uploadProgress > 0 && uploadProgress < 100 && reviewing.length === 0 && !error);
 
   return (
     <AppLayout title="Importar Fatura" subtitle="Análise inteligente e categorização automática">
-      <div className="space-y-6 max-w-4xl">
-        
+      <div className="space-y-6">
+
         {/* ── PRE-REQUISITES: Bank and Period ───────────────────────────── */}
         {!reviewing.length && !saved && (
           <Card className="border-primary/20 bg-primary/3 p-6 animate-fade-in shadow-sm">
@@ -245,9 +256,9 @@ export default function ImportInbox() {
                   : 'border-border hover:border-primary/60 hover:bg-primary/3'
                 }
               `}
-              onDragOver={e => { 
-                e.preventDefault(); 
-                if (selectedBank) setIsDragging(true); 
+              onDragOver={e => {
+                e.preventDefault();
+                if (selectedBank) setIsDragging(true);
               }}
               onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
@@ -325,7 +336,7 @@ export default function ImportInbox() {
                                   <Calendar className="h-3.5 w-3.5" />
                                   <span className="capitalize">
                                     {(() => {
-                                      const date = file.referenceMonth && file.referenceYear 
+                                      const date = file.referenceMonth && file.referenceYear
                                         ? new Date(file.referenceYear, file.referenceMonth - 1, 1)
                                         : new Date(file.createdAt);
                                       return format(date, "MMMM yyyy", { locale: ptBR });
@@ -352,19 +363,35 @@ export default function ImportInbox() {
                                 </Badge>
                               </TableCell>
                               <TableCell>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8 text-muted-foreground hover:text-negative"
-                                  onClick={() => {
-                                    if (confirm('Tem certeza que deseja excluir esta importação? Todas as transações vinculadas também serão removidas.')) {
-                                      deleteFile.mutate(file.id);
-                                    }
-                                  }}
-                                  disabled={deleteFile.isPending}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
+                                <AlertDialog>
+                                  <AlertDialogTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-8 w-8 text-muted-foreground hover:text-negative"
+                                      disabled={deleteFile.isPending}
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                    </Button>
+                                  </AlertDialogTrigger>
+                                  <AlertDialogContent>
+                                    <AlertDialogHeader>
+                                      <AlertDialogTitle>Excluir Importação</AlertDialogTitle>
+                                      <AlertDialogDescription>
+                                        Tem certeza que deseja excluir esta importação? Todas as transações vinculadas também serão removidas.
+                                      </AlertDialogDescription>
+                                    </AlertDialogHeader>
+                                    <AlertDialogFooter>
+                                      <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                                      <AlertDialogAction
+                                        className="bg-negative hover:bg-negative/90"
+                                        onClick={() => deleteFile.mutate(file.id)}
+                                      >
+                                        Excluir
+                                      </AlertDialogAction>
+                                    </AlertDialogFooter>
+                                  </AlertDialogContent>
+                                </AlertDialog>
                               </TableCell>
                             </TableRow>
                           ))
@@ -405,9 +432,9 @@ export default function ImportInbox() {
                 <div className="flex justify-between text-xs text-muted-foreground">
                   <span>
                     {uploadProgress < 30 ? 'Lendo arquivo...' :
-                     uploadProgress < 65 ? 'Extraindo transações...' :
-                     uploadProgress < 90 ? 'Categorizando com IA...' :
-                     'Finalizando...'}
+                      uploadProgress < 65 ? 'Extraindo transações...' :
+                        uploadProgress < 90 ? 'Categorizando com IA...' :
+                          'Finalizando...'}
                   </span>
                   <span>{Math.round(uploadProgress)}%</span>
                 </div>
@@ -495,11 +522,10 @@ export default function ImportInbox() {
                         {tx.confidence > 0 && (
                           <Badge
                             variant="outline"
-                            className={`text-[10px] h-4 px-1.5 ${
-                              tx.confidence >= 0.8 ? 'border-positive/40 text-positive' :
-                              tx.confidence >= 0.5 ? 'border-amber-500/40 text-amber-500' :
-                              'border-muted-foreground/30 text-muted-foreground'
-                            }`}
+                            className={`text-[10px] h-4 px-1.5 ${tx.confidence >= 0.8 ? 'border-positive/40 text-positive' :
+                                tx.confidence >= 0.5 ? 'border-amber-500/40 text-amber-500' :
+                                  'border-muted-foreground/30 text-muted-foreground'
+                              }`}
                           >
                             IA {Math.round(tx.confidence * 100)}%
                           </Badge>
@@ -552,9 +578,8 @@ export default function ImportInbox() {
                     </div>
 
                     {/* Amount */}
-                    <span className={`text-sm font-semibold w-28 text-right tabular-nums shrink-0 ${
-                      tx.type === 'income' ? 'text-positive' : 'text-negative'
-                    }`}>
+                    <span className={`text-sm font-semibold w-28 text-right tabular-nums shrink-0 ${tx.type === 'income' ? 'text-positive' : 'text-negative'
+                      }`}>
                       {tx.type === 'income' ? '+' : '-'}{formatCurrency(tx.amount)}
                     </span>
                   </div>

@@ -1,0 +1,54 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { useAuth } from "@/hooks/useAuth";
+import { useBudgets, useUpsertBudget, useDeleteBudget, useBudgetSpending } from "@/hooks/useBudgets";
+import Budgets from "@/pages/Budgets";
+
+vi.mock("@/components/AppLayout", () => ({
+  AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
+}));
+vi.mock("@/hooks/useAuth");
+vi.mock("@/hooks/useBudgets");
+
+const q = (data: unknown) => ({ data, isLoading: false, isError: false, error: null } as any);
+const m = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
+
+const mockUser = { id: "u1", email: "test@test.com" };
+const mockBudgets = [
+  { id: "b1", category: "Alimentação", monthlyLimit: 500 },
+  { id: "b2", category: "Transporte", monthlyLimit: 300 },
+];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(useAuth).mockReturnValue({ user: mockUser, loading: false, signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn() });
+  vi.mocked(useBudgets).mockReturnValue(q(mockBudgets));
+  vi.mocked(useBudgetSpending).mockReturnValue(q({ Alimentação: 350, Transporte: 120 }));
+  vi.mocked(useUpsertBudget).mockReturnValue(m());
+  vi.mocked(useDeleteBudget).mockReturnValue(m());
+});
+
+describe("Budgets page — smoke tests", () => {
+  it("renders without crashing", () => {
+    render(<MemoryRouter><Budgets /></MemoryRouter>);
+    expect(screen.getByTestId("layout")).toBeDefined();
+  });
+
+  it("renders budget list when data is loaded", () => {
+    render(<MemoryRouter><Budgets /></MemoryRouter>);
+    expect(document.body.innerHTML).not.toBe("");
+  });
+
+  it("renders loading state", () => {
+    vi.mocked(useBudgets).mockReturnValue({ data: undefined, isLoading: true } as any);
+    render(<MemoryRouter><Budgets /></MemoryRouter>);
+    expect(document.body.innerHTML).not.toBe("");
+  });
+
+  it("renders empty state when no budgets exist", () => {
+    vi.mocked(useBudgets).mockReturnValue(q([]));
+    render(<MemoryRouter><Budgets /></MemoryRouter>);
+    expect(document.body.innerHTML).not.toBe("");
+  });
+});

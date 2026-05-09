@@ -10,7 +10,7 @@ import {
   AlertCircle, Sparkles, RotateCcw, Brain, FileUp, X, CheckCircle2, Trash2
 } from "lucide-react";
 import { categories, formatCurrency, formatDate } from "@/lib/mock-data";
-import { useState, useCallback, useRef, type DragEvent, type ChangeEvent } from "react";
+import { useState, useEffect, useCallback, useRef, type DragEvent, type ChangeEvent } from "react";
 import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
 import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUpload";
 import { useToast } from "@/hooks/use-toast";
@@ -40,24 +40,21 @@ export default function ImportInbox() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // State sync: when parsedTransactions changes (after upload), populate review list
-  const [prevParsed, setPrevParsed] = useState<ParsedTransaction[]>([]);
-  if (parsedTransactions !== prevParsed) {
-    setPrevParsed(parsedTransactions);
+  useEffect(() => {
     if (parsedTransactions.length > 0) {
       const items: ReviewItem[] = parsedTransactions.map((tx, i) => ({ ...tx, id: `imp-${i}` }));
       setReviewing(items);
       const cats: Record<string, string> = {};
       const subCats: Record<string, string> = {};
-      items.forEach(tx => { 
-        cats[tx.id] = tx.category; 
+      items.forEach(tx => {
+        cats[tx.id] = tx.category;
         if (tx.subCategory) subCats[tx.id] = tx.subCategory;
       });
       setReviewCategories(cats);
       setReviewSubCategories(subCats);
       setUploadProgress(100);
     }
-  }
+  }, [parsedTransactions]);
 
   const handleFile = useCallback(async (file: File) => {
     const allowedTypes = ['application/pdf', 'text/csv', 'application/csv', 'text/plain'];

@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\finwise-hub\" -Directory)",
+      "Bash(Select-Object Name)",
+      "PowerShell(Get-ChildItem -Path \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\finwise-hub\" | Where-Object { $_.PSIsContainer })",
+      "Bash(npm run *)",
+      "Bash(npm install *)",
+      "Bash(npx vitest *)"
+    ]
+  }
+}

@@ -39,6 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         })
         .catch(() => {
           localStorage.removeItem('finwise-token');
+          localStorage.removeItem('finwise-refresh-token');
           setUser(null);
         })
         .finally(() => {
@@ -49,22 +50,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Escuta logout programático disparado por api.ts quando o refresh falha
+  useEffect(() => {
+    const onLogout = () => setUser(null);
+    window.addEventListener('auth:logout', onLogout);
+    return () => window.removeEventListener('auth:logout', onLogout);
+  }, []);
+
   const signIn = async (credentials: any) => {
-    const { token } = await api.post<{ token: string }>('/auth/login', credentials);
+    const { token, refreshToken } = await api.post<{ token: string; refreshToken: string }>(
+      '/auth/login',
+      credentials
+    );
     localStorage.setItem('finwise-token', token);
+    localStorage.setItem('finwise-refresh-token', refreshToken);
     const userData = await api.get<User>('/auth/me');
     setUser(userData);
   };
 
   const signUp = async (credentials: any) => {
-    const { token } = await api.post<{ token: string }>('/auth/register', credentials);
+    const { token, refreshToken } = await api.post<{ token: string; refreshToken: string }>(
+      '/auth/register',
+      credentials
+    );
     localStorage.setItem('finwise-token', token);
+    localStorage.setItem('finwise-refresh-token', refreshToken);
     const userData = await api.get<User>('/auth/me');
     setUser(userData);
   };
 
   const signOut = async () => {
+    const refreshToken = localStorage.getItem('finwise-refresh-token');
+    if (refreshToken) {
+      try {
+        await api.post('/auth/logout', { refreshToken });
+      } catch {
+        // Continua mesmo se a revogação falhar (token pode já ter expirado)
+      }
+    }
     localStorage.removeItem('finwise-token');
+    localStorage.removeItem('finwise-refresh-token');
     setUser(null);
   };
 

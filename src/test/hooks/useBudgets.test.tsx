@@ -1,0 +1,120 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { renderHook, waitFor } from "@testing-library/react";
+import { api } from "@/lib/api";
+import { useAuth } from "@/hooks/useAuth";
+import { useBudgets, useUpsertBudget, useDeleteBudget, useBudgetSpending } from "@/hooks/useBudgets";
+import { createWrapper } from "@/test/test-utils";
+
+vi.mock("@/lib/api", () => ({
+  api: {
+    get: vi.fn(),
+    post: vi.fn(),
+    delete: vi.fn(),
+  },
+}));
+
+vi.mock("@/hooks/useAuth");
+
+const mockUser = { id: "user-1", email: "test@test.com" };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(useAuth).mockReturnValue({
+    user: mockUser,
+    loading: false,
+    signIn: vi.fn(),
+    signUp: vi.fn(),
+    signOut: vi.fn(),
+  });
+});
+
+describe("useBudgets", () => {
+  it("fetches budgets when user exists", async () => {
+    const budgets = [{ id: "b1", category: "Alimentação", monthlyLimit: 500 }];
+    vi.mocked(api.get).mockResolvedValue(budgets);
+
+    const { result } = renderHook(() => useBudgets(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual(budgets);
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/budgets");
+  });
+
+  it("is disabled when user is null", () => {
+    vi.mocked(useAuth).mockReturnValue({
+      user: null,
+      loading: false,
+      signIn: vi.fn(),
+      signUp: vi.fn(),
+      signOut: vi.fn(),
+    });
+
+    const { result } = renderHook(() => useBudgets(), { wrapper: createWrapper() });
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(vi.mocked(api.get)).not.toHaveBeenCalled();
+  });
+
+  it("returns empty array when API call fails (graceful fallback)", async () => {
+    vi.mocked(api.get).mockRejectedValue(new Error("Server error"));
+
+    const { result } = renderHook(() => useBudgets(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual([]);
+  });
+});
+
+describe("useUpsertBudget", () => {
+  it("calls api.post with budget data", async () => {
+    vi.mocked(api.post).mockResolvedValue({ id: "b-new" });
+
+    const { result } = renderHook(() => useUpsertBudget(), { wrapper: createWrapper() });
+    result.current.mutate({ category: "Transporte", monthlyLimit: 300 });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/budgets/upsert", {
+      category: "Transporte",
+      monthlyLimit: 300,
+    });
+  });
+});
+
+describe("useDeleteBudget", () => {
+  it("calls api.delete with budget id", async () => {
+    vi.mocked(api.delete).mockResolvedValue({});
+
+    const { result } = renderHook(() => useDeleteBudget(), { wrapper: createWrapper() });
+    result.current.mutate("b1");
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.delete)).toHaveBeenCalledWith("/budgets/b1");
+  });
+});
+
+describe("useBudgetSpending", () => {
+  it("fetches budget spending for given month and year", async () => {
+    const spending = { Alimentação: 350, Transporte: 120 };
+    vi.mocked(api.get).mockResolvedValue(spending);
+
+    const { result } = renderHook(() => useBudgetSpending(4, 2026), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith(
+      "/analytics/budget-spending?month=4&year=2026"
+    );
+  });
+
+  it("uses current month and year as defaults when not provided", async () => {
+    vi.mocked(api.get).mockResolvedValue({});
+    const now = new Date();
+    const expectedMonth = now.getMonth() + 1;
+    const expectedYear = now.getFullYear();
+
+    renderHook(() => useBudgetSpending(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(vi.mocked(api.get)).toHaveBeenCalled());
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith(
+      `/analytics/budget-spending?month=${expectedMonth}&year=${expectedYear}`
+    );
+  });
+});

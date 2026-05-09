@@ -1,11 +1,13 @@
-import '@fastify/jwt';
+import 'fastify';
 
-declare module '@fastify/jwt' {
-  interface FastifyJWT {
+declare module 'fastify' {
+  interface FastifyInstance {
+    authenticate: (request: any, reply: any) => Promise<void>;
+  }
+  interface FastifyRequest {
     user: {
       sub: string;
-      token: string;
+      email?: string;
     };
   }
 }
-

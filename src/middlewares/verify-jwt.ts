@@ -1,29 +1,22 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { supabase } from '../lib/supabase';
 
 export async function verifyJWT(request: FastifyRequest, reply: FastifyReply) {
-  const authHeader = request.headers.authorization;
-
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return reply.status(401).send({ message: 'Unauthorized. Missing token.' });
-  }
-
-  const token = authHeader.split(' ')[1];
-
   try {
-    const { data: { user }, error } = await supabase.auth.getUser(token);
+    await request.jwtVerify();
+    // After jwtVerify, request.user contains the decoded payload.
+    // Ensure the payload matches the old structure `{ sub: string, token: string }` if needed by controllers.
+    const decoded = request.user as any;
 
-    if (error || !user) {
-      request.log.warn({ error }, 'JWT verification failed: Invalid token or user not found');
-      return reply.status(401).send({ message: 'Unauthorized. Invalid session.' });
-    }
-
-    // Define o usuário no request para uso posterior nos controllers
+    // We recreate the object so that existing controllers don't break. They expect `request.user.sub` to have the ID.
     request.user = {
-      sub: user.id,
-      token: token
+      sub: decoded.id || decoded.sub,
+      token: request.headers.authorization?.split(' ')[1] || ''
     };
   } catch (err) {
-    return reply.status(401).send({ message: 'Unauthorized. Request error.' });
+    request.log.warn(
+      { error: err instanceof Error ? err.message : String(err), method: request.method, url: request.url },
+      'JWT verification failed'
+    );
+    return reply.status(401).send({ message: 'Unauthorized. Invalid or missing token.' });
   }
 }

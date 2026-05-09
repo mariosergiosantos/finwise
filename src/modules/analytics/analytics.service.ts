@@ -1,43 +1,37 @@
-import { supabase, getUserSupabase } from '../../lib/supabase';
+import { prisma } from '../../lib/prisma';
 import { differenceInDays, parseISO } from 'date-fns';
 import { aiAdapter } from '../../lib/ai-adapter';
-import type pino from 'pino';
-import { createLogger } from '../../lib/logger';
+import { Logged } from '../../lib/logger.decorator';
+import type { ContextualLogger } from '../../lib/logger';
 
-
-
+@Logged('Analytics')
 export class AnalyticsService {
-  private logger: any;
-
-  constructor(logger: pino.Logger) {
-    this.logger = createLogger(logger, 'analytics-service');
-  }
+  private logger!: ContextualLogger;
 
   /**
    * Módulo 1: Análise Gastos Fixos vs. Variáveis (Regra 50-30-20)
    */
-  async getRule503020(userId: string, month: number, year: number, token?: string) {
-    const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
-    const lastDay = new Date(year, month, 0).getDate();
-    const endDate = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+  async getRule503020(userId: string, month: number, year: number) {
+    const startDate = new Date(year, month - 1, 1);
+    const endDate = new Date(year, month, 0);
 
     this.logger?.debug({ userId, startDate, endDate }, `Querying 50-30-20 rule data`);
 
-    const client = token ? getUserSupabase(token) : supabase;
-
-    const { data: transactions, error } = await client
-      .from('transactions')
-      .select('id, amount, type, category, sub_category, transaction_date')
-      .eq('user_id', userId)
-      .gte('transaction_date', startDate)
-      .lte('transaction_date', endDate);
+    const transactions = await prisma.transaction.findMany({
+      where: {
+        userId,
+        transactionDate: {
+          gte: startDate,
+          lte: endDate
+        }
+      },
+      select: { id: true, amount: true, type: true, category: true, subCategory: true, transactionDate: true }
+    });
 
     this.logger?.debug({ count: transactions?.length || 0 }, `Transactions retrieved`);
     if (!transactions || transactions.length === 0) {
       this.logger?.info({ userId }, `No transactions found for period`);
     }
-
-    if (error) throw error;
 
     const mapping = {
       ESSENTIAL: ['Moradia', 'Saúde', 'Educação', 'Supermercado', 'Combustível', 'Transporte'],
@@ -56,7 +50,7 @@ export class AnalyticsService {
         totalIncome += amount;
       } else {
         const cat = tx.category;
-        const sub = tx.sub_category;
+        const sub = tx.subCategory;
 
         if (mapping.ESSENTIAL.includes(cat) || (sub && mapping.ESSENTIAL.includes(sub))) {
           essential += amount;
@@ -76,31 +70,31 @@ export class AnalyticsService {
     const savingsPercent = totalIncome > 0 ? (savings / totalIncome) * 100 : 0;
 
     return {
-      total_income: Math.round(totalIncome * 100) / 100,
-      essential_percent: Math.round(essentialPercent),
-      lifestyle_percent: Math.round(lifestylePercent),
-      savings_percent: Math.round(savingsPercent)
+      totalIncome: Math.round(totalIncome * 100) / 100,
+      essentialPercent: Math.round(essentialPercent),
+      lifestylePercent: Math.round(lifestylePercent),
+      savingsPercent: Math.round(savingsPercent)
     };
   }
 
   /**
    * Módulo 2: Relatório de Recorrências e Assinaturas (SaaS Hunter)
    */
-  async getSaaSHunter(userId: string, token?: string) {
+  async getSaaSHunter(userId: string) {
     const ninetyDaysAgo = new Date();
     ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
 
-    const client = token ? getUserSupabase(token) : supabase;
-
-    const { data: transactions, error } = await client
-      .from('transactions')
-      .select('id, description, amount, transaction_date')
-      .eq('user_id', userId)
-      .eq('type', 'expense')
-      .gte('transaction_date', ninetyDaysAgo.toISOString())
-      .order('transaction_date', { ascending: false });
-
-    if (error) throw error;
+    const transactions = await prisma.transaction.findMany({
+      where: {
+        userId,
+        type: 'expense',
+        transactionDate: {
+          gte: ninetyDaysAgo
+        }
+      },
+      select: { id: true, description: true, amount: true, transactionDate: true },
+      orderBy: { transactionDate: 'desc' }
+    });
 
     const subscriptions: Record<string, any[]> = {};
 
@@ -114,7 +108,7 @@ export class AnalyticsService {
       if (!subscriptions[normalizedDescription]) subscriptions[normalizedDescription] = [];
       subscriptions[normalizedDescription].push({
         ...tx,
-        date: parseISO(tx.transaction_date),
+        date: tx.transactionDate,
         amount: Number(tx.amount)
       });
     }
@@ -160,8 +154,8 @@ export class AnalyticsService {
 
         result.push({
           name,
-          last_amount: last.amount,
-          next_expected_date: nextExpectedDate.toISOString().split('T')[0],
+          lastAmount: last.amount,
+          nextExpectedDate: nextExpectedDate.toISOString().split('T')[0],
           status: hasIncreased ? 'increased' : hasDuplicate ? 'duplicate' : 'active'
         });
       }
@@ -173,31 +167,28 @@ export class AnalyticsService {
   /**
    * Módulo 3: Comparativo Orçado vs. Realizado (Variance Analysis)
    */
-  async getBudgetVariance(userId: string, month: number, year: number, token?: string) {
-    const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
-    const lastDay = new Date(year, month, 0).getDate();
-    const endDate = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
-
-    const client = token ? getUserSupabase(token) : supabase;
+  async getBudgetVariance(userId: string, month: number, year: number) {
+    const startDate = new Date(year, month - 1, 1);
+    const endDate = new Date(year, month, 0);
 
     // 1. Busch Budgets
-    const { data: budgets, error: budgetError } = await client
-      .from('budgets')
-      .select('category, monthly_limit')
-      .eq('user_id', userId);
-
-    if (budgetError) throw budgetError;
+    const budgets = await prisma.budget.findMany({
+      where: { userId },
+      select: { category: true, monthlyLimit: true }
+    });
 
     // 2. Busca gastos reais (expense) no mês
-    const { data: expenses, error: expenseError } = await client
-      .from('transactions')
-      .select('category, amount')
-      .eq('user_id', userId)
-      .eq('type', 'expense')
-      .gte('transaction_date', startDate)
-      .lte('transaction_date', endDate);
-
-    if (expenseError) throw expenseError;
+    const expenses = await prisma.transaction.findMany({
+      where: {
+        userId,
+        type: 'expense',
+        transactionDate: {
+          gte: startDate,
+          lte: endDate
+        }
+      },
+      select: { category: true, amount: true }
+    });
 
     // 3. Agrega gastos reais por categoria
     const actualSpent: Record<string, number> = {};
@@ -208,39 +199,102 @@ export class AnalyticsService {
     // 4. Constrói Variância
     return (budgets ?? []).map(b => {
       const spent = actualSpent[b.category] || 0;
-      const remaining = Number(b.monthly_limit) - spent;
+      const remaining = Number(b.monthlyLimit) - spent;
       return {
         category: b.category,
-        budget_limit: Number(b.monthly_limit),
-        actual_spent: Math.round(spent * 100) / 100,
+        budgetLimit: Number(b.monthlyLimit),
+        actualSpent: Math.round(spent * 100) / 100,
         remaining: Math.round(remaining * 100) / 100,
-        variance_amount: Math.round(Math.abs(remaining) * 100) / 100,
-        variance_percentage: Number(b.monthly_limit) > 0 ? (spent / Number(b.monthly_limit)) * 100 : 0,
-        is_over_budget: spent > Number(b.monthly_limit)
+        varianceAmount: Math.round(Math.abs(remaining) * 100) / 100,
+        variancePercentage: Number(b.monthlyLimit) > 0 ? (spent / Number(b.monthlyLimit)) * 100 : 0,
+        isOverBudget: spent > Number(b.monthlyLimit)
       };
     });
   }
 
   /**
+   * Módulo 3.1: Gastos por Orçamento (Formato Record para UI)
+   */
+  async getBudgetSpending(userId: string, month: number, year: number) {
+    const startDate = new Date(year, month - 1, 1);
+    const endDate = new Date(year, month, 0);
+
+    const expenses = await prisma.transaction.findMany({
+      where: {
+        userId,
+        type: 'expense',
+        transactionDate: { gte: startDate, lte: endDate }
+      },
+      select: { category: true, amount: true }
+    });
+
+    const spending: Record<string, number> = {};
+    for (const ex of expenses ?? []) {
+      spending[ex.category] = (spending[ex.category] || 0) + Number(ex.amount);
+    }
+    return spending;
+  }
+
+  /**
+   * Módulo 5: Resumo de Fluxo de Caixa (Últimos 6 meses)
+   */
+  async getSummary(userId: string) {
+    const results = [];
+    const now = new Date();
+
+    for (let i = 5; i >= 0; i--) {
+      const date = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const month = date.getMonth() + 1;
+      const year = date.getFullYear();
+      const monthName = date.toLocaleString('pt-BR', { month: 'short' });
+
+      const startDate = new Date(year, month - 1, 1);
+      const endDate = new Date(year, month, 0);
+
+      const transactions = await prisma.transaction.findMany({
+        where: {
+          userId,
+          transactionDate: { gte: startDate, lte: endDate }
+        },
+        select: { amount: true, type: true }
+      });
+
+      let income = 0;
+      let expenses = 0;
+
+      for (const tx of transactions ?? []) {
+        if (tx.type === 'income') income += Number(tx.amount);
+        else expenses += Number(tx.amount);
+      }
+
+      results.push({
+        month: monthName.charAt(0).toUpperCase() + monthName.slice(1).replace('.', ''),
+        income: Math.round(income),
+        expenses: Math.round(expenses)
+      });
+    }
+
+    return results;
+  }
+
+  /**
    * Módulo 4: Geração de Insights com Gemini AI
    */
-  async generateAIInsights(userId: string, token?: string) {
-    const client = token ? getUserSupabase(token) : supabase;
-
+  async generateAIInsights(userId: string) {
     // 1. Gather all necessary data
-    const month = new Date().getMonth() - 1;
+    const month = new Date().getMonth() + 1; // getMonth is 0-indexed, but our params are 1-indexed
     const year = new Date().getFullYear();
 
-    const [rule503020, saas, variance, { data: transactions }] = await Promise.all([
-      this.getRule503020(userId, month, year, token),
-      this.getSaaSHunter(userId, token),
-      this.getBudgetVariance(userId, month, year, token),
-      client
-        .from('transactions')
-        .select('description, amount, type, category, transaction_date')
-        .eq('user_id', userId)
-        .order('transaction_date', { ascending: false })
-        .limit(70)
+    const [rule503020, saas, variance, transactions] = await Promise.all([
+      this.getRule503020(userId, month, year),
+      this.getSaaSHunter(userId),
+      this.getBudgetVariance(userId, month, year),
+      prisma.transaction.findMany({
+        where: { userId },
+        select: { description: true, amount: true, type: true, category: true, transactionDate: true },
+        orderBy: { transactionDate: 'desc' },
+        take: 70
+      })
     ]);
 
     // 2. Prepare the context for Gemini
@@ -272,43 +326,54 @@ export class AnalyticsService {
       this.logger?.info({ provider }, `AI insights generated`);
 
       // Limpa possíveis marcações de markdown do JSON
-      const jsonContent = responseText.replace(/```json|```/g, '').trim();
+      const jsonContent = responseText.replace(/\`\`\`json|\`\`\`/g, '').trim();
 
       const insights = JSON.parse(jsonContent);
 
       // 3. Persist to Database
       // Clear old insights first
-      await client.from('ai_insights').delete().eq('user_id', userId);
+      await prisma.aiInsight.deleteMany({
+        where: { userId }
+      });
 
       // Insert new ones
       const toInsert = insights.map((ins: any) => ({
-        user_id: userId,
+        userId: userId,
         title: ins.title,
         description: ins.description,
-        savings_amount: ins.savingsAmount || 0,
+        savingsAmount: ins.savingsAmount || 0,
         type: ins.type || 'tip'
       }));
 
-      const { data, error } = await client.from('ai_insights').insert(toInsert).select();
-      if (error) throw error;
+      await prisma.aiInsight.createMany({
+        data: toInsert
+      });
 
-      return data;
+      const data = await prisma.aiInsight.findMany({
+        where: { userId }
+      });
+
+      return data.map(d => ({
+        ...d,
+        savings_amount: Number(d.savingsAmount),
+        created_at: d.createdAt
+      }));
     } catch (err) {
       this.logger?.error({ error: err }, 'Failed to generate AI insights');
       throw new Error('Falha ao gerar insights com IA');
     }
   }
 
-  async getAIInsights(userId: string, token?: string) {
-    const client = token ? getUserSupabase(token) : supabase;
-    const { data, error } = await client
-      .from('ai_insights')
-      .select('*')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false });
+  async getAIInsights(userId: string) {
+    const data = await prisma.aiInsight.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' }
+    });
 
-    if (error) throw error;
-    return data;
+    return data.map(d => ({
+      ...d,
+      savingsAmount: Number(d.savingsAmount),
+      createdAt: d.createdAt
+    }));
   }
 }
-

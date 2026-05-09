@@ -1,7 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const pdfParse = require('pdf-parse') as (buffer: Buffer) => Promise<{ text: string; numpages: number }>;
-import type pino from 'pino';
-import { createLogger } from '../../lib/logger';
+import { Logged } from '../../lib/logger.decorator';
+import type { ContextualLogger } from '../../lib/logger';
 
 export interface ExtractedTransaction {
   rawDescription: string;
@@ -10,35 +10,40 @@ export interface ExtractedTransaction {
   type: 'expense' | 'income';
 }
 
+@Logged('InvoiceParser')
 export class InvoiceParserService {
-  private logger: any;
-
-  constructor(logger: pino.Logger) {
-    this.logger = createLogger(logger, 'invoice-parser-service');
-  }
+  private logger!: ContextualLogger;
 
   /**
    * Detecta o tipo de arquivo e delega para o parser correto.
    */
   async parse(buffer: Buffer, mimetype: string, filename: string): Promise<ExtractedTransaction[]> {
+    const startTime = performance.now();
     const extension = filename.split('.').pop()?.toLowerCase();
 
     this.logger.debug({ filename, mimetype, extension }, 'Parsing file');
 
+    let transactions: ExtractedTransaction[] = [];
     if (mimetype === 'application/pdf' || extension === 'pdf') {
-      return this.parsePDF(buffer);
-    }
-
-    if (
+      transactions = await this.parsePDF(buffer);
+    } else if (
       mimetype === 'text/csv' ||
       mimetype === 'application/csv' ||
       extension === 'csv'
     ) {
-      return this.parseCSV(buffer.toString('utf-8'));
+      transactions = this.parseCSV(buffer.toString('utf-8'));
+    } else {
+      // Tentativa de parse genérico como texto
+      transactions = this.parseCSV(buffer.toString('utf-8'));
     }
 
-    // Tentativa de parse genérico como texto
-    return this.parseCSV(buffer.toString('utf-8'));
+    const durationMs = Math.round(performance.now() - startTime);
+    this.logger.info(
+      { filename, count: transactions.length, durationMs }, 
+      'File parsing completed'
+    );
+    
+    return transactions;
   }
 
   // ---------------------------------------------------------------------------
@@ -104,7 +109,6 @@ export class InvoiceParserService {
       });
     }
 
-    this.logger.info({ count: results.length }, 'CSV parsing completed');
     return results;
   }
 
@@ -244,7 +248,6 @@ export class InvoiceParserService {
       let year = fullMatch[3];
       if (year.length === 2) year = `20${year}`;
       const result = `${year}-${month}-${day}`;
-      this.logger.debug({ raw, result }, 'Date parsed (full format)');
       return result;
     }
 
@@ -255,7 +258,6 @@ export class InvoiceParserService {
       const month = shortMatch[2].padStart(2, '0');
       const year = new Date().getFullYear();
       const result = `${year}-${month}-${day}`;
-      this.logger.debug({ raw, result }, 'Date parsed (short format, assuming current year)');
       return result;
     }
 
@@ -264,7 +266,6 @@ export class InvoiceParserService {
       const d = new Date(raw);
       if (!isNaN(d.getTime())) {
         const result = d.toISOString().split('T')[0];
-        this.logger.debug({ raw, result }, 'Date parsed (native parse)');
         return result;
       }
     } catch {

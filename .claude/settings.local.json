@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\" -Force)",
+      "Bash(Select-Object Name, PSIsContainer)",
+      "Bash(Format-Table -AutoSize)",
+      "Bash(npm test *)",
+      "Bash(npx jest *)",
+      "Bash(npm run *)",
+      "Bash(Get-ChildItem *)",
+      "Bash(xargs grep -l supabase)"
+    ]
+  }
+}

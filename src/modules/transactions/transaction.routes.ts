@@ -1,21 +1,95 @@
 import { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { TransactionController } from './transaction.controller';
 import { verifyJWT } from '../../middlewares/verify-jwt';
-
-// Define a tipagem do usuário extraído do Token JWT para o Fastify
-declare module "@fastify/jwt" {
-  interface FastifyJWT {
-    user: {
-      sub: string;
-    };
-  }
-}
+import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { listTransactionsSchema, transactionSchema, updateTransactionSchema, bulkTransactionSchema } from './transaction.schema';
 
 export async function transactionRoutes(app: FastifyInstance) {
-  // Configura interceptação via Owner-Only access
-  app.addHook('onRequest', verifyJWT);
+  const typedApp = app.withTypeProvider<ZodTypeProvider>();
 
-  app.get('/', TransactionController.list);
-  app.post('/upload', TransactionController.upload);
-  app.get('/dashboard/stats', TransactionController.stats);
+  // Configura interceptação via Owner-Only access
+  typedApp.addHook('onRequest', verifyJWT);
+
+  typedApp.get('/', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Listar transações',
+      description: 'Retorna transações do usuário com filtros e paginação.',
+      security: [{ bearerAuth: [] }],
+      querystring: listTransactionsSchema
+    }
+  }, TransactionController.list);
+
+  typedApp.post('/upload', {
+    config: {
+      rateLimit: {
+        max: 10,
+        timeWindow: '1 hour'
+      }
+    },
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Upload de extrato/fatura',
+      description: 'Envia PDF/CSV para extração e categorização via IA. Rate limit: 10 req/hora.',
+      security: [{ bearerAuth: [] }],
+    }
+  }, TransactionController.upload);
+
+  typedApp.get('/summary', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Resumo para listagem de transações',
+      description: 'Retorna totais consolidados e categorias de acordo com os filtros informados.',
+      security: [{ bearerAuth: [] }],
+      querystring: listTransactionsSchema
+    }
+  }, TransactionController.summary);
+
+  typedApp.get('/stats', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Estatísticas do dashboard',
+      description: 'Retorna totais de receitas, despesas e burn rate do mês.',
+      security: [{ bearerAuth: [] }],
+    }
+  }, TransactionController.stats);
+
+  typedApp.post('/', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Criar transação',
+      security: [{ bearerAuth: [] }],
+      body: transactionSchema
+    }
+  }, TransactionController.create);
+
+  typedApp.post('/bulk', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Criar transações em lote',
+      security: [{ bearerAuth: [] }],
+      body: bulkTransactionSchema
+    }
+  }, TransactionController.bulk);
+
+  typedApp.put('/:id', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Atualizar transação',
+      security: [{ bearerAuth: [] }],
+      params: z.object({ id: z.string().uuid() }),
+      body: updateTransactionSchema
+    }
+  }, TransactionController.update);
+
+  typedApp.delete('/:id', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Excluir transação',
+      security: [{ bearerAuth: [] }],
+      params: z.object({ id: z.string().uuid() }),
+      body: z.any().optional(),
+    }
+  }, TransactionController.delete);
 }

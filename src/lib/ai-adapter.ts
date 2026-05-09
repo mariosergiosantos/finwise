@@ -1,11 +1,13 @@
 import { geminiModel } from './gemini';
 import { ollamaClient, OLLAMA_MODEL } from './ollama';
-import type pino from 'pino';
-import { createLogger } from './logger';
+import { Logged } from './logger.decorator';
+import type { ContextualLogger } from './logger';
+import { getLogger } from './logger-instance';
 
 export interface AIResponse {
   text: string;
   provider: 'gemini' | 'ollama';
+  durationMs: number;
 }
 
 export interface AIProvider {
@@ -28,25 +30,29 @@ class OllamaProvider implements AIProvider {
   async generate(prompt: string, options?: { format?: 'json' }): Promise<string> {
     const response = await ollamaClient.generate({
       model: OLLAMA_MODEL,
-      prompt: prompt,
+      prompt,
       stream: false,
       format: options?.format,
-    });
+    } as any);
 
-    return response.response;
+    if (response && typeof response === 'object' && 'response' in response) {
+      return (response as any).response;
+    }
+
+    return String(response);
   }
 }
 
+@Logged('AIAdapter')
 export class AIAdapter {
   private providers: AIProvider[];
-  private logger: any;
+  private logger!: ContextualLogger;
 
-  constructor(logger?: pino.Logger) {
+  constructor() {
     this.providers = [
       new GeminiProvider(),
       new OllamaProvider()
     ];
-    this.logger = logger ? createLogger(logger, 'ai-adapter') : null;
   }
 
   async generate(prompt: string, options?: { format?: 'json' }): Promise<AIResponse> {
@@ -54,13 +60,24 @@ export class AIAdapter {
 
     for (const provider of this.providers) {
       try {
-        this.logger?.debug(`Attempting to generate content with provider: ${provider.name}`);
+        this.logger.debug(`Attempting to generate content with provider: ${provider.name}`);
+        const startTime = performance.now();
         const text = await provider.generate(prompt, options);
-        this.logger?.info(`Successfully generated content using ${provider.name}`);
-        return { text, provider: provider.name };
+        const endTime = performance.now();
+        const durationMs = Math.round(endTime - startTime);
+
+        this.logger.info(
+          { 
+            provider: provider.name, 
+            textLength: text.length,
+            durationMs 
+          }, 
+          `Successfully generated content using ${provider.name}`
+        );
+        return { text, provider: provider.name, durationMs };
       } catch (error: any) {
 
-        this.logger?.warn(
+        this.logger.warn(
           { error: error.message, provider: provider.name },
           `Error in provider ${provider.name}, attempting fallback`
         );
@@ -70,7 +87,7 @@ export class AIAdapter {
     }
 
     const errorMessage = `All AI providers failed. Last error: ${lastError?.message}`;
-    this.logger?.error(
+    this.logger.error(
       { error: lastError },
       errorMessage
     );
@@ -78,4 +95,22 @@ export class AIAdapter {
   }
 }
 
-export const aiAdapter = new AIAdapter();
+// Lazy initialization do aiAdapter com logger global
+let aiAdapterInstance: AIAdapter | null = null;
+
+export function getAIAdapter(): AIAdapter {
+  if (!aiAdapterInstance) {
+    try {
+      aiAdapterInstance = new AIAdapter();
+    } catch {
+      // Se algo falhar, tenta novamente
+      aiAdapterInstance = new AIAdapter();
+    }
+  }
+  return aiAdapterInstance;
+}
+
+// Export a instância global para compatibilidade retroativa
+export const aiAdapter = {
+  generate: (prompt: string, options?: { format?: 'json' }) => getAIAdapter().generate(prompt, options),
+} as AIAdapter;

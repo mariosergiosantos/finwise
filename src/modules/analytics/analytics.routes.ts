@@ -1,26 +1,90 @@
 import { FastifyInstance } from 'fastify';
 import { AnalyticsController } from './analytics.controller';
 import { verifyJWT } from '../../middlewares/verify-jwt';
+import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { analyticsQuerySchema } from './analytics.schema';
 
 /**
  * Registra rotas para BI e Analytics.
  * Todas as rotas requerem o Token JWT do usuário.
  */
 export async function analyticsRoutes(app: FastifyInstance) {
+  const typedApp = app.withTypeProvider<ZodTypeProvider>();
+
   // Configura interceptação via Owner-Only access
-  app.addHook('onRequest', verifyJWT);
+  typedApp.addHook('onRequest', verifyJWT);
 
   // Endpoint: Análise Gastos Fixos vs. Variáveis (Regra 50-30-20)
-  app.get('/financial-rule', AnalyticsController.getFinancialRule);
+  typedApp.get('/financial-rule', {
+    schema: {
+      tags: ['Analytics'],
+      summary: 'Regra 50-30-20',
+      description: 'Analisa distribuição de gastos fixos, variáveis e investimentos.',
+      security: [{ bearerAuth: [] }],
+      querystring: analyticsQuerySchema
+    }
+  }, AnalyticsController.getFinancialRule);
 
-  // Endpoint: Relatório de Recorrências e Assinaturas (SaaS Hunter)
-  app.get('/subscriptions', AnalyticsController.getSubscriptions);
+  typedApp.get('/subscriptions', {
+    schema: {
+      tags: ['Analytics'],
+      summary: 'SaaS Hunter',
+      description: 'Detecta assinaturas e cobranças recorrentes nos últimos 90 dias.',
+      security: [{ bearerAuth: [] }],
+    }
+  }, AnalyticsController.getSubscriptions);
 
-  // Endpoint: Comparativo Orçado vs. Realizado (Variance Analysis)
-  app.get('/budget-variance', AnalyticsController.getBudgetVariance);
+  typedApp.get('/budget-variance', {
+    schema: {
+      tags: ['Analytics'],
+      summary: 'Orçado vs. Realizado',
+      description: 'Compara orçamento planejado com gastos reais por categoria.',
+      security: [{ bearerAuth: [] }],
+      querystring: analyticsQuerySchema
+    }
+  }, AnalyticsController.getBudgetVariance);
 
-  // Endpoint: Insights de IA (Listar e Gerar)
-  app.get('/ai-insights', AnalyticsController.getInsights);
-  app.post('/ai-insights/generate', AnalyticsController.generateInsights);
+  typedApp.get('/budget-spending', {
+    schema: {
+      tags: ['Analytics'],
+      summary: 'Gastos por Orçamento',
+      description: 'Retorna gastos reais agrupados por categoria no formato Record.',
+      security: [{ bearerAuth: [] }],
+      querystring: analyticsQuerySchema
+    }
+  }, AnalyticsController.getBudgetSpending);
+
+  typedApp.get('/summary', {
+    schema: {
+      tags: ['Analytics'],
+      summary: 'Resumo de Fluxo de Caixa',
+      description: 'Retorna dados de receitas e despesas dos últimos 6 meses.',
+      security: [{ bearerAuth: [] }],
+    }
+  }, AnalyticsController.getSummary);
+
+  typedApp.get('/ai-insights', {
+    schema: {
+      tags: ['Analytics'],
+      summary: 'Listar insights de IA',
+      description: 'Retorna insights financeiros gerados anteriormente.',
+      security: [{ bearerAuth: [] }],
+    }
+  }, AnalyticsController.getInsights);
+
+  typedApp.post('/ai-insights/generate', {
+    config: {
+      rateLimit: {
+        max: 5,
+        timeWindow: '1 hour'
+      }
+    },
+    schema: {
+      tags: ['Analytics'],
+      summary: 'Gerar insights via IA',
+      description: 'Gera novos insights financeiros personalizados via IA. Rate limit: 5 req/hora.',
+      security: [{ bearerAuth: [] }],
+    }
+  }, AnalyticsController.generateInsights);
 }
 

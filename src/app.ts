@@ -1,11 +1,22 @@
-﻿import fastify from 'fastify';
+import fastify from 'fastify';
 import multipart from '@fastify/multipart';
-import jwt from '@fastify/jwt';
 import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import helmet from '@fastify/helmet';
+import metrics from 'fastify-metrics';
 import { env } from './config/env';
 import { pinoConfig } from './config/logger';
 import { requestLoggerPlugin } from './middlewares/request-logger';
+import { logContextPlugin } from './middlewares/log-context';
 import { setLogger } from './lib/logger-instance';
+import { 
+  serializerCompiler, 
+  validatorCompiler, 
+  jsonSchemaTransform,
+  ZodTypeProvider 
+} from 'fastify-type-provider-zod';
 
 // Importacao das rotas
 import { authRoutes } from './modules/auth/auth.routes';
@@ -14,15 +25,54 @@ import { invoiceRoutes } from './modules/invoices/invoice.routes';
 import { analyticsRoutes } from './modules/analytics/analytics.routes';
 import { investmentRoutes } from './modules/investments/investment.routes';
 import { financingRoutes } from './modules/financings/financing.routes';
+import { budgetRoutes } from './modules/budgets/budget.routes';
+import { importedFileRoutes } from './modules/imported-files/imported-file.routes';
 
 export const app = fastify({
   logger: pinoConfig
+}).withTypeProvider<ZodTypeProvider>();
+
+app.setValidatorCompiler(validatorCompiler);
+app.setSerializerCompiler(serializerCompiler);
+
+// Permite corpos vazios para Content-Type application/json
+app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+  if (!body || body === '') {
+    return done(null, {});
+  }
+  try {
+    const json = JSON.parse(body as string);
+    done(null, json);
+  } catch (err: any) {
+    err.statusCode = 400;
+    done(err);
+  }
 });
 
 // Inicializa logger global
-setLogger(app.log);
+setLogger(app.log as any);
 
 // Registra plugins principais
+app.register(helmet);
+
+app.register(require('@fastify/jwt'), {
+  secret: process.env.JWT_SECRET || 'super-secret-default-key-change-in-prod',
+  sign: { expiresIn: '15m' }
+});
+
+app.decorate('authenticate', async (request: any, reply: any) => {
+  try {
+    await request.jwtVerify();
+    const decoded = request.user as any;
+    request.user = {
+      sub: decoded.sub || decoded.id,
+      email: decoded.email
+    };
+  } catch (err) {
+    reply.status(401).send(err);
+  }
+});
+
 app.register(cors, {
   origin: true, // Permite qualquer origem em desenvolvimento
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
@@ -34,12 +84,74 @@ app.register(multipart, {
   }
 });
 
-app.register(jwt, {
-  secret: env.JWT_SECRET
+app.register(rateLimit, {
+  global: false,
+  errorResponseBuilder: function (request, context) {
+    return {
+      statusCode: 429,
+      error: 'Too Many Requests',
+      message: `Muitas requisições. Tente novamente em: ${context.after}`
+    }
+  }
+});
+
+// OpenAPI / Swagger — documentação automática da API
+app.register(swagger, {
+  openapi: {
+    openapi: '3.0.3',
+    info: {
+      title: 'FinWise Hub API',
+      description: 'API de gestão financeira pessoal com IA — FinWise Hub Backend',
+      version: '1.0.0',
+    },
+    servers: [
+      { url: 'http://localhost:3333', description: 'Local Development' },
+    ],
+    tags: [
+      { name: 'Auth', description: 'Autenticação e registro de usuários' },
+      { name: 'Transactions', description: 'Gestão de transações financeiras' },
+      { name: 'Invoices', description: 'Importação e parse de faturas (PDF/CSV)' },
+      { name: 'Analytics', description: 'BI, regras financeiras e insights de IA' },
+      { name: 'Investments', description: 'CRUD de investimentos' },
+      { name: 'Financings', description: 'CRUD de financiamentos e parcelas' },
+    ],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+          description: 'Token JWT obtido via POST /auth/login'
+        }
+      }
+    },
+  },
+  transform: jsonSchemaTransform,
+});
+
+app.register(swaggerUi, {
+  routePrefix: '/docs',
+  uiConfig: {
+    docExpansion: 'list',
+    deepLinking: true,
+    persistAuthorization: true,
+  },
+});
+
+// Métricas Prometheus
+app.register(metrics, { 
+  endpoint: '/metrics',
+  routeMetrics: {
+    enabled: true,
+    registeredRoutesOnly: false
+  }
 });
 
 // Plugin de logging de requisições
 app.register(requestLoggerPlugin);
+
+// Plugin de contexto de logging (correlationId, userId, etc)
+app.register(logContextPlugin);
 
 // Health API
 app.get('/health', async () => {
@@ -53,6 +165,8 @@ app.register(invoiceRoutes, { prefix: '/invoices' });
 app.register(analyticsRoutes, { prefix: '/analytics' });
 app.register(investmentRoutes, { prefix: '/investments' });
 app.register(financingRoutes, { prefix: '/financings' });
+app.register(budgetRoutes, { prefix: '/budgets' });
+app.register(importedFileRoutes, { prefix: '/imported-files' });
 
 app.setErrorHandler((error, _, reply) => {
   const err = error as any;
@@ -60,6 +174,10 @@ app.setErrorHandler((error, _, reply) => {
     return reply.status(400).send({ message: 'Validation Error', errors: err.validation });
   }
   
+  if (err.statusCode) {
+    return reply.status(err.statusCode).send(err);
+  }
+
   if (env.NODE_ENV !== 'production') {
     app.log.error(error);
   }

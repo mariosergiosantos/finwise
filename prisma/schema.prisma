@@ -113,6 +113,7 @@ model ImportedFile {
 enum InvestmentType {
   fixed_income
   variable_income
+  private_pension
   funds
   savings
   crypto

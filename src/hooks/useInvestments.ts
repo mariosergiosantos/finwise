@@ -16,14 +16,14 @@ export interface Investment {
   status: string;
 }
 
-export function useInvestments() {
+export function useInvestments(page: number = 1, limit: number = 20) {
   const { user } = useAuth();
 
   return useQuery({
-    queryKey: ["investments", user?.id],
+    queryKey: ["investments", user?.id, page, limit],
     queryFn: async () => {
-      const response = await api.get<{ data: Investment[] }>("/investments");
-      return response.data;
+      const response = await api.get<{ data: Investment[], meta: { page: number, limit: number, total: number } }>(`/investments?page=${page}&limit=${limit}`);
+      return response;
     },
     enabled: !!user,
   });

@@ -7,11 +7,20 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination";
 import { Plus, Search, Filter, ArrowUpRight, ArrowDownRight, Pencil, Check } from "lucide-react";
 import { transactions as mockTransactions, categories, formatCurrency, formatDate } from "@/lib/mock-data";
 import { useState, useMemo } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { useTransactions, useCreateTransaction, useUpdateTransaction, useDeleteTransaction } from "@/hooks/useTransactions";
+import { useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction } from "@/hooks/useTransactions";
 import { useToast } from "@/hooks/use-toast";
 import {
   AlertDialog,
@@ -220,10 +229,18 @@ export default function Transactions() {
   const [editCategory, setEditCategory] = useState('');
   const [selectedMonth, setSelectedMonth] = useState<string>(String(new Date().getMonth() + 1));
   const [selectedYear, setSelectedYear] = useState<string>(String(new Date().getFullYear()));
-  const { data: dbTransactions, isLoading } = useTransactions(selectedMonth, selectedYear);
+  
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
+
+  const { data: dbTransactionsResponse, isLoading } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, search);
+  const { data: summaryResponse } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, search);
 
   const isLoggedIn = !!user;
   const loading = isLoggedIn ? isLoading : false;
+
+  const dbTransactions = dbTransactionsResponse?.data;
+  const meta = dbTransactionsResponse?.meta;
 
   const allTransactions: DisplayTransaction[] = useMemo(() => {
     if (isLoggedIn && dbTransactions) return dbTransactions.map(toDisplay);
@@ -232,6 +249,8 @@ export default function Transactions() {
   }, [isLoggedIn, dbTransactions]);
 
   const filtered = useMemo(() => {
+    if (isLoggedIn) return allTransactions;
+
     return allTransactions.filter(tx => {
       if (search && !tx.description.toLowerCase().includes(search.toLowerCase())) return false;
       if (categoryFilter !== 'all' && tx.category !== categoryFilter) return false;
@@ -245,12 +264,15 @@ export default function Transactions() {
       if (selectedMonth !== 'all' && txMonth !== Number(selectedMonth)) return false;
       if (selectedYear !== 'all' && txYear !== Number(selectedYear)) return false;
 
-
       return true;
     });
-  }, [allTransactions, search, categoryFilter, typeFilter, selectedMonth, selectedYear]);
+  }, [allTransactions, search, categoryFilter, typeFilter, selectedMonth, selectedYear, isLoggedIn]);
 
   const summary = useMemo(() => {
+    if (isLoggedIn && summaryResponse) {
+      return summaryResponse;
+    }
+
     const expenses = filtered.filter(tx => tx.type === 'expense');
     const income = filtered.filter(tx => tx.type === 'income');
 
@@ -270,7 +292,7 @@ export default function Transactions() {
         .map(([name, total]) => ({ name, total }))
         .sort((a, b) => b.total - a.total)
     };
-  }, [filtered]);
+  }, [filtered, isLoggedIn, summaryResponse]);
 
 
   const handleSaveCategory = async (txId: string) => {
@@ -322,6 +344,17 @@ export default function Transactions() {
               <SelectContent>
                 {[2024, 2025, 2026].map(y => (
                   <SelectItem key={y} value={String(y)}>{y}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select value={String(limit)} onValueChange={v => { setLimit(Number(v)); setPage(1); }}>
+              <SelectTrigger className="w-[110px]">
+                <SelectValue placeholder="Itens" />
+              </SelectTrigger>
+              <SelectContent>
+                {[10, 20, 50, 100].map(l => (
+                  <SelectItem key={l} value={String(l)}>{l} / pág</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -511,6 +544,53 @@ export default function Transactions() {
                 </tbody>
               </table>
             </div>
+
+            {meta && meta.total > 0 && (
+              <div className="p-4 border-t border-secondary/30 flex items-center justify-between">
+                <p className="text-sm text-muted-foreground">
+                  Mostrando {((meta.page - 1) * meta.limit) + 1} a {Math.min(meta.page * meta.limit, meta.total)} de {meta.total} registros
+                </p>
+                <Pagination className="w-auto mx-0">
+                  <PaginationContent>
+                    <PaginationItem>
+                      <PaginationPrevious 
+                        onClick={() => setPage(p => Math.max(1, p - 1))} 
+                        className={meta.page <= 1 ? 'pointer-events-none opacity-50' : 'cursor-pointer'}
+                      />
+                    </PaginationItem>
+                    
+                    {Array.from({ length: Math.ceil(meta.total / meta.limit) }).map((_, i) => {
+                      const p = i + 1;
+                      // Display simple pagination logic
+                      if (p === 1 || p === Math.ceil(meta.total / meta.limit) || Math.abs(p - meta.page) <= 1) {
+                        return (
+                          <PaginationItem key={p}>
+                            <PaginationLink 
+                              isActive={p === meta.page} 
+                              onClick={() => setPage(p)}
+                              className="cursor-pointer"
+                            >
+                              {p}
+                            </PaginationLink>
+                          </PaginationItem>
+                        );
+                      }
+                      if (Math.abs(p - meta.page) === 2) {
+                        return <PaginationItem key={p}><PaginationEllipsis /></PaginationItem>;
+                      }
+                      return null;
+                    })}
+
+                    <PaginationItem>
+                      <PaginationNext 
+                        onClick={() => setPage(p => Math.min(Math.ceil(meta.total / meta.limit), p + 1))}
+                        className={meta.page >= Math.ceil(meta.total / meta.limit) ? 'pointer-events-none opacity-50' : 'cursor-pointer'}
+                      />
+                    </PaginationItem>
+                  </PaginationContent>
+                </Pagination>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>

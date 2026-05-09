@@ -8,6 +8,15 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination";
 import { Home, Car, GraduationCap, User, CircleDollarSign, Plus, Trash2, Building2, Calendar, CheckCircle } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
@@ -55,7 +64,11 @@ function getStatusColor(status: string) {
 
 export default function Financings() {
   const { user } = useAuth();
-  const { data: financings, isLoading } = useFinancings();
+  
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
+
+  const { data: financingsResponse, isLoading } = useFinancings(page, limit);
   const { data: summary } = useFinancingsSummary();
   const createFinancing = useCreateFinancing();
   const deleteFinancing = useDeleteFinancing();
@@ -81,6 +94,9 @@ export default function Financings() {
 
   const isLoggedIn = !!user;
   const loading = isLoggedIn ? isLoading : false;
+
+  const financings = financingsResponse?.data;
+  const meta = financingsResponse?.meta;
 
   const resetForm = () => {
     setFormData({
@@ -206,9 +222,21 @@ export default function Financings() {
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
               <CardTitle className="text-base font-heading">Meus Financiamentos</CardTitle>
-              <Button size="sm" onClick={() => setShowNew(true)} className="gap-1">
-                <Plus className="h-3 w-3" /> Novo Financiamento
-              </Button>
+              <div className="flex items-center gap-3">
+                <Select value={String(limit)} onValueChange={v => { setLimit(Number(v)); setPage(1); }}>
+                  <SelectTrigger className="w-[110px] h-8 text-xs">
+                    <SelectValue placeholder="Itens" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {[10, 20, 50, 100].map(l => (
+                      <SelectItem key={l} value={String(l)}>{l} / pág</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button size="sm" onClick={() => setShowNew(true)} className="gap-1">
+                  <Plus className="h-3 w-3" /> Novo Financiamento
+                </Button>
+              </div>
             </div>
           </CardHeader>
           <CardContent>
@@ -300,6 +328,52 @@ export default function Financings() {
                     </Card>
                   );
                 })}
+              </div>
+            )}
+
+            {meta && meta.total > 0 && (
+              <div className="pt-4 mt-4 border-t border-secondary/30 flex items-center justify-between">
+                <p className="text-sm text-muted-foreground">
+                  Mostrando {((meta.page - 1) * meta.limit) + 1} a {Math.min(meta.page * meta.limit, meta.total)} de {meta.total} financiamentos
+                </p>
+                <Pagination className="w-auto mx-0">
+                  <PaginationContent>
+                    <PaginationItem>
+                      <PaginationPrevious 
+                        onClick={() => setPage(p => Math.max(1, p - 1))} 
+                        className={meta.page <= 1 ? 'pointer-events-none opacity-50' : 'cursor-pointer'}
+                      />
+                    </PaginationItem>
+                    
+                    {Array.from({ length: Math.ceil(meta.total / meta.limit) }).map((_, i) => {
+                      const p = i + 1;
+                      if (p === 1 || p === Math.ceil(meta.total / meta.limit) || Math.abs(p - meta.page) <= 1) {
+                        return (
+                          <PaginationItem key={p}>
+                            <PaginationLink 
+                              isActive={p === meta.page} 
+                              onClick={() => setPage(p)}
+                              className="cursor-pointer"
+                            >
+                              {p}
+                            </PaginationLink>
+                          </PaginationItem>
+                        );
+                      }
+                      if (Math.abs(p - meta.page) === 2) {
+                        return <PaginationItem key={p}><PaginationEllipsis /></PaginationItem>;
+                      }
+                      return null;
+                    })}
+
+                    <PaginationItem>
+                      <PaginationNext 
+                        onClick={() => setPage(p => Math.min(Math.ceil(meta.total / meta.limit), p + 1))}
+                        className={meta.page >= Math.ceil(meta.total / meta.limit) ? 'pointer-events-none opacity-50' : 'cursor-pointer'}
+                      />
+                    </PaginationItem>
+                  </PaginationContent>
+                </Pagination>
               </div>
             )}
           </CardContent>

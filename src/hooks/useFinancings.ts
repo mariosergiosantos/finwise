@@ -18,14 +18,14 @@ export interface Financing {
   status: string;
 }
 
-export function useFinancings() {
+export function useFinancings(page: number = 1, limit: number = 20) {
   const { user } = useAuth();
 
   return useQuery({
-    queryKey: ["financings", user?.id],
+    queryKey: ["financings", user?.id, page, limit],
     queryFn: async () => {
-      const response = await api.get<{ data: Financing[] }>("/financings");
-      return response.data;
+      const response = await api.get<{ data: Financing[], meta: { page: number, limit: number, total: number } }>(`/financings?page=${page}&limit=${limit}`);
+      return response;
     },
     enabled: !!user,
   });

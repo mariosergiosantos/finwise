@@ -13,14 +13,62 @@ export interface Transaction {
   status: 'pending' | 'confirmed' | 'cancelled' | 'review';
 }
 
-export function useTransactions(month: string, year: string) {
+export function useTransactions(
+  month: string, 
+  year: string, 
+  page: number = 1, 
+  limit: number = 20,
+  category?: string,
+  type?: string,
+  search?: string
+) {
   const { user } = useAuth();
 
   return useQuery({
-    queryKey: ["transactions", user?.id, month, year],
+    queryKey: ["transactions", user?.id, month, year, page, limit, category, type, search],
     queryFn: async () => {
-      const response = await api.get<{ data: Transaction[] }>(`/transactions?month=${month}&year=${year}&limit=50`);
-      return response.data;
+      const params = new URLSearchParams();
+      if (month && month !== 'all') params.append('month', month);
+      if (year && year !== 'all') params.append('year', year);
+      params.append('page', String(page));
+      params.append('limit', String(limit));
+      if (category && category !== 'all') params.append('category_id', category);
+      if (type && type !== 'all') params.append('type', type);
+      if (search) params.append('search', search);
+
+      const response = await api.get<{ data: Transaction[], meta: { page: number, limit: number, total: number } }>(`/transactions?${params.toString()}`);
+      return response;
+    },
+    enabled: !!user,
+  });
+}
+
+export function useTransactionsSummary(
+  month: string, 
+  year: string,
+  category?: string,
+  type?: string,
+  search?: string
+) {
+  const { user } = useAuth();
+
+  return useQuery({
+    queryKey: ["transactions-summary", user?.id, month, year, category, type, search],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (month && month !== 'all') params.append('month', month);
+      if (year && year !== 'all') params.append('year', year);
+      if (category && category !== 'all') params.append('category_id', category);
+      if (type && type !== 'all') params.append('type', type);
+      if (search) params.append('search', search);
+
+      const response = await api.get<{ 
+        totalExpenses: number, 
+        totalIncome: number, 
+        balance: number, 
+        categoryBreakdown: { name: string, total: number }[] 
+      }>(`/transactions/summary?${params.toString()}`);
+      return response;
     },
     enabled: !!user,
   });

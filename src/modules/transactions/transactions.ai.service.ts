@@ -289,8 +289,9 @@ ${subCategories.map(s => {
 
     // Melhoria 2: Pré-carrega CompanyIntelligence em lote (evita N queries individuais no loop)
     const descriptionsNeedingAI = uniqueDescriptions.filter(d => !historyMap.has(d));
+    const sanitizedForIntel = descriptionsNeedingAI.map(d => this.sanitizeData(d));
     const preloadedIntel = await prisma.companyIntelligence.findMany({
-      where: { rawDescription: { in: descriptionsNeedingAI } }
+      where: { rawDescription: { in: sanitizedForIntel } }
     });
     const intelligenceMap = new Map(preloadedIntel.map(i => [i.rawDescription, i]));
 
@@ -342,8 +343,8 @@ ${subCategories.map(s => {
         this.logger?.info({ description: trans.description, categoryName, source: 'history' }, 'Transaction categorized from HISTORICAL DATA');
       }
       // 3. CompanyIntelligence pré-carregado
-      else if (intelligenceMap.has(trans.description)) {
-        const intel = intelligenceMap.get(trans.description)!;
+      else if (intelligenceMap.has(this.sanitizeData(trans.description))) {
+        const intel = intelligenceMap.get(this.sanitizeData(trans.description))!;
         categoryName = intel.category;
         subCategoryName = intel.subCategory || 'Geral';
         confidence = Number(intel.confidence);
@@ -729,6 +730,7 @@ Empresa: ${description}
       .replace(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g, "[CNPJ]")
       .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[EMAIL]")
       .replace(/\b\d{10,}\b/g, "[NUM_CONTA]")
+      .replace(/\s*\d{2}\/\d{2}\s*$/, "")
       .trim();
   }
 }

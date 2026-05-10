@@ -79,7 +79,7 @@ export class TransactionAIService {
       return JSON.parse(jsonStr) as ExtractedTransaction[];
     } catch (error) {
       this.logger?.error({ error }, "Error extracting transactions via AI");
-      return []; // Retorna vazio em caso de erro crítico para não quebrar o fluxo
+      return [];
     }
   }
 
@@ -88,7 +88,6 @@ export class TransactionAIService {
    * Prioriza dados históricos para manter a consistência.
    */
   async findHistoricalMatch(userId: string, description: string): Promise<CategorizationResult | null> {
-    // Normalização para busca: remove caracteres especiais e converte para uppercase
     const normalizedDescription = description
       .replace(/[^a-zA-Z0-9\s]/g, '')
       .trim()
@@ -124,44 +123,161 @@ export class TransactionAIService {
     return null;
   }
 
+  // ─── PRIVATE HELPERS ────────────────────────────────────────────────────────
+
+  /** Melhoria 3: Constrói Maps O(1) para resolução de categorias por nome. */
+  private buildCategoryMaps(categories: ExistingCategory[]) {
+    const mainCatByName = new Map(
+      categories.filter(c => !c.parent_id).map(c => [c.name, c])
+    );
+    const subCatByKey = new Map(
+      categories.filter(c => c.parent_id).map(c => [`${c.name}::${c.parent_id}`, c])
+    );
+    return { mainCatByName, subCatByKey };
+  }
+
+  /** Melhoria 3: Resolve IDs de categoria/subcategoria via Maps O(1). */
+  private resolveCategoryIds(
+    categoryName: string,
+    subCategoryName: string,
+    mainCatByName: Map<string, ExistingCategory>,
+    subCatByKey: Map<string, ExistingCategory>
+  ): { categoryId?: string; subCategoryId?: string } {
+    const cat = mainCatByName.get(categoryName);
+    if (!cat) return {};
+    const subCat = subCatByKey.get(`${subCategoryName}::${cat.id}`);
+    return { categoryId: cat.id, subCategoryId: subCat?.id };
+  }
+
+  /** Melhoria 4: Pré-computa a string de categorias para reutilização nos prompts. */
+  private buildDirectCategorizationBlock(categories: ExistingCategory[]): string {
+    const mainCategories = categories.filter(c => !c.parent_id);
+    const subCategories = categories.filter(c => c.parent_id);
+    return `Categorias Pai disponíveis (USE APENAS ESTAS):
+${mainCategories.map(c => `- ${c.name} (ID: ${c.id})`).join('\n')}
+
+Subcategorias disponíveis (USE APENAS ESTAS):
+${subCategories.map(s => {
+      const parent = mainCategories.find(m => m.id === s.parent_id);
+      return `- ${s.name} (ID: ${s.id}, Categoria Pai: ${parent?.name || 'Desconhecida'})`;
+    }).join('\n')}`;
+  }
+
   /**
-   * Categoriza um lote de transações usando um esquema híbrido:
-   * 1. Cache em memória para o mesmo lote (mesma descrição).
-   * 2. Histórico no banco de dados (última classificação daquela descrição).
-   * 3. IA como fallback final.
+   * Melhoria 1: Categoriza múltiplas transações em uma única chamada de IA.
+   * Retorna Map vazio em caso de falha (fallback para chamadas individuais).
+   */
+  private async categorizeWithBatchPrompt(
+    transactions: ExtractedTransaction[],
+    categoryBlock: string
+  ): Promise<Map<string, CategorizationResult>> {
+    if (transactions.length === 0) return new Map();
+
+    const prompt = `
+      Você é um Especialista em Classificação Transacional Financeira, focado em alta precisão e padronização de dados bancários.
+      Sua tarefa é categorizar MÚLTIPLAS transações financeiras em uma única resposta.
+
+      ${categoryBlock}
+
+      DIRETRIZES DE OPERAÇÃO:
+      1. Categorize cada transação usando APENAS as categorias fornecidas acima.
+      2. RESTRIÇÃO DE SEGURANÇA: NÃO invente categorias fora da lista fornecida.
+      3. Se a transação for ambígua ou o estabelecimento for desconhecido, utilize "Outros" e "Outros/Não Classificado".
+      4. Você DEVE retornar EXATAMENTE um array JSON com um objeto por transação na ordem dos índices:
+      [
+        {
+          "index": number,
+          "categoryId": "string ou null",
+          "categoryName": "string",
+          "subCategoryId": "string ou null",
+          "subCategoryName": "string",
+          "confidence": number (de 0 a 1)
+        }
+      ]
+      Não adicione texto explicativo, apenas o array JSON.
+
+      Transações para categorizar:
+      ${JSON.stringify(transactions.map((t, i) => ({
+      index: i,
+      description: t.description,
+      amount: (t.amount / 100).toFixed(2)
+    })), null, 2)}
+    `;
+
+    try {
+      const { text: responseText, provider, durationMs } = await aiAdapter.generate(prompt, { format: 'json' });
+      this.logger?.info({ provider, durationMs, count: transactions.length }, 'Batch AI prompt completed');
+
+      const jsonStart = responseText.indexOf('[');
+      const jsonEnd = responseText.lastIndexOf(']');
+      if (jsonStart === -1 || jsonEnd === -1) throw new Error('No JSON array in batch AI response');
+
+      const parsed: Array<CategorizationResult & { index: number }> = JSON.parse(
+        responseText.substring(jsonStart, jsonEnd + 1)
+      );
+
+      const resultMap = new Map<string, CategorizationResult>();
+      for (const item of parsed) {
+        const trans = transactions[item.index];
+        if (trans) {
+          resultMap.set(trans.description, {
+            categoryId: item.categoryId,
+            categoryName: item.categoryName || 'Outros',
+            subCategoryId: item.subCategoryId,
+            subCategoryName: item.subCategoryName || 'Outros/Não Classificado',
+            confidence: item.confidence ?? 0,
+            source: 'ai_generated',
+          });
+        }
+      }
+      return resultMap;
+    } catch (error) {
+      this.logger?.warn({ error, count: transactions.length }, 'Batch AI prompt failed, falling back to individual calls');
+      return new Map();
+    }
+  }
+
+  // ─── PUBLIC METHODS ──────────────────────────────────────────────────────────
+
+  /**
+   * Categoriza um lote de transações usando esquema híbrido de cache em camadas:
+   * 1. Cache de lote em memória (duplicatas no mesmo upload)
+   * 2. Histórico no banco de dados (classificações anteriores do usuário)
+   * 3. CompanyIntelligence pré-carregado em lote (evita N queries individuais)
+   * 4. Prompt de IA em lote para todas as transações novas (1 chamada para N transações)
+   * 5. Chamadas individuais de IA como fallback (se o prompt em lote falhar)
    */
   async categorizeTransactionsBatch(
     transactions: ExtractedTransaction[],
     userId: string,
+    _unused: unknown,
     categories: ExistingCategory[]
   ): Promise<CategorizedResult[]> {
     const startTime = performance.now();
     const results: CategorizedResult[] = [];
-    const batchCache = new Map<string, { categoryName: string, subCategoryName: string, categoryId?: string, subCategoryId?: string }>();
+    const batchCache = new Map<string, { categoryName: string; subCategoryName: string; categoryId?: string; subCategoryId?: string }>();
 
-    // Otimização: Buscar histórico para todas as descrições únicas de uma vez só
+    // Melhoria 3: Maps O(1) para resolução de IDs de categoria
+    const { mainCatByName, subCatByKey } = this.buildCategoryMaps(categories);
+
+    // Melhoria 4: String de categorias pré-computada para reutilização em todos os prompts
+    const categoryBlock = this.buildDirectCategorizationBlock(categories);
+
     const uniqueDescriptions = Array.from(new Set(transactions.map(t => t.description)));
 
     this.logger?.info(
-      {
-        totalTransactions: transactions.length,
-        uniqueDescriptions: uniqueDescriptions.length,
-        descriptions: uniqueDescriptions.slice(0, 3) // primeiras 3 para logging
-      },
+      { totalTransactions: transactions.length, uniqueDescriptions: uniqueDescriptions.length, descriptions: uniqueDescriptions.slice(0, 3) },
       'Starting batch categorization'
     );
 
+    // Carrega histórico do usuário em uma única query
     const historicalData = await prisma.transaction.findMany({
-      where: {
-        userId,
-        description: { in: uniqueDescriptions }
-      },
+      where: { userId, description: { in: uniqueDescriptions } },
       select: { description: true, category: true, subCategory: true },
       orderBy: { transactionDate: 'desc' }
     });
 
-    // Mapear o histórico mais recente para cada descrição
-    const historyMap = new Map<string, { categoryName: string, subCategoryName: string }>();
+    const historyMap = new Map<string, { categoryName: string; subCategoryName: string }>();
     for (const item of historicalData) {
       if (!historyMap.has(item.description)) {
         historyMap.set(item.description, {
@@ -171,126 +287,135 @@ export class TransactionAIService {
       }
     }
 
+    // Melhoria 2: Pré-carrega CompanyIntelligence em lote (evita N queries individuais no loop)
+    const descriptionsNeedingAI = uniqueDescriptions.filter(d => !historyMap.has(d));
+    const preloadedIntel = await prisma.companyIntelligence.findMany({
+      where: { rawDescription: { in: descriptionsNeedingAI } }
+    });
+    const intelligenceMap = new Map(preloadedIntel.map(i => [i.rawDescription, i]));
+
     this.logger?.info(
       {
         historicalHits: historyMap.size,
-        totalUniqueDescriptions: uniqueDescriptions.length,
-        missingFromHistory: uniqueDescriptions.length - historyMap.size
+        intelligencePreloaded: intelligenceMap.size,
+        candidatesForBatchAI: descriptionsNeedingAI.length - intelligenceMap.size
       },
-      'Historical data lookup completed'
+      'Pre-load phase completed'
     );
 
-    // Processamento em lotes para a IA (se necessário) para evitar sobrecarga
-    const CONCURRENCY = 3;
+    // Melhoria 1: Envia todas as transações novas para IA em uma única chamada
+    const uniqueTransForBatchAI = descriptionsNeedingAI
+      .filter(d => !intelligenceMap.has(d))
+      .map(d => transactions.find(t => t.description === d)!)
+      .filter(Boolean);
+
+    const batchAIResults = await this.categorizeWithBatchPrompt(uniqueTransForBatchAI, categoryBlock);
+
+    // Loop principal — a maioria das transações já tem resultado pré-computado
     let aiCallsCount = 0;
     let cacheHitsCount = 0;
     let historyHitsCount = 0;
+    let intelligenceHitsCount = 0;
+    let batchAIHitsCount = 0;
 
-    for (let i = 0; i < transactions.length; i += CONCURRENCY) {
-      const batch = transactions.slice(i, i + CONCURRENCY);
-      this.logger?.info({ batchIndex: Math.floor(i / CONCURRENCY), batchSize: batch.length }, 'Processing batch sequentially');
+    for (const trans of transactions) {
+      let categoryName = 'Outros';
+      let subCategoryName = 'Geral';
+      let categoryId: string | undefined;
+      let subCategoryId: string | undefined;
+      let confidence = 1.0;
 
-      // ⚠️ IMPORTANTE: Processar SEQUENCIALMENTE dentro do lote para que o cache funcione
-      // Se usássemos Promise.all(), as transações duplicadas no mesmo lote não seriam detectadas
-      const batchResults = [];
-      for (const trans of batch) {
-        let categoryName = 'Outros';
-        let subCategoryName = 'Geral';
-        let categoryId: string | undefined = undefined;
-        let subCategoryId: string | undefined = undefined;
-        let confidence = 1.0;
-        let source = 'ai';
+      // 1. Cache de lote (mesma descrição no mesmo upload)
+      if (batchCache.has(trans.description)) {
+        const cached = batchCache.get(trans.description)!;
+        ({ categoryName, subCategoryName, categoryId, subCategoryId } = cached);
+        cacheHitsCount++;
+        this.logger?.info({ description: trans.description, categoryName, source: 'batch-cache' }, 'Transaction categorized from BATCH CACHE');
+      }
+      // 2. Histórico do banco de dados
+      else if (historyMap.has(trans.description)) {
+        const historical = historyMap.get(trans.description)!;
+        ({ categoryName, subCategoryName } = historical);
+        historyHitsCount++;
+        ({ categoryId, subCategoryId } = this.resolveCategoryIds(categoryName, subCategoryName, mainCatByName, subCatByKey));
+        batchCache.set(trans.description, { categoryName, subCategoryName, categoryId, subCategoryId });
+        this.logger?.info({ description: trans.description, categoryName, source: 'history' }, 'Transaction categorized from HISTORICAL DATA');
+      }
+      // 3. CompanyIntelligence pré-carregado
+      else if (intelligenceMap.has(trans.description)) {
+        const intel = intelligenceMap.get(trans.description)!;
+        categoryName = intel.category;
+        subCategoryName = intel.subCategory || 'Geral';
+        confidence = Number(intel.confidence);
+        intelligenceHitsCount++;
+        ({ categoryId, subCategoryId } = this.resolveCategoryIds(categoryName, subCategoryName, mainCatByName, subCatByKey));
+        batchCache.set(trans.description, { categoryName, subCategoryName, categoryId, subCategoryId });
 
-        // 1. Verificar Cache de Lote (mesmo estabelecimento no mesmo upload)
-        if (batchCache.has(trans.description)) {
-          const cached = batchCache.get(trans.description)!;
-          categoryName = cached.categoryName;
-          subCategoryName = cached.subCategoryName;
-          categoryId = cached.categoryId;
-          subCategoryId = cached.subCategoryId;
-          source = 'batch-cache';
-          cacheHitsCount++;
+        const cleanDesc = this.sanitizeData(trans.description);
+        const hash = transactionCacheService.generateHash(cleanDesc);
+        transactionCacheService.save(hash, cleanDesc, categoryName, subCategoryName, confidence)
+          .catch(err => this.logger?.warn({ err }, 'Failed to save intelligence hit to TransactionCache'));
 
-          this.logger?.info(
-            { description: trans.description, categoryName, source },
-            'Transaction categorized from BATCH CACHE (duplicate in same upload)'
-          );
-        }
-        // 2. Usar Histórico pré-carregado do banco
-        else if (historyMap.has(trans.description)) {
-          const historical = historyMap.get(trans.description)!;
-          categoryName = historical.categoryName;
-          subCategoryName = historical.subCategoryName;
-          source = 'history';
-          historyHitsCount++;
+        this.logger?.info({ description: trans.description, categoryName, confidence }, 'Transaction categorized from pre-loaded COMPANY INTELLIGENCE');
+      }
+      // 4. Resultado do prompt em lote de IA
+      else if (batchAIResults.has(trans.description)) {
+        const aiResult = batchAIResults.get(trans.description)!;
+        categoryName = aiResult.categoryName;
+        subCategoryName = aiResult.subCategoryName || 'Geral';
+        confidence = aiResult.confidence;
 
-          // Tentar encontrar os IDs das categorias correspondentes nos nomes do histórico
-          const cat = categories.find(c => c.name === categoryName && !c.parent_id);
-          if (cat) {
-            categoryId = cat.id;
-            const subCat = categories.find(c => c.name === subCategoryName && c.parent_id === cat.id);
-            if (subCat) subCategoryId = subCat.id;
-          }
+        const resolved = this.resolveCategoryIds(categoryName, subCategoryName, mainCatByName, subCatByKey);
+        categoryId = aiResult.categoryId || resolved.categoryId;
+        subCategoryId = aiResult.subCategoryId || resolved.subCategoryId;
 
-          batchCache.set(trans.description, { categoryName, subCategoryName, categoryId, subCategoryId });
+        batchAIHitsCount++;
+        batchCache.set(trans.description, { categoryName, subCategoryName, categoryId, subCategoryId });
 
-          this.logger?.info(
-            { description: trans.description, categoryName, source },
-            'Transaction categorized from HISTORICAL DATA'
-          );
-        }
-        // 3. Caso não tenha no histórico, usar IA
-        else {
-          this.logger?.info(
-            { description: trans.description },
-            'Calling AI for categorization (no cache/history found)'
-          );
+        const cleanDesc = this.sanitizeData(trans.description);
+        const hash = transactionCacheService.generateHash(cleanDesc);
+        transactionCacheService.save(hash, cleanDesc, categoryName, subCategoryName, confidence)
+          .catch(err => this.logger?.warn({ err }, 'Failed to save batch AI result to TransactionCache'));
 
-          const aiResult = await this.categorizeTransaction(
-            trans.description,
-            trans.amount,
-            categories,
-          );
-          categoryName = aiResult.categoryName;
-          subCategoryName = aiResult.subCategoryName || 'Geral';
-          categoryId = aiResult.categoryId || undefined;
-          subCategoryId = aiResult.subCategoryId || undefined;
-          confidence = aiResult.confidence;
-          aiCallsCount++;
-
-          // Alimentar o cache de lote
-          batchCache.set(trans.description, { categoryName, subCategoryName, categoryId, subCategoryId });
-
-          this.logger?.info(
-            { description: trans.description, categoryName, confidence, source: 'ai-provider' },
-            'Transaction categorized via AI'
-          );
-        }
-
-        const transactionType: 'income' | 'expense' = (trans as any).type || (trans.amount >= 0 ? 'income' : 'expense');
-
-        batchResults.push({
-          ...trans,
-          categoryName,
-          subCategoryName,
-          categoryId,
-          subCategoryId,
-          confidence,
-          type: transactionType,
-        });
+        this.logger?.info({ description: trans.description, categoryName, confidence }, 'Transaction categorized from BATCH AI');
+      }
+      // 5. Fallback: chamada individual de IA (quando o prompt em lote falhou)
+      else {
+        this.logger?.info({ description: trans.description }, 'Calling individual AI (batch AI fallback)');
+        const aiResult = await this.categorizeTransaction(trans.description, trans.amount, categories, categoryBlock);
+        categoryName = aiResult.categoryName;
+        subCategoryName = aiResult.subCategoryName || 'Geral';
+        categoryId = aiResult.categoryId;
+        subCategoryId = aiResult.subCategoryId;
+        confidence = aiResult.confidence;
+        aiCallsCount++;
+        batchCache.set(trans.description, { categoryName, subCategoryName, categoryId, subCategoryId });
       }
 
-      results.push(...batchResults);
+      const transactionType: 'income' | 'expense' = (trans as any).type || (trans.amount >= 0 ? 'income' : 'expense');
+      results.push({
+        ...trans,
+        categoryName,
+        subCategoryName,
+        categoryId,
+        subCategoryId,
+        confidence,
+        type: transactionType,
+      });
     }
 
     this.logger?.info(
       {
         totalTransactions: transactions.length,
-        aiCallsMade: aiCallsCount,
+        batchAIHits: batchAIHitsCount,
+        individualAICalls: aiCallsCount,
+        intelligenceHits: intelligenceHitsCount,
         cacheHitCount: cacheHitsCount,
         historyHitCount: historyHitsCount,
-        totalOptimized: cacheHitsCount + historyHitsCount,
-        optimizationPercentage: transactions.length > 0 ? Math.round(((cacheHitsCount + historyHitsCount) / transactions.length) * 100) : 0,
+        totalOptimized: cacheHitsCount + historyHitsCount + intelligenceHitsCount + batchAIHitsCount,
+        optimizationPercentage: transactions.length > 0
+          ? Math.round(((cacheHitsCount + historyHitsCount + intelligenceHitsCount + batchAIHitsCount) / transactions.length) * 100)
+          : 0,
         totalDurationMs: Math.round(performance.now() - startTime)
       },
       '✅ OPTIMIZATION SUMMARY: Batch categorization completed'
@@ -300,16 +425,25 @@ export class TransactionAIService {
   }
 
   /**
-   * Recebe os dados brutos de um extrato via PDF ou CSV extraídos previamente,
-   * higieniza e envia para a IA classificar em Categoria e Subcategoria.
-   * Implementa fluxo de fallback via CNAE se a confiança for baixa.
+   * Categoriza uma única transação com fallback em cadeia:
+   * cache exato → cache fuzzy → IA direta → CNAE fallback.
+   * Aceita categoryPromptBlock pré-computado para evitar rebuild quando chamado em lote.
    */
-  async categorizeTransaction(rawDescription: string, rawAmount: number, existingCategories: ExistingCategory[]): Promise<CategorizationResult> {
+  async categorizeTransaction(
+    rawDescription: string,
+    rawAmount: number,
+    existingCategories: ExistingCategory[],
+    categoryPromptBlock?: string
+  ): Promise<CategorizationResult> {
     const cleanedDescription = this.sanitizeData(rawDescription);
     const hash = transactionCacheService.generateHash(cleanedDescription);
 
-    // 1. EXACT CACHE MATCH
-    const exactHit = await transactionCacheService.getExact(hash);
+    // Melhoria 5: Lookups de cache em paralelo (economiza uma viagem serial ao banco)
+    const [exactHit, similarHit] = await Promise.all([
+      transactionCacheService.getExact(hash),
+      transactionCacheService.getSimilar(cleanedDescription)
+    ]);
+
     if (exactHit) {
       this.logger?.info({ description: cleanedDescription, category: exactHit.category }, 'TransactionCache: exact match');
       const result: CategorizationResult = {
@@ -327,8 +461,6 @@ export class TransactionAIService {
       return result;
     }
 
-    // 2. SIMILAR CACHE MATCH (first-word fuzzy)
-    const similarHit = await transactionCacheService.getSimilar(cleanedDescription);
     if (similarHit) {
       this.logger?.info({ description: cleanedDescription, category: similarHit.category }, 'TransactionCache: similar match');
       const result: CategorizationResult = {
@@ -346,15 +478,17 @@ export class TransactionAIService {
       return result;
     }
 
-    // 3. TENTATIVA DIRETA DE CATEGORIZAÇÃO VIA IA
-    let result = await this.tryDirectCategorization(cleanedDescription, rawAmount, existingCategories);
+    // Melhoria 4: Reutiliza block pré-computado ou constrói sob demanda
+    const promptBlock = categoryPromptBlock ?? this.buildDirectCategorizationBlock(existingCategories);
 
-    // 4. SE A CONFIANÇA FOR BAIXA OU CATEGORIA FOR "OUTROS", USA O FALLBACK VIA CNAE
+    // 3. Categorização direta via IA
+    let result = await this.tryDirectCategorization(cleanedDescription, rawAmount, promptBlock);
+
+    // 4. Fallback CNAE para resultados de baixa confiança
     if (result.confidence < 0.7 || result.categoryName === "Outros") {
       this.logger?.info({ description: cleanedDescription, initialConfidence: result.confidence }, "Low confidence in direct categorization. Starting CNAE fallback flow.");
 
       try {
-        // 4.1 VERIFICAR CACHE GLOBAL DE INTELIGÊNCIA (CNAE)
         const cachedIntel = await prisma.companyIntelligence.findUnique({
           where: { rawDescription: cleanedDescription }
         });
@@ -382,7 +516,6 @@ export class TransactionAIService {
           return intelResult;
         }
 
-        // 4.2 SE NÃO HOUVER NO CACHE, SEGUE COM O FLUXO DE IA
         const companyInfo = await this.getCompanyCnaeInfo(cleanedDescription);
 
         if (companyInfo && companyInfo.cnae) {
@@ -426,7 +559,7 @@ export class TransactionAIService {
       }
     }
 
-    // 5. PERSISTIR RESULTADO NO TRANSACTION CACHE
+    // 5. Persiste resultado no TransactionCache
     result.source = 'ai_generated';
     transactionCacheService.save(hash, cleanedDescription, result.categoryName, result.subCategoryName, result.confidence)
       .catch(err => this.logger?.warn({ err }, 'Failed to save to TransactionCache'));
@@ -435,12 +568,13 @@ export class TransactionAIService {
   }
 
   /**
-   * Tenta categorizar diretamente a descrição.
+   * Categoriza uma transação diretamente via IA usando o block de categorias pré-computado.
    */
-  private async tryDirectCategorization(description: string, amount: number, categories: ExistingCategory[]): Promise<CategorizationResult> {
-    const mainCategories = categories.filter(c => !c.parent_id);
-    const subCategories = categories.filter(c => c.parent_id);
-
+  private async tryDirectCategorization(
+    description: string,
+    amount: number,
+    categoryBlock: string
+  ): Promise<CategorizationResult> {
     const prompt = `
       Você é um Especialista em Classificação Transacional Financeira, focado em alta precisão e padronização de dados bancários.
       Sua tarefa é identificar a Categoria (Pai) e a Subcategoria (Filha) mais adequadas para a transação abaixo.
@@ -448,14 +582,7 @@ export class TransactionAIService {
       Estabelecimento/Descrição: "${description}"
       Valor: R$ ${(amount / 100).toFixed(2)}
 
-      Categorias Pai disponíveis (USE APENAS ESTAS):
-      ${mainCategories.map(c => `- ${c.name} (ID: ${c.id})`).join('\n')}
-
-      Subcategorias disponíveis (USE APENAS ESTAS):
-      ${subCategories.map(s => {
-      const parent = mainCategories.find(m => m.id === s.parent_id);
-      return `- ${s.name} (ID: ${s.id}, Categoria Pai: ${parent?.name || 'Desconhecida'})`;
-    }).join('\n')}
+      ${categoryBlock}
 
       DIRETRIZES DE OPERAÇÃO:
       1. Escolha a Categoria Pai e a Subcategoria mais apropriadas da lista fornecida.
@@ -482,7 +609,7 @@ export class TransactionAIService {
   }
 
   /**
-   * Localiza CNPJ e CNAE da empresa (Prompt sugerido pelo usuário).
+   * Localiza CNPJ e CNAE da empresa para enriquecer a categorização.
    */
   private async getCompanyCnaeInfo(description: string): Promise<{ nome: string, cnpj: string, cnae: string } | null> {
     const prompt = `
@@ -565,7 +692,6 @@ Empresa: ${description}
       const { text: responseText } = await aiAdapter.generate(prompt, { format: 'json' });
       const result = this.parseAIResponse(responseText.trim());
 
-      // Validação: garantir que a categoria existe de fato
       const cat = existingCategories.find(c => c.name === result.categoryName && !c.parent_id);
       if (cat) {
         result.categoryId = cat.id;
@@ -579,9 +705,8 @@ Empresa: ${description}
     }
   }
 
-
   /**
-   * Helper para extrair JSON da resposta da IA (limpeza de blocos de código)
+   * Extrai e valida JSON da resposta da IA.
    */
   private parseAIResponse(responseText: string): CategorizationResult {
     const jsonStart = responseText.indexOf('{');
@@ -596,7 +721,7 @@ Empresa: ${description}
   }
 
   /**
-   * Remove padrões sensíveis comuns (CPFs, e-mails, telefones, números longos)
+   * Remove padrões sensíveis comuns (CPFs, e-mails, telefones, números longos).
    */
   private sanitizeData(text: string): string {
     return text

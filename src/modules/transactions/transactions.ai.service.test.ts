@@ -17,6 +17,7 @@ jest.mock('../../lib/prisma', () => ({
     },
     companyIntelligence: {
       findUnique: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
       upsert: jest.fn(),
     },
     transactionCache: {
@@ -310,15 +311,18 @@ describe('TransactionAIService', () => {
         { description: 'Droga Raia', category: 'Saúde', subCategory: 'Farmácia' }
       ]);
 
-      // IA chamada para Ifood
-      const mockJson = `{
-        "categoryId": null,
-        "categoryName": "Alimentação",
-        "subCategoryId": null,
-        "subCategoryName": "Delivery",
-        "confidence": 0.9
-      }`;
-      (aiAdapter.generate as jest.Mock).mockResolvedValueOnce({ text: mockJson, provider: 'ollama' });
+      // Prompt em lote de IA retorna array com classificação do Ifood
+      const mockBatchJson = `[
+        {
+          "index": 0,
+          "categoryId": null,
+          "categoryName": "Alimentação",
+          "subCategoryId": null,
+          "subCategoryName": "Delivery",
+          "confidence": 0.9
+        }
+      ]`;
+      (aiAdapter.generate as jest.Mock).mockResolvedValueOnce({ text: mockBatchJson, provider: 'ollama' });
 
       const results = await service.categorizeTransactionsBatch(transactions, 'user-1', null, mockCategories);
 

@@ -17,9 +17,10 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import { Plus, Search, Filter, ArrowUpRight, ArrowDownRight, Pencil, Check } from "lucide-react";
+import { Plus, Search, Filter, ArrowUpRight, ArrowDownRight, Pencil } from "lucide-react";
 import { transactions as mockTransactions, categories, formatCurrency, formatDate } from "@/lib/mock-data";
-import { useState, useMemo } from "react";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
+import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction } from "@/hooks/useTransactions";
 import { useToast } from "@/hooks/use-toast";
@@ -36,6 +37,17 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Trash2 } from "lucide-react";
 import { Transaction as DbTransaction } from "@/hooks/useTransactions";
+
+const CATEGORY_COLORS = [
+  'hsl(217, 71%, 45%)',
+  'hsl(160, 60%, 40%)',
+  'hsl(38, 90%, 55%)',
+  'hsl(280, 55%, 55%)',
+  'hsl(10, 75%, 55%)',
+  'hsl(195, 65%, 45%)',
+  'hsl(330, 60%, 55%)',
+  'hsl(90, 50%, 45%)',
+];
 
 // Unified shape used by UI
 interface DisplayTransaction {
@@ -64,36 +76,140 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
   };
 }
 
-function TransactionDetailPanel({ transaction, open, onClose }: {
+function EditTransactionDrawer({ transaction, open, onClose }: {
   transaction: DisplayTransaction | null; open: boolean; onClose: () => void;
 }) {
+  const updateTx = useUpdateTransaction();
+  const { toast } = useToast();
+  const [desc, setDesc] = useState('');
+  const [amount, setAmount] = useState('');
+  const [type, setType] = useState<'income' | 'expense'>('expense');
+  const [category, setCategory] = useState('');
+  const [subCategory, setSubCategory] = useState('');
+  const [date, setDate] = useState('');
+  const [account, setAccount] = useState('');
+  const [status, setStatus] = useState<'confirmed' | 'pending' | 'review'>('confirmed');
+
+  useEffect(() => {
+    if (transaction) {
+      setDesc(transaction.description);
+      setAmount(String(transaction.amount).replace('.', ','));
+      setType(transaction.type);
+      setCategory(transaction.category);
+      setSubCategory(transaction.subCategory || '');
+      setDate(transaction.date.slice(0, 10));
+      setAccount(transaction.account || '');
+      setStatus(transaction.status === 'review' ? 'review' : transaction.status === 'pending' ? 'pending' : 'confirmed');
+    }
+  }, [transaction]);
+
+  const handleSave = async () => {
+    if (!desc || !amount || !category) {
+      toast({ title: "Preencha todos os campos obrigatórios", variant: "destructive" });
+      return;
+    }
+    try {
+      await updateTx.mutateAsync({
+        id: transaction!.id,
+        description: desc,
+        amount: parseFloat(amount.replace(',', '.')),
+        type,
+        category,
+        subCategory: subCategory || null,
+        transactionDate: date,
+        account: account || null,
+        status,
+      });
+      toast({ title: "Transação atualizada com sucesso!" });
+      onClose();
+    } catch {
+      toast({ title: "Erro ao atualizar transação", variant: "destructive" });
+    }
+  };
+
   if (!transaction) return null;
+
   return (
     <Sheet open={open} onOpenChange={onClose}>
       <SheetContent>
         <SheetHeader>
-          <SheetTitle className="font-heading">Detalhes da Transação</SheetTitle>
-          <SheetDescription>Informações completas da movimentação</SheetDescription>
+          <SheetTitle className="font-heading">Editar Transação</SheetTitle>
+          <SheetDescription>Atualize as informações da movimentação</SheetDescription>
         </SheetHeader>
         <div className="mt-6 space-y-4">
-          <div className="p-4 rounded-lg bg-secondary/50">
-            <p className={`text-2xl font-heading font-bold ${transaction.type === 'income' ? 'text-positive' : 'text-negative'}`}>
-              {transaction.type === 'income' ? '+' : '-'}{formatCurrency(transaction.amount)}
-            </p>
+          <div>
+            <Label>Descrição *</Label>
+            <Input placeholder="Ex: Supermercado" className="mt-1" value={desc} onChange={e => setDesc(e.target.value)} />
           </div>
-          {[
-            ['Descrição', transaction.description],
-            ['Categoria', transaction.category],
-            ['Subcategoria', transaction.subCategory || 'Geral'],
-            ['Data', formatDate(transaction.date)],
-            ['Conta', transaction.account],
-            ['Status', transaction.status === 'confirmed' ? 'Confirmada' : transaction.status === 'pending' ? 'Pendente' : 'Em revisão'],
-          ].map(([label, value]) => (
-            <div key={label as string}>
-              <Label className="text-xs text-muted-foreground">{label}</Label>
-              <p className="text-sm font-medium text-foreground">{value}</p>
-            </div>
-          ))}
+          <div>
+            <Label>Valor (R$) *</Label>
+            <Input type="text" inputMode="decimal" placeholder="0,00" className="mt-1" value={amount} onChange={e => setAmount(e.target.value)} />
+          </div>
+          <div>
+            <Label>Tipo</Label>
+            <Select value={type} onValueChange={v => setType(v as 'income' | 'expense')}>
+              <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="income">Receita</SelectItem>
+                <SelectItem value="expense">Despesa</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label>Categoria *</Label>
+            <Select value={category} onValueChange={setCategory}>
+              <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {categories.filter(c => !c.parentId).map(c => (
+                  <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label>Subcategoria</Label>
+            <Select value={subCategory} onValueChange={setSubCategory}>
+              <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
+              <SelectContent>
+                {categories
+                  .filter(c => {
+                    const parent = categories.find(m => m.name === category);
+                    return c.parentId === parent?.id;
+                  })
+                  .map(c => (
+                    <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                  ))}
+                <SelectItem value="Geral">Geral</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label>Data</Label>
+            <DateInput className="mt-1" value={date} onChange={e => setDate(e.target.value)} />
+          </div>
+          <div>
+            <Label>Conta</Label>
+            <Select value={account} onValueChange={setAccount}>
+              <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
+              <SelectContent>
+                {['Nubank', 'Itaú', 'Inter', 'XP'].map(a => <SelectItem key={a} value={a}>{a}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label>Status</Label>
+            <Select value={status} onValueChange={v => setStatus(v as 'confirmed' | 'pending' | 'review')}>
+              <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="confirmed">Confirmada</SelectItem>
+                <SelectItem value="pending">Pendente</SelectItem>
+                <SelectItem value="review">Em revisão</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Button className="w-full mt-4" onClick={handleSave} disabled={updateTx.isPending}>
+            {updateTx.isPending ? 'Salvando...' : 'Salvar Alterações'}
+          </Button>
         </div>
       </SheetContent>
     </Sheet>
@@ -218,24 +334,23 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
 
 export default function Transactions() {
   const { user } = useAuth();
-  const updateTx = useUpdateTransaction();
   const deleteTx = useDeleteTransaction();
   const { toast } = useToast();
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [subCategoryFilter, setSubCategoryFilter] = useState('all');
+  const [accountFilter, setAccountFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [selectedTx, setSelectedTx] = useState<DisplayTransaction | null>(null);
   const [showNew, setShowNew] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editCategory, setEditCategory] = useState('');
   const [selectedMonth, setSelectedMonth] = useState<string>(String(new Date().getMonth() + 1));
   const [selectedYear, setSelectedYear] = useState<string>(String(new Date().getFullYear()));
-  
+
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
 
-  const { data: dbTransactionsResponse, isLoading } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, search);
-  const { data: summaryResponse } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, search);
+  const { data: dbTransactionsResponse, isLoading } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
+  const { data: summaryResponse } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
 
   const isLoggedIn = !!user;
   const loading = isLoggedIn ? isLoading : false;
@@ -296,18 +411,6 @@ export default function Transactions() {
   }, [filtered, isLoggedIn, summaryResponse]);
 
 
-  const handleSaveCategory = async (txId: string) => {
-    if (isLoggedIn) {
-      try {
-        await updateTx.mutateAsync({ id: txId, category: editCategory });
-        toast({ title: "Categoria atualizada!" });
-      } catch {
-        toast({ title: "Erro ao atualizar", variant: "destructive" });
-      }
-    }
-    setEditingId(null);
-  };
-
   const handleDelete = async (id: string) => {
     try {
       await deleteTx.mutateAsync(id);
@@ -350,20 +453,47 @@ export default function Transactions() {
             </Select>
 
 
-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+            <Select
+              value={categoryFilter}
+              onValueChange={v => { setCategoryFilter(v); setSubCategoryFilter('all'); }}
+            >
               <SelectTrigger className="w-[160px]">
                 <Filter className="h-3 w-3 mr-1" />
                 <SelectValue placeholder="Categoria" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todas</SelectItem>
+                <SelectItem value="all">Todas categorias</SelectItem>
                 {categories.filter(c => !c.parentId).map(c => (
                   <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            <Select value={subCategoryFilter} onValueChange={setSubCategoryFilter}>
+              <SelectTrigger className="w-[160px]"><SelectValue placeholder="Subcategoria" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas subcategorias</SelectItem>
+                {(categoryFilter === 'all'
+                  ? categories.filter(c => !!c.parentId)
+                  : categories.filter(c => {
+                      const parent = categories.find(m => m.name === categoryFilter);
+                      return c.parentId === parent?.id;
+                    })
+                ).map(c => (
+                  <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={accountFilter} onValueChange={setAccountFilter}>
+              <SelectTrigger className="w-[140px]"><SelectValue placeholder="Conta" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas contas</SelectItem>
+                {['Nubank', 'Itaú', 'Inter', 'XP'].map(a => (
+                  <SelectItem key={a} value={a}>{a}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Select value={typeFilter} onValueChange={setTypeFilter}>
-              <SelectTrigger className="w-[140px]"><SelectValue placeholder="Tipo" /></SelectTrigger>
+              <SelectTrigger className="w-[130px]"><SelectValue placeholder="Tipo" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todos</SelectItem>
                 <SelectItem value="income">Receitas</SelectItem>
@@ -377,39 +507,71 @@ export default function Transactions() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Card className="md:col-span-1">
-            <CardContent className="p-4">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Gasto</p>
-              <p className="text-2xl font-bold text-negative mt-1">{formatCurrency(summary.totalExpenses)}</p>
-              <div className="flex items-center gap-2 mt-2">
-                <Badge variant="outline" className={`text-[10px] ${summary.balance >= 0 ? 'text-positive border-positive/20' : 'text-negative border-negative/20'}`}>
-                  Saldo: {formatCurrency(summary.balance)}
-                </Badge>
+          <Card className="md:col-span-1 flex flex-col justify-between">
+            <CardContent className="p-4 space-y-4">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Gasto</p>
+                <p className="text-2xl font-bold text-negative mt-1">{formatCurrency(summary.totalExpenses)}</p>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Recebido</p>
+                <p className="text-xl font-bold text-positive mt-1">{formatCurrency(summary.totalIncome)}</p>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Saldo</p>
+                <p className={`text-xl font-bold mt-1 ${summary.balance >= 0 ? 'text-positive' : 'text-negative'}`}>
+                  {formatCurrency(summary.balance)}
+                </p>
               </div>
             </CardContent>
           </Card>
 
-          <Card className="md:col-span-3 overflow-hidden">
-            <CardContent className="p-4 pb-1">
+          <Card className="md:col-span-3">
+            <CardContent className="p-4">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">Gastos por Categoria</p>
-              <div className="flex gap-4 overflow-x-auto pb-3 custom-scrollbar">
-                {summary.categoryBreakdown.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-2">Sem gastos no período</p>
-                ) : (
-                  summary.categoryBreakdown.map(cat => (
-                    <div key={cat.name} className="flex flex-col gap-1 min-w-fit pr-4 border-r last:border-0 border-secondary">
-                      <span className="text-xs font-medium text-foreground truncate max-w-[120px]">{cat.name}</span>
-                      <span className="text-sm font-bold text-foreground">{formatCurrency(cat.total)}</span>
-                      <div className="h-1 w-full bg-secondary rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-primary"
-                          style={{ width: `${Math.min(100, (cat.total / summary.totalExpenses) * 100)}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
+              {summary.categoryBreakdown.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-8 text-center">Sem gastos no período</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={Math.max(180, summary.categoryBreakdown.length * 38)}>
+                  <BarChart
+                    layout="vertical"
+                    data={summary.categoryBreakdown}
+                    margin={{ top: 0, right: 48, left: 8, bottom: 0 }}
+                  >
+                    <CartesianGrid horizontal={false} strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                    <XAxis
+                      type="number"
+                      tickFormatter={v => formatCurrency(v)}
+                      tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="name"
+                      width={110}
+                      tick={{ fontSize: 11, fill: 'hsl(var(--foreground))' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'hsl(var(--secondary))' }}
+                      formatter={(value: number) => [formatCurrency(value), 'Total']}
+                      contentStyle={{
+                        background: 'hsl(var(--card))',
+                        border: '1px solid hsl(var(--border))',
+                        borderRadius: '8px',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Bar dataKey="total" radius={[0, 4, 4, 0]} maxBarSize={28}>
+                      {summary.categoryBreakdown.map((_, i) => (
+                        <Cell key={i} fill={CATEGORY_COLORS[i % CATEGORY_COLORS.length]} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -442,7 +604,7 @@ export default function Transactions() {
                       <tr
                         key={tx.id}
                         className="border-b hover:bg-secondary/20 cursor-pointer transition-colors group"
-                        onClick={() => { if (!editingId) setSelectedTx(tx); }}
+                        onClick={() => setSelectedTx(tx)}
                       >
                         <td className="p-4 text-sm text-muted-foreground">{formatDate(tx.date)}</td>
                         <td className="p-4">
@@ -454,40 +616,12 @@ export default function Transactions() {
                           </div>
                         </td>
                         <td className="p-4">
-                          {editingId === tx.id ? (
-                            <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
-                              <div className="flex flex-col gap-1">
-                                <Select value={editCategory} onValueChange={setEditCategory}>
-                                  <SelectTrigger className="h-7 text-xs w-[120px]"><SelectValue /></SelectTrigger>
-                                  <SelectContent>
-                                    {categories.filter(c => !c.parentId).map(c => (
-                                      <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                              <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleSaveCategory(tx.id)}>
-                                <Check className="h-3 w-3" />
-                              </Button>
-                            </div>
-                          ) : (
-                            <div className="flex flex-col items-start gap-1">
-                              <div className="flex items-center gap-1">
-                                <Badge variant="secondary" className="text-[10px] font-normal px-1.5 h-4">{tx.category}</Badge>
-                                <Button
-                                  size="icon" variant="ghost" className="h-5 w-5 opacity-0 group-hover:opacity-100"
-                                  onClick={e => { e.stopPropagation(); setEditingId(tx.id); setEditCategory(tx.category); }}
-                                >
-                                  <Pencil className="h-3 w-3" />
-                                </Button>
-                              </div>
-                            </div>
-                          )}
+                          <Badge variant="secondary" className="text-[10px] font-normal px-1.5 h-4">{tx.category}</Badge>
                         </td>
                         <td className="p-4">
                           <span className="text-xs text-muted-foreground">{tx.subCategory || '-'}</span>
                         </td>
-                        <td className="p-4 text-sm text-muted-foreground">{tx.account}</td>
+                        <td className="p-4 text-sm text-muted-foreground">{tx.account || '-'}</td>
                         <td className="p-4">
                           <span className={`text-sm font-semibold ${tx.type === 'income' ? 'text-positive' : 'text-negative'}`}>
                             {tx.type === 'income' ? '+' : '-'}{formatCurrency(tx.amount)}
@@ -495,39 +629,49 @@ export default function Transactions() {
                         </td>
                         <td className="p-4">
                           <Badge variant={tx.status === 'confirmed' ? 'secondary' : 'outline'} className="text-xs">
-                            {tx.status === 'confirmed' ? 'Confirmada' : 'Pendente'}
+                            {tx.status === 'confirmed' ? 'Confirmada' : tx.status === 'pending' ? 'Pendente' : 'Em revisão'}
                           </Badge>
                         </td>
                         <td className="p-4 text-right">
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8 text-muted-foreground hover:text-negative opacity-0 group-hover:opacity-100 transition-opacity"
-                                onClick={e => e.stopPropagation()}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent onClick={e => e.stopPropagation()}>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>Excluir Transação</AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  Tem certeza que deseja excluir esta transação? Esta ação não pode ser desfeita.
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                                <AlertDialogAction
-                                  className="bg-negative hover:bg-negative/90"
-                                  onClick={() => handleDelete(tx.id)}
+                          <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                              onClick={e => { e.stopPropagation(); setSelectedTx(tx); }}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 text-muted-foreground hover:text-negative"
+                                  onClick={e => e.stopPropagation()}
                                 >
-                                  Excluir
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent onClick={e => e.stopPropagation()}>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Excluir Transação</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    Tem certeza que deseja excluir esta transação? Esta ação não pode ser desfeita.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                                  <AlertDialogAction
+                                    className="bg-negative hover:bg-negative/90"
+                                    onClick={() => handleDelete(tx.id)}
+                                  >
+                                    Excluir
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -598,7 +742,7 @@ export default function Transactions() {
         </Card>
       </div>
 
-      <TransactionDetailPanel transaction={selectedTx} open={!!selectedTx} onClose={() => setSelectedTx(null)} />
+      <EditTransactionDrawer transaction={selectedTx} open={!!selectedTx} onClose={() => setSelectedTx(null)} />
       <NewTransactionDrawer open={showNew} onClose={() => setShowNew(false)} />
     </AppLayout>
   );

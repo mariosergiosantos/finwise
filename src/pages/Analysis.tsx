@@ -1,7 +1,7 @@
 import { AppLayout } from "@/components/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAnalyticsTransactions } from "@/hooks/useTransactions";
-import { formatCurrency } from "@/lib/mock-data";
+import { formatCurrency, formatDate } from "@/lib/mock-data";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend
@@ -39,11 +39,13 @@ export default function Analysis() {
   const filteredTransactions = useMemo(() => {
     if (!transactions) return [];
     return transactions.filter(tx => {
-      const date = new Date(tx.transactionDate);
-      // TODO: Since the backend now filters, we can remove this client-side filter, but we keep it as a safety check for now.
-      // The API call now handles this.
-      return date.getMonth().toString() === selectedMonth &&
-        date.getFullYear().toString() === selectedYear;
+      // Usa comparação de string para evitar bug de timezone (midnight UTC = dia anterior no Brasil)
+      const dateStr = typeof tx.transactionDate === 'string'
+        ? tx.transactionDate.split('T')[0]
+        : new Date(tx.transactionDate).toISOString().split('T')[0];
+      const [txYear, txMonth] = dateStr.split('-');
+      return txMonth === String(Number(selectedMonth) + 1).padStart(2, '0') &&
+        txYear === selectedYear;
     });
   }, [transactions, selectedMonth, selectedYear]);
 
@@ -139,7 +141,7 @@ export default function Analysis() {
             <CardContent>
               {ruleLoading ? (
                 <div className="h-24 bg-secondary/20 animate-pulse rounded-lg" />
-              ) : ruleData ? (
+              ) : ruleData && ruleData.totalIncome > 0 ? (
                 <div className="space-y-6">
                   <div className="grid grid-cols-3 gap-4 text-center">
                     <div className="space-y-1">
@@ -161,7 +163,11 @@ export default function Analysis() {
                     <div className="bg-positive transition-all duration-500" style={{ width: `${ruleData.savingsPercent}%` }} />
                   </div>
                 </div>
-              ) : null}
+              ) : (
+                <div className="h-24 flex items-center justify-center text-sm text-muted-foreground">
+                  Nenhuma receita registrada para este período — a regra 50-30-20 requer receitas para calcular os percentuais.
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -173,7 +179,9 @@ export default function Analysis() {
             </CardHeader>
             <CardContent className="flex items-center justify-center h-[100px]">
               <div className="text-center">
-                {ruleData?.savingsPercent >= 20 ? (
+                {!ruleData || ruleData.totalIncome === 0 ? (
+                  <p className="text-sm font-medium text-muted-foreground">Registre receitas para avaliar sua saúde financeira.</p>
+                ) : ruleData.savingsPercent >= 20 ? (
                   <p className="text-sm font-medium text-positive">✅ Você atingiu sua meta de economia!</p>
                 ) : (
                   <p className="text-sm font-medium text-muted-foreground">💡 Tente reduzir gastos variáveis para economizar mais.</p>
@@ -205,7 +213,7 @@ export default function Analysis() {
                       <div key={i} className="p-4 hover:bg-muted/50 transition-colors flex items-center justify-between">
                         <div>
                           <p className="font-semibold text-sm">{sub.name}</p>
-                          <p className="text-xs text-muted-foreground">Próximo: {sub.nextExpectedDate}</p>
+                          <p className="text-xs text-muted-foreground">Próximo: {formatDate(sub.nextExpectedDate)}</p>
                         </div>
                         <div className="text-right space-y-1">
                           <p className="text-sm font-bold">{formatCurrency(sub.lastAmount)}</p>
@@ -262,7 +270,7 @@ export default function Analysis() {
                             <span className={`text-[10px] font-bold ${v.isOverBudget ? 'text-negative' : 'text-positive'}`}>
                               {v.isOverBudget ? `Excesso ${formatCurrency(Math.abs(v.remaining))}` : `Saldo ${formatCurrency(v.remaining)}`}
                             </span>
-                            <Progress value={v.variancePercentage} className={`h-1 w-20 ${v.isOverBudget ? 'bg-negative/20 text-negative' : ''}`} />
+                            <Progress value={Math.min(v.variancePercentage, 100)} className={`h-1 w-20 ${v.isOverBudget ? 'bg-negative/20 text-negative' : ''}`} />
                           </div>
                         </TableCell>
                       </TableRow>

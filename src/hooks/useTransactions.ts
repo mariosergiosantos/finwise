@@ -11,21 +11,24 @@ export interface Transaction {
   subCategory?: string;
   transactionDate: string;
   status: 'pending' | 'confirmed' | 'cancelled' | 'review';
+  account?: string;
 }
 
 export function useTransactions(
-  month: string, 
-  year: string, 
-  page: number = 1, 
+  month: string,
+  year: string,
+  page: number = 1,
   limit: number = 20,
   category?: string,
   type?: string,
-  search?: string
+  search?: string,
+  subCategory?: string,
+  account?: string,
 ) {
   const { user } = useAuth();
 
   return useQuery({
-    queryKey: ["transactions", user?.id, month, year, page, limit, category, type, search],
+    queryKey: ["transactions", user?.id, month, year, page, limit, category, type, search, subCategory, account],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (month && month !== 'all') params.append('month', month);
@@ -35,6 +38,8 @@ export function useTransactions(
       if (category && category !== 'all') params.append('category_id', category);
       if (type && type !== 'all') params.append('type', type);
       if (search) params.append('search', search);
+      if (subCategory && subCategory !== 'all') params.append('sub_category', subCategory);
+      if (account && account !== 'all') params.append('account', account);
 
       const response = await api.get<{ data: Transaction[], meta: { page: number, limit: number, total: number } }>(`/transactions?${params.toString()}`);
       return response;
@@ -44,16 +49,18 @@ export function useTransactions(
 }
 
 export function useTransactionsSummary(
-  month: string, 
+  month: string,
   year: string,
   category?: string,
   type?: string,
-  search?: string
+  search?: string,
+  subCategory?: string,
+  account?: string,
 ) {
   const { user } = useAuth();
 
   return useQuery({
-    queryKey: ["transactions-summary", user?.id, month, year, category, type, search],
+    queryKey: ["transactions-summary", user?.id, month, year, category, type, search, subCategory, account],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (month && month !== 'all') params.append('month', month);
@@ -61,12 +68,14 @@ export function useTransactionsSummary(
       if (category && category !== 'all') params.append('category_id', category);
       if (type && type !== 'all') params.append('type', type);
       if (search) params.append('search', search);
+      if (subCategory && subCategory !== 'all') params.append('sub_category', subCategory);
+      if (account && account !== 'all') params.append('account', account);
 
-      const response = await api.get<{ 
-        totalExpenses: number, 
-        totalIncome: number, 
-        balance: number, 
-        categoryBreakdown: { name: string, total: number }[] 
+      const response = await api.get<{
+        totalExpenses: number,
+        totalIncome: number,
+        balance: number,
+        categoryBreakdown: { name: string, total: number }[]
       }>(`/transactions/summary?${params.toString()}`);
       return response;
     },

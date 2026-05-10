@@ -19,6 +19,12 @@ jest.mock('../../lib/prisma', () => ({
       findUnique: jest.fn(),
       upsert: jest.fn(),
     },
+    transactionCache: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn().mockResolvedValue({}),
+      upsert: jest.fn().mockResolvedValue({}),
+    },
   },
 }));
 
@@ -150,6 +156,7 @@ describe('TransactionAIService', () => {
         subCategoryName: 'Restaurante',
         subCategoryId: '2',
         confidence: 0.95,
+        source: 'ai_generated',
       });
     });
 
@@ -161,7 +168,8 @@ describe('TransactionAIService', () => {
       expect(result).toEqual({
         categoryName: 'Outros',
         subCategoryName: 'Outros/Não Classificado',
-        confidence: 0
+        confidence: 0,
+        source: 'ai_generated',
       });
     });
 

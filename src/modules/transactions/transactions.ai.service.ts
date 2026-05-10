@@ -2,6 +2,7 @@ import { aiAdapter } from "../../lib/ai-adapter";
 import { prisma } from "../../lib/prisma";
 import { Logged } from "../../lib/logger.decorator";
 import type { ContextualLogger } from "../../lib/logger";
+import { transactionCacheService, type CacheSource } from "../../lib/transaction-cache.service";
 
 
 export interface CategorizationResult {
@@ -10,6 +11,7 @@ export interface CategorizationResult {
   subCategoryId?: string;
   subCategoryName?: string;
   confidence: number;
+  source?: CacheSource;
 }
 
 export interface ExtractedTransaction {
@@ -305,16 +307,55 @@ export class TransactionAIService {
    */
   async categorizeTransaction(rawDescription: string, rawAmount: number, existingCategories: ExistingCategory[]): Promise<CategorizationResult> {
     const cleanedDescription = this.sanitizeData(rawDescription);
+    const hash = transactionCacheService.generateHash(cleanedDescription);
 
-    // 1. TENTATIVA DIRETA DE CATEGORIZAÇÃO
+    // 1. EXACT CACHE MATCH
+    const exactHit = await transactionCacheService.getExact(hash);
+    if (exactHit) {
+      this.logger?.info({ description: cleanedDescription, category: exactHit.category }, 'TransactionCache: exact match');
+      const result: CategorizationResult = {
+        categoryName: exactHit.category,
+        subCategoryName: exactHit.subCategory || 'Geral',
+        confidence: Number(exactHit.confidence),
+        source: 'exact_match',
+      };
+      const cat = existingCategories.find(c => c.name === result.categoryName && !c.parent_id);
+      if (cat) {
+        result.categoryId = cat.id;
+        const subCat = existingCategories.find(c => c.name === result.subCategoryName && c.parent_id === cat.id);
+        if (subCat) result.subCategoryId = subCat.id;
+      }
+      return result;
+    }
+
+    // 2. SIMILAR CACHE MATCH (first-word fuzzy)
+    const similarHit = await transactionCacheService.getSimilar(cleanedDescription);
+    if (similarHit) {
+      this.logger?.info({ description: cleanedDescription, category: similarHit.category }, 'TransactionCache: similar match');
+      const result: CategorizationResult = {
+        categoryName: similarHit.category,
+        subCategoryName: similarHit.subCategory || 'Geral',
+        confidence: Math.min(Number(similarHit.confidence) * 0.9, 0.99),
+        source: 'similar_match',
+      };
+      const cat = existingCategories.find(c => c.name === result.categoryName && !c.parent_id);
+      if (cat) {
+        result.categoryId = cat.id;
+        const subCat = existingCategories.find(c => c.name === result.subCategoryName && c.parent_id === cat.id);
+        if (subCat) result.subCategoryId = subCat.id;
+      }
+      return result;
+    }
+
+    // 3. TENTATIVA DIRETA DE CATEGORIZAÇÃO VIA IA
     let result = await this.tryDirectCategorization(cleanedDescription, rawAmount, existingCategories);
 
-    // 2. SE A CONFIANÇA FOR BAIXA OU CATEGORIA FOR "OUTROS", USA O FALLBACK VIA CNAE
+    // 4. SE A CONFIANÇA FOR BAIXA OU CATEGORIA FOR "OUTROS", USA O FALLBACK VIA CNAE
     if (result.confidence < 0.7 || result.categoryName === "Outros") {
       this.logger?.info({ description: cleanedDescription, initialConfidence: result.confidence }, "Low confidence in direct categorization. Starting CNAE fallback flow.");
 
       try {
-        // 2.1 VERIFICAR CACHE GLOBAL DE INTELIGÊNCIA
+        // 4.1 VERIFICAR CACHE GLOBAL DE INTELIGÊNCIA (CNAE)
         const cachedIntel = await prisma.companyIntelligence.findUnique({
           where: { rawDescription: cleanedDescription }
         });
@@ -326,9 +367,9 @@ export class TransactionAIService {
             categoryName: cachedIntel.category,
             subCategoryName: cachedIntel.subCategory || "Geral",
             confidence: Number(cachedIntel.confidence),
+            source: 'ai_generated',
           };
 
-          // Tentar encontrar os IDs das categorias correspondentes
           const cat = existingCategories.find(c => c.name === intelResult.categoryName && !c.parent_id);
           if (cat) {
             intelResult.categoryId = cat.id;
@@ -336,20 +377,20 @@ export class TransactionAIService {
             if (subCat) intelResult.subCategoryId = subCat.id;
           }
 
+          transactionCacheService.save(hash, cleanedDescription, intelResult.categoryName, intelResult.subCategoryName, intelResult.confidence)
+            .catch(err => this.logger?.warn({ err }, 'Failed to save CompanyIntelligence hit to TransactionCache'));
+
           return intelResult;
         }
 
-        // 2.2 SE NÃO HOUVER NO CACHE, SEGUE COM O FLUXO DE IA
-        // Passo A: Buscar CNPJ e CNAE da empresa
+        // 4.2 SE NÃO HOUVER NO CACHE, SEGUE COM O FLUXO DE IA
         const companyInfo = await this.getCompanyCnaeInfo(cleanedDescription);
 
         if (companyInfo && companyInfo.cnae) {
           this.logger?.info({ company: companyInfo.nome, cnae: companyInfo.cnae }, "CNAE info retrieved, mapping to system categories.");
 
-          // Passo B: Mapear o CNAE para as categorias do sistema
           const cnaeResult = await this.mapCnaeToCategory(companyInfo, existingCategories);
 
-          // Se o mapeamento via CNAE tiver confiança melhor, usamos ele e SALVAMOS NO CACHE
           if (cnaeResult.confidence > result.confidence) {
             this.logger?.info({
               oldCategory: result.categoryName,
@@ -359,7 +400,6 @@ export class TransactionAIService {
 
             result = cnaeResult;
 
-            // PERSISTIR NO CACHE GLOBAL
             await prisma.companyIntelligence.upsert({
               where: { rawDescription: cleanedDescription },
               update: {
@@ -384,9 +424,13 @@ export class TransactionAIService {
         }
       } catch (fallbackError) {
         this.logger?.error({ fallbackError }, "Error during CNAE fallback flow");
-        // Mantém o resultado inicial se o fallback falhar
       }
     }
+
+    // 5. PERSISTIR RESULTADO NO TRANSACTION CACHE
+    result.source = 'ai_generated';
+    transactionCacheService.save(hash, cleanedDescription, result.categoryName, result.subCategoryName, result.confidence)
+      .catch(err => this.logger?.warn({ err }, 'Failed to save to TransactionCache'));
 
     return result;
   }

@@ -322,6 +322,7 @@ export class TransactionController {
         transactionDate: new Date(body.transactionDate),
         billingDate: new Date(body.billingDate ?? body.transactionDate),
         status: body.status as any,
+        account: body.account,
       }
     });
 
@@ -391,6 +392,7 @@ export class TransactionController {
         transactionDate: body.transactionDate ? new Date(body.transactionDate) : undefined,
         billingDate: body.billingDate !== undefined ? new Date(body.billingDate) : undefined,
         status: body.status as any,
+        account: body.account,
       }
     });
 

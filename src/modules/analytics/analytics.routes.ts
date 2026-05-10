@@ -72,6 +72,16 @@ export async function analyticsRoutes(app: FastifyInstance) {
     }
   }, AnalyticsController.getInsights);
 
+  typedApp.get('/overview', {
+    schema: {
+      tags: ['Analytics'],
+      summary: 'Overview Consolidado',
+      description: 'Retorna todos os dados da tela de análise em uma única chamada: total gasto, regra 50-30-20, meta de saúde financeira, SaaS, acurácia do orçamento, gastos por categoria, top subcategorias e por instituição.',
+      security: [{ bearerAuth: [] }],
+      querystring: analyticsQuerySchema
+    }
+  }, AnalyticsController.getOverview);
+
   typedApp.post('/ai-insights/generate', {
     config: {
       rateLimit: {

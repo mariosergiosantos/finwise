@@ -8,7 +8,8 @@
       "Bash(npx jest *)",
       "Bash(npm run *)",
       "Bash(Get-ChildItem *)",
-      "Bash(xargs grep -l supabase)"
+      "Bash(npm install *)",
+      "Bash(npx tsc *)"
     ]
   }
 }

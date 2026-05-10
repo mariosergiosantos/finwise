@@ -10,6 +10,7 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().min(1).default('dummykeystring'),
   OLLAMA_HOST: z.string().min(1).default('http://localhost:11434'),
   OLLAMA_MODEL: z.string().min(1).default('llama3'),
+  REDIS_URL: z.string().url().default('redis://localhost:6379'),
 });
 
 const _env = envSchema.safeParse(process.env);

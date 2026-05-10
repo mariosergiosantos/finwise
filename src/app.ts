@@ -19,6 +19,7 @@ import {
 } from 'fastify-type-provider-zod';
 
 // Importacao das rotas
+import { redis } from './lib/redis';
 import { authRoutes } from './modules/auth/auth.routes';
 import { transactionRoutes } from './modules/transactions/transaction.routes';
 import { invoiceRoutes } from './modules/invoices/invoice.routes';
@@ -155,7 +156,13 @@ app.register(logContextPlugin);
 
 // Health API
 app.get('/health', async () => {
-  return { status: 'ok', timestamp: new Date().toISOString() };
+  let redisStatus = 'ok';
+  try {
+    await redis.ping();
+  } catch {
+    redisStatus = 'unavailable';
+  }
+  return { status: 'ok', timestamp: new Date().toISOString(), redis: redisStatus };
 });
 
 // Registro de rotas de dominio

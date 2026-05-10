@@ -122,4 +122,22 @@ export class AnalyticsController {
       return reply.status(500).send({ message: 'Error fetching AI insights' });
     }
   }
+
+  /**
+   * GET /analytics/overview?month=X&year=Y
+   */
+  static async getOverview(
+    request: FastifyRequest<{ Querystring: z.infer<typeof analyticsQuerySchema> }>,
+    reply: FastifyReply
+  ) {
+    try {
+      const { month, year } = analyticsQuerySchema.parse(request.query);
+      const user = request.user as { sub: string };
+      const result = await getAnalyticsService().getOverview(user.sub, month, year);
+      return reply.send(result);
+    } catch (error) {
+      request.log.error(error);
+      return reply.status(500).send({ message: 'Error fetching analytics overview' });
+    }
+  }
 }

@@ -373,4 +373,165 @@ export class AnalyticsService {
       createdAt: d.createdAt
     }));
   }
+
+  /**
+   * Overview Consolidado: todos os dados da tela de análise em uma única chamada
+   */
+  async getOverview(userId: string, month: number, year: number) {
+    const { startDate, endDate } = this.monthRange(year, month);
+
+    // Queries paralelas: transações do período, orçamentos e SaaS hunter
+    const [periodTxs, budgets, saasAnalysis] = await Promise.all([
+      prisma.transaction.findMany({
+        where: { userId, billingDate: { gte: startDate, lte: endDate } },
+        select: { amount: true, type: true, category: true, subCategory: true, account: true }
+      }),
+      prisma.budget.findMany({
+        where: { userId },
+        select: { category: true, monthlyLimit: true }
+      }),
+      this.getSaaSHunter(userId)
+    ]);
+
+    // ── Agregações base ────────────────────────────────────────────────────────
+    let totalSpent = 0;
+    let totalIncome = 0;
+    let essential = 0;
+    let lifestyle = 0;
+    let savings = 0;
+
+    const categoryMap: Record<string, number> = {};
+    const subcategoryMap: Record<string, { amount: number; category: string }> = {};
+    const institutionMap: Record<string, number> = {};
+
+    const ruleMapping = {
+      ESSENTIAL: ['Moradia', 'Saúde', 'Educação', 'Supermercado', 'Combustível', 'Transporte'],
+      LIFESTYLE: ['Restaurante', 'Delivery/Lanches', 'Café/Padaria', 'Lazer/Entretenimento', 'Compras', 'Uber/99'],
+      FINANCIAL_GOALS: ['Financeiro', 'Investimentos', 'Empréstimos/Parcelas']
+    };
+
+    for (const tx of periodTxs) {
+      const amount = Number(tx.amount);
+
+      if (tx.type === 'income') {
+        totalIncome += amount;
+        continue;
+      }
+
+      totalSpent += amount;
+
+      // 50-30-20
+      const cat = tx.category;
+      const sub = tx.subCategory;
+      if (ruleMapping.ESSENTIAL.includes(cat) || (sub && ruleMapping.ESSENTIAL.includes(sub))) {
+        essential += amount;
+      } else if (ruleMapping.LIFESTYLE.includes(cat) || (sub && ruleMapping.LIFESTYLE.includes(sub))) {
+        lifestyle += amount;
+      } else if (ruleMapping.FINANCIAL_GOALS.includes(cat) || (sub && ruleMapping.FINANCIAL_GOALS.includes(sub))) {
+        savings += amount;
+      } else {
+        lifestyle += amount;
+      }
+
+      // Por categoria
+      categoryMap[cat] = (categoryMap[cat] || 0) + amount;
+
+      // Por subcategoria
+      if (sub) {
+        if (!subcategoryMap[sub]) subcategoryMap[sub] = { amount: 0, category: cat };
+        subcategoryMap[sub].amount += amount;
+      }
+
+      // Por instituição
+      const institution = tx.account || 'Não informado';
+      institutionMap[institution] = (institutionMap[institution] || 0) + amount;
+    }
+
+    // ── Regra 50-30-20 ────────────────────────────────────────────────────────
+    const essentialPercent = totalIncome > 0 ? (essential / totalIncome) * 100 : 0;
+    const lifestylePercent = totalIncome > 0 ? (lifestyle / totalIncome) * 100 : 0;
+    const savingsPercent = totalIncome > 0 ? (savings / totalIncome) * 100 : 0;
+
+    const financialRule = {
+      totalIncome: Math.round(totalIncome * 100) / 100,
+      essential: Math.round(essential * 100) / 100,
+      lifestyle: Math.round(lifestyle * 100) / 100,
+      savings: Math.round(savings * 100) / 100,
+      essentialPercent: Math.round(essentialPercent * 10) / 10,
+      lifestylePercent: Math.round(lifestylePercent * 10) / 10,
+      savingsPercent: Math.round(savingsPercent * 10) / 10
+    };
+
+    // ── Meta de saúde financeira ───────────────────────────────────────────────
+    const essentialOk = essentialPercent <= 50;
+    const lifestyleOk = lifestylePercent <= 30;
+    const savingsOk = savingsPercent >= 20;
+    const healthScore = (essentialOk ? 33 : Math.max(0, 33 - Math.round((essentialPercent - 50) / 2)))
+      + (lifestyleOk ? 33 : Math.max(0, 33 - Math.round((lifestylePercent - 30) / 2)))
+      + (savingsOk ? 34 : Math.max(0, Math.round((savingsPercent / 20) * 34)));
+
+    const healthGoal = {
+      score: Math.min(100, Math.max(0, healthScore)),
+      status: healthScore >= 80 ? 'excellent' : healthScore >= 60 ? 'good' : healthScore >= 40 ? 'warning' : 'critical' as string,
+      details: { essentialOk, lifestyleOk, savingsOk }
+    };
+
+    // ── Acurácia do orçamento ──────────────────────────────────────────────────
+    const budgetAccuracy = budgets.map(b => {
+      const spent = categoryMap[b.category] || 0;
+      const limit = Number(b.monthlyLimit);
+      const remaining = limit - spent;
+      return {
+        category: b.category,
+        budgetLimit: limit,
+        actualSpent: Math.round(spent * 100) / 100,
+        remaining: Math.round(remaining * 100) / 100,
+        varianceAmount: Math.round(Math.abs(remaining) * 100) / 100,
+        variancePercentage: limit > 0 ? Math.round((spent / limit) * 1000) / 10 : 0,
+        isOverBudget: spent > limit
+      };
+    });
+
+    // ── Gastos por categoria ───────────────────────────────────────────────────
+    const spendingByCategory = Object.entries(categoryMap)
+      .map(([category, amount]) => ({
+        category,
+        amount: Math.round(amount * 100) / 100,
+        percentage: totalSpent > 0 ? Math.round((amount / totalSpent) * 1000) / 10 : 0
+      }))
+      .sort((a, b) => b.amount - a.amount);
+
+    // ── Top subcategorias ──────────────────────────────────────────────────────
+    const topSubcategories = Object.entries(subcategoryMap)
+      .map(([subcategory, { amount, category }]) => ({
+        subcategory,
+        category,
+        amount: Math.round(amount * 100) / 100,
+        percentage: totalSpent > 0 ? Math.round((amount / totalSpent) * 1000) / 10 : 0
+      }))
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 10);
+
+    // ── Gastos por instituição ─────────────────────────────────────────────────
+    const spendingByInstitution = Object.entries(institutionMap)
+      .map(([institution, amount]) => ({
+        institution,
+        amount: Math.round(amount * 100) / 100,
+        percentage: totalSpent > 0 ? Math.round((amount / totalSpent) * 1000) / 10 : 0
+      }))
+      .sort((a, b) => b.amount - a.amount);
+
+    return {
+      period: { month, year },
+      totalSpent: Math.round(totalSpent * 100) / 100,
+      totalIncome: Math.round(totalIncome * 100) / 100,
+      financialRule,
+      healthGoal,
+      saasAnalysis,
+      budgetAccuracy,
+      spendingByCategory,
+      topSubcategories,
+      spendingByInstitution
+    };
+  }
 }

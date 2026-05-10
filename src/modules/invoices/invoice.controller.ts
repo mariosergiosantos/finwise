@@ -1,17 +1,25 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { InvoiceParserService } from './invoice.parser.service';
-import { TransactionAIService, ExistingCategory } from '../transactions/transactions.ai.service';
-import { DEFAULT_CATEGORIES } from '../transactions/categories';
+import { TransactionAIService } from '../transactions/transactions.ai.service';
+import { CategoryService } from '../categories/category.service';
 import { runWithLogContextAsync } from '../../lib/logger-instance';
 
 let parserService: InvoiceParserService | null = null;
 let aiService: TransactionAIService | null = null;
+let categoryService: CategoryService | null = null;
 
 function getParserService() {
   if (!parserService) {
     parserService = new InvoiceParserService();
   }
   return parserService;
+}
+
+function getCategoryService() {
+  if (!categoryService) {
+    categoryService = new CategoryService();
+  }
+  return categoryService;
 }
 
 function getAIService() {
@@ -78,8 +86,7 @@ export class InvoiceController {
       });
     }
 
-    // Categorias default
-    const categoriesToUse: ExistingCategory[] = DEFAULT_CATEGORIES;
+    const categoriesToUse = await getCategoryService().findAll(userId);
 
     // Converte para o formato esperado pelo categorizeTransactionsBatch
     const transactionsToCategorize = extractedTransactions.map(tx => ({

@@ -13,6 +13,7 @@ jest.mock('../../lib/prisma', () => ({
 }));
 
 const MOCK_ID = '550e8400-e29b-41d4-a716-446655440000';
+const MOCK_CAT_ID = 'a1000000-0000-4000-8000-000000000003';
 
 describe('BudgetController', () => {
   let mockRequest: any;
@@ -27,8 +28,8 @@ describe('BudgetController', () => {
   describe('list', () => {
     it('should return all budgets for the user', async () => {
       const mockBudgets = [
-        { id: MOCK_ID, category: 'Moradia', monthlyLimit: 2000, userId: 'user-1' },
-        { id: MOCK_ID, category: 'Lazer', monthlyLimit: 500, userId: 'user-1' },
+        { id: MOCK_ID, categoryId: MOCK_CAT_ID, category: { id: MOCK_CAT_ID, name: 'Moradia' }, monthlyLimit: 2000, userId: 'user-1' },
+        { id: MOCK_ID, categoryId: MOCK_CAT_ID, category: { id: MOCK_CAT_ID, name: 'Lazer/Entretenimento' }, monthlyLimit: 500, userId: 'user-1' },
       ];
 
       (prisma.budget.findMany as jest.Mock).mockResolvedValue(mockBudgets);
@@ -37,11 +38,12 @@ describe('BudgetController', () => {
 
       expect(prisma.budget.findMany).toHaveBeenCalledWith({
         where: { userId: 'user-1' },
-        orderBy: { category: 'asc' },
+        orderBy: { category: { name: 'asc' } },
+        include: { category: true },
       });
       expect(mockReply.send).toHaveBeenCalledWith(
         expect.arrayContaining([
-          expect.objectContaining({ category: 'Moradia', monthlyLimit: 2000 }),
+          expect.objectContaining({ category: expect.objectContaining({ name: 'Moradia' }), monthlyLimit: 2000 }),
         ])
       );
     });
@@ -57,8 +59,12 @@ describe('BudgetController', () => {
 
   describe('upsert', () => {
     it('should create or update a budget', async () => {
-      const budgetData = { category: 'Moradia', monthlyLimit: 2000 };
-      const mockBudget = { id: MOCK_ID, ...budgetData, userId: 'user-1', month: null, year: null };
+      const budgetData = { categoryId: MOCK_CAT_ID, monthlyLimit: 2000 };
+      const mockBudget = {
+        id: MOCK_ID, categoryId: MOCK_CAT_ID, monthlyLimit: 2000,
+        category: { id: MOCK_CAT_ID, name: 'Moradia' },
+        userId: 'user-1', month: null, year: null,
+      };
 
       (prisma.budget.upsert as jest.Mock).mockResolvedValue(mockBudget);
       mockRequest.body = budgetData;
@@ -67,19 +73,23 @@ describe('BudgetController', () => {
 
       expect(prisma.budget.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { userId_category: { userId: 'user-1', category: 'Moradia' } },
+          where: { userId_categoryId: { userId: 'user-1', categoryId: MOCK_CAT_ID } },
           update: expect.objectContaining({ monthlyLimit: 2000 }),
-          create: expect.objectContaining({ userId: 'user-1', category: 'Moradia', monthlyLimit: 2000 }),
+          create: expect.objectContaining({ userId: 'user-1', categoryId: MOCK_CAT_ID, monthlyLimit: 2000 }),
+          include: { category: true },
         })
       );
       expect(mockReply.send).toHaveBeenCalledWith(
-        expect.objectContaining({ category: 'Moradia', monthlyLimit: 2000 })
+        expect.objectContaining({ categoryId: MOCK_CAT_ID, monthlyLimit: 2000 })
       );
     });
 
     it('should upsert with optional month and year', async () => {
-      const budgetData = { category: 'Lazer', monthlyLimit: 500, month: 5, year: 2026 };
-      const mockBudget = { id: MOCK_ID, ...budgetData, userId: 'user-1' };
+      const budgetData = { categoryId: MOCK_CAT_ID, monthlyLimit: 500, month: 5, year: 2026 };
+      const mockBudget = {
+        id: MOCK_ID, ...budgetData, userId: 'user-1',
+        category: { id: MOCK_CAT_ID, name: 'Lazer/Entretenimento' },
+      };
 
       (prisma.budget.upsert as jest.Mock).mockResolvedValue(mockBudget);
       mockRequest.body = budgetData;

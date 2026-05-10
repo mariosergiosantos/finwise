@@ -28,6 +28,7 @@ import { investmentRoutes } from './modules/investments/investment.routes';
 import { financingRoutes } from './modules/financings/financing.routes';
 import { budgetRoutes } from './modules/budgets/budget.routes';
 import { importedFileRoutes } from './modules/imported-files/imported-file.routes';
+import { categoryRoutes } from './modules/categories/category.routes';
 
 export const app = fastify({
   logger: pinoConfig
@@ -115,6 +116,7 @@ app.register(swagger, {
       { name: 'Analytics', description: 'BI, regras financeiras e insights de IA' },
       { name: 'Investments', description: 'CRUD de investimentos' },
       { name: 'Financings', description: 'CRUD de financiamentos e parcelas' },
+      { name: 'Categories', description: 'Gestão de categorias e subcategorias' },
     ],
     components: {
       securitySchemes: {
@@ -174,6 +176,7 @@ app.register(investmentRoutes, { prefix: '/investments' });
 app.register(financingRoutes, { prefix: '/financings' });
 app.register(budgetRoutes, { prefix: '/budgets' });
 app.register(importedFileRoutes, { prefix: '/imported-files' });
+app.register(categoryRoutes, { prefix: '/categories' });
 
 app.setErrorHandler((error, _, reply) => {
   const err = error as any;

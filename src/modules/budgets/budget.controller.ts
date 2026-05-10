@@ -8,7 +8,8 @@ export class BudgetController {
 
     const budgets = await prisma.budget.findMany({
       where: { userId },
-      orderBy: { category: 'asc' },
+      orderBy: { category: { name: 'asc' } },
+      include: { category: true },
     });
 
     const result = budgets.map(b => ({
@@ -21,13 +22,13 @@ export class BudgetController {
 
   static async upsert(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-    const { category, monthlyLimit, month, year } = upsertBudgetSchema.parse(request.body);
+    const { categoryId, monthlyLimit, month, year } = upsertBudgetSchema.parse(request.body);
 
     const budget = await prisma.budget.upsert({
       where: {
-        userId_category: {
+        userId_categoryId: {
           userId,
-          category,
+          categoryId,
         },
       },
       update: {
@@ -37,11 +38,12 @@ export class BudgetController {
       },
       create: {
         userId,
-        category,
+        categoryId,
         monthlyLimit,
         month: month || null,
         year: year || null,
       },
+      include: { category: true },
     });
 
     return reply.send({

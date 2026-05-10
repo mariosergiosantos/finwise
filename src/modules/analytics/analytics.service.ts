@@ -28,19 +28,17 @@ export class AnalyticsService {
         userId,
         billingDate: { gte: startDate, lte: endDate },
       },
-      select: { id: true, amount: true, type: true, category: true, subCategory: true, transactionDate: true }
+      select: {
+        id: true, amount: true, type: true, transactionDate: true,
+        category: { select: { ruleType: true } },
+        subCategory: { select: { ruleType: true } },
+      }
     });
 
     this.logger?.debug({ count: transactions?.length || 0 }, `Transactions retrieved`);
     if (!transactions || transactions.length === 0) {
       this.logger?.info({ userId }, `No transactions found for period`);
     }
-
-    const mapping = {
-      ESSENTIAL: ['Moradia', 'Saúde', 'Educação', 'Supermercado', 'Combustível', 'Transporte'],
-      LIFESTYLE: ['Restaurante', 'Delivery/Lanches', 'Café/Padaria', 'Lazer/Entretenimento', 'Compras', 'Uber/99'],
-      FINANCIAL_GOALS: ['Financeiro', 'Investimentos', 'Empréstimos/Parcelas']
-    };
 
     let totalIncome = 0;
     let essential = 0;
@@ -52,17 +50,12 @@ export class AnalyticsService {
       if (tx.type === 'income') {
         totalIncome += amount;
       } else {
-        const cat = tx.category;
-        const sub = tx.subCategory;
-
-        if (mapping.ESSENTIAL.includes(cat) || (sub && mapping.ESSENTIAL.includes(sub))) {
+        const ruleType = tx.category?.ruleType ?? tx.subCategory?.ruleType ?? null;
+        if (ruleType === 'ESSENTIAL') {
           essential += amount;
-        } else if (mapping.LIFESTYLE.includes(cat) || (sub && mapping.LIFESTYLE.includes(sub))) {
-          lifestyle += amount;
-        } else if (mapping.FINANCIAL_GOALS.includes(cat) || (sub && mapping.FINANCIAL_GOALS.includes(sub))) {
+        } else if (ruleType === 'FINANCIAL_GOALS') {
           savings += amount;
         } else {
-          // Default to lifestyle for unknown expenses
           lifestyle += amount;
         }
       }
@@ -173,10 +166,10 @@ export class AnalyticsService {
   async getBudgetVariance(userId: string, month: number, year: number) {
     const { startDate, endDate } = this.monthRange(year, month);
 
-    // 1. Busch Budgets
+    // 1. Busca orçamentos com nome da categoria
     const budgets = await prisma.budget.findMany({
       where: { userId },
-      select: { category: true, monthlyLimit: true }
+      select: { monthlyLimit: true, category: { select: { id: true, name: true } } }
     });
 
     // 2. Busca gastos reais (expense) no mês
@@ -186,21 +179,24 @@ export class AnalyticsService {
         type: 'expense',
         billingDate: { gte: startDate, lte: endDate },
       },
-      select: { category: true, amount: true }
+      select: { amount: true, category: { select: { name: true } } }
     });
 
-    // 3. Agrega gastos reais por categoria
+    // 3. Agrega gastos reais por nome de categoria
     const actualSpent: Record<string, number> = {};
     for (const ex of expenses ?? []) {
-      actualSpent[ex.category] = (actualSpent[ex.category] || 0) + Number(ex.amount);
+      const catName = ex.category?.name ?? 'Outros';
+      actualSpent[catName] = (actualSpent[catName] || 0) + Number(ex.amount);
     }
 
     // 4. Constrói Variância
     return (budgets ?? []).map(b => {
-      const spent = actualSpent[b.category] || 0;
+      const catName = b.category?.name ?? 'Outros';
+      const spent = actualSpent[catName] || 0;
       const remaining = Number(b.monthlyLimit) - spent;
       return {
-        category: b.category,
+        category: catName,
+        categoryId: b.category?.id,
         budgetLimit: Number(b.monthlyLimit),
         actualSpent: Math.round(spent * 100) / 100,
         remaining: Math.round(remaining * 100) / 100,
@@ -223,12 +219,13 @@ export class AnalyticsService {
         type: 'expense',
         billingDate: { gte: startDate, lte: endDate },
       },
-      select: { category: true, amount: true }
+      select: { amount: true, category: { select: { name: true } } }
     });
 
     const spending: Record<string, number> = {};
     for (const ex of expenses ?? []) {
-      spending[ex.category] = (spending[ex.category] || 0) + Number(ex.amount);
+      const catName = ex.category?.name ?? 'Outros';
+      spending[catName] = (spending[catName] || 0) + Number(ex.amount);
     }
     return spending;
   }
@@ -282,17 +279,28 @@ export class AnalyticsService {
     const month = new Date().getMonth() + 1; // getMonth is 0-indexed, but our params are 1-indexed
     const year = new Date().getFullYear();
 
-    const [rule503020, saas, variance, transactions] = await Promise.all([
+    const [rule503020, saas, variance, rawTransactions] = await Promise.all([
       this.getRule503020(userId, month, year),
       this.getSaaSHunter(userId),
       this.getBudgetVariance(userId, month, year),
       prisma.transaction.findMany({
         where: { userId },
-        select: { description: true, amount: true, type: true, category: true, transactionDate: true },
+        select: {
+          description: true, amount: true, type: true, transactionDate: true,
+          category: { select: { name: true } },
+        },
         orderBy: { transactionDate: 'desc' },
         take: 70
       })
     ]);
+
+    const transactions = rawTransactions.map(tx => ({
+      description: tx.description,
+      amount: Number(tx.amount),
+      type: tx.type,
+      category: tx.category?.name ?? 'Outros',
+      transactionDate: tx.transactionDate,
+    }));
 
     // 2. Prepare the context for Gemini
     const context = {
@@ -384,11 +392,15 @@ export class AnalyticsService {
     const [periodTxs, budgets, saasAnalysis] = await Promise.all([
       prisma.transaction.findMany({
         where: { userId, billingDate: { gte: startDate, lte: endDate } },
-        select: { amount: true, type: true, category: true, subCategory: true, account: true }
+        select: {
+          amount: true, type: true, account: true,
+          category: { select: { id: true, name: true, ruleType: true } },
+          subCategory: { select: { id: true, name: true, ruleType: true } },
+        }
       }),
       prisma.budget.findMany({
         where: { userId },
-        select: { category: true, monthlyLimit: true }
+        select: { monthlyLimit: true, category: { select: { id: true, name: true } } }
       }),
       this.getSaaSHunter(userId)
     ]);
@@ -404,12 +416,6 @@ export class AnalyticsService {
     const subcategoryMap: Record<string, { amount: number; category: string }> = {};
     const institutionMap: Record<string, number> = {};
 
-    const ruleMapping = {
-      ESSENTIAL: ['Moradia', 'Saúde', 'Educação', 'Supermercado', 'Combustível', 'Transporte'],
-      LIFESTYLE: ['Restaurante', 'Delivery/Lanches', 'Café/Padaria', 'Lazer/Entretenimento', 'Compras', 'Uber/99'],
-      FINANCIAL_GOALS: ['Financeiro', 'Investimentos', 'Empréstimos/Parcelas']
-    };
-
     for (const tx of periodTxs) {
       const amount = Number(tx.amount);
 
@@ -420,23 +426,22 @@ export class AnalyticsService {
 
       totalSpent += amount;
 
-      // 50-30-20
-      const cat = tx.category;
-      const sub = tx.subCategory;
-      if (ruleMapping.ESSENTIAL.includes(cat) || (sub && ruleMapping.ESSENTIAL.includes(sub))) {
+      // 50-30-20 via ruleType do banco
+      const ruleType = tx.category?.ruleType ?? tx.subCategory?.ruleType ?? null;
+      if (ruleType === 'ESSENTIAL') {
         essential += amount;
-      } else if (ruleMapping.LIFESTYLE.includes(cat) || (sub && ruleMapping.LIFESTYLE.includes(sub))) {
-        lifestyle += amount;
-      } else if (ruleMapping.FINANCIAL_GOALS.includes(cat) || (sub && ruleMapping.FINANCIAL_GOALS.includes(sub))) {
+      } else if (ruleType === 'FINANCIAL_GOALS') {
         savings += amount;
       } else {
         lifestyle += amount;
       }
 
       // Por categoria
+      const cat = tx.category?.name ?? 'Outros';
       categoryMap[cat] = (categoryMap[cat] || 0) + amount;
 
       // Por subcategoria
+      const sub = tx.subCategory?.name;
       if (sub) {
         if (!subcategoryMap[sub]) subcategoryMap[sub] = { amount: 0, category: cat };
         subcategoryMap[sub].amount += amount;
@@ -478,11 +483,13 @@ export class AnalyticsService {
 
     // ── Acurácia do orçamento ──────────────────────────────────────────────────
     const budgetAccuracy = budgets.map(b => {
-      const spent = categoryMap[b.category] || 0;
+      const catName = b.category?.name ?? 'Outros';
+      const spent = categoryMap[catName] || 0;
       const limit = Number(b.monthlyLimit);
       const remaining = limit - spent;
       return {
-        category: b.category,
+        category: catName,
+        categoryId: b.category?.id,
         budgetLimit: limit,
         actualSpent: Math.round(spent * 100) / 100,
         remaining: Math.round(remaining * 100) / 100,

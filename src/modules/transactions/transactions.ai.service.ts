@@ -103,7 +103,7 @@ export class TransactionAIService {
           mode: 'insensitive',
         }
       },
-      select: { category: true, subCategory: true },
+      select: { category: { select: { name: true } }, subCategory: { select: { name: true } } },
       orderBy: { createdAt: 'desc' }
     });
 
@@ -112,10 +112,10 @@ export class TransactionAIService {
     }
 
     if (data.category) {
-      this.logger?.debug({ category: data.category }, `Historical match found`);
+      this.logger?.debug({ category: data.category.name }, `Historical match found`);
       return {
-        categoryName: data.category,
-        subCategoryName: data.subCategory || undefined,
+        categoryName: data.category.name,
+        subCategoryName: data.subCategory?.name ?? undefined,
         confidence: 1.0
       };
     }
@@ -273,16 +273,20 @@ ${subCategories.map(s => {
     // Carrega histórico do usuário em uma única query
     const historicalData = await prisma.transaction.findMany({
       where: { userId, description: { in: uniqueDescriptions } },
-      select: { description: true, category: true, subCategory: true },
+      select: {
+        description: true,
+        category: { select: { name: true } },
+        subCategory: { select: { name: true } },
+      },
       orderBy: { transactionDate: 'desc' }
     });
 
     const historyMap = new Map<string, { categoryName: string; subCategoryName: string }>();
     for (const item of historicalData) {
-      if (!historyMap.has(item.description)) {
+      if (!historyMap.has(item.description) && item.category) {
         historyMap.set(item.description, {
-          categoryName: item.category,
-          subCategoryName: item.subCategory || 'Geral'
+          categoryName: item.category.name,
+          subCategoryName: item.subCategory?.name ?? 'Geral'
         });
       }
     }

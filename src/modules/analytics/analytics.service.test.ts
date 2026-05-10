@@ -29,7 +29,6 @@ describe('AnalyticsService', () => {
   let service: AnalyticsService;
 
   beforeAll(() => {
-    // Inicializa o logger para satisfazer o decorator @Logged
     const dummyLogger = {
       debug: jest.fn(),
       info: jest.fn(),
@@ -48,12 +47,12 @@ describe('AnalyticsService', () => {
   describe('getRule503020', () => {
     it('should calculate 50-30-20 rule correctly based on transactions', async () => {
       const mockTransactions = [
-        { amount: 5000, type: 'income', category: 'Salário', subCategory: null },
-        { amount: 1500, type: 'expense', category: 'Moradia', subCategory: null }, // ESSENTIAL
-        { amount: 500, type: 'expense', category: 'Supermercado', subCategory: null }, // ESSENTIAL
-        { amount: 1000, type: 'expense', category: 'Restaurante', subCategory: null }, // LIFESTYLE
-        { amount: 500, type: 'expense', category: 'Investimentos', subCategory: null }, // FINANCIAL_GOALS
-        { amount: 500, type: 'expense', category: 'Desconhecida', subCategory: null }, // Default to LIFESTYLE
+        { amount: 5000, type: 'income', category: null, subCategory: null },
+        { amount: 1500, type: 'expense', category: { ruleType: 'ESSENTIAL' }, subCategory: null },
+        { amount: 500,  type: 'expense', category: { ruleType: 'ESSENTIAL' }, subCategory: null },
+        { amount: 1000, type: 'expense', category: { ruleType: 'LIFESTYLE' }, subCategory: null },
+        { amount: 500,  type: 'expense', category: { ruleType: 'FINANCIAL_GOALS' }, subCategory: null },
+        { amount: 500,  type: 'expense', category: null, subCategory: null }, // Default to LIFESTYLE
       ];
 
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue(mockTransactions);
@@ -61,9 +60,7 @@ describe('AnalyticsService', () => {
       const result = await service.getRule503020('user-1', 4, 2024);
 
       // Total Income: 5000
-      // Essential: 2000 (40%)
-      // Lifestyle: 1500 (30%)
-      // Savings: 500 (10%)
+      // Essential: 2000 (40%), Lifestyle: 1500 (30%), Savings: 500 (10%)
       expect(result).toEqual({
         totalIncome: 5000,
         essentialPercent: 40,
@@ -91,34 +88,27 @@ describe('AnalyticsService', () => {
       await expect(service.getRule503020('user-1', 4, 2024)).rejects.toThrow('DB Error');
     });
 
-    it('should classify via subCategory when main category does not match', async () => {
+    it('should classify via subCategory ruleType when category has none', async () => {
       const mockTransactions = [
-        { amount: 1000, type: 'income', category: 'Outro', subCategory: 'Salário' },
-        // subCategory matches ESSENTIAL
-        { amount: 200, type: 'expense', category: 'Misc', subCategory: 'Moradia' },
-        // subCategory matches LIFESTYLE
-        { amount: 100, type: 'expense', category: 'Misc', subCategory: 'Restaurante' },
-        // subCategory matches FINANCIAL_GOALS
-        { amount: 50, type: 'expense', category: 'Misc', subCategory: 'Investimentos' },
-        // neither cat nor subCat matches — defaults to lifestyle
-        { amount: 30, type: 'expense', category: 'X', subCategory: 'Y' },
+        { amount: 1000, type: 'income', category: null, subCategory: null },
+        { amount: 200, type: 'expense', category: null, subCategory: { ruleType: 'ESSENTIAL' } },
+        { amount: 100, type: 'expense', category: null, subCategory: { ruleType: 'LIFESTYLE' } },
+        { amount: 50,  type: 'expense', category: null, subCategory: { ruleType: 'FINANCIAL_GOALS' } },
+        { amount: 30,  type: 'expense', category: null, subCategory: null }, // defaults to lifestyle
       ];
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue(mockTransactions);
 
       const result = await service.getRule503020('user-1', 4, 2024);
 
       expect(result.totalIncome).toBe(1000);
-      // essential: 200
-      expect(result.essentialPercent).toBe(20);
-      // lifestyle: 100 + 30 = 130
-      expect(result.lifestylePercent).toBe(13);
-      // savings: 50
-      expect(result.savingsPercent).toBe(5);
+      expect(result.essentialPercent).toBe(20);   // 200/1000
+      expect(result.lifestylePercent).toBe(13);   // (100+30)/1000
+      expect(result.savingsPercent).toBe(5);      // 50/1000
     });
 
     it('should return 0 percentages when totalIncome is 0', async () => {
       const mockTransactions = [
-        { amount: 100, type: 'expense', category: 'Moradia', subCategory: null },
+        { amount: 100, type: 'expense', category: { ruleType: 'ESSENTIAL' }, subCategory: null },
       ];
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue(mockTransactions);
 
@@ -136,10 +126,10 @@ describe('AnalyticsService', () => {
       const txs = [
         { description: 'Netflix', amount: 45.90, transactionDate: new Date('2024-04-15') },
         { description: 'Netflix', amount: 45.90, transactionDate: new Date('2024-03-16') },
-        { description: 'Netflix', amount: 39.90, transactionDate: new Date('2024-02-15') }, // increased
+        { description: 'Netflix', amount: 39.90, transactionDate: new Date('2024-02-15') },
         { description: 'Spotify', amount: 21.90, transactionDate: new Date('2024-04-10') },
-        { description: 'Spotify', amount: 21.90, transactionDate: new Date('2024-04-05') }, // duplicate (less than 20 days)
-        { description: 'Spotify', amount: 21.90, transactionDate: new Date('2024-03-05') }, // recurring
+        { description: 'Spotify', amount: 21.90, transactionDate: new Date('2024-04-05') },
+        { description: 'Spotify', amount: 21.90, transactionDate: new Date('2024-03-05') },
       ];
 
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue(txs);
@@ -148,17 +138,10 @@ describe('AnalyticsService', () => {
 
       expect(result).toBeDefined();
       expect(result).toContainEqual(
-        expect.objectContaining({
-          name: 'NETFLIX',
-          status: 'increased',
-          lastAmount: 45.9,
-        })
+        expect.objectContaining({ name: 'NETFLIX', status: 'increased', lastAmount: 45.9 })
       );
       expect(result).toContainEqual(
-        expect.objectContaining({
-          name: 'SPOTIFY',
-          status: 'duplicate',
-        })
+        expect.objectContaining({ name: 'SPOTIFY', status: 'duplicate' })
       );
     });
 
@@ -179,9 +162,7 @@ describe('AnalyticsService', () => {
     });
 
     it('should skip groups with fewer than 2 occurrences', async () => {
-      const txs = [
-        { description: 'OnlyOnce', amount: 10, transactionDate: new Date('2024-04-15') },
-      ];
+      const txs = [{ description: 'OnlyOnce', amount: 10, transactionDate: new Date('2024-04-15') }];
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue(txs);
       const result = await service.getSaaSHunter('user-1');
       expect(result).toEqual([]);
@@ -190,23 +171,20 @@ describe('AnalyticsService', () => {
     it('should mark active status when subscription is regular without duplicate/increase', async () => {
       const txs = [
         { description: 'Disney', amount: 30, transactionDate: new Date('2024-04-05') },
-        { description: 'Disney', amount: 30, transactionDate: new Date('2024-03-06') }, // ~30 days, same amount
+        { description: 'Disney', amount: 30, transactionDate: new Date('2024-03-06') },
       ];
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue(txs);
       const result = await service.getSaaSHunter('user-1');
-      expect(result).toContainEqual(
-        expect.objectContaining({ name: 'DISNEY', status: 'active' })
-      );
+      expect(result).toContainEqual(expect.objectContaining({ name: 'DISNEY', status: 'active' }));
     });
 
     it('should handle intervals > 35 days without counting as recurring', async () => {
       const txs = [
         { description: 'Annual', amount: 120, transactionDate: new Date('2024-04-01') },
-        { description: 'Annual', amount: 120, transactionDate: new Date('2024-01-01') }, // ~90 days apart
+        { description: 'Annual', amount: 120, transactionDate: new Date('2024-01-01') },
       ];
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue(txs);
       const result = await service.getSaaSHunter('user-1');
-      // Not a monthly subscription -> recurringCount stays 0 -> not included
       expect(result).toEqual([]);
     });
   });
@@ -214,13 +192,13 @@ describe('AnalyticsService', () => {
   describe('getBudgetVariance', () => {
     it('should calculate variance correctly', async () => {
       const mockBudgets = [
-        { category: 'Moradia', monthlyLimit: 2000 },
-        { category: 'Lazer', monthlyLimit: 500 },
+        { monthlyLimit: 2000, category: { id: 'uuid-3', name: 'Moradia' } },
+        { monthlyLimit: 500,  category: { id: 'uuid-5', name: 'Lazer' } },
       ];
 
       const mockExpenses = [
-        { category: 'Moradia', amount: 1800 },
-        { category: 'Lazer', amount: 600 }, // over budget
+        { amount: 1800, category: { name: 'Moradia' } },
+        { amount: 600,  category: { name: 'Lazer' } },
       ];
 
       (prisma.budget.findMany as jest.Mock).mockResolvedValue(mockBudgets);
@@ -248,9 +226,9 @@ describe('AnalyticsService', () => {
     });
 
     it('should return variancePercentage of 0 when monthlyLimit is 0', async () => {
-      const mockBudgets = [{ category: 'Misc', monthlyLimit: 0 }];
+      const mockBudgets = [{ monthlyLimit: 0, category: { id: 'uuid-10', name: 'Misc' } }];
       (prisma.budget.findMany as jest.Mock).mockResolvedValue(mockBudgets);
-      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ category: 'Misc', amount: 50 }]);
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: 50, category: { name: 'Misc' } }]);
 
       const result = await service.getBudgetVariance('user-1', 4, 2024);
 
@@ -258,7 +236,7 @@ describe('AnalyticsService', () => {
     });
 
     it('should handle category without expenses (uses 0 as default)', async () => {
-      const mockBudgets = [{ category: 'NeverSpent', monthlyLimit: 1000 }];
+      const mockBudgets = [{ monthlyLimit: 1000, category: { id: 'uuid-10', name: 'NeverSpent' } }];
       (prisma.budget.findMany as jest.Mock).mockResolvedValue(mockBudgets);
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
 
@@ -283,7 +261,6 @@ describe('AnalyticsService', () => {
       (prisma.aiInsight.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
       (prisma.aiInsight.createMany as jest.Mock).mockResolvedValue({ count: 1 });
 
-      // AI Adapter mock response
       const mockAiResponse = `\`\`\`json
 [
   {
@@ -349,11 +326,11 @@ describe('AnalyticsService', () => {
   });
 
   describe('getBudgetSpending', () => {
-    it('should return spending grouped by category', async () => {
+    it('should return spending grouped by category name', async () => {
       const mockExpenses = [
-        { category: 'Moradia', amount: 1800 },
-        { category: 'Moradia', amount: 200 },
-        { category: 'Lazer', amount: 300 },
+        { amount: 1800, category: { name: 'Moradia' } },
+        { amount: 200,  category: { name: 'Moradia' } },
+        { amount: 300,  category: { name: 'Lazer' } },
       ];
 
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue(mockExpenses);

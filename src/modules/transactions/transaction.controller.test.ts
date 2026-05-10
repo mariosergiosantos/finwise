@@ -40,9 +40,15 @@ jest.mock('../../lib/file-parser', () => ({
   },
 }));
 
+jest.mock('../categories/category.service', () => ({
+  CategoryService: jest.fn().mockImplementation(() => ({
+    findAll: jest.fn().mockResolvedValue([]),
+  })),
+}));
+
 const MOCK_UUID = '550e8400-e29b-41d4-a716-446655440000';
 const MOCK_UUID_2 = '550e8400-e29b-41d4-a716-446655440001';
-const MOCK_CAT_UUID = '550e8400-e29b-41d4-a716-446655440002';
+const MOCK_CAT_UUID = 'a1000000-0000-4000-8000-000000000001';
 
 describe('TransactionController', () => {
   let mockRequest: any;
@@ -62,14 +68,16 @@ describe('TransactionController', () => {
           description: 'Transaction 1',
           amount: 100,
           transactionDate: new Date('2024-01-15'),
-          category: 'Food',
+          category: { id: MOCK_CAT_UUID, name: 'Alimentação' },
+          subCategory: null,
         },
         {
           id: MOCK_UUID_2,
           description: 'Transaction 2',
           amount: 200,
           transactionDate: new Date('2024-01-16'),
-          category: 'Transport',
+          category: { id: MOCK_CAT_UUID, name: 'Transporte' },
+          subCategory: null,
         },
       ];
 
@@ -97,7 +105,7 @@ describe('TransactionController', () => {
 
       expect(prisma.transaction.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: expect.objectContaining({ category: MOCK_CAT_UUID })
+          where: expect.objectContaining({ categoryId: MOCK_CAT_UUID })
         })
       );
     });
@@ -171,18 +179,28 @@ describe('TransactionController', () => {
         description: 'Supermercado',
         amount: 150,
         type: 'expense',
-        category: 'Alimentação',
+        categoryId: MOCK_CAT_UUID,
         transactionDate: '2024-01-15',
+        billingDate: '2024-01-15',
         status: 'confirmed',
       };
-      const mockCreated = { id: MOCK_UUID, ...body, transactionDate: new Date('2024-01-15') };
+      const mockCreated = {
+        id: MOCK_UUID, ...body,
+        transactionDate: new Date('2024-01-15'),
+        category: { id: MOCK_CAT_UUID, name: 'Alimentação' },
+        subCategory: null,
+      };
 
       (prisma.transaction.create as jest.Mock).mockResolvedValue(mockCreated);
       mockRequest.body = body;
 
       await TransactionController.create(mockRequest, mockReply);
 
-      expect(prisma.transaction.create).toHaveBeenCalled();
+      expect(prisma.transaction.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ categoryId: MOCK_CAT_UUID }),
+        })
+      );
       expect(mockReply.status).toHaveBeenCalledWith(201);
       expect(mockReply.send).toHaveBeenCalledWith(expect.objectContaining({ description: 'Supermercado' }));
     });
@@ -191,8 +209,8 @@ describe('TransactionController', () => {
   describe('bulk', () => {
     it('should create multiple transactions and return count', async () => {
       const transactions = [
-        { description: 'A', amount: 100, type: 'expense', category: 'Cat', transactionDate: '2024-01-01', status: 'confirmed' },
-        { description: 'B', amount: 200, type: 'income', category: 'Cat', transactionDate: '2024-01-02', status: 'confirmed' },
+        { description: 'A', amount: 100, type: 'expense', categoryId: MOCK_CAT_UUID, transactionDate: '2024-01-01', billingDate: '2024-01-01', status: 'confirmed' },
+        { description: 'B', amount: 200, type: 'income', categoryId: MOCK_CAT_UUID, transactionDate: '2024-01-02', billingDate: '2024-01-02', status: 'confirmed' },
       ];
 
       (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 2 });
@@ -207,24 +225,44 @@ describe('TransactionController', () => {
 
     it('should return 500 when bulk creation fails', async () => {
       (prisma.transaction.createMany as jest.Mock).mockRejectedValue(new Error('DB error'));
-      mockRequest.body = { transactions: [{ description: 'A', amount: 100, type: 'expense', category: 'Cat', transactionDate: '2024-01-01', status: 'confirmed' }] };
+      mockRequest.body = { transactions: [{ description: 'A', amount: 100, type: 'expense', categoryId: MOCK_CAT_UUID, transactionDate: '2024-01-01', billingDate: '2024-01-01', status: 'confirmed' }] };
 
       await TransactionController.bulk(mockRequest, mockReply);
 
       expect(mockReply.status).toHaveBeenCalledWith(500);
       expect(mockReply.send).toHaveBeenCalledWith(expect.objectContaining({ message: 'Erro ao salvar transações em lote' }));
     });
+
+    it('should use importedFileId from individual transaction when global importedFileId not provided', async () => {
+      const transactions = [
+        {
+          description: 'A', amount: 100, type: 'expense', categoryId: MOCK_CAT_UUID,
+          transactionDate: '2024-01-01', billingDate: '2024-01-01', status: 'confirmed', importedFileId: 'tx-file-id'
+        },
+      ];
+
+      (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 1 });
+      mockRequest.body = { transactions };
+
+      await TransactionController.bulk(mockRequest, mockReply);
+
+      const createCall = (prisma.transaction.createMany as jest.Mock).mock.calls[0][0];
+      expect(createCall.data[0].importedFileId).toBe('tx-file-id');
+    });
   });
 
   describe('update', () => {
     it('should update a transaction', async () => {
       const mockExisting = { id: MOCK_UUID, description: 'Old', amount: 100 };
-      const mockUpdated = { id: MOCK_UUID, description: 'New', amount: 200, transactionDate: new Date() };
+      const mockUpdated = {
+        id: MOCK_UUID, description: 'New', amount: 200, transactionDate: new Date(),
+        category: { id: MOCK_CAT_UUID, name: 'Alimentação' }, subCategory: null,
+      };
 
       (prisma.transaction.findUnique as jest.Mock).mockResolvedValue(mockExisting);
       (prisma.transaction.update as jest.Mock).mockResolvedValue(mockUpdated);
       mockRequest.params = { id: MOCK_UUID };
-      mockRequest.body = { description: 'New', amount: 200 };
+      mockRequest.body = { description: 'New', amount: 200, categoryId: MOCK_CAT_UUID };
 
       await TransactionController.update(mockRequest, mockReply);
 
@@ -277,7 +315,7 @@ describe('TransactionController', () => {
       expect(mockReply.send).toHaveBeenCalledWith({ message: 'No file provided.' });
     });
 
-    it('should process file and upload transactions', async () => {
+    it('should process file and upload transactions using category UUIDs', async () => {
       const mockFile = {
         filename: 'invoice.pdf',
         mimetype: 'application/pdf',
@@ -292,14 +330,15 @@ describe('TransactionController', () => {
           amount: 5000,
           type: 'expense',
           date: '2024-01-15',
-          categoryName: 'Food',
-          subCategoryName: 'Restaurant',
+          categoryId: MOCK_CAT_UUID,
+          categoryName: 'Alimentação',
+          subCategoryId: null,
+          subCategoryName: null,
           confidence: 0.95,
         },
       ];
 
-      const mockService = mockTransactionAIService;
-      mockService.categorizeTransactionsBatch.mockResolvedValue(mockCategorized);
+      mockTransactionAIService.categorizeTransactionsBatch.mockResolvedValue(mockCategorized);
 
       (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-1' });
       (prisma.transaction.create as jest.Mock).mockResolvedValue({
@@ -309,55 +348,38 @@ describe('TransactionController', () => {
 
       await TransactionController.upload(mockRequest, mockReply);
 
-      expect(prisma.transaction.create).toHaveBeenCalled();
+      expect(prisma.transaction.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ categoryId: MOCK_CAT_UUID }),
+        })
+      );
       expect(mockReply.send).toHaveBeenCalledWith({
         uploaded: expect.arrayContaining([
-          expect.objectContaining({
-            transactionId: MOCK_UUID,
-            description: 'Restaurant',
-          }),
+          expect.objectContaining({ transactionId: MOCK_UUID, description: 'Restaurant' }),
         ]),
       });
     });
 
-    it('should fall back to AI extraction when parser throws (line 103)', async () => {
-      // We need to make the parser mock throw on this call
-      // The InvoiceParserService constructor mock creates a new instance each time
-      // Since the controller uses a module-level singleton, we need to reset it
-      // by making the existing mock instance throw
-      const { InvoiceParserService } = require('../invoices/invoice.parser.service');
-      // Force the mock to throw for any new instance created
-      const throwingParser = { parse: jest.fn().mockRejectedValue(new Error('PDF parse failed')) };
-      InvoiceParserService.mockImplementationOnce(() => throwingParser);
-
-      // Reset the controller module to get a fresh parserService singleton
-      jest.resetModules();
-
-      // Re-require the controller and its deps after reset
-      const { FileParser: FP } = require('../../lib/file-parser');
-      FP.extractTextFromBuffer = jest.fn().mockResolvedValue('text from AI');
-
-      mockTransactionAIService.extractTransactionsFromText.mockResolvedValueOnce([
-        { description: 'AI Tx', amount: -5000, date: '2024-01-01' }
-      ]);
-      mockTransactionAIService.categorizeTransactionsBatch.mockResolvedValueOnce([
-        { description: 'AI Tx', amount: -500000, type: 'expense', date: '2024-01-01', categoryName: 'Outros', subCategoryName: 'Geral', confidence: 0.5 }
-      ]);
-
+    it('should use FALLBACK_CATEGORY_ID when AI returns no categoryId', async () => {
       const mockFile = {
-        filename: 'document.pdf',
+        filename: 'invoice.pdf',
         mimetype: 'application/pdf',
-        toBuffer: jest.fn().mockResolvedValue(Buffer.from('pdf bytes')),
+        toBuffer: jest.fn().mockResolvedValue(Buffer.from('content')),
       };
       mockRequest.file = jest.fn().mockResolvedValue(mockFile);
 
-      (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-ai' });
-      (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: MOCK_UUID_2, description: 'AI Tx' });
+      mockTransactionAIService.categorizeTransactionsBatch.mockResolvedValueOnce([
+        { description: 'Unknown', amount: 1000, type: 'expense', date: '2024-01-01',
+          categoryId: undefined, categoryName: 'Outros', confidence: 0.3 },
+      ]);
+
+      (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-2' });
+      (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: MOCK_UUID_2, description: 'Unknown' });
 
       await TransactionController.upload(mockRequest, mockReply);
 
-      // The warn log should be called (even if parser is already instantiated)
-      expect(mockReply.send).toHaveBeenCalled();
+      const createCall = (prisma.transaction.create as jest.Mock).mock.calls[0][0];
+      expect(createCall.data.categoryId).toBe('a1000000-0000-4000-8000-000000000010');
     });
 
     it('should continue uploading even if one transaction insert fails', async () => {
@@ -369,8 +391,8 @@ describe('TransactionController', () => {
       mockRequest.file = jest.fn().mockResolvedValue(mockFile);
 
       mockTransactionAIService.categorizeTransactionsBatch.mockResolvedValueOnce([
-        { description: 'Good', amount: 1000, type: 'expense', date: '2024-01-01', categoryName: 'Food', subCategoryName: 'Resto', confidence: 0.9 },
-        { description: 'Bad', amount: 2000, type: 'expense', date: '2024-01-01', categoryName: 'Food', subCategoryName: 'Resto', confidence: 0.9 },
+        { description: 'Good', amount: 1000, type: 'expense', date: '2024-01-01', categoryId: MOCK_CAT_UUID, categoryName: 'Alimentação', confidence: 0.9 },
+        { description: 'Bad',  amount: 2000, type: 'expense', date: '2024-01-01', categoryId: MOCK_CAT_UUID, categoryName: 'Alimentação', confidence: 0.9 },
       ]);
 
       (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-3' });
@@ -380,27 +402,7 @@ describe('TransactionController', () => {
 
       await TransactionController.upload(mockRequest, mockReply);
 
-      // At least 1 transaction was processed
       expect(mockReply.send).toHaveBeenCalled();
-    });
-  });
-
-  describe('bulk', () => {
-    it('should use importedFileId from individual transaction when global importedFileId not provided', async () => {
-      const transactions = [
-        {
-          description: 'A', amount: 100, type: 'expense', category: 'Cat',
-          transactionDate: '2024-01-01', status: 'confirmed', importedFileId: 'tx-file-id'
-        },
-      ];
-
-      (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 1 });
-      mockRequest.body = { transactions }; // no global importedFileId
-
-      await TransactionController.bulk(mockRequest, mockReply);
-
-      const createCall = (prisma.transaction.createMany as jest.Mock).mock.calls[0][0];
-      expect(createCall.data[0].importedFileId).toBe('tx-file-id');
     });
   });
 });

@@ -23,6 +23,12 @@ jest.mock('../../lib/file-parser', () => ({
   },
 }));
 
+jest.mock('../categories/category.service', () => ({
+  CategoryService: jest.fn().mockImplementation(() => ({
+    findAll: jest.fn().mockResolvedValue([]),
+  })),
+}));
+
 describe('InvoiceController', () => {
   let mockRequest: any;
   let mockReply: any;

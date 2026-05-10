@@ -1,27 +1,31 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
-import { listTransactionsSchema } from './transaction.schema';
+import { listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
 import { TransactionAIService, ExtractedTransaction } from './transactions.ai.service';
 import { InvoiceParserService } from '../invoices/invoice.parser.service';
 import { FileParser } from '../../lib/file-parser';
-import { DEFAULT_CATEGORIES } from './categories';
+import { CategoryService } from '../categories/category.service';
+
+const FALLBACK_CATEGORY_ID = 'a1000000-0000-4000-8000-000000000010'; // "Outros"
 
 let aiService: TransactionAIService | null = null;
 let parserService: InvoiceParserService | null = null;
+let categoryService: CategoryService | null = null;
 
 function getAIService() {
-  if (!aiService) {
-    aiService = new TransactionAIService();
-  }
+  if (!aiService) aiService = new TransactionAIService();
   return aiService;
 }
 
 function getParserService() {
-  if (!parserService) {
-    parserService = new InvoiceParserService();
-  }
+  if (!parserService) parserService = new InvoiceParserService();
   return parserService;
+}
+
+function getCategoryService() {
+  if (!categoryService) categoryService = new CategoryService();
+  return categoryService;
 }
 
 export class TransactionController {
@@ -29,14 +33,12 @@ export class TransactionController {
     request: FastifyRequest<{ Querystring: z.infer<typeof listTransactionsSchema> }>,
     reply: FastifyReply
   ) {
-    const { page, limit, category_id, sub_category, account, status, month, year, search, type } = listTransactionsSchema.parse(request.query);
+    const { page, limit, category_id, sub_category_id, account, status, month, year, search, type } = listTransactionsSchema.parse(request.query);
     const { sub: userId } = request.user as { sub: string };
 
     const skip = (page - 1) * limit;
 
-    const where: any = {
-      userId,
-    };
+    const where: any = { userId };
 
     if (year && month) {
       const startDate = new Date(Date.UTC(year, month - 1, 1));
@@ -48,8 +50,8 @@ export class TransactionController {
       where.billingDate = { gte: startDate, lte: endDate };
     }
 
-    if (category_id) where.category = category_id;
-    if (sub_category) where.subCategory = sub_category;
+    if (category_id) where.categoryId = category_id;
+    if (sub_category_id) where.subCategoryId = sub_category_id;
     if (account) where.account = account;
     if (status) where.status = status;
     if (type) where.type = type;
@@ -61,6 +63,10 @@ export class TransactionController {
         orderBy: { billingDate: 'desc' },
         skip,
         take: limit,
+        include: {
+          category: { select: { id: true, name: true } },
+          subCategory: { select: { id: true, name: true } },
+        },
       }),
       prisma.transaction.count({ where }),
     ]);
@@ -68,8 +74,7 @@ export class TransactionController {
     const result = data.map(t => ({
       ...t,
       date: t.transactionDate,
-      category_name: t.category, // Mapeamento retrocompatível
-      amount: Number(t.amount), // Convertendo decimal
+      amount: Number(t.amount),
     }));
 
     return reply.send({ data: result, meta: { page, limit, total: count } });
@@ -90,7 +95,7 @@ export class TransactionController {
       const parsed = await getParserService().parse(buffer, file.mimetype, file.filename);
       extractedTransactions = parsed.map(p => ({
         description: p.rawDescription,
-        amount: p.rawAmount, // centavos
+        amount: p.rawAmount,
         date: p.date,
       }));
       request.log.debug({ count: extractedTransactions.length }, 'Transactions extracted via parser');
@@ -103,23 +108,20 @@ export class TransactionController {
       extractedTransactions = await getAIService().extractTransactionsFromText(text);
       extractedTransactions = extractedTransactions.map(t => ({
         ...t,
-        amount: Math.round(t.amount * 100)
+        amount: Math.round(t.amount * 100),
       }));
       request.log.debug({ count: extractedTransactions.length }, 'Transactions extracted via AI');
     }
 
-    // Como as categorias nativas não existem no DB, usamos as Default
-    const categories = DEFAULT_CATEGORIES;
+    const categories = await getCategoryService().findAll(userId);
 
-    // O aiService foi atualizado para não exigir mais o client do Supabase
     const categorized = await getAIService().categorizeTransactionsBatch(
       extractedTransactions,
       userId,
-      null as any, // Substituído no AI Service se precisar
+      null as any,
       categories
     );
 
-    // 1. Criar registro do arquivo importado
     const importedFile = await prisma.importedFile.create({
       data: {
         userId,
@@ -127,8 +129,8 @@ export class TransactionController {
         fileType: file.mimetype,
         status: 'completed',
         transactionsCount: categorized.length,
-        totalAmount: categorized.reduce((sum, t) => sum + (Math.abs(t.amount) / 100), 0),
-      }
+        totalAmount: categorized.reduce((sum, t) => sum + Math.abs(t.amount) / 100, 0),
+      },
     });
 
     const results = [];
@@ -139,16 +141,16 @@ export class TransactionController {
         const trx = await prisma.transaction.create({
           data: {
             userId,
-            amount: Math.abs(trans.amount) / 100, // Reais
+            amount: Math.abs(trans.amount) / 100,
             type: trans.type as any,
             transactionDate: txDate,
             billingDate: txDate,
             description: trans.description,
             status: 'confirmed',
-            category: trans.categoryName,
-            subCategory: trans.subCategoryName,
-            importedFileId: importedFile.id, // VINCULADO!
-          }
+            categoryId: trans.categoryId ?? FALLBACK_CATEGORY_ID,
+            subCategoryId: trans.subCategoryId ?? null,
+            importedFileId: importedFile.id,
+          },
         });
 
         results.push({
@@ -176,16 +178,9 @@ export class TransactionController {
     const data = await prisma.transaction.findMany({
       where: { userId },
       orderBy: { transactionDate: 'desc' },
-      select: {
-        id: true,
-        description: true,
-        amount: true,
-        type: true,
-        category: true,
-        subCategory: true,
-        transactionDate: true,
-        status: true,
-        account: true,
+      include: {
+        category: { select: { id: true, name: true } },
+        subCategory: { select: { id: true, name: true } },
       },
     });
 
@@ -210,22 +205,12 @@ export class TransactionController {
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
     const data = await prisma.transaction.findMany({
-      where: {
-        userId,
-        transactionDate: {
-          gte: startOfMonth
-        }
-      },
-      select: { amount: true, type: true, status: true }
+      where: { userId, transactionDate: { gte: startOfMonth } },
+      select: { amount: true, type: true, status: true },
     });
 
-    const income = data
-      .filter(t => t.type === 'income')
-      .reduce((s, t) => s + Number(t.amount), 0);
-
-    const expenses = data
-      .filter(t => t.type === 'expense')
-      .reduce((s, t) => s + Number(t.amount), 0);
+    const income = data.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount), 0);
+    const expenses = data.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount), 0);
 
     const dayOfMonth = now.getDate();
     const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
@@ -247,7 +232,7 @@ export class TransactionController {
     request: FastifyRequest<{ Querystring: z.infer<typeof listTransactionsSchema> }>,
     reply: FastifyReply
   ) {
-    const { category_id, sub_category, account, status, month, year, search, type } = listTransactionsSchema.parse(request.query);
+    const { category_id, sub_category_id, account, status, month, year, search, type } = listTransactionsSchema.parse(request.query);
     const { sub: userId } = request.user as { sub: string };
 
     const where: any = { userId };
@@ -262,8 +247,8 @@ export class TransactionController {
       where.billingDate = { gte: startDate, lte: endDate };
     }
 
-    if (category_id) where.category = category_id;
-    if (sub_category) where.subCategory = sub_category;
+    if (category_id) where.categoryId = category_id;
+    if (sub_category_id) where.subCategoryId = sub_category_id;
     if (account) where.account = account;
     if (status) where.status = status;
     if (type) where.type = type;
@@ -271,23 +256,21 @@ export class TransactionController {
 
     const data = await prisma.transaction.findMany({
       where,
-      select: { amount: true, type: true, category: true }
+      select: {
+        amount: true,
+        type: true,
+        category: { select: { name: true } },
+      },
     });
 
-    const totalExpenses = data
-      .filter(t => t.type === 'expense')
-      .reduce((sum, t) => sum + Number(t.amount), 0);
-
-    const totalIncome = data
-      .filter(t => t.type === 'income')
-      .reduce((sum, t) => sum + Number(t.amount), 0);
-
+    const totalExpenses = data.filter(t => t.type === 'expense').reduce((sum, t) => sum + Number(t.amount), 0);
+    const totalIncome = data.filter(t => t.type === 'income').reduce((sum, t) => sum + Number(t.amount), 0);
     const balance = totalIncome - totalExpenses;
 
     const categoryMap = data
       .filter(t => t.type === 'expense')
       .reduce((acc, t) => {
-        const cat = t.category || 'Outros';
+        const cat = t.category?.name ?? 'Outros';
         acc[cat] = (acc[cat] || 0) + Number(t.amount);
         return acc;
       }, {} as Record<string, number>);
@@ -296,16 +279,11 @@ export class TransactionController {
       .map(([name, total]) => ({ name, total }))
       .sort((a, b) => b.total - a.total);
 
-    return reply.send({
-      totalExpenses,
-      totalIncome,
-      balance,
-      categoryBreakdown
-    });
+    return reply.send({ totalExpenses, totalIncome, balance, categoryBreakdown });
   }
 
   static async create(
-    request: FastifyRequest<{ Body: z.infer<typeof import('./transaction.schema').transactionSchema> }>,
+    request: FastifyRequest<{ Body: z.infer<typeof transactionSchema> }>,
     reply: FastifyReply
   ) {
     const body = request.body;
@@ -317,13 +295,17 @@ export class TransactionController {
         description: body.description,
         amount: body.amount,
         type: body.type,
-        category: body.category,
-        subCategory: body.subCategory,
+        categoryId: body.categoryId,
+        subCategoryId: body.subCategoryId ?? null,
         transactionDate: new Date(body.transactionDate),
         billingDate: new Date(body.billingDate ?? body.transactionDate),
         status: body.status as any,
         account: body.account,
-      }
+      },
+      include: {
+        category: { select: { id: true, name: true } },
+        subCategory: { select: { id: true, name: true } },
+      },
     });
 
     return reply.status(201).send({
@@ -349,14 +331,14 @@ export class TransactionController {
           description: tx.description,
           amount: tx.amount,
           type: tx.type,
-          category: tx.category,
-          subCategory: tx.subCategory,
+          categoryId: tx.categoryId,
+          subCategoryId: tx.subCategoryId ?? null,
           transactionDate: new Date(tx.transactionDate),
           billingDate: new Date(tx.billingDate ?? tx.transactionDate),
           status: tx.status as any,
           account: tx.account,
           importedFileId: importedFileId || tx.importedFileId,
-        }))
+        })),
       });
 
       request.log.info({ createdCount: data.count }, 'Bulk creation successful');
@@ -369,8 +351,8 @@ export class TransactionController {
 
   static async update(
     request: FastifyRequest<{
-      Params: { id: string },
-      Body: z.infer<typeof import('./transaction.schema').updateTransactionSchema>
+      Params: { id: string };
+      Body: z.infer<typeof updateTransactionSchema>;
     }>,
     reply: FastifyReply
   ) {
@@ -387,13 +369,17 @@ export class TransactionController {
         description: body.description,
         amount: body.amount,
         type: body.type,
-        category: body.category,
-        subCategory: body.subCategory,
+        categoryId: body.categoryId,
+        subCategoryId: body.subCategoryId,
         transactionDate: body.transactionDate ? new Date(body.transactionDate) : undefined,
         billingDate: body.billingDate !== undefined ? new Date(body.billingDate) : undefined,
         status: body.status as any,
         account: body.account,
-      }
+      },
+      include: {
+        category: { select: { id: true, name: true } },
+        subCategory: { select: { id: true, name: true } },
+      },
     });
 
     return reply.send({

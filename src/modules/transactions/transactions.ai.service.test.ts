@@ -94,8 +94,8 @@ describe('TransactionAIService', () => {
 
     it('should query with contains and return a match', async () => {
       (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({
-        category: 'Transporte',
-        subCategory: 'App Ride'
+        category: { name: 'Transporte' },
+        subCategory: { name: 'App Ride' },
       });
 
       const match = await service.findHistoricalMatch('user-1', 'Uber *São Paulo');
@@ -308,7 +308,7 @@ describe('TransactionAIService', () => {
 
       // Historico simulado
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
-        { description: 'Droga Raia', category: 'Saúde', subCategory: 'Farmácia' }
+        { description: 'Droga Raia', category: { name: 'Saúde' }, subCategory: { name: 'Farmácia' } },
       ]);
 
       // Prompt em lote de IA retorna array com classificação do Ifood

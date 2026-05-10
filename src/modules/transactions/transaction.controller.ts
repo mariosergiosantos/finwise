@@ -29,7 +29,7 @@ export class TransactionController {
     request: FastifyRequest<{ Querystring: z.infer<typeof listTransactionsSchema> }>,
     reply: FastifyReply
   ) {
-    const { page, limit, category_id, status, month, year, search, type } = listTransactionsSchema.parse(request.query);
+    const { page, limit, category_id, sub_category, account, status, month, year, search, type } = listTransactionsSchema.parse(request.query);
     const { sub: userId } = request.user as { sub: string };
 
     const skip = (page - 1) * limit;
@@ -41,39 +41,24 @@ export class TransactionController {
     if (year && month) {
       const startDate = new Date(year, month - 1, 1);
       const endDate = new Date(year, month, 0, 23, 59, 59, 999);
-      where.transactionDate = {
-        gte: startDate,
-        lte: endDate,
-      };
+      where.billingDate = { gte: startDate, lte: endDate };
     } else if (year) {
       const startDate = new Date(year, 0, 1);
       const endDate = new Date(year, 11, 31, 23, 59, 59, 999);
-      where.transactionDate = {
-        gte: startDate,
-        lte: endDate,
-      };
+      where.billingDate = { gte: startDate, lte: endDate };
     }
 
-    if (category_id) {
-      where.category = category_id;
-    }
-    if (status) {
-      where.status = status;
-    }
-    if (type) {
-      where.type = type;
-    }
-    if (search) {
-      where.description = {
-        contains: search,
-        mode: 'insensitive',
-      };
-    }
+    if (category_id) where.category = category_id;
+    if (sub_category) where.subCategory = sub_category;
+    if (account) where.account = account;
+    if (status) where.status = status;
+    if (type) where.type = type;
+    if (search) where.description = { contains: search, mode: 'insensitive' };
 
     const [data, count] = await Promise.all([
       prisma.transaction.findMany({
         where,
-        orderBy: { transactionDate: 'desc' },
+        orderBy: { billingDate: 'desc' },
         skip,
         take: limit,
       }),
@@ -150,12 +135,14 @@ export class TransactionController {
 
     for (const trans of categorized) {
       try {
+        const txDate = new Date(trans.date || new Date().toISOString().split('T')[0]);
         const trx = await prisma.transaction.create({
           data: {
             userId,
             amount: Math.abs(trans.amount) / 100, // Reais
             type: trans.type as any,
-            transactionDate: new Date(trans.date || new Date().toISOString().split('T')[0]),
+            transactionDate: txDate,
+            billingDate: txDate,
             description: trans.description,
             status: 'confirmed',
             category: trans.categoryName,
@@ -181,6 +168,40 @@ export class TransactionController {
 
     request.log.info({ uploadedCount: results.length }, 'File upload completed successfully');
     return reply.send({ uploaded: results });
+  }
+
+  static async getAnalytics(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+
+    const data = await prisma.transaction.findMany({
+      where: { userId },
+      orderBy: { transactionDate: 'desc' },
+      select: {
+        id: true,
+        description: true,
+        amount: true,
+        type: true,
+        category: true,
+        subCategory: true,
+        transactionDate: true,
+        status: true,
+        account: true,
+      },
+    });
+
+    const result = data.map(t => ({
+      id: t.id,
+      description: t.description,
+      amount: Number(t.amount),
+      type: t.type,
+      category: t.category,
+      subCategory: t.subCategory,
+      transactionDate: t.transactionDate,
+      status: t.status,
+      account: t.account,
+    }));
+
+    return reply.send({ data: result });
   }
 
   static async stats(request: FastifyRequest, reply: FastifyReply) {
@@ -226,7 +247,7 @@ export class TransactionController {
     request: FastifyRequest<{ Querystring: z.infer<typeof listTransactionsSchema> }>,
     reply: FastifyReply
   ) {
-    const { category_id, status, month, year, search, type } = listTransactionsSchema.parse(request.query);
+    const { category_id, sub_category, account, status, month, year, search, type } = listTransactionsSchema.parse(request.query);
     const { sub: userId } = request.user as { sub: string };
 
     const where: any = { userId };
@@ -234,14 +255,16 @@ export class TransactionController {
     if (year && month) {
       const startDate = new Date(year, month - 1, 1);
       const endDate = new Date(year, month, 0, 23, 59, 59, 999);
-      where.transactionDate = { gte: startDate, lte: endDate };
+      where.billingDate = { gte: startDate, lte: endDate };
     } else if (year) {
       const startDate = new Date(year, 0, 1);
       const endDate = new Date(year, 11, 31, 23, 59, 59, 999);
-      where.transactionDate = { gte: startDate, lte: endDate };
+      where.billingDate = { gte: startDate, lte: endDate };
     }
 
     if (category_id) where.category = category_id;
+    if (sub_category) where.subCategory = sub_category;
+    if (account) where.account = account;
     if (status) where.status = status;
     if (type) where.type = type;
     if (search) where.description = { contains: search, mode: 'insensitive' };
@@ -297,6 +320,7 @@ export class TransactionController {
         category: body.category,
         subCategory: body.subCategory,
         transactionDate: new Date(body.transactionDate),
+        billingDate: new Date(body.billingDate ?? body.transactionDate),
         status: body.status as any,
       }
     });
@@ -327,6 +351,7 @@ export class TransactionController {
           category: tx.category,
           subCategory: tx.subCategory,
           transactionDate: new Date(tx.transactionDate),
+          billingDate: new Date(tx.billingDate ?? tx.transactionDate),
           status: tx.status as any,
           account: tx.account,
           importedFileId: importedFileId || tx.importedFileId,
@@ -364,6 +389,7 @@ export class TransactionController {
         category: body.category,
         subCategory: body.subCategory,
         transactionDate: body.transactionDate ? new Date(body.transactionDate) : undefined,
+        billingDate: body.billingDate !== undefined ? new Date(body.billingDate) : undefined,
         status: body.status as any,
       }
     });

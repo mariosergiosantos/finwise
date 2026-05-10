@@ -76,14 +76,16 @@ model Transaction {
   account         String?
   status          TransactionStatus @default(confirmed)
   transactionDate DateTime          @default(dbgenerated("CURRENT_DATE")) @db.Date @map("transaction_date")
+  billingDate     DateTime          @default(dbgenerated("CURRENT_DATE")) @db.Date @map("billing_date")
   createdAt       DateTime          @default(now()) @map("created_at")
   updatedAt       DateTime          @updatedAt @map("updated_at")
   importedFileId  String?           @db.Uuid @map("imported_file_id")
-  
+
   user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   importedFile    ImportedFile?     @relation(fields: [importedFileId], references: [id], onDelete: Cascade)
 
   @@index([userId, transactionDate(sort: Desc)])
+  @@index([userId, billingDate(sort: Desc)])
   @@index([userId, category])
   @@index([userId, subCategory])
   @@map("transactions")

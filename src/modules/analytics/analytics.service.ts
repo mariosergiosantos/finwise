@@ -8,22 +8,25 @@ import type { ContextualLogger } from '../../lib/logger';
 export class AnalyticsService {
   private logger!: ContextualLogger;
 
+  /** Constrói range de datas em UTC para evitar drift de timezone no comparativo com @db.Date */
+  private monthRange(year: number, month: number) {
+    const startDate = new Date(Date.UTC(year, month - 1, 1));
+    const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+    return { startDate, endDate };
+  }
+
   /**
    * Módulo 1: Análise Gastos Fixos vs. Variáveis (Regra 50-30-20)
    */
   async getRule503020(userId: string, month: number, year: number) {
-    const startDate = new Date(year, month - 1, 1);
-    const endDate = new Date(year, month, 0);
+    const { startDate, endDate } = this.monthRange(year, month);
 
     this.logger?.debug({ userId, startDate, endDate }, `Querying 50-30-20 rule data`);
 
     const transactions = await prisma.transaction.findMany({
       where: {
         userId,
-        transactionDate: {
-          gte: startDate,
-          lte: endDate
-        }
+        billingDate: { gte: startDate, lte: endDate },
       },
       select: { id: true, amount: true, type: true, category: true, subCategory: true, transactionDate: true }
     });
@@ -168,8 +171,7 @@ export class AnalyticsService {
    * Módulo 3: Comparativo Orçado vs. Realizado (Variance Analysis)
    */
   async getBudgetVariance(userId: string, month: number, year: number) {
-    const startDate = new Date(year, month - 1, 1);
-    const endDate = new Date(year, month, 0);
+    const { startDate, endDate } = this.monthRange(year, month);
 
     // 1. Busch Budgets
     const budgets = await prisma.budget.findMany({
@@ -182,10 +184,7 @@ export class AnalyticsService {
       where: {
         userId,
         type: 'expense',
-        transactionDate: {
-          gte: startDate,
-          lte: endDate
-        }
+        billingDate: { gte: startDate, lte: endDate },
       },
       select: { category: true, amount: true }
     });
@@ -216,14 +215,13 @@ export class AnalyticsService {
    * Módulo 3.1: Gastos por Orçamento (Formato Record para UI)
    */
   async getBudgetSpending(userId: string, month: number, year: number) {
-    const startDate = new Date(year, month - 1, 1);
-    const endDate = new Date(year, month, 0);
+    const { startDate, endDate } = this.monthRange(year, month);
 
     const expenses = await prisma.transaction.findMany({
       where: {
         userId,
         type: 'expense',
-        transactionDate: { gte: startDate, lte: endDate }
+        billingDate: { gte: startDate, lte: endDate },
       },
       select: { category: true, amount: true }
     });
@@ -248,13 +246,12 @@ export class AnalyticsService {
       const year = date.getFullYear();
       const monthName = date.toLocaleString('pt-BR', { month: 'short' });
 
-      const startDate = new Date(year, month - 1, 1);
-      const endDate = new Date(year, month, 0);
+      const { startDate, endDate } = this.monthRange(year, month);
 
       const transactions = await prisma.transaction.findMany({
         where: {
           userId,
-          transactionDate: { gte: startDate, lte: endDate }
+          billingDate: { gte: startDate, lte: endDate },
         },
         select: { amount: true, type: true }
       });

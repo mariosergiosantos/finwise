@@ -55,6 +55,15 @@ export async function transactionRoutes(app: FastifyInstance) {
     }
   }, TransactionController.stats);
 
+  typedApp.get('/analytics', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Transações para análise',
+      description: 'Retorna todas as transações do usuário para uso em gráficos e análises da página Analysis.',
+      security: [{ bearerAuth: [] }],
+    }
+  }, TransactionController.getAnalytics);
+
   typedApp.post('/', {
     schema: {
       tags: ['Transactions'],

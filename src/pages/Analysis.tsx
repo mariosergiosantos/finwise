@@ -1,6 +1,5 @@
 import { AppLayout } from "@/components/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useAnalyticsTransactions } from "@/hooks/useTransactions";
 import { formatCurrency, formatDate } from "@/lib/mock-data";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -9,86 +8,56 @@ import {
 import { useState, useMemo } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
-import { PieChart as PieChartIcon, Landmark, Layers, Target, Repeat, ShieldCheck, AlertCircle } from "lucide-react";
-import { useFinancialRule, useSaaSHunter, useBudgetVariance } from "@/hooks/useAnalytics";
+import { PieChart as PieChartIcon, Landmark, Layers, Target, Repeat, ShieldCheck, AlertCircle, CheckCircle2, XCircle } from "lucide-react";
+import { useAnalyticsOverview } from "@/hooks/useAnalytics";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 const COLORS = [
-  'hsl(217, 71%, 25%)', // Primary/Dark
-  'hsl(160, 84%, 39%)', // Positive
-  'hsl(215, 25%, 27%)', // Secondary
-  'hsl(25, 95%, 53%)',  // Warning/Orange
-  'hsl(350, 80%, 60%)', // Negative/Red
-  'hsl(280, 65%, 60%)', // Purple
-  'hsl(190, 80%, 45%)', // Blue
-  'hsl(45, 90%, 50%)',  // Yellow
+  'hsl(217, 71%, 25%)',
+  'hsl(160, 84%, 39%)',
+  'hsl(215, 25%, 27%)',
+  'hsl(25, 95%, 53%)',
+  'hsl(350, 80%, 60%)',
+  'hsl(280, 65%, 60%)',
+  'hsl(190, 80%, 45%)',
+  'hsl(45, 90%, 50%)',
 ];
 
+const HEALTH_STATUS_CONFIG = {
+  excellent: { label: 'Excelente', className: 'text-positive' },
+  good:      { label: 'Boa',       className: 'text-primary'  },
+  warning:   { label: 'Atenção',   className: 'text-warning'  },
+  critical:  { label: 'Crítica',   className: 'text-negative' },
+};
+
 export default function Analysis() {
-  const { data: transactions, isLoading } = useAnalyticsTransactions();
   const [selectedMonth, setSelectedMonth] = useState<string>(new Date().getMonth().toString());
   const [selectedYear, setSelectedYear] = useState<string>(new Date().getFullYear().toString());
 
-  // Backend Analytics Hooks
-  const { data: ruleData, isLoading: ruleLoading } = useFinancialRule(Number(selectedMonth) + 1, Number(selectedYear));
-  const { data: subsData, isLoading: subsLoading } = useSaaSHunter();
-  const { data: varianceData, isLoading: varianceLoading } = useBudgetVariance(Number(selectedMonth) + 1, Number(selectedYear));
+  const month = Number(selectedMonth) + 1;
+  const year = Number(selectedYear);
 
-  const filteredTransactions = useMemo(() => {
-    if (!transactions) return [];
-    return transactions.filter(tx => {
-      // Usa comparação de string para evitar bug de timezone (midnight UTC = dia anterior no Brasil)
-      const dateStr = typeof tx.transactionDate === 'string'
-        ? tx.transactionDate.split('T')[0]
-        : new Date(tx.transactionDate).toISOString().split('T')[0];
-      const [txYear, txMonth] = dateStr.split('-');
-      return txMonth === String(Number(selectedMonth) + 1).padStart(2, '0') &&
-        txYear === selectedYear;
-    });
-  }, [transactions, selectedMonth, selectedYear]);
+  const { data: overview, isLoading } = useAnalyticsOverview(month, year);
 
-  // Data processing for charts
-  const categoryData = useMemo(() => {
-    const groups: Record<string, number> = {};
-    filteredTransactions.forEach(tx => {
-      if (tx.type === 'expense') {
-        groups[tx.category] = (groups[tx.category] || 0) + Number(tx.amount);
-      }
-    });
-    return Object.entries(groups)
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => b.value - a.value);
-  }, [filteredTransactions]);
+  // Map backend arrays to { name, value } for Recharts
+  const categoryData = useMemo(
+    () => (overview?.spendingByCategory ?? []).map(d => ({ name: d.category, value: d.amount })),
+    [overview]
+  );
+  const subCategoryData = useMemo(
+    () => (overview?.topSubcategories ?? []).map(d => ({ name: d.subcategory, value: d.amount })),
+    [overview]
+  );
+  const institutionData = useMemo(
+    () => (overview?.spendingByInstitution ?? []).map(d => ({ name: d.institution, value: d.amount })),
+    [overview]
+  );
 
-  const subCategoryData = useMemo(() => {
-    const groups: Record<string, number> = {};
-    filteredTransactions.forEach(tx => {
-      if (tx.type === 'expense' && tx.subCategory) {
-        groups[tx.subCategory] = (groups[tx.subCategory] || 0) + Number(tx.amount);
-      }
-    });
-    return Object.entries(groups)
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => b.value - a.value)
-      .slice(0, 8); // Top 8 subcategories
-  }, [filteredTransactions]);
-
-  const institutionData = useMemo(() => {
-    const groups: Record<string, number> = {};
-    filteredTransactions.forEach(tx => {
-      if (tx.type === 'expense') {
-        const bank = tx.account || 'Outros';
-        groups[bank] = (groups[bank] || 0) + Number(tx.amount);
-      }
-    });
-    return Object.entries(groups)
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => b.value - a.value);
-  }, [filteredTransactions]);
-
-  const totalExpenses = categoryData.reduce((sum, item) => sum + item.value, 0);
+  const rule = overview?.financialRule;
+  const health = overview?.healthGoal;
+  const hasIncome = (rule?.totalIncome ?? 0) > 0;
 
   return (
     <AppLayout title="Análise Financeira" subtitle="Insights detalhados dos seus gastos e instituições">
@@ -104,7 +73,7 @@ export default function Analysis() {
                   <SelectValue placeholder="Mês" />
                 </SelectTrigger>
                 <SelectContent>
-                  {['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'].map((m, i) => (
+                  {['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'].map((m, i) => (
                     <SelectItem key={i} value={i.toString()}>{m}</SelectItem>
                   ))}
                 </SelectContent>
@@ -125,12 +94,14 @@ export default function Analysis() {
             </div>
             <div className="ml-auto text-right">
               <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-0.5">Total de Gastos no Período</p>
-              <p className="text-2xl font-heading font-bold text-negative">{formatCurrency(totalExpenses)}</p>
+              <p className="text-2xl font-heading font-bold text-negative">
+                {isLoading ? '—' : formatCurrency(overview?.totalSpent ?? 0)}
+              </p>
             </div>
           </CardContent>
         </Card>
 
-        {/* ── RULE 50-30-20 SECTION ───────────────────────────────────── */}
+        {/* ── RULE 50-30-20 + HEALTH GOAL ─────────────────────────────── */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <Card className="md:col-span-2 border-primary/20 shadow-sm animate-fade-in">
             <CardHeader className="pb-2">
@@ -139,28 +110,31 @@ export default function Analysis() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              {ruleLoading ? (
+              {isLoading ? (
                 <div className="h-24 bg-secondary/20 animate-pulse rounded-lg" />
-              ) : ruleData && ruleData.totalIncome > 0 ? (
+              ) : hasIncome && rule ? (
                 <div className="space-y-6">
                   <div className="grid grid-cols-3 gap-4 text-center">
                     <div className="space-y-1">
                       <p className="text-[10px] font-bold uppercase text-muted-foreground">Essencial (50%)</p>
-                      <p className="text-2xl font-bold text-primary">{ruleData.essentialPercent}%</p>
+                      <p className="text-2xl font-bold text-primary">{rule.essentialPercent}%</p>
+                      <p className="text-xs text-muted-foreground">{formatCurrency(rule.essential)}</p>
                     </div>
                     <div className="space-y-1">
                       <p className="text-[10px] font-bold uppercase text-muted-foreground">Lifestyle (30%)</p>
-                      <p className="text-2xl font-bold text-warning">{ruleData.lifestylePercent}%</p>
+                      <p className="text-2xl font-bold text-warning">{rule.lifestylePercent}%</p>
+                      <p className="text-xs text-muted-foreground">{formatCurrency(rule.lifestyle)}</p>
                     </div>
                     <div className="space-y-1">
                       <p className="text-[10px] font-bold uppercase text-muted-foreground">Financeiro (20%)</p>
-                      <p className="text-2xl font-bold text-positive">{ruleData.savingsPercent}%</p>
+                      <p className="text-2xl font-bold text-positive">{rule.savingsPercent}%</p>
+                      <p className="text-xs text-muted-foreground">{formatCurrency(rule.savings)}</p>
                     </div>
                   </div>
                   <div className="flex h-3 w-full rounded-full overflow-hidden bg-secondary">
-                    <div className="bg-primary transition-all duration-500" style={{ width: `${ruleData.essentialPercent}%` }} />
-                    <div className="bg-warning transition-all duration-500" style={{ width: `${ruleData.lifestylePercent}%` }} />
-                    <div className="bg-positive transition-all duration-500" style={{ width: `${ruleData.savingsPercent}%` }} />
+                    <div className="bg-primary transition-all duration-500" style={{ width: `${Math.min(rule.essentialPercent, 100)}%` }} />
+                    <div className="bg-warning transition-all duration-500" style={{ width: `${Math.min(rule.lifestylePercent, 100 - rule.essentialPercent)}%` }} />
+                    <div className="bg-positive transition-all duration-500" style={{ width: `${Math.min(rule.savingsPercent, Math.max(0, 100 - rule.essentialPercent - rule.lifestylePercent))}%` }} />
                   </div>
                 </div>
               ) : (
@@ -177,16 +151,45 @@ export default function Analysis() {
                 <ShieldCheck className="h-4 w-4 text-primary" /> Meta de Saúde
               </CardTitle>
             </CardHeader>
-            <CardContent className="flex items-center justify-center h-[100px]">
-              <div className="text-center">
-                {!ruleData || ruleData.totalIncome === 0 ? (
-                  <p className="text-sm font-medium text-muted-foreground">Registre receitas para avaliar sua saúde financeira.</p>
-                ) : ruleData.savingsPercent >= 20 ? (
-                  <p className="text-sm font-medium text-positive">✅ Você atingiu sua meta de economia!</p>
-                ) : (
-                  <p className="text-sm font-medium text-muted-foreground">💡 Tente reduzir gastos variáveis para economizar mais.</p>
-                )}
-              </div>
+            <CardContent>
+              {isLoading ? (
+                <div className="h-24 bg-secondary/20 animate-pulse rounded-lg" />
+              ) : !hasIncome || !health ? (
+                <div className="flex items-center justify-center h-24">
+                  <p className="text-sm font-medium text-muted-foreground text-center">
+                    Registre receitas para avaliar sua saúde financeira.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-end justify-between">
+                    <div>
+                      <p className={`text-4xl font-bold ${HEALTH_STATUS_CONFIG[health.status].className}`}>
+                        {health.score}
+                      </p>
+                      <p className="text-xs text-muted-foreground">/ 100</p>
+                    </div>
+                    <Badge variant="outline" className={`${HEALTH_STATUS_CONFIG[health.status].className} border-current`}>
+                      {HEALTH_STATUS_CONFIG[health.status].label}
+                    </Badge>
+                  </div>
+                  <div className="space-y-1.5 text-xs">
+                    {[
+                      { ok: health.details.essentialOk, label: 'Essencial ≤ 50%' },
+                      { ok: health.details.lifestyleOk, label: 'Lifestyle ≤ 30%' },
+                      { ok: health.details.savingsOk,   label: 'Economia ≥ 20%'  },
+                    ].map(({ ok, label }) => (
+                      <div key={label} className="flex items-center gap-1.5">
+                        {ok
+                          ? <CheckCircle2 className="h-3.5 w-3.5 text-positive shrink-0" />
+                          : <XCircle className="h-3.5 w-3.5 text-negative shrink-0" />
+                        }
+                        <span className={ok ? 'text-foreground' : 'text-muted-foreground'}>{label}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -194,7 +197,6 @@ export default function Analysis() {
         {/* ── SAAS HUNTER & BUDGET VARIANCE ────────────────────────────── */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-          {/* SaaS Hunter: Recurrent Subscriptions */}
           <Card className="lg:col-span-1 shadow-sm border-primary/20">
             <CardHeader className="pb-2 border-b">
               <CardTitle className="text-base font-heading flex items-center gap-2">
@@ -203,13 +205,13 @@ export default function Analysis() {
             </CardHeader>
             <CardContent className="p-0">
               <div className="max-h-[400px] overflow-auto">
-                {subsLoading ? (
+                {isLoading ? (
                   <div className="p-4 space-y-4">
                     {[1, 2, 3].map(i => <div key={i} className="h-10 bg-secondary/20 animate-pulse rounded" />)}
                   </div>
-                ) : subsData?.length > 0 ? (
+                ) : (overview?.saasAnalysis?.length ?? 0) > 0 ? (
                   <div className="divide-y">
-                    {subsData.map((sub: any, i: number) => (
+                    {overview!.saasAnalysis.map((sub, i) => (
                       <div key={i} className="p-4 hover:bg-muted/50 transition-colors flex items-center justify-between">
                         <div>
                           <p className="font-semibold text-sm">{sub.name}</p>
@@ -218,7 +220,7 @@ export default function Analysis() {
                         <div className="text-right space-y-1">
                           <p className="text-sm font-bold">{formatCurrency(sub.lastAmount)}</p>
                           <Badge
-                            variant={sub.status === 'increased' ? 'destructive' : sub.status === 'duplicate' ? 'destructive' : 'secondary'}
+                            variant={sub.status !== 'active' ? 'destructive' : 'secondary'}
                             className="text-[10px] h-5"
                           >
                             {sub.status === 'increased' && <AlertCircle className="h-3 w-3 mr-1" />}
@@ -237,7 +239,6 @@ export default function Analysis() {
             </CardContent>
           </Card>
 
-          {/* Budget vs Actual: Variance Analysis */}
           <Card className="lg:col-span-2 shadow-sm border-primary/20">
             <CardHeader className="pb-2 border-b">
               <CardTitle className="text-base font-heading flex items-center gap-2">
@@ -245,11 +246,11 @@ export default function Analysis() {
               </CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              {varianceLoading ? (
+              {isLoading ? (
                 <div className="p-8 space-y-4">
                   {[1, 2, 3, 4].map(i => <div key={i} className="h-8 bg-secondary/20 animate-pulse rounded" />)}
                 </div>
-              ) : varianceData?.length > 0 ? (
+              ) : (overview?.budgetAccuracy?.length ?? 0) > 0 ? (
                 <Table>
                   <TableHeader>
                     <TableRow className="bg-secondary/10">
@@ -260,7 +261,7 @@ export default function Analysis() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {varianceData.map((v: any, i: number) => (
+                    {overview!.budgetAccuracy.map((v, i) => (
                       <TableRow key={i}>
                         <TableCell className="font-medium text-sm">{v.category}</TableCell>
                         <TableCell className="text-right text-xs">{formatCurrency(v.budgetLimit)}</TableCell>
@@ -268,9 +269,11 @@ export default function Analysis() {
                         <TableCell className="text-right">
                           <div className="flex flex-col items-end gap-1">
                             <span className={`text-[10px] font-bold ${v.isOverBudget ? 'text-negative' : 'text-positive'}`}>
-                              {v.isOverBudget ? `Excesso ${formatCurrency(Math.abs(v.remaining))}` : `Saldo ${formatCurrency(v.remaining)}`}
+                              {v.isOverBudget
+                                ? `Excesso ${formatCurrency(Math.abs(v.remaining))}`
+                                : `Saldo ${formatCurrency(v.remaining)}`}
                             </span>
-                            <Progress value={Math.min(v.variancePercentage, 100)} className={`h-1 w-20 ${v.isOverBudget ? 'bg-negative/20 text-negative' : ''}`} />
+                            <Progress value={Math.min(v.variancePercentage, 100)} className={`h-1 w-20 ${v.isOverBudget ? 'bg-negative/20' : ''}`} />
                           </div>
                         </TableCell>
                       </TableRow>

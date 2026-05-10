@@ -55,7 +55,7 @@ export function useDeleteBudget() {
 export function useBudgetSpending(month?: number, year?: number) {
   const { user } = useAuth();
   const now = new Date();
-  const m = month ?? now.getMonth() + 1;
+  const m = month ?? now.getMonth();
   const y = year ?? now.getFullYear();
 
   return useQuery({

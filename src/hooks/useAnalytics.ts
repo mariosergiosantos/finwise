@@ -53,6 +53,49 @@ export function useGenerateAIInsights() {
     },
   });
 }
+export interface AnalyticsOverview {
+  period: { month: number; year: number };
+  totalSpent: number;
+  totalIncome: number;
+  financialRule: {
+    totalIncome: number;
+    essential: number;
+    lifestyle: number;
+    savings: number;
+    essentialPercent: number;
+    lifestylePercent: number;
+    savingsPercent: number;
+  };
+  healthGoal: {
+    score: number;
+    status: 'excellent' | 'good' | 'warning' | 'critical';
+    details: { essentialOk: boolean; lifestyleOk: boolean; savingsOk: boolean };
+  };
+  saasAnalysis: { name: string; lastAmount: number; nextExpectedDate: string; status: string }[];
+  budgetAccuracy: {
+    category: string;
+    budgetLimit: number;
+    actualSpent: number;
+    remaining: number;
+    varianceAmount: number;
+    variancePercentage: number;
+    isOverBudget: boolean;
+  }[];
+  spendingByCategory: { category: string; amount: number; percentage: number }[];
+  topSubcategories: { subcategory: string; category: string; amount: number; percentage: number }[];
+  spendingByInstitution: { institution: string; amount: number; percentage: number }[];
+}
+
+export function useAnalyticsOverview(month: number, year: number) {
+  const { user } = useAuth();
+
+  return useQuery({
+    queryKey: ["analytics-overview", user?.id, month, year],
+    queryFn: () => api.get<AnalyticsOverview>(`/analytics/overview?month=${month}&year=${year}`),
+    enabled: !!user,
+  });
+}
+
 export function useFinancialRule(month: number, year: number) {
   const { user } = useAuth();
 

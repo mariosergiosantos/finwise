@@ -135,6 +135,9 @@ export default function ImportInbox() {
       const importedFileId = (fileResponse as any).id;
 
       // 2. Map and save transactions
+      const billingMonth = String(parseInt(refMonth) + 1).padStart(2, '0');
+      const billingDate = `${refYear}-${billingMonth}-01`;
+
       const txs = validTxs.map(tx => {
         const cat = reviewCategories[tx.id] || tx.category;
         const subCat = reviewSubCategories[tx.id] || tx.subCategory;
@@ -146,6 +149,7 @@ export default function ImportInbox() {
           category: cat,
           subCategory: subCat || null,
           transactionDate: tx.date,
+          billingDate,
           account: selectedBank,
           status: 'confirmed' as const,
         };

@@ -117,6 +117,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
         category,
         subCategory: subCategory || null,
         transactionDate: date,
+        billingDate: date,
         account: account || null,
         status,
       });
@@ -245,6 +246,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
         category,
         subCategory: subCategory || null,
         transactionDate: date,
+        billingDate: date,
         account: account || null,
         status: 'confirmed',
       });

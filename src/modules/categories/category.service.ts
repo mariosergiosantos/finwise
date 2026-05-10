@@ -34,12 +34,13 @@ export class CategoryService {
   }
 
   /** Cria categoria customizada (isSystem = false) vinculada ao usuário. */
-  async create(data: { name: string; parentId?: string | null; ruleType?: 'ESSENTIAL' | 'LIFESTYLE' | 'FINANCIAL_GOALS' | null }, userId: string) {
+  async create(data: { name: string; parentId?: string | null; ruleType?: 'ESSENTIAL' | 'LIFESTYLE' | 'FINANCIAL_GOALS' | null; transactionType?: 'income' | 'expense' | null }, userId: string) {
     return prisma.category.create({
       data: {
         name: data.name,
         parentId: data.parentId ?? null,
         ruleType: data.ruleType ?? null,
+        transactionType: data.transactionType ?? null,
         userId,
         isSystem: false,
       },
@@ -47,13 +48,14 @@ export class CategoryService {
   }
 
   /** Atualiza categoria — somente categorias customizadas do próprio usuário. */
-  async update(id: string, data: { name?: string; parentId?: string | null; ruleType?: 'ESSENTIAL' | 'LIFESTYLE' | 'FINANCIAL_GOALS' | null }, userId: string) {
+  async update(id: string, data: { name?: string; parentId?: string | null; ruleType?: 'ESSENTIAL' | 'LIFESTYLE' | 'FINANCIAL_GOALS' | null; transactionType?: 'income' | 'expense' | null }, userId: string) {
     return prisma.category.update({
       where: { id, userId, isSystem: false },
       data: {
         ...(data.name !== undefined && { name: data.name }),
         ...(data.parentId !== undefined && { parentId: data.parentId }),
         ...(data.ruleType !== undefined && { ruleType: data.ruleType }),
+        ...(data.transactionType !== undefined && { transactionType: data.transactionType }),
       },
     });
   }

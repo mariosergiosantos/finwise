@@ -23,12 +23,12 @@ const USER_ID    = 'user-1';
 
 const mockSystemCategory = {
   id: SYSTEM_ID, name: 'Alimentação', parentId: null, userId: null,
-  ruleType: null, isSystem: true, createdAt: new Date(), updatedAt: new Date(),
+  ruleType: null, transactionType: 'expense', isSystem: true, createdAt: new Date(), updatedAt: new Date(),
 };
 
 const mockCustomCategory = {
   id: CUSTOM_ID, name: 'Minha Cat', parentId: null, userId: USER_ID,
-  ruleType: null, isSystem: false, createdAt: new Date(), updatedAt: new Date(),
+  ruleType: null, transactionType: 'expense', isSystem: false, createdAt: new Date(), updatedAt: new Date(),
 };
 
 describe('CategoryController', () => {

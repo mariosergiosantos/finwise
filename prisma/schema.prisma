@@ -74,14 +74,15 @@ enum TransactionStatus {
 }
 
 model Category {
-  id        String            @id @default(uuid()) @db.Uuid
-  name      String
-  parentId  String?           @db.Uuid @map("parent_id")
-  userId    String?           @db.Uuid @map("user_id")
-  ruleType  CategoryRuleType? @map("rule_type")
-  isSystem  Boolean           @default(false) @map("is_system")
-  createdAt DateTime          @default(now()) @map("created_at")
-  updatedAt DateTime          @updatedAt @map("updated_at")
+  id              String            @id @default(uuid()) @db.Uuid
+  name            String
+  parentId        String?           @db.Uuid @map("parent_id")
+  userId          String?           @db.Uuid @map("user_id")
+  ruleType        CategoryRuleType? @map("rule_type")
+  transactionType TransactionType?  @map("transaction_type")
+  isSystem        Boolean           @default(false) @map("is_system")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
 
   parent          Category?     @relation("CategoryChildren", fields: [parentId], references: [id])
   children        Category[]    @relation("CategoryChildren")

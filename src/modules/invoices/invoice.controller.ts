@@ -93,7 +93,6 @@ export class InvoiceController {
     const categorizedResults = await getAIService().categorizeTransactionsBatch(
       transactionsToCategorize,
       userId,
-      null as any,
       categoriesToUse
     );
 

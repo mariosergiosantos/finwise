@@ -133,7 +133,6 @@ export class TransactionAIService {
   async categorizeTransactionsBatch(
     transactions: ExtractedTransaction[],
     userId: string,
-    _client: any, // Retrocompatibilidade removida no uso, mantida assinatura
     categories: ExistingCategory[]
   ): Promise<CategorizedResult[]> {
     const startTime = performance.now();

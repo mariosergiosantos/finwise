@@ -9,7 +9,7 @@ Responsibilities:
 - Move procedural guidance into skills.
 - Move repeatable reviews into checklists.
 - Move durable state into `.agents/project`.
-- Do not recreate `.context`; route durable information into `.agents`.
+- Route durable information into `.agents/project`.
 
 Output:
 

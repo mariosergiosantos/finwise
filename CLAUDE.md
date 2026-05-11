@@ -1,73 +1,142 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code when working in this backend repository.
+
+Keep this file small. Load task-specific context from `.agents/skills/` only when the task needs it.
+
+## Project Snapshot
+
+Fastify 5 REST API with TypeScript, PostgreSQL via Prisma, Zod validation, Jest tests, and AI features through Gemini with Ollama fallback.
+
+Core paths:
+
+- `src/app.ts` - Fastify app, plugins, global error handler, route registration.
+- `src/server.ts` - HTTP bootstrap.
+- `src/modules/` - domain modules.
+- `src/lib/` - shared infrastructure: Prisma, AI adapter, logger, crypto, schemas, cache, file parser.
+- `src/config/env.ts` - startup environment validation.
+- `prisma/schema.prisma` - database schema.
+- `src/test/mocks/` - shared Jest mocks.
 
 ## Commands
 
 ```bash
-# Development
-npm run dev              # Start dev server with hot-reload (tsx watch)
-npm run build            # Compile TypeScript → ./build
+npm run dev              # Start dev server with tsx watch
+npm run build            # Compile TypeScript to ./build
 npm start                # Run production build
 
-# Testing
-npm test                 # Run unit tests (src/modules/**/*.test.ts)
-npm run test:integration # Run integration tests (src/test/integration)
+npm test                 # Run module unit tests
+npm run test:integration # Run integration tests
 npm run test:all         # Run all tests
 npm run test:watch       # Watch mode
-npm run test:coverage    # Generate coverage report (70% threshold)
+npm run test:coverage    # Coverage report
 
-# Database
-npx prisma migrate dev   # Apply migrations in dev
+npx prisma migrate dev   # Apply development migrations
 npx prisma generate      # Regenerate Prisma client after schema changes
-npx prisma studio        # Open Prisma Studio GUI
+npx prisma studio        # Open Prisma Studio
 ```
 
-## Architecture
+Coverage thresholds are defined in `jest.config.js`. Do not duplicate them here.
 
-The app is a **Fastify 5** REST API with TypeScript, PostgreSQL (via Prisma), and dual AI providers (Gemini primary, Ollama fallback).
+## Skill Routing
 
-### Module Structure
+Before editing, choose the smallest relevant skill:
 
-All business logic lives in `src/modules/`, one directory per domain. Every module follows the same layered pattern:
+- Backend modules, routes, controllers, schemas, services, endpoint behavior:
+  read `.agents/skills/backend-module/SKILL.md`.
+- AI prompts, AIAdapter calls, JSON parsing from models, categorization, invoice parsing, insights:
+  read `.agents/skills/ai-json-workflow/SKILL.md`.
+- Prisma schema, migrations, relations, indexes, Prisma query safety:
+  read `.agents/skills/prisma-safe-change/SKILL.md`.
+- Auth, authorization, env vars, secrets, uploads, logs, rate limits:
+  read `.agents/skills/security-review/SKILL.md`.
+- Jest strategy, mocks, integration tests, coverage gaps:
+  read `.agents/skills/testing-workflow/SKILL.md`.
+- File uploads, invoice parsing, CSV/PDF parsing, imported files, transaction import:
+  read `.agents/skills/file-import-workflow/SKILL.md`.
+- Financial calculations, analytics, budgets, categories, transaction summaries, investments, financings:
+  read `.agents/skills/financial-domain-rules/SKILL.md`.
+- CI/CD, Docker, npm scripts, health checks, metrics, operational readiness:
+  read `.agents/skills/operations-quality/SKILL.md`.
+- Project memory, ADR/RFC notes, roadmap, CLAUDE.md, `.agents` layout, governance docs:
+  read `.agents/skills/project-governance/SKILL.md`.
 
+Use references inside each skill only when needed. Do not load every reference by default.
+
+## Checklists
+
+Use these short checklists as guardrails:
+
+- Before code changes: `.agents/checklists/pre-implementation.md`.
+- Before finishing: `.agents/checklists/pre-commit.md`.
+- Endpoint review: `.agents/checklists/api-endpoint-review.md`.
+- AI feature review: `.agents/checklists/ai-feature-review.md`.
+- File import review: `.agents/checklists/file-import-review.md`.
+- Financial domain review: `.agents/checklists/finance-domain-review.md`.
+- Operational change review: `.agents/checklists/operational-change-review.md`.
+- Context governance review: `.agents/checklists/context-governance-review.md`.
+
+## Specialist Agent Profiles
+
+When delegating or simulating a focused review, use:
+
+- `.agents/agents/backend-implementer.md`
+- `.agents/agents/test-engineer.md`
+- `.agents/agents/security-reviewer.md`
+- `.agents/agents/data-prisma-reviewer.md`
+- `.agents/agents/ai-workflow-reviewer.md`
+- `.agents/agents/import-workflow-reviewer.md`
+- `.agents/agents/finance-domain-reviewer.md`
+- `.agents/agents/ops-reviewer.md`
+- `.agents/agents/architecture-governance-reviewer.md`
+
+Keep agents focused on their file's responsibility. Avoid broad reviews when a targeted skill or checklist is enough.
+
+## Architecture Rules
+
+Modules live under `src/modules/<domain>/` and usually follow:
+
+```text
+<domain>.routes.ts
+<domain>.controller.ts
+<domain>.schema.ts
+<domain>.service.ts
+<domain>.controller.test.ts
+<domain>.service.test.ts
 ```
-module.routes.ts     → Route definitions + Zod input/output schemas
-module.controller.ts → HTTP handlers (parse request, call service, send response)
-module.schema.ts     → Zod validation schemas shared across the module
-module.service.ts    → Business logic, Prisma queries, AI calls
-module.test.ts       → Unit tests using jest-mock-extended
-```
 
-Modules: `auth`, `analytics`, `budgets`, `financings`, `imported-files`, `invoices`, `investments`, `transactions`.
+Local conventions:
 
-### Request Lifecycle
+- Routes declare Fastify hooks, Zod schemas, OpenAPI metadata, and controller handlers.
+- Controllers handle HTTP concerns: parse input, get `request.user.sub`, call service or Prisma, send response.
+- Services hold reusable or complex business logic and should use `@Logged` when meaningful.
+- Shared schemas belong in `src/lib/schemas.ts`.
+- All Prisma access uses the singleton from `src/lib/prisma.ts`.
+- User-owned data must be scoped by `userId` for reads, updates, and deletes.
+- Protected routes use `verifyJWT`.
+- AI provider access must go through `aiAdapter.generate`; never call provider clients directly from modules.
+- Treat AI JSON as untrusted. Extract defensively and validate before use.
 
-```
-Request → JWT verify → Log context (correlationId, userId) → Request logger → Route handler → Controller → Service → Response
-```
+## Testing Rules
 
-Middleware registration order in `src/app.ts` matters — log context must run before request logger to capture userId.
+- Unit tests use Jest and shared mocks from `src/test/mocks/`.
+- Integration tests use Fastify `app.inject()` for route lifecycle, auth hooks, schemas, rate limits, uploads, and global error behavior.
+- Mock external AI through `aiAdapter.generate`.
+- Add tests for denial paths when changing auth, ownership, validation, uploads, or rate limits.
+- Run the narrowest useful test first, then `npm run build` when TypeScript contracts changed.
 
-### Shared Infrastructure (`src/lib/`)
+## Security Rules
 
-- **`ai-adapter.ts`** — `AIAdapter` class: sends prompts to Gemini, falls back to Ollama on failure. All AI calls go through here.
-- **`logger.ts` + `logger.decorator.ts`** — `@Logged` class decorator auto-logs method entry/exit/duration/errors. Apply it to service classes.
-- **`prisma.ts`** — Singleton Prisma client using the native `pg` adapter (PrismaPg). Import `prisma` from here.
-- **`schemas.ts`** — Reusable Zod schemas (pagination, UUID params, date ranges).
+- Do not log passwords, JWTs, refresh tokens, encryption keys, raw uploaded files, raw AI prompts, or sensitive account identifiers.
+- Validate request input with Zod at the route boundary.
+- Validate environment variables in `src/config/env.ts` and keep `.env.example` aligned.
+- Public, upload, auth, and AI-cost routes need explicit abuse controls.
+- Return concise client errors; keep detailed diagnostics in logs outside production.
 
-### AI Integration
+## Context Policy
 
-`TransactionAIService` (`src/modules/transactions/`) categorizes transactions, detects duplicates, and suggests descriptions. `InvoiceParserService` extracts transactions from uploaded PDF bank statements. Both use `AIAdapter` and validate AI JSON responses with Zod before trusting them.
+Primary project memory lives in `.agents/project/`.
 
-### Environment Variables
+Procedural guidance belongs in `.agents/skills/`, repeatable reviews in `.agents/checklists/`, specialist prompts in `.agents/agents/`, and durable project state or decisions in `.agents/project/`.
 
-Required vars (see `.env.example`): `DATABASE_URL`, `JWT_SECRET`, `GEMINI_API_KEY`, `ENCRYPTION_KEY` (exactly 32 chars). Optional: `OLLAMA_HOST`, `OLLAMA_MODEL`. All env vars are validated at startup via Zod in `src/config/env.ts` — the server will not start if any required var is missing.
-
-### Testing Patterns
-
-Unit tests mock the Prisma client and AI adapter via `jest-mock-extended`. Integration tests in `src/test/integration/` run against a real test database (configured in `jest.setup.ts`). Coverage threshold is 70% across branches, functions, and lines.
-
-### API Documentation
-
-Swagger UI auto-generated from Zod schemas is available at `/docs` in development. Prometheus metrics at `/metrics`. Health check at `/health`.
+Prefer source code over stale documentation when they conflict. If documentation and code disagree, mention the conflict and use the code as the operational source of truth unless the user asks to update the docs.

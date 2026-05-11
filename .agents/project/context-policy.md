@@ -8,8 +8,6 @@ Primary agent context lives in:
 - `.agents/agents/`
 - `.agents/project/`
 
-No separate `.context/` archive is maintained.
-
 Store project knowledge by type:
 
 - procedural guidance belongs in `.agents/skills/`;

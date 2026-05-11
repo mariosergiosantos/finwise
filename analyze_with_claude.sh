@@ -1,8 +1,8 @@
 #!/bin/bash
 
 ################################################################################
-# SCRIPT INTEGRADO: GIT ANALYSIS + CLAUDE CLI + CONTEXT AWARENESS
-# Coleta dados do git, CLAUDE.md e .context para análise com contexto técnico
+# SCRIPT INTEGRADO: GIT ANALYSIS + CLAUDE CLI + PROJECT CONTEXT
+# Coleta dados do git, CLAUDE.md e .agents/project para análise com contexto técnico
 # Uso: bash analyze_with_claude.sh [caminho-do-projeto]
 ################################################################################
 
@@ -34,7 +34,7 @@ echo ""
 # Verificar arquivos de contexto
 echo -e "${PURPLE}📋 Verificando arquivos de contexto...${NC}"
 HAS_CLAUDE_MD=false
-HAS_CONTEXT_DIR=false
+HAS_AGENTS_PROJECT=false
 
 if [ -f "CLAUDE.md" ]; then
     echo -e "${GREEN}✓ Encontrado: CLAUDE.md${NC}"
@@ -43,12 +43,12 @@ else
     echo -e "${YELLOW}⚠ CLAUDE.md não encontrado${NC}"
 fi
 
-if [ -d ".context" ]; then
-    CONTEXT_FILES=$(find .context -type f 2>/dev/null | wc -l)
-    echo -e "${GREEN}✓ Encontrado: .context/ ($CONTEXT_FILES arquivo(s))${NC}"
-    HAS_CONTEXT_DIR=true
+if [ -d ".agents/project" ]; then
+    AGENTS_PROJECT_FILES=$(find .agents/project -type f 2>/dev/null | wc -l)
+    echo -e "${GREEN}✓ Encontrado: .agents/project/ ($AGENTS_PROJECT_FILES arquivo(s))${NC}"
+    HAS_AGENTS_PROJECT=true
 else
-    echo -e "${YELLOW}⚠ Pasta .context não encontrada${NC}"
+    echo -e "${YELLOW}⚠ Pasta .agents/project não encontrada${NC}"
 fi
 
 echo ""
@@ -63,11 +63,10 @@ collect_tech_context() {
         tech_context+="$(cat CLAUDE.md | head -100)"$'\n\n'
     fi
     
-    # Ler arquivos de .context
-    if [ "$HAS_CONTEXT_DIR" = true ]; then
-        tech_context+="### Contexto Técnico do Projeto (.context/):"$'\n'
-        
-        # Ler cada arquivo em .context
+    # Ler arquivos de .agents/project
+    if [ "$HAS_AGENTS_PROJECT" = true ]; then
+        tech_context+="### Contexto Técnico do Projeto (.agents/project/):"$'\n'
+
         while IFS= read -r context_file; do
             if [ -f "$context_file" ]; then
                 filename=$(basename "$context_file")
@@ -76,7 +75,7 @@ collect_tech_context() {
                 tech_context+="$(cat "$context_file" | head -50)"$'\n'
                 tech_context+="\`\`\`"$'\n\n'
             fi
-        done < <(find .context -type f 2>/dev/null | sort)
+        done < <(find .agents/project -type f 2>/dev/null | sort)
     fi
     
     # Se não tiver CLAUDE.md, tentar inferir do package.json ou requirements.txt
@@ -377,10 +376,10 @@ echo -e "${YELLOW}Contexto Técnico:${NC}"
 if [ "$HAS_CLAUDE_MD" = true ]; then
     echo "  ✓ CLAUDE.md (encontrado)"
 fi
-if [ "$HAS_CONTEXT_DIR" = true ]; then
-    echo "  ✓ .context/ ($CONTEXT_FILES arquivo(s))"
+if [ "$HAS_AGENTS_PROJECT" = true ]; then
+    echo "  ✓ .agents/project/ ($AGENTS_PROJECT_FILES arquivo(s))"
 fi
-if [ "$HAS_CLAUDE_MD" = false ] && [ "$HAS_CONTEXT_DIR" = false ]; then
+if [ "$HAS_CLAUDE_MD" = false ] && [ "$HAS_AGENTS_PROJECT" = false ]; then
     echo "  • Stack detectado via package.json/requirements.txt/go.mod"
 fi
 echo ""

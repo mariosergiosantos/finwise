@@ -14,7 +14,7 @@ Keep durable project memory concise, current, and easy for agents to route.
 3. Update skills when the guidance is procedural.
 4. Update checklists when the guidance is a repeatable review.
 5. Update `.agents/project/` when the guidance is project state, roadmap, or architecture principle.
-6. Do not create a separate `.context/` archive; route durable information into `.agents`.
+6. Route durable information into `.agents` according to the context policy.
 
 ## Required References
 

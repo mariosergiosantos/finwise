@@ -1,8 +1,9 @@
 import crypto from 'crypto';
+import { env } from '../config/env';
 
 const ALGORITHM = 'aes-256-gcm';
 // A chave precisa ter 32 bytes de longo para AES-256. Você deve carregá-la do .env
-const ENCRYPTION_KEY = Buffer.from(process.env.ENCRYPTION_KEY || '01234567890123456789012345678901', 'utf-8');
+const ENCRYPTION_KEY = Buffer.from(env.ENCRYPTION_KEY, 'utf-8');
 
 export function encryptSymmetric(text: string): Buffer {
   const iv = crypto.randomBytes(12); // 12 bytes recommended for GCM

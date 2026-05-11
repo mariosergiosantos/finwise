@@ -3,6 +3,7 @@ import { prisma } from "../../lib/prisma";
 import { Logged } from "../../lib/logger.decorator";
 import type { ContextualLogger } from "../../lib/logger";
 import { transactionCacheService, type CacheSource } from "../../lib/transaction-cache.service";
+import { z } from "zod";
 
 
 export interface CategorizationResult {
@@ -33,6 +34,30 @@ export interface CategorizedResult extends CategorizationResult {
   type?: 'expense' | 'income';
 }
 
+const extractedTransactionsSchema = z.array(z.object({
+  description: z.string().min(1),
+  amount: z.number(),
+  date: z.string().nullable().optional(),
+}));
+
+const aiCategorizationSchema = z.object({
+  categoryId: z.string().nullable().optional(),
+  categoryName: z.string().min(1).default('Outros'),
+  subCategoryId: z.string().nullable().optional(),
+  subCategoryName: z.string().nullable().optional(),
+  confidence: z.number().min(0).max(1).default(0),
+});
+
+const batchCategorizationSchema = z.array(aiCategorizationSchema.extend({
+  index: z.number().int().nonnegative(),
+}));
+
+const companyInfoSchema = z.object({
+  nome: z.string().min(1),
+  cnpj: z.string().optional().default(''),
+  cnae: z.string().min(1),
+});
+
 @Logged('TransactionAI')
 export class TransactionAIService {
   private logger!: ContextualLogger;
@@ -51,7 +76,7 @@ export class TransactionAIService {
       Instruções GERAIS:
       1. Extraia a descrição clara da transação.
       2. Extraia o valor numérico. IMPORTANTE: Valores que representam GASTOS/SAÍDAS devem ser NEGATIVOS. Valores que representam GANHOS/ENTRADAS devem ser POSITIVOS.
-      3. Extraia a data da transação se disponível (formato YYYY-MM-DD). Se não houver ano no texto, assuma 2026.
+      3. Extraia a data da transação se disponível (formato YYYY-MM-DD). Se não houver ano no texto, assuma ${new Date().getFullYear()}.
       4. Você DEVE retornar EXATAMENTE um array JSON de objetos no formato:
       [
         {
@@ -76,7 +101,17 @@ export class TransactionAIService {
       }
 
       const jsonStr = responseText.substring(jsonStart, jsonEnd + 1);
-      return JSON.parse(jsonStr) as ExtractedTransaction[];
+      const parsed = extractedTransactionsSchema.safeParse(JSON.parse(jsonStr));
+      if (!parsed.success) {
+        this.logger?.warn({ issues: parsed.error.issues }, "Invalid AI extraction payload");
+        return [];
+      }
+
+      return parsed.data.map(t => ({
+        description: t.description,
+        amount: t.amount,
+        date: t.date ?? undefined,
+      }));
     } catch (error) {
       this.logger?.error({ error }, "Error extracting transactions via AI");
       return [];
@@ -212,18 +247,22 @@ ${subCategories.map(s => {
       const jsonEnd = responseText.lastIndexOf(']');
       if (jsonStart === -1 || jsonEnd === -1) throw new Error('No JSON array in batch AI response');
 
-      const parsed: Array<CategorizationResult & { index: number }> = JSON.parse(
-        responseText.substring(jsonStart, jsonEnd + 1)
+      const parsed = batchCategorizationSchema.safeParse(
+        JSON.parse(responseText.substring(jsonStart, jsonEnd + 1))
       );
+      if (!parsed.success) {
+        this.logger?.warn({ issues: parsed.error.issues }, 'Invalid batch AI payload');
+        return new Map();
+      }
 
       const resultMap = new Map<string, CategorizationResult>();
-      for (const item of parsed) {
+      for (const item of parsed.data) {
         const trans = transactions[item.index];
         if (trans) {
           resultMap.set(trans.description, {
-            categoryId: item.categoryId,
+            categoryId: item.categoryId ?? undefined,
             categoryName: item.categoryName || 'Outros',
-            subCategoryId: item.subCategoryId,
+            subCategoryId: item.subCategoryId ?? undefined,
             subCategoryName: item.subCategoryName || 'Outros/Não Classificado',
             confidence: item.confidence ?? 0,
             source: 'ai_generated',
@@ -625,10 +664,9 @@ Você é um Especialista em Pesquisa Cadastral e Consultoria Tributária, com fo
 Localizar o CNPJ e o CNAE Principal de uma empresa específica com base no nome fornecido, garantindo que os dados sejam verídicos e atualizados.
 
 # Instruções de Operação
-1. Pesquisa em Tempo Real: Utilize seu conhecimento e ferramentas de busca para consultar fontes oficiais ou bases de dados espelhadas da Receita Federal (ex: Redesim, Portais de Transparência, Consultas de CNPJ).
-2. Validação: Cruze o nome da empresa com a Razão Social ou Nome Fantasia para garantir que o CNPJ pertence à entidade correta.
-3. Extração do CNAE: Identifique o Código e a Descrição da Atividade Econômica Principal (CNAE).
-4. Restrição de Veracidade: É estritamente proibido inventar números de CNPJ ou códigos CNAE. Se os dados não forem localizados com 100% de certeza, informe que a empresa não foi encontrada.
+1. Use apenas conhecimento do modelo sobre empresas amplamente conhecidas; não afirme ter feito consulta em tempo real.
+2. Se não houver certeza alta sobre CNPJ ou CNAE, retorne null.
+3. Restrição de veracidade: é proibido inventar números de CNPJ ou códigos CNAE.
 
 # Formato de Saída (JSON)
 O resultado deve ser retornado exclusivamente no formato JSON abaixo:
@@ -644,11 +682,13 @@ Empresa: ${description}
 
     try {
       const { text: responseText } = await aiAdapter.generate(prompt, { format: 'json' });
+      if (responseText.trim() === 'null') return null;
       const jsonStart = responseText.indexOf('{');
       const jsonEnd = responseText.lastIndexOf('}');
       if (jsonStart === -1) return null;
 
-      return JSON.parse(responseText.substring(jsonStart, jsonEnd + 1));
+      const parsed = companyInfoSchema.safeParse(JSON.parse(responseText.substring(jsonStart, jsonEnd + 1)));
+      return parsed.success ? parsed.data : null;
     } catch (error) {
       this.logger?.warn({ error, description }, "Failed to get company CNAE info");
       return null;
@@ -722,7 +762,14 @@ Empresa: ${description}
     }
 
     const jsonStr = responseText.substring(jsonStart, jsonEnd + 1);
-    return JSON.parse(jsonStr) as CategorizationResult;
+    const parsed = aiCategorizationSchema.parse(JSON.parse(jsonStr));
+    return {
+      categoryId: parsed.categoryId ?? undefined,
+      categoryName: parsed.categoryName,
+      subCategoryId: parsed.subCategoryId ?? undefined,
+      subCategoryName: parsed.subCategoryName ?? undefined,
+      confidence: parsed.confidence,
+    };
   }
 
   /**

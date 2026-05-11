@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import dotenv from 'dotenv';
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
-const envSchema = z.object({
+export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().default(3333),
+  DATABASE_URL: z.string().url(),
+  JWT_SECRET: z.string().min(32),
   ENCRYPTION_KEY: z.string().length(32),
   GEMINI_API_KEY: z.string().min(1).default('dummykeystring'),
   OLLAMA_HOST: z.string().min(1).default('http://localhost:11434'),

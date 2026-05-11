@@ -8,12 +8,13 @@
 jest.mock('./config/env', () => ({
   env: {
     NODE_ENV: 'test',
-    JWT_SECRET: 'test-secret',
+    JWT_SECRET: 'test-jwt-secret-01234567890123456789',
     GEMINI_API_KEY: 'test-key',
     DATABASE_URL: 'postgresql://localhost/test',
     ENCRYPTION_KEY: '12345678901234567890123456789012',
     OLLAMA_HOST: 'http://localhost:11434',
     OLLAMA_MODEL: 'llama3',
+    REDIS_URL: 'redis://localhost:6379',
     PORT: 3333,
   },
 }));

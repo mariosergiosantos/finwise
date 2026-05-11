@@ -58,7 +58,7 @@ setLogger(app.log as any);
 app.register(helmet);
 
 app.register(require('@fastify/jwt'), {
-  secret: process.env.JWT_SECRET || 'super-secret-default-key-change-in-prod',
+  secret: env.JWT_SECRET,
   sign: { expiresIn: '15m' }
 });
 
@@ -158,11 +158,14 @@ app.register(logContextPlugin);
 
 // Health API
 app.get('/health', async () => {
-  let redisStatus = 'ok';
-  try {
-    await redis.ping();
-  } catch {
-    redisStatus = 'unavailable';
+  let redisStatus = 'skipped';
+  if (env.NODE_ENV !== 'test') {
+    try {
+      await redis.ping();
+      redisStatus = 'ok';
+    } catch {
+      redisStatus = 'unavailable';
+    }
   }
   return { status: 'ok', timestamp: new Date().toISOString(), redis: redisStatus };
 });

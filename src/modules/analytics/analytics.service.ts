@@ -3,10 +3,27 @@ import { differenceInDays, parseISO } from 'date-fns';
 import { aiAdapter } from '../../lib/ai-adapter';
 import { Logged } from '../../lib/logger.decorator';
 import type { ContextualLogger } from '../../lib/logger';
+import { z } from 'zod';
+
+const aiInsightPayloadSchema = z.array(z.object({
+  title: z.string().min(1).max(80),
+  description: z.string().min(1).max(240),
+  savingsAmount: z.number().min(0).default(0),
+  type: z.enum(['saving', 'alert', 'tip']).default('tip'),
+})).min(1).max(4);
 
 @Logged('Analytics')
 export class AnalyticsService {
   private logger!: ContextualLogger;
+
+  private sanitizePromptText(text: string): string {
+    return text
+      .replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, '[CPF]')
+      .replace(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g, '[CNPJ]')
+      .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[EMAIL]')
+      .replace(/\b\d{10,}\b/g, '[NUM_CONTA]')
+      .trim();
+  }
 
   /** Constrói range de datas em UTC para evitar drift de timezone no comparativo com @db.Date */
   private monthRange(year: number, month: number) {
@@ -295,7 +312,7 @@ export class AnalyticsService {
     ]);
 
     const transactions = rawTransactions.map(tx => ({
-      description: tx.description,
+      description: this.sanitizePromptText(tx.description),
       amount: Number(tx.amount),
       type: tx.type,
       category: tx.category?.name ?? 'Outros',
@@ -327,13 +344,13 @@ export class AnalyticsService {
     `;
 
     try {
-      const { text: responseText, provider } = await aiAdapter.generate(prompt);
+      const { text: responseText, provider } = await aiAdapter.generate(prompt, { format: 'json' });
       this.logger?.info({ provider }, `AI insights generated`);
 
       // Limpa possíveis marcações de markdown do JSON
       const jsonContent = responseText.replace(/\`\`\`json|\`\`\`/g, '').trim();
 
-      const insights = JSON.parse(jsonContent);
+      const insights = aiInsightPayloadSchema.parse(JSON.parse(jsonContent));
 
       // 3. Persist to Database
       // Clear old insights first

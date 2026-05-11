@@ -20,6 +20,7 @@ jest.mock('../../lib/prisma', () => ({
     },
     importedFile: {
       create: jest.fn(),
+      update: jest.fn(),
     },
   },
 }));

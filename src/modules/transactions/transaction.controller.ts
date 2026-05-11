@@ -127,8 +127,8 @@ export class TransactionController {
         userId,
         fileName: file.filename,
         fileType: file.mimetype,
-        status: 'completed',
-        transactionsCount: categorized.length,
+        status: 'processing',
+        transactionsCount: 0,
         totalAmount: categorized.reduce((sum, t) => sum + Math.abs(t.amount) / 100, 0),
       },
     });
@@ -167,6 +167,19 @@ export class TransactionController {
         );
       }
     }
+
+    const finalStatus =
+      results.length === categorized.length ? 'completed' :
+      results.length > 0 ? 'partial' :
+      'failed';
+
+    await prisma.importedFile.update({
+      where: { id: importedFile.id },
+      data: {
+        status: finalStatus,
+        transactionsCount: results.length,
+      },
+    });
 
     request.log.info({ uploadedCount: results.length }, 'File upload completed successfully');
     return reply.send({ uploaded: results });

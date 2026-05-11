@@ -15,8 +15,6 @@ Implemented areas:
 
 Known improvement areas:
 
-- Validate `DATABASE_URL` and `JWT_SECRET` consistently at startup.
-- Remove unsafe JWT secret fallback behavior in production.
 - Add retry/backoff or circuit breaker behavior around AI providers.
 - Consider async processing for uploads and expensive AI work.
 - Avoid unbounded analytics queries where data volume can grow.

@@ -7,5 +7,12 @@ export const redis = new Redis(env.REDIS_URL, {
 });
 
 redis.on('error', (err) => {
-  console.error('[redis] connection error', err.message);
+  if (env.NODE_ENV !== 'test') {
+    try {
+      const { getLogger } = require('./logger-instance');
+      getLogger().warn({ error: err.message }, 'Redis connection error');
+    } catch {
+      // Logger may not be initialized during early bootstrap.
+    }
+  }
 });

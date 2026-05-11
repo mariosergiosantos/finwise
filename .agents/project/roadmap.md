@@ -9,7 +9,7 @@ High priority:
 
 Medium priority:
 
-- Pagination or bounded windows for analytics queries.
+- Database-side aggregation for high-volume analytics reports.
 - Dynamic finance rules based on categories instead of hardcoded names.
 - API contract consistency across modules.
 - Better import status tracking for uploaded files.

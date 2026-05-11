@@ -14,6 +14,8 @@ Core decisions:
 - Observability: Pino structured logs, correlation ID, Prometheus metrics at `/metrics`.
 - Security: JWT auth, strict input validation, Helmet headers, no committed secrets.
 - AI: Gemini primary with Ollama fallback through `AIAdapter`.
+- Containers: Docker for runtime packaging; Docker Compose for local dependencies.
+- CI quality gate: build and tests must stay aligned with `package.json` and `jest.config.js`.
 
 Module boundary:
 
@@ -21,6 +23,12 @@ Module boundary:
 - Controllers handle HTTP concerns.
 - Services hold business rules and external coordination.
 - Shared adapters/providers live in `src/lib`.
+
+Operational rules:
+
+- Do not use provider clients directly from modules.
+- Do not use `console.log/error/warn` in application code; use structured logging.
+- Keep secrets in environment or secret manager, never in source control.
 
 Deviation rule:
 

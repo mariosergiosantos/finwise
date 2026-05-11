@@ -8,12 +8,13 @@ Primary agent context lives in:
 - `.agents/agents/`
 - `.agents/project/`
 
-The `.context/` directory is historical project memory. Do not load it by default.
+No separate `.context/` archive is maintained.
 
-Use `.context/` only when:
+Store project knowledge by type:
 
-- investigating historical decisions not captured in `.agents/project`;
-- comparing old project state to current source code;
-- recovering information before deleting or rewriting historical docs.
+- procedural guidance belongs in `.agents/skills/`;
+- repeatable review steps belong in `.agents/checklists/`;
+- specialist role prompts belong in `.agents/agents/`;
+- durable project state, decisions, and roadmap belong in `.agents/project/`.
 
-When `.context/` and source code disagree, source code is operational truth. If the discrepancy matters, update `.agents/project` or the relevant skill.
+When documentation and source code disagree, source code is operational truth. If the discrepancy matters, update `.agents/project` or the relevant skill/checklist.

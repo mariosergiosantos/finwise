@@ -137,6 +137,6 @@ Local conventions:
 
 Primary project memory lives in `.agents/project/`.
 
-`.context/` is retained as a historical archive. Read it only when the task depends on historical decisions not yet captured in `.agents/project/`, or when explicitly comparing old documentation with current source code.
+Do not recreate a `.context/` archive. Procedural guidance belongs in `.agents/skills/`, repeatable reviews in `.agents/checklists/`, specialist prompts in `.agents/agents/`, and durable project state or decisions in `.agents/project/`.
 
 Prefer source code over stale documentation when they conflict. If documentation and code disagree, mention the conflict and use the code as the operational source of truth unless the user asks to update the docs.

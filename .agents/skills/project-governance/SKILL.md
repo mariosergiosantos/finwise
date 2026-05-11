@@ -14,11 +14,12 @@ Keep durable project memory concise, current, and easy for agents to route.
 3. Update skills when the guidance is procedural.
 4. Update checklists when the guidance is a repeatable review.
 5. Update `.agents/project/` when the guidance is project state, roadmap, or architecture principle.
-6. Treat `.context/` as historical archive unless the user asks to preserve or migrate a specific detail.
+6. Do not create a separate `.context/` archive; route durable information into `.agents`.
 
 ## Required References
 
 - Read `.agents/project/context-policy.md` when changing context layout.
 - Read `.agents/project/architecture-principles.md` for architecture decisions.
+- Read `.agents/project/decisions.md` for accepted project decisions.
 - Read `.agents/project/current-state.md` for current project state.
 - Read `.agents/project/roadmap.md` for technical debt and roadmap changes.

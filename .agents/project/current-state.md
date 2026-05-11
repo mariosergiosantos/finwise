@@ -13,6 +13,8 @@ Implemented areas:
 - Jest unit tests and integration tests with `app.inject()`.
 - Dockerfile and Docker Compose for local PostgreSQL and Redis.
 - GitHub Actions test workflow.
+- OpenAPI/Swagger at `/docs`, Prometheus metrics at `/metrics`, and health check at `/health`.
+- Route-level rate limiting on sensitive public, upload, and AI-cost paths.
 
 Known improvement areas:
 

@@ -1,197 +1,204 @@
 # FinWise Backend
 
-Sistema de gestão financeira pessoal com inteligência artificial.
+Backend de finanças pessoais com importação de transações, analytics financeiros e classificação/insights assistidos por IA.
 
-## 🚀 Funcionalidades
+## Visão Geral
 
-- **Autenticação**: Cadastro e login com JWT
-- **Finanças**: Controle de investimentos e financiamentos
-- **Transações**: Registro e categorização de despesas e receitas
-- **IA**: Análise inteligente de transações e sugestões personalizadas
-- **Logs**: Sistema de logging completo com diferentes níveis
+Este repositório contém uma API REST em Fastify 5 construída com TypeScript, PostgreSQL, Prisma, Zod, Redis e dois provedores de IA:
 
-## 🛠️ Tecnologias
+- Gemini como provedor principal
+- Ollama como provedor de fallback
 
-- **Node.js**
-- **Fastify**
-- **TypeScript**
-- **Supabase**
-- **Zod**
-- **JWT**
-- **Bcrypt**
+O código segue uma estrutura de monólito modular por domínio de negócio. Os contratos das rotas são validados com Zod e expostos via Swagger/OpenAPI.
 
-## 📋 Pré-requisitos
+## Principais Capacidades
 
-- Node.js 18+
+- Autenticação JWT com fluxos de access token e refresh token
+- CRUD de transações, resumos, estatísticas e fluxos de upload/importação
+- Parse de faturas e extração de transações a partir de arquivos enviados
+- Analytics financeiros com regras de negócio e insights gerados por IA
+- Orçamentos, investimentos, financiamentos, categorias e rastreamento de arquivos importados
+- Logging estruturado, rate limiting, health checks e métricas Prometheus
+
+## Stack
+
+- Node.js
+- TypeScript
+- Fastify
+- PostgreSQL
+- Prisma
+- Redis
+- Zod
+- Jest
+- Gemini e Ollama
+
+## Requisitos
+
+- Node.js 22+ recomendado
 - npm
-- Supabase account
+- PostgreSQL
+- Redis
+- Chave da API Gemini para o comportamento principal de IA
+- Servidor local do Ollama opcional para fallback
 
-## ⚙️ Instalação
+## Ambiente
 
-1. Clone o repositório:
-   ```bash
-   git clone <url-do-repositorio>
-   cd backend
-   ```
-
-2. Instale as dependências:
-   ```bash
-   npm install
-   ```
-
-3. Configure as variáveis de ambiente:
-   ```bash
-   cp .env.example .env
-   # Edite o arquivo .env com suas credenciais
-   ```
-
-4. Execute as migrações do banco de dados:
-   ```bash
-   npm run db:migrate
-   ```
-
-5. Inicie o servidor:
-   ```bash
-   npm run dev
-   ```
-
-## 🧪 Testes
-
-Para rodar os testes:
+Copie `.env.example` para `.env` e preencha os valores obrigatórios:
 
 ```bash
-# Testes unitários
-npm run test
-
-# Testes de integração
-npm run test:integration
-
-# Testes com cobertura
-npm run test:coverage
+cp .env.example .env
 ```
 
-## 📂 Estrutura do Projeto
+Variáveis obrigatórias:
 
+- `DATABASE_URL`
+- `JWT_SECRET`
+- `ENCRYPTION_KEY` com exatamente 32 caracteres
+- `GEMINI_API_KEY`
+- `REDIS_URL`
+- `CORS_ORIGIN`
+
+A aplicação valida as variáveis de ambiente no startup em `src/config/env.ts` e falha cedo quando a configuração está inválida.
+
+## Setup Local
+
+1. Instale as dependências:
+
+```bash
+npm install
 ```
+
+2. Suba a infraestrutura local, se necessário:
+
+```bash
+docker-compose up -d
+```
+
+3. Aplique as migrations do Prisma:
+
+```bash
+npx prisma migrate dev
+```
+
+4. Gere o Prisma Client quando o schema mudar:
+
+```bash
+npx prisma generate
+```
+
+5. Inicie a API em desenvolvimento:
+
+```bash
+npm run dev
+```
+
+Por padrão, o servidor escuta em `http://localhost:3333`.
+
+## Comandos
+
+```bash
+npm run dev              # Inicia o servidor de desenvolvimento com tsx watch
+npm run build            # Compila o TypeScript para ./build
+npm start                # Executa o build de produção
+
+npm test                 # Executa os testes unitários dos módulos
+npm run test:integration # Executa os testes de integração
+npm run test:all         # Executa toda a suíte
+npm run test:watch       # Executa os testes em modo watch
+npm run test:coverage    # Gera relatório de cobertura
+
+npx prisma migrate dev   # Aplica migrations de desenvolvimento
+npx prisma generate      # Regenera o Prisma Client após mudanças no schema
+npx prisma studio        # Abre o Prisma Studio
+```
+
+Os thresholds de cobertura ficam em `jest.config.js`.
+
+## Endpoints Operacionais
+
+- `GET /health` para status de saúde
+- `GET /metrics` para métricas Prometheus
+- `GET /docs` para Swagger UI em desenvolvimento
+
+Para detalhes de rotas da API, prefira `/docs` em vez de duplicar inventário de endpoints neste arquivo.
+
+## Estrutura do Projeto
+
+```text
 src/
-├── app.ts              # Configuração do servidor Fastify
-├── config/             # Configurações do sistema
-│   └── env.ts          # Gerenciamento de variáveis de ambiente
-├── lib/                # Utilitários e integrações
-│   ├── ai-adapter.ts   # Adaptador para modelos de IA
-│   ├── crypto.ts       # Funções de criptografia
-│   ├── file-parser.ts  # Parseador de arquivos
-│   ├── gemini.ts       # Integração com Gemini
-│   ├── logger-instance.ts # Instância do logger
-│   ├── logger.decorator.ts # Decoradores de log
-│   ├── logger.ts       # Sistema de logging
-│   ├── ollama.ts       # Integração com Ollama
-│   ├── schemas.ts      # Schemas Zod
-│   └── supabase.ts     # Cliente Supabase
-├── middlewares/        # Middlewares do Fastify
-│   ├── log-context.ts  # Contexto de log
-│   ├── request-logger.ts # Logger de requisições
-│   └── verify-jwt.ts   # Verificação de JWT
-├── modules/            # Módulos da aplicação
-│   ├── analytics/      # Análises financeiras
-│   ├── auth/           # Autenticação
-│   ├── financings/     # Financiamentos
-│   ├── investments/    # Investimentos
-│   ├── invoices/       # Faturas
-│   └── transactions/   # Transações
-└── test/               # Testes
-    ├── integration/    # Testes de integração
-    └── mocks/          # Mocks para testes
+  app.ts
+  server.ts
+  config/
+  lib/
+  middlewares/
+  modules/
+  test/
+
+prisma/
+  schema.prisma
+  migrations/
+
+.agents/
+  skills/
+  checklists/
+  agents/
+  project/
 ```
 
-## 📝 Rotas Disponíveis
+Áreas principais:
 
-### Autenticação
-- `POST /auth/register` - Registrar novo usuário
-- `POST /auth/login` - Login de usuário
+- `src/modules/` concentra domínios de negócio como `auth`, `transactions`, `analytics`, `budgets`, `invoices`, `investments`, `financings`, `categories` e `imported-files`
+- `src/lib/` concentra infraestrutura compartilhada como Prisma, AI adapter, crypto, logger, Redis e schemas compartilhados
+- `.agents/` concentra guidance durável para agentes, skills reutilizáveis, checklists de revisão e memória do projeto
 
-### Transações
-- `GET /transactions` - Listar transações
-- `POST /transactions` - Criar transação
-- `GET /transactions/:id` - Obter transação por ID
-- `PUT /transactions/:id` - Atualizar transação
-- `DELETE /transactions/:id` - Deletar transação
-- `POST /transactions/ai/analyze` - Analisar transações com IA
+## Notas de Arquitetura
 
-### Investimentos
-- `GET /investments` - Listar investimentos
-- `POST /investments` - Criar investimento
-- `GET /investments/:id` - Obter investimento por ID
-- `PUT /investments/:id` - Atualizar investimento
-- `DELETE /investments/:id` - Deletar investimento
+- Runtime: Node.js com TypeScript em modo strict
+- Framework HTTP: Fastify
+- Validação: Zod com `fastify-type-provider-zod`
+- Persistência: PostgreSQL via Prisma
+- Cache e estado volátil: Redis
+- Observabilidade: logs com Pino, correlation IDs, `/metrics`, `/health`
+- Segurança: JWT, Helmet, validação estrita de entrada e erros públicos concisos
+- Acesso a IA: toda chamada de modelo deve passar pelo `AIAdapter`
 
-### Financiamentos
-- `GET /financings` - Listar financiamentos
-- `POST /financings` - Criar financiamento
-- `GET /financings/:id` - Obter financiamento por ID
-- `PUT /financings/:id` - Atualizar financiamento
-- `DELETE /financings/:id` - Deletar financiamento
+Limites dos módulos:
 
-### Faturas
-- `GET /invoices` - Listar faturas
-- `POST /invoices` - Criar fatura
-- `POST /invoices/parse` - Parsear fatura de PDF
+- Rotas declaram transporte e schemas
+- Controllers tratam preocupações HTTP
+- Services concentram regras de negócio e coordenação externa
+- Adapters/providers compartilhados vivem em `src/lib`
 
-### Análises
-- `GET /analytics/summary` - Resumo financeiro
-- `GET /analytics/categories` - Análise por categoria
+## Testes
 
-## 🔐 Segurança
+O repositório usa Jest para cobertura unitária e de integração.
 
-- Senhas criptografadas com bcrypt
-- Autenticação via JWT
-- Validação de dados com Zod
-- Proteção contra SQL Injection
+- Testes unitários focam módulos e bibliotecas compartilhadas
+- Testes de integração usam `app.inject()` para o comportamento real do ciclo de vida do Fastify
+- Integrações de IA devem ser mockadas via `aiAdapter.generate`
 
-## 📊 Logs
+Ao alterar autenticação, ownership, validação, uploads ou rate limits, adicione cobertura para caminhos de negação junto com a mudança.
 
-O sistema possui diferentes níveis de log:
-- `DEBUG` - Informações detalhadas para desenvolvimento
-- `INFO` - Informações gerais sobre o funcionamento
-- `WARN` - Avisos sobre situações inesperadas
-- `ERROR` - Erros que precisam de atenção
-- `CRITICAL` - Erros críticos que podem parar o sistema
+## Guidance Para Agentes e Claude
 
-## 🚀 Deploy
+Este repositório mantém a orientação de automação em três pontos de entrada:
 
-Para fazer deploy na Vercel:
+- `AGENTS.md` para agentes no estilo Codex
+- `CLAUDE.md` para Claude Code
+- `.agents/` para guidance compartilhado e reutilizável do projeto
 
-```bash
-# Build do projeto
-npm run build
+Use `.agents/skills/` para fluxos específicos por tarefa, `.agents/checklists/` para guardrails de revisão, `.agents/agents/` para papéis especialistas e `.agents/project/` para memória durável do projeto.
 
-# Iniciar servidor em produção
-npm run start
-```
+## Notas Operacionais
 
-## 🤝 Contribuindo
+- O rate limiting por rota está habilitado em endpoints públicos sensíveis, uploads e rotas de custo com IA
+- Processamento de arquivos enviados e trabalho caro de IA são candidatos a execução assíncrona com filas
+- Analytics de alto volume devem continuar migrando para agregação no banco
 
-1. Faça um fork do projeto
-2. Crie uma branch para sua feature (`git checkout -b feature/NovaFuncionalidade`)
-3. Commit suas mudanças (`git commit -m 'Adiciona nova funcionalidade'`)
-4. Push para a branch (`git push origin feature/NovaFuncionalidade`)
-5. Abra um Pull Request
+## Regra de Contribuição
 
-## 📄 Licença
+Mantenha a documentação alinhada à fonte de verdade:
 
-Este projeto está sob a licença MIT.
-
-## 📞 Suporte
-
-Para suporte, abra uma issue no repositório.
-
-## 🙏 Agradecimentos
-
-- Fastify team
-- TypeScript community
-- Supabase team
-- Zod community
-
----
-
-**Desenvolvido com ❤️ por FinWise Team**
+- comportamento de runtime no código
+- detalhes de comandos e thresholds em `package.json` e `jest.config.js`
+- guidance de engenharia durável em `.agents/`

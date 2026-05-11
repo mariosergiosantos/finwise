@@ -62,6 +62,9 @@ app.register(require('@fastify/jwt'), {
   sign: { expiresIn: '15m' }
 });
 
+const corsOrigins = env.CORS_ORIGIN.split(',').map(origin => origin.trim()).filter(Boolean);
+const corsOrigin = corsOrigins.includes('*') ? true : corsOrigins;
+
 app.decorate('authenticate', async (request: any, reply: any) => {
   try {
     await request.jwtVerify();
@@ -71,12 +74,12 @@ app.decorate('authenticate', async (request: any, reply: any) => {
       email: decoded.email
     };
   } catch (err) {
-    reply.status(401).send(err);
+    reply.status(401).send({ message: 'Unauthorized' });
   }
 });
 
 app.register(cors, {
-  origin: true, // Permite qualquer origem em desenvolvimento
+  origin: corsOrigin,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
 });
 
@@ -186,9 +189,19 @@ app.setErrorHandler((error, _, reply) => {
   if (err.validation) {
     return reply.status(400).send({ message: 'Validation Error', errors: err.validation });
   }
+
+  if (err.statusCode === 429) {
+    return reply.status(429).send({
+      statusCode: 429,
+      error: 'Too Many Requests',
+      message: err.message || 'Too Many Requests',
+    });
+  }
   
   if (err.statusCode) {
-    return reply.status(err.statusCode).send(err);
+    return reply.status(err.statusCode).send({
+      message: err.message || 'Request Error',
+    });
   }
 
   if (env.NODE_ENV !== 'production') {

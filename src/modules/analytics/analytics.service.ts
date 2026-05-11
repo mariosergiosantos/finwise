@@ -12,6 +12,8 @@ const aiInsightPayloadSchema = z.array(z.object({
   type: z.enum(['saving', 'alert', 'tip']).default('tip'),
 })).min(1).max(4);
 
+const SAAS_HUNTER_TRANSACTION_LIMIT = 1000;
+
 @Logged('Analytics')
 export class AnalyticsService {
   private logger!: ContextualLogger;
@@ -106,7 +108,8 @@ export class AnalyticsService {
         }
       },
       select: { id: true, description: true, amount: true, transactionDate: true },
-      orderBy: { transactionDate: 'desc' }
+      orderBy: { transactionDate: 'desc' },
+      take: SAAS_HUNTER_TRANSACTION_LIMIT
     });
 
     const subscriptions: Record<string, any[]> = {};
@@ -185,7 +188,7 @@ export class AnalyticsService {
 
     // 1. Busca orçamentos com nome da categoria
     const budgets = await prisma.budget.findMany({
-      where: { userId },
+      where: { userId, month, year },
       select: { monthlyLimit: true, category: { select: { id: true, name: true } } }
     });
 
@@ -416,7 +419,7 @@ export class AnalyticsService {
         }
       }),
       prisma.budget.findMany({
-        where: { userId },
+        where: { userId, month, year },
         select: { monthlyLimit: true, category: { select: { id: true, name: true } } }
       }),
       this.getSaaSHunter(userId)

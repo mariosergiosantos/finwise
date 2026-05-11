@@ -75,8 +75,7 @@ export class InvoiceController {
     } catch (err: any) {
       request.log.error({ err }, 'Erro ao parsear arquivo');
       return reply.status(422).send({
-        message: 'Não foi possível extrair transações do arquivo. Verifique o formato.',
-        detail: err?.message
+        message: 'Não foi possível extrair transações do arquivo. Verifique o formato.'
       });
     }
 

@@ -130,15 +130,16 @@ model Budget {
   userId       String   @db.Uuid @map("user_id")
   categoryId   String   @db.Uuid @map("category_id")
   monthlyLimit Decimal  @map("monthly_limit") @db.Decimal(12, 2)
-  month        Int?
-  year         Int?
+  month        Int
+  year         Int
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   user     User     @relation(fields: [userId],     references: [id], onDelete: Cascade)
   category Category @relation(fields: [categoryId], references: [id])
 
-  @@unique([userId, categoryId])
+  @@unique([userId, categoryId, month, year])
+  @@index([userId, year, month])
   @@map("budgets")
 }
 

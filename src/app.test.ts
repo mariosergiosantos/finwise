@@ -15,6 +15,7 @@ jest.mock('./config/env', () => ({
     OLLAMA_HOST: 'http://localhost:11434',
     OLLAMA_MODEL: 'llama3',
     REDIS_URL: 'redis://localhost:6379',
+    CORS_ORIGIN: '*',
     PORT: 3333,
   },
 }));
@@ -152,6 +153,9 @@ describe('app.ts branches', () => {
         url: '/test/throw-with-statuscode',
       });
       expect(response.statusCode).toBe(422);
+      const body = JSON.parse(response.body);
+      expect(body).toEqual({ message: 'Custom status error' });
+      expect(body.statusCode).toBeUndefined();
     });
 
     it('should return 500 for unhandled generic errors (lines 181-185)', async () => {
@@ -172,6 +176,7 @@ describe('app.ts branches', () => {
         url: '/test/authenticate',
       });
       expect(response.statusCode).toBe(401);
+      expect(JSON.parse(response.body)).toEqual({ message: 'Unauthorized' });
     });
 
     it('should allow access with valid JWT (success path through authenticate decorator)', async () => {

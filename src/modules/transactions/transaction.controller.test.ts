@@ -231,7 +231,7 @@ describe('TransactionController', () => {
       await TransactionController.bulk(mockRequest, mockReply);
 
       expect(mockReply.status).toHaveBeenCalledWith(500);
-      expect(mockReply.send).toHaveBeenCalledWith(expect.objectContaining({ message: 'Erro ao salvar transações em lote' }));
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Erro ao salvar transações em lote' });
     });
 
     it('should use importedFileId from individual transaction when global importedFileId not provided', async () => {

@@ -43,6 +43,7 @@ describe('env', () => {
       OLLAMA_HOST: z.string().url().default('http://localhost:11434'),
       OLLAMA_MODEL: z.string().min(1).default('llama3'),
       REDIS_URL: z.string().url().default('redis://localhost:6379'),
+      CORS_ORIGIN: z.string().min(1).default('*'),
     });
 
     it('should validate valid environment variables', () => {
@@ -55,6 +56,7 @@ describe('env', () => {
         GEMINI_API_KEY: 'test-gemini-key',
         OLLAMA_HOST: 'http://localhost:11434',
         OLLAMA_MODEL: 'llama3',
+        CORS_ORIGIN: 'http://localhost:5173',
       };
 
       const result = envSchema.safeParse(process.env);
@@ -73,6 +75,7 @@ describe('env', () => {
       if (result.success) {
         expect(result.data.NODE_ENV).toBe('development');
         expect(result.data.PORT).toBe(3333);
+        expect(result.data.CORS_ORIGIN).toBe('*');
       }
     });
 

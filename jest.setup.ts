@@ -7,3 +7,4 @@ process.env.JWT_SECRET = 'test-jwt-secret-01234567890123456789';
 process.env.OLLAMA_HOST = 'http://localhost:11434';
 process.env.OLLAMA_MODEL = 'llama3';
 process.env.REDIS_URL = 'redis://localhost:6379';
+process.env.CORS_ORIGIN = '*';

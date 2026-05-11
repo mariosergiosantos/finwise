@@ -156,8 +156,8 @@ describe('InvoiceController', () => {
       expect(mockReply.status).toHaveBeenCalledWith(422);
       expect(mockReply.send).toHaveBeenCalledWith(expect.objectContaining({
         message: 'Não foi possível extrair transações do arquivo. Verifique o formato.',
-        detail: 'Failed to parse PDF',
       }));
+      expect(mockReply.send.mock.calls[0][0].detail).toBeUndefined();
     });
 
     it('should use cached aiService singleton on second successful parse', async () => {

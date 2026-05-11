@@ -23,25 +23,28 @@ export class BudgetController {
   static async upsert(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
     const { categoryId, monthlyLimit, month, year } = upsertBudgetSchema.parse(request.body);
+    const now = new Date();
+    const budgetMonth = month ?? now.getMonth() + 1;
+    const budgetYear = year ?? now.getFullYear();
 
     const budget = await prisma.budget.upsert({
       where: {
-        userId_categoryId: {
+        userId_categoryId_month_year: {
           userId,
           categoryId,
+          month: budgetMonth,
+          year: budgetYear,
         },
       },
       update: {
         monthlyLimit,
-        month: month || null,
-        year: year || null,
       },
       create: {
         userId,
         categoryId,
         monthlyLimit,
-        month: month || null,
-        year: year || null,
+        month: budgetMonth,
+        year: budgetYear,
       },
       include: { category: true },
     });

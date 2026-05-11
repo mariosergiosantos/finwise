@@ -8,6 +8,7 @@ import { FileParser } from '../../lib/file-parser';
 import { CategoryService } from '../categories/category.service';
 
 const FALLBACK_CATEGORY_ID = 'a1000000-0000-4000-8000-000000000010'; // "Outros"
+const ANALYTICS_TRANSACTION_LIMIT = 500;
 
 let aiService: TransactionAIService | null = null;
 let parserService: InvoiceParserService | null = null;
@@ -191,6 +192,7 @@ export class TransactionController {
     const data = await prisma.transaction.findMany({
       where: { userId },
       orderBy: { transactionDate: 'desc' },
+      take: ANALYTICS_TRANSACTION_LIMIT,
       include: {
         category: { select: { id: true, name: true } },
         subCategory: { select: { id: true, name: true } },
@@ -358,7 +360,7 @@ export class TransactionController {
       return reply.status(201).send({ count: data.count });
     } catch (error: any) {
       request.log.error({ error: error.message, stack: error.stack }, 'Error in bulk transaction creation');
-      return reply.status(500).send({ message: 'Erro ao salvar transações em lote', error: error.message });
+      return reply.status(500).send({ message: 'Erro ao salvar transações em lote' });
     }
   }
 

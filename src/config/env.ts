@@ -13,6 +13,7 @@ export const envSchema = z.object({
   OLLAMA_HOST: z.string().min(1).default('http://localhost:11434'),
   OLLAMA_MODEL: z.string().min(1).default('llama3'),
   REDIS_URL: z.string().url().default('redis://localhost:6379'),
+  CORS_ORIGIN: z.string().min(1).default('*'),
 });
 
 const _env = envSchema.safeParse(process.env);

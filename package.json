@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:covarage": "vitest run --coverage",
     "test:watch": "vitest"
   },
   "dependencies": {

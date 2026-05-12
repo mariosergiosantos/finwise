@@ -19,12 +19,12 @@ describe("NotFound page", () => {
 
   it("renders the 'Page not found' message", () => {
     renderNotFound();
-    expect(screen.getByText(/page not found/i)).toBeInTheDocument();
+    expect(screen.getByText(/página não encontrada/i)).toBeInTheDocument();
   });
 
   it("renders a link back to home", () => {
     renderNotFound();
-    const homeLink = screen.getByRole("link", { name: /return to home/i });
+    const homeLink = screen.getByRole("link", { name: /voltar para a página inicial/i });
     expect(homeLink).toBeInTheDocument();
     expect(homeLink).toHaveAttribute("href", "/");
   });

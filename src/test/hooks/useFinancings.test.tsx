@@ -37,15 +37,20 @@ beforeEach(() => {
 });
 
 describe("useFinancings", () => {
-  it("fetches financings and returns response.data", async () => {
+  it("fetches financings and returns the paginated response", async () => {
     const financings = [{ id: "f1", name: "Financiamento Carro", total_amount: 40000 }];
-    vi.mocked(api.get).mockResolvedValue({ data: financings });
+    const response = {
+      data: financings,
+      meta: { page: 1, limit: 20, total: 1 },
+    };
+    vi.mocked(api.get).mockResolvedValue(response);
 
     const { result } = renderHook(() => useFinancings(), { wrapper: createWrapper() });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual(financings);
-    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/financings");
+    expect(result.current.data).toEqual(response);
+    expect(result.current.data?.data).toEqual(financings);
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/financings?page=1&limit=20");
   });
 
   it("is disabled when user is null", () => {

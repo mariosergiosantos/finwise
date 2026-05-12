@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import {
   useTransactions,
+  useTransactionsSummary,
   useCreateTransaction,
   useUpdateTransaction,
   useDeleteTransaction,
@@ -36,7 +37,17 @@ const mockTransactions = [
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(useAuth).mockReturnValue({ user: mockUser, loading: false, signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn() });
-  vi.mocked(useTransactions).mockReturnValue(q(mockTransactions));
+  vi.mocked(useTransactions).mockReturnValue(
+    q({ data: mockTransactions, meta: { page: 1, limit: 20, total: mockTransactions.length } })
+  );
+  vi.mocked(useTransactionsSummary).mockReturnValue(
+    q({
+      totalExpenses: 250.5,
+      totalIncome: 5000,
+      balance: 4749.5,
+      categoryBreakdown: [{ name: "AlimentaÃ§Ã£o", total: 250.5 }],
+    })
+  );
   vi.mocked(useCreateTransaction).mockReturnValue(m());
   vi.mocked(useUpdateTransaction).mockReturnValue(m());
   vi.mocked(useDeleteTransaction).mockReturnValue(m());
@@ -60,7 +71,12 @@ describe("Transactions page — smoke tests", () => {
   });
 
   it("renders empty transaction list", () => {
-    vi.mocked(useTransactions).mockReturnValue(q([]));
+    vi.mocked(useTransactions).mockReturnValue(
+      q({ data: [], meta: { page: 1, limit: 20, total: 0 } })
+    );
+    vi.mocked(useTransactionsSummary).mockReturnValue(
+      q({ totalExpenses: 0, totalIncome: 0, balance: 0, categoryBreakdown: [] })
+    );
     render(<MemoryRouter><Transactions /></MemoryRouter>);
     expect(document.body.innerHTML).not.toBe("");
   });

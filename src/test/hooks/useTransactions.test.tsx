@@ -40,14 +40,19 @@ beforeEach(() => {
 describe("useTransactions", () => {
   it("fetches transactions for given month/year when user exists", async () => {
     const txList = [{ id: "1", description: "Test", amount: 100 }];
-    vi.mocked(api.get).mockResolvedValue({ data: txList });
+    const response = {
+      data: txList,
+      meta: { page: 1, limit: 20, total: 1 },
+    };
+    vi.mocked(api.get).mockResolvedValue(response);
 
     const { result } = renderHook(() => useTransactions("4", "2026"), { wrapper: createWrapper() });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual(txList);
+    expect(result.current.data).toEqual(response);
+    expect(result.current.data?.data).toEqual(txList);
     expect(vi.mocked(api.get)).toHaveBeenCalledWith(
-      "/transactions?month=4&year=2026&limit=50"
+      "/transactions?month=4&year=2026&page=1&limit=20"
     );
   });
 

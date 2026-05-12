@@ -16,7 +16,8 @@ Use when working on:
 
 - Pages import only hooks; they must not call `api.*` directly.
 - Register new routes in `App.tsx`; add sidebar entries in `AppSidebar.tsx`.
-- Use `cn()`, `formatCurrency()`, `formatDate()` from `src/lib/utils.ts`.
+- Use `cn()` from `src/lib/utils.ts` for class merging.
+- Use `formatCurrency()` and `formatDate()` from `src/lib/mock-data.ts` (not utils.ts — known debt, not yet migrated).
 - New user-facing text in pt-BR.
 - Before adding a new domain: define hook shape, route, sidebar entry, tests, and backend contract together.
 - Do not decompose large pages during unrelated feature work.

@@ -35,7 +35,8 @@ All authenticated queries:
 - `src/hooks/` — domain data access and mutations via TanStack Query.
 - `src/pages/` — route orchestration and rendering only.
 - `src/components/ui/` — primitives; do not fork shadcn unless strictly necessary.
-- `src/lib/utils.ts` — `cn()`, `formatCurrency()`, `formatDate()` only.
+- `src/lib/utils.ts` — `cn()` only.
+- `src/lib/mock-data.ts` — `formatCurrency()`, `formatDate()`, hardcoded `categories` tree, and static fixture data. Known code smell: utilities are co-located with dev fixtures and should eventually be migrated to `utils.ts`.
 
 ## Operational Rules
 

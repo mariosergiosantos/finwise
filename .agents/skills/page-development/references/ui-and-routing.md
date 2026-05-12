@@ -24,7 +24,7 @@
 
 - Use primitives from `src/components/ui/`.
 - Use `cn()` from `src/lib/utils.ts` for conditional classes.
-- Currency and dates should use `formatCurrency()` and `formatDate()` from `src/lib/utils.ts`.
+- Currency and dates should use `formatCurrency()` and `formatDate()` from `src/lib/mock-data.ts`. Note: these live in mock-data.ts alongside fixture data — a known code smell tracked in `.agents/project/roadmap.md`.
 - New date inputs should use `src/components/ui/date-input.tsx` when users type dates.
 - Financial numeric inputs should accept Brazilian decimal commas when editing existing financial forms.
 - Charts use Recharts; page-specific tooltip components currently live inline in page files.

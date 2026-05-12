@@ -11,6 +11,7 @@ Use for reviewing architectural decisions, cross-cutting changes, or `.agents` c
 - Compare documented principles in `.agents/project/` against current code.
 - Update `.agents/project/current-state.md` when implementation state changed.
 - Propose `.agents/project/decisions.md` entries for non-obvious choices.
+- Ao fim de qualquer tarefa, avaliar se o trabalho realizado justifica criar ou atualizar um skill, checklist ou agente — conforme a política em `.agents/project/context-policy.md`.
 
 ## Do Not
 

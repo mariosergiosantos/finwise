@@ -25,6 +25,12 @@
 - `useFinancings.ts`: financings list, mutations, payment, summary.
 - `useInvoiceUpload.ts`: invoice upload via multipart file.
 
+## Exception: useInvoiceUpload
+
+`useInvoiceUpload` does not use TanStack Query. It uses `useState`/`useCallback` directly because invoice upload is a one-way operation with local multi-step review state (upload → process → review → confirm), not a cacheable server query. This is the only hook in `src/hooks/` that intentionally breaks the TanStack Query pattern.
+
+It also does a direct `localStorage.getItem('finwise-token')` read as an early auth guard before calling `api.upload()`. The token injection for the actual request is still handled by `api.upload()`.
+
 ## Implementation Guidance
 
 - Add response/request types near the hook only for narrow changes; create shared contracts when multiple hooks/pages need the type.

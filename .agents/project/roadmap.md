@@ -4,11 +4,15 @@ Known gaps and future work. Not a commitment list.
 
 ## Near-Term (Quality Debt)
 
-- Fix ESLint `no-explicit-any` debt across hooks and components.
+- Fix ESLint `no-explicit-any` debt across hooks and components (including `useAuth.tsx` credential params).
 - Fix ~10 failing Vitest tests (test drift, not product bugs — see `current-state.md`).
 - Add Playwright E2E coverage for the critical auth and transaction flows.
 - Implement consistent skeleton loading states across pages.
 - Centralize error handling (error boundary or shared error display pattern).
+- Remove `console.error` from `ImportInbox.tsx`; surface errors through the existing toast/error state.
+- Migrate `formatCurrency()` and `formatDate()` from `src/lib/mock-data.ts` to `src/lib/utils.ts`.
+- Standardize on a single toast system: migrate pages using `useToast` (shadcn) to `sonner`.
+- Add `useCategories` hook that fetches from backend `GET /categories` and replace the hardcoded `categories` list in `mock-data.ts` used by `ImportInbox`.
 
 ## Product Gaps
 

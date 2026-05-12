@@ -4,12 +4,15 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import {
   useTransactions,
+  useTransactionsSummary,
+  useAnalyticsTransactions,
   useCreateTransaction,
   useUpdateTransaction,
   useDeleteTransaction,
   useBulkCreateTransactions,
   useImportedFiles,
   useDeleteImportedFile,
+  useCreateImportedFile,
 } from "@/hooks/useTransactions";
 import { createWrapper } from "@/test/test-utils";
 
@@ -68,6 +71,44 @@ describe("useTransactions", () => {
     const { result } = renderHook(() => useTransactions("4", "2026"), { wrapper: createWrapper() });
     expect(result.current.fetchStatus).toBe("idle");
     expect(vi.mocked(api.get)).not.toHaveBeenCalled();
+  });
+});
+
+describe("useTransactionsSummary", () => {
+  it("fetches summary with applied filters", async () => {
+    const response = {
+      totalExpenses: 250,
+      totalIncome: 1000,
+      balance: 750,
+      categoryBreakdown: [{ name: "Mercado", total: 250 }],
+    };
+    vi.mocked(api.get).mockResolvedValue(response);
+
+    const { result } = renderHook(
+      () => useTransactionsSummary("4", "2026", "cat-1", "expense", "merc", "sub-1", "nubank"),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual(response);
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith(
+      "/transactions/summary?month=4&year=2026&category_id=cat-1&type=expense&search=merc&sub_category=sub-1&account=nubank"
+    );
+  });
+});
+
+describe("useAnalyticsTransactions", () => {
+  it("returns analytics transactions data", async () => {
+    const response = {
+      data: [{ id: "t1", description: "Mercado" }],
+    };
+    vi.mocked(api.get).mockResolvedValue(response);
+
+    const { result } = renderHook(() => useAnalyticsTransactions(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual(response.data);
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/transactions/analytics");
   });
 });
 
@@ -155,5 +196,24 @@ describe("useDeleteImportedFile", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(vi.mocked(api.delete)).toHaveBeenCalledWith("/imported-files/file-1");
+  });
+});
+
+describe("useCreateImportedFile", () => {
+  it("calls api.post with imported file payload", async () => {
+    vi.mocked(api.post).mockResolvedValue({ id: "file-1" });
+
+    const { result } = renderHook(() => useCreateImportedFile(), { wrapper: createWrapper() });
+    result.current.mutate({
+      fileName: "invoice.pdf",
+      bank: "Nubank",
+      transactionsCount: 3,
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith(
+      "/imported-files",
+      expect.objectContaining({ fileName: "invoice.pdf", bank: "Nubank" }),
+    );
   });
 });

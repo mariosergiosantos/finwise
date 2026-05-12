@@ -2,7 +2,7 @@
 
 Este arquivo resume o estado do projeto para agentes. Verifique contra o código-fonte antes de confiar nos detalhes.
 
-Última atualização: 2026-05-11.
+Última atualização: 2026-05-12.
 
 ## Implementado
 
@@ -13,18 +13,19 @@ Este arquivo resume o estado do projeto para agentes. Verifique contra o código
 - Conjunto de componentes de UI shadcn/Radix com tema Tailwind e suporte a modo escuro (`next-themes` instalado).
 - Hooks de domínio: `useAuth`, `useTransactions`, `useDashboard`, `useAnalytics`, `useBudgets`, `useInvestments`, `useFinancings`, `useInvoiceUpload`.
 - `api.ts` com fila de refresh-token (requisições 401 concorrentes aguardam um único refresh).
-- Suite de testes Vitest + jsdom com testes de hooks e smoke tests de páginas.
+- Suite de testes Vitest + jsdom com testes de hooks, componentes e smoke/behavior tests de páginas.
+- Suite de testes verde com 29 arquivos, 154 testes passando e 91% de coverage em statements/lines.
 - Build multi-stage Dockerfile (Node → Nginx) com fallback de roteamento SPA.
 - Workflow CI do GitHub Actions.
 
 ## Problemas de Qualidade Conhecidos
 
 - `npm.cmd run lint` falha com dívida existente de `@typescript-eslint/no-explicit-any`.
-- `npm.cmd run test` falha ~10 testes em 6 arquivos por drift de testes (hooks retornando `{ data, meta }` paginado enquanto testes esperam arrays; componente NotFound renderiza pt-BR mas testes afirmam texto em inglês).
+- `npm.cmd run test` está verde, mas ainda emite warnings no stderr (future flags do React Router, um aviso de `act(...)` em `Auth` e warnings de mocks do `recharts` no `Dashboard`).
 - Configuração Playwright existe mas sem cobertura E2E significativa.
 - Sem instrumentação de Web Vitals ou correlation IDs entre serviços.
 - `useAuth.tsx` tem tipos `any` para parâmetros de credenciais de `signIn` e `signUp`.
-- `console.error` em `ImportInbox.tsx` (`handleSaveAll`) — não deveria estar em código de produção.
+- `console.error` em `ImportInbox.tsx` (`handleSaveAll`) - não deveria estar em código de produção.
 
 ## Code Smells Conhecidos
 

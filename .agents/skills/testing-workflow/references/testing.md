@@ -7,6 +7,7 @@ Use estes comandos no Windows PowerShell:
 ```powershell
 npm.cmd run lint
 npm.cmd run test
+npm.cmd run test:covarage
 npm.cmd run build
 ```
 
@@ -19,18 +20,18 @@ npm.cmd run build
 - Wrapper compartilhado: `src/test/test-utils.tsx`.
 - Testes de hook ficam em `src/test/hooks/`.
 - Smoke tests de páginas ficam em `src/test/pages/`.
+- Testes de componentes ficam em `src/test/components/`.
 
-## Falhas Conhecidas Atuais
+## Estado Atual das Verificações
 
-Em 2026-05-11, verificações locais encontraram:
+Em 2026-05-12, verificações locais encontraram:
 
 - `npm.cmd run lint` falha com muitos erros `@typescript-eslint/no-explicit-any`, mais alguns problemas de interface/require do shadcn.
-- `npm.cmd run test` executa apenas fora do sandbox e falha 10 testes em 6 arquivos.
-- Drift de testes comum: testes esperando dados em array enquanto hooks retornam objetos de resposta paginada.
-- Testes do `NotFound` esperam texto em inglês enquanto o componente renderiza texto em português.
-- Smoke tests de `Transactions` precisam de um mock de `useTransactionsSummary`.
+- `npm.cmd run test` está verde: 29 arquivos e 154 testes passando.
+- `npm.cmd run test:covarage` está verde com 91% de statements/lines.
+- Ainda há warnings conhecidos no stderr dos testes: future flags do React Router, um aviso de `act(...)` em `Auth` e warnings de mocks do `recharts` no `Dashboard`.
 
-Atualize esta referência após as verificações ficarem verdes.
+Quando novos drifts aparecerem, atualize esta referência com data e impacto real.
 
 ## Orientações de Testes
 

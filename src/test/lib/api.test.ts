@@ -150,6 +150,48 @@ describe("api — 401 token refresh", () => {
 
     window.removeEventListener("auth:logout", logoutSpy);
   });
+
+  it("queues concurrent requests while a refresh is already running", async () => {
+    localStorage.setItem("finwise-token", "old-token");
+    localStorage.setItem("finwise-refresh-token", "refresh-token");
+
+    let refreshResolver: ((value: unknown) => void) | null = null;
+    const refreshPromise = new Promise((resolve) => {
+      refreshResolver = resolve;
+    });
+
+    let protectedCalls = 0;
+    global.fetch = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
+      if (url.includes("/auth/refresh")) {
+        return refreshPromise;
+      }
+
+      protectedCalls += 1;
+      if (protectedCalls <= 2) {
+        return Promise.resolve({ status: 401, ok: false, json: () => Promise.resolve({}) });
+      }
+
+      return Promise.resolve({
+        status: 200,
+        ok: true,
+        json: () => Promise.resolve({ data: options?.headers ? "retried" : "ok" }),
+      });
+    });
+
+    const firstRequest = api.get("/protected");
+    await Promise.resolve();
+    const secondRequest = api.get("/protected");
+
+    refreshResolver?.({
+      status: 200,
+      ok: true,
+      json: () => Promise.resolve({ token: "new-token", refreshToken: "new-refresh" }),
+    });
+
+    await expect(firstRequest).resolves.toEqual({ data: "retried" });
+    await expect(secondRequest).resolves.toEqual({ data: "retried" });
+    expect((global.fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => String(url).includes("/auth/refresh"))).toHaveLength(1);
+  });
 });
 
 describe("api.upload", () => {
@@ -186,5 +228,38 @@ describe("api.upload", () => {
     expect(logoutSpy).toHaveBeenCalled();
 
     window.removeEventListener("auth:logout", logoutSpy);
+  });
+
+  it("retries upload with a refreshed token", async () => {
+    localStorage.setItem("finwise-token", "old-token");
+    localStorage.setItem("finwise-refresh-token", "refresh-token");
+
+    let uploadAttempt = 0;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.includes("/auth/refresh")) {
+        return Promise.resolve({
+          status: 200,
+          ok: true,
+          json: () => Promise.resolve({ token: "new-token", refreshToken: "new-refresh" }),
+        });
+      }
+
+      uploadAttempt += 1;
+      if (uploadAttempt === 1) {
+        return Promise.resolve({ status: 401, ok: false, json: () => Promise.resolve({}) });
+      }
+
+      return Promise.resolve({
+        status: 200,
+        ok: true,
+        json: () => Promise.resolve({ uploaded: true }),
+      });
+    });
+
+    const file = new File(["data"], "file.pdf");
+    await expect(api.upload("/upload", file)).resolves.toEqual({ uploaded: true });
+
+    const calls = (global.fetch as ReturnType<typeof vi.fn>).mock.calls;
+    expect(calls[2][1]?.headers).toEqual({ Authorization: "Bearer new-token" });
   });
 });

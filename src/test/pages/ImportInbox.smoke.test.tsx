@@ -4,6 +4,7 @@ import ImportInbox from "@/pages/ImportInbox";
 import {
   useBulkCreateTransactions,
   useCreateImportedFile,
+  useCategories,
   useDeleteImportedFile,
   useImportedFiles,
 } from "@/hooks/useTransactions";
@@ -56,6 +57,7 @@ describe("ImportInbox page — smoke tests", () => {
       isPending: false,
     } as any);
     vi.mocked(useImportedFiles).mockReturnValue(q([]));
+    vi.mocked(useCategories).mockReturnValue(q([]));
     vi.mocked(useDeleteImportedFile).mockReturnValue({
       mutate: deleteMutate,
       mutateAsync: vi.fn(),
@@ -148,6 +150,8 @@ describe("ImportInbox page — smoke tests", () => {
           amount: 120.5,
           date: "2026-05-02",
           type: "expense",
+          categoryId: "a1000000-0000-4000-8000-000000000001",
+          subCategoryId: "b1000000-0000-4000-8000-000000000002",
           category: "Alimentacao",
           subCategory: "Supermercado",
           confidence: 0.82,
@@ -159,7 +163,10 @@ describe("ImportInbox page — smoke tests", () => {
           amount: 20,
           date: "2026-05-03",
           type: "income",
+          categoryId: "a1000000-0000-4000-8000-000000000010",
+          subCategoryId: "b1000000-0000-4000-8000-000000000047",
           category: "Outros",
+          subCategory: "Outros/Não Classificado",
           confidence: 0.74,
           status: "review",
           account: "Nubank",

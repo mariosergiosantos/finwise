@@ -7,10 +7,24 @@ export interface Transaction {
   description: string;
   amount: number;
   type: 'income' | 'expense';
+  categoryId?: string;
+  subCategoryId?: string;
   category: string;
   subCategory?: string;
   transactionDate: string;
   status: 'pending' | 'confirmed' | 'cancelled' | 'review';
+  account?: string;
+}
+
+export interface BulkTransactionInput {
+  description: string;
+  amount: number;
+  type: 'income' | 'expense';
+  categoryId: string;
+  subCategoryId: string;
+  transactionDate: string;
+  billingDate?: string;
+  status: 'pending' | 'confirmed' | 'review';
   account?: string;
 }
 
@@ -27,10 +41,13 @@ function normalizeCategoryName(cat: RawCategoryField | undefined): string | unde
 }
 
 function normalizeTransaction(raw: RawTransaction): Transaction {
+  const category = normalizeCategoryName(raw.category);
+  const subCategory = normalizeCategoryName(raw.subCategory);
+
   return {
     ...raw,
-    category: normalizeCategoryName(raw.category) ?? '',
-    subCategory: normalizeCategoryName(raw.subCategory),
+    ...(category !== undefined && { category }),
+    ...(subCategory !== undefined && { subCategory }),
   };
 }
 
@@ -162,13 +179,40 @@ export function useBulkCreateTransactions() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ transactions, importedFileId }: { transactions: Omit<Transaction, 'id'>[]; importedFileId?: string }) => {
+    mutationFn: async ({ transactions, importedFileId }: { transactions: BulkTransactionInput[]; importedFileId?: string }) => {
       return api.post("/transactions/bulk", { transactions, importedFileId });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
+  });
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  parentId?: string | null;
+  children?: Category[];
+}
+
+function flattenCategories(categories: Category[]): Category[] {
+  return categories.flatMap(category => [
+    category,
+    ...(category.children ? flattenCategories(category.children) : []),
+  ]);
+}
+
+export function useCategories() {
+  const { user } = useAuth();
+
+  return useQuery({
+    queryKey: ["categories", user?.id],
+    queryFn: async () => {
+      const response = await api.get<Category[]>("/categories");
+      return flattenCategories(response);
+    },
+    enabled: !!user,
   });
 }
 

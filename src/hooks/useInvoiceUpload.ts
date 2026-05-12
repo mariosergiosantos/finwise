@@ -7,6 +7,8 @@ export interface ParsedTransaction {
   amount: number;
   date: string;
   type: 'income' | 'expense';
+  categoryId: string;
+  subCategoryId: string;
   category: string;
   subCategory?: string;
   confidence: number;

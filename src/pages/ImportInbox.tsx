@@ -9,9 +9,9 @@ import {
   Upload, FileText, Check, ArrowUpRight, ArrowDownRight,
   AlertCircle, Sparkles, RotateCcw, Brain, FileUp, X, CheckCircle2, Trash2
 } from "lucide-react";
-import { categories, formatCurrency, formatDate } from "@/lib/mock-data";
+import { formatCurrency, formatDate } from "@/lib/mock-data";
 import { useState, useEffect, useCallback, useRef, type DragEvent, type ChangeEvent } from "react";
-import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
+import { useBulkCreateTransactions, useCategories, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
 import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUpload";
 import { useToast } from "@/hooks/use-toast";
 import { Label } from "@/components/ui/label";
@@ -38,6 +38,7 @@ export default function ImportInbox() {
   const bulkCreate = useBulkCreateTransactions();
   const createImportedFile = useCreateImportedFile();
   const { data: files, isLoading: isLoadingHistory } = useImportedFiles();
+  const { data: categories = [] } = useCategories();
   const deleteFile = useDeleteImportedFile();
   const { upload, isUploading, parsedTransactions, fileName, error, reset: resetUpload } = useInvoiceUpload();
 
@@ -141,13 +142,21 @@ export default function ImportInbox() {
       const txs = validTxs.map(tx => {
         const cat = reviewCategories[tx.id] || tx.category;
         const subCat = reviewSubCategories[tx.id] || tx.subCategory;
+        const category = categories.find(c => !c.parentId && c.name === cat);
+        const subCategory = categories.find(c => c.parentId === category?.id && c.name === subCat);
+        const categoryId = cat === tx.category ? tx.categoryId : category?.id;
+        const subCategoryId = subCat === tx.subCategory ? tx.subCategoryId : subCategory?.id;
+
+        if (!categoryId || !subCategoryId) {
+          throw new Error(`Categoria e subcategoria são obrigatórias para "${tx.description}".`);
+        }
 
         return {
           description: tx.description,
           amount: tx.amount,
           type: tx.type as 'income' | 'expense',
-          category: cat,
-          subCategory: subCat || null,
+          categoryId,
+          subCategoryId,
           transactionDate: tx.date,
           billingDate,
           account: selectedBank,

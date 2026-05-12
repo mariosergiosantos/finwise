@@ -13,6 +13,7 @@ Decisões aceitas:
 - IA: rotear toda chamada de modelo pelo `AIAdapter`; Gemini é o primário e Ollama é o fallback.
 - Observabilidade: logs estruturados Pino, correlation IDs, `/health` e `/metrics`.
 - Trabalho de longa duração: uploads, parsing e fluxos caros de IA devem migrar para processamento assíncrono com fila.
+- Contrato de importação categorizada: `/invoices/parse` retorna nomes e IDs de categoria/subcategoria; `/transactions/bulk` exige `categoryId` e `subCategoryId`; nomes ficam como apresentação/revisão, não como contrato de persistência.
 
 Higiene de decisões:
 

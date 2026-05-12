@@ -20,3 +20,10 @@ Fluxo de parse recomendado:
 
 Não confie em IDs, categorias, datas, valores ou scores de confiança diretamente do modelo.
 Resolva IDs contra valores permitidos do banco de dados sempre que possível.
+
+Para categorização de importações:
+
+- `categoryId` e `subCategoryId` retornados pela IA são sugestões; valide ambos contra o catálogo permitido do usuário.
+- Garanta que a subcategoria pertence à categoria antes de devolver o resultado ao controller ou frontend.
+- Normalize ou aplique fallback antes de expor a resposta de parse, para que `/invoices/parse` entregue IDs persistíveis quando a linha for válida.
+- Se não houver par válido de categoria/subcategoria, bloqueie a persistência em vez de salvar `null`.

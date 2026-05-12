@@ -27,6 +27,14 @@ export interface ExistingCategory {
   parent_id?: string | null;
 }
 
+type CategoryMaps = {
+  byId: Map<string, ExistingCategory>;
+  mainCatByName: Map<string, ExistingCategory>;
+  subCatByKey: Map<string, ExistingCategory>;
+  fallbackCategory?: ExistingCategory;
+  fallbackSubCategory?: ExistingCategory;
+};
+
 export interface CategorizedResult extends CategorizationResult {
   description: string;
   amount: number;
@@ -161,27 +169,73 @@ export class TransactionAIService {
   // ─── PRIVATE HELPERS ────────────────────────────────────────────────────────
 
   /** Melhoria 3: Constrói Maps O(1) para resolução de categorias por nome. */
-  private buildCategoryMaps(categories: ExistingCategory[]) {
+  private normalizeCategoryName(value?: string | null) {
+    return value
+      ?.trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase() ?? '';
+  }
+
+  private buildCategoryMaps(categories: ExistingCategory[]): CategoryMaps {
+    const byId = new Map(categories.map(c => [c.id, c]));
     const mainCatByName = new Map(
-      categories.filter(c => !c.parent_id).map(c => [c.name, c])
+      categories.filter(c => !c.parent_id).map(c => [this.normalizeCategoryName(c.name), c])
     );
     const subCatByKey = new Map(
-      categories.filter(c => c.parent_id).map(c => [`${c.name}::${c.parent_id}`, c])
+      categories.filter(c => c.parent_id).map(c => [`${this.normalizeCategoryName(c.name)}::${c.parent_id}`, c])
     );
-    return { mainCatByName, subCatByKey };
+    const fallbackCategory = mainCatByName.get(this.normalizeCategoryName('Outros'));
+    const fallbackSubCategory = fallbackCategory
+      ? subCatByKey.get(`${this.normalizeCategoryName('Outros/Não Classificado')}::${fallbackCategory.id}`)
+        ?? categories.find(c => c.parent_id === fallbackCategory.id)
+      : undefined;
+
+    return { byId, mainCatByName, subCatByKey, fallbackCategory, fallbackSubCategory };
   }
 
   /** Melhoria 3: Resolve IDs de categoria/subcategoria via Maps O(1). */
   private resolveCategoryIds(
     categoryName: string,
     subCategoryName: string,
-    mainCatByName: Map<string, ExistingCategory>,
-    subCatByKey: Map<string, ExistingCategory>
+    maps: CategoryMaps
   ): { categoryId?: string; subCategoryId?: string } {
-    const cat = mainCatByName.get(categoryName);
+    const cat = maps.mainCatByName.get(this.normalizeCategoryName(categoryName));
     if (!cat) return {};
-    const subCat = subCatByKey.get(`${subCategoryName}::${cat.id}`);
+    const subCat = maps.subCatByKey.get(`${this.normalizeCategoryName(subCategoryName)}::${cat.id}`);
     return { categoryId: cat.id, subCategoryId: subCat?.id };
+  }
+
+  private ensureValidCategoryPair(
+    result: CategorizationResult,
+    maps: CategoryMaps
+  ): CategorizationResult & { categoryName: string; subCategoryName: string } {
+    const categoryById = result.categoryId ? maps.byId.get(result.categoryId) : undefined;
+    let category = categoryById && !categoryById.parent_id
+      ? categoryById
+      : maps.mainCatByName.get(this.normalizeCategoryName(result.categoryName));
+
+    const subCategoryById = result.subCategoryId ? maps.byId.get(result.subCategoryId) : undefined;
+    let subCategory = subCategoryById?.parent_id === category?.id
+      ? subCategoryById
+      : undefined;
+
+    if (!subCategory && category) {
+      subCategory = maps.subCatByKey.get(`${this.normalizeCategoryName(result.subCategoryName)}::${category.id}`);
+    }
+
+    if ((!category || !subCategory) && maps.fallbackCategory && maps.fallbackSubCategory) {
+      category = maps.fallbackCategory;
+      subCategory = maps.fallbackSubCategory;
+    }
+
+    return {
+      ...result,
+      categoryId: category?.id,
+      categoryName: category?.name ?? result.categoryName,
+      subCategoryId: subCategory?.id,
+      subCategoryName: subCategory?.name ?? result.subCategoryName ?? 'Outros/Não Classificado',
+    };
   }
 
   /** Melhoria 4: Pré-computa a string de categorias para reutilização nos prompts. */
@@ -204,7 +258,8 @@ ${subCategories.map(s => {
    */
   private async categorizeWithBatchPrompt(
     transactions: ExtractedTransaction[],
-    categoryBlock: string
+    categoryBlock: string,
+    categoryMaps: CategoryMaps
   ): Promise<Map<string, CategorizationResult>> {
     if (transactions.length === 0) return new Map();
 
@@ -222,9 +277,9 @@ ${subCategories.map(s => {
       [
         {
           "index": number,
-          "categoryId": "string ou null",
+          "categoryId": "UUID exato da categoria escolhida",
           "categoryName": "string",
-          "subCategoryId": "string ou null",
+          "subCategoryId": "UUID exato da subcategoria escolhida",
           "subCategoryName": "string",
           "confidence": number (de 0 a 1)
         }
@@ -259,14 +314,15 @@ ${subCategories.map(s => {
       for (const item of parsed.data) {
         const trans = transactions[item.index];
         if (trans) {
-          resultMap.set(trans.description, {
+          const rawResult = {
             categoryId: item.categoryId ?? undefined,
             categoryName: item.categoryName || 'Outros',
             subCategoryId: item.subCategoryId ?? undefined,
             subCategoryName: item.subCategoryName || 'Outros/Não Classificado',
             confidence: item.confidence ?? 0,
-            source: 'ai_generated',
-          });
+            source: 'ai_generated' as const,
+          };
+          resultMap.set(trans.description, this.ensureValidCategoryPair(rawResult, categoryMaps));
         }
       }
       return resultMap;
@@ -297,7 +353,7 @@ ${subCategories.map(s => {
     const batchCache = new Map<string, { categoryName: string; subCategoryName: string; categoryId?: string; subCategoryId?: string }>();
 
     // Melhoria 3: Maps O(1) para resolução de IDs de categoria
-    const { mainCatByName, subCatByKey } = this.buildCategoryMaps(categories);
+    const categoryMaps = this.buildCategoryMaps(categories);
 
     // Melhoria 4: String de categorias pré-computada para reutilização em todos os prompts
     const categoryBlock = this.buildDirectCategorizationBlock(categories);
@@ -353,7 +409,7 @@ ${subCategories.map(s => {
       .map(d => transactions.find(t => t.description === d)!)
       .filter(Boolean);
 
-    const batchAIResults = await this.categorizeWithBatchPrompt(uniqueTransForBatchAI, categoryBlock);
+    const batchAIResults = await this.categorizeWithBatchPrompt(uniqueTransForBatchAI, categoryBlock, categoryMaps);
 
     // Loop principal — a maioria das transações já tem resultado pré-computado
     let aiCallsCount = 0;
@@ -381,7 +437,10 @@ ${subCategories.map(s => {
         const historical = historyMap.get(trans.description)!;
         ({ categoryName, subCategoryName } = historical);
         historyHitsCount++;
-        ({ categoryId, subCategoryId } = this.resolveCategoryIds(categoryName, subCategoryName, mainCatByName, subCatByKey));
+        ({ categoryId, subCategoryId, categoryName, subCategoryName } = this.ensureValidCategoryPair(
+          { categoryName, subCategoryName, confidence },
+          categoryMaps
+        ));
         batchCache.set(trans.description, { categoryName, subCategoryName, categoryId, subCategoryId });
         this.logger?.info({ description: trans.description, categoryName, source: 'history' }, 'Transaction categorized from HISTORICAL DATA');
       }
@@ -392,7 +451,10 @@ ${subCategories.map(s => {
         subCategoryName = intel.subCategory || 'Geral';
         confidence = Number(intel.confidence);
         intelligenceHitsCount++;
-        ({ categoryId, subCategoryId } = this.resolveCategoryIds(categoryName, subCategoryName, mainCatByName, subCatByKey));
+        ({ categoryId, subCategoryId, categoryName, subCategoryName } = this.ensureValidCategoryPair(
+          { categoryName, subCategoryName, confidence },
+          categoryMaps
+        ));
         batchCache.set(trans.description, { categoryName, subCategoryName, categoryId, subCategoryId });
 
         const cleanDesc = this.sanitizeData(trans.description);
@@ -409,9 +471,10 @@ ${subCategories.map(s => {
         subCategoryName = aiResult.subCategoryName || 'Geral';
         confidence = aiResult.confidence;
 
-        const resolved = this.resolveCategoryIds(categoryName, subCategoryName, mainCatByName, subCatByKey);
-        categoryId = aiResult.categoryId || resolved.categoryId;
-        subCategoryId = aiResult.subCategoryId || resolved.subCategoryId;
+        ({ categoryId, subCategoryId, categoryName, subCategoryName } = this.ensureValidCategoryPair(
+          { ...aiResult, categoryName, subCategoryName, confidence },
+          categoryMaps
+        ));
 
         batchAIHitsCount++;
         batchCache.set(trans.description, { categoryName, subCategoryName, categoryId, subCategoryId });
@@ -429,9 +492,11 @@ ${subCategories.map(s => {
         const aiResult = await this.categorizeTransaction(trans.description, trans.amount, categories, categoryBlock);
         categoryName = aiResult.categoryName;
         subCategoryName = aiResult.subCategoryName || 'Geral';
-        categoryId = aiResult.categoryId;
-        subCategoryId = aiResult.subCategoryId;
         confidence = aiResult.confidence;
+        ({ categoryId, subCategoryId, categoryName, subCategoryName } = this.ensureValidCategoryPair(
+          { ...aiResult, categoryName, subCategoryName, confidence },
+          categoryMaps
+        ));
         aiCallsCount++;
         batchCache.set(trans.description, { categoryName, subCategoryName, categoryId, subCategoryId });
       }
@@ -481,6 +546,7 @@ ${subCategories.map(s => {
   ): Promise<CategorizationResult> {
     const cleanedDescription = this.sanitizeData(rawDescription);
     const hash = transactionCacheService.generateHash(cleanedDescription);
+    const categoryMaps = this.buildCategoryMaps(existingCategories);
 
     // Melhoria 5: Lookups de cache em paralelo (economiza uma viagem serial ao banco)
     const [exactHit, similarHit] = await Promise.all([
@@ -496,13 +562,7 @@ ${subCategories.map(s => {
         confidence: Number(exactHit.confidence),
         source: 'exact_match',
       };
-      const cat = existingCategories.find(c => c.name === result.categoryName && !c.parent_id);
-      if (cat) {
-        result.categoryId = cat.id;
-        const subCat = existingCategories.find(c => c.name === result.subCategoryName && c.parent_id === cat.id);
-        if (subCat) result.subCategoryId = subCat.id;
-      }
-      return result;
+      return this.ensureValidCategoryPair(result, categoryMaps);
     }
 
     if (similarHit) {
@@ -513,13 +573,7 @@ ${subCategories.map(s => {
         confidence: Math.min(Number(similarHit.confidence) * 0.9, 0.99),
         source: 'similar_match',
       };
-      const cat = existingCategories.find(c => c.name === result.categoryName && !c.parent_id);
-      if (cat) {
-        result.categoryId = cat.id;
-        const subCat = existingCategories.find(c => c.name === result.subCategoryName && c.parent_id === cat.id);
-        if (subCat) result.subCategoryId = subCat.id;
-      }
-      return result;
+      return this.ensureValidCategoryPair(result, categoryMaps);
     }
 
     // Melhoria 4: Reutiliza block pré-computado ou constrói sob demanda
@@ -547,17 +601,10 @@ ${subCategories.map(s => {
             source: 'ai_generated',
           };
 
-          const cat = existingCategories.find(c => c.name === intelResult.categoryName && !c.parent_id);
-          if (cat) {
-            intelResult.categoryId = cat.id;
-            const subCat = existingCategories.find(c => c.name === intelResult.subCategoryName && c.parent_id === cat.id);
-            if (subCat) intelResult.subCategoryId = subCat.id;
-          }
-
           transactionCacheService.save(hash, cleanedDescription, intelResult.categoryName, intelResult.subCategoryName, intelResult.confidence)
             .catch(err => this.logger?.warn({ err }, 'Failed to save CompanyIntelligence hit to TransactionCache'));
 
-          return intelResult;
+          return this.ensureValidCategoryPair(intelResult, categoryMaps);
         }
 
         const companyInfo = await this.getCompanyCnaeInfo(cleanedDescription);
@@ -603,6 +650,8 @@ ${subCategories.map(s => {
       }
     }
 
+    result = this.ensureValidCategoryPair(result, categoryMaps);
+
     // 5. Persiste resultado no TransactionCache
     result.source = 'ai_generated';
     transactionCacheService.save(hash, cleanedDescription, result.categoryName, result.subCategoryName, result.confidence)
@@ -635,9 +684,9 @@ ${subCategories.map(s => {
       4. Evite alucinações sobre o estabelecimento; atenha-se aos dados fornecidos na descrição.
       5. Você DEVE retornar EXATAMENTE um objeto JSON válido no formato:
       {
-        "categoryId": "string ou null",
+        "categoryId": "UUID exato da categoria escolhida",
         "categoryName": "string",
-        "subCategoryId": "string ou null",
+        "subCategoryId": "UUID exato da subcategoria escolhida",
         "subCategoryName": "string",
         "confidence": number (de 0 a 1)
       }
@@ -725,9 +774,9 @@ Empresa: ${description}
       3. Seja conservador: se não houver um mapeamento óbvio, prefira "Outros".
       4. Retorne EXATAMENTE um objeto JSON:
       {
-        "categoryId": "string ou null",
+        "categoryId": "UUID exato da categoria escolhida",
         "categoryName": "string",
-        "subCategoryId": "string ou null",
+        "subCategoryId": "UUID exato da subcategoria escolhida",
         "subCategoryName": "string",
         "confidence": number (de 0 a 1)
       }

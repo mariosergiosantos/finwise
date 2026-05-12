@@ -10,5 +10,8 @@ Transações:
 
 - Persistir com `userId`.
 - Vincular a `importedFileId` quando criadas a partir de um upload.
-- Resolver IDs de categoria contra registros de categoria confiáveis.
+- Persistir importações revisadas com `categoryId` e `subCategoryId` reais; nomes de categoria/subcategoria são apenas apresentação e revisão.
+- Resolver IDs de categoria e subcategoria contra registros confiáveis do banco, garantindo que a subcategoria pertence à categoria.
+- Bloquear a gravação em bulk quando uma transação importada chegar sem `categoryId` ou sem `subCategoryId`.
+- Se a categorização automática não resolver um par válido, use apenas fallback determinístico existente no catálogo do usuário ou marque a linha como inválida.
 - Continuar ou falhar atomicamente de acordo com a decisão de produto; teste comportamento de sucesso parcial se mantido.

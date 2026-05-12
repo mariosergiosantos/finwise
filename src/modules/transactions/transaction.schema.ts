@@ -27,8 +27,13 @@ export const transactionSchema = z.object({
   importedFileId: z.string().uuid().optional().nullable().describe('ID do arquivo importado vinculado'),
 });
 
+const bulkTransactionItemSchema = transactionSchema.extend({
+  categoryId: z.string().uuid().describe('UUID da categoria importada'),
+  subCategoryId: z.string().uuid().describe('UUID da subcategoria importada'),
+});
+
 export const bulkTransactionSchema = z.object({
-  transactions: z.array(transactionSchema),
+  transactions: z.array(bulkTransactionItemSchema),
   importedFileId: z.string().uuid().optional().nullable().describe('ID do arquivo importado (aplica-se a todas do lote)'),
 });
 

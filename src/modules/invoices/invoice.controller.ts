@@ -109,6 +109,8 @@ export class InvoiceController {
       amount: res.amount / 100, // converte centavos para reais
       date: res.date,
       type: res.type,
+      categoryId: res.categoryId ?? null,
+      subCategoryId: res.subCategoryId ?? null,
       category: res.categoryName,
       subCategory: res.subCategoryName,
       confidence: res.confidence,

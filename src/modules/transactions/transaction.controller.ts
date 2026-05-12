@@ -1,13 +1,12 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
-import { listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
-import { TransactionAIService, ExtractedTransaction } from './transactions.ai.service';
+import { bulkTransactionSchema, listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
+import { TransactionAIService, ExtractedTransaction, ExistingCategory } from './transactions.ai.service';
 import { InvoiceParserService } from '../invoices/invoice.parser.service';
 import { FileParser } from '../../lib/file-parser';
 import { CategoryService } from '../categories/category.service';
 
-const FALLBACK_CATEGORY_ID = 'a1000000-0000-4000-8000-000000000010'; // "Outros"
 const ANALYTICS_TRANSACTION_LIMIT = 500;
 
 let aiService: TransactionAIService | null = null;
@@ -27,6 +26,88 @@ function getParserService() {
 function getCategoryService() {
   if (!categoryService) categoryService = new CategoryService();
   return categoryService;
+}
+
+type CategoryInput = {
+  categoryId?: string | null;
+  subCategoryId?: string | null;
+  category?: string | null;
+  subCategory?: string | null;
+};
+
+function normalizeCategoryName(value?: string | null) {
+  return value
+    ?.trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function resolveCategoryFields(input: CategoryInput, categories: ExistingCategory[]) {
+  const byId = new Map(categories.map(c => [c.id, c]));
+  const parentByName = new Map(
+    categories
+      .filter(c => !c.parent_id)
+      .map(c => [normalizeCategoryName(c.name), c])
+  );
+  const subByParentAndName = new Map(
+    categories
+      .filter(c => c.parent_id)
+      .map(c => [`${c.parent_id}:${normalizeCategoryName(c.name)}`, c])
+  );
+  const subByName = new Map(
+    categories
+      .filter(c => c.parent_id)
+      .map(c => [normalizeCategoryName(c.name), c])
+  );
+  const fallbackCategory = parentByName.get(normalizeCategoryName('Outros'));
+  const fallbackSubCategory = fallbackCategory
+    ? subByParentAndName.get(`${fallbackCategory.id}:${normalizeCategoryName('Outros/Não Classificado')}`)
+    : undefined;
+
+  let categoryId = input.categoryId && byId.has(input.categoryId)
+    ? input.categoryId
+    : undefined;
+  let subCategoryId = input.subCategoryId && byId.has(input.subCategoryId)
+    ? input.subCategoryId
+    : undefined;
+
+  if (!categoryId) {
+    const category = parentByName.get(normalizeCategoryName(input.category));
+    categoryId = category?.id;
+  }
+
+  if (!categoryId) {
+    const subCategory = subByName.get(normalizeCategoryName(input.subCategory));
+    categoryId = subCategory?.parent_id ?? undefined;
+    subCategoryId = subCategory?.id ?? subCategoryId;
+  }
+
+  if (!categoryId && input.category !== undefined) {
+    categoryId = fallbackCategory?.id;
+    subCategoryId = fallbackSubCategory?.id;
+  }
+
+  if (subCategoryId) {
+    const subCategory = byId.get(subCategoryId);
+    if (!subCategory?.parent_id || (categoryId && subCategory.parent_id !== categoryId)) {
+      subCategoryId = undefined;
+    }
+  }
+
+  if (!subCategoryId && categoryId) {
+    const subCategory = subByParentAndName.get(`${categoryId}:${normalizeCategoryName(input.subCategory)}`);
+    subCategoryId = subCategory?.id;
+  }
+
+  return {
+    categoryId: categoryId ?? null,
+    subCategoryId: subCategoryId ?? null,
+  };
+}
+
+function hasRequiredCategoryPair(fields: { categoryId: string | null; subCategoryId: string | null }) {
+  return Boolean(fields.categoryId && fields.subCategoryId);
 }
 
 export class TransactionController {
@@ -139,6 +220,18 @@ export class TransactionController {
     for (const trans of categorized) {
       try {
         const txDate = new Date(trans.date || new Date().toISOString().split('T')[0]);
+        const categoryFields = resolveCategoryFields(
+          {
+            categoryId: trans.categoryId,
+            subCategoryId: trans.subCategoryId,
+            category: trans.categoryName,
+            subCategory: trans.subCategoryName,
+          },
+          categories
+        );
+        if (!hasRequiredCategoryPair(categoryFields)) {
+          throw new Error('Categoria e subcategoria são obrigatórias na importação.');
+        }
         const trx = await prisma.transaction.create({
           data: {
             userId,
@@ -148,8 +241,8 @@ export class TransactionController {
             billingDate: txDate,
             description: trans.description,
             status: 'confirmed',
-            categoryId: trans.categoryId ?? FALLBACK_CATEGORY_ID,
-            subCategoryId: trans.subCategoryId ?? null,
+            categoryId: categoryFields.categoryId,
+            subCategoryId: categoryFields.subCategoryId,
             importedFileId: importedFile.id,
           },
         });
@@ -303,6 +396,8 @@ export class TransactionController {
   ) {
     const body = request.body;
     const { sub: userId } = request.user as { sub: string };
+    const categories = await getCategoryService().findAll(userId);
+    const categoryFields = resolveCategoryFields(body, categories);
 
     const data = await prisma.transaction.create({
       data: {
@@ -310,8 +405,8 @@ export class TransactionController {
         description: body.description,
         amount: body.amount,
         type: body.type,
-        categoryId: body.categoryId,
-        subCategoryId: body.subCategoryId ?? null,
+        categoryId: categoryFields.categoryId,
+        subCategoryId: categoryFields.subCategoryId,
         transactionDate: new Date(body.transactionDate),
         billingDate: new Date(body.billingDate ?? body.transactionDate),
         status: body.status as any,
@@ -334,31 +429,58 @@ export class TransactionController {
     request: FastifyRequest<{ Body: z.infer<typeof import('./transaction.schema').bulkTransactionSchema> }>,
     reply: FastifyReply
   ) {
-    const { transactions, importedFileId } = request.body;
     const { sub: userId } = request.user as { sub: string };
+    const parsedBody = bulkTransactionSchema.safeParse(request.body);
+
+    if (!parsedBody.success) {
+      return reply.status(400).send({
+        message: 'Categoria e subcategoria são obrigatórias para importar transações.',
+      });
+    }
+
+    const { transactions, importedFileId } = parsedBody.data;
 
     request.log.info({ count: transactions.length, importedFileId, userId }, 'Bulk creating transactions');
 
     try {
-      const data = await prisma.transaction.createMany({
-        data: transactions.map(tx => ({
+      const categories = await getCategoryService().findAll(userId);
+      const dataToCreate = transactions.map((tx, index) => {
+        const categoryFields = resolveCategoryFields(tx, categories);
+        if (!hasRequiredCategoryPair(categoryFields)) {
+          throw Object.assign(
+            new Error('Categoria e subcategoria são obrigatórias para importar transações.'),
+            { statusCode: 400, index }
+          );
+        }
+
+        return {
           userId,
           description: tx.description,
           amount: tx.amount,
           type: tx.type,
-          categoryId: tx.categoryId,
-          subCategoryId: tx.subCategoryId ?? null,
+          categoryId: categoryFields.categoryId,
+          subCategoryId: categoryFields.subCategoryId,
           transactionDate: new Date(tx.transactionDate),
           billingDate: new Date(tx.billingDate ?? tx.transactionDate),
           status: tx.status as any,
           account: tx.account,
           importedFileId: importedFileId || tx.importedFileId,
-        })),
+        };
+      });
+
+      const data = await prisma.transaction.createMany({
+        data: dataToCreate,
       });
 
       request.log.info({ createdCount: data.count }, 'Bulk creation successful');
       return reply.status(201).send({ count: data.count });
     } catch (error: any) {
+      if (error.statusCode === 400) {
+        return reply.status(400).send({
+          message: error.message,
+          index: error.index,
+        });
+      }
       request.log.error({ error: error.message, stack: error.stack }, 'Error in bulk transaction creation');
       return reply.status(500).send({ message: 'Erro ao salvar transações em lote' });
     }
@@ -378,14 +500,21 @@ export class TransactionController {
     const existing = await prisma.transaction.findUnique({ where: { id, userId } });
     if (!existing) return reply.status(404).send({ message: 'Transaction not found' });
 
+    const shouldUpdateCategory =
+      body.categoryId !== undefined ||
+      body.subCategoryId !== undefined;
+    const categoryFields = shouldUpdateCategory
+      ? resolveCategoryFields(body, await getCategoryService().findAll(userId))
+      : undefined;
+
     const data = await prisma.transaction.update({
       where: { id },
       data: {
         description: body.description,
         amount: body.amount,
         type: body.type,
-        categoryId: body.categoryId,
-        subCategoryId: body.subCategoryId,
+        categoryId: categoryFields?.categoryId,
+        subCategoryId: categoryFields?.subCategoryId,
         transactionDate: body.transactionDate ? new Date(body.transactionDate) : undefined,
         billingDate: body.billingDate !== undefined ? new Date(body.billingDate) : undefined,
         status: body.status as any,

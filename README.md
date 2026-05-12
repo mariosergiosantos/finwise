@@ -1,89 +1,81 @@
 # FinWise Hub
 
-**FinWise Hub** is a modern personal finance management application built with React, TypeScript, and Supabase. It helps users track their expenses, manage budgets, and gain insights into their financial health.
+FinWise Hub is a personal finance management SPA built with React, TypeScript, Vite, Tailwind, shadcn/Radix, React Router, and TanStack Query.
+
+The frontend consumes a local REST API through `src/lib/api.ts`. The default backend URL is `http://localhost:3333`, configurable with `VITE_API_URL`.
 
 ## Features
 
-- **Dashboard**: Overview of monthly spending, budget utilization, and recent transactions.
-- **Transactions**: Comprehensive list of all transactions with filtering and categorization.
-- **Import Inbox**: Upload bank statements (PDF/OFX) and let AI categorize transactions automatically.
-- **Budgeting**: Create and manage monthly budgets for different categories.
-- **Reports**: Visual charts and insights into spending patterns.
-- **Authentication**: Secure login and user management via Supabase.
-
-## Tech Stack
-
-- **Frontend**: React 18, TypeScript, Vite
-- **Styling**: Tailwind CSS, Shadcn UI
-- **State Management**: TanStack Query (React Query)
-- **Data Fetching**: Axios
-- **Backend**: Supabase (PostgreSQL, Auth)
-- **AI/ML**: Groq API (for transaction categorization)
+- Dashboard with monthly financial summary.
+- Transactions with filters, CRUD actions, summaries, and bulk import support.
+- Import inbox for invoice/statement parsing and review.
+- Budgets by category, month, and year.
+- Analytics for financial rules, subscriptions, budget variance, and AI insights.
+- Investments and financings management.
+- JWT-based authentication through the backend API.
 
 ## Setup
 
-### Prerequisites
+Prerequisites:
 
-- Node.js (v18+ recommended)
-- npm or yarn
+- Node.js.
+- npm.
+- Backend API running locally on port `3333`, unless `VITE_API_URL` points elsewhere.
 
-### Installation
+Install dependencies:
 
-1. Clone the repository:
-   ```bash
-   git clone <repository-url>
-   cd finwise-hub
-   ```
-
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-
-3. Environment Configuration:
-   Create a `.env` file in the root directory with the following variables:
-   ```env
-   VITE_SUPABASE_PROJECT_ID="your-project-id"
-   VITE_SUPABASE_PUBLISHABLE_KEY="your-publishable-key"
-   VITE_SUPABASE_URL="https://your-project.supabase.co"
-   VITE_BACKEND_URL="http://localhost:3333"
-   VITE_GROQ_API_KEY="your-groq-api-key"
-   ```
-
-### Development
-
-Start the development server:
-
-```bash
-npm run dev
+```powershell
+npm.cmd install
 ```
 
-The application will be available at `http://localhost:5173`.
+Create `.env` when needed:
+
+```env
+VITE_API_URL=http://localhost:3333
+```
+
+Run locally:
+
+```powershell
+npm.cmd run dev
+```
+
+## Commands
+
+```powershell
+npm.cmd run dev
+npm.cmd run build
+npm.cmd run lint
+npm.cmd run test
+npm.cmd run test:watch
+```
+
+Use `npm.cmd` in PowerShell to avoid execution-policy issues with `npm.ps1`.
 
 ## Project Structure
 
-```
-finwise-hub/
-├── src/
-│   ├── api/          # API client configurations
-│   ├── components/   # Reusable UI components
-│   ├── hooks/        # Custom React hooks (useTransactions, useAuth, etc.)
-│   ├── lib/          # Utility functions and constants
-│   ├── pages/        # Page components (Dashboard, Transactions, etc.)
-│   ├── App.tsx       # Main application component
-│   └── main.tsx      # Entry point
-├── .env              # Environment variables
-└── package.json      # Project dependencies
+```text
+src/
+  components/    shared components and shadcn/Radix primitives
+  hooks/         domain hooks that call the API wrapper
+  lib/           API wrapper, utilities, mock data
+  pages/         route-level page components
+  test/          Vitest setup, hook tests, page smoke tests
+  App.tsx        providers and routes
+  main.tsx       React entrypoint
 ```
 
-## License
+## Agent Guidance
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+AI agents should start with:
 
-## Contributing
+```text
+AGENTS.md
+.agents/skills/finwise-frontend/SKILL.md
+```
 
-Contributions are welcome! Please read our [CONTRIBUTING.md](CONTRIBUTING.md) for more information.
+For context checks:
 
-## Support
-
-If you encounter any issues or have questions, please open an issue on the GitHub repository.
+```powershell
+.\scripts\agent-health.cmd
+```

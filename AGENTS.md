@@ -1,58 +1,104 @@
 # AGENTS.md
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+Guidance for AI coding agents working in this repository.
+
+## First Load
+
+Use the local skill for FinWise-specific work:
+
+```text
+.agents/skills/finwise-frontend/SKILL.md
+```
+
+For context-sensitive work, run:
+
+```powershell
+.\scripts\agent-health.cmd
+```
+
+The `.context/` folder may contain historical notes. Prefer this file, current code, and the local skill references when they disagree.
 
 ## Commands
 
-```bash
-npm run dev        # Dev server on port 8080
-npm run build      # Production build
-npm run lint       # ESLint
-npm run test       # Run tests once (Vitest)
-npm run test:watch # Tests in watch mode
+Use `npm.cmd` in PowerShell to avoid `npm.ps1` execution-policy failures.
+
+```powershell
+npm.cmd run dev        # Vite dev server, configured on port 8080
+npm.cmd run build      # Production build
+npm.cmd run lint       # ESLint
+npm.cmd run test       # Vitest once
+npm.cmd run test:watch # Vitest watch mode
 ```
 
-## Architecture Overview
+## Architecture
 
-FinWise Hub is a personal finance management SPA (React 18 + TypeScript + Vite). It connects to a local REST API (`http://localhost:3333`) for data and Supabase for authentication.
+FinWise Hub is a personal finance SPA built with React 18, TypeScript, Vite, Tailwind, shadcn/Radix, React Router, and TanStack Query.
 
-### State management — two layers
+The frontend talks to a local REST API through `src/lib/api.ts`. The API base URL is `VITE_API_URL`, falling back to `http://localhost:3333`.
 
-1. **Auth** — `src/hooks/useAuth.tsx` exports `AuthProvider` and `useAuth()`. The token is stored in `localStorage` as `'finwise-token'` and restored via `GET /auth/me` on app load.
-2. **Server state** — TanStack React Query (v5). All queries include `user?.id` in the query key and are gated with `enabled: !!user`. Mutations always invalidate the relevant query keys on success.
+## State
+
+- Auth lives in `src/hooks/useAuth.tsx`.
+- Access token key: `finwise-token`.
+- Refresh token key: `finwise-refresh-token`.
+- Failed token refresh dispatches `auth:logout`.
+- Server state uses TanStack Query v5.
+- Query keys include `user?.id` for authenticated data.
+- Authenticated queries use `enabled: !!user`.
+- Mutations invalidate affected query keys on success.
 
 There is no Redux or Zustand.
 
-### Data flow
+## Data Flow
 
-`src/lib/api.ts` exports a thin fetch wrapper (`api.get`, `api.post`, `api.put`, `api.delete`, `api.upload`) that automatically injects the Bearer token from localStorage. Every feature hook calls this wrapper and wraps the result in `useQuery`/`useMutation`.
+- `src/lib/api.ts` is the only frontend HTTP boundary.
+- Feature hooks in `src/hooks/` call `api.*`.
+- Pages import hooks and must not call `api.*` directly.
+- File upload uses `api.upload()` and browser-managed `FormData` headers.
 
-### Routing and layout
+## Routing
 
-`src/App.tsx` defines all routes. Protected routes render through `<ProtectedRoute>`, which redirects unauthenticated users to `/auth`. Every protected page is wrapped in `<AppLayout>`, which provides the sidebar (`AppSidebar.tsx`) and responsive header.
+Routes are registered in `src/App.tsx`.
 
-### Hooks → Pages mapping
+- `/auth`: public auth page.
+- `/`: dashboard.
+- `/transactions`: transactions.
+- `/import`: invoice import inbox.
+- `/analysis`: analytics.
+- `/budgets`: budgets.
+- `/investments`: investments.
+- `/financings`: financings.
+- `*`: not found.
 
-Each page sources data from one or more custom hooks in `src/hooks/`. Hook files are named after the domain entity (e.g., `useTransactions.ts`, `useBudgets.ts`). Pages import only hooks — they never call `api.*` directly.
+Protected routes render through `ProtectedRoute`.
 
-### UI conventions
+## UI Conventions
 
-- Component primitives live in `src/components/ui/` (Shadcn/Radix).
-- Use `cn()` from `src/lib/utils.ts` for conditional className merging.
-- Toast notifications use `sonner` via the `toast` import (not the custom `use-toast.ts` hook, which is a legacy Shadcn wrapper).
-- Currency: `formatCurrency()` in `src/lib/utils.ts`. Dates: `formatDate()` in the same file.
-- Charts are built with Recharts; budget/category data uses custom `<CustomTooltip>` components defined inline in the page file.
+- UI primitives live in `src/components/ui/`.
+- Use `cn()` from `src/lib/utils.ts`.
+- Use `formatCurrency()` and `formatDate()` from `src/lib/utils.ts`.
+- Prefer `sonner` for new toast notifications.
+- Charts use Recharts.
+- New user-facing text should be pt-BR.
 
-### Environment variables
+## Testing
 
-```
-VITE_API_URL        # Backend base URL (default: http://localhost:3333)
-```
+Vitest uses jsdom with setup in `src/test/setup.ts`.
 
-### Path alias
+- Hook tests: `src/test/hooks/`.
+- Page smoke tests: `src/test/pages/`.
+- Shared wrapper: `src/test/test-utils.tsx`.
 
-`@/*` maps to `src/*` (configured in `tsconfig.app.json` and `vite.config.ts`).
+Known check status on 2026-05-11:
 
-### Testing
+- `npm.cmd run lint` fails with existing lint debt, mostly `no-explicit-any`.
+- `npm.cmd run test` fails with existing test drift in hooks/page smoke tests.
 
-Vitest with jsdom. Setup file: `src/test/setup.ts`. Tests for hooks live in `src/test/hooks/`. Playwright config exists (`playwright.config.ts`) but E2E tests are minimal.
+Update `.agents/skills/finwise-frontend/references/testing.md` when this status changes.
+
+## Security
+
+- Never commit real `.env` values, tokens, or credentials.
+- `VITE_API_URL` is public frontend configuration, not a secret.
+- Business authorization belongs to the backend API.
+- Be careful when editing token storage, refresh flow, logout events, or upload handling.

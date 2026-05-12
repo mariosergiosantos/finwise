@@ -10,6 +10,7 @@ Responsibilities:
 - Move repeatable reviews into checklists.
 - Move durable state into `.agents/project`.
 - Route durable information into `.agents/project`.
+- Ao fim de qualquer tarefa, avaliar se o trabalho realizado justifica criar ou atualizar um skill, checklist ou agente — conforme a política em `.agents/project/context-policy.md`.
 
 Output:
 

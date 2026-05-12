@@ -18,6 +18,8 @@ Use ao trabalhar em:
 - Mantenha mocks alinhados com os wrappers de resposta do backend — resultados paginados são `{ data, meta }`, não arrays simples.
 - Corrija drift documentado antes de adicionar nova cobertura.
 - Não duplique configuração já presente em `test-utils.tsx`.
+- Em nova funcionalidade, escreva os testes no mesmo ciclo da implementação e valide `npm.cmd run test:covarage`.
+- Considere a tarefa incompleta se o report global cair abaixo de `90%` em `statements` ou `lines`.
 
 ## Referências
 

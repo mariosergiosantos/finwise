@@ -7,6 +7,7 @@ Use para revisar decisões arquiteturais, mudanças transversais ou manutenção
 - Verificar conformidade do fluxo de dados: pages → hooks → `api.ts`; sem chamadas `api.*` em páginas.
 - Verificar padrões de query key: `user?.id` na chave, `enabled: !!user`, invalidação na mutation.
 - Revisar organização de testes quanto a drift entre asserções de teste e contratos atuais da API.
+- Verificar se mudanças de feature preservam a regra de cobertura global mínima de `90%` em `statements` e `lines`.
 - Revisar estrutura `.agents` quanto a precisão, duplicação e conteúdo desatualizado.
 - Comparar princípios documentados em `.agents/project/` contra o código atual.
 - Atualizar `.agents/project/current-state.md` quando o estado de implementação mudar.

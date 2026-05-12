@@ -18,6 +18,7 @@ Use ao trabalhar em:
 - Mutations invalidam todas as famílias de query key afetadas no sucesso.
 - A fila de refresh 401 em `api.ts` serializa retries concorrentes; não quebre esse comportamento.
 - Prefira tipos compartilhados em vez de `any` nos formatos de retorno dos hooks.
+- Hooks novos ou alterados devem sair com testes cobrindo query key, gating, contrato e mutation path sem derrubar a cobertura global mínima de `90%` em `statements` e `lines`.
 
 ## Referências
 

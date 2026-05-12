@@ -14,7 +14,7 @@ Use para implementar novos hooks, páginas ou componentes em `src/hooks/`, `src/
 - Páginas não devem chamar `api.*` diretamente.
 - Query keys do React Query devem incluir `user?.id`; queries autenticadas usam `enabled: !!user`.
 - Mutations devem invalidar famílias de query key afetadas.
-- Adicione ou atualize testes após as mudanças.
+- Adicione ou atualize testes no mesmo fluxo das mudanças; nova funcionalidade não termina sem validar coverage global mínima de `90%` em `statements` e `lines`.
 
 ## Não Fazer
 

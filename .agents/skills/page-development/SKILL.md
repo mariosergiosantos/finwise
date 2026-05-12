@@ -20,6 +20,7 @@ Use ao trabalhar em:
 - Use `formatCurrency()` e `formatDate()` de `src/lib/mock-data.ts` (não utils.ts — dívida conhecida, ainda não migrada).
 - Novos textos voltados ao usuário em pt-BR.
 - Antes de adicionar um novo domínio: defina formato do hook, rota, entrada na sidebar, testes e contrato do backend juntos.
+- Nova página ou fluxo novo precisa sair com testes correspondentes e sem derrubar a cobertura global mínima de `90%` em `statements` e `lines`.
 - Não decomponha páginas grandes durante trabalho de feature não relacionada.
 
 ## Referências

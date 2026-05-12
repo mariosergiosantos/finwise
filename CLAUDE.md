@@ -25,6 +25,7 @@ npm.cmd run dev        # Servidor de desenvolvimento Vite em :8080
 npm.cmd run build      # Build de produção
 npm.cmd run lint       # ESLint
 npm.cmd run test       # Vitest uma vez
+npm.cmd run test:covarage # Vitest com coverage
 npm.cmd run test:watch # Vitest modo watch
 ```
 
@@ -77,6 +78,8 @@ Antes de editar, escolha a skill de menor escopo relevante:
 - Falha no refresh dispara `auth:logout` e limpa o localStorage.
 - Sem Redux ou Zustand.
 - Novos textos voltados ao usuário em pt-BR.
+- Nova funcionalidade só termina com cobertura global mínima de `90%` em `statements` e `lines` no report do Vitest.
+- Toda nova funcionalidade deve incluir ou atualizar testes no mesmo fluxo de implementação; não deixe cobertura para um passo posterior.
 
 ## Regras de Segurança
 

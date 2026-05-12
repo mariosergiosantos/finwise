@@ -4,6 +4,7 @@ Use após mudanças no código.
 
 - Execute `npm.cmd run lint` — note novos problemas; não os ignore silenciosamente.
 - Execute `npm.cmd run test` — confirme que os testes passam, ou documente drift conhecido em `references/testing.md`.
+- Execute `npm.cmd run test:covarage` ao entregar nova funcionalidade ou alterar fluxos relevantes; confirme mínimo global de `90%` em `statements` e `lines`.
 - Execute `npm.cmd run build` quando contratos TypeScript mudaram.
 - Confirme que nenhum token, credencial ou valor de `.env` foi commitado.
 - Confirme que páginas não chamam `api.*` diretamente.

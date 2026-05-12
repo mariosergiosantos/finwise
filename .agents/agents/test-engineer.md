@@ -10,6 +10,7 @@ Use para melhorar cobertura de testes, corrigir drift de testes ou adicionar nov
 - Manter mocks de teste sincronizados com os wrappers de resposta do backend (`{ data, meta }` para resultados paginados).
 - Corrigir drift documentado em `references/testing.md` antes de adicionar nova cobertura.
 - Atualizar `references/testing.md` quando uma falha conhecida for corrigida.
+- Ao validar feature nova, medir `npm.cmd run test:covarage` e preservar mínimo global de `90%` em `statements` e `lines`.
 
 ## Não Fazer
 

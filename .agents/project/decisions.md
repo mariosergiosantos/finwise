@@ -32,3 +32,9 @@ Primitivos Radix headless com estilização Tailwind CSS evita lock-in em um des
 ## Vitest em vez de Jest
 
 Suporte nativo a ESM, integração com plugin Vite e feedback de testes mais rápido em desenvolvimento. Sem camada de tradução de configuração entre transformações do Vite e do Jest.
+
+## Coverage mínima de feature em statements e lines
+
+Neste frontend, a regra operacional para novas funcionalidades é preservar cobertura global mínima de `90%` em `statements` e `lines` no report do Vitest.
+
+Trade-off: hoje o repositório ainda não sustenta `90%` em `branches` e `functions`, então usar esse threshold global agora quebraria a base atual sem refletir a meta real que o time já consegue validar continuamente. A escolha foi endurecer a guarda técnica onde o projeto já está estável (`statements` e `lines`) e exigir que toda feature nova venha acompanhada de testes no mesmo fluxo de implementação.

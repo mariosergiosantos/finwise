@@ -18,6 +18,10 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "html"],
       include: ["src/**/*.{ts,tsx}"],
+      thresholds: {
+        statements: 90,
+        lines: 90,
+      },
       exclude: [
         "src/components/ui/**",
         "src/test/**",

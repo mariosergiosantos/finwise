@@ -14,7 +14,7 @@ Este arquivo resume o estado do projeto para agentes. Verifique contra o código
 - Hooks de domínio: `useAuth`, `useTransactions`, `useDashboard`, `useAnalytics`, `useBudgets`, `useInvestments`, `useFinancings`, `useInvoiceUpload`.
 - `api.ts` com fila de refresh-token (requisições 401 concorrentes aguardam um único refresh).
 - Suite de testes Vitest + jsdom com testes de hooks, componentes e smoke/behavior tests de páginas.
-- Suite de testes verde com 29 arquivos, 154 testes passando e 91% de coverage em statements/lines.
+- Suite de testes verde com 29 arquivos, 154 testes passando; coverage global atual em `91%` statements, `74%` branches, `69.58%` functions e `91%` lines.
 - Build multi-stage Dockerfile (Node → Nginx) com fallback de roteamento SPA.
 - Workflow CI do GitHub Actions.
 
@@ -22,6 +22,7 @@ Este arquivo resume o estado do projeto para agentes. Verifique contra o código
 
 - `npm.cmd run lint` falha com dívida existente de `@typescript-eslint/no-explicit-any`.
 - `npm.cmd run test` está verde, mas ainda emite warnings no stderr (future flags do React Router, um aviso de `act(...)` em `Auth` e warnings de mocks do `recharts` no `Dashboard`).
+- Nova funcionalidade deve preservar no mínimo `90%` globais em `statements` e `lines`; a guarda técnica existe no Vitest e as instruções de agentes/skills foram alinhadas a essa regra.
 - Configuração Playwright existe mas sem cobertura E2E significativa.
 - Sem instrumentação de Web Vitals ou correlation IDs entre serviços.
 - `useAuth.tsx` tem tipos `any` para parâmetros de credenciais de `signIn` e `signUp`.

@@ -21,6 +21,7 @@ Use ao trabalhar em:
 - Servidor de desenvolvimento roda na porta 8080 (configurado em `vite.config.ts`).
 - Modo strict do TypeScript está ativado em `tsconfig.app.json`; não o relaxe.
 - Dívida de qualidade é rastreada em `.agents/project/current-state.md`.
+- Ao alterar scripts ou configuração de testes, preserve o comando `npm.cmd run test:covarage` e a guarda mínima de `90%` em `statements` e `lines`.
 
 ## Referências
 

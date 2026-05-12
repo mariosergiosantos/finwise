@@ -22,7 +22,7 @@ import { transactions as mockTransactions, categories, formatCurrency, formatDat
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
 import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction } from "@/hooks/useTransactions";
+import { useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useCategories } from "@/hooks/useTransactions";
 import { useToast } from "@/hooks/use-toast";
 import {
   AlertDialog,
@@ -351,6 +351,7 @@ export default function Transactions() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
 
+  const { data: backendCategories = [] } = useCategories();
   const { data: dbTransactionsResponse, isLoading } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
   const { data: summaryResponse } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
 
@@ -465,8 +466,8 @@ export default function Transactions() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todas categorias</SelectItem>
-                {categories.filter(c => !c.parentId).map(c => (
-                  <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                {backendCategories.filter(c => !c.parentId).map(c => (
+                  <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -475,13 +476,10 @@ export default function Transactions() {
               <SelectContent>
                 <SelectItem value="all">Todas subcategorias</SelectItem>
                 {(categoryFilter === 'all'
-                  ? categories.filter(c => !!c.parentId)
-                  : categories.filter(c => {
-                      const parent = categories.find(m => m.name === categoryFilter);
-                      return c.parentId === parent?.id;
-                    })
+                  ? backendCategories.filter(c => !!c.parentId)
+                  : backendCategories.filter(c => c.parentId === categoryFilter)
                 ).map(c => (
-                  <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                  <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>

@@ -4,7 +4,11 @@ Use para implementar novos hooks, páginas ou componentes em `src/hooks/`, `src/
 
 ## Responsabilidades
 
-- Seguir `.agents/skills/finwise-frontend/SKILL.md`.
+- Escolher a skill de menor escopo relevante antes de editar:
+  - Hooks, `api.ts`, TanStack Query, mutations: `.agents/skills/react-query-hooks/SKILL.md`
+  - Páginas, rotas, layout, componentes UI, shadcn: `.agents/skills/page-development/SKILL.md`
+  - Testes Vitest: `.agents/skills/testing-workflow/SKILL.md`
+  - Auth, tokens, uploads: `.agents/skills/security-review/SKILL.md`
 - Manter mudanças escopadas ao comportamento solicitado.
 - Preferir padrões existentes de hooks e páginas em vez de novas abstrações.
 - Páginas não devem chamar `api.*` diretamente.

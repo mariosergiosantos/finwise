@@ -4,7 +4,7 @@ Use para melhorar cobertura de testes, corrigir drift de testes ou adicionar nov
 
 ## Responsabilidades
 
-- Seguir `.agents/skills/finwise-frontend/references/testing.md`.
+- Seguir `.agents/skills/testing-workflow/references/testing.md`.
 - Afirmar comportamento visível ao usuário nos smoke tests de páginas.
 - Para hooks, afirmar: caminho do endpoint chamado, gating da query (`enabled: !!user`), invalidação na mutation, formato do contrato retornado.
 - Manter mocks de teste sincronizados com os wrappers de resposta do backend (`{ data, meta }` para resultados paginados).

@@ -2,103 +2,93 @@
 
 Guidance for AI coding agents working in this repository.
 
-## First Load
+Keep this file small. Load task-specific context from `.agents/skills/` only when needed.
 
-Use the local skill for FinWise-specific work:
+## Project Snapshot
 
-```text
-.agents/skills/finwise-frontend/SKILL.md
-```
+FinWise Hub is a personal finance SPA with React 18, TypeScript, Vite, Tailwind, shadcn/Radix, React Router, and TanStack Query. It consumes a Fastify REST backend at `VITE_API_URL` (default `http://localhost:3333`).
 
-For context-sensitive work, run:
+Core paths:
 
-```powershell
-.\scripts\agent-health.cmd
-```
-
-The `.context/` folder may contain historical notes. Prefer this file, current code, and the local skill references when they disagree.
+- `src/App.tsx` — providers, route declarations, `ProtectedRoute`.
+- `src/lib/api.ts` — the only frontend HTTP boundary.
+- `src/hooks/` — domain hooks (`useAuth`, `useTransactions`, `useBudgets`, etc.).
+- `src/pages/` — route-level page components.
+- `src/components/ui/` — shadcn/Radix primitives.
 
 ## Commands
 
-Use `npm.cmd` in PowerShell to avoid `npm.ps1` execution-policy failures.
+Use `npm.cmd` in PowerShell to avoid execution-policy issues.
 
 ```powershell
-npm.cmd run dev        # Vite dev server, configured on port 8080
+npm.cmd run dev        # Vite dev server on :8080
 npm.cmd run build      # Production build
 npm.cmd run lint       # ESLint
 npm.cmd run test       # Vitest once
 npm.cmd run test:watch # Vitest watch mode
 ```
 
-## Architecture
+For context checks:
 
-FinWise Hub is a personal finance SPA built with React 18, TypeScript, Vite, Tailwind, shadcn/Radix, React Router, and TanStack Query.
+```powershell
+.\scripts\agent-health.cmd
+```
 
-The frontend talks to a local REST API through `src/lib/api.ts`. The API base URL is `VITE_API_URL`, falling back to `http://localhost:3333`.
+## Skill Routing
 
-## State
+Before editing, choose the smallest relevant skill:
 
-- Auth lives in `src/hooks/useAuth.tsx`.
-- Access token key: `finwise-token`.
-- Refresh token key: `finwise-refresh-token`.
-- Failed token refresh dispatches `auth:logout`.
-- Server state uses TanStack Query v5.
-- Query keys include `user?.id` for authenticated data.
+- `api.ts`, hooks, TanStack Query, query keys, auth flow, mutations:
+  read `.agents/skills/react-query-hooks/SKILL.md`
+- Pages, routes, layout, UI conventions, shadcn, Recharts:
+  read `.agents/skills/page-development/SKILL.md`
+- Vitest tests, hook tests, page smoke tests, test drift:
+  read `.agents/skills/testing-workflow/SKILL.md`
+- Auth flow, token handling, localStorage, file uploads, credentials:
+  read `.agents/skills/security-review/SKILL.md`
+- CI, Docker, Nginx, Vite config, npm scripts, build pipeline:
+  read `.agents/skills/operations-quality/SKILL.md`
+
+## Checklists
+
+- Before code changes: `.agents/checklists/pre-implementation.md`
+- Before finishing: `.agents/checklists/pre-commit.md`
+- Adding a new feature or domain: `.agents/checklists/feature-review.md`
+- Security-sensitive change: `.agents/checklists/security-review.md`
+- Agent context update: `.agents/checklists/context-governance-review.md`
+
+## Specialist Agent Profiles
+
+- `.agents/agents/frontend-implementer.md`
+- `.agents/agents/test-engineer.md`
+- `.agents/agents/security-reviewer.md`
+- `.agents/agents/ux-reviewer.md`
+- `.agents/agents/architecture-governance-reviewer.md`
+
+## Architecture Rules
+
+- `src/lib/api.ts` is the only frontend HTTP boundary; pages must not call `api.*` directly.
+- Pages import hooks; hooks call `api.*`.
+- React Query keys include `user?.id` for all authenticated data.
 - Authenticated queries use `enabled: !!user`.
-- Mutations invalidate affected query keys on success.
+- Mutations invalidate affected query key families on success.
+- Auth state lives in `src/hooks/useAuth.tsx` (React context).
+- Token keys: `finwise-token` (access), `finwise-refresh-token`.
+- Failed refresh dispatches `auth:logout` and clears localStorage.
+- No Redux or Zustand.
+- New user-facing text in pt-BR.
 
-There is no Redux or Zustand.
-
-## Data Flow
-
-- `src/lib/api.ts` is the only frontend HTTP boundary.
-- Feature hooks in `src/hooks/` call `api.*`.
-- Pages import hooks and must not call `api.*` directly.
-- File upload uses `api.upload()` and browser-managed `FormData` headers.
-
-## Routing
-
-Routes are registered in `src/App.tsx`.
-
-- `/auth`: public auth page.
-- `/`: dashboard.
-- `/transactions`: transactions.
-- `/import`: invoice import inbox.
-- `/analysis`: analytics.
-- `/budgets`: budgets.
-- `/investments`: investments.
-- `/financings`: financings.
-- `*`: not found.
-
-Protected routes render through `ProtectedRoute`.
-
-## UI Conventions
-
-- UI primitives live in `src/components/ui/`.
-- Use `cn()` from `src/lib/utils.ts`.
-- Use `formatCurrency()` and `formatDate()` from `src/lib/utils.ts`.
-- Prefer `sonner` for new toast notifications.
-- Charts use Recharts.
-- New user-facing text should be pt-BR.
-
-## Testing
-
-Vitest uses jsdom with setup in `src/test/setup.ts`.
-
-- Hook tests: `src/test/hooks/`.
-- Page smoke tests: `src/test/pages/`.
-- Shared wrapper: `src/test/test-utils.tsx`.
-
-Known check status on 2026-05-11:
-
-- `npm.cmd run lint` fails with existing lint debt, mostly `no-explicit-any`.
-- `npm.cmd run test` fails with existing test drift in hooks/page smoke tests.
-
-Update `.agents/skills/finwise-frontend/references/testing.md` when this status changes.
-
-## Security
+## Security Rules
 
 - Never commit real `.env` values, tokens, or credentials.
-- `VITE_API_URL` is public frontend configuration, not a secret.
+- `VITE_API_URL` is public config, not a secret.
 - Business authorization belongs to the backend API.
-- Be careful when editing token storage, refresh flow, logout events, or upload handling.
+- Do not set `Content-Type` manually for multipart uploads.
+
+## Context Policy
+
+Primary project memory lives in `.agents/project/`.
+
+Procedural guidance belongs in `.agents/skills/`, repeatable reviews in `.agents/checklists/`, specialist prompts in `.agents/agents/`, and durable project state or decisions in `.agents/project/`.
+
+Prefer source code over documentation when they conflict.

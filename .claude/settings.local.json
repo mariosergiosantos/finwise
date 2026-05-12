@@ -6,7 +6,13 @@
       "PowerShell(Get-ChildItem -Path \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\finwise-hub\" | Where-Object { $_.PSIsContainer })",
       "Bash(npm run *)",
       "Bash(npm install *)",
-      "Bash(npx vitest *)"
+      "Bash(npx vitest *)",
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\finwise-hub\" -Force)",
+      "Bash(Select-Object FullName, PSIsContainer)",
+      "Bash(Format-Table -AutoSize)",
+      "Bash(Get-ChildItem -Recurse \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\\\\.agents\")",
+      "Bash(Select-Object FullName)",
+      "Bash(Sort-Object FullName)"
     ]
   }
 }

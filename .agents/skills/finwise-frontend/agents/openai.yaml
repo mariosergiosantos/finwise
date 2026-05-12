@@ -1,4 +1,0 @@
-interface:
-  display_name: "FinWise Frontend"
-  short_description: "Frontend workflow for FinWise Hub"
-  default_prompt: "Use this skill when changing the FinWise Hub React frontend."

@@ -3,6 +3,7 @@
 Use após mudanças no código.
 
 - Execute o comando Jest de menor escopo relevante.
+- Em nova funcionalidade, execute `npm run test:coverage` e confirme cobertura global mínima de 90%.
 - Execute `npm run build` quando contratos TypeScript mudaram.
 - Verifique `git diff --check`.
 - Confirme que nenhum secret, token, prompt bruto ou conteúdo de arquivo enviado foi registrado em log ou commitado.

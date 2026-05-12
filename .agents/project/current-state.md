@@ -11,6 +11,7 @@ Este arquivo resume o estado do projeto para agentes. Verifique contra o código
 - Fluxos de categorização de transações e parsing de notas fiscais.
 - Orçamentos escopados por período, indexados por usuário, categoria, mês e ano.
 - Testes unitários Jest e testes de integração com `app.inject()`.
+- Meta operacional de 90% de cobertura registrada para fechamento de novas funcionalidades com validação via `npm run test:coverage`.
 - Dockerfile e Docker Compose para PostgreSQL e Redis locais.
 - Workflow de testes no GitHub Actions.
 - OpenAPI/Swagger em `/docs`, métricas Prometheus em `/metrics` e health check em `/health`.
@@ -22,4 +23,3 @@ Este arquivo resume o estado do projeto para agentes. Verifique contra o código
 - Considerar processamento assíncrono para uploads e trabalho caro de IA.
 - Preferir agregação no lado do banco para relatórios de analytics de alto volume.
 - Reduzir lógica financeira hardcoded de categorias onde existem categorias configuráveis pelo usuário.
-- Manter documentação e thresholds alinhados com `jest.config.js`.

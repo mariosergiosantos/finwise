@@ -14,7 +14,9 @@ Escolha testes com base na fronteira de comportamento, não na contagem de arqui
 3. Reutilize mocks compartilhados.
 4. Afirme comportamento observável e contratos internos críticos.
 5. Cubra o caminho de falha de maior risco.
-6. Execute o comando de menor escopo útil.
+6. Em nova funcionalidade, planeje testes suficientes para manter os thresholds globais de cobertura em 90%.
+7. Execute o comando de menor escopo útil.
+8. Ao fechar nova funcionalidade ou mudança com impacto relevante em branches, execute `npm run test:coverage`.
 
 ## Referências Obrigatórias
 

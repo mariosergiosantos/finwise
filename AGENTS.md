@@ -29,7 +29,7 @@ npm test                 # Executa testes unitários dos módulos
 npm run test:integration # Executa testes de integração
 npm run test:all         # Executa todos os testes
 npm run test:watch       # Modo watch
-npm run test:coverage    # Relatório de cobertura
+npm run test:coverage    # Relatório de cobertura; use ao fechar nova funcionalidade
 
 npx prisma migrate dev   # Aplica migrações de desenvolvimento
 npx prisma generate      # Regenera o cliente Prisma após mudanças no schema
@@ -122,6 +122,7 @@ Convenções locais:
 - Testes unitários usam Jest e mocks compartilhados de `src/test/mocks/`.
 - Testes de integração usam `app.inject()` do Fastify para ciclo de vida de rotas, hooks de auth, schemas, rate limits, uploads e comportamento global de erros.
 - Mock de IA externa através de `aiAdapter.generate`.
+- Nova funcionalidade só é considerada concluída quando a suíte relevante passa e `npm run test:coverage` confirma a meta operacional de 90% para a entrega.
 - Adicione testes para caminhos de negação ao alterar auth, ownership, validação, uploads ou rate limits.
 - Execute o teste de menor escopo útil primeiro, depois `npm run build` quando contratos TypeScript mudarem.
 

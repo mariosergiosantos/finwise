@@ -15,8 +15,9 @@ Use o formato existente do módulo antes de adicionar abstrações.
 4. Mantenha controllers focados em preocupações HTTP: parse do input, obtém `userId`, chama service ou Prisma, formata resposta.
 5. Mova lógica de negócio reutilizável ou complexa para um service.
 6. Escope dados do usuário por `userId` em cada leitura/atualização/exclusão.
-7. Adicione ou atualize testes Jest focados.
+7. Adicione ou atualize testes Jest focados e suficientes para manter cobertura global em 90% ao entregar nova funcionalidade.
 8. Execute o comando de teste de menor escopo útil, depois `npm run build` para mudanças tipadas.
+9. Ao concluir nova funcionalidade, execute `npm run test:coverage`.
 
 ## Referências Obrigatórias
 

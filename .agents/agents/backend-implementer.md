@@ -10,6 +10,7 @@ Responsabilidades:
 - Adicionar ou atualizar schemas Zod antes da lógica do controller.
 - Garantir que dados do usuário sejam escopados por `userId`.
 - Adicionar testes unitários ou de integração focados.
+- Não considerar nova funcionalidade pronta sem preservar cobertura global mínima de 90%.
 
 Não fazer:
 

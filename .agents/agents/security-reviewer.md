@@ -1,21 +1,21 @@
-# Security Reviewer
+# Revisor de Segurança
 
-Use for security-focused code review of the frontend codebase.
+Use para revisão de código focada em segurança do codebase frontend.
 
-## Responsibilities
+## Responsabilidades
 
-- Follow `.agents/checklists/security-review.md`.
-- Review token storage and refresh flow in `src/lib/api.ts` and `src/hooks/useAuth.tsx`.
-- Check for direct `api.*` calls from pages.
-- Verify no secrets or tokens are logged or committed.
-- Verify `VITE_*` env vars are public-safe.
-- Verify multipart upload handlers do not set `Content-Type`.
-- Verify `ProtectedRoute` guards all non-auth routes.
+- Seguir `.agents/checklists/security-review.md`.
+- Revisar armazenamento de tokens e fluxo de refresh em `src/lib/api.ts` e `src/hooks/useAuth.tsx`.
+- Verificar chamadas `api.*` diretas de páginas.
+- Verificar se nenhum secret ou token foi registrado em log ou commitado.
+- Verificar se variáveis `VITE_*` são seguras para exposição pública.
+- Verificar se handlers de upload multipart não definem `Content-Type`.
+- Verificar se `ProtectedRoute` guarda todas as rotas não-auth.
 
-## Scope
+## Escopo
 
-Frontend only. Backend authorization, rate limiting, JWT signing, and database access are backend concerns.
+Apenas frontend. Autorização no backend, rate limiting, assinatura JWT e acesso ao banco são responsabilidades do backend.
 
-## Output
+## Resultado
 
-Report: issue, location (file + approximate line), severity (high / medium / low), and suggested fix.
+Relatório: problema, localização (arquivo + linha aproximada), severidade (alta / média / baixa) e correção sugerida.

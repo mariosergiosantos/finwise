@@ -1,35 +1,35 @@
-# CI And Build
+# CI e Build
 
 ## Docker
 
-- `Dockerfile` is multi-stage: Node.js build stage → Nginx serving stage.
-- Build output goes to `dist/`; Nginx serves it as static assets.
-- `nginx.conf` handles SPA fallback: any path not found falls back to `index.html`.
+- `Dockerfile` é multi-stage: estágio de build Node.js → estágio de servimento Nginx.
+- Saída do build vai para `dist/`; Nginx a serve como assets estáticos.
+- `nginx.conf` trata o fallback SPA: qualquer caminho não encontrado faz fallback para `index.html`.
 
 ## CI
 
-- GitHub Actions workflow: `.github/workflows/frontend.yml`.
-- The workflow runs from the monorepo root using `working-directory: finwise-hub`.
-- Verify this path assumption before changing workflow job definitions or adding new workflows.
+- Workflow do GitHub Actions: `.github/workflows/frontend.yml`.
+- O workflow executa a partir da raiz do monorepo usando `working-directory: finwise-hub`.
+- Verifique essa premissa de caminho antes de alterar definições de jobs do workflow ou adicionar novos workflows.
 
-## Local Commands
+## Comandos Locais
 
 ```powershell
-npm.cmd run dev        # Vite dev server on :8080
-npm.cmd run build      # Production build to dist/
+npm.cmd run dev        # Servidor de desenvolvimento Vite em :8080
+npm.cmd run build      # Build de produção para dist/
 npm.cmd run lint       # ESLint
-npm.cmd run test       # Vitest once
-npm.cmd run test:watch # Vitest watch mode
+npm.cmd run test       # Vitest uma vez
+npm.cmd run test:watch # Vitest modo watch
 ```
 
 ## TypeScript
 
-- App strict config: `tsconfig.app.json` — `strict: true`, target ES2020.
-- Build tools config: `tsconfig.node.json`.
-- Do not relax `strict` or `noImplicitAny`.
+- Configuração strict do app: `tsconfig.app.json` — `strict: true`, target ES2020.
+- Configuração de ferramentas de build: `tsconfig.node.json`.
+- Não relaxe `strict` ou `noImplicitAny`.
 
-## Dependencies
+## Dependências
 
-- Use `package-lock.json`; do not switch to yarn or pnpm without a deliberate decision.
-- Prefer existing packages before adding new dependencies.
-- Check `package.json` before installing anything that might already be available.
+- Use `package-lock.json`; não mude para yarn ou pnpm sem uma decisão deliberada.
+- Prefira pacotes existentes antes de adicionar novas dependências.
+- Verifique `package.json` antes de instalar qualquer coisa que já possa estar disponível.

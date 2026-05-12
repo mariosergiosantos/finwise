@@ -1,29 +1,29 @@
 ---
 name: page-development
-description: Use when adding or modifying pages, routes, layout components, or UI primitives.
+description: Use ao adicionar ou modificar páginas, rotas, componentes de layout ou primitivos de UI.
 ---
 
-# Page Development
+# Desenvolvimento de Páginas
 
-Use when working on:
+Use ao trabalhar em:
 
-- `src/pages/` — route-level page components.
-- `src/App.tsx` — route declarations and `ProtectedRoute`.
-- `src/components/AppSidebar.tsx` — navigation.
-- `src/components/ui/` — shadcn/Radix primitives.
+- `src/pages/` — componentes de página no nível de rota.
+- `src/App.tsx` — declarações de rotas e `ProtectedRoute`.
+- `src/components/AppSidebar.tsx` — navegação.
+- `src/components/ui/` — primitivos shadcn/Radix.
 
-## Key Rules
+## Regras Chave
 
-- Pages import only hooks; they must not call `api.*` directly.
-- Register new routes in `App.tsx`; add sidebar entries in `AppSidebar.tsx`.
-- Use `cn()` from `src/lib/utils.ts` for class merging.
-- Use `formatCurrency()` and `formatDate()` from `src/lib/mock-data.ts` (not utils.ts — known debt, not yet migrated).
-- New user-facing text in pt-BR.
-- Before adding a new domain: define hook shape, route, sidebar entry, tests, and backend contract together.
-- Do not decompose large pages during unrelated feature work.
+- Páginas importam apenas hooks; não devem chamar `api.*` diretamente.
+- Registre novas rotas em `App.tsx`; adicione entradas na sidebar em `AppSidebar.tsx`.
+- Use `cn()` de `src/lib/utils.ts` para mesclagem de classes.
+- Use `formatCurrency()` e `formatDate()` de `src/lib/mock-data.ts` (não utils.ts — dívida conhecida, ainda não migrada).
+- Novos textos voltados ao usuário em pt-BR.
+- Antes de adicionar um novo domínio: defina formato do hook, rota, entrada na sidebar, testes e contrato do backend juntos.
+- Não decomponha páginas grandes durante trabalho de feature não relacionada.
 
-## References
+## Referências
 
-Load only what the task needs:
+Carregue apenas o que a tarefa precisa:
 
-- Routes, layout, UI conventions, Recharts: `references/ui-and-routing.md`
+- Rotas, layout, convenções de UI, Recharts: `references/ui-and-routing.md`

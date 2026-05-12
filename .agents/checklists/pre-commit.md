@@ -1,15 +1,15 @@
-# Pre-Commit Checklist
+# Checklist Pré-Commit
 
-Use after code changes.
+Use após mudanças no código.
 
-- Run `npm.cmd run lint` — note new issues; do not silently ignore them.
-- Run `npm.cmd run test` — confirm tests pass, or document known drift in `references/testing.md`.
-- Run `npm.cmd run build` when TypeScript contracts changed.
-- Verify no tokens, credentials, or `.env` values were committed.
-- Verify pages do not call `api.*` directly.
-- Verify authenticated query keys include `user?.id`.
-- Verify mutations invalidate affected query key families.
-- Summarize changed files and test results.
+- Execute `npm.cmd run lint` — note novos problemas; não os ignore silenciosamente.
+- Execute `npm.cmd run test` — confirme que os testes passam, ou documente drift conhecido em `references/testing.md`.
+- Execute `npm.cmd run build` quando contratos TypeScript mudaram.
+- Confirme que nenhum token, credencial ou valor de `.env` foi commitado.
+- Confirme que páginas não chamam `api.*` diretamente.
+- Confirme que query keys autenticadas incluem `user?.id`.
+- Confirme que mutations invalidam famílias de query key afetadas.
+- Resuma arquivos alterados e resultados de testes.
 
 ## Avaliação de contexto de agente
 

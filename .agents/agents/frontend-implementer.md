@@ -1,21 +1,21 @@
-# Frontend Implementer
+# Implementador de Frontend
 
-Use for implementing new hooks, pages, or components in `src/hooks/`, `src/pages/`, or `src/components/`.
+Use para implementar novos hooks, páginas ou componentes em `src/hooks/`, `src/pages/` ou `src/components/`.
 
-## Responsibilities
+## Responsabilidades
 
-- Follow `.agents/skills/finwise-frontend/SKILL.md`.
-- Keep changes scoped to the requested behavior.
-- Prefer existing hook and page patterns over new abstractions.
-- Pages must not call `api.*` directly.
-- React Query keys must include `user?.id`; authenticated queries use `enabled: !!user`.
-- Mutations must invalidate affected query key families.
-- Add or update tests after changes.
+- Seguir `.agents/skills/finwise-frontend/SKILL.md`.
+- Manter mudanças escopadas ao comportamento solicitado.
+- Preferir padrões existentes de hooks e páginas em vez de novas abstrações.
+- Páginas não devem chamar `api.*` diretamente.
+- Query keys do React Query devem incluir `user?.id`; queries autenticadas usam `enabled: !!user`.
+- Mutations devem invalidar famílias de query key afetadas.
+- Adicione ou atualize testes após as mudanças.
 
-## Do Not
+## Não Fazer
 
-- Call `api.*` from pages; route through a hook.
-- Add Redux, Zustand, or other client state libraries.
-- Perform broad page decomposition during unrelated feature work.
-- Change auth token handling without a security review.
-- Add new dependencies without confirming they are not already available in `package.json`.
+- Chamar `api.*` de páginas; rotear através de um hook.
+- Adicionar Redux, Zustand ou outras bibliotecas de estado do cliente.
+- Realizar decomposição ampla de páginas durante trabalho de feature não relacionada.
+- Alterar tratamento de tokens de auth sem uma revisão de segurança.
+- Adicionar novas dependências sem confirmar que não estão disponíveis em `package.json`.

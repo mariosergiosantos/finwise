@@ -1,8 +1,8 @@
-# Testing
+# Testes
 
-## Commands
+## Comandos
 
-Use these commands on Windows PowerShell:
+Use estes comandos no Windows PowerShell:
 
 ```powershell
 npm.cmd run lint
@@ -10,30 +10,30 @@ npm.cmd run test
 npm.cmd run build
 ```
 
-Plain `npm` can fail in this environment because PowerShell may block `npm.ps1`.
+`npm` simples pode falhar neste ambiente porque o PowerShell pode bloquear `npm.ps1`.
 
-## Test Stack
+## Stack de Testes
 
-- Vitest with jsdom.
-- Setup file: `src/test/setup.ts`.
-- Shared wrapper: `src/test/test-utils.tsx`.
-- Hook tests live in `src/test/hooks/`.
-- Page smoke tests live in `src/test/pages/`.
+- Vitest com jsdom.
+- Arquivo de setup: `src/test/setup.ts`.
+- Wrapper compartilhado: `src/test/test-utils.tsx`.
+- Testes de hook ficam em `src/test/hooks/`.
+- Smoke tests de páginas ficam em `src/test/pages/`.
 
-## Current Known Failures
+## Falhas Conhecidas Atuais
 
-As of 2026-05-11, local checks found:
+Em 2026-05-11, verificações locais encontraram:
 
-- `npm.cmd run lint` fails with many `@typescript-eslint/no-explicit-any` errors, plus a few shadcn interface/require issues.
-- `npm.cmd run test` runs only outside the sandbox here and fails 10 tests across 6 files.
-- Common test drift: tests expecting array data while hooks now return paginated response objects.
-- `NotFound` tests expect English text while the component renders Portuguese text.
-- `Transactions` smoke tests need a `useTransactionsSummary` mock.
+- `npm.cmd run lint` falha com muitos erros `@typescript-eslint/no-explicit-any`, mais alguns problemas de interface/require do shadcn.
+- `npm.cmd run test` executa apenas fora do sandbox e falha 10 testes em 6 arquivos.
+- Drift de testes comum: testes esperando dados em array enquanto hooks retornam objetos de resposta paginada.
+- Testes do `NotFound` esperam texto em inglês enquanto o componente renderiza texto em português.
+- Smoke tests de `Transactions` precisam de um mock de `useTransactionsSummary`.
 
-Update this reference after the checks become green.
+Atualize esta referência após as verificações ficarem verdes.
 
-## Testing Guidance
+## Orientações de Testes
 
-- Prefer asserting user-visible behavior in page tests.
-- For hooks, assert endpoint paths, query gating, invalidation, and returned contract shape.
-- Keep test mocks synchronized with backend response wrappers such as `{ data, meta }`.
+- Prefira afirmar comportamento visível ao usuário nos testes de páginas.
+- Para hooks, afirme caminhos de endpoint, gating de query, invalidação e formato do contrato retornado.
+- Mantenha mocks de teste sincronizados com os wrappers de resposta do backend como `{ data, meta }`.

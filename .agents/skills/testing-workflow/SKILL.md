@@ -1,26 +1,26 @@
 ---
 name: testing-workflow
-description: Use when writing, fixing, or reviewing Vitest tests — hook unit tests or page smoke tests.
+description: Use ao escrever, corrigir ou revisar testes Vitest — testes unitários de hooks ou smoke tests de páginas.
 ---
 
-# Testing Workflow
+# Workflow de Testes
 
-Use when working on:
+Use ao trabalhar em:
 
-- `src/test/hooks/` — hook unit tests.
-- `src/test/pages/` — page smoke tests.
-- `src/test/setup.ts` and `src/test/test-utils.tsx` — shared test setup.
+- `src/test/hooks/` — testes unitários de hooks.
+- `src/test/pages/` — smoke tests de páginas.
+- `src/test/setup.ts` e `src/test/test-utils.tsx` — configuração compartilhada de testes.
 
-## Key Rules
+## Regras Chave
 
-- Assert user-visible behavior in page smoke tests.
-- For hooks: assert endpoint path, query gating (`enabled: !!user`), invalidation, and returned contract shape.
-- Keep mocks aligned with backend response wrappers — paginated results are `{ data, meta }`, not plain arrays.
-- Fix documented drift before adding new coverage.
-- Do not duplicate setup already in `test-utils.tsx`.
+- Afirme comportamento visível ao usuário nos smoke tests de páginas.
+- Para hooks: afirme caminho do endpoint, gating da query (`enabled: !!user`), invalidação e formato do contrato retornado.
+- Mantenha mocks alinhados com os wrappers de resposta do backend — resultados paginados são `{ data, meta }`, não arrays simples.
+- Corrija drift documentado antes de adicionar nova cobertura.
+- Não duplique configuração já presente em `test-utils.tsx`.
 
-## References
+## Referências
 
-Load only what the task needs:
+Carregue apenas o que a tarefa precisa:
 
-- Test stack, known failures, guidance: `references/testing.md`
+- Stack de testes, falhas conhecidas, orientações: `references/testing.md`

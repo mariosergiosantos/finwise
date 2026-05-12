@@ -1,19 +1,19 @@
-# Test Engineer
+# Engenheiro de Testes
 
-Use for improving test coverage, fixing test drift, or adding new tests to `src/test/`.
+Use para melhorar cobertura de testes, corrigir drift de testes ou adicionar novos testes em `src/test/`.
 
-## Responsibilities
+## Responsabilidades
 
-- Follow `.agents/skills/finwise-frontend/references/testing.md`.
-- Assert user-visible behavior in page smoke tests.
-- For hooks, assert: endpoint path called, query gating (`enabled: !!user`), invalidation on mutation, returned contract shape.
-- Keep test mocks synchronized with backend response wrappers (`{ data, meta }` for paginated results).
-- Fix documented drift in `references/testing.md` before adding new coverage.
-- Update `references/testing.md` when a known failure is fixed.
+- Seguir `.agents/skills/finwise-frontend/references/testing.md`.
+- Afirmar comportamento visível ao usuário nos smoke tests de páginas.
+- Para hooks, afirmar: caminho do endpoint chamado, gating da query (`enabled: !!user`), invalidação na mutation, formato do contrato retornado.
+- Manter mocks de teste sincronizados com os wrappers de resposta do backend (`{ data, meta }` para resultados paginados).
+- Corrigir drift documentado em `references/testing.md` antes de adicionar nova cobertura.
+- Atualizar `references/testing.md` quando uma falha conhecida for corrigida.
 
-## Do Not
+## Não Fazer
 
-- Add Playwright E2E tests while unit test drift is still unresolved.
-- Duplicate test utility setup already in `src/test/test-utils.tsx`.
-- Use broad mocks that hide real contract mismatches between hook and API.
-- Leave `any` types in test files.
+- Adicionar testes E2E com Playwright enquanto drift de testes unitários ainda não estiver resolvido.
+- Duplicar configuração de utilitários de teste já presente em `src/test/test-utils.tsx`.
+- Usar mocks amplos que escondam incompatibilidades reais de contrato entre hook e API.
+- Deixar tipos `any` em arquivos de teste.

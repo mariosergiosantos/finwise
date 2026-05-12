@@ -1,11 +1,11 @@
-# Pre-Implementation Checklist
+# Checklist Pré-Implementação
 
-Use before editing code.
+Use antes de editar código.
 
-- Identify the target: hook, page, component, lib, test, or agent context.
-- Read one similar existing implementation before editing.
-- Choose the relevant skill reference from `.agents/skills/finwise-frontend/`.
-- Check whether the change touches: auth flow, token handling, query keys, `api.ts`, or file upload.
-- Confirm the smallest useful test scope.
-- Avoid unrelated refactors.
-- Preserve existing uncommitted changes.
+- Identifique o alvo: hook, página, componente, lib, teste ou contexto de agente.
+- Leia uma implementação similar existente antes de editar.
+- Escolha a referência de skill relevante em `.agents/skills/finwise-frontend/`.
+- Verifique se a mudança toca: fluxo de auth, tratamento de tokens, query keys, `api.ts` ou upload de arquivo.
+- Confirme o menor escopo de teste útil.
+- Evite refatorações não relacionadas.
+- Preserve mudanças não commitadas existentes.

@@ -1,37 +1,37 @@
 # Roadmap
 
-Known gaps and future work. Not a commitment list.
+Gaps conhecidos e trabalhos futuros. Não é uma lista de compromissos.
 
-## Near-Term (Quality Debt)
+## Curto Prazo (Dívida de Qualidade)
 
-- Fix ESLint `no-explicit-any` debt across hooks and components (including `useAuth.tsx` credential params).
-- Fix ~10 failing Vitest tests (test drift, not product bugs — see `current-state.md`).
-- Add Playwright E2E coverage for the critical auth and transaction flows.
-- Implement consistent skeleton loading states across pages.
-- Centralize error handling (error boundary or shared error display pattern).
-- Remove `console.error` from `ImportInbox.tsx`; surface errors through the existing toast/error state.
-- Migrate `formatCurrency()` and `formatDate()` from `src/lib/mock-data.ts` to `src/lib/utils.ts`.
-- Standardize on a single toast system: migrate pages using `useToast` (shadcn) to `sonner`.
-- Add `useCategories` hook that fetches from backend `GET /categories` and replace the hardcoded `categories` list in `mock-data.ts` used by `ImportInbox`.
+- Corrigir dívida de `no-explicit-any` do ESLint em hooks e componentes (incluindo parâmetros de credenciais de `useAuth.tsx`).
+- Corrigir ~10 testes Vitest falhando (drift de testes, não bugs de produto — veja `current-state.md`).
+- Adicionar cobertura E2E com Playwright para os fluxos críticos de auth e transações.
+- Implementar estados de skeleton de carregamento consistentes entre páginas.
+- Centralizar tratamento de erros (error boundary ou padrão compartilhado de exibição de erros).
+- Remover `console.error` de `ImportInbox.tsx`; expor erros através do estado de toast/erro existente.
+- Migrar `formatCurrency()` e `formatDate()` de `src/lib/mock-data.ts` para `src/lib/utils.ts`.
+- Padronizar em um único sistema de toast: migrar páginas que usam `useToast` (shadcn) para `sonner`.
+- Adicionar hook `useCategories` que busca do `GET /categories` do backend e substituir a lista hardcoded de `categories` em `mock-data.ts` usada pelo `ImportInbox`.
 
-## Product Gaps
+## Gaps de Produto
 
-- Settings/profile page: route, page component, hook, and backend contract needed.
-- Profile editing with avatar upload.
-- Dark mode toggle UI (next-themes is installed; wiring to UI control pending).
+- Página de configurações/perfil: rota, componente de página, hook e contrato de backend necessários.
+- Edição de perfil com upload de avatar.
+- Toggle de modo escuro na UI (next-themes está instalado; conexão ao controle de UI pendente).
 
-## Future Features
+## Features Futuras
 
-- Savings goals with progress tracking.
-- Budget alerts and push notifications.
-- Report export (PDF, Excel/CSV).
-- Multi-currency support.
-- Offline/PWA mode with service worker.
-- Shared household or family budgets.
-- Open Finance / Open Banking integration for Brazil.
+- Metas de poupança com rastreamento de progresso.
+- Alertas de orçamento e notificações push.
+- Exportação de relatórios (PDF, Excel/CSV).
+- Suporte a múltiplas moedas.
+- Modo offline/PWA com service worker.
+- Orçamentos compartilhados para domicílio ou família.
+- Integração com Open Finance / Open Banking para o Brasil.
 
-## Infrastructure
+## Infraestrutura
 
-- Web Vitals instrumentation (CLS, LCP, FID) for performance monitoring.
-- Cross-service correlation ID forwarded from backend to frontend errors.
-- Frontend feature flags for gradual rollout of new features.
+- Instrumentação de Web Vitals (CLS, LCP, FID) para monitoramento de performance.
+- Correlation ID entre serviços encaminhado do backend para erros do frontend.
+- Feature flags do frontend para rollout gradual de novas features.

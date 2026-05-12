@@ -1,29 +1,29 @@
 ---
 name: operations-quality
-description: Use when changing CI configuration, Docker build, Nginx config, Vite config, npm scripts, or deployment pipeline.
+description: Use ao alterar configuração de CI, build Docker, configuração Nginx, configuração Vite, scripts npm ou pipeline de deploy.
 ---
 
-# Operations Quality
+# Qualidade Operacional
 
-Use when working on:
+Use ao trabalhar em:
 
-- `.github/workflows/frontend.yml` — CI pipeline.
-- `Dockerfile` and `nginx.conf` — multi-stage build and static serving.
-- `vite.config.ts` — bundler and dev server config.
-- `tsconfig.app.json` / `tsconfig.node.json` — TypeScript config.
-- `package.json` — scripts and dependencies.
+- `.github/workflows/frontend.yml` — pipeline de CI.
+- `Dockerfile` e `nginx.conf` — build multi-stage e servimento estático.
+- `vite.config.ts` — configuração do bundler e servidor de desenvolvimento.
+- `tsconfig.app.json` / `tsconfig.node.json` — configuração TypeScript.
+- `package.json` — scripts e dependências.
 
-## Key Rules
+## Regras Chave
 
-- CI workflow uses `working-directory: finwise-hub`; verify paths before changing CI config.
-- `nginx.conf` handles SPA fallback routing (`try_files`); do not break it.
-- `npm.cmd` is required in PowerShell; plain `npm` may trigger execution-policy failures.
-- Dev server runs on port 8080 (configured in `vite.config.ts`).
-- TypeScript strict mode is on in `tsconfig.app.json`; do not relax it.
-- Quality debt is tracked in `.agents/project/current-state.md`.
+- Workflow CI usa `working-directory: finwise-hub`; verifique os caminhos antes de alterar a configuração de CI.
+- `nginx.conf` trata o roteamento de fallback SPA (`try_files`); não o quebre.
+- `npm.cmd` é necessário no PowerShell; `npm` simples pode causar falhas de execution-policy.
+- Servidor de desenvolvimento roda na porta 8080 (configurado em `vite.config.ts`).
+- Modo strict do TypeScript está ativado em `tsconfig.app.json`; não o relaxe.
+- Dívida de qualidade é rastreada em `.agents/project/current-state.md`.
 
-## References
+## Referências
 
-Load only what the task needs:
+Carregue apenas o que a tarefa precisa:
 
-- CI, Docker, Nginx, deployment details: `references/ci-and-build.md`
+- CI, Docker, Nginx, detalhes de deploy: `references/ci-and-build.md`

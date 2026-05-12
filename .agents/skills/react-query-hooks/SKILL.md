@@ -1,26 +1,26 @@
 ---
 name: react-query-hooks
-description: Use when working on src/lib/api.ts, domain hooks, TanStack Query patterns, auth flow, query keys, or mutations.
+description: Use ao trabalhar em src/lib/api.ts, hooks de domínio, padrões TanStack Query, fluxo de auth, query keys ou mutations.
 ---
 
 # React Query Hooks
 
-Use when working on:
+Use ao trabalhar em:
 
-- `src/lib/api.ts` — HTTP boundary, token injection, 401 refresh queue.
-- `src/hooks/` — domain hooks (`useAuth`, `useTransactions`, `useBudgets`, etc.).
-- TanStack Query v5 patterns (`useQuery`, `useMutation`, query invalidation).
+- `src/lib/api.ts` — fronteira HTTP, injeção de token, fila de refresh 401.
+- `src/hooks/` — hooks de domínio (`useAuth`, `useTransactions`, `useBudgets`, etc.).
+- Padrões TanStack Query v5 (`useQuery`, `useMutation`, invalidação de queries).
 
-## Key Rules
+## Regras Chave
 
-- `api.ts` is the only HTTP boundary; hooks call it, pages do not.
-- Authenticated query keys include `user?.id`; queries gate with `enabled: !!user`.
-- Mutations invalidate all affected query key families on success.
-- The 401 refresh queue in `api.ts` serializes concurrent retries; do not break that behavior.
-- Prefer shared types over `any` in hook return shapes.
+- `api.ts` é a única fronteira HTTP; hooks a chamam, páginas não.
+- Query keys autenticadas incluem `user?.id`; queries usam gate com `enabled: !!user`.
+- Mutations invalidam todas as famílias de query key afetadas no sucesso.
+- A fila de refresh 401 em `api.ts` serializa retries concorrentes; não quebre esse comportamento.
+- Prefira tipos compartilhados em vez de `any` nos formatos de retorno dos hooks.
 
-## References
+## Referências
 
-Load only what the task needs:
+Carregue apenas o que a tarefa precisa:
 
-- Hook patterns, query keys, domains, api.ts boundary: `references/api-and-hooks.md`
+- Padrões de hook, query keys, domínios, fronteira api.ts: `references/api-and-hooks.md`

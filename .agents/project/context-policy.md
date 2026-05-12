@@ -1,32 +1,32 @@
-# Context Policy
+# Política de Contexto
 
-Primary agent context lives in:
+O contexto primário do agente fica em:
 
-- `AGENTS.md` — concise entrypoint and router.
-- `.agents/skills/` — procedural guidance per task type.
-- `.agents/checklists/` — repeatable review steps.
-- `.agents/agents/` — specialist role prompts.
-- `.agents/project/` — durable project state, decisions, and roadmap.
+- `AGENTS.md` — ponto de entrada conciso e roteador.
+- `.agents/skills/` — orientações procedurais por tipo de tarefa.
+- `.agents/checklists/` — passos de revisão repetíveis.
+- `.agents/agents/` — prompts de papel especialista.
+- `.agents/project/` — estado duradouro do projeto, decisões e roadmap.
 
-## What Goes Where
+## O que Vai Onde
 
-- Procedural guidance (how to implement a hook, add a route): `.agents/skills/<skill-name>/references/`.
-- Repeatable review steps (pre-commit, security): `.agents/checklists/`.
-- Specialist role framing (implementer, reviewer): `.agents/agents/`.
-- Durable state (what is built, key decisions, known debt): `.agents/project/`.
-  - `current-state.md` — implementation status changes.
-  - `decisions.md` — non-obvious architectural decisions.
-  - `roadmap.md` — new gaps or completed items.
-  - `architecture-principles.md` — core design rules.
-- Repository-wide routing and rules: `AGENTS.md`.
+- Orientações procedurais (como implementar um hook, adicionar uma rota): `.agents/skills/<skill-name>/references/`.
+- Passos de revisão repetíveis (pré-commit, segurança): `.agents/checklists/`.
+- Enquadramento de papel especialista (implementador, revisor): `.agents/agents/`.
+- Estado duradouro (o que está construído, decisões chave, dívida conhecida): `.agents/project/`.
+  - `current-state.md` — mudanças no status de implementação.
+  - `decisions.md` — decisões arquiteturais não-óbvias.
+  - `roadmap.md` — novos gaps ou itens concluídos.
+  - `architecture-principles.md` — regras de design principais.
+- Roteamento e regras de todo o repositório: `AGENTS.md`.
 
-## Rules
+## Regras
 
-- Do not duplicate facts across files. If a fact lives in code, point to the code.
-- When documentation and source code disagree, source code is operational truth.
-- Update the smallest file that owns the fact. Do not propagate changes to multiple files.
-- `.context/` is removed. Do not recreate it.
-- `AGENTS.md` and `CLAUDE.md` are equivalent; keep them in sync.
+- Não duplique fatos entre arquivos. Se um fato está no código, aponte para o código.
+- Quando documentação e código-fonte divergirem, o código é a verdade operacional.
+- Atualize o menor arquivo que possui o fato. Não propague mudanças para múltiplos arquivos.
+- `.context/` foi removido. Não o recrie.
+- `AGENTS.md` e `CLAUDE.md` são equivalentes; mantenha-os sincronizados.
 
 ## Evolução do contexto ao fim de cada tarefa
 
@@ -43,6 +43,6 @@ Ao concluir qualquer tarefa, avalie se alguma das condições abaixo se aplica:
 
 Se nenhuma condição se aplicar, nenhuma atualização é necessária. O objetivo é crescimento sustentável do contexto — não documentar por documentar.
 
-## Context Health
+## Saúde do Contexto
 
-Run `.\scripts\agent-health.cmd` to validate project structure and detect stale assumptions.
+Execute `.\scripts\agent-health.cmd` para validar a estrutura do projeto e detectar premissas desatualizadas.

@@ -1,31 +1,31 @@
-# Security
+# Segurança
 
-## Token Handling
+## Tratamento de Tokens
 
-- Tokens live in `localStorage` as `finwise-token` (access) and `finwise-refresh-token`.
-- Both are cleared on logout or failed refresh; do not leave orphan tokens in storage.
-- The access token has a 15-minute TTL; the backend rotates refresh tokens on every use.
-- Do not read or write tokens outside of `src/lib/api.ts` and `src/hooks/useAuth.tsx`.
+- Tokens ficam no `localStorage` como `finwise-token` (access) e `finwise-refresh-token`.
+- Ambos são limpos no logout ou falha de refresh; não deixe tokens órfãos no armazenamento.
+- O access token tem TTL de 15 minutos; o backend rotaciona refresh tokens a cada uso.
+- Não leia ou escreva tokens fora de `src/lib/api.ts` e `src/hooks/useAuth.tsx`.
 
-## Auth Flow Safety
+## Segurança do Fluxo de Auth
 
-- Failed `POST /auth/refresh` must dispatch `window.dispatchEvent(new Event('auth:logout'))`, remove both tokens, and throw — in that order.
-- `ProtectedRoute` in `src/App.tsx` guards all non-auth routes; do not bypass it.
-- The concurrent 401 queue in `api.ts` prevents multiple simultaneous refresh calls; preserve that logic.
+- Falha em `POST /auth/refresh` deve disparar `window.dispatchEvent(new Event('auth:logout'))`, remover ambos os tokens e lançar exceção — nessa ordem.
+- `ProtectedRoute` em `src/App.tsx` guarda todas as rotas não-auth; não o contorne.
+- A fila de 401 concorrente em `api.ts` previne múltiplas chamadas de refresh simultâneas; preserve essa lógica.
 
-## Upload Security
+## Segurança de Upload
 
-- `api.upload()` uses bare `fetch` with `FormData`; do not add `Content-Type` manually.
-- Letting the browser set the multipart boundary is the correct behavior.
+- `api.upload()` usa `fetch` simples com `FormData`; não adicione `Content-Type` manualmente.
+- Deixar o browser definir o boundary multipart é o comportamento correto.
 
-## Environment and Secrets
+## Ambiente e Secrets
 
-- `VITE_API_URL` is public frontend config; safe to expose.
-- No other secrets belong in frontend environment variables.
-- Never commit real `.env` values, JWT tokens, or private keys.
+- `VITE_API_URL` é configuração pública do frontend; seguro para expor.
+- Nenhum outro secret pertence a variáveis de ambiente do frontend.
+- Nunca commite valores reais de `.env`, tokens JWT ou chaves privadas.
 
-## Authorization Boundary
+## Fronteira de Autorização
 
-- The frontend enforces only authentication gating (is the user logged in?).
-- All resource-level authorization (does this user own this resource?) belongs to the backend API.
-- Do not add frontend-side ownership checks for backend resources.
+- O frontend aplica apenas o gate de autenticação (o usuário está logado?).
+- Toda autorização no nível de recurso (este usuário possui este recurso?) pertence à API do backend.
+- Não adicione verificações de ownership no lado do cliente para recursos do backend.

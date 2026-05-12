@@ -1,13 +1,13 @@
-# Feature Review Checklist
+# Checklist de Revisão de Feature
 
-Use when adding a new page, hook, or domain.
+Use ao adicionar uma nova página, hook ou domínio.
 
-- New hook is in `src/hooks/`; query key includes `user?.id`; gated with `enabled: !!user`.
-- Page imports only hooks, not `api.*`.
-- Mutation invalidates related query key families on success.
-- Route is registered in `src/App.tsx`; sidebar entry added in `AppSidebar.tsx` if user-visible.
-- Smoke test added in `src/test/pages/`.
-- Hook tests added in `src/test/hooks/`.
-- New user-facing strings are in pt-BR.
-- Loading state and error state handled.
-- Backend API contract verified (endpoint exists, response shape confirmed).
+- Novo hook está em `src/hooks/`; query key inclui `user?.id`; com gate `enabled: !!user`.
+- Página importa apenas hooks, não `api.*`.
+- Mutation invalida famílias de query key relacionadas no sucesso.
+- Rota está registrada em `src/App.tsx`; entrada na sidebar adicionada em `AppSidebar.tsx` se visível ao usuário.
+- Smoke test adicionado em `src/test/pages/`.
+- Testes de hook adicionados em `src/test/hooks/`.
+- Novos textos voltados ao usuário estão em pt-BR.
+- Estado de carregamento e estado de erro tratados.
+- Contrato da API do backend verificado (endpoint existe, formato de resposta confirmado).

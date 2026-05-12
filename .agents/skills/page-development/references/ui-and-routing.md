@@ -1,34 +1,34 @@
-# UI And Routing
+# UI e Roteamento
 
-## Routes
+## Rotas
 
-`src/App.tsx` owns route registration and `ProtectedRoute`.
+`src/App.tsx` possui o registro de rotas e `ProtectedRoute`.
 
-- `/auth`: public auth page.
+- `/auth`: página pública de auth.
 - `/`: dashboard.
-- `/transactions`: transactions.
-- `/import`: invoice import inbox.
-- `/analysis`: analytics page.
-- `/budgets`: budgets.
-- `/investments`: investments.
-- `/financings`: financings.
+- `/transactions`: transações.
+- `/import`: inbox de importação de notas fiscais.
+- `/analysis`: página de analytics.
+- `/budgets`: orçamentos.
+- `/investments`: investimentos.
+- `/financings`: financiamentos.
 - `*`: not found.
 
 ## Layout
 
-- Protected pages render directly through `ProtectedRoute`; the page components use `AppLayout` where applicable.
-- Navigation lives in `src/components/AppSidebar.tsx`.
-- Keep route additions synchronized with sidebar navigation and smoke tests.
+- Páginas protegidas renderizam diretamente através de `ProtectedRoute`; os componentes de página usam `AppLayout` onde aplicável.
+- Navegação fica em `src/components/AppSidebar.tsx`.
+- Mantenha adições de rota sincronizadas com a navegação da sidebar e smoke tests.
 
-## UI Conventions
+## Convenções de UI
 
-- Use primitives from `src/components/ui/`.
-- Use `cn()` from `src/lib/utils.ts` for conditional classes.
-- Currency and dates should use `formatCurrency()` and `formatDate()` from `src/lib/mock-data.ts`. Note: these live in mock-data.ts alongside fixture data — a known code smell tracked in `.agents/project/roadmap.md`.
-- New date inputs should use `src/components/ui/date-input.tsx` when users type dates.
-- Financial numeric inputs should accept Brazilian decimal commas when editing existing financial forms.
-- Charts use Recharts; page-specific tooltip components currently live inline in page files.
+- Use primitivos de `src/components/ui/`.
+- Use `cn()` de `src/lib/utils.ts` para classes condicionais.
+- Moeda e datas devem usar `formatCurrency()` e `formatDate()` de `src/lib/mock-data.ts`. Nota: esses ficam em mock-data.ts junto com dados de fixture — code smell conhecido rastreado em `.agents/project/roadmap.md`.
+- Novos inputs de data devem usar `src/components/ui/date-input.tsx` quando usuários digitam datas.
+- Inputs numéricos financeiros devem aceitar vírgula decimal brasileira ao editar formulários financeiros existentes.
+- Gráficos usam Recharts; componentes de tooltip específicos de página atualmente ficam inline nos arquivos de página.
 
-## Page Size
+## Tamanho das Páginas
 
-Some pages are large. For risky changes, extract local helpers only when it reduces duplication or clarifies behavior. Do not perform broad page decomposition during unrelated feature work.
+Algumas páginas são grandes. Para mudanças arriscadas, extraia helpers locais apenas quando reduzir duplicação ou clarificar comportamento. Não faça decomposição ampla de páginas durante trabalho de feature não relacionada.

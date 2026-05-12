@@ -1,38 +1,38 @@
-# API And Hooks
+# API e Hooks
 
-## Current Data Boundary
+## Fronteira de Dados Atual
 
-- `src/lib/api.ts` owns frontend HTTP calls.
-- `VITE_API_URL` is the frontend API base URL; the code falls back to `http://localhost:3333`.
-- Tokens live in `localStorage` as `finwise-token` and `finwise-refresh-token`.
-- Refresh flow calls `POST /auth/refresh`; failed refresh removes both tokens and dispatches `auth:logout`.
+- `src/lib/api.ts` possui as chamadas HTTP do frontend.
+- `VITE_API_URL` é a URL base da API do frontend; o código usa `http://localhost:3333` como fallback.
+- Tokens ficam no `localStorage` como `finwise-token` e `finwise-refresh-token`.
+- Fluxo de refresh chama `POST /auth/refresh`; falha no refresh remove ambos os tokens e dispara `auth:logout`.
 
-## Hook Pattern
+## Padrão de Hook
 
-- Hooks live in `src/hooks/`.
-- Pages consume hooks only; they must not call `api.get`, `api.post`, `api.put`, `api.delete`, or `api.upload` directly.
-- Authenticated React Query calls include `user?.id` in the `queryKey` and use `enabled: !!user`.
-- Mutations invalidate all affected domains. Example: transaction mutations invalidate `["transactions"]` and `["dashboard"]`.
+- Hooks ficam em `src/hooks/`.
+- Páginas consomem apenas hooks; não devem chamar `api.get`, `api.post`, `api.put`, `api.delete` ou `api.upload` diretamente.
+- Chamadas autenticadas ao React Query incluem `user?.id` na `queryKey` e usam `enabled: !!user`.
+- Mutations invalidam todos os domínios afetados. Exemplo: mutations de transação invalidam `["transactions"]` e `["dashboard"]`.
 
-## Domains
+## Domínios
 
-- `useAuth.tsx`: login, register, logout, restore current user with `/auth/me`.
-- `useTransactions.ts`: transaction list, summary, imported files, bulk create.
-- `useBudgets.ts`: budgets and budget spending.
-- `useDashboard.ts`: dashboard stats and cash flow.
-- `useAnalytics.ts`: analytics overview, financial rule, subscriptions, AI insights.
-- `useInvestments.ts`: investments list, mutations, summary.
-- `useFinancings.ts`: financings list, mutations, payment, summary.
-- `useInvoiceUpload.ts`: invoice upload via multipart file.
+- `useAuth.tsx`: login, registro, logout, restaura usuário atual com `/auth/me`.
+- `useTransactions.ts`: lista de transações, resumo, arquivos importados, criação em lote.
+- `useBudgets.ts`: orçamentos e gastos por orçamento.
+- `useDashboard.ts`: estatísticas do dashboard e fluxo de caixa.
+- `useAnalytics.ts`: visão geral de analytics, regra financeira, assinaturas, insights de IA.
+- `useInvestments.ts`: lista de investimentos, mutations, resumo.
+- `useFinancings.ts`: lista de financiamentos, mutations, pagamento, resumo.
+- `useInvoiceUpload.ts`: upload de nota fiscal via arquivo multipart.
 
-## Exception: useInvoiceUpload
+## Exceção: useInvoiceUpload
 
-`useInvoiceUpload` does not use TanStack Query. It uses `useState`/`useCallback` directly because invoice upload is a one-way operation with local multi-step review state (upload → process → review → confirm), not a cacheable server query. This is the only hook in `src/hooks/` that intentionally breaks the TanStack Query pattern.
+`useInvoiceUpload` não usa TanStack Query. Usa `useState`/`useCallback` diretamente porque upload de nota fiscal é uma operação unidirecional com estado de revisão local em múltiplos passos (upload → processamento → revisão → confirmação), não uma query de servidor cacheável. Este é o único hook em `src/hooks/` que quebra intencionalmente o padrão TanStack Query.
 
-It also does a direct `localStorage.getItem('finwise-token')` read as an early auth guard before calling `api.upload()`. The token injection for the actual request is still handled by `api.upload()`.
+Também faz uma leitura direta de `localStorage.getItem('finwise-token')` como guarda de auth antecipada antes de chamar `api.upload()`. A injeção do token para a requisição real ainda é tratada por `api.upload()`.
 
-## Implementation Guidance
+## Orientações de Implementação
 
-- Add response/request types near the hook only for narrow changes; create shared contracts when multiple hooks/pages need the type.
-- Avoid `catch(() => [])` for errors that the UI should surface. Keep fallback behavior only where it is an established product decision.
-- Preserve the refresh-token queue behavior in `api.ts`; auth bugs affect every protected page.
+- Adicione tipos de resposta/requisição próximos ao hook apenas para mudanças pontuais; crie contratos compartilhados quando múltiplos hooks/páginas precisarem do tipo.
+- Evite `catch(() => [])` para erros que a UI deve expor. Mantenha comportamento de fallback apenas onde é uma decisão estabelecida de produto.
+- Preserve o comportamento da fila de refresh-token em `api.ts`; bugs de auth afetam todas as páginas protegidas.

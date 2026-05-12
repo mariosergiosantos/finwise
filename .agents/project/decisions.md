@@ -1,34 +1,34 @@
-# Decisions
+# Decisões
 
-Non-obvious architectural decisions. Does not duplicate what is clear from `package.json` or source code.
+Decisões arquiteturais não-óbvias. Não duplica o que é claro a partir do `package.json` ou do código-fonte.
 
-## Token storage in localStorage
+## Armazenamento de tokens no localStorage
 
-JWT tokens are stored in `localStorage` rather than `httpOnly` cookies.
+Tokens JWT são armazenados no `localStorage` em vez de cookies `httpOnly`.
 
-Tradeoff: XSS risk vs. operational simplicity. `httpOnly` cookies would require CORS cookie credentials, SameSite configuration, and backend cookie handling. Accepted because:
-- The backend rotates refresh tokens on every use.
-- Short-lived access tokens (15 min) limit exposure window.
-- The app is a single-origin SPA with no third-party script execution risk beyond CDN dependencies.
+Trade-off: risco de XSS vs. simplicidade operacional. Cookies `httpOnly` exigiriam credenciais CORS com cookies, configuração SameSite e tratamento de cookies no backend. Aceito porque:
+- O backend rotaciona refresh tokens a cada uso.
+- Access tokens de vida curta (15 min) limitam a janela de exposição.
+- O app é um SPA de origem única sem risco de execução de scripts de terceiros além de dependências de CDN.
 
-If XSS exposure becomes a real concern, migrate to `httpOnly` cookies coordinated with the backend CORS setup.
+Se exposição a XSS se tornar uma preocupação real, migre para cookies `httpOnly` coordenados com a configuração CORS do backend.
 
-## No Redux or Zustand
+## Sem Redux ou Zustand
 
-TanStack Query handles 95%+ of state (server state). The only client-only state is auth session, handled by a React context. Adding a client state library would be premature and introduce an extra mental model with no current benefit.
+TanStack Query trata 95%+ do estado (estado de servidor). O único estado apenas do cliente é a sessão de auth, tratada por um React context. Adicionar uma biblioteca de estado do cliente seria prematuro e introduziria um modelo mental extra sem benefício atual.
 
-## Concurrent 401 retry queue in api.ts
+## Fila de retry de 401 concorrente em api.ts
 
-`api.ts` serializes concurrent 401 responses through a queue rather than triggering multiple refresh calls. This prevents race conditions when multiple hooks fire simultaneously on page load. The queue is in-memory and resets on page reload.
+`api.ts` serializa respostas 401 concorrentes através de uma fila em vez de disparar múltiplas chamadas de refresh. Isso previne condições de corrida quando múltiplos hooks disparam simultaneamente no carregamento da página. A fila é em memória e reinicia no recarregamento da página.
 
-## Query key scoping with user.id
+## Escopo de query keys com user.id
 
-All authenticated query keys include `user?.id` as the second segment. This prevents stale cached data from leaking across user sessions in the same browser (e.g., after logout + re-login with a different account within the same tab).
+Todas as query keys autenticadas incluem `user?.id` como segundo segmento. Isso previne que dados cacheados desatualizados vazem entre sessões de usuário no mesmo browser (ex.: após logout + re-login com uma conta diferente na mesma aba).
 
-## shadcn/Radix over third-party component library
+## shadcn/Radix em vez de biblioteca de componentes de terceiros
 
-Headless Radix primitives with Tailwind CSS styling avoids lock-in to an opinionated design system. shadcn's copy-owned model means primitives live in source and can be customized without forking a dependency.
+Primitivos Radix headless com estilização Tailwind CSS evita lock-in em um design system opinativo. O modelo copy-owned do shadcn significa que os primitivos ficam no código-fonte e podem ser customizados sem fazer fork de uma dependência.
 
-## Vitest over Jest
+## Vitest em vez de Jest
 
-Native ESM support, Vite plugin integration, and faster test feedback in dev. No config translation layer between Vite and Jest transforms.
+Suporte nativo a ESM, integração com plugin Vite e feedback de testes mais rápido em desenvolvimento. Sem camada de tradução de configuração entre transformações do Vite e do Jest.

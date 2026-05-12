@@ -1,63 +1,63 @@
 # AGENTS.md
 
-Guidance for AI coding agents working in this repository.
+Orientações para agentes de IA ao trabalhar neste repositório.
 
-Keep this file small. Load task-specific context from `.agents/skills/` only when needed.
+Mantenha este arquivo pequeno. Carregue contexto específico da tarefa em `.agents/skills/` apenas quando necessário.
 
-## Project Snapshot
+## Visão Geral do Projeto
 
-FinWise Hub is a personal finance SPA with React 18, TypeScript, Vite, Tailwind, shadcn/Radix, React Router, and TanStack Query. It consumes a Fastify REST backend at `VITE_API_URL` (default `http://localhost:3333`).
+FinWise Hub é um SPA de finanças pessoais com React 18, TypeScript, Vite, Tailwind, shadcn/Radix, React Router e TanStack Query. Consome um backend REST Fastify em `VITE_API_URL` (padrão `http://localhost:3333`).
 
-Core paths:
+Caminhos principais:
 
-- `src/App.tsx` — providers, route declarations, `ProtectedRoute`.
-- `src/lib/api.ts` — the only frontend HTTP boundary.
-- `src/hooks/` — domain hooks (`useAuth`, `useTransactions`, `useBudgets`, etc.).
-- `src/pages/` — route-level page components.
-- `src/components/ui/` — shadcn/Radix primitives.
+- `src/App.tsx` — providers, declarações de rotas, `ProtectedRoute`.
+- `src/lib/api.ts` — a única fronteira HTTP do frontend.
+- `src/hooks/` — hooks de domínio (`useAuth`, `useTransactions`, `useBudgets`, etc.).
+- `src/pages/` — componentes de página no nível de rota.
+- `src/components/ui/` — primitivos shadcn/Radix.
 
-## Commands
+## Comandos
 
-Use `npm.cmd` in PowerShell to avoid execution-policy issues.
+Use `npm.cmd` no PowerShell para evitar problemas de execution-policy.
 
 ```powershell
-npm.cmd run dev        # Vite dev server on :8080
-npm.cmd run build      # Production build
+npm.cmd run dev        # Servidor de desenvolvimento Vite em :8080
+npm.cmd run build      # Build de produção
 npm.cmd run lint       # ESLint
-npm.cmd run test       # Vitest once
-npm.cmd run test:watch # Vitest watch mode
+npm.cmd run test       # Vitest uma vez
+npm.cmd run test:watch # Vitest modo watch
 ```
 
-For context checks:
+Para verificações de contexto:
 
 ```powershell
 .\scripts\agent-health.cmd
 ```
 
-## Skill Routing
+## Roteamento de Skills
 
-Before editing, choose the smallest relevant skill:
+Antes de editar, escolha a skill de menor escopo relevante:
 
-- `api.ts`, hooks, TanStack Query, query keys, auth flow, mutations:
-  read `.agents/skills/react-query-hooks/SKILL.md`
-- Pages, routes, layout, UI conventions, shadcn, Recharts:
-  read `.agents/skills/page-development/SKILL.md`
-- Vitest tests, hook tests, page smoke tests, test drift:
-  read `.agents/skills/testing-workflow/SKILL.md`
-- Auth flow, token handling, localStorage, file uploads, credentials:
-  read `.agents/skills/security-review/SKILL.md`
-- CI, Docker, Nginx, Vite config, npm scripts, build pipeline:
-  read `.agents/skills/operations-quality/SKILL.md`
+- `api.ts`, hooks, TanStack Query, query keys, fluxo de auth, mutations:
+  leia `.agents/skills/react-query-hooks/SKILL.md`
+- Páginas, rotas, layout, convenções de UI, shadcn, Recharts:
+  leia `.agents/skills/page-development/SKILL.md`
+- Testes Vitest, testes de hooks, smoke tests de páginas, drift de testes:
+  leia `.agents/skills/testing-workflow/SKILL.md`
+- Fluxo de auth, tratamento de tokens, localStorage, uploads de arquivos, credenciais:
+  leia `.agents/skills/security-review/SKILL.md`
+- CI, Docker, Nginx, configuração Vite, scripts npm, pipeline de build:
+  leia `.agents/skills/operations-quality/SKILL.md`
 
 ## Checklists
 
-- Before code changes: `.agents/checklists/pre-implementation.md`
-- Before finishing: `.agents/checklists/pre-commit.md`
-- Adding a new feature or domain: `.agents/checklists/feature-review.md`
-- Security-sensitive change: `.agents/checklists/security-review.md`
-- Agent context update: `.agents/checklists/context-governance-review.md`
+- Antes de mudanças no código: `.agents/checklists/pre-implementation.md`
+- Antes de finalizar: `.agents/checklists/pre-commit.md`
+- Adicionando nova feature ou domínio: `.agents/checklists/feature-review.md`
+- Mudança sensível à segurança: `.agents/checklists/security-review.md`
+- Atualização de contexto de agente: `.agents/checklists/context-governance-review.md`
 
-## Specialist Agent Profiles
+## Perfis de Agentes Especialistas
 
 - `.agents/agents/frontend-implementer.md`
 - `.agents/agents/test-engineer.md`
@@ -65,30 +65,30 @@ Before editing, choose the smallest relevant skill:
 - `.agents/agents/ux-reviewer.md`
 - `.agents/agents/architecture-governance-reviewer.md`
 
-## Architecture Rules
+## Regras de Arquitetura
 
-- `src/lib/api.ts` is the only frontend HTTP boundary; pages must not call `api.*` directly.
-- Pages import hooks; hooks call `api.*`.
-- React Query keys include `user?.id` for all authenticated data.
-- Authenticated queries use `enabled: !!user`.
-- Mutations invalidate affected query key families on success.
-- Auth state lives in `src/hooks/useAuth.tsx` (React context).
-- Token keys: `finwise-token` (access), `finwise-refresh-token`.
-- Failed refresh dispatches `auth:logout` and clears localStorage.
-- No Redux or Zustand.
-- New user-facing text in pt-BR.
+- `src/lib/api.ts` é a única fronteira HTTP do frontend; páginas não devem chamar `api.*` diretamente.
+- Páginas importam hooks; hooks chamam `api.*`.
+- Query keys do React Query incluem `user?.id` para todos os dados autenticados.
+- Queries autenticadas usam `enabled: !!user`.
+- Mutations invalidam famílias de query key afetadas no sucesso.
+- Estado de auth fica em `src/hooks/useAuth.tsx` (React context).
+- Chaves de token: `finwise-token` (access), `finwise-refresh-token`.
+- Falha no refresh dispara `auth:logout` e limpa o localStorage.
+- Sem Redux ou Zustand.
+- Novos textos voltados ao usuário em pt-BR.
 
-## Security Rules
+## Regras de Segurança
 
-- Never commit real `.env` values, tokens, or credentials.
-- `VITE_API_URL` is public config, not a secret.
-- Business authorization belongs to the backend API.
-- Do not set `Content-Type` manually for multipart uploads.
+- Nunca commite valores reais de `.env`, tokens ou credenciais.
+- `VITE_API_URL` é configuração pública, não um secret.
+- Autorização de negócio pertence à API do backend.
+- Não defina `Content-Type` manualmente para uploads multipart.
 
-## Context Policy
+## Política de Contexto
 
-Primary project memory lives in `.agents/project/`.
+A memória primária do projeto fica em `.agents/project/`.
 
-Procedural guidance belongs in `.agents/skills/`, repeatable reviews in `.agents/checklists/`, specialist prompts in `.agents/agents/`, and durable project state or decisions in `.agents/project/`.
+Orientações procedurais pertencem a `.agents/skills/`, revisões repetíveis a `.agents/checklists/`, prompts de especialistas a `.agents/agents/`, e estado duradouro do projeto ou decisões a `.agents/project/`.
 
-Prefer source code over documentation when they conflict.
+Prefira o código-fonte à documentação quando houver conflito.

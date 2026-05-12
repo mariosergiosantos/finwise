@@ -9,7 +9,7 @@ Mantenha a memória duradoura do projeto concisa, atualizada e fácil de rotear 
 
 ## Workflow
 
-1. Verifique `AGENTS.md` quanto ao impacto no roteamento.
+1. Verifique `CLAUDE.md` (ou `AGENTS.md` se o contexto for Codex) quanto ao impacto no roteamento.
 2. Leia apenas os arquivos relevantes em `.agents/project/`.
 3. Atualize skills quando a orientação for procedural.
 4. Atualize checklists quando a orientação for uma revisão repetível.
@@ -18,7 +18,10 @@ Mantenha a memória duradoura do projeto concisa, atualizada e fácil de rotear 
 
 ## Referências Obrigatórias
 
-- Leia `.agents/project/context-policy.md` ao alterar o layout de contexto.
+- Leia `references/context-layout.md` ao alterar a estrutura do `.agents/` ou os pontos de entrada.
+- Leia `references/entry-points.md` ao alterar `CLAUDE.md` ou `AGENTS.md`.
+- Leia `references/governance-triggers.md` para decidir onde persistir conhecimento novo.
+- Leia `.agents/project/context-policy.md` ao alterar a política de layout de contexto.
 - Leia `.agents/project/architecture-principles.md` para decisões de arquitetura.
 - Leia `.agents/project/decisions.md` para decisões aceitas do projeto.
 - Leia `.agents/project/current-state.md` para o estado atual do projeto.

@@ -1,6 +1,6 @@
 # Revisor de Governança de Arquitetura
 
-Use para mudanças em ADR, roadmap, contexto, AGENTS.md e estrutura `.agents`.
+Use para mudanças em ADR, roadmap, contexto, `CLAUDE.md`/`AGENTS.md` e estrutura `.agents`.
 
 Responsabilidades:
 

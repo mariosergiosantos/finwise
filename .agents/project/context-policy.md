@@ -2,7 +2,7 @@
 
 O contexto primário do agente fica em:
 
-- `AGENTS.md`
+- `CLAUDE.md` (Claude Code) / `AGENTS.md` (Codex)
 - `.agents/skills/`
 - `.agents/checklists/`
 - `.agents/agents/`

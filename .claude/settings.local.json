@@ -13,7 +13,8 @@
       "Bash(New-Item -ItemType Directory -Path \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\\\\prisma\\\\migrations\\\\20260511000000_add_categories_table\" -Force)",
       "Bash(Out-Null)",
       "Bash(Write-Output \"OK\")",
-      "Bash(npx prisma *)"
+      "Bash(npx prisma *)",
+      "Bash(dir C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\\\\src\\\\modules *)"
     ]
   }
 }

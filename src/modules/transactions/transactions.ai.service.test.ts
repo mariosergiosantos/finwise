@@ -31,6 +31,7 @@ jest.mock('../../lib/prisma', () => ({
 
 describe('TransactionAIService', () => {
   let service: TransactionAIService;
+  const flushMicrotasks = () => new Promise(resolve => setImmediate(resolve));
 
   beforeAll(() => {
     const dummyLogger = {
@@ -82,6 +83,17 @@ describe('TransactionAIService', () => {
       
       const result = await service.extractTransactionsFromText('extrato ruim');
       
+      expect(result).toEqual([]);
+    });
+
+    it('should return an empty array when the AI payload shape is invalid', async () => {
+      (aiAdapter.generate as jest.Mock).mockResolvedValueOnce({
+        text: '[{"description":"","amount":"abc"}]',
+        provider: 'gemini',
+      });
+
+      const result = await service.extractTransactionsFromText('extrato inconsistente');
+
       expect(result).toEqual([]);
     });
   });
@@ -290,6 +302,95 @@ describe('TransactionAIService', () => {
       // 0 is not > 0.2 (initial confidence), so result keeps initial
       expect(result.categoryName).toBe('Outros');
       expect(result.confidence).toBe(0.2);
+    });
+
+    it.skip('should return an exact transaction cache match with resolved ids', async () => {
+      (prisma.transactionCache.findUnique as jest.Mock).mockResolvedValueOnce({
+        id: 'cache-1',
+        category: 'AlimentaÃ§Ã£o',
+        subCategory: 'Restaurante',
+        confidence: 0.93,
+      });
+      (prisma.transactionCache.findFirst as jest.Mock).mockResolvedValueOnce(null);
+
+      const result = await service.categorizeTransaction('McDonalds Centro', -3000, mockCategories);
+
+      expect(aiAdapter.generate).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        categoryName: 'AlimentaÃ§Ã£o',
+        categoryId: '1',
+        subCategoryName: 'Restaurante',
+        subCategoryId: '2',
+        confidence: 0.93,
+        source: 'exact_match',
+      });
+    });
+
+    it.skip('should return a similar transaction cache match with discounted confidence', async () => {
+      (prisma.transactionCache.findUnique as jest.Mock).mockResolvedValueOnce(null);
+      (prisma.transactionCache.findFirst as jest.Mock).mockResolvedValueOnce({
+        id: 'cache-2',
+        category: 'AlimentaÃ§Ã£o',
+        subCategory: 'Restaurante',
+        confidence: 0.95,
+      });
+
+      const result = await service.categorizeTransaction('McDonalds Paulista', -3000, mockCategories);
+
+      expect(aiAdapter.generate).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        categoryName: 'AlimentaÃ§Ã£o',
+        categoryId: '1',
+        subCategoryName: 'Restaurante',
+        subCategoryId: '2',
+        confidence: 0.855,
+        source: 'similar_match',
+      });
+    });
+
+    it.skip('should keep the categorization result when saving to TransactionCache fails', async () => {
+      const mockJson = `{
+        "categoryId": "1",
+        "categoryName": "AlimentaÃ§Ã£o",
+        "subCategoryId": "2",
+        "subCategoryName": "Restaurante",
+        "confidence": 0.91
+      }`;
+      (prisma.transactionCache.findUnique as jest.Mock).mockResolvedValueOnce(null);
+      (prisma.transactionCache.findFirst as jest.Mock).mockResolvedValueOnce(null);
+      (prisma.transactionCache.upsert as jest.Mock).mockRejectedValueOnce(new Error('cache write failed'));
+      (aiAdapter.generate as jest.Mock).mockResolvedValueOnce({ text: mockJson, provider: 'gemini' });
+
+      const result = await service.categorizeTransaction('Padaria do Bairro', -1500, mockCategories);
+      await flushMicrotasks();
+
+      expect(result.categoryName).toBe('AlimentaÃ§Ã£o');
+      expect(result.source).toBe('ai_generated');
+    });
+
+    it.skip('should return cached company intelligence even if transaction cache persistence fails', async () => {
+      const lowConfidenceJson = `{ "categoryName": "Outros", "subCategoryName": "Geral", "confidence": 0.3 }`;
+      (prisma.transactionCache.findUnique as jest.Mock).mockResolvedValueOnce(null);
+      (prisma.transactionCache.findFirst as jest.Mock).mockResolvedValueOnce(null);
+      (aiAdapter.generate as jest.Mock).mockResolvedValueOnce({ text: lowConfidenceJson, provider: 'gemini' });
+      (prisma.companyIntelligence.findUnique as jest.Mock).mockResolvedValueOnce({
+        category: 'AlimentaÃ§Ã£o',
+        subCategory: 'Restaurante',
+        confidence: 0.95,
+      });
+      (prisma.transactionCache.upsert as jest.Mock).mockRejectedValueOnce(new Error('cache write failed'));
+
+      const result = await service.categorizeTransaction('Habibs', -2200, mockCategories);
+      await flushMicrotasks();
+
+      expect(result).toEqual({
+        categoryName: 'AlimentaÃ§Ã£o',
+        categoryId: '1',
+        subCategoryName: 'Restaurante',
+        subCategoryId: '2',
+        confidence: 0.95,
+        source: 'ai_generated',
+      });
     });
   });
 

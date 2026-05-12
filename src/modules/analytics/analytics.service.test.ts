@@ -323,6 +323,43 @@ describe('AnalyticsService', () => {
 
       await expect(service.generateAIInsights('user-1')).rejects.toThrow('Falha ao gerar insights com IA');
     });
+
+    it('should sanitize sensitive values before sending transactions to AI', async () => {
+      jest.spyOn(service, 'getRule503020').mockResolvedValueOnce({} as any);
+      jest.spyOn(service, 'getSaaSHunter').mockResolvedValueOnce([] as any);
+      jest.spyOn(service, 'getBudgetVariance').mockResolvedValueOnce([] as any);
+
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+        {
+          description: 'CPF 123.456.789-00 CNPJ 12.345.678/0001-90 email pessoa@teste.com conta 1234567890',
+          amount: 99.5,
+          type: 'expense',
+          transactionDate: new Date('2026-05-10'),
+          category: null,
+        },
+      ]);
+      (aiAdapter.generate as jest.Mock).mockResolvedValueOnce({
+        text: '[{"title":"Dica","description":"Texto"}]',
+        provider: 'gemini',
+      });
+      (prisma.aiInsight.deleteMany as jest.Mock).mockResolvedValue({ count: 0 });
+      (prisma.aiInsight.createMany as jest.Mock).mockResolvedValue({ count: 1 });
+      (prisma.aiInsight.findMany as jest.Mock).mockResolvedValue([
+        { id: 'safe-1', savingsAmount: 0, type: 'tip', createdAt: new Date() }
+      ]);
+
+      await service.generateAIInsights('user-1');
+
+      const prompt = (aiAdapter.generate as jest.Mock).mock.calls[0][0];
+      expect(prompt).toContain('[CPF]');
+      expect(prompt).toContain('[CNPJ]');
+      expect(prompt).toContain('[EMAIL]');
+      expect(prompt).toContain('[NUM_CONTA]');
+      expect(prompt).not.toContain('123.456.789-00');
+      expect(prompt).not.toContain('12.345.678/0001-90');
+      expect(prompt).not.toContain('pessoa@teste.com');
+      expect(prompt).not.toContain('1234567890');
+    });
   });
 
   describe('getBudgetSpending', () => {
@@ -392,6 +429,143 @@ describe('AnalyticsService', () => {
       expect(result).toEqual([
         expect.objectContaining({ id: '1', title: 'Insight 1', savingsAmount: 0 })
       ]);
+    });
+  });
+
+  describe('getOverview', () => {
+    it('should aggregate overview data and classify an excellent health score', async () => {
+      jest.spyOn(service, 'getSaaSHunter').mockResolvedValueOnce([
+        { name: 'NETFLIX', lastAmount: 39.9, nextExpectedDate: '2026-06-10', status: 'active' }
+      ] as any);
+
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+        { amount: 1000, type: 'income', account: 'Bank', category: null, subCategory: null },
+        { amount: 400, type: 'expense', account: 'Bank', category: { id: 'c1', name: 'Moradia', ruleType: 'ESSENTIAL' }, subCategory: null },
+        { amount: 200, type: 'expense', account: 'Card', category: { id: 'c2', name: 'Lazer', ruleType: 'LIFESTYLE' }, subCategory: { id: 's1', name: 'Cinema', ruleType: 'LIFESTYLE' } },
+        { amount: 250, type: 'expense', account: null, category: null, subCategory: { id: 's2', name: 'Reserva', ruleType: 'FINANCIAL_GOALS' } },
+      ]);
+      (prisma.budget.findMany as jest.Mock).mockResolvedValue([
+        { monthlyLimit: 500, category: { id: 'c1', name: 'Moradia' } },
+        { monthlyLimit: 300, category: null },
+        { monthlyLimit: 0, category: { id: 'c3', name: 'Zero' } },
+      ]);
+
+      const result = await service.getOverview('user-1', 5, 2026);
+
+      expect(result).toEqual(expect.objectContaining({
+        period: { month: 5, year: 2026 },
+        totalSpent: 850,
+        totalIncome: 1000,
+        financialRule: expect.objectContaining({
+          totalIncome: 1000,
+          essential: 400,
+          lifestyle: 200,
+          savings: 250,
+          essentialPercent: 40,
+          lifestylePercent: 20,
+          savingsPercent: 25,
+        }),
+        healthGoal: expect.objectContaining({
+          score: 100,
+          status: 'excellent',
+          details: { essentialOk: true, lifestyleOk: true, savingsOk: true },
+        }),
+        saasAnalysis: [
+          { name: 'NETFLIX', lastAmount: 39.9, nextExpectedDate: '2026-06-10', status: 'active' }
+        ],
+      }));
+      expect(result.budgetAccuracy).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          category: 'Moradia',
+          actualSpent: 400,
+          budgetLimit: 500,
+          remaining: 100,
+          variancePercentage: 80,
+          isOverBudget: false,
+        }),
+        expect.objectContaining({
+          category: 'Outros',
+          actualSpent: 250,
+          budgetLimit: 300,
+          remaining: 50,
+          variancePercentage: 83.3,
+          isOverBudget: false,
+        }),
+        expect.objectContaining({
+          category: 'Zero',
+          variancePercentage: 0,
+        }),
+      ]));
+      expect(result.spendingByCategory).toEqual([
+        { category: 'Moradia', amount: 400, percentage: 47.1 },
+        { category: 'Outros', amount: 250, percentage: 29.4 },
+        { category: 'Lazer', amount: 200, percentage: 23.5 },
+      ]);
+      expect(result.topSubcategories).toEqual([
+        { subcategory: 'Reserva', category: 'Outros', amount: 250, percentage: 29.4 },
+        { subcategory: 'Cinema', category: 'Lazer', amount: 200, percentage: 23.5 },
+      ]);
+      expect(result.spendingByInstitution).toEqual([
+        { institution: 'Bank', amount: 400, percentage: 47.1 },
+        { institution: 'Não informado', amount: 250, percentage: 29.4 },
+        { institution: 'Card', amount: 200, percentage: 23.5 },
+      ]);
+    });
+
+    it('should classify a good health score when limits are only slightly off', async () => {
+      jest.spyOn(service, 'getSaaSHunter').mockResolvedValueOnce([] as any);
+
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+        { amount: 1000, type: 'income', account: 'Bank', category: null, subCategory: null },
+        { amount: 550, type: 'expense', account: 'Bank', category: { id: 'c1', name: 'Moradia', ruleType: 'ESSENTIAL' }, subCategory: null },
+        { amount: 350, type: 'expense', account: 'Card', category: { id: 'c2', name: 'Lazer', ruleType: 'LIFESTYLE' }, subCategory: null },
+        { amount: 100, type: 'expense', account: 'Savings', category: { id: 'c3', name: 'Reserva', ruleType: 'FINANCIAL_GOALS' }, subCategory: null },
+      ]);
+      (prisma.budget.findMany as jest.Mock).mockResolvedValue([]);
+
+      const result = await service.getOverview('user-1', 5, 2026);
+
+      expect(result.healthGoal).toEqual(expect.objectContaining({
+        score: 77,
+        status: 'good',
+      }));
+    });
+
+    it('should classify a warning health score when expenses are materially above targets', async () => {
+      jest.spyOn(service, 'getSaaSHunter').mockResolvedValueOnce([] as any);
+
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+        { amount: 1000, type: 'income', account: 'Bank', category: null, subCategory: null },
+        { amount: 800, type: 'expense', account: 'Bank', category: { id: 'c1', name: 'Moradia', ruleType: 'ESSENTIAL' }, subCategory: null },
+        { amount: 500, type: 'expense', account: 'Card', category: { id: 'c2', name: 'Lazer', ruleType: 'LIFESTYLE' }, subCategory: null },
+        { amount: 50, type: 'expense', account: 'Savings', category: { id: 'c3', name: 'Reserva', ruleType: 'FINANCIAL_GOALS' }, subCategory: null },
+      ]);
+      (prisma.budget.findMany as jest.Mock).mockResolvedValue([]);
+
+      const result = await service.getOverview('user-1', 5, 2026);
+
+      expect(result.healthGoal).toEqual(expect.objectContaining({
+        score: 50,
+        status: 'warning',
+      }));
+    });
+
+    it('should classify a critical health score when all targets are heavily missed', async () => {
+      jest.spyOn(service, 'getSaaSHunter').mockResolvedValueOnce([] as any);
+
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+        { amount: 1000, type: 'income', account: 'Bank', category: null, subCategory: null },
+        { amount: 1000, type: 'expense', account: 'Bank', category: { id: 'c1', name: 'Moradia', ruleType: 'ESSENTIAL' }, subCategory: null },
+        { amount: 700, type: 'expense', account: 'Card', category: { id: 'c2', name: 'Lazer', ruleType: 'LIFESTYLE' }, subCategory: null },
+      ]);
+      (prisma.budget.findMany as jest.Mock).mockResolvedValue([]);
+
+      const result = await service.getOverview('user-1', 5, 2026);
+
+      expect(result.healthGoal).toEqual(expect.objectContaining({
+        score: 21,
+        status: 'critical',
+      }));
     });
   });
 });

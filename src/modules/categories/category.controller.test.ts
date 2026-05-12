@@ -115,6 +115,14 @@ describe('CategoryController', () => {
 
       expect(mockReply.status).toHaveBeenCalledWith(409);
     });
+
+    it('should rethrow unexpected create errors', async () => {
+      const error = new Error('unexpected create failure');
+      (prisma.category.create as jest.Mock).mockRejectedValue(error);
+      mockRequest.body = { name: 'Minha Cat' };
+
+      await expect(CategoryController.create(mockRequest, mockReply)).rejects.toThrow('unexpected create failure');
+    });
   });
 
   describe('update', () => {
@@ -143,6 +151,28 @@ describe('CategoryController', () => {
       await CategoryController.update(mockRequest, mockReply);
 
       expect(mockReply.status).toHaveBeenCalledWith(404);
+    });
+
+    it('should return 409 when update collides with an existing name', async () => {
+      (prisma.category.update as jest.Mock).mockRejectedValue({ code: 'P2002' });
+      mockRequest.params = { id: CUSTOM_ID };
+      mockRequest.body = { name: 'Duplicada' };
+
+      await CategoryController.update(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(409);
+      expect(mockReply.send).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining('categoria') })
+      );
+    });
+
+    it('should rethrow unexpected update errors', async () => {
+      const error = new Error('unexpected update failure');
+      (prisma.category.update as jest.Mock).mockRejectedValue(error);
+      mockRequest.params = { id: CUSTOM_ID };
+      mockRequest.body = { name: 'Nova' };
+
+      await expect(CategoryController.update(mockRequest, mockReply)).rejects.toThrow('unexpected update failure');
     });
   });
 

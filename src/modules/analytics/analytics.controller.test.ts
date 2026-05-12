@@ -10,6 +10,7 @@ const mockAnalyticsService = {
   getSummary: jest.fn(),
   generateAIInsights: jest.fn(),
   getAIInsights: jest.fn(),
+  getOverview: jest.fn(),
 };
 
 jest.mock('./analytics.service', () => ({
@@ -245,6 +246,34 @@ describe('AnalyticsController', () => {
 
       expect(mockReply.status).toHaveBeenCalledWith(500);
       expect(mockReply.send).toHaveBeenCalledWith({ message: 'Error generating AI insights' });
+    });
+  });
+
+  describe('getOverview', () => {
+    it('should return consolidated analytics overview', async () => {
+      const mockResult = {
+        period: { month: 5, year: 2026 },
+        totalSpent: 850,
+        totalIncome: 1000,
+        healthGoal: { status: 'excellent', score: 100 },
+      };
+      mockAnalyticsService.getOverview.mockResolvedValue(mockResult);
+      mockRequest.query = { month: '5', year: '2026' };
+
+      await AnalyticsController.getOverview(mockRequest, mockReply);
+
+      expect(mockAnalyticsService.getOverview).toHaveBeenCalledWith('user-1', 5, 2026);
+      expect(mockReply.send).toHaveBeenCalledWith(mockResult);
+    });
+
+    it('should return 500 when overview generation fails', async () => {
+      mockAnalyticsService.getOverview.mockRejectedValue(new Error('overview failure'));
+      mockRequest.query = { month: '5', year: '2026' };
+
+      await AnalyticsController.getOverview(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(500);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Error fetching analytics overview' });
     });
   });
 });

@@ -2,9 +2,16 @@ import { TransactionController } from './transaction.controller';
 import { createMockRequest, createMockReply } from '../../test/mocks/fastify.mock';
 import { prisma } from '../../lib/prisma';
 
-const mockTransactionAIService = {
+var mockTransactionAIService = {
   extractTransactionsFromText: jest.fn().mockResolvedValue([]),
   categorizeTransactionsBatch: jest.fn().mockResolvedValue([]),
+};
+var mockInvoiceParserService = {
+  parse: jest.fn().mockResolvedValue([]),
+};
+var mockExtractTextFromBuffer = jest.fn().mockResolvedValue('');
+var mockCategoryService = {
+  findAll: jest.fn().mockResolvedValue([]),
 };
 
 jest.mock('../../lib/prisma', () => ({
@@ -30,21 +37,17 @@ jest.mock('./transactions.ai.service', () => ({
 }));
 
 jest.mock('../invoices/invoice.parser.service', () => ({
-  InvoiceParserService: jest.fn().mockImplementation(() => ({
-    parse: jest.fn().mockResolvedValue([]),
-  })),
+  InvoiceParserService: jest.fn().mockImplementation(() => mockInvoiceParserService),
 }));
 
 jest.mock('../../lib/file-parser', () => ({
   FileParser: {
-    extractTextFromBuffer: jest.fn().mockResolvedValue(''),
+    extractTextFromBuffer: (...args: any[]) => mockExtractTextFromBuffer(...args),
   },
 }));
 
 jest.mock('../categories/category.service', () => ({
-  CategoryService: jest.fn().mockImplementation(() => ({
-    findAll: jest.fn().mockResolvedValue([]),
-  })),
+  CategoryService: jest.fn().mockImplementation(() => mockCategoryService),
 }));
 
 const MOCK_UUID = '550e8400-e29b-41d4-a716-446655440000';
@@ -57,6 +60,11 @@ describe('TransactionController', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockTransactionAIService.extractTransactionsFromText.mockResolvedValue([]);
+    mockTransactionAIService.categorizeTransactionsBatch.mockResolvedValue([]);
+    mockInvoiceParserService.parse.mockResolvedValue([]);
+    mockExtractTextFromBuffer.mockResolvedValue('');
+    mockCategoryService.findAll.mockResolvedValue([]);
     mockRequest = createMockRequest();
     mockReply = createMockReply();
   });
@@ -137,6 +145,35 @@ describe('TransactionController', () => {
           where: expect.objectContaining({
             description: expect.objectContaining({ contains: 'uber', mode: 'insensitive' })
           })
+        })
+      );
+    });
+
+    it('should build a yearly billingDate range when only year is provided', async () => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+      mockRequest.query = {
+        page: '1',
+        limit: '10',
+        year: '2024',
+        sub_category_id: MOCK_UUID_2,
+        account: 'Inter',
+        type: 'expense',
+      };
+
+      await TransactionController.list(mockRequest, mockReply);
+
+      expect(prisma.transaction.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            billingDate: {
+              gte: new Date(Date.UTC(2024, 0, 1)),
+              lte: new Date(Date.UTC(2024, 11, 31, 23, 59, 59, 999)),
+            },
+            subCategoryId: MOCK_UUID_2,
+            account: 'Inter',
+            type: 'expense',
+          }),
         })
       );
     });
@@ -404,6 +441,152 @@ describe('TransactionController', () => {
       await TransactionController.upload(mockRequest, mockReply);
 
       expect(mockReply.send).toHaveBeenCalled();
+    });
+
+    it('should fall back to AI extraction when the deterministic parser throws', async () => {
+      const mockFile = {
+        filename: 'invoice.pdf',
+        mimetype: 'application/pdf',
+        toBuffer: jest.fn().mockResolvedValue(Buffer.from('parser-failure')),
+      };
+      mockRequest.file = jest.fn().mockResolvedValue(mockFile);
+
+      mockInvoiceParserService.parse.mockRejectedValueOnce(new Error('parser exploded'));
+      mockExtractTextFromBuffer.mockResolvedValueOnce('parsed by OCR');
+      mockTransactionAIService.extractTransactionsFromText.mockResolvedValueOnce([
+        { description: 'AI Groceries', amount: 12.34, date: '2024-01-15' },
+      ]);
+      mockTransactionAIService.categorizeTransactionsBatch.mockResolvedValueOnce([
+        {
+          description: 'AI Groceries',
+          amount: 1234,
+          type: 'expense',
+          date: '2024-01-15',
+          categoryId: MOCK_CAT_UUID,
+          categoryName: 'AlimentaÃ§Ã£o',
+          subCategoryId: null,
+          subCategoryName: null,
+          confidence: 0.87,
+        },
+      ]);
+
+      (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-ia' });
+      (prisma.transaction.create as jest.Mock).mockResolvedValue({
+        id: MOCK_UUID,
+        description: 'AI Groceries',
+      });
+
+      await TransactionController.upload(mockRequest, mockReply);
+
+      expect(mockRequest.log.warn).toHaveBeenCalledWith(
+        { error: 'parser exploded' },
+        expect.stringContaining('falhou')
+      );
+      expect(mockExtractTextFromBuffer).toHaveBeenCalledWith(expect.any(Buffer), 'invoice.pdf');
+      expect(mockTransactionAIService.extractTransactionsFromText).toHaveBeenCalledWith('parsed by OCR');
+      expect(mockTransactionAIService.categorizeTransactionsBatch).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            description: 'AI Groceries',
+            amount: 1234,
+            date: '2024-01-15',
+          }),
+        ],
+        'user-1',
+        null,
+        []
+      );
+      expect(mockReply.send).toHaveBeenCalledWith({
+        uploaded: [
+          expect.objectContaining({
+            transactionId: MOCK_UUID,
+            description: 'AI Groceries',
+          }),
+        ],
+      });
+    });
+  });
+
+  describe('getAnalytics', () => {
+    it('should return analytics payload with normalized amounts', async () => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: MOCK_UUID,
+          description: 'Salary',
+          amount: 2500,
+          type: 'income',
+          category: { id: MOCK_CAT_UUID, name: 'Receita' },
+          subCategory: null,
+          transactionDate: new Date('2024-01-15'),
+          status: 'confirmed',
+          account: 'Banco A',
+        },
+      ]);
+
+      await TransactionController.getAnalytics(mockRequest, mockReply);
+
+      expect(prisma.transaction.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { userId: 'user-1' },
+          take: 500,
+        })
+      );
+      expect(mockReply.send).toHaveBeenCalledWith({
+        data: [
+          {
+            id: MOCK_UUID,
+            description: 'Salary',
+            amount: 2500,
+            type: 'income',
+            category: { id: MOCK_CAT_UUID, name: 'Receita' },
+            subCategory: null,
+            transactionDate: new Date('2024-01-15'),
+            status: 'confirmed',
+            account: 'Banco A',
+          },
+        ],
+      });
+    });
+  });
+
+  describe('summary', () => {
+    it('should summarize totals and category breakdown with year-only filters', async () => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+        { amount: 100, type: 'expense', category: { name: 'Food' } },
+        { amount: 50, type: 'expense', category: null },
+        { amount: 200, type: 'income', category: null },
+      ]);
+      mockRequest.query = {
+        year: '2024',
+        account: 'Inter',
+        status: 'confirmed',
+        search: 'mercado',
+      };
+
+      await TransactionController.summary(mockRequest, mockReply);
+
+      expect(prisma.transaction.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            billingDate: {
+              gte: new Date(Date.UTC(2024, 0, 1)),
+              lte: new Date(Date.UTC(2024, 11, 31, 23, 59, 59, 999)),
+            },
+            account: 'Inter',
+            status: 'confirmed',
+            description: { contains: 'mercado', mode: 'insensitive' },
+          }),
+        })
+      );
+      expect(mockReply.send).toHaveBeenCalledWith({
+        totalExpenses: 150,
+        totalIncome: 200,
+        balance: 50,
+        categoryBreakdown: [
+          { name: 'Food', total: 100 },
+          { name: 'Outros', total: 50 },
+        ],
+      });
     });
   });
 });

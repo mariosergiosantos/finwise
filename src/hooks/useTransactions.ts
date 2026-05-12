@@ -14,6 +14,26 @@ export interface Transaction {
   account?: string;
 }
 
+type RawCategoryField = string | { id: string; name: string; [key: string]: unknown };
+
+interface RawTransaction extends Omit<Transaction, 'category' | 'subCategory'> {
+  category: RawCategoryField;
+  subCategory?: RawCategoryField;
+}
+
+function normalizeCategoryName(cat: RawCategoryField | undefined): string | undefined {
+  if (cat == null) return undefined;
+  return typeof cat === 'string' ? cat : (cat?.name ?? '');
+}
+
+function normalizeTransaction(raw: RawTransaction): Transaction {
+  return {
+    ...raw,
+    category: normalizeCategoryName(raw.category) ?? '',
+    subCategory: normalizeCategoryName(raw.subCategory),
+  };
+}
+
 export function useTransactions(
   month: string,
   year: string,
@@ -41,8 +61,8 @@ export function useTransactions(
       if (subCategory && subCategory !== 'all') params.append('sub_category', subCategory);
       if (account && account !== 'all') params.append('account', account);
 
-      const response = await api.get<{ data: Transaction[], meta: { page: number, limit: number, total: number } }>(`/transactions?${params.toString()}`);
-      return response;
+      const response = await api.get<{ data: RawTransaction[], meta: { page: number, limit: number, total: number } }>(`/transactions?${params.toString()}`);
+      return { ...response, data: response.data.map(normalizeTransaction) };
     },
     enabled: !!user,
   });
@@ -89,8 +109,8 @@ export function useAnalyticsTransactions() {
   return useQuery({
     queryKey: ["transactions", user?.id],
     queryFn: async () => {
-      const response = await api.get<{ data: Transaction[] }>("/transactions/analytics");
-      return response.data;
+      const response = await api.get<{ data: RawTransaction[] }>("/transactions/analytics");
+      return response.data.map(normalizeTransaction);
     },
     enabled: !!user,
   });

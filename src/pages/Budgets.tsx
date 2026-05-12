@@ -49,7 +49,7 @@ export default function Budgets() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editLimit, setEditLimit] = useState('');
   const [showNew, setShowNew] = useState(false);
-  const [newCategory, setNewCategory] = useState('');
+  const [newCategoryId, setNewCategoryId] = useState('');
   const [newLimit, setNewLimit] = useState('');
 
   const isLoggedIn = !!user;
@@ -61,6 +61,7 @@ export default function Budgets() {
 
   interface BudgetDisplay {
     id: string;
+    categoryId: string;
     category: string;
     limit: number;
     spent: number;
@@ -69,20 +70,21 @@ export default function Budgets() {
   const budgetItems: BudgetDisplay[] = isLoggedIn
     ? (dbBudgets || []).map(b => ({
       id: b.id,
+      categoryId: b.categoryId,
       category: b.category,
       limit: Number(b.monthlyLimit),
       spent: spending?.[b.category] ?? 0,
     }))
-    : mockBudgets.map(b => ({ id: b.id, category: b.category, limit: b.limit, spent: b.spent }));
+    : mockBudgets.map(b => ({ id: b.id, categoryId: b.id, category: b.category, limit: b.limit, spent: b.spent }));
 
   const totalBudgeted = budgetItems.reduce((s, b) => s + b.limit, 0);
   const totalSpent = budgetItems.reduce((s, b) => s + b.spent, 0);
 
-  const handleSaveEdit = async (_budgetId: string, category: string) => {
+  const handleSaveEdit = async (_budgetId: string, categoryId: string) => {
     if (!isLoggedIn || !editLimit) { setEditingId(null); return; }
     try {
       await upsertBudget.mutateAsync({
-        category,
+        categoryId,
         monthlyLimit: parseFloat(editLimit.replace(',', '.')),
         month: null,
         year: null,
@@ -95,7 +97,7 @@ export default function Budgets() {
   };
 
   const handleCreateBudget = async () => {
-    if (!newCategory || !newLimit) {
+    if (!newCategoryId || !newLimit) {
       toast({ title: "Preencha todos os campos", variant: "destructive" });
       return;
     }
@@ -105,13 +107,13 @@ export default function Budgets() {
     }
     try {
       await upsertBudget.mutateAsync({
-        category: newCategory,
+        categoryId: newCategoryId,
         monthlyLimit: parseFloat(newLimit.replace(',', '.')),
         month: null,
         year: null,
       });
       toast({ title: "Orçamento criado!" });
-      setNewCategory(''); setNewLimit('');
+      setNewCategoryId(''); setNewLimit('');
       setShowNew(false);
     } catch {
       toast({ title: "Erro ao criar orçamento", variant: "destructive" });
@@ -203,7 +205,7 @@ export default function Budgets() {
                         </div>
                       </div>
                       {editingId === budget.id ? (
-                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleSaveEdit(budget.id, budget.category)}>
+                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleSaveEdit(budget.id, budget.categoryId)}>
                           <Check className="h-3 w-3 text-positive" />
                         </Button>
                       ) : (
@@ -275,11 +277,11 @@ export default function Budgets() {
           <div className="mt-6 space-y-4">
             <div>
               <Label>Categoria</Label>
-              <Select value={newCategory} onValueChange={setNewCategory}>
+              <Select value={newCategoryId} onValueChange={setNewCategoryId}>
                 <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
                 <SelectContent>
                   {categories.map(c => (
-                    <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                    <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>

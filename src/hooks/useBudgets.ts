@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/useAuth";
 
 export interface Budget {
   id: string;
+  categoryId: string;
   category: string;
   monthlyLimit: number;
   month?: number | null;
@@ -11,10 +12,31 @@ export interface Budget {
 }
 
 export interface BudgetInput {
-  category: string;
+  categoryId: string;
   monthlyLimit: number;
   month?: number | null;
   year?: number | null;
+}
+
+type RawCategoryField = string | { id: string; name: string; [key: string]: unknown };
+
+interface RawBudget {
+  id: string;
+  categoryId: string;
+  category: RawCategoryField;
+  monthlyLimit: number;
+  month?: number | null;
+  year?: number | null;
+}
+
+function normalizeCategoryName(cat: RawCategoryField): string {
+  return typeof cat === 'string' ? cat : (cat?.name ?? '');
+}
+
+function normalizeCategoryId(raw: RawBudget): string {
+  if (raw.categoryId) return raw.categoryId;
+  const cat = raw.category;
+  return typeof cat === 'object' && cat !== null ? cat.id : '';
 }
 
 export function useBudgets() {
@@ -22,9 +44,13 @@ export function useBudgets() {
 
   return useQuery({
     queryKey: ["budgets", user?.id],
-    queryFn: async () => {
-      // Assuming GET /budgets exists or we will implement it
-      return api.get<Budget[]>("/budgets").catch(() => []);
+    queryFn: async (): Promise<Budget[]> => {
+      const raw = await api.get<RawBudget[]>("/budgets").catch(() => [] as RawBudget[]);
+      return raw.map(b => ({
+        ...b,
+        categoryId: normalizeCategoryId(b),
+        category: normalizeCategoryName(b.category),
+      }));
     },
     enabled: !!user,
   });

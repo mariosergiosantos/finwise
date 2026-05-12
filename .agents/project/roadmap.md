@@ -1,25 +1,25 @@
-# Roadmap And Technical Debt
+# Roadmap e Dívida Técnica
 
-High priority:
+Alta prioridade:
 
-- Secret governance: stronger env validation and production secret handling.
-- AI resilience: retry, backoff, timeout, and circuit breaker decisions.
-- Async jobs: queue-backed processing for uploads, parsing, and expensive AI tasks.
-- Security hardening: ownership checks, logging redaction, rate limits, dependency audit.
+- Governança de secrets: validação de variáveis de ambiente mais robusta e tratamento de secrets em produção.
+- Resiliência de IA: decisões de retry, backoff, timeout e circuit breaker.
+- Jobs assíncronos: processamento com fila para uploads, parsing e tarefas caras de IA.
+- Hardening de segurança: verificações de ownership, redação em logs, rate limits, auditoria de dependências.
 
-Medium priority:
+Média prioridade:
 
-- Database-side aggregation for high-volume analytics reports.
-- Dynamic finance rules based on categories instead of hardcoded names.
-- API contract consistency across modules.
-- Better import status tracking for uploaded files.
+- Agregação no lado do banco para relatórios de analytics de alto volume.
+- Regras financeiras dinâmicas baseadas em categorias em vez de nomes hardcoded.
+- Consistência de contratos de API entre módulos.
+- Melhor rastreamento de status de importação para arquivos enviados.
 
-Low priority:
+Baixa prioridade:
 
-- User profile module beyond auth `me`.
-- Export endpoints for CSV/PDF.
-- Consolidated dashboard endpoint.
+- Módulo de perfil de usuário além do `me` de auth.
+- Endpoints de exportação para CSV/PDF.
+- Endpoint consolidado de dashboard.
 
-Maintenance rule:
+Regra de manutenção:
 
-- Update this file only when roadmap or technical debt changes materially.
+- Atualize este arquivo apenas quando o roadmap ou a dívida técnica mudar materialmente.

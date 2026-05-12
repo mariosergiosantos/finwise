@@ -1,11 +1,11 @@
-# Operational Change Review
+# Revisão de Mudança Operacional
 
-Use for CI, Docker, scripts, metrics, health, and dependencies.
+Use para CI, Docker, scripts, métricas, health e dependências.
 
-- Build and test commands are aligned between local and CI.
-- Runtime env vars are documented and validated.
-- Docker image does not include secrets.
-- Health checks are cheap and non-sensitive.
-- Metrics avoid high-cardinality labels.
-- Logs preserve correlation ID and avoid sensitive values.
-- Dependency changes are intentional and tested.
+- Comandos de build e test estão alinhados entre local e CI.
+- Variáveis de ambiente de runtime estão documentadas e validadas.
+- Imagem Docker não inclui secrets.
+- Health checks são baratos e não expõem informações sensíveis.
+- Métricas evitam labels de alta cardinalidade.
+- Logs preservam o correlation ID e evitam valores sensíveis.
+- Mudanças de dependências são intencionais e testadas.

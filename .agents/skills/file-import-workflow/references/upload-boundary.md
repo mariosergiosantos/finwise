@@ -1,10 +1,10 @@
-# Upload Boundary
+# Fronteira de Upload
 
 Checklist:
 
-- Protected upload routes use `verifyJWT`.
-- Route-level rate limit exists for expensive upload endpoints.
-- Multipart size limits are enforced.
-- Unsupported or missing files return clear client errors.
-- Logs include filename only when safe and never include file contents.
-- MIME type and filename are treated as hints, not trusted proof.
+- Rotas de upload protegidas usam `verifyJWT`.
+- Rate limit por rota existe para endpoints de upload caros.
+- Limites de tamanho multipart são aplicados.
+- Arquivos não suportados ou ausentes retornam erros claros para o cliente.
+- Logs incluem o nome do arquivo apenas quando seguro e nunca incluem conteúdo do arquivo.
+- Tipo MIME e nome do arquivo são tratados como dicas, não como prova confiável.

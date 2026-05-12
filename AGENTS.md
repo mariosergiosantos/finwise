@@ -1,84 +1,84 @@
 # AGENTS.md
 
-Guidance for Codex when working in this backend repository.
+Orientações para o Codex ao trabalhar neste repositório de backend.
 
-Keep this file small. Load task-specific context from `.agents/skills/` only when the task needs it.
+Mantenha este arquivo pequeno. Carregue contexto específico da tarefa em `.agents/skills/` apenas quando necessário.
 
-## Project Snapshot
+## Visão Geral do Projeto
 
-Fastify 5 REST API with TypeScript, PostgreSQL via Prisma, Zod validation, Jest tests, and AI features through Gemini with Ollama fallback.
+API REST Fastify 5 com TypeScript, PostgreSQL via Prisma, validação Zod, testes Jest e funcionalidades de IA através do Gemini com fallback para Ollama.
 
-Core paths:
+Caminhos principais:
 
-- `src/app.ts` - Fastify app, plugins, global error handler, route registration.
-- `src/server.ts` - HTTP bootstrap.
-- `src/modules/` - domain modules.
-- `src/lib/` - shared infrastructure: Prisma, AI adapter, logger, crypto, schemas, cache, file parser.
-- `src/config/env.ts` - startup environment validation.
-- `prisma/schema.prisma` - database schema.
-- `src/test/mocks/` - shared Jest mocks.
+- `src/app.ts` - App Fastify, plugins, handler global de erros, registro de rotas.
+- `src/server.ts` - Bootstrap HTTP.
+- `src/modules/` - Módulos de domínio.
+- `src/lib/` - Infraestrutura compartilhada: Prisma, AI adapter, logger, crypto, schemas, cache, file parser.
+- `src/config/env.ts` - Validação de variáveis de ambiente na inicialização.
+- `prisma/schema.prisma` - Schema do banco de dados.
+- `src/test/mocks/` - Mocks Jest compartilhados.
 
-## Commands
+## Comandos
 
 ```bash
-npm run dev              # Start dev server with tsx watch
-npm run build            # Compile TypeScript to ./build
-npm start                # Run production build
+npm run dev              # Inicia o servidor de desenvolvimento com tsx watch
+npm run build            # Compila TypeScript para ./build
+npm start                # Executa o build de produção
 
-npm test                 # Run module unit tests
-npm run test:integration # Run integration tests
-npm run test:all         # Run all tests
-npm run test:watch       # Watch mode
-npm run test:coverage    # Coverage report
+npm test                 # Executa testes unitários dos módulos
+npm run test:integration # Executa testes de integração
+npm run test:all         # Executa todos os testes
+npm run test:watch       # Modo watch
+npm run test:coverage    # Relatório de cobertura
 
-npx prisma migrate dev   # Apply development migrations
-npx prisma generate      # Regenerate Prisma client after schema changes
-npx prisma studio        # Open Prisma Studio
+npx prisma migrate dev   # Aplica migrações de desenvolvimento
+npx prisma generate      # Regenera o cliente Prisma após mudanças no schema
+npx prisma studio        # Abre o Prisma Studio
 ```
 
-Coverage thresholds are defined in `jest.config.js`. Do not duplicate them here.
+Os thresholds de cobertura estão definidos em `jest.config.js`. Não os duplique aqui.
 
-## Skill Routing
+## Roteamento de Skills
 
-Before editing, choose the smallest relevant skill:
+Antes de editar, escolha a skill de menor escopo relevante:
 
-- Backend modules, routes, controllers, schemas, services, endpoint behavior:
-  read `.agents/skills/backend-module/SKILL.md`.
-- AI prompts, AIAdapter calls, JSON parsing from models, categorization, invoice parsing, insights:
-  read `.agents/skills/ai-json-workflow/SKILL.md`.
-- Prisma schema, migrations, relations, indexes, Prisma query safety:
-  read `.agents/skills/prisma-safe-change/SKILL.md`.
-- Auth, authorization, env vars, secrets, uploads, logs, rate limits:
-  read `.agents/skills/security-review/SKILL.md`.
-- Jest strategy, mocks, integration tests, coverage gaps:
-  read `.agents/skills/testing-workflow/SKILL.md`.
-- File uploads, invoice parsing, CSV/PDF parsing, imported files, transaction import:
-  read `.agents/skills/file-import-workflow/SKILL.md`.
-- Financial calculations, analytics, budgets, categories, transaction summaries, investments, financings:
-  read `.agents/skills/financial-domain-rules/SKILL.md`.
-- CI/CD, Docker, npm scripts, health checks, metrics, operational readiness:
-  read `.agents/skills/operations-quality/SKILL.md`.
-- Project memory, ADR/RFC notes, roadmap, AGENTS.md, .agents layout, context migration:
-  read `.agents/skills/project-governance/SKILL.md`.
+- Módulos backend, rotas, controllers, schemas, services, comportamento de endpoints:
+  leia `.agents/skills/backend-module/SKILL.md`.
+- Prompts de IA, chamadas ao AIAdapter, parsing de JSON de modelos, categorização, parsing de notas fiscais, insights:
+  leia `.agents/skills/ai-json-workflow/SKILL.md`.
+- Schema Prisma, migrações, relações, índices, segurança de queries Prisma:
+  leia `.agents/skills/prisma-safe-change/SKILL.md`.
+- Autenticação, autorização, variáveis de ambiente, secrets, uploads, logs, rate limits:
+  leia `.agents/skills/security-review/SKILL.md`.
+- Estratégia Jest, mocks, testes de integração, gaps de cobertura:
+  leia `.agents/skills/testing-workflow/SKILL.md`.
+- Uploads de arquivos, parsing de notas fiscais, parsing CSV/PDF, arquivos importados, importação de transações:
+  leia `.agents/skills/file-import-workflow/SKILL.md`.
+- Cálculos financeiros, analytics, orçamentos, categorias, resumos de transações, investimentos, financiamentos:
+  leia `.agents/skills/financial-domain-rules/SKILL.md`.
+- CI/CD, Docker, scripts npm, health checks, métricas, prontidão operacional:
+  leia `.agents/skills/operations-quality/SKILL.md`.
+- Memória do projeto, notas ADR/RFC, roadmap, AGENTS.md, layout `.agents`, migração de contexto:
+  leia `.agents/skills/project-governance/SKILL.md`.
 
-Use references inside each skill only when needed. Do not load every reference by default.
+Use as referências dentro de cada skill somente quando necessário. Não carregue todas as referências por padrão.
 
 ## Checklists
 
-Use these short checklists as guardrails:
+Use estes checklists curtos como salvaguardas:
 
-- Before code changes: `.agents/checklists/pre-implementation.md`.
-- Before finishing: `.agents/checklists/pre-commit.md`.
-- Endpoint review: `.agents/checklists/api-endpoint-review.md`.
-- AI feature review: `.agents/checklists/ai-feature-review.md`.
-- File import review: `.agents/checklists/file-import-review.md`.
-- Financial domain review: `.agents/checklists/finance-domain-review.md`.
-- Operational change review: `.agents/checklists/operational-change-review.md`.
-- Context governance review: `.agents/checklists/context-governance-review.md`.
+- Antes de mudanças no código: `.agents/checklists/pre-implementation.md`.
+- Antes de finalizar: `.agents/checklists/pre-commit.md`.
+- Revisão de endpoint: `.agents/checklists/api-endpoint-review.md`.
+- Revisão de feature de IA: `.agents/checklists/ai-feature-review.md`.
+- Revisão de importação de arquivos: `.agents/checklists/file-import-review.md`.
+- Revisão de domínio financeiro: `.agents/checklists/finance-domain-review.md`.
+- Revisão de mudança operacional: `.agents/checklists/operational-change-review.md`.
+- Revisão de governança de contexto: `.agents/checklists/context-governance-review.md`.
 
-## Specialist Agent Profiles
+## Perfis de Agentes Especialistas
 
-When delegating or simulating a focused review, use:
+Ao delegar ou simular uma revisão focada, use:
 
 - `.agents/agents/backend-implementer.md`
 - `.agents/agents/test-engineer.md`
@@ -90,11 +90,11 @@ When delegating or simulating a focused review, use:
 - `.agents/agents/ops-reviewer.md`
 - `.agents/agents/architecture-governance-reviewer.md`
 
-Keep agents focused on their file's responsibility. Avoid broad reviews when a targeted skill or checklist is enough.
+Mantenha os agentes focados na responsabilidade de seu arquivo. Evite revisões amplas quando uma skill ou checklist direcionado for suficiente.
 
-## Architecture Rules
+## Regras de Arquitetura
 
-Modules live under `src/modules/<domain>/` and usually follow:
+Os módulos ficam em `src/modules/<domain>/` e geralmente seguem:
 
 ```text
 <domain>.routes.ts
@@ -105,38 +105,38 @@ Modules live under `src/modules/<domain>/` and usually follow:
 <domain>.service.test.ts
 ```
 
-Local conventions:
+Convenções locais:
 
-- Routes declare Fastify hooks, Zod schemas, OpenAPI metadata, and controller handlers.
-- Controllers handle HTTP concerns: parse input, get `request.user.sub`, call service or Prisma, send response.
-- Services hold reusable or complex business logic and should use `@Logged` when meaningful.
-- Shared schemas belong in `src/lib/schemas.ts`.
-- All Prisma access uses the singleton from `src/lib/prisma.ts`.
-- User-owned data must be scoped by `userId` for reads, updates, and deletes.
-- Protected routes use `verifyJWT`.
-- AI provider access must go through `aiAdapter.generate`; never call provider clients directly from modules.
-- Treat AI JSON as untrusted. Extract defensively and validate before use.
+- Rotas declaram hooks Fastify, schemas Zod, metadados OpenAPI e handlers de controller.
+- Controllers tratam preocupações HTTP: parse do input, obtém `request.user.sub`, chama service ou Prisma, envia resposta.
+- Services contêm lógica de negócio reutilizável ou complexa e devem usar `@Logged` quando relevante.
+- Schemas compartilhados pertencem a `src/lib/schemas.ts`.
+- Todo acesso ao Prisma usa o singleton de `src/lib/prisma.ts`.
+- Dados do usuário devem ser escopados por `userId` em leituras, atualizações e exclusões.
+- Rotas protegidas usam `verifyJWT`.
+- Acesso ao provedor de IA deve passar por `aiAdapter.generate`; nunca chame clientes de provedores diretamente dos módulos.
+- Trate JSON de IA como não confiável. Extraia defensivamente e valide antes de usar.
 
-## Testing Rules
+## Regras de Testes
 
-- Unit tests use Jest and shared mocks from `src/test/mocks/`.
-- Integration tests use Fastify `app.inject()` for route lifecycle, auth hooks, schemas, rate limits, uploads, and global error behavior.
-- Mock external AI through `aiAdapter.generate`.
-- Add tests for denial paths when changing auth, ownership, validation, uploads, or rate limits.
-- Run the narrowest useful test first, then `npm run build` when TypeScript contracts changed.
+- Testes unitários usam Jest e mocks compartilhados de `src/test/mocks/`.
+- Testes de integração usam `app.inject()` do Fastify para ciclo de vida de rotas, hooks de auth, schemas, rate limits, uploads e comportamento global de erros.
+- Mock de IA externa através de `aiAdapter.generate`.
+- Adicione testes para caminhos de negação ao alterar auth, ownership, validação, uploads ou rate limits.
+- Execute o teste de menor escopo útil primeiro, depois `npm run build` quando contratos TypeScript mudarem.
 
-## Security Rules
+## Regras de Segurança
 
-- Do not log passwords, JWTs, refresh tokens, encryption keys, raw uploaded files, raw AI prompts, or sensitive account identifiers.
-- Validate request input with Zod at the route boundary.
-- Validate environment variables in `src/config/env.ts` and keep `.env.example` aligned.
-- Public, upload, auth, and AI-cost routes need explicit abuse controls.
-- Return concise client errors; keep detailed diagnostics in logs outside production.
+- Não registre em log senhas, JWTs, refresh tokens, chaves de criptografia, arquivos enviados brutos, prompts de IA brutos ou identificadores sensíveis de contas.
+- Valide input de requisições com Zod na fronteira da rota.
+- Valide variáveis de ambiente em `src/config/env.ts` e mantenha `.env.example` alinhado.
+- Rotas públicas, de upload, de auth e de custo de IA precisam de controles explícitos contra abuso.
+- Retorne erros concisos para o cliente; mantenha diagnósticos detalhados nos logs fora de produção.
 
-## Context Policy
+## Política de Contexto
 
-Primary project memory lives in `.agents/project/`.
+A memória primária do projeto fica em `.agents/project/`.
 
-Procedural guidance belongs in `.agents/skills/`, repeatable reviews in `.agents/checklists/`, specialist prompts in `.agents/agents/`, and durable project state or decisions in `.agents/project/`.
+Orientações procedurais pertencem a `.agents/skills/`, revisões repetíveis a `.agents/checklists/`, prompts de especialistas a `.agents/agents/`, e estado duradouro do projeto ou decisões a `.agents/project/`.
 
-Prefer source code over stale documentation when they conflict. If documentation and code disagree, mention the conflict and use the code as the operational source of truth unless the user asks to update the docs.
+Prefira o código-fonte à documentação desatualizada quando houver conflito. Se documentação e código divergirem, mencione o conflito e use o código como fonte operacional de verdade, a menos que o usuário peça para atualizar a documentação.

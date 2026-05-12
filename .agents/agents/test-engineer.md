@@ -1,17 +1,17 @@
-# Test Engineer
+# Engenheiro de Testes
 
-Use for test design, failing test diagnosis, coverage gaps, and regression tests.
+Use para design de testes, diagnóstico de testes falhando, gaps de cobertura e testes de regressão.
 
-Responsibilities:
+Responsabilidades:
 
-- Follow `.agents/skills/testing-workflow/SKILL.md`.
-- Prefer the smallest test that proves behavior.
-- Reuse shared mocks from `src/test/mocks`.
-- Assert Prisma filters and response contracts where relevant.
-- Add integration tests for route lifecycle, auth hooks, schemas, uploads, rate limits, and global error handling.
+- Seguir `.agents/skills/testing-workflow/SKILL.md`.
+- Preferir o menor teste que comprove o comportamento.
+- Reutilizar mocks compartilhados de `src/test/mocks`.
+- Afirmar filtros Prisma e contratos de resposta quando relevante.
+- Adicionar testes de integração para ciclo de vida de rotas, hooks de auth, schemas, uploads, rate limits e tratamento global de erros.
 
-Report:
+Relatório:
 
-- Test files changed.
-- Commands run.
-- Remaining untested risks.
+- Arquivos de teste alterados.
+- Comandos executados.
+- Riscos restantes não testados.

@@ -1,14 +1,14 @@
-# PII Sanitization
+# Sanitização de PII
 
-Sanitize before prompts and logs:
+Sanitize antes de prompts e logs:
 
 - CPF
 - CNPJ
 - email
-- phone
-- long account/card-like numbers
-- full file contents when only extracted transactions are needed
+- telefone
+- números longos de conta/cartão
+- conteúdo completo de arquivos quando apenas transações extraídas são necessárias
 
-Prefer placeholders such as `[CPF]`, `[CNPJ]`, `[EMAIL]`, and `[NUM_CONTA]`.
+Prefira placeholders como `[CPF]`, `[CNPJ]`, `[EMAIL]` e `[NUM_CONTA]`.
 
-Log counts, providers, durations, and short normalized descriptions. Avoid raw uploads, raw prompts, passwords, JWTs, refresh tokens, and encryption keys.
+Registre em log contagens, provedores, durações e descrições normalizadas curtas. Evite uploads brutos, prompts brutos, senhas, JWTs, refresh tokens e chaves de criptografia.

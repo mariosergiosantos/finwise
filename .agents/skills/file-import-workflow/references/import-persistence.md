@@ -1,14 +1,14 @@
-# Import Persistence
+# Persistência de Importação
 
-Imported file records:
+Registros de arquivos importados:
 
-- Always include `userId`.
-- Track original filename, file type, status, count, bank, amount, and reference period when available.
-- Keep status transitions explicit if async processing is introduced.
+- Sempre incluem `userId`.
+- Rastreiam nome do arquivo original, tipo de arquivo, status, contagem, banco, valor e período de referência quando disponíveis.
+- Mantenha transições de status explícitas se processamento assíncrono for introduzido.
 
-Transactions:
+Transações:
 
-- Persist with `userId`.
-- Link to `importedFileId` when created from an upload.
-- Resolve category IDs against trusted category records.
-- Continue or fail atomically according to the product decision; test partial-success behavior if retained.
+- Persistir com `userId`.
+- Vincular a `importedFileId` quando criadas a partir de um upload.
+- Resolver IDs de categoria contra registros de categoria confiáveis.
+- Continuar ou falhar atomicamente de acordo com a decisão de produto; teste comportamento de sucesso parcial se mantido.

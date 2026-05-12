@@ -1,11 +1,11 @@
 # Rate Limit
 
-Use route-level rate limits for:
+Use rate limits por rota para:
 
-- Login and register.
-- Refresh token endpoints if abused.
-- File upload and parse endpoints.
-- AI generation endpoints.
-- Expensive analytics endpoints.
+- Login e registro.
+- Endpoints de refresh token se houver abuso.
+- Endpoints de upload e parse de arquivos.
+- Endpoints de geração de IA.
+- Endpoints de analytics caros.
 
-Prefer clear response messages without revealing sensitive state.
+Prefira mensagens de resposta claras sem revelar estado sensível.

@@ -1,11 +1,11 @@
-# Finance Domain Review
+# Revisão de Domínio Financeiro
 
-Use for analytics, budgets, categories, investments, financings, and summaries.
+Use para analytics, orçamentos, categorias, investimentos, financiamentos e resumos.
 
-- Amount units are explicit.
-- Decimal precision is preserved.
-- Date windows are clear and tested.
-- Queries are scoped by `userId`.
-- Expensive analytics reads are bounded.
-- Empty dataset behavior is tested.
-- Category logic avoids brittle display-name matching when metadata exists.
+- Unidades de valor são explícitas.
+- Precisão decimal é preservada.
+- Janelas de data são claras e testadas.
+- Queries são escopadas por `userId`.
+- Leituras de analytics caras são limitadas.
+- Comportamento com dataset vazio é testado.
+- Lógica de categorias evita correspondência frágil por nome de exibição quando metadados existem.

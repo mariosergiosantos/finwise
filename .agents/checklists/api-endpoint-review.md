@@ -1,13 +1,13 @@
-# API Endpoint Review
+# Revisão de Endpoint de API
 
-Use when adding or changing an endpoint.
+Use ao adicionar ou alterar um endpoint.
 
-- Route has `tags`, `summary`, and auth `security` when protected.
-- Protected route registers `verifyJWT`.
-- Body, params, and querystring use Zod schemas.
-- Controller explicitly parses inputs used outside Fastify validation.
-- User-owned records are scoped by `userId`.
-- Create returns 201.
-- Delete returns 204 when successful.
-- Not found, forbidden, conflict, and validation paths are tested when relevant.
-- Swagger descriptions avoid implementation details and secrets.
+- A rota possui `tags`, `summary` e `security` de auth quando protegida.
+- A rota protegida registra `verifyJWT`.
+- Body, params e querystring usam schemas Zod.
+- O controller faz parse explícito dos inputs usados fora da validação do Fastify.
+- Registros do usuário são escopados por `userId`.
+- Create retorna 201.
+- Delete retorna 204 quando bem-sucedido.
+- Caminhos de não encontrado, proibido, conflito e validação são testados quando relevante.
+- Descrições Swagger evitam detalhes de implementação e secrets.

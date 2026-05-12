@@ -1,11 +1,11 @@
-# Context Governance Review
+# Revisão de Governança de Contexto
 
-Use when changing agent memory or documentation.
+Use ao alterar memória de agente ou documentação.
 
-- Default context remains small.
-- Procedural guidance lives in `.agents/skills`.
-- Repeated review steps live in `.agents/checklists`.
-- Durable project state lives in `.agents/project`.
-- Historical details are either migrated into `.agents` or discarded as stale.
-- `AGENTS.md` routes to context instead of duplicating it.
-- Source code wins over stale docs when they conflict.
+- O contexto padrão permanece pequeno.
+- Orientações procedurais ficam em `.agents/skills`.
+- Passos de revisão repetidos ficam em `.agents/checklists`.
+- Estado duradouro do projeto fica em `.agents/project`.
+- Detalhes históricos são migrados para `.agents` ou descartados como desatualizados.
+- `AGENTS.md` roteia para o contexto em vez de duplicá-lo.
+- Código-fonte prevalece sobre documentação desatualizada quando há conflito.

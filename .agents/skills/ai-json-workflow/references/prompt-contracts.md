@@ -1,17 +1,17 @@
-# Prompt Contracts
+# Contratos de Prompt
 
-Prompt requirements:
+Requisitos do prompt:
 
-- State the role briefly.
-- State the input data.
-- State hard constraints, especially "use only these categories" or "do not invent".
-- State the exact JSON shape.
-- For arrays, require stable ordering or an `index` field.
-- For confidence, require a number from 0 to 1.
-- Ask for JSON only, without markdown or explanation.
+- Declare o papel brevemente.
+- Declare os dados de entrada.
+- Declare restrições rígidas, especialmente "use apenas estas categorias" ou "não invente".
+- Declare o formato JSON exato.
+- Para arrays, exija ordenação estável ou um campo `index`.
+- Para confiança, exija um número de 0 a 1.
+- Solicite apenas JSON, sem markdown ou explicação.
 
-Avoid:
+Evite:
 
-- Asking the model to browse or verify facts unless the runtime actually has a browsing-capable tool.
-- Persisting or logging full prompt text.
-- Using natural-language output when code expects JSON.
+- Pedir ao modelo para navegar ou verificar fatos a menos que o runtime tenha uma ferramenta real de recuperação.
+- Persistir ou registrar em log o texto completo do prompt.
+- Usar saída em linguagem natural quando o código espera JSON.

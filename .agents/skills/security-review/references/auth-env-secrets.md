@@ -1,23 +1,23 @@
-# Auth, Env, And Secrets
+# Auth, Variáveis de Ambiente e Secrets
 
 JWT:
 
-- Do not use fallback JWT secrets in production.
-- Sign tokens with stable `sub` and minimal claims.
-- Return 401 for invalid or expired credentials.
+- Não use secrets JWT de fallback em produção.
+- Assine tokens com `sub` estável e claims mínimos.
+- Retorne 401 para credenciais inválidas ou expiradas.
 
 Refresh tokens:
 
-- Store only hashes.
-- Rotate on refresh.
-- Revoke on logout.
+- Armazene apenas hashes.
+- Rotacione no refresh.
+- Revogue no logout.
 
-Environment:
+Ambiente:
 
-- Validate required variables at startup.
-- Keep `.env.example` aligned with `src/config/env.ts`.
-- Never log secret values.
+- Valide variáveis obrigatórias na inicialização.
+- Mantenha `.env.example` alinhado com `src/config/env.ts`.
+- Nunca registre em log valores de secrets.
 
-High-priority consistency check:
+Verificação de consistência de alta prioridade:
 
-- `DATABASE_URL` and `JWT_SECRET` should be validated if the app requires them.
+- `DATABASE_URL` e `JWT_SECRET` devem ser validados se o app os exigir.

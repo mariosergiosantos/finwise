@@ -1,25 +1,25 @@
-# Current State
+# Estado Atual
 
-This file summarizes project state for agents. Verify against source code before relying on details.
+Este arquivo resume o estado do projeto para agentes. Verifique contra o código-fonte antes de confiar nos detalhes.
 
-Implemented areas:
+Áreas implementadas:
 
-- Fastify app with CORS, Helmet, JWT, Multipart, Swagger, rate limit, metrics, health check.
-- Zod route validation with `fastify-type-provider-zod`.
-- Prisma-backed modules for auth, transactions, invoices, analytics, investments, financings, budgets, categories, and imported files.
-- AIAdapter with Gemini and Ollama fallback.
-- Transaction categorization and invoice parsing flows.
-- Period-scoped budgets keyed by user, category, month, and year.
-- Jest unit tests and integration tests with `app.inject()`.
-- Dockerfile and Docker Compose for local PostgreSQL and Redis.
-- GitHub Actions test workflow.
-- OpenAPI/Swagger at `/docs`, Prometheus metrics at `/metrics`, and health check at `/health`.
-- Route-level rate limiting on sensitive public, upload, and AI-cost paths.
+- App Fastify com CORS, Helmet, JWT, Multipart, Swagger, rate limit, métricas e health check.
+- Validação de rotas Zod com `fastify-type-provider-zod`.
+- Módulos backed por Prisma para auth, transações, notas fiscais, analytics, investimentos, financiamentos, orçamentos, categorias e arquivos importados.
+- AIAdapter com Gemini e fallback para Ollama.
+- Fluxos de categorização de transações e parsing de notas fiscais.
+- Orçamentos escopados por período, indexados por usuário, categoria, mês e ano.
+- Testes unitários Jest e testes de integração com `app.inject()`.
+- Dockerfile e Docker Compose para PostgreSQL e Redis locais.
+- Workflow de testes no GitHub Actions.
+- OpenAPI/Swagger em `/docs`, métricas Prometheus em `/metrics` e health check em `/health`.
+- Rate limiting por rota em caminhos sensíveis: públicos, de upload e de custo de IA.
 
-Known improvement areas:
+Áreas de melhoria conhecidas:
 
-- Add retry/backoff or circuit breaker behavior around AI providers.
-- Consider async processing for uploads and expensive AI work.
-- Prefer database-side aggregation for high-volume analytics reports.
-- Reduce hardcoded finance category logic where user-configurable categories exist.
-- Keep documentation and thresholds aligned with `jest.config.js`.
+- Adicionar comportamento de retry/backoff ou circuit breaker em torno dos provedores de IA.
+- Considerar processamento assíncrono para uploads e trabalho caro de IA.
+- Preferir agregação no lado do banco para relatórios de analytics de alto volume.
+- Reduzir lógica financeira hardcoded de categorias onde existem categorias configuráveis pelo usuário.
+- Manter documentação e thresholds alinhados com `jest.config.js`.

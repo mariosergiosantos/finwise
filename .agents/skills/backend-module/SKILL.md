@@ -1,33 +1,33 @@
 ---
 name: backend-module
-description: Use when creating or changing backend modules, Fastify routes, Zod schemas, controllers, services, or module tests in this repository. Applies to tasks under src/modules, shared route schemas, and endpoint behavior.
+description: Use ao criar ou alterar módulos backend, rotas Fastify, schemas Zod, controllers, services ou testes de módulos neste repositório. Aplica-se a tarefas em src/modules, schemas de rota compartilhados e comportamento de endpoints.
 ---
 
-# Backend Module
+# Módulo Backend
 
-Use the existing module shape before adding abstractions.
+Use o formato existente do módulo antes de adicionar abstrações.
 
 ## Workflow
 
-1. Inspect the target module and one similar mature module.
-2. Update shared schemas before controller logic.
-3. Keep routes declarative: hooks, Zod schemas, OpenAPI metadata, controller handler.
-4. Keep controllers focused on HTTP concerns: parse input, get `userId`, call service or Prisma, shape response.
-5. Move reusable or complex business logic into a service.
-6. Scope user-owned data by `userId` in every read/update/delete.
-7. Add or update focused Jest tests.
-8. Run the narrowest useful test command, then `npm run build` for typed changes.
+1. Inspecione o módulo alvo e um módulo maduro similar.
+2. Atualize schemas compartilhados antes da lógica do controller.
+3. Mantenha rotas declarativas: hooks, schemas Zod, metadados OpenAPI, handler do controller.
+4. Mantenha controllers focados em preocupações HTTP: parse do input, obtém `userId`, chama service ou Prisma, formata resposta.
+5. Mova lógica de negócio reutilizável ou complexa para um service.
+6. Escope dados do usuário por `userId` em cada leitura/atualização/exclusão.
+7. Adicione ou atualize testes Jest focados.
+8. Execute o comando de teste de menor escopo útil, depois `npm run build` para mudanças tipadas.
 
-## Required References
+## Referências Obrigatórias
 
-- Read `references/module-pattern.md` when adding a new module or changing module structure.
-- Read `references/route-schema-controller-service.md` when adding or changing endpoints.
-- Read `references/test-pattern.md` when adding or updating tests.
+- Leia `references/module-pattern.md` ao adicionar um novo módulo ou alterar a estrutura do módulo.
+- Leia `references/route-schema-controller-service.md` ao adicionar ou alterar endpoints.
+- Leia `references/test-pattern.md` ao adicionar ou atualizar testes.
 
-## Local Rules
+## Regras Locais
 
-- Import Prisma from `src/lib/prisma`.
-- Use Zod route schemas with `fastify-type-provider-zod`.
-- Protected modules must register `verifyJWT` with `addHook('onRequest', verifyJWT)`.
-- Prefer shared schemas from `src/lib/schemas.ts` for UUID params, pagination, and date ranges.
-- Do not log secrets, tokens, passwords, file contents, or raw AI prompt payloads.
+- Importe o Prisma de `src/lib/prisma`.
+- Use schemas de rota Zod com `fastify-type-provider-zod`.
+- Módulos protegidos devem registrar `verifyJWT` com `addHook('onRequest', verifyJWT)`.
+- Prefira schemas compartilhados de `src/lib/schemas.ts` para params UUID, paginação e intervalos de data.
+- Não registre em log secrets, tokens, senhas, conteúdo de arquivos ou payloads brutos de prompt de IA.

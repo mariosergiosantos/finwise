@@ -1,14 +1,14 @@
 # Mocks
 
-Shared mock locations:
+Localizações de mocks compartilhados:
 
 - `src/test/mocks/prisma.mock.ts`
 - `src/test/mocks/fastify.mock.ts`
 - `src/test/mocks/ai-adapter.mock.ts`
 
-Guidelines:
+Diretrizes:
 
-- Reset mocks in `beforeEach`.
-- Mock only the model methods used by the test.
-- Prefer realistic IDs, dates, and decimal-like values.
-- Test invalid and empty cases, not only success.
+- Resete mocks no `beforeEach`.
+- Faça mock apenas dos métodos do modelo usados pelo teste.
+- Prefira IDs, datas e valores decimais realistas.
+- Teste casos inválidos e vazios, não apenas sucesso.

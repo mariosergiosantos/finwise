@@ -1,14 +1,14 @@
-# User Ownership Rules
+# Regras de Ownership do Usuário
 
-For user-owned records:
+Para registros do usuário:
 
-- Read single: `findFirst({ where: { id, userId } })` or a compound unique if it exists.
-- Update: first verify ownership, then update by safe unique identifier.
-- Delete: first verify ownership, then delete.
-- List: always include `userId` in `where`.
+- Leitura individual: `findFirst({ where: { id, userId } })` ou um unique composto se existir.
+- Atualização: primeiro verifique ownership, depois atualize por identificador único seguro.
+- Exclusão: primeiro verifique ownership, depois exclua.
+- Listagem: sempre inclua `userId` no `where`.
 
-Avoid:
+Evite:
 
-- `findUnique({ where: { id, userId } })` unless Prisma has a matching compound unique.
-- `update({ where: { id } })` after trusting request params.
-- `delete({ where: { id } })` without prior ownership validation.
+- `findUnique({ where: { id, userId } })` a menos que o Prisma tenha um unique composto correspondente.
+- `update({ where: { id } })` após confiar em params da requisição.
+- `delete({ where: { id } })` sem validação prévia de ownership.

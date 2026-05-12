@@ -1,22 +1,22 @@
 ---
 name: financial-domain-rules
-description: Use when changing financial calculations, analytics, budgets, categories, transaction amounts, summaries, dashboard stats, 50-30-20 rules, investments, financings, or money/date behavior.
+description: Use ao alterar cálculos financeiros, analytics, orçamentos, categorias, valores de transações, resumos, estatísticas do dashboard, regra 50-30-20, investimentos, financiamentos ou comportamento de valores monetários/datas.
 ---
 
-# Financial Domain Rules
+# Regras de Domínio Financeiro
 
-Financial behavior must be explicit about money units, date windows, and category semantics.
+Comportamentos financeiros devem ser explícitos quanto a unidades monetárias, janelas de data e semântica de categorias.
 
 ## Workflow
 
-1. Identify whether values are stored in reais/Decimal or converted for API output.
-2. Confirm date field semantics: transaction date, billing date, start date, end date, month/year filters.
-3. Avoid hardcoded categories when category IDs or rule types can represent the rule.
-4. Bound analytics queries by user and date window.
-5. Test edge cases: zero values, empty periods, income vs expense, month boundaries, paid-off financing, redeemed investments.
+1. Identifique se os valores são armazenados em reais/Decimal ou convertidos para saída da API.
+2. Confirme a semântica dos campos de data: data da transação, data de faturamento, data de início, data de fim, filtros de mês/ano.
+3. Evite categorias hardcoded quando IDs de categoria ou tipos de regra podem representar a regra.
+4. Limite queries de analytics por usuário e janela de data.
+5. Teste casos extremos: valores zero, períodos vazios, receita vs despesa, fronteiras de mês, financiamento quitado, investimentos resgatados.
 
-## Required References
+## Referências Obrigatórias
 
-- Read `references/money-and-dates.md` for amount/date behavior.
-- Read `references/categories-budgets.md` for category and budget rules.
-- Read `references/analytics.md` for analytics query and summary behavior.
+- Leia `references/money-and-dates.md` para comportamento de valores/datas.
+- Leia `references/categories-budgets.md` para regras de categorias e orçamentos.
+- Leia `references/analytics.md` para comportamento de query de analytics e resumos.

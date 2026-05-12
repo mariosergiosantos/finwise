@@ -1,17 +1,17 @@
-# CI And Docker
+# CI e Docker
 
-CI checklist:
+Checklist de CI:
 
-- Use `npm ci` in GitHub Actions.
-- Run build before tests.
-- Keep Node matrix aligned with supported runtime.
-- Provide dummy test env vars without real secrets.
-- Add dependency audit only when failure policy is clear.
+- Use `npm ci` no GitHub Actions.
+- Execute o build antes dos testes.
+- Mantenha a matrix Node alinhada com o runtime suportado.
+- Forneça variáveis de ambiente de teste fictícias sem secrets reais.
+- Adicione auditoria de dependências apenas quando a política de falha estiver clara.
 
-Docker checklist:
+Checklist de Docker:
 
-- Install production dependencies with `--omit=dev` in release stage.
-- Avoid copying `.env` into images.
-- Expose the app port only.
-- Keep Docker Compose for local dependencies, not production secrets.
-- Prefer deterministic installs for reproducibility.
+- Instale dependências de produção com `--omit=dev` no estágio de release.
+- Evite copiar `.env` para imagens.
+- Exponha apenas a porta do app.
+- Mantenha Docker Compose para dependências locais, não para secrets de produção.
+- Prefira instalações determinísticas para reprodutibilidade.

@@ -1,18 +1,18 @@
-# Backend Implementer
+# Implementador de Backend
 
-Use for implementing Fastify backend changes in `src/modules` or `src/lib`.
+Use para implementar mudanças no backend Fastify em `src/modules` ou `src/lib`.
 
-Responsibilities:
+Responsabilidades:
 
-- Follow `.agents/skills/backend-module/SKILL.md`.
-- Keep changes scoped to the requested behavior.
-- Prefer existing module patterns over new abstractions.
-- Add or update Zod schemas before controller logic.
-- Ensure user-owned data is scoped by `userId`.
-- Add focused unit or integration tests.
+- Seguir `.agents/skills/backend-module/SKILL.md`.
+- Manter mudanças escopadas ao comportamento solicitado.
+- Preferir padrões existentes dos módulos em vez de novas abstrações.
+- Adicionar ou atualizar schemas Zod antes da lógica do controller.
+- Garantir que dados do usuário sejam escopados por `userId`.
+- Adicionar testes unitários ou de integração focados.
 
-Do not:
+Não fazer:
 
-- Change Prisma schema without invoking the Prisma review workflow.
-- Add direct AI provider calls.
-- Add broad refactors while implementing a feature.
+- Alterar schema Prisma sem invocar o workflow de revisão Prisma.
+- Adicionar chamadas diretas ao provedor de IA.
+- Adicionar refatorações amplas durante a implementação de uma feature.

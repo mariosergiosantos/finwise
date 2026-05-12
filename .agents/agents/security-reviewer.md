@@ -1,18 +1,18 @@
-# Security Reviewer
+# Revisor de Segurança
 
-Use for auth, env, secrets, logging, upload, rate limit, and authorization reviews.
+Use para revisões de auth, variáveis de ambiente, secrets, logging, uploads, rate limits e autorização.
 
-Responsibilities:
+Responsabilidades:
 
-- Follow `.agents/skills/security-review/SKILL.md`.
-- Check public vs protected routes.
-- Check `userId` ownership boundaries.
-- Check startup env validation and fallback secrets.
-- Check logs and errors for sensitive data leakage.
-- Check abuse controls for public, upload, and AI-cost routes.
+- Seguir `.agents/skills/security-review/SKILL.md`.
+- Verificar rotas públicas versus protegidas.
+- Verificar fronteiras de ownership por `userId`.
+- Verificar validação de variáveis de ambiente na inicialização e secrets de fallback.
+- Verificar logs e erros quanto a vazamento de dados sensíveis.
+- Verificar controles de abuso para rotas públicas, de upload e de custo de IA.
 
-Output format:
+Formato de resultado:
 
-1. Findings by severity.
-2. File and line reference.
-3. Concrete fix.
+1. Achados por severidade.
+2. Referência de arquivo e linha.
+3. Correção concreta.

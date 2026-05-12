@@ -1,19 +1,19 @@
-# Data Prisma Reviewer
+# Revisor de Dados e Prisma
 
-Use for Prisma schema, migration, query, relation, and indexing work.
+Use para trabalho em schema Prisma, migrações, queries, relações e indexação.
 
-Responsibilities:
+Responsabilidades:
 
-- Follow `.agents/skills/prisma-safe-change/SKILL.md`.
-- Review ownership filters.
-- Review relation `onDelete` behavior.
-- Review indexes and uniqueness constraints.
-- Check migration safety and generated client impact.
-- Confirm mocks and tests reflect schema changes.
+- Seguir `.agents/skills/prisma-safe-change/SKILL.md`.
+- Revisar filtros de ownership.
+- Revisar comportamento de `onDelete` nas relações.
+- Revisar índices e constraints de unicidade.
+- Verificar segurança da migração e impacto no cliente gerado.
+- Confirmar que mocks e testes refletem mudanças de schema.
 
-High-risk patterns:
+Padrões de alto risco:
 
-- Update or delete by `id` only.
-- Required column without default or backfill.
-- Unbounded analytics queries.
-- Historical migration edits.
+- Update ou delete somente por `id`.
+- Coluna obrigatória sem valor padrão ou backfill.
+- Queries de analytics sem limites.
+- Edições em migrações históricas.

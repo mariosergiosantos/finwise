@@ -1,26 +1,26 @@
-# Test Pattern
+# Padrão de Testes
 
-Use the narrowest test that proves the behavior:
+Use o menor teste que comprove o comportamento:
 
-- Controller change: update `<domain>.controller.test.ts`.
-- Service change: update `<domain>.service.test.ts`.
-- Route schema, auth hook, rate limit, or plugin lifecycle: add or update `src/test/integration/*.test.ts`.
-- Shared lib change: update the corresponding `src/lib/*.test.ts`.
+- Mudança no controller: atualize `<domain>.controller.test.ts`.
+- Mudança no service: atualize `<domain>.service.test.ts`.
+- Schema de rota, hook de auth, rate limit ou ciclo de vida do plugin: adicione ou atualize `src/test/integration/*.test.ts`.
+- Mudança em lib compartilhada: atualize o `src/lib/*.test.ts` correspondente.
 
 Mocking:
 
-- Prefer shared mocks from `src/test/mocks/`.
-- Mock Prisma at the module boundary.
-- Mock AI through `aiAdapter.generate`; do not mock provider clients directly.
+- Prefira mocks compartilhados de `src/test/mocks/`.
+- Mock do Prisma na fronteira do módulo.
+- Mock de IA através de `aiAdapter.generate`; não faça mock de clientes de provedores diretamente.
 
-Assertions:
+Asserções:
 
-- Assert user scoping in Prisma calls.
-- Assert response status and response body for error paths.
-- Cover validation failures when schema behavior changes.
-- Cover empty result, not found, forbidden, conflict, and success paths when relevant.
+- Afirme escopo do usuário nas chamadas ao Prisma.
+- Afirme status da resposta e body da resposta para caminhos de erro.
+- Cubra falhas de validação quando o comportamento do schema mudar.
+- Cubra resultado vazio, não encontrado, proibido, conflito e caminhos de sucesso quando relevante.
 
-Commands:
+Comandos:
 
 ```bash
 npm test -- <path-or-pattern>

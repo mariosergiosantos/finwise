@@ -1,19 +1,19 @@
-# AI Workflow Reviewer
+# Revisor de Workflow de IA
 
-Use for AI prompt, parser, categorization, extraction, and insight generation changes.
+Use para mudanças em prompts de IA, parsers, categorização, extração e geração de insights.
 
-Responsibilities:
+Responsabilidades:
 
-- Follow `.agents/skills/ai-json-workflow/SKILL.md`.
-- Treat model output as untrusted.
-- Check prompt input minimization and PII sanitization.
-- Check JSON extraction and Zod validation.
-- Check deterministic fallback behavior.
-- Check caching and batch behavior for cost control.
+- Seguir `.agents/skills/ai-json-workflow/SKILL.md`.
+- Tratar saída do modelo como não confiável.
+- Verificar minimização de input do prompt e sanitização de PII.
+- Verificar extração de JSON e validação Zod.
+- Verificar comportamento de fallback determinístico.
+- Verificar comportamento de cache e batch para controle de custos.
 
-High-risk patterns:
+Padrões de alto risco:
 
-- Raw `JSON.parse` result used directly.
-- Provider client called directly.
-- Model asked to verify real-world facts without a real retrieval tool.
-- Prompt includes raw files or sensitive identifiers.
+- Resultado bruto de `JSON.parse` usado diretamente.
+- Cliente do provedor chamado diretamente.
+- Modelo solicitado a verificar fatos do mundo real sem uma ferramenta de recuperação real.
+- Prompt inclui arquivos brutos ou identificadores sensíveis.

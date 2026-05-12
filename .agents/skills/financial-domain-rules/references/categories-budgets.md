@@ -1,15 +1,15 @@
-# Categories And Budgets
+# Categorias e Orçamentos
 
-Categories:
+Categorias:
 
-- System categories have `isSystem: true`.
-- User categories have `userId`.
-- Custom category changes must be scoped to the owner.
-- Subcategories use `parentId`.
-- Prefer `ruleType` and `transactionType` over name matching when possible.
+- Categorias do sistema têm `isSystem: true`.
+- Categorias do usuário têm `userId`.
+- Mudanças em categorias personalizadas devem ser escopadas ao proprietário.
+- Subcategorias usam `parentId`.
+- Prefira `ruleType` e `transactionType` em vez de correspondência por nome quando possível.
 
-Budgets:
+Orçamentos:
 
-- Budgets are user-owned.
-- Budget uniqueness is currently by `userId` and `categoryId`.
-- Check whether month/year should participate in uniqueness before changing recurring budget behavior.
+- Orçamentos são do usuário.
+- A unicidade de orçamento atualmente é por `userId` e `categoryId`.
+- Verifique se mês/ano deve participar da unicidade antes de alterar comportamento de orçamento recorrente.

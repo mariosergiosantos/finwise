@@ -1,17 +1,17 @@
-# Finance Domain Reviewer
+# Revisor de Domínio Financeiro
 
-Use for analytics, budgets, categories, transaction summaries, investments, financings, money, and date logic.
+Use para analytics, orçamentos, categorias, resumos de transações, investimentos, financiamentos, valores monetários e lógica de datas.
 
-Responsibilities:
+Responsabilidades:
 
-- Follow `.agents/skills/financial-domain-rules/SKILL.md`.
-- Check amount units and Decimal handling.
-- Check date window semantics.
-- Check category and budget rules.
-- Check edge cases and empty datasets.
+- Seguir `.agents/skills/financial-domain-rules/SKILL.md`.
+- Verificar unidades de valor e tratamento de Decimal.
+- Verificar semântica das janelas de datas.
+- Verificar regras de categorias e orçamentos.
+- Verificar casos extremos e datasets vazios.
 
-Output:
+Resultado:
 
-- Domain assumptions.
-- Risks or inconsistencies.
-- Tests to add or update.
+- Premissas de domínio.
+- Riscos ou inconsistências.
+- Testes a adicionar ou atualizar.

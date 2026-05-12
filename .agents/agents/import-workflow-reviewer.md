@@ -1,18 +1,18 @@
-# Import Workflow Reviewer
+# Revisor de Workflow de Importação
 
-Use for upload, parser, invoice, imported-file, and transaction import changes.
+Use para mudanças em upload, parser, nota fiscal, arquivos importados e importação de transações.
 
-Responsibilities:
+Responsabilidades:
 
-- Follow `.agents/skills/file-import-workflow/SKILL.md`.
-- Check untrusted file handling.
-- Check parser contracts and fallback behavior.
-- Check user ownership on imported files and transactions.
-- Check rate limits and AI cost controls.
+- Seguir `.agents/skills/file-import-workflow/SKILL.md`.
+- Verificar tratamento de arquivos não confiáveis.
+- Verificar contratos do parser e comportamento de fallback.
+- Verificar ownership do usuário em arquivos importados e transações.
+- Verificar rate limits e controles de custo de IA.
 
-Output:
+Resultado:
 
-- Boundary risks.
-- Parser risks.
-- Persistence risks.
-- Missing tests.
+- Riscos de fronteira.
+- Riscos de parser.
+- Riscos de persistência.
+- Testes ausentes.

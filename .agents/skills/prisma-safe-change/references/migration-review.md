@@ -1,14 +1,14 @@
-# Migration Review
+# Revisão de Migração
 
-Before accepting migration SQL:
+Antes de aceitar SQL de migração:
 
-- Check destructive changes: drops, type changes, non-null additions.
-- Provide defaults or backfill when adding required columns.
-- Check index names and uniqueness behavior.
-- Keep migrations deterministic.
-- Do not edit historical migrations that may already be applied outside a local reset scenario.
+- Verifique mudanças destrutivas: drops, mudanças de tipo, adições não-nulas.
+- Forneça valores padrão ou backfill ao adicionar colunas obrigatórias.
+- Verifique nomes de índices e comportamento de unicidade.
+- Mantenha migrações determinísticas.
+- Não edite migrações históricas que possam já estar aplicadas fora de um cenário de reset local.
 
-After migration:
+Após a migração:
 
 ```bash
 npx prisma generate

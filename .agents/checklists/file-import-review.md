@@ -1,11 +1,11 @@
-# File Import Review
+# Revisão de Importação de Arquivos
 
-Use for uploads, parsers, imported files, and transaction import.
+Use para uploads, parsers, arquivos importados e importação de transações.
 
-- Protected upload routes use JWT.
-- Upload endpoints have file size limits and rate limits.
-- Parser handles empty, invalid, unsupported, PDF, and CSV inputs.
-- Raw file contents are never logged.
-- Imported file and transaction records include `userId`.
-- Category IDs are resolved against trusted local categories.
-- Partial success or atomic failure behavior is explicit and tested.
+- Rotas de upload protegidas usam JWT.
+- Endpoints de upload têm limites de tamanho de arquivo e rate limits.
+- O parser trata inputs vazios, inválidos, não suportados, PDF e CSV.
+- Conteúdo bruto de arquivos nunca é registrado em log.
+- Registros de arquivos importados e transações incluem `userId`.
+- IDs de categoria são resolvidos contra categorias locais confiáveis.
+- Comportamento de sucesso parcial ou falha atômica é explícito e testado.

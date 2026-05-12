@@ -1,23 +1,23 @@
 ---
 name: testing-workflow
-description: Use when adding, fixing, selecting, or reviewing Jest tests, integration tests, mocks, coverage gaps, or validation strategy in this backend.
+description: Use ao adicionar, corrigir, selecionar ou revisar testes Jest, testes de integração, mocks, gaps de cobertura ou estratégia de validação neste backend.
 ---
 
-# Testing Workflow
+# Workflow de Testes
 
-Pick tests based on the behavior boundary, not file count.
+Escolha testes com base na fronteira de comportamento, não na contagem de arquivos.
 
 ## Workflow
 
-1. Identify the changed behavior.
-2. Choose unit, integration, or both.
-3. Reuse shared mocks.
-4. Assert observable behavior and critical internal contracts.
-5. Cover the highest-risk failure path.
-6. Run the narrowest useful command.
+1. Identifique o comportamento alterado.
+2. Escolha teste unitário, de integração, ou ambos.
+3. Reutilize mocks compartilhados.
+4. Afirme comportamento observável e contratos internos críticos.
+5. Cubra o caminho de falha de maior risco.
+6. Execute o comando de menor escopo útil.
 
-## Required References
+## Referências Obrigatórias
 
-- Read `references/unit-tests.md` for controller, service, and lib tests.
-- Read `references/integration-tests.md` for Fastify lifecycle tests.
-- Read `references/mocks.md` for mock conventions.
+- Leia `references/unit-tests.md` para testes de controller, service e lib.
+- Leia `references/integration-tests.md` para testes de ciclo de vida Fastify.
+- Leia `references/mocks.md` para convenções de mock.

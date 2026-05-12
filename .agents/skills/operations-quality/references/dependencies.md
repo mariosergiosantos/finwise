@@ -1,14 +1,14 @@
-# Dependencies
+# Dependências
 
-Before adding a dependency:
+Antes de adicionar uma dependência:
 
-- Check whether the existing stack already solves the problem.
-- Prefer maintained, typed packages with low transitive risk.
-- Avoid adding large frameworks for small utilities.
-- Add tests around wrapper code, not package internals.
-- Update lockfile intentionally.
+- Verifique se o stack existente já resolve o problema.
+- Prefira pacotes mantidos e tipados com baixo risco transitivo.
+- Evite adicionar frameworks grandes para utilitários pequenos.
+- Adicione testes em torno do código wrapper, não internals do pacote.
+- Atualize o lockfile intencionalmente.
 
-Security:
+Segurança:
 
-- Run `npm audit` when changing dependency surfaces if network access is available.
-- Treat audit output as triage, not automatic refactor instruction.
+- Execute `npm audit` ao alterar superfícies de dependências se acesso à rede estiver disponível.
+- Trate a saída de auditoria como triagem, não como instrução automática de refatoração.

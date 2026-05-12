@@ -1,12 +1,12 @@
-# Integration Tests
+# Testes de Integração
 
-Use `app.inject()` tests when changing:
+Use testes com `app.inject()` ao alterar:
 
-- route registration
-- Zod route schemas
-- auth hooks
+- registro de rotas
+- schemas de rota Zod
+- hooks de auth
 - rate limits
-- multipart upload behavior
-- global error handler behavior
+- comportamento de upload multipart
+- comportamento do handler global de erros
 
-Keep integration fixtures small. Mock external data and AI at the boundary unless the test explicitly needs the real integration.
+Mantenha fixtures de integração pequenas. Faça mock de dados externos e IA na fronteira, a menos que o teste precise explicitamente da integração real.

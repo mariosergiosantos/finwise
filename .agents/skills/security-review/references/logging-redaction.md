@@ -1,24 +1,24 @@
-# Logging And Redaction
+# Logging e Redação
 
-Allowed log fields:
+Campos permitidos nos logs:
 
 - `userId`
 - `correlationId`
-- route and method
-- counts
-- durations
-- provider names
+- rota e método
+- contagens
+- durações
+- nomes de provedores
 - status codes
 
-Avoid logging:
+Evite registrar em log:
 
-- passwords
+- senhas
 - JWTs
 - refresh tokens
-- encryption keys
-- raw file contents
-- full AI prompts
-- bank account numbers
-- CPF/CNPJ unless masked
+- chaves de criptografia
+- conteúdo bruto de arquivos
+- prompts completos de IA
+- números de conta bancária
+- CPF/CNPJ a menos que mascarados
 
-Errors returned to clients should be concise. Detailed stack traces stay in server logs outside production.
+Erros retornados aos clientes devem ser concisos. Stack traces detalhados ficam nos logs do servidor fora de produção.

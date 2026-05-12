@@ -1,25 +1,25 @@
 ---
 name: project-governance
-description: Use when updating project memory, ADR/RFC decisions, roadmap, AGENTS.md, .agents structure, context migration, or architecture-governance documentation.
+description: Use ao atualizar memória do projeto, decisões ADR/RFC, roadmap, AGENTS.md, estrutura .agents, migração de contexto ou documentação de governança de arquitetura.
 ---
 
-# Project Governance
+# Governança do Projeto
 
-Keep durable project memory concise, current, and easy for agents to route.
+Mantenha a memória duradoura do projeto concisa, atualizada e fácil de rotear para agentes.
 
 ## Workflow
 
-1. Check `AGENTS.md` for routing impact.
-2. Read only the relevant files under `.agents/project/`.
-3. Update skills when the guidance is procedural.
-4. Update checklists when the guidance is a repeatable review.
-5. Update `.agents/project/` when the guidance is project state, roadmap, or architecture principle.
-6. Route durable information into `.agents` according to the context policy.
+1. Verifique `AGENTS.md` quanto ao impacto no roteamento.
+2. Leia apenas os arquivos relevantes em `.agents/project/`.
+3. Atualize skills quando a orientação for procedural.
+4. Atualize checklists quando a orientação for uma revisão repetível.
+5. Atualize `.agents/project/` quando a orientação for estado do projeto, roadmap ou princípio de arquitetura.
+6. Roteie informações duradouras para `.agents` de acordo com a política de contexto.
 
-## Required References
+## Referências Obrigatórias
 
-- Read `.agents/project/context-policy.md` when changing context layout.
-- Read `.agents/project/architecture-principles.md` for architecture decisions.
-- Read `.agents/project/decisions.md` for accepted project decisions.
-- Read `.agents/project/current-state.md` for current project state.
-- Read `.agents/project/roadmap.md` for technical debt and roadmap changes.
+- Leia `.agents/project/context-policy.md` ao alterar o layout de contexto.
+- Leia `.agents/project/architecture-principles.md` para decisões de arquitetura.
+- Leia `.agents/project/decisions.md` para decisões aceitas do projeto.
+- Leia `.agents/project/current-state.md` para o estado atual do projeto.
+- Leia `.agents/project/roadmap.md` para mudanças de dívida técnica e roadmap.

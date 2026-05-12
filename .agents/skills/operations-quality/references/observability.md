@@ -1,18 +1,18 @@
-# Observability
+# Observabilidade
 
 Health:
 
-- `/health` should verify critical dependencies cheaply.
-- Return enough status for operators without leaking secrets.
+- `/health` deve verificar dependências críticas de forma barata.
+- Retorne status suficiente para operadores sem vazar secrets.
 
-Metrics:
+Métricas:
 
-- Keep `/metrics` available for Prometheus.
-- Avoid high-cardinality labels such as raw user IDs, descriptions, or file names.
+- Mantenha `/metrics` disponível para Prometheus.
+- Evite labels de alta cardinalidade como IDs brutos de usuário, descrições ou nomes de arquivos.
 
 Logs:
 
-- Use structured Pino logs.
-- Preserve correlation ID propagation.
-- Log provider, duration, counts, and status codes.
-- Do not log secrets, raw files, raw prompts, or tokens.
+- Use logs estruturados Pino.
+- Preserve a propagação do correlation ID.
+- Registre em log provedor, duração, contagens e status codes.
+- Não registre em log secrets, arquivos brutos, prompts brutos ou tokens.

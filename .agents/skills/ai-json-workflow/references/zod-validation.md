@@ -1,6 +1,6 @@
-# Zod Validation For AI Output
+# Validação Zod para Saída de IA
 
-Use a schema near the consumer code:
+Use um schema próximo ao código consumidor:
 
 ```ts
 const aiResultSchema = z.object({
@@ -10,13 +10,13 @@ const aiResultSchema = z.object({
 });
 ```
 
-Recommended parse flow:
+Fluxo de parse recomendado:
 
-1. Locate JSON boundaries.
-2. `JSON.parse` inside `try/catch`.
-3. Validate with `schema.safeParse`.
-4. Log a concise warning on failure.
-5. Return a conservative fallback.
+1. Localize os delimitadores JSON.
+2. `JSON.parse` dentro de `try/catch`.
+3. Valide com `schema.safeParse`.
+4. Registre um aviso conciso em caso de falha.
+5. Retorne um fallback conservador.
 
-Do not trust IDs, categories, dates, amounts, or confidence values directly from the model.
-Resolve IDs against database-backed allowed values whenever possible.
+Não confie em IDs, categorias, datas, valores ou scores de confiança diretamente do modelo.
+Resolva IDs contra valores permitidos do banco de dados sempre que possível.

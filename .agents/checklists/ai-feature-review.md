@@ -1,12 +1,12 @@
-# AI Feature Review
+# Revisão de Feature de IA
 
-Use when adding or changing an AI-powered flow.
+Use ao adicionar ou alterar um fluxo com IA.
 
-- Prompt contains only sanitized necessary input.
-- Provider is accessed through `aiAdapter.generate`.
-- JSON output has one explicit schema.
-- Parsed output is validated with Zod.
-- IDs and categories are resolved against trusted local data.
-- Failure returns a conservative fallback.
-- Tests cover valid JSON, invalid JSON, provider failure, and low confidence.
-- Logs include provider, duration, counts, and concise context only.
+- O prompt contém apenas o input necessário sanitizado.
+- O provedor é acessado através de `aiAdapter.generate`.
+- A saída JSON tem um schema explícito.
+- A saída parseada é validada com Zod.
+- IDs e categorias são resolvidos contra dados locais confiáveis.
+- Falha retorna um fallback conservador.
+- Testes cobrem JSON válido, JSON inválido, falha do provedor e baixa confiança.
+- Logs incluem provedor, duração, contagens e contexto conciso apenas.

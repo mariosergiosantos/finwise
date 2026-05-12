@@ -1,23 +1,23 @@
 ---
 name: operations-quality
-description: Use when changing CI/CD, Docker, docker-compose, health checks, metrics, logging infrastructure, dependency audit, Node versions, npm scripts, or operational readiness.
+description: Use ao alterar CI/CD, Docker, docker-compose, health checks, métricas, infraestrutura de logging, auditoria de dependências, versões do Node, scripts npm ou prontidão operacional.
 ---
 
-# Operations Quality
+# Qualidade Operacional
 
-Operational changes must be reproducible, observable, and safe by default.
+Mudanças operacionais devem ser reproduzíveis, observáveis e seguras por padrão.
 
 ## Workflow
 
-1. Inspect `package.json`, Docker files, CI workflow, and relevant app plugin setup.
-2. Keep local dev and CI commands aligned.
-3. Check env vars required by build, tests, runtime, Prisma, Redis, and AI.
-4. Preserve `/health`, `/metrics`, and structured logging behavior.
-5. Add tests for behavior that can be verified with `app.inject()`.
-6. Run `npm run build` and the narrowest relevant test command.
+1. Inspecione `package.json`, arquivos Docker, workflow CI e configuração relevante de plugins do app.
+2. Mantenha comandos locais de desenvolvimento e CI alinhados.
+3. Verifique variáveis de ambiente necessárias para build, testes, runtime, Prisma, Redis e IA.
+4. Preserve o comportamento de `/health`, `/metrics` e logging estruturado.
+5. Adicione testes para comportamento verificável com `app.inject()`.
+6. Execute `npm run build` e o comando de teste de menor escopo relevante.
 
-## Required References
+## Referências Obrigatórias
 
-- Read `references/ci-docker.md` for CI and container changes.
-- Read `references/observability.md` for health, metrics, and logging changes.
-- Read `references/dependencies.md` for package and audit changes.
+- Leia `references/ci-docker.md` para mudanças em CI e containers.
+- Leia `references/observability.md` para mudanças em health, métricas e logging.
+- Leia `references/dependencies.md` para mudanças em pacotes e auditorias.

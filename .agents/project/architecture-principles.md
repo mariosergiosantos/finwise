@@ -1,35 +1,35 @@
-# Architecture Principles
+# Princípios de Arquitetura
 
-Use this as the concise architecture reference. Prefer source code when this file and implementation disagree.
+Use como referência concisa de arquitetura. Prefira o código-fonte quando este arquivo e a implementação divergirem.
 
-Core decisions:
+Decisões principais:
 
-- Runtime: Node.js with TypeScript strict mode.
-- HTTP framework: Fastify.
-- Validation: Zod with `fastify-type-provider-zod`.
-- Persistence: PostgreSQL through Prisma.
-- Cache/volatile state: Redis only for cache, session-like state, or background workflow support.
-- Architecture style: modular monolith by business domain.
-- API style: REST JSON with OpenAPI/Swagger generated from route schemas.
-- Observability: Pino structured logs, correlation ID, Prometheus metrics at `/metrics`.
-- Security: JWT auth, strict input validation, Helmet headers, no committed secrets.
-- AI: Gemini primary with Ollama fallback through `AIAdapter`.
-- Containers: Docker for runtime packaging; Docker Compose for local dependencies.
-- CI quality gate: build and tests must stay aligned with `package.json` and `jest.config.js`.
+- Runtime: Node.js com TypeScript no modo strict.
+- Framework HTTP: Fastify.
+- Validação: Zod com `fastify-type-provider-zod`.
+- Persistência: PostgreSQL através do Prisma.
+- Cache/estado volátil: Redis somente para cache, estado de sessão ou suporte a workflows em background.
+- Estilo de arquitetura: monólito modular por domínio de negócio.
+- Estilo de API: REST JSON com OpenAPI/Swagger gerado a partir dos schemas de rota.
+- Observabilidade: logs estruturados Pino, correlation ID, métricas Prometheus em `/metrics`.
+- Segurança: autenticação JWT, validação estrita de input, headers Helmet, nenhum secret commitado.
+- IA: Gemini como primário com fallback para Ollama através do `AIAdapter`.
+- Containers: Docker para empacotamento de runtime; Docker Compose para dependências locais.
+- Gate de qualidade CI: build e testes devem permanecer alinhados com `package.json` e `jest.config.js`.
 
-Module boundary:
+Fronteira de módulo:
 
-- Routes are transport declarations.
-- Controllers handle HTTP concerns.
-- Services hold business rules and external coordination.
-- Shared adapters/providers live in `src/lib`.
+- Rotas são declarações de transporte.
+- Controllers tratam preocupações HTTP.
+- Services contêm regras de negócio e coordenação externa.
+- Adapters/providers compartilhados ficam em `src/lib`.
 
-Operational rules:
+Regras operacionais:
 
-- Do not use provider clients directly from modules.
-- Do not use `console.log/error/warn` in application code; use structured logging.
-- Keep secrets in environment or secret manager, never in source control.
+- Não usar clientes de provedores diretamente dos módulos.
+- Não usar `console.log/error/warn` no código da aplicação; use logging estruturado.
+- Mantenha secrets no ambiente ou gerenciador de secrets, nunca no controle de versão.
 
-Deviation rule:
+Regra de desvio:
 
-- If a change intentionally breaks these principles, document the reason in an ADR/RFC-style note before implementing broad structural changes.
+- Se uma mudança quebra intencionalmente esses princípios, documente o motivo em uma nota estilo ADR/RFC antes de implementar mudanças estruturais amplas.

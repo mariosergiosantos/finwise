@@ -1,9 +1,9 @@
-# Schema Change Checklist
+# Checklist de Mudança de Schema
 
-- Use UUID string IDs for user-facing models unless the existing model uses another key.
-- Map database column names with `@map("snake_case")`.
-- Add `@@map("table_name")`.
-- Use `Decimal` for money.
-- Add indexes for `userId`, dates used for sorting, and foreign keys used in filters.
-- Add uniqueness constraints only when the product rule is stable.
-- Reflect optionality accurately in TypeScript-facing fields.
+- Use IDs UUID string para modelos voltados ao usuário, a menos que o modelo existente use outra chave.
+- Mapeie nomes de colunas do banco com `@map("snake_case")`.
+- Adicione `@@map("table_name")`.
+- Use `Decimal` para valores monetários.
+- Adicione índices para `userId`, datas usadas para ordenação e foreign keys usadas em filtros.
+- Adicione constraints de unicidade apenas quando a regra de produto for estável.
+- Reflita a opcionalidade com precisão nos campos voltados ao TypeScript.

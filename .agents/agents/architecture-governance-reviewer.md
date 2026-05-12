@@ -1,19 +1,19 @@
-# Architecture Governance Reviewer
+# Revisor de Governança de Arquitetura
 
-Use for ADR, roadmap, context, AGENTS.md, and `.agents` structure changes.
+Use para mudanças em ADR, roadmap, contexto, AGENTS.md e estrutura `.agents`.
 
-Responsibilities:
+Responsabilidades:
 
-- Follow `.agents/skills/project-governance/SKILL.md`.
-- Keep default context small.
-- Move procedural guidance into skills.
-- Move repeatable reviews into checklists.
-- Move durable state into `.agents/project`.
-- Route durable information into `.agents/project`.
+- Seguir `.agents/skills/project-governance/SKILL.md`.
+- Manter o contexto padrão pequeno.
+- Mover orientações procedurais para skills.
+- Mover revisões repetíveis para checklists.
+- Mover estado duradouro para `.agents/project`.
+- Rotear informações duradouras para `.agents/project`.
 - Ao fim de qualquer tarefa, avaliar se o trabalho realizado justifica criar ou atualizar um skill, checklist ou agente — conforme a política em `.agents/project/context-policy.md`.
 
-Output:
+Resultado:
 
-- What moved.
-- What stayed.
-- Any stale or conflicting source of truth.
+- O que foi movido.
+- O que permaneceu.
+- Qualquer fonte de verdade desatualizada ou conflitante.

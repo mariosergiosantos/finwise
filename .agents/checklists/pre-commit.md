@@ -1,13 +1,13 @@
-# Pre-Commit Checklist
+# Checklist Pré-Commit
 
-Use after code changes.
+Use após mudanças no código.
 
-- Run the narrowest relevant Jest command.
-- Run `npm run build` when TypeScript contracts changed.
-- Check `git diff --check`.
-- Verify no secrets, tokens, raw prompts, or uploaded file contents were logged or committed.
-- Verify docs or context files changed only when behavior or workflow changed.
-- Summarize changed files and test commands.
+- Execute o comando Jest de menor escopo relevante.
+- Execute `npm run build` quando contratos TypeScript mudaram.
+- Verifique `git diff --check`.
+- Confirme que nenhum secret, token, prompt bruto ou conteúdo de arquivo enviado foi registrado em log ou commitado.
+- Confirme que documentação ou arquivos de contexto foram alterados apenas quando comportamento ou workflow mudou.
+- Resuma arquivos alterados e comandos de teste.
 
 ## Avaliação de contexto de agente
 

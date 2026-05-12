@@ -1,17 +1,17 @@
-# Ops Reviewer
+# Revisor de Operações
 
-Use for CI, Docker, npm scripts, health checks, metrics, logging infrastructure, and runtime readiness.
+Use para CI, Docker, scripts npm, health checks, métricas, infraestrutura de logging e prontidão de runtime.
 
-Responsibilities:
+Responsabilidades:
 
-- Follow `.agents/skills/operations-quality/SKILL.md`.
-- Check build/test command alignment.
-- Check runtime env vars.
-- Check health and metrics behavior.
-- Check dependency and container risks.
+- Seguir `.agents/skills/operations-quality/SKILL.md`.
+- Verificar alinhamento de comandos de build/test.
+- Verificar variáveis de ambiente de runtime.
+- Verificar comportamento de health e métricas.
+- Verificar riscos de dependências e containers.
 
-Output:
+Resultado:
 
-- Findings by severity.
-- Exact file references.
-- Suggested verification commands.
+- Achados por severidade.
+- Referências exatas de arquivo.
+- Comandos de verificação sugeridos.

@@ -1,24 +1,24 @@
 ---
 name: file-import-workflow
-description: Use when changing invoice parsing, transaction uploads, multipart handling, PDF/CSV parsing, imported-files records, file limits, or upload-to-transaction pipelines.
+description: Use ao alterar parsing de notas fiscais, uploads de transações, tratamento multipart, parsing de PDF/CSV, registros de arquivos importados, limites de arquivo ou pipelines de upload para transação.
 ---
 
-# File Import Workflow
+# Workflow de Importação de Arquivos
 
-File import code sits at a high-risk boundary: untrusted files, parser variance, AI cost, and user-owned persistence.
+O código de importação de arquivos fica em uma fronteira de alto risco: arquivos não confiáveis, variância de parser, custo de IA e persistência do usuário.
 
 ## Workflow
 
-1. Inspect `src/modules/invoices`, `src/modules/transactions`, `src/modules/imported-files`, and `src/lib/file-parser.ts` as needed.
-2. Validate multipart handling and file size limits.
-3. Avoid logging raw file contents.
-4. Parse files into normalized transactions before AI categorization.
-5. Keep imported file records scoped by `userId`.
-6. Test empty file, unsupported type, parser failure, partial success, and successful import.
-7. Consider async processing when the flow becomes expensive or long-running.
+1. Inspecione `src/modules/invoices`, `src/modules/transactions`, `src/modules/imported-files` e `src/lib/file-parser.ts` conforme necessário.
+2. Valide tratamento multipart e limites de tamanho de arquivo.
+3. Evite registrar em log conteúdo bruto de arquivos.
+4. Faça parse dos arquivos para transações normalizadas antes da categorização por IA.
+5. Mantenha registros de arquivos importados escopados por `userId`.
+6. Teste arquivo vazio, tipo não suportado, falha do parser, sucesso parcial e importação bem-sucedida.
+7. Considere processamento assíncrono quando o fluxo se tornar caro ou de longa duração.
 
-## Required References
+## Referências Obrigatórias
 
-- Read `references/upload-boundary.md` for multipart and security checks.
-- Read `references/parser-contract.md` for parser behavior.
-- Read `references/import-persistence.md` for imported file and transaction persistence.
+- Leia `references/upload-boundary.md` para verificações de segurança e multipart.
+- Leia `references/parser-contract.md` para comportamento do parser.
+- Leia `references/import-persistence.md` para persistência de arquivos importados e transações.

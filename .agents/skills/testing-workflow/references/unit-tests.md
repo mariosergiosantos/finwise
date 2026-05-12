@@ -1,19 +1,19 @@
-# Unit Tests
+# Testes Unitários
 
-Use unit tests for:
+Use testes unitários para:
 
-- controller branches
-- service calculations
-- Prisma query shape
-- AI fallback and parsing
-- crypto/logger/cache helpers
+- branches do controller
+- cálculos do service
+- formato de query Prisma
+- fallback e parsing de IA
+- helpers de crypto/logger/cache
 
-Assert:
+Afirme:
 
 - status code
-- response body
-- Prisma call filters
-- service call arguments
-- fallback behavior
+- body da resposta
+- filtros de chamada ao Prisma
+- argumentos de chamada ao service
+- comportamento de fallback
 
-Avoid broad snapshot tests for API responses.
+Evite testes de snapshot amplos para respostas de API.

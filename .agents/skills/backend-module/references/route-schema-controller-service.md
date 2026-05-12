@@ -1,30 +1,30 @@
-# Route, Schema, Controller, Service
+# Rota, Schema, Controller, Service
 
-Route checklist:
+Checklist de rota:
 
 - Use `const typedApp = app.withTypeProvider<ZodTypeProvider>()`.
-- Add `verifyJWT` for protected routes.
-- Include `tags`, `summary`, and `security` in route schemas.
-- Attach `body`, `querystring`, and `params` schemas where applicable.
-- Put rate limits on public, upload, auth, and AI-cost routes.
+- Adicione `verifyJWT` para rotas protegidas.
+- Inclua `tags`, `summary` e `security` nos schemas de rota.
+- Anexe schemas de `body`, `querystring` e `params` onde aplicável.
+- Coloque rate limits em rotas públicas, de upload, de auth e de custo de IA.
 
-Schema checklist:
+Checklist de schema:
 
-- Prefer exported Zod schemas from `<domain>.schema.ts`.
-- Use `.describe()` for public API fields.
-- Use `z.coerce.number()` only when querystring coercion is intended.
-- Reuse `idParamSchema`, `paginationSchema`, and date schemas from `src/lib/schemas.ts`.
+- Prefira schemas Zod exportados de `<domain>.schema.ts`.
+- Use `.describe()` para campos de API pública.
+- Use `z.coerce.number()` apenas quando a coerção de querystring for intencional.
+- Reutilize `idParamSchema`, `paginationSchema` e schemas de data de `src/lib/schemas.ts`.
 
-Controller checklist:
+Checklist de controller:
 
-- Parse request inputs explicitly with the same schemas used by routes.
-- Derive `userId` from `request.user.sub`.
-- Return 404 for missing user-owned resources.
-- Return 201 for create and 204 for successful delete.
-- Let unexpected errors bubble to the global error handler.
+- Faça parse explícito dos inputs da requisição com os mesmos schemas usados pelas rotas.
+- Derive `userId` de `request.user.sub`.
+- Retorne 404 para recursos do usuário não encontrados.
+- Retorne 201 para create e 204 para delete bem-sucedido.
+- Deixe erros inesperados propagar para o handler global de erros.
 
-Service checklist:
+Checklist de service:
 
-- Keep Prisma filters explicit.
-- Never update or delete by `id` alone for user-owned data.
-- Avoid loading unbounded datasets unless the endpoint explicitly needs all rows.
+- Mantenha filtros Prisma explícitos.
+- Nunca atualize ou exclua apenas por `id` para dados do usuário.
+- Evite carregar datasets sem limites a menos que o endpoint precise explicitamente de todas as linhas.

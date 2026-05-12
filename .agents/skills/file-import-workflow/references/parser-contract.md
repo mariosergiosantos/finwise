@@ -1,6 +1,6 @@
-# Parser Contract
+# Contrato do Parser
 
-Parser output should normalize to:
+A saída do parser deve normalizar para:
 
 ```ts
 {
@@ -10,10 +10,10 @@ Parser output should normalize to:
 }
 ```
 
-Rules:
+Regras:
 
-- Skip rows with missing description or unparseable amount.
-- Normalize dates to stable API format where possible.
-- Use conservative fallback dates and log concise warnings.
-- Keep PDF parsing and CSV parsing independently testable.
-- Add fixtures for new bank/export formats.
+- Pule linhas com descrição ausente ou valor não parseável.
+- Normalize datas para o formato estável de API quando possível.
+- Use datas de fallback conservadoras e registre avisos concisos.
+- Mantenha parsing de PDF e parsing de CSV testáveis independentemente.
+- Adicione fixtures para novos formatos de banco/exportação.

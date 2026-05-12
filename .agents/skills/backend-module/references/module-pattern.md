@@ -1,6 +1,6 @@
-# Module Pattern
+# Padrão de Módulo
 
-Expected module files:
+Arquivos esperados do módulo:
 
 ```text
 src/modules/<domain>/
@@ -12,11 +12,11 @@ src/modules/<domain>/
   <domain>.service.test.ts
 ```
 
-Not every module currently has every file. Add missing layers when the change introduces reusable business logic or repeated query behavior.
+Nem todo módulo atualmente possui todos os arquivos. Adicione as camadas faltantes quando a mudança introduzir lógica de negócio reutilizável ou comportamento de query repetido.
 
-Controllers may currently access Prisma directly in older modules. For new complex behavior, prefer a service and keep the controller thin.
+Controllers podem acessar o Prisma diretamente em módulos mais antigos. Para novo comportamento complexo, prefira um service e mantenha o controller fino.
 
-Services should be classes. If they contain meaningful business logic, decorate them with:
+Services devem ser classes. Se contiverem lógica de negócio significativa, decore-os com:
 
 ```ts
 @Logged('DomainName')
@@ -25,4 +25,4 @@ export class DomainService {
 }
 ```
 
-Register new routes in `src/app.ts` with a stable prefix and Swagger tag.
+Registre novas rotas em `src/app.ts` com um prefixo estável e tag Swagger.

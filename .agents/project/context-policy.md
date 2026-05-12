@@ -1,6 +1,6 @@
-# Context Policy
+# Política de Contexto
 
-Primary agent context lives in:
+O contexto primário do agente fica em:
 
 - `AGENTS.md`
 - `.agents/skills/`
@@ -8,14 +8,14 @@ Primary agent context lives in:
 - `.agents/agents/`
 - `.agents/project/`
 
-Store project knowledge by type:
+Armazene o conhecimento do projeto por tipo:
 
-- procedural guidance belongs in `.agents/skills/`;
-- repeatable review steps belong in `.agents/checklists/`;
-- specialist role prompts belong in `.agents/agents/`;
-- durable project state, decisions, and roadmap belong in `.agents/project/`.
+- orientações procedurais pertencem a `.agents/skills/`;
+- passos de revisão repetíveis pertencem a `.agents/checklists/`;
+- prompts de papel especialista pertencem a `.agents/agents/`;
+- estado duradouro do projeto, decisões e roadmap pertencem a `.agents/project/`.
 
-When documentation and source code disagree, source code is operational truth. If the discrepancy matters, update `.agents/project` or the relevant skill/checklist.
+Quando documentação e código-fonte divergirem, o código é a verdade operacional. Se a divergência importar, atualize `.agents/project` ou a skill/checklist relevante.
 
 ## Evolução do contexto ao fim de cada tarefa
 

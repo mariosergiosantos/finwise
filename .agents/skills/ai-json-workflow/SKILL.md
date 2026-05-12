@@ -1,24 +1,24 @@
 ---
 name: ai-json-workflow
-description: Use when implementing or reviewing AI features, prompts, AIAdapter calls, JSON parsing from model output, categorization, invoice parsing, analytics insights, or PII handling in AI flows.
+description: Use ao implementar ou revisar features de IA, prompts, chamadas ao AIAdapter, parsing de JSON da saída do modelo, categorização, parsing de notas fiscais, insights de analytics ou tratamento de PII em fluxos de IA.
 ---
 
-# AI JSON Workflow
+# Workflow de IA com JSON
 
-All AI calls go through `aiAdapter.generate`. Treat model output as untrusted input.
+Todas as chamadas de IA passam por `aiAdapter.generate`. Trate a saída do modelo como input não confiável.
 
 ## Workflow
 
-1. Sanitize sensitive user data before adding it to a prompt.
-2. Ask for one exact JSON shape.
-3. Call `aiAdapter.generate(prompt, { format: 'json' })` when expecting JSON.
-4. Extract the JSON object or array defensively.
-5. Validate parsed data with Zod before using or persisting it.
-6. Provide deterministic fallback behavior for provider failure, invalid JSON, and low confidence.
-7. Test success, provider failure, invalid JSON, and boundary confidence.
+1. Sanitize dados sensíveis do usuário antes de adicioná-los a um prompt.
+2. Solicite exatamente um formato JSON.
+3. Chame `aiAdapter.generate(prompt, { format: 'json' })` quando esperar JSON.
+4. Extraia o objeto ou array JSON defensivamente.
+5. Valide dados parseados com Zod antes de usar ou persistir.
+6. Forneça comportamento de fallback determinístico para falha do provedor, JSON inválido e baixa confiança.
+7. Teste sucesso, falha do provedor, JSON inválido e confiança na fronteira.
 
-## Required References
+## Referências Obrigatórias
 
-- Read `references/prompt-contracts.md` when changing prompts.
-- Read `references/zod-validation.md` when parsing model output.
-- Read `references/pii-sanitization.md` when prompts include user, transaction, file, or account data.
+- Leia `references/prompt-contracts.md` ao alterar prompts.
+- Leia `references/zod-validation.md` ao fazer parsing da saída do modelo.
+- Leia `references/pii-sanitization.md` quando prompts incluem dados de usuário, transação, arquivo ou conta.

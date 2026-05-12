@@ -6,8 +6,15 @@ export interface Budget {
   id: string;
   category: string;
   monthlyLimit: number;
-  month?: number;
-  year?: number;
+  month?: number | null;
+  year?: number | null;
+}
+
+export interface BudgetInput {
+  category: string;
+  monthlyLimit: number;
+  month?: number | null;
+  year?: number | null;
 }
 
 export function useBudgets() {
@@ -27,8 +34,7 @@ export function useUpsertBudget() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (budget: any) => {
-      // Backend should support upsert for budgets
+    mutationFn: async (budget: BudgetInput) => {
       return api.post("/budgets/upsert", budget);
     },
     onSuccess: () => {

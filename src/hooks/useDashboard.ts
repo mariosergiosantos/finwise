@@ -8,13 +8,8 @@ export function useDashboardData() {
   return useQuery({
     queryKey: ["dashboard", user?.id],
     queryFn: async () => {
-      // We can use the /transactions/stats for basic info
-      const stats = await api.get<any>("/transactions/stats");
-      
-      // For cash flow, we might need a specific endpoint or fetch transactions and group
-      // For now, let's try to fetch recent transactions and group them
-      // Or if the backend has /analytics/summary, use that
-      const cashFlow = await api.get<any[]>("/analytics/summary").catch(() => []);
+      const stats = await api.get<{ income_cents: number; expenses_cents: number; balance_cents: number }>("/transactions/stats");
+      const cashFlow = await api.get<{ month: string; income: number; expenses: number }[]>("/analytics/summary").catch(() => []);
 
       return { 
         income: stats.income_cents / 100, 

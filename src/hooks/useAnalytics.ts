@@ -8,7 +8,7 @@ export function useMonthlyStats() {
   return useQuery({
     queryKey: ["monthly-stats", user?.id],
     queryFn: async () => {
-      return api.get<any>("/transactions/stats");
+      return api.get<unknown>("/transactions/stats");
     },
     enabled: !!user,
   });
@@ -20,8 +20,7 @@ export function useCategoryStats() {
   return useQuery({
     queryKey: ["category-stats", user?.id],
     queryFn: async () => {
-      // Assuming GET /analytics/categories exists or we map to it
-      return api.get<any>("/analytics/categories").catch(() => ({}));
+      return api.get<unknown>("/analytics/categories").catch(() => ({}));
     },
     enabled: !!user,
   });
@@ -33,8 +32,7 @@ export function useAIInsights() {
   return useQuery({
     queryKey: ["ai-insights", user?.id],
     queryFn: async () => {
-      // Assuming GET /analytics/ai-insights exists
-      return api.get<any[]>("/analytics/ai-insights").catch(() => []);
+      return api.get<unknown[]>("/analytics/ai-insights").catch(() => []);
     },
     enabled: !!user,
   });
@@ -102,7 +100,7 @@ export function useFinancialRule(month: number, year: number) {
   return useQuery({
     queryKey: ["financial-rule", user?.id, month, year],
     queryFn: async () => {
-      return api.get<any>(`/analytics/financial-rule?month=${month}&year=${year}`);
+      return api.get<unknown>(`/analytics/financial-rule?month=${month}&year=${year}`);
     },
     enabled: !!user,
   });
@@ -114,7 +112,7 @@ export function useSaaSHunter() {
   return useQuery({
     queryKey: ["saas-hunter", user?.id],
     queryFn: async () => {
-      return api.get<any[]>("/analytics/subscriptions");
+      return api.get<unknown[]>("/analytics/subscriptions");
     },
     enabled: !!user,
   });
@@ -126,7 +124,7 @@ export function useBudgetVariance(month: number, year: number) {
   return useQuery({
     queryKey: ["budget-variance", user?.id, month, year],
     queryFn: async () => {
-      return api.get<any[]>(`/analytics/budget-variance?month=${month}&year=${year}`);
+      return api.get<unknown[]>(`/analytics/budget-variance?month=${month}&year=${year}`);
     },
     enabled: !!user,
   });

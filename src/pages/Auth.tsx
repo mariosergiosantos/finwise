@@ -24,10 +24,10 @@ export default function Auth() {
       await signIn({ email, password });
       toast({ title: "Bem-vindo de volta!" });
       navigate("/");
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         title: "Erro ao entrar",
-        description: error.message || "Verifique suas credenciais.",
+        description: error instanceof Error ? error.message : "Verifique suas credenciais.",
         variant: "destructive",
       });
     } finally {
@@ -44,10 +44,10 @@ export default function Auth() {
         title: "Conta criada com sucesso!",
         description: "Você já pode fazer login.",
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         title: "Erro ao criar conta",
-        description: error.message || "Tente novamente mais tarde.",
+        description: error instanceof Error ? error.message : "Tente novamente mais tarde.",
         variant: "destructive",
       });
     } finally {

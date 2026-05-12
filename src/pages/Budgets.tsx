@@ -84,8 +84,8 @@ export default function Budgets() {
       await upsertBudget.mutateAsync({
         category,
         monthlyLimit: parseFloat(editLimit.replace(',', '.')),
-        month: null as any,
-        year: null as any,
+        month: null,
+        year: null,
       });
       toast({ title: "Orçamento atualizado!" });
     } catch {
@@ -107,8 +107,8 @@ export default function Budgets() {
       await upsertBudget.mutateAsync({
         category: newCategory,
         monthlyLimit: parseFloat(newLimit.replace(',', '.')),
-        month: null as any,
-        year: null as any,
+        month: null,
+        year: null,
       });
       toast({ title: "Orçamento criado!" });
       setNewCategory(''); setNewLimit('');

@@ -100,7 +100,7 @@ export function useCreateTransaction() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (tx: any) => {
+    mutationFn: async (tx: Omit<Transaction, 'id'>) => {
       return api.post("/transactions", tx);
     },
     onSuccess: () => {
@@ -114,7 +114,7 @@ export function useUpdateTransaction() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ id, ...updates }: any) => {
+    mutationFn: async ({ id, ...updates }: Partial<Transaction> & { id: string }) => {
       return api.put(`/transactions/${id}`, updates);
     },
     onSuccess: () => {
@@ -142,7 +142,7 @@ export function useBulkCreateTransactions() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ transactions, importedFileId }: { transactions: any[], importedFileId?: string }) => {
+    mutationFn: async ({ transactions, importedFileId }: { transactions: Omit<Transaction, 'id'>[]; importedFileId?: string }) => {
       return api.post("/transactions/bulk", { transactions, importedFileId });
     },
     onSuccess: () => {
@@ -173,18 +173,29 @@ export function useImportedFiles() {
   return useQuery({
     queryKey: ["imported-files", user?.id],
     queryFn: async () => {
-      return api.get<any[]>("/imported-files").catch(() => []);
+      return api.get<unknown[]>("/imported-files").catch(() => []);
     },
     enabled: !!user,
   });
+}
+
+export interface ImportedFileInput {
+  fileName: string;
+  fileType?: string;
+  status: string;
+  transactionsCount: number;
+  bank?: string;
+  totalAmount: number;
+  referenceMonth: number;
+  referenceYear: number;
 }
 
 export function useCreateImportedFile() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (fileData: any) => {
-      return api.post("/imported-files", fileData);
+    mutationFn: async (fileData: ImportedFileInput) => {
+      return api.post<{ id: string }>("/imported-files", fileData);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["imported-files"] });

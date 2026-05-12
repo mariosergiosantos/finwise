@@ -33,7 +33,7 @@ export function useCreateInvestment() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (investment: any) => {
+    mutationFn: async (investment: Omit<Investment, 'id'>) => {
       return api.post("/investments", investment);
     },
     onSuccess: () => {
@@ -46,7 +46,7 @@ export function useUpdateInvestment() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ id, ...updates }: any) => {
+    mutationFn: async ({ id, ...updates }: Partial<Investment> & { id: string }) => {
       return api.put(`/investments/${id}`, updates);
     },
     onSuccess: () => {

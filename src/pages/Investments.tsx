@@ -31,7 +31,7 @@ import {
 import { TrendingUp, TrendingDown, Plus, Trash2, Wallet, Building2, Percent, Pencil } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary } from "@/hooks/useInvestments";
+import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary, type Investment } from "@/hooks/useInvestments";
 import { useToast } from "@/hooks/use-toast";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from "recharts";
 
@@ -152,7 +152,7 @@ export default function Investments() {
     }
   };
 
-  const handleEdit = (inv: any) => {
+  const handleEdit = (inv: Investment) => {
     setEditingId(inv.id);
     setFormData({
       name: inv.name,
@@ -490,7 +490,7 @@ export default function Investments() {
             </div>
             <div>
               <Label>Tipo</Label>
-              <Select value={formData.type} onValueChange={(v: any) => setFormData({ ...formData, type: v })}>
+              <Select value={formData.type} onValueChange={(v: string) => setFormData({ ...formData, type: v })}>
                 <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {investmentTypes.map(t => (
@@ -530,7 +530,7 @@ export default function Investments() {
               </div>
               <div>
                 <Label>Tipo Taxa</Label>
-                <Select value={formData.rateType} onValueChange={(v: any) => setFormData({ ...formData, rateType: v })}>
+                <Select value={formData.rateType} onValueChange={(v: string) => setFormData({ ...formData, rateType: v })}>
                   <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {rateTypes.map(r => (
@@ -542,7 +542,7 @@ export default function Investments() {
             </div>
             <div>
               <Label>Status</Label>
-              <Select value={formData.status} onValueChange={(v: any) => setFormData({ ...formData, status: v })}>
+              <Select value={formData.status} onValueChange={(v: string) => setFormData({ ...formData, status: v })}>
                 <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {statusOptions.map(s => (

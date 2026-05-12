@@ -35,7 +35,7 @@ export function useCreateFinancing() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (financing: any) => {
+    mutationFn: async (financing: Omit<Financing, 'id'>) => {
       return api.post("/financings", financing);
     },
     onSuccess: () => {
@@ -48,7 +48,7 @@ export function useUpdateFinancing() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ id, ...updates }: any) => {
+    mutationFn: async ({ id, ...updates }: Partial<Financing> & { id: string }) => {
       return api.put(`/financings/${id}`, updates);
     },
     onSuccess: () => {
@@ -89,7 +89,7 @@ export function useFinancingsSummary() {
   return useQuery({
     queryKey: ["financings-summary", user?.id],
     queryFn: async () => {
-      return api.get<any>("/financings/summary");
+      return api.get<unknown>("/financings/summary");
     },
     enabled: !!user,
   });

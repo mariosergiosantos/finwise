@@ -428,7 +428,7 @@ export default function Financings() {
             </div>
             <div>
               <Label>Tipo *</Label>
-              <Select value={formData.type} onValueChange={(v: any) => setFormData({ ...formData, type: v })}>
+              <Select value={formData.type} onValueChange={(v: string) => setFormData({ ...formData, type: v })}>
                 <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {financingTypes.map(t => (
@@ -483,7 +483,7 @@ export default function Financings() {
             </div>
             <div>
               <Label>Status *</Label>
-              <Select value={formData.status} onValueChange={(v: any) => setFormData({ ...formData, status: v })}>
+              <Select value={formData.status} onValueChange={(v: string) => setFormData({ ...formData, status: v })}>
                 <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {statusOptions.map(s => (

@@ -132,7 +132,7 @@ export default function ImportInbox() {
         referenceYear: parseInt(refYear),
       });
 
-      const importedFileId = (fileResponse as any).id;
+      const importedFileId = fileResponse.id;
 
       // 2. Map and save transactions
       const billingMonth = String(parseInt(refMonth) + 1).padStart(2, '0');

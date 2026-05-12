@@ -10,11 +10,16 @@ interface User {
   }
 }
 
+interface Credentials {
+  email: string;
+  password: string;
+}
+
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  signIn: (credentials: any) => Promise<void>;
-  signUp: (credentials: any) => Promise<void>;
+  signIn: (credentials: Credentials) => Promise<void>;
+  signUp: (credentials: Credentials) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -57,7 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('auth:logout', onLogout);
   }, []);
 
-  const signIn = async (credentials: any) => {
+  const signIn = async (credentials: Credentials) => {
     const { token, refreshToken } = await api.post<{ token: string; refreshToken: string }>(
       '/auth/login',
       credentials
@@ -68,7 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(userData);
   };
 
-  const signUp = async (credentials: any) => {
+  const signUp = async (credentials: Credentials) => {
     const { token, refreshToken } = await api.post<{ token: string; refreshToken: string }>(
       '/auth/register',
       credentials
@@ -100,4 +105,5 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);

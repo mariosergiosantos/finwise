@@ -7,6 +7,7 @@ describe("cn", () => {
   });
 
   it("handles conditional classnames via clsx", () => {
+    // eslint-disable-next-line no-constant-binary-expression
     expect(cn("base", false && "hidden", "visible")).toBe("base visible");
     expect(cn("base", { active: true, disabled: false })).toBe("base active");
   });

@@ -127,7 +127,8 @@ function InsightCard({ insight }: { insight: Insight }) {
   );
 }
 
-const CustomTooltip = ({ active, payload, label }: any) => {
+interface TooltipEntry { value: number }
+const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?: TooltipEntry[]; label?: string }) => {
   if (active && payload && payload.length) {
     return (
       <div className="bg-card border rounded-lg p-3 shadow-lg">

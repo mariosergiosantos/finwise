@@ -35,28 +35,34 @@ Para verificações de contexto:
 .\scripts\agent-health.cmd
 ```
 
+## BLOQUEIO OBRIGATÓRIO — Antes de qualquer edição de código
+
+**BLOCKING REQUIREMENT:** Nenhum arquivo pode ser editado sem antes executar estas duas etapas, nesta ordem:
+
+1. **Leia o SKILL.md relevante** em `.agents/skills/` (escolha abaixo o de menor escopo).
+2. **Execute o checklist** `.agents/checklists/pre-implementation.md`.
+
+Não prossiga sem confirmar ambas as etapas. Isso não é opcional.
+
 ## Roteamento de Skills
 
-Antes de editar, escolha a skill de menor escopo relevante:
-
-- `api.ts`, hooks, TanStack Query, query keys, fluxo de auth, mutations:
-  leia `.agents/skills/react-query-hooks/SKILL.md`
-- Páginas, rotas, layout, convenções de UI, shadcn, Recharts:
-  leia `.agents/skills/page-development/SKILL.md`
-- Testes Vitest, testes de hooks, smoke tests de páginas, drift de testes:
-  leia `.agents/skills/testing-workflow/SKILL.md`
-- Fluxo de auth, tratamento de tokens, localStorage, uploads de arquivos, credenciais:
-  leia `.agents/skills/security-review/SKILL.md`
-- CI, Docker, Nginx, configuração Vite, scripts npm, pipeline de build:
-  leia `.agents/skills/operations-quality/SKILL.md`
+| Área | SKILL.md a ler |
+|---|---|
+| `api.ts`, hooks, TanStack Query, query keys, fluxo de auth, mutations | `.agents/skills/react-query-hooks/SKILL.md` |
+| Páginas, rotas, layout, convenções de UI, shadcn, Recharts | `.agents/skills/page-development/SKILL.md` |
+| Testes Vitest, testes de hooks, smoke tests de páginas | `.agents/skills/testing-workflow/SKILL.md` |
+| Auth, tokens, localStorage, uploads, credenciais | `.agents/skills/security-review/SKILL.md` |
+| CI, Docker, Nginx, Vite, npm, pipeline de build | `.agents/skills/operations-quality/SKILL.md` |
 
 ## Checklists
 
-- Antes de mudanças no código: `.agents/checklists/pre-implementation.md`
-- Antes de finalizar: `.agents/checklists/pre-commit.md`
-- Adicionando nova feature ou domínio: `.agents/checklists/feature-review.md`
-- Mudança sensível à segurança: `.agents/checklists/security-review.md`
-- Atualização de contexto de agente: `.agents/checklists/context-governance-review.md`
+| Momento | Checklist |
+|---|---|
+| Antes de qualquer edição de código | `.agents/checklists/pre-implementation.md` ← **OBRIGATÓRIO** |
+| Antes de finalizar / commitar | `.agents/checklists/pre-commit.md` |
+| Adicionando nova feature ou domínio | `.agents/checklists/feature-review.md` |
+| Mudança sensível à segurança | `.agents/checklists/security-review.md` |
+| Atualização de contexto de agente | `.agents/checklists/context-governance-review.md` |
 
 ## Perfis de Agentes Especialistas
 

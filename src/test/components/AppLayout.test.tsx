@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppLayout } from "@/components/AppLayout";
 import { useAuth } from "@/hooks/useAuth";
@@ -10,6 +11,16 @@ vi.mock("@/components/AppSidebar", () => ({
 vi.mock("@/components/ui/sidebar", () => ({
   SidebarProvider: ({ children }: { children: React.ReactNode }) => <div data-testid="sidebar-provider">{children}</div>,
   SidebarTrigger: () => <button type="button">menu</button>,
+}));
+
+vi.mock("@/components/ui/dropdown-menu", () => ({
+  DropdownMenu: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuItem: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => (
+    <button type="button" onClick={onClick}>{children}</button>
+  ),
+  DropdownMenuSeparator: () => <hr />,
 }));
 
 vi.mock("@/hooks/useAuth");
@@ -29,9 +40,11 @@ describe("AppLayout", () => {
     });
 
     render(
-      <AppLayout title="Painel" subtitle="Resumo mensal">
-        <div>Conteudo</div>
-      </AppLayout>,
+      <MemoryRouter>
+        <AppLayout title="Painel" subtitle="Resumo mensal">
+          <div>Conteudo</div>
+        </AppLayout>
+      </MemoryRouter>,
     );
 
     expect(screen.getByTestId("sidebar-provider")).toBeInTheDocument();
@@ -52,12 +65,36 @@ describe("AppLayout", () => {
     });
 
     render(
-      <AppLayout title="Painel">
-        <div>Conteudo</div>
-      </AppLayout>,
+      <MemoryRouter>
+        <AppLayout title="Painel">
+          <div>Conteudo</div>
+        </AppLayout>
+      </MemoryRouter>,
     );
 
     expect(screen.getByText("??")).toBeInTheDocument();
     expect(screen.queryByText("Resumo mensal")).not.toBeInTheDocument();
+  });
+
+  it("shows avatar image when avatarUrl is set", () => {
+    vi.mocked(useAuth).mockReturnValue({
+      user: { id: "u1", email: "test@test.com", profile: { avatarUrl: "data:image/png;base64,abc", displayName: "Teste" } },
+      loading: false,
+      signIn: vi.fn(),
+      signUp: vi.fn(),
+      signOut: vi.fn(),
+    });
+
+    render(
+      <MemoryRouter>
+        <AppLayout title="Painel">
+          <div>Conteudo</div>
+        </AppLayout>
+      </MemoryRouter>,
+    );
+
+    const avatar = screen.getByAltText("Avatar");
+    expect(avatar).toBeInTheDocument();
+    expect(avatar).toHaveAttribute("src", "data:image/png;base64,abc");
   });
 });

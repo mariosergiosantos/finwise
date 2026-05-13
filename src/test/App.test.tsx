@@ -52,6 +52,10 @@ vi.mock("@/pages/Financings", () => ({
   default: () => <div>Financings page</div>,
 }));
 
+vi.mock("@/pages/Settings", () => ({
+  default: () => <div>Settings page</div>,
+}));
+
 vi.mock("@/pages/NotFound", () => ({
   default: () => <div>NotFound page</div>,
 }));

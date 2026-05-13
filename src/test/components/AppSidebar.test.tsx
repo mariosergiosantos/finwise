@@ -4,6 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppSidebar } from "@/components/AppSidebar";
 import { useAuth } from "@/hooks/useAuth";
 
+const mockNavigate = vi.fn();
+vi.mock("react-router-dom", async () => {
+  const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
+  return { ...actual, useNavigate: () => mockNavigate };
+});
+
 const mockUseSidebar = vi.hoisted(() => vi.fn());
 
 vi.mock("@/components/ui/sidebar", async () => {
@@ -100,5 +106,18 @@ describe("AppSidebar", () => {
     expect(screen.queryByText("FinIntelligence")).not.toBeInTheDocument();
     expect(screen.queryByText("Dashboard")).not.toBeInTheDocument();
     expect(screen.queryByText("Sair")).not.toBeInTheDocument();
+  });
+
+  it("navigates to /settings when clicking Configurações", () => {
+    mockUseSidebar.mockReturnValue({ state: "expanded" });
+
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <AppSidebar />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Configurações/i }));
+    expect(mockNavigate).toHaveBeenCalledWith("/settings");
   });
 });

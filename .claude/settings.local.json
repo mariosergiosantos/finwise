@@ -13,7 +13,11 @@
       "Bash(Get-ChildItem -Recurse \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\\\\.agents\")",
       "Bash(Select-Object FullName)",
       "Bash(Sort-Object FullName)",
-      "Bash(npm.cmd run *)"
+      "Bash(npm.cmd run *)",
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\\\\src\\\\routes\" -File -ErrorAction SilentlyContinue)",
+      "Bash(Select-Object -ExpandProperty FullName)",
+      "Read(//c/Users/mario/projetos/financas//**)",
+      "Read(//c/Users/mario/projetos/financas/**)"
     ]
   }
 }

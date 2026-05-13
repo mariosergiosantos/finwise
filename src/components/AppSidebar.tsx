@@ -11,7 +11,7 @@ import {
   Building2,
 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import {
   Sidebar,
@@ -40,6 +40,7 @@ export function AppSidebar() {
   const { state } = useSidebar();
   const collapsed = state === "collapsed";
   const location = useLocation();
+  const navigate = useNavigate();
   const { signOut } = useAuth();
 
   return (
@@ -91,7 +92,11 @@ export function AppSidebar() {
       <SidebarFooter className="px-2 pb-4">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip="Configurações">
+            <SidebarMenuButton
+              tooltip="Configurações"
+              isActive={location.pathname === "/settings"}
+              onClick={() => navigate("/settings")}
+            >
               <Settings className="h-4 w-4" />
               {!collapsed && <span>Configurações</span>}
             </SidebarMenuButton>

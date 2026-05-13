@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { AuthController, registerSchema, loginSchema, refreshSchema, logoutSchema } from './auth.controller';
+import { AuthController, registerSchema, loginSchema, refreshSchema, logoutSchema, updateMeSchema, changePasswordSchema } from './auth.controller';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 
 export async function authRoutes(app: FastifyInstance) {
@@ -68,4 +68,45 @@ export async function authRoutes(app: FastifyInstance) {
     },
     preHandler: [app.authenticate]
   }, AuthController.me);
+
+  typedApp.put('/me', {
+    config: {
+      rateLimit: { max: 10, timeWindow: '1 hour' }
+    },
+    schema: {
+      tags: ['Auth'],
+      summary: 'Atualizar perfil do usuário',
+      description: 'Atualiza o nome de exibição do usuário autenticado.',
+      body: updateMeSchema,
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [app.authenticate]
+  }, AuthController.updateMe);
+
+  typedApp.put('/password', {
+    config: {
+      rateLimit: { max: 5, timeWindow: '1 hour' }
+    },
+    schema: {
+      tags: ['Auth'],
+      summary: 'Alterar senha',
+      description: 'Altera a senha do usuário autenticado. Exige a senha atual. Rate limit: 5 req/hora.',
+      body: changePasswordSchema,
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [app.authenticate]
+  }, AuthController.changePassword);
+
+  typedApp.post('/avatar', {
+    config: {
+      rateLimit: { max: 10, timeWindow: '1 hour' }
+    },
+    schema: {
+      tags: ['Auth'],
+      summary: 'Upload de avatar',
+      description: 'Faz upload de uma imagem de perfil (JPEG, PNG, GIF, WebP, máx. 2 MB). Rate limit: 10 req/hora.',
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [app.authenticate]
+  }, AuthController.uploadAvatar);
 }

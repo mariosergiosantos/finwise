@@ -38,43 +38,43 @@ npx prisma studio        # Abre o Prisma Studio
 
 Os thresholds de cobertura estão definidos em `jest.config.js`. Não os duplique aqui.
 
+## BLOQUEIO OBRIGATÓRIO — Antes de qualquer edição de código
+
+**BLOCKING REQUIREMENT:** Nenhum arquivo pode ser editado sem antes executar estas duas etapas, nesta ordem:
+
+1. **Leia o SKILL.md relevante** em `.agents/skills/` (escolha abaixo o de menor escopo).
+2. **Execute o checklist** `.agents/checklists/pre-implementation.md`.
+
+Não prossiga sem confirmar ambas as etapas. Isso não é opcional.
+
 ## Roteamento de Skills
 
-Antes de editar, escolha a skill de menor escopo relevante:
+| Área | SKILL.md a ler |
+|---|---|
+| Módulos, rotas, controllers, schemas, services, endpoints | `.agents/skills/backend-module/SKILL.md` |
+| Prompts de IA, AIAdapter, parsing de JSON, categorização, insights | `.agents/skills/ai-json-workflow/SKILL.md` |
+| Schema Prisma, migrações, relações, índices, queries | `.agents/skills/prisma-safe-change/SKILL.md` |
+| Auth, autorização, secrets, uploads, logs, rate limits | `.agents/skills/security-review/SKILL.md` |
+| Jest, mocks, testes de integração, cobertura | `.agents/skills/testing-workflow/SKILL.md` |
+| Uploads, parsing de NF, CSV/PDF, importação de transações | `.agents/skills/file-import-workflow/SKILL.md` |
+| Cálculos financeiros, analytics, orçamentos, investimentos | `.agents/skills/financial-domain-rules/SKILL.md` |
+| CI/CD, Docker, npm, health checks, métricas | `.agents/skills/operations-quality/SKILL.md` |
+| ADR/RFC, roadmap, CLAUDE.md, governança de `.agents` | `.agents/skills/project-governance/SKILL.md` |
 
-- Módulos backend, rotas, controllers, schemas, services, comportamento de endpoints:
-  leia `.agents/skills/backend-module/SKILL.md`.
-- Prompts de IA, chamadas ao AIAdapter, parsing de JSON de modelos, categorização, parsing de notas fiscais, insights:
-  leia `.agents/skills/ai-json-workflow/SKILL.md`.
-- Schema Prisma, migrações, relações, índices, segurança de queries Prisma:
-  leia `.agents/skills/prisma-safe-change/SKILL.md`.
-- Autenticação, autorização, variáveis de ambiente, secrets, uploads, logs, rate limits:
-  leia `.agents/skills/security-review/SKILL.md`.
-- Estratégia Jest, mocks, testes de integração, gaps de cobertura:
-  leia `.agents/skills/testing-workflow/SKILL.md`.
-- Uploads de arquivos, parsing de notas fiscais, parsing CSV/PDF, arquivos importados, importação de transações:
-  leia `.agents/skills/file-import-workflow/SKILL.md`.
-- Cálculos financeiros, analytics, orçamentos, categorias, resumos de transações, investimentos, financiamentos:
-  leia `.agents/skills/financial-domain-rules/SKILL.md`.
-- CI/CD, Docker, scripts npm, health checks, métricas, prontidão operacional:
-  leia `.agents/skills/operations-quality/SKILL.md`.
-- Memória do projeto, notas ADR/RFC, roadmap, CLAUDE.md, layout `.agents`, documentos de governança:
-  leia `.agents/skills/project-governance/SKILL.md`.
-
-Use as referências dentro de cada skill somente quando necessário. Não carregue todas as referências por padrão.
+Use referências dentro de cada skill apenas quando necessário. Não carregue todas por padrão.
 
 ## Checklists
 
-Use estes checklists curtos como salvaguardas:
-
-- Antes de mudanças no código: `.agents/checklists/pre-implementation.md`.
-- Antes de finalizar: `.agents/checklists/pre-commit.md`.
-- Revisão de endpoint: `.agents/checklists/api-endpoint-review.md`.
-- Revisão de feature de IA: `.agents/checklists/ai-feature-review.md`.
-- Revisão de importação de arquivos: `.agents/checklists/file-import-review.md`.
-- Revisão de domínio financeiro: `.agents/checklists/finance-domain-review.md`.
-- Revisão de mudança operacional: `.agents/checklists/operational-change-review.md`.
-- Revisão de governança de contexto: `.agents/checklists/context-governance-review.md`.
+| Momento | Checklist |
+|---|---|
+| Antes de qualquer edição de código | `.agents/checklists/pre-implementation.md` ← **OBRIGATÓRIO** |
+| Antes de finalizar / commitar | `.agents/checklists/pre-commit.md` |
+| Revisão de endpoint | `.agents/checklists/api-endpoint-review.md` |
+| Revisão de feature de IA | `.agents/checklists/ai-feature-review.md` |
+| Revisão de importação de arquivos | `.agents/checklists/file-import-review.md` |
+| Revisão de domínio financeiro | `.agents/checklists/finance-domain-review.md` |
+| Revisão de mudança operacional | `.agents/checklists/operational-change-review.md` |
+| Atualização de contexto de agente | `.agents/checklists/context-governance-review.md` |
 
 ## Perfis de Agentes Especialistas
 

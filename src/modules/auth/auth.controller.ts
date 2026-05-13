@@ -23,6 +23,15 @@ export const logoutSchema = z.object({
   refreshToken: z.string().describe('Refresh token a ser revogado'),
 });
 
+export const updateMeSchema = z.object({
+  displayName: z.string().min(1).max(100).optional().describe('Nome de exibição'),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().describe('Senha atual'),
+  newPassword: z.string().min(6).describe('Nova senha com no mínimo 6 caracteres'),
+});
+
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
@@ -168,5 +177,78 @@ export class AuthController {
     }
 
     return reply.send(user);
+  }
+
+  static async updateMe(
+    request: FastifyRequest<{ Body: z.infer<typeof updateMeSchema> }>,
+    reply: FastifyReply
+  ) {
+    const { sub: userId } = request.user as { sub: string };
+    const data = updateMeSchema.parse(request.body);
+
+    await prisma.profile.upsert({
+      where: { userId },
+      create: { userId, displayName: data.displayName },
+      update: { displayName: data.displayName },
+    });
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, createdAt: true, profile: true }
+    });
+
+    return reply.send(user);
+  }
+
+  static async changePassword(
+    request: FastifyRequest<{ Body: z.infer<typeof changePasswordSchema> }>,
+    reply: FastifyReply
+  ) {
+    const { sub: userId } = request.user as { sub: string };
+    const { currentPassword, newPassword } = changePasswordSchema.parse(request.body);
+
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      return reply.status(404).send({ message: 'User not found.' });
+    }
+
+    const isValid = await bcrypt.compare(currentPassword, user.password);
+    if (!isValid) {
+      return reply.status(400).send({ message: 'Senha atual incorreta.' });
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    await prisma.user.update({ where: { id: userId }, data: { password: hashedPassword } });
+
+    return reply.status(204).send();
+  }
+
+  static async uploadAvatar(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+
+    const file = await request.file();
+    if (!file) {
+      return reply.status(400).send({ message: 'Nenhum arquivo enviado.' });
+    }
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    if (!allowedTypes.includes(file.mimetype)) {
+      return reply.status(400).send({ message: 'Tipo de arquivo não suportado. Use JPEG, PNG, GIF ou WebP.' });
+    }
+
+    const buffer = await file.toBuffer();
+    if (buffer.length > 2 * 1024 * 1024) {
+      return reply.status(400).send({ message: 'Arquivo muito grande. Máximo 2 MB.' });
+    }
+
+    const avatarUrl = `data:${file.mimetype};base64,${buffer.toString('base64')}`;
+
+    await prisma.profile.upsert({
+      where: { userId },
+      create: { userId, avatarUrl },
+      update: { avatarUrl },
+    });
+
+    return reply.send({ avatarUrl });
   }
 }

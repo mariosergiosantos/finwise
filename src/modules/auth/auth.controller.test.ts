@@ -9,6 +9,10 @@ jest.mock('../../lib/prisma', () => ({
     user: {
       findUnique: jest.fn(),
       create: jest.fn(),
+      update: jest.fn(),
+    },
+    profile: {
+      upsert: jest.fn(),
     },
     refreshToken: {
       create: jest.fn(),
@@ -318,6 +322,207 @@ describe('AuthController', () => {
 
       expect(mockReply.status).toHaveBeenCalledWith(404);
       expect(mockReply.send).toHaveBeenCalledWith({ message: 'User not found.' });
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  describe('updateMe', () => {
+    it('should update displayName and return updated user', async () => {
+      mockRequest.user = { sub: 'user-123' };
+      mockRequest.body = { displayName: 'Novo Nome' };
+
+      const updatedUser = {
+        id: 'user-123',
+        email: 'test@example.com',
+        createdAt: new Date(),
+        profile: { displayName: 'Novo Nome', avatarUrl: null },
+      };
+
+      (prisma.profile.upsert as jest.Mock).mockResolvedValue({});
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(updatedUser);
+
+      await AuthController.updateMe(mockRequest, mockReply);
+
+      expect(prisma.profile.upsert).toHaveBeenCalledWith({
+        where: { userId: 'user-123' },
+        create: { userId: 'user-123', displayName: 'Novo Nome' },
+        update: { displayName: 'Novo Nome' },
+      });
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: 'user-123' },
+        select: { id: true, email: true, createdAt: true, profile: true },
+      });
+      expect(mockReply.send).toHaveBeenCalledWith(updatedUser);
+    });
+
+    it('should update with undefined displayName when body is empty', async () => {
+      mockRequest.user = { sub: 'user-123' };
+      mockRequest.body = {};
+
+      const existingUser = {
+        id: 'user-123',
+        email: 'test@example.com',
+        createdAt: new Date(),
+        profile: { displayName: 'Nome Anterior', avatarUrl: null },
+      };
+
+      (prisma.profile.upsert as jest.Mock).mockResolvedValue({});
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(existingUser);
+
+      await AuthController.updateMe(mockRequest, mockReply);
+
+      expect(prisma.profile.upsert).toHaveBeenCalledWith({
+        where: { userId: 'user-123' },
+        create: { userId: 'user-123', displayName: undefined },
+        update: { displayName: undefined },
+      });
+      expect(mockReply.send).toHaveBeenCalledWith(existingUser);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  describe('changePassword', () => {
+    it('should change password and return 204', async () => {
+      mockRequest.user = { sub: 'user-123' };
+      mockRequest.body = { currentPassword: 'old-pass', newPassword: 'new-pass123' };
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'user-123',
+        password: 'hashed-old-pass',
+      });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-new-pass');
+      (prisma.user.update as jest.Mock).mockResolvedValue({});
+
+      await AuthController.changePassword(mockRequest, mockReply);
+
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'user-123' } });
+      expect(bcrypt.compare).toHaveBeenCalledWith('old-pass', 'hashed-old-pass');
+      expect(bcrypt.hash).toHaveBeenCalledWith('new-pass123', 10);
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-123' },
+        data: { password: 'hashed-new-pass' },
+      });
+      expect(mockReply.status).toHaveBeenCalledWith(204);
+      expect(mockReply.send).toHaveBeenCalled();
+    });
+
+    it('should return 404 when user not found', async () => {
+      mockRequest.user = { sub: 'ghost-id' };
+      mockRequest.body = { currentPassword: 'pass', newPassword: 'newpass123' };
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await AuthController.changePassword(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(404);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'User not found.' });
+      expect(bcrypt.compare).not.toHaveBeenCalled();
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('should return 400 when current password is wrong', async () => {
+      mockRequest.user = { sub: 'user-123' };
+      mockRequest.body = { currentPassword: 'wrong-pass', newPassword: 'newpass123' };
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'user-123',
+        password: 'hashed-correct-pass',
+      });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(false);
+
+      await AuthController.changePassword(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(400);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Senha atual incorreta.' });
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  describe('uploadAvatar', () => {
+    it('should store avatar and return avatarUrl for a valid JPEG', async () => {
+      mockRequest.user = { sub: 'user-123' };
+      const imageBuffer = Buffer.alloc(1024); // 1 KB
+      mockRequest.file = jest.fn().mockResolvedValue({
+        mimetype: 'image/jpeg',
+        toBuffer: jest.fn().mockResolvedValue(imageBuffer),
+      });
+
+      (prisma.profile.upsert as jest.Mock).mockResolvedValue({});
+
+      await AuthController.uploadAvatar(mockRequest, mockReply);
+
+      expect(prisma.profile.upsert).toHaveBeenCalledWith({
+        where: { userId: 'user-123' },
+        create: { userId: 'user-123', avatarUrl: expect.stringContaining('data:image/jpeg;base64,') },
+        update: { avatarUrl: expect.stringContaining('data:image/jpeg;base64,') },
+      });
+      expect(mockReply.send).toHaveBeenCalledWith({
+        avatarUrl: expect.stringContaining('data:image/jpeg;base64,'),
+      });
+    });
+
+    it('should return 400 when no file is sent', async () => {
+      mockRequest.user = { sub: 'user-123' };
+      mockRequest.file = jest.fn().mockResolvedValue(null);
+
+      await AuthController.uploadAvatar(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(400);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Nenhum arquivo enviado.' });
+      expect(prisma.profile.upsert).not.toHaveBeenCalled();
+    });
+
+    it('should return 400 for unsupported mime type', async () => {
+      mockRequest.user = { sub: 'user-123' };
+      mockRequest.file = jest.fn().mockResolvedValue({
+        mimetype: 'application/pdf',
+        toBuffer: jest.fn(),
+      });
+
+      await AuthController.uploadAvatar(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(400);
+      expect(mockReply.send).toHaveBeenCalledWith({
+        message: 'Tipo de arquivo não suportado. Use JPEG, PNG, GIF ou WebP.',
+      });
+      expect(prisma.profile.upsert).not.toHaveBeenCalled();
+    });
+
+    it('should return 400 when file exceeds 2 MB', async () => {
+      mockRequest.user = { sub: 'user-123' };
+      const oversizedBuffer = Buffer.alloc(2 * 1024 * 1024 + 1); // 2 MB + 1 byte
+      mockRequest.file = jest.fn().mockResolvedValue({
+        mimetype: 'image/png',
+        toBuffer: jest.fn().mockResolvedValue(oversizedBuffer),
+      });
+
+      await AuthController.uploadAvatar(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(400);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Arquivo muito grande. Máximo 2 MB.' });
+      expect(prisma.profile.upsert).not.toHaveBeenCalled();
+    });
+
+    it('should accept WebP and PNG mime types', async () => {
+      const validTypes = ['image/png', 'image/gif', 'image/webp'];
+
+      for (const mimetype of validTypes) {
+        jest.clearAllMocks();
+        mockRequest.user = { sub: 'user-123' };
+        mockRequest.file = jest.fn().mockResolvedValue({
+          mimetype,
+          toBuffer: jest.fn().mockResolvedValue(Buffer.alloc(512)),
+        });
+        (prisma.profile.upsert as jest.Mock).mockResolvedValue({});
+
+        await AuthController.uploadAvatar(mockRequest, mockReply);
+
+        expect(mockReply.send).toHaveBeenCalledWith({
+          avatarUrl: expect.stringContaining(`data:${mimetype};base64,`),
+        });
+      }
     });
   });
 });

@@ -2,8 +2,6 @@
 
 Orientações para o Claude Code ao trabalhar neste repositório de backend.
 
-Mantenha este arquivo pequeno. Carregue contexto específico da tarefa em `.agents/skills/` apenas quando necessário.
-
 ## Visão Geral do Projeto
 
 API REST Fastify 5 com TypeScript, PostgreSQL via Prisma, validação Zod, testes Jest e funcionalidades de IA através do Gemini com fallback para Ollama.
@@ -38,59 +36,33 @@ npx prisma studio        # Abre o Prisma Studio
 
 Os thresholds de cobertura estão definidos em `jest.config.js`. Não os duplique aqui.
 
-## BLOQUEIO OBRIGATÓRIO — Antes de qualquer edição de código
+## Sub-agentes Especialistas
 
-**BLOCKING REQUIREMENT:** Nenhum arquivo pode ser editado sem antes executar estas duas etapas, nesta ordem:
+Os agentes em `.claude/agents/` são descobertos e acionados automaticamente pelo Claude Code conforme o contexto da tarefa:
 
-1. **Leia o SKILL.md relevante** em `.agents/skills/` (escolha abaixo o de menor escopo).
-2. **Execute o checklist** `.agents/checklists/pre-implementation.md`.
-
-Não prossiga sem confirmar ambas as etapas. Isso não é opcional.
-
-## Roteamento de Skills
-
-| Área | SKILL.md a ler |
+| Agente | Quando acionar |
 |---|---|
-| Módulos, rotas, controllers, schemas, services, endpoints | `.agents/skills/backend-module/SKILL.md` |
-| Prompts de IA, AIAdapter, parsing de JSON, categorização, insights | `.agents/skills/ai-json-workflow/SKILL.md` |
-| Schema Prisma, migrações, relações, índices, queries | `.agents/skills/prisma-safe-change/SKILL.md` |
-| Auth, autorização, secrets, uploads, logs, rate limits | `.agents/skills/security-review/SKILL.md` |
-| Jest, mocks, testes de integração, cobertura | `.agents/skills/testing-workflow/SKILL.md` |
-| Uploads, parsing de NF, CSV/PDF, importação de transações | `.agents/skills/file-import-workflow/SKILL.md` |
-| Cálculos financeiros, analytics, orçamentos, investimentos | `.agents/skills/financial-domain-rules/SKILL.md` |
-| CI/CD, Docker, npm, health checks, métricas | `.agents/skills/operations-quality/SKILL.md` |
-| ADR/RFC, roadmap, CLAUDE.md, governança de `.agents` | `.agents/skills/project-governance/SKILL.md` |
+| `backend-implementer` | Criar ou modificar rotas, controllers, schemas, services em `src/modules` ou `src/lib` |
+| `test-engineer` | Escrever, corrigir ou revisar testes Jest e integração, cobertura |
+| `security-reviewer` | Mudanças em auth, JWT, uploads, rate limits, logs, variáveis de ambiente |
+| `data-prisma-reviewer` | Schema Prisma, migrações, queries, relações, índices |
+| `ai-workflow-reviewer` | Prompts de IA, AIAdapter, parsing de JSON, categorização, insights |
+| `import-workflow-reviewer` | Upload, parsing de NF, CSV/PDF, importação de transações |
+| `finance-domain-reviewer` | Cálculos financeiros, analytics, orçamentos, investimentos |
+| `ops-reviewer` | CI/CD, Docker, health checks, métricas, dependências |
+| `architecture-governance-reviewer` | CLAUDE.md, ADR/RFC, roadmap, estrutura `.claude/agents` |
 
-Use referências dentro de cada skill apenas quando necessário. Não carregue todas por padrão.
+## Slash Commands
 
-## Checklists
-
-| Momento | Checklist |
+| Comando | Quando usar |
 |---|---|
-| Antes de qualquer edição de código | `.agents/checklists/pre-implementation.md` ← **OBRIGATÓRIO** |
-| Antes de finalizar / commitar | `.agents/checklists/pre-commit.md` |
-| Revisão de endpoint | `.agents/checklists/api-endpoint-review.md` |
-| Revisão de feature de IA | `.agents/checklists/ai-feature-review.md` |
-| Revisão de importação de arquivos | `.agents/checklists/file-import-review.md` |
-| Revisão de domínio financeiro | `.agents/checklists/finance-domain-review.md` |
-| Revisão de mudança operacional | `.agents/checklists/operational-change-review.md` |
-| Atualização de contexto de agente | `.agents/checklists/context-governance-review.md` |
-
-## Perfis de Agentes Especialistas
-
-Ao delegar ou simular uma revisão focada, use:
-
-- `.agents/agents/backend-implementer.md`
-- `.agents/agents/test-engineer.md`
-- `.agents/agents/security-reviewer.md`
-- `.agents/agents/data-prisma-reviewer.md`
-- `.agents/agents/ai-workflow-reviewer.md`
-- `.agents/agents/import-workflow-reviewer.md`
-- `.agents/agents/finance-domain-reviewer.md`
-- `.agents/agents/ops-reviewer.md`
-- `.agents/agents/architecture-governance-reviewer.md`
-
-Mantenha os agentes focados na responsabilidade de seu arquivo. Evite revisões amplas quando uma skill ou checklist direcionado for suficiente.
+| `/pre-commit` | Antes de finalizar ou commitar mudanças |
+| `/api-endpoint-review` | Ao adicionar ou alterar um endpoint |
+| `/ai-feature-review` | Ao adicionar ou alterar um fluxo de IA |
+| `/file-import-review` | Ao alterar upload, parser ou importação de transações |
+| `/finance-domain-review` | Ao alterar analytics, orçamentos ou lógica monetária |
+| `/operational-change-review` | Ao alterar CI, Docker, scripts ou dependências |
+| `/context-governance-review` | Ao alterar agentes, commands ou CLAUDE.md |
 
 ## Regras de Arquitetura
 
@@ -138,6 +110,6 @@ Convenções locais:
 
 A memória primária do projeto fica em `.agents/project/`.
 
-Orientações procedurais pertencem a `.agents/skills/`, revisões repetíveis a `.agents/checklists/`, prompts de especialistas a `.agents/agents/`, e estado duradouro do projeto ou decisões a `.agents/project/`.
+Orientações procedurais e workflows pertencem aos agentes em `.claude/agents/`. Slash commands de revisão repetível ficam em `.claude/commands/`. Referências técnicas detalhadas ficam em `.agents/skills/*/references/`. Estado duradouro e decisões ficam em `.agents/project/`.
 
-Prefira o código-fonte à documentação desatualizada quando houver conflito. Se documentação e código divergirem, mencione o conflito e use o código como fonte operacional de verdade, a menos que o usuário peça para atualizar a documentação.
+Prefira o código-fonte à documentação desatualizada quando houver conflito.

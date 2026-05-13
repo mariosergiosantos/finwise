@@ -17,6 +17,7 @@ Decisões aceitas:
 
 Higiene de decisões:
 
-- Prefira atualizar a skill/checklist relevante quando a decisão for procedural.
+- Prefira atualizar o agente relevante em `.claude/agents/` quando a decisão for procedural.
+- Prefira atualizar o command em `.claude/commands/` quando a decisão criar um padrão de revisão repetível.
 - Prefira atualizar `roadmap.md` quando a decisão criar dívida técnica pendente.
 - Código-fonte é a verdade operacional quando a documentação está desatualizada.

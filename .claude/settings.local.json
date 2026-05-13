@@ -14,7 +14,9 @@
       "Bash(Out-Null)",
       "Bash(Write-Output \"OK\")",
       "Bash(npx prisma *)",
-      "Bash(dir C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\\\\src\\\\modules *)"
+      "Bash(dir C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\\\\src\\\\modules *)",
+      "Bash(New-Item -ItemType Directory -Force \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\\\\.claude\\\\agents\")",
+      "Bash(Write-Output \"ok\")"
     ]
   }
 }

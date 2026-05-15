@@ -15,6 +15,8 @@ export interface AIProvider {
   name: 'gemini' | 'ollama';
 }
 
+type AIProviderName = AIProvider['name'];
+
 
 class GeminiProvider implements AIProvider {
   name = 'gemini' as const;
@@ -43,16 +45,28 @@ class OllamaProvider implements AIProvider {
   }
 }
 
+const providerFactories: Record<AIProviderName, () => AIProvider> = {
+  gemini: () => new GeminiProvider(),
+  ollama: () => new OllamaProvider(),
+};
+
+function resolveProviders(): AIProvider[] {
+  const configured = (process.env.AI_PROVIDERS || 'gemini,ollama')
+    .split(',')
+    .map(provider => provider.trim().toLowerCase())
+    .filter((provider): provider is AIProviderName => provider === 'gemini' || provider === 'ollama');
+
+  const providers = configured.map(provider => providerFactories[provider]());
+  return providers.length > 0 ? providers : [new GeminiProvider(), new OllamaProvider()];
+}
+
 @Logged('AIAdapter')
 export class AIAdapter {
   private providers: AIProvider[];
   private logger!: ContextualLogger;
 
   constructor() {
-    this.providers = [
-      new GeminiProvider(),
-      new OllamaProvider()
-    ];
+    this.providers = resolveProviders();
   }
 
   async generate(prompt: string, options?: { format?: 'json' }): Promise<AIResponse> {

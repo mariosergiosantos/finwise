@@ -4,7 +4,7 @@ import dotenv from 'dotenv';
 dotenv.config({ quiet: true });
 
 export const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
   PORT: z.coerce.number().default(3333),
   DATABASE_URL: z.string().url(),
   JWT_SECRET: z.string().min(32),
@@ -12,6 +12,7 @@ export const envSchema = z.object({
   GEMINI_API_KEY: z.string().min(1).default('dummykeystring'),
   OLLAMA_HOST: z.string().min(1).default('http://localhost:11434'),
   OLLAMA_MODEL: z.string().min(1).default('llama3'),
+  AI_PROVIDERS: z.string().min(1).default('gemini,ollama'),
   REDIS_URL: z.string().url().default('redis://localhost:6379'),
   CORS_ORIGIN: z.string().min(1).default('*'),
 });

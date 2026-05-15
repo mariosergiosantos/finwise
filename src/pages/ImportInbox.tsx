@@ -7,8 +7,9 @@ import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   Upload, FileText, Check, ArrowUpRight, ArrowDownRight,
-  AlertCircle, Sparkles, RotateCcw, Brain, FileUp, X, CheckCircle2, Trash2
+  AlertCircle, Sparkles, RotateCcw, Brain, FileUp, X, CheckCircle2, Trash2, ShieldCheck
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { formatCurrency, formatDate } from "@/lib/mock-data";
 import { useState, useEffect, useCallback, useRef, type DragEvent, type ChangeEvent } from "react";
 import { useBulkCreateTransactions, useCategories, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
@@ -186,6 +187,23 @@ export default function ImportInbox() {
   return (
     <AppLayout title="Importar Fatura" subtitle="Análise inteligente e categorização automática">
       <div className="space-y-6">
+
+        {/* ── Aviso de privacidade (LGPD) ───────────────────────────────── */}
+        <div
+          role="note"
+          aria-label="Aviso de privacidade"
+          className="flex items-start gap-3 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 text-sm"
+        >
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <p className="text-muted-foreground">
+            Seus arquivos são processados por um modelo de IA exclusivamente para extrair e categorizar
+            transações. Nenhum conteúdo é compartilhado para fins de marketing. Veja a{" "}
+            <Link to="/privacidade" className="text-primary underline">
+              Política de Privacidade
+            </Link>{" "}
+            para detalhes sobre retenção e processamento.
+          </p>
+        </div>
 
         {/* ── PRE-REQUISITES: Bank and Period ───────────────────────────── */}
         {!reviewing.length && !saved && (

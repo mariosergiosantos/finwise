@@ -30,13 +30,15 @@ beforeEach(() => {
 
 describe("useBudgets", () => {
   it("fetches budgets when user exists", async () => {
-    const budgets = [{ id: "b1", category: "Alimentação", monthlyLimit: 500 }];
-    vi.mocked(api.get).mockResolvedValue(budgets);
+    const raw = [{ id: "b1", categoryId: "cat-1", category: "Alimentação", monthlyLimit: 500 }];
+    vi.mocked(api.get).mockResolvedValue(raw);
 
     const { result } = renderHook(() => useBudgets(), { wrapper: createWrapper() });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual(budgets);
+    expect(result.current.data).toEqual([
+      { id: "b1", categoryId: "cat-1", category: "Alimentação", monthlyLimit: 500 },
+    ]);
     expect(vi.mocked(api.get)).toHaveBeenCalledWith("/budgets");
   });
 

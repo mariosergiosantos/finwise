@@ -8,6 +8,7 @@ import {
   useCreateTransaction,
   useUpdateTransaction,
   useDeleteTransaction,
+  useCategories,
 } from "@/hooks/useTransactions";
 import Transactions from "@/pages/Transactions";
 
@@ -51,6 +52,7 @@ beforeEach(() => {
   vi.mocked(useCreateTransaction).mockReturnValue(m());
   vi.mocked(useUpdateTransaction).mockReturnValue(m());
   vi.mocked(useDeleteTransaction).mockReturnValue(m());
+  vi.mocked(useCategories).mockReturnValue(q([]));
 });
 
 describe("Transactions page — smoke tests", () => {

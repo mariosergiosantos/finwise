@@ -14,6 +14,10 @@ import NotFound from "./pages/NotFound";
 import Investments from "./pages/Investments";
 import Financings from "./pages/Financings";
 import Settings from "./pages/Settings";
+import PrivacyPolicy from "./pages/legal/PrivacyPolicy";
+import TermsOfService from "./pages/legal/TermsOfService";
+import CookiePolicy from "./pages/legal/CookiePolicy";
+import { CookieBanner } from "./components/consent/CookieBanner";
 
 const queryClient = new QueryClient();
 
@@ -38,8 +42,12 @@ const App = () => (
         <Toaster />
         <Sonner />
         <BrowserRouter>
+          <CookieBanner />
           <Routes>
             <Route path="/auth" element={<Auth />} />
+            <Route path="/privacidade" element={<PrivacyPolicy />} />
+            <Route path="/termos" element={<TermsOfService />} />
+            <Route path="/cookies" element={<CookiePolicy />} />
             <Route
               path="/"
               element={

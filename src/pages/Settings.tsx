@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Camera, User, Lock } from "lucide-react";
+import { Camera, User, Lock, Shield } from "lucide-react";
+import { PrivacyTab } from "@/components/settings/PrivacyTab";
 
 export default function Settings() {
   const { user } = useAuth();
@@ -83,6 +84,10 @@ export default function Settings() {
             <TabsTrigger value="security" className="flex items-center gap-2">
               <Lock className="h-4 w-4" />
               Segurança
+            </TabsTrigger>
+            <TabsTrigger value="privacy" className="flex items-center gap-2">
+              <Shield className="h-4 w-4" />
+              Privacidade e Dados
             </TabsTrigger>
           </TabsList>
 
@@ -231,6 +236,11 @@ export default function Settings() {
                 </Button>
               </CardContent>
             </Card>
+          </TabsContent>
+
+          {/* Aba Privacidade e Dados */}
+          <TabsContent value="privacy">
+            <PrivacyTab />
           </TabsContent>
         </Tabs>
       </div>

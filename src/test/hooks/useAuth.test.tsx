@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { type ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "@/hooks/useAuth";
 import { api } from "@/lib/api";
 
@@ -11,9 +12,22 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
-const wrapper = ({ children }: { children: ReactNode }) => (
-  <AuthProvider>{children}</AuthProvider>
-);
+function makeWrapper() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const Wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>{children}</AuthProvider>
+    </QueryClientProvider>
+  );
+  return { wrapper: Wrapper, queryClient };
+}
+
+const wrapper = ({ children }: { children: ReactNode }) => {
+  const w = makeWrapper().wrapper;
+  return w({ children });
+};
 
 beforeEach(() => {
   localStorage.clear();
@@ -160,5 +174,74 @@ describe("auth:logout event", () => {
     });
 
     expect(result.current.user).toBeNull();
+  });
+
+  it("clears React Query cache on auth:logout", async () => {
+    localStorage.setItem("finwise-token", "tok");
+    const mockUser = { id: "1", email: "u@t.com" };
+    vi.mocked(api.get).mockResolvedValue(mockUser);
+
+    const { wrapper: w, queryClient } = makeWrapper();
+    queryClient.setQueryData(["transactions"], [{ id: "tx1" }]);
+    expect(queryClient.getQueryData(["transactions"])).toBeDefined();
+
+    const { result } = renderHook(() => useAuth(), { wrapper: w });
+    await waitFor(() => expect(result.current.user).toEqual(mockUser));
+
+    act(() => {
+      window.dispatchEvent(new Event("auth:logout"));
+    });
+
+    expect(queryClient.getQueryData(["transactions"])).toBeUndefined();
+  });
+});
+
+describe("signOut + cache", () => {
+  it("clears the query cache on signOut", async () => {
+    localStorage.setItem("finwise-token", "tok");
+    localStorage.setItem("finwise-refresh-token", "ref");
+    const mockUser = { id: "1", email: "u@t.com" };
+    vi.mocked(api.get).mockResolvedValue(mockUser);
+    vi.mocked(api.post).mockResolvedValue({});
+
+    const { wrapper: w, queryClient } = makeWrapper();
+    queryClient.setQueryData(["budgets"], [{ id: "b1" }]);
+
+    const { result } = renderHook(() => useAuth(), { wrapper: w });
+    await waitFor(() => expect(result.current.user).toEqual(mockUser));
+
+    await act(async () => {
+      await result.current.signOut();
+    });
+
+    expect(queryClient.getQueryData(["budgets"])).toBeUndefined();
+  });
+});
+
+describe("signUp — termos LGPD", () => {
+  it("forwards termsAcceptedAt and termsVersion to /auth/register", async () => {
+    const mockUser = { id: "3", email: "lgpd@test.com" };
+    vi.mocked(api.post).mockResolvedValue({ token: "t", refreshToken: "r" });
+    vi.mocked(api.get).mockResolvedValue(mockUser);
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await result.current.signUp({
+        email: "lgpd@test.com",
+        password: "secret123",
+        termsAcceptedAt: "2026-05-14T10:00:00.000Z",
+        termsVersion: "v1",
+      });
+    });
+
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith(
+      "/auth/register",
+      expect.objectContaining({
+        termsAcceptedAt: "2026-05-14T10:00:00.000Z",
+        termsVersion: "v1",
+      })
+    );
   });
 });

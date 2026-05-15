@@ -1,6 +1,15 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import ImportInbox from "@/pages/ImportInbox";
+
+function renderImportInbox() {
+  return render(
+    <MemoryRouter>
+      <ImportInbox />
+    </MemoryRouter>
+  );
+}
 import {
   useBulkCreateTransactions,
   useCreateImportedFile,
@@ -74,7 +83,7 @@ describe("ImportInbox page — smoke tests", () => {
   });
 
   it("renders the initial upload state and empty history", () => {
-    render(<ImportInbox />);
+    renderImportInbox();
 
     expect(screen.getByTestId("layout")).toBeInTheDocument();
     expect(screen.getByLabelText("Selecionar arquivo de fatura")).toBeDisabled();
@@ -97,7 +106,7 @@ describe("ImportInbox page — smoke tests", () => {
       ]),
     );
 
-    render(<ImportInbox />);
+    renderImportInbox();
 
     expect(screen.getByText("fatura-maio.pdf")).toBeInTheDocument();
     expect(screen.getByText("Nubank")).toBeInTheDocument();
@@ -114,7 +123,7 @@ describe("ImportInbox page — smoke tests", () => {
       reset: resetUpload,
     });
 
-    render(<ImportInbox />);
+    renderImportInbox();
 
     expect(screen.getByText(/Processando "fatura.pdf"/i)).toBeInTheDocument();
     expect(screen.getByText(/A IA est/)).toBeInTheDocument();
@@ -130,7 +139,7 @@ describe("ImportInbox page — smoke tests", () => {
       reset: resetUpload,
     });
 
-    render(<ImportInbox />);
+    renderImportInbox();
 
     fireEvent.click(screen.getByRole("button", { name: /Tentar novamente/i }));
 
@@ -177,7 +186,7 @@ describe("ImportInbox page — smoke tests", () => {
       reset: resetUpload,
     });
 
-    render(<ImportInbox />);
+    renderImportInbox();
 
     const saveButton = await screen.findByRole("button", { name: /Salvar 2/i });
     fireEvent.click(saveButton);

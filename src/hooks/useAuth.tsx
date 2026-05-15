@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
 interface User {
@@ -15,11 +16,16 @@ interface Credentials {
   password: string;
 }
 
+interface SignUpInput extends Credentials {
+  termsAcceptedAt?: string;
+  termsVersion?: string;
+}
+
 interface AuthContextType {
   user: User | null;
   loading: boolean;
   signIn: (credentials: Credentials) => Promise<void>;
-  signUp: (credentials: Credentials) => Promise<void>;
+  signUp: (credentials: SignUpInput) => Promise<void>;
   signOut: () => Promise<void>;
   refreshUser?: () => Promise<void>;
 }
@@ -35,6 +41,7 @@ const AuthContext = createContext<AuthContextType>({
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     const token = localStorage.getItem('finwise-token');
@@ -58,10 +65,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Escuta logout programático disparado por api.ts quando o refresh falha
   useEffect(() => {
-    const onLogout = () => setUser(null);
+    const onLogout = () => {
+      queryClient.clear();
+      setUser(null);
+    };
     window.addEventListener('auth:logout', onLogout);
     return () => window.removeEventListener('auth:logout', onLogout);
-  }, []);
+  }, [queryClient]);
 
   const signIn = async (credentials: Credentials) => {
     const { token, refreshToken } = await api.post<{ token: string; refreshToken: string }>(
@@ -74,7 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(userData);
   };
 
-  const signUp = async (credentials: Credentials) => {
+  const signUp = async (credentials: SignUpInput) => {
     const { token, refreshToken } = await api.post<{ token: string; refreshToken: string }>(
       '/auth/register',
       credentials
@@ -101,6 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     localStorage.removeItem('finwise-token');
     localStorage.removeItem('finwise-refresh-token');
+    queryClient.clear();
     setUser(null);
   };
 

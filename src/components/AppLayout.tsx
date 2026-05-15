@@ -1,5 +1,6 @@
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
+import { AppFooter } from "@/components/AppFooter";
 import { Bell, Search, Settings, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -86,6 +87,7 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
           <main className="flex-1 overflow-auto p-4 lg:p-6">
             {children}
           </main>
+          <AppFooter />
         </div>
       </div>
     </SidebarProvider>

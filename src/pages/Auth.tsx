@@ -1,17 +1,21 @@
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { TrendingUp } from "lucide-react";
+
+const TERMS_VERSION = "v1";
 
 export default function Auth() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const { signIn, signUp } = useAuth();
   const navigate = useNavigate();
@@ -37,9 +41,15 @@ export default function Auth() {
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!acceptedTerms) return;
     setLoading(true);
     try {
-      await signUp({ email, password });
+      await signUp({
+        email,
+        password,
+        termsAcceptedAt: new Date().toISOString(),
+        termsVersion: TERMS_VERSION,
+      });
       toast({
         title: "Conta criada com sucesso!",
         description: "Você já pode fazer login.",
@@ -144,9 +154,32 @@ export default function Auth() {
                     required
                   />
                 </div>
+                <div className="flex items-start gap-2 pt-2">
+                  <Checkbox
+                    id="accept-terms"
+                    checked={acceptedTerms}
+                    onCheckedChange={(value) => setAcceptedTerms(value === true)}
+                    aria-describedby="accept-terms-description"
+                  />
+                  <Label
+                    htmlFor="accept-terms"
+                    id="accept-terms-description"
+                    className="text-xs leading-relaxed text-muted-foreground"
+                  >
+                    Li e aceito os{" "}
+                    <Link to="/termos" target="_blank" rel="noopener noreferrer" className="text-primary underline">
+                      Termos de Uso
+                    </Link>{" "}
+                    e a{" "}
+                    <Link to="/privacidade" target="_blank" rel="noopener noreferrer" className="text-primary underline">
+                      Política de Privacidade
+                    </Link>
+                    .
+                  </Label>
+                </div>
               </CardContent>
               <CardFooter className="flex flex-col gap-4">
-                <Button type="submit" className="w-full" disabled={loading}>
+                <Button type="submit" className="w-full" disabled={loading || !acceptedTerms}>
                   {loading ? "Criando conta..." : "Cadastrar"}
                 </Button>
               </CardFooter>

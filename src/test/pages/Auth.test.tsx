@@ -122,7 +122,26 @@ describe("Auth page — sign up tab", () => {
     expect(screen.getByRole("button", { name: /cadastrar/i })).toBeInTheDocument();
   });
 
-  it("calls signUp with email and password on submit", async () => {
+  it("disables the submit button until terms are accepted", async () => {
+    renderAuth();
+    await userEvent.click(screen.getByRole("tab", { name: /cadastrar/i }));
+
+    const submit = screen.getByRole("button", { name: /cadastrar/i });
+    expect(submit).toBeDisabled();
+  });
+
+  it("renders links to Termos de Uso and Política de Privacidade", async () => {
+    renderAuth();
+    await userEvent.click(screen.getByRole("tab", { name: /cadastrar/i }));
+
+    expect(screen.getByRole("link", { name: /termos de uso/i })).toHaveAttribute("href", "/termos");
+    expect(screen.getByRole("link", { name: /pol[ií]tica de privacidade/i })).toHaveAttribute(
+      "href",
+      "/privacidade"
+    );
+  });
+
+  it("calls signUp with credentials and termsAcceptedAt after accepting terms", async () => {
     mockSignUp.mockResolvedValue(undefined);
     renderAuth();
 
@@ -133,10 +152,20 @@ describe("Auth page — sign up tab", () => {
 
     await userEvent.type(emailInputs[emailInputs.length - 1], "new@test.com");
     await userEvent.type(passwordInputs[passwordInputs.length - 1], "newpass123");
+
+    const checkbox = screen.getByRole("checkbox", { name: /li e aceito/i });
+    await userEvent.click(checkbox);
+
     await userEvent.click(screen.getByRole("button", { name: /cadastrar/i }));
 
-    await waitFor(() =>
-      expect(mockSignUp).toHaveBeenCalledWith({ email: "new@test.com", password: "newpass123" })
-    );
+    await waitFor(() => expect(mockSignUp).toHaveBeenCalled());
+    const payload = mockSignUp.mock.calls[0][0];
+    expect(payload).toMatchObject({
+      email: "new@test.com",
+      password: "newpass123",
+      termsVersion: "v1",
+    });
+    expect(typeof payload.termsAcceptedAt).toBe("string");
+    expect(new Date(payload.termsAcceptedAt).toString()).not.toBe("Invalid Date");
   });
 });

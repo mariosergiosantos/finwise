@@ -62,7 +62,7 @@ describe("Budgets page — behavior", () => {
     });
     vi.mocked(useBudgets).mockReturnValue(
       q([
-        { id: "b1", category: "Alimentação", monthlyLimit: 500 },
+        { id: "b1", categoryId: "cat-1", category: "Alimentação", monthlyLimit: 500 },
       ]),
     );
     vi.mocked(useBudgetSpending).mockReturnValue(q({ Alimentação: 350 }));
@@ -97,7 +97,7 @@ describe("Budgets page — behavior", () => {
 
     await waitFor(() => expect(upsertMutateAsync).toHaveBeenCalled());
     expect(upsertMutateAsync).toHaveBeenCalledWith({
-      category: "Alimentação",
+      categoryId: "cat-1",
       monthlyLimit: 650.5,
       month: null,
       year: null,

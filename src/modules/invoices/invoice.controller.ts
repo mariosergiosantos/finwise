@@ -3,6 +3,7 @@ import { InvoiceParserService } from './invoice.parser.service';
 import { TransactionAIService } from '../transactions/transactions.ai.service';
 import { CategoryService } from '../categories/category.service';
 import { runWithLogContextAsync } from '../../lib/logger-instance';
+import { prisma } from '../../lib/prisma';
 
 let parserService: InvoiceParserService | null = null;
 let aiService: TransactionAIService | null = null;
@@ -41,6 +42,18 @@ export class InvoiceController {
    */
   static async parse(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
+
+    const consent = await prisma.userConsent.findUnique({
+      where: { userId },
+      select: { aiProcessing: true },
+    });
+
+    if (consent?.aiProcessing === false) {
+      return reply.status(403).send({
+        message: 'O processamento de dados por IA está desativado nas suas configurações de privacidade.',
+        code: 'AI_PROCESSING_DISABLED',
+      });
+    }
 
     request.log.info(
       { userId, contentType: request.headers['content-type'] },

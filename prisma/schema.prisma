@@ -7,11 +7,15 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(uuid()) @db.Uuid
-  email     String   @unique
-  password  String
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id               String    @id @default(uuid()) @db.Uuid
+  email            String    @unique
+  password         String
+  termsAcceptedAt  DateTime? @map("terms_accepted_at")
+  termsVersion     String?   @map("terms_version")
+  deletedAt        DateTime? @map("deleted_at")
+  purgeScheduledAt DateTime? @map("purge_scheduled_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
 
   profile        Profile?
   transactions   Transaction[]
@@ -22,6 +26,9 @@ model User {
   aiInsights     AiInsight[]
   refreshTokens  RefreshToken[]
   categories     Category[]
+  consents       UserConsent?
+  consentLogs    ConsentLog[]
+  exportRequests DataExportRequest[]
 
   @@map("users")
 }
@@ -267,6 +274,52 @@ model AiInsight {
 
   @@index([userId])
   @@map("ai_insights")
+}
+
+model UserConsent {
+  userId            String   @id @db.Uuid @map("user_id")
+  cookiesFunctional Boolean  @default(false) @map("cookies_functional")
+  cookiesAnalytics  Boolean  @default(false) @map("cookies_analytics")
+  marketingEmails   Boolean  @default(false) @map("marketing_emails")
+  aiProcessing      Boolean  @default(false) @map("ai_processing")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_consents")
+}
+
+model ConsentLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid @map("user_id")
+  field     String
+  oldValue  String?  @map("old_value")
+  newValue  String?  @map("new_value")
+  changedAt DateTime @default(now()) @map("changed_at")
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, changedAt(sort: Desc)])
+  @@map("consent_log")
+}
+
+model DataExportRequest {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid @map("user_id")
+  status      String    @default("pending")
+  filePath    String?   @map("file_path")
+  downloadUrl String?   @map("download_url")
+  expiresAt   DateTime? @map("expires_at")
+  error       String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  completedAt DateTime? @map("completed_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("data_export_requests")
 }
 
 model CompanyIntelligence {

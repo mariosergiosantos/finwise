@@ -56,7 +56,13 @@ describe('AuthController', () => {
   // ---------------------------------------------------------------------------
   describe('register', () => {
     it('should register a new user and return token + refreshToken', async () => {
-      mockRequest.body = { email: 'test@example.com', password: 'password123', currency: 'BRL' };
+      mockRequest.body = {
+        email: 'test@example.com',
+        password: 'password123',
+        currency: 'BRL',
+        termsAcceptedAt: '2026-05-14T00:00:00Z',
+        termsVersion: 'v1',
+      };
 
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed_password');
@@ -68,6 +74,8 @@ describe('AuthController', () => {
         data: {
           email: 'test@example.com',
           password: 'hashed_password',
+          termsAcceptedAt: new Date('2026-05-14T00:00:00Z'),
+          termsVersion: 'v1',
           profile: { create: { displayName: 'test' } },
         },
       });
@@ -91,7 +99,11 @@ describe('AuthController', () => {
     });
 
     it('should return 400 when user already exists', async () => {
-      mockRequest.body = { email: 'existing@example.com', password: 'password123' };
+      mockRequest.body = {
+        email: 'existing@example.com',
+        password: 'password123',
+        termsAcceptedAt: '2026-05-14T00:00:00Z',
+      };
 
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'existing-user' });
 
@@ -102,8 +114,24 @@ describe('AuthController', () => {
       expect(prisma.refreshToken.create).not.toHaveBeenCalled();
     });
 
-    it('should throw when database insertion fails', async () => {
+    it('should throw validation error when termsAcceptedAt is missing', async () => {
       mockRequest.body = { email: 'test@example.com', password: 'password123' };
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await expect(AuthController.register(mockRequest, mockReply)).rejects.toThrow();
+    });
+
+    it('should throw validation error when termsAcceptedAt is not a valid date', async () => {
+      mockRequest.body = { email: 'test@example.com', password: 'password123', termsAcceptedAt: 'not-a-date' };
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await expect(AuthController.register(mockRequest, mockReply)).rejects.toThrow();
+    });
+
+    it('should throw when database insertion fails', async () => {
+      mockRequest.body = { email: 'test@example.com', password: 'password123', termsAcceptedAt: '2026-05-14T00:00:00Z' };
 
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed_password');
@@ -158,6 +186,7 @@ describe('AuthController', () => {
         id: 'user-123',
         email: 'test@example.com',
         password: 'hashed_password',
+        deletedAt: null,
       });
       (bcrypt.compare as jest.Mock).mockResolvedValue(false);
 
@@ -165,6 +194,24 @@ describe('AuthController', () => {
 
       expect(mockReply.status).toHaveBeenCalledWith(400);
       expect(mockReply.send).toHaveBeenCalledWith({ message: 'Invalid credentials.' });
+      expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+    });
+
+    it('should return 400 when account has been soft-deleted', async () => {
+      mockRequest.body = { email: 'deleted@example.com', password: 'password123' };
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'user-123',
+        email: 'deleted@example.com',
+        password: 'hashed_password',
+        deletedAt: new Date(),
+      });
+
+      await AuthController.login(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(400);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Invalid credentials.' });
+      expect(bcrypt.compare).not.toHaveBeenCalled();
       expect(prisma.refreshToken.create).not.toHaveBeenCalled();
     });
   });
@@ -300,17 +347,35 @@ describe('AuthController', () => {
         email: 'test@example.com',
         createdAt: new Date(),
         profile: { displayName: 'test' },
+        deletedAt: null,
       });
 
       await AuthController.me(mockRequest, mockReply);
 
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { id: 'user-123' },
-        select: { id: true, email: true, createdAt: true, profile: true },
+        select: { id: true, email: true, createdAt: true, profile: true, deletedAt: true },
       });
-      expect(mockReply.send).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'user-123', email: 'test@example.com' })
-      );
+      const sentPayload = (mockReply.send as jest.Mock).mock.calls[0][0];
+      expect(sentPayload).toMatchObject({ id: 'user-123', email: 'test@example.com' });
+      expect(sentPayload.deletedAt).toBeUndefined();
+    });
+
+    it('should return 404 when user account is soft-deleted', async () => {
+      mockRequest.user = { sub: 'user-123' };
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'user-123',
+        email: 'deleted@example.com',
+        createdAt: new Date(),
+        profile: null,
+        deletedAt: new Date(),
+      });
+
+      await AuthController.me(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(404);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'User not found.' });
     });
 
     it('should return 404 when user not found', async () => {

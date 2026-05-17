@@ -1,5 +1,14 @@
 import { InvoiceController } from './invoice.controller';
 import { createMockRequest, createMockReply } from '../../test/mocks/fastify.mock';
+import { prisma } from '../../lib/prisma';
+
+jest.mock('../../lib/prisma', () => ({
+  prisma: {
+    userConsent: {
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
+  },
+}));
 
 const mockInvoiceParserService = {
   parse: jest.fn(),
@@ -37,9 +46,43 @@ describe('InvoiceController', () => {
     jest.clearAllMocks();
     mockRequest = createMockRequest();
     mockReply = createMockReply();
+    // Default: no consent record → AI processing allowed
+    (prisma.userConsent.findUnique as jest.Mock).mockResolvedValue(null);
   });
 
   describe('parse', () => {
+    it('should return 403 when aiProcessing consent is explicitly false', async () => {
+      (prisma.userConsent.findUnique as jest.Mock).mockResolvedValue({ aiProcessing: false });
+
+      mockRequest.file = jest.fn();
+
+      await InvoiceController.parse(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(403);
+      expect(mockReply.send).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 'AI_PROCESSING_DISABLED' })
+      );
+      expect(mockRequest.file).not.toHaveBeenCalled();
+    });
+
+    it('should allow parse when aiProcessing consent is true', async () => {
+      (prisma.userConsent.findUnique as jest.Mock).mockResolvedValue({ aiProcessing: true });
+      mockRequest.file = jest.fn().mockResolvedValue(null);
+
+      await InvoiceController.parse(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(400);
+    });
+
+    it('should allow parse when no consent record exists (undefined = not explicitly refused)', async () => {
+      (prisma.userConsent.findUnique as jest.Mock).mockResolvedValue(null);
+      mockRequest.file = jest.fn().mockResolvedValue(null);
+
+      await InvoiceController.parse(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(400);
+    });
+
     it('should return 400 when no file is provided', async () => {
       mockRequest.file = jest.fn().mockResolvedValue(null);
 

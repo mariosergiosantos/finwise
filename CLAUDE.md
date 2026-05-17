@@ -15,6 +15,7 @@ Caminhos principais:
 - `src/config/env.ts` - Validação de variáveis de ambiente na inicialização.
 - `prisma/schema.prisma` - Schema do banco de dados.
 - `src/test/mocks/` - Mocks Jest compartilhados.
+- `src/modules/privacy/` - Módulo LGPD: consentimentos, exportação de dados e exclusão de conta (art. 18).
 
 ## Comandos
 
@@ -44,7 +45,7 @@ Os agentes em `.claude/agents/` são descobertos e acionados automaticamente pel
 |---|---|
 | `backend-implementer` | Criar ou modificar rotas, controllers, schemas, services em `src/modules` ou `src/lib` |
 | `test-engineer` | Escrever, corrigir ou revisar testes Jest e integração, cobertura |
-| `security-reviewer` | Mudanças em auth, JWT, uploads, rate limits, logs, variáveis de ambiente |
+| `security-reviewer` | Mudanças em auth, JWT, uploads, rate limits, logs, variáveis de ambiente, LGPD/privacidade |
 | `data-prisma-reviewer` | Schema Prisma, migrações, queries, relações, índices |
 | `ai-workflow-reviewer` | Prompts de IA, AIAdapter, parsing de JSON, categorização, insights |
 | `import-workflow-reviewer` | Upload, parsing de NF, CSV/PDF, importação de transações |
@@ -85,6 +86,7 @@ Convenções locais:
 - Schemas compartilhados pertencem a `src/lib/schemas.ts`.
 - Todo acesso ao Prisma usa o singleton de `src/lib/prisma.ts`.
 - Dados do usuário devem ser escopados por `userId` em leituras, atualizações e exclusões.
+- Usuários têm `deletedAt`; toda leitura de usuário autenticado deve checar se `deletedAt` é nulo antes de responder.
 - Rotas protegidas usam `verifyJWT`.
 - Acesso ao provedor de IA deve passar por `aiAdapter.generate`; nunca chame clientes de provedores diretamente dos módulos.
 - Trate JSON de IA como não confiável. Extraia defensivamente e valide antes de usar.
@@ -103,6 +105,7 @@ Convenções locais:
 - Não registre em log senhas, JWTs, refresh tokens, chaves de criptografia, arquivos enviados brutos, prompts de IA brutos ou identificadores sensíveis de contas.
 - Valide input de requisições com Zod na fronteira da rota.
 - Valide variáveis de ambiente em `src/config/env.ts` e mantenha `.env.example` alinhado.
+- `EXPORT_DIR` deve ser definido em produção; o default `os.tmpdir()` não persiste entre reinicializações.
 - Rotas públicas, de upload, de auth e de custo de IA precisam de controles explícitos contra abuso.
 - Retorne erros concisos para o cliente; mantenha diagnósticos detalhados nos logs fora de produção.
 

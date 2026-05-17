@@ -8,6 +8,11 @@ export const registerSchema = z.object({
   email: z.string().email().describe('Endereço de e-mail válido'),
   password: z.string().min(6).describe('Senha com no mínimo 6 caracteres'),
   currency: z.string().default('BRL').describe('Moeda padrão do usuário (ex: BRL, USD)'),
+  termsAcceptedAt: z
+    .string()
+    .refine((v) => !isNaN(new Date(v).getTime()), { message: 'termsAcceptedAt deve ser uma data ISO 8601 válida' })
+    .describe('ISO 8601 datetime do aceite dos termos de uso'),
+  termsVersion: z.string().optional().describe('Versão dos termos aceitos (ex: v1)'),
 });
 
 export const loginSchema = z.object({
@@ -65,6 +70,8 @@ export class AuthController {
       data: {
         email: data.email,
         password: hashedPassword,
+        termsAcceptedAt: new Date(data.termsAcceptedAt),
+        termsVersion: data.termsVersion,
         profile: {
           create: {
             displayName: data.email.split('@')[0],
@@ -98,6 +105,11 @@ export class AuthController {
 
     if (!user) {
       request.log.warn({ email }, 'Login failed: Invalid credentials');
+      return reply.status(400).send({ message: 'Invalid credentials.' });
+    }
+
+    if (user.deletedAt) {
+      request.log.warn({ email }, 'Login failed: Account deleted');
       return reply.status(400).send({ message: 'Invalid credentials.' });
     }
 
@@ -169,14 +181,15 @@ export class AuthController {
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, email: true, createdAt: true, profile: true }
+      select: { id: true, email: true, createdAt: true, profile: true, deletedAt: true }
     });
 
-    if (!user) {
+    if (!user || user.deletedAt) {
       return reply.status(404).send({ message: 'User not found.' });
     }
 
-    return reply.send(user);
+    const { deletedAt: _, ...userResponse } = user;
+    return reply.send(userResponse);
   }
 
   static async updateMe(

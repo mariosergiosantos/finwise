@@ -17,7 +17,11 @@
       "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\\\\src\\\\routes\" -File -ErrorAction SilentlyContinue)",
       "Bash(Select-Object -ExpandProperty FullName)",
       "Read(//c/Users/mario/projetos/financas//**)",
-      "Read(//c/Users/mario/projetos/financas/**)"
+      "Read(//c/Users/mario/projetos/financas/**)",
+      "Bash(npm.cmd install *)",
+      "Bash(npm.cmd ci *)",
+      "Bash(npm.cmd audit *)",
+      "Bash(npm.cmd ls *)"
     ]
   }
 }

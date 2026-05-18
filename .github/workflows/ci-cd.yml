@@ -85,15 +85,15 @@ jobs:
           severity: 'CRITICAL,HIGH'
           exit-code: '1'
 
-      # ── 5b. Publicar resultado SARIF no GitHub Security tab ───────
-      # if: always() → faz o upload mesmo se o scan detectou problemas,
-      # permitindo visualizá-los no painel de segurança do GitHub
-      - name: Upload relatório Trivy (SARIF)
-        uses: github/codeql-action/upload-sarif@v3
-        if: always()
-        with:
-          sarif_file: 'trivy-frontend.sarif'
-          category: 'frontend-trivy'
+      # # ── 5b. Publicar resultado SARIF no GitHub Security tab ───────
+      # # if: always() → faz o upload mesmo se o scan detectou problemas,
+      # # permitindo visualizá-los no painel de segurança do GitHub
+      # - name: Upload relatório Trivy (SARIF)
+      #   uses: github/codeql-action/upload-sarif@v3
+      #   if: always()
+      #   with:
+      #     sarif_file: 'trivy-frontend.sarif'
+      #     category: 'frontend-trivy'
 
       # ── 6. Build ──────────────────────────────────────────────────
       # Compila TypeScript e gera os assets via Vite.

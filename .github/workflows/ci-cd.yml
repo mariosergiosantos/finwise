@@ -5,8 +5,9 @@
 #
 # FLUXO:
 #   Pull Request → ci-frontend
-#   Push release/* → ci-frontend → release (GitHub Release + tag SemVer)
-#   Push main      → ci-frontend → deploy (Environment gate de produção)
+#   Push release/* → ci-frontend ┬→ release (GitHub Release + tag SemVer)
+#                                └→ deploy-staging (homologação)
+#   Push main      → ci-frontend → deploy (produção com Environment gate)
 # ════════════════════════════════════════════════════════════════════════════
 
 name: 🖥️ FinWise Hub — CI/CD Frontend
@@ -115,7 +116,70 @@ jobs:
           retention-days: 7
 
   # ══════════════════════════════════════════════════════════════════════════
-  # FASE 2: RELEASE AUTOMATIZADO (GitHub Release + Tag SemVer)
+  # FASE 2-A: DEPLOY DE HOMOLOGAÇÃO (Staging)
+  #
+  # Ativado por: push para branches release/*
+  # Bloqueio:    ci-frontend deve passar sem falha
+  # Paralelo com: job release (ambos dependem só de ci-frontend)
+  #
+  # Permite validar a versão candidata em homologação antes do merge para main.
+  # O GitHub Environment "staging" pode ter aprovadores opcionais.
+  # ══════════════════════════════════════════════════════════════════════════
+  deploy-staging:
+    name: '🧪 Deploy Frontend — Homologação'
+    runs-on: ubuntu-latest
+    needs: [ci-frontend]
+
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
+
+    environment:
+      name: staging
+      url: ${{ vars.STAGING_FRONTEND_URL }}
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Resumo do Deploy de Homologação
+        run: |
+          echo "🧪 Iniciando deploy do frontend para homologação"
+          echo "Commit SHA  : ${{ github.sha }}"
+          echo "Branch      : ${{ github.ref_name }}"
+          echo "Acionado por: ${{ github.actor }}"
+          echo "Timestamp   : $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+      - name: Build (homologação)
+        run: npm ci && npm run build
+
+      # ── Step de deploy para homologação ──────────────────────────
+      # Configure o comando do seu provedor para o ambiente de staging:
+      #
+      #   Vercel  → vercel deploy --token ${{ secrets.VERCEL_TOKEN }}
+      #   Netlify → netlify deploy --dir dist --auth ${{ secrets.NETLIFY_TOKEN }}
+      #   Render  → curl -s -X POST "${{ secrets.RENDER_STAGING_DEPLOY_HOOK_URL }}"
+      - name: Deploy Staging (configure seu provedor aqui)
+        run: |
+          echo "✅ Artefatos gerados em: dist/"
+          echo "⚠️  Substitua este step pelo comando do seu provedor de nuvem (staging)."
+        env:
+          STAGING_DEPLOY_TOKEN: ${{ secrets.STAGING_DEPLOY_TOKEN }}
+          # VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          # RENDER_STAGING_DEPLOY_HOOK_URL: ${{ secrets.RENDER_STAGING_DEPLOY_HOOK_URL }}
+
+      - name: Notificação de sucesso
+        run: |
+          echo "✅ Deploy de homologação do frontend concluído!"
+          echo "🧪 Disponível em: ${{ vars.STAGING_FRONTEND_URL }}"
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # FASE 2-B: RELEASE AUTOMATIZADO (GitHub Release + Tag SemVer)
   #
   # Ativado por: push para branches release/* (ex: release/1.2.0)
   # Bloqueio:    ci-frontend deve passar sem falha
@@ -170,7 +234,7 @@ jobs:
   # Ativado por: push para main (após merge de release/* ou hotfix)
   # Bloqueio:    ci-frontend deve passar sem falha
   #
-  # O GitHub Environment "production-frontend" oferece:
+  # O GitHub Environment "production" oferece:
   #   - Gate de aprovação manual (Required Reviewers)
   #   - Secrets isoladas do ambiente
   #   - URL da aplicação no histórico de deploys
@@ -183,7 +247,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     environment:
-      name: production-frontend
+      name: production
       url: ${{ vars.FRONTEND_URL }}
 
     steps:

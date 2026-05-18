@@ -104,8 +104,11 @@ jobs:
       - name: Build (Vite/TypeScript)
         run: npm run build
 
-      # ── 7. Testes unitários com cobertura ─────────────────────────
-      - name: Testes Unitários + Cobertura (Vitest)
+      # ── 7. Testes unitários + gate de cobertura mínima ────────────
+      # O vitest.config.ts define thresholds: statements ≥ 90 %, lines ≥ 90 %.
+      # O Vitest sai com código 1 se qualquer threshold não for atingido,
+      # bloqueando CI automaticamente — nenhum script extra necessário.
+      - name: Testes Unitários + Cobertura ≥ 90 % (Vitest)
         run: npm run test:coverage
 
       # ── 8. Salvar relatório de cobertura como artefato ────────────

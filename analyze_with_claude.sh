@@ -1,8 +1,8 @@
 #!/bin/bash
 
 ################################################################################
-# SCRIPT INTEGRADO: GIT ANALYSIS + CLAUDE CLI + CONTEXT AWARENESS
-# Coleta dados do git, CLAUDE.md e .context para análise com contexto técnico
+# SCRIPT INTEGRADO: GIT ANALYSIS + CLAUDE CLI + PROJECT CONTEXT
+# Coleta dados do git, CLAUDE.md e .agents/project para análise com contexto técnico
 # Uso: bash analyze_with_claude.sh [caminho-do-projeto]
 ################################################################################
 
@@ -34,7 +34,7 @@ echo ""
 # Verificar arquivos de contexto
 echo -e "${PURPLE}📋 Verificando arquivos de contexto...${NC}"
 HAS_CLAUDE_MD=false
-HAS_CONTEXT_DIR=false
+HAS_AGENTS_PROJECT=false
 
 if [ -f "CLAUDE.md" ]; then
     echo -e "${GREEN}✓ Encontrado: CLAUDE.md${NC}"
@@ -43,12 +43,12 @@ else
     echo -e "${YELLOW}⚠ CLAUDE.md não encontrado${NC}"
 fi
 
-if [ -d ".context" ]; then
-    CONTEXT_FILES=$(find .context -type f 2>/dev/null | wc -l)
-    echo -e "${GREEN}✓ Encontrado: .context/ ($CONTEXT_FILES arquivo(s))${NC}"
-    HAS_CONTEXT_DIR=true
+if [ -d ".agents/project" ]; then
+    AGENTS_PROJECT_FILES=$(find .agents/project -type f 2>/dev/null | wc -l)
+    echo -e "${GREEN}✓ Encontrado: .agents/project/ ($AGENTS_PROJECT_FILES arquivo(s))${NC}"
+    HAS_AGENTS_PROJECT=true
 else
-    echo -e "${YELLOW}⚠ Pasta .context não encontrada${NC}"
+    echo -e "${YELLOW}⚠ Pasta .agents/project não encontrada${NC}"
 fi
 
 echo ""
@@ -63,11 +63,10 @@ collect_tech_context() {
         tech_context+="$(cat CLAUDE.md | head -100)"$'\n\n'
     fi
     
-    # Ler arquivos de .context
-    if [ "$HAS_CONTEXT_DIR" = true ]; then
-        tech_context+="### Contexto Técnico do Projeto (.context/):"$'\n'
-        
-        # Ler cada arquivo em .context
+    # Ler arquivos de .agents/project
+    if [ "$HAS_AGENTS_PROJECT" = true ]; then
+        tech_context+="### Contexto Técnico do Projeto (.agents/project/):"$'\n'
+
         while IFS= read -r context_file; do
             if [ -f "$context_file" ]; then
                 filename=$(basename "$context_file")
@@ -76,7 +75,7 @@ collect_tech_context() {
                 tech_context+="$(cat "$context_file" | head -50)"$'\n'
                 tech_context+="\`\`\`"$'\n\n'
             fi
-        done < <(find .context -type f 2>/dev/null | sort)
+        done < <(find .agents/project -type f 2>/dev/null | sort)
     fi
     
     # Se não tiver CLAUDE.md, tentar inferir do package.json ou requirements.txt
@@ -111,7 +110,7 @@ TECH_CONTEXT=$(collect_tech_context)
 
 # Criar prompt para Claude
 cat > "$CLAUDE_PROMPT_FILE" << 'PROMPT_START'
-# 🔍 ANÁLISE DETALHADA DE ALTERAÇÕES GIT - ÚLTIMOS 2 DIAS
+# 🔍 ANÁLISE DETALHADA DE ALTERAÇÕES GIT - ÚLTIMOS 6 DIAS
 
 Você é um engenheiro de software sênior experiente. Analise as alterações do Git abaixo e forneça:
 
@@ -138,7 +137,7 @@ cat >> "$CLAUDE_PROMPT_FILE" << 'PROMPT_CONTINUE'
 
 ---
 
-## 📊 DADOS DO GIT DOS ÚLTIMOS 2 DIAS
+## 📊 DADOS DO GIT DOS ÚLTIMOS 6 DIAS
 
 PROMPT_CONTINUE
 
@@ -152,19 +151,19 @@ PROMPT_CONTINUE
     echo "- **Data da Análise**: $(date)"
     echo ""
     
-    echo "### Git Log - Últimos 2 dias (Oneline):"
+    echo "### Git Log - Últimos 6 dias (Oneline):"
     echo "\`\`\`"
-    git log --since="2 days ago" --oneline --decorate || echo "Nenhum commit encontrado"
+    git log --since="6 days ago" --oneline --decorate || echo "Nenhum commit encontrado"
     echo "\`\`\`"
     echo ""
     
     echo "### Estatísticas Gerais:"
     echo "\`\`\`"
-    echo "Total de commits: $(git log --since='2 days ago' --oneline | wc -l)"
-    echo "Total de arquivos alterados: $(git log --since='2 days ago' --name-only --pretty=format: | sort -u | wc -l)"
+    echo "Total de commits: $(git log --since='6 days ago' --oneline | wc -l)"
+    echo "Total de arquivos alterados: $(git log --since='6 days ago' --name-only --pretty=format: | sort -u | wc -l)"
     echo ""
     echo "Autores:"
-    git log --since="2 days ago" --pretty=format:"%an" | sort | uniq -c | sort -rn
+    git log --since="6 days ago" --pretty=format:"%an" | sort | uniq -c | sort -rn
     echo "\`\`\`"
     echo ""
     
@@ -172,7 +171,7 @@ PROMPT_CONTINUE
     echo ""
     
     COUNTER=1
-    git log --since="2 days ago" --format="%H" | while read COMMIT_HASH; do
+    git log --since="6 days ago" --format="%H" | while read COMMIT_HASH; do
         echo "---"
         echo ""
         echo "## Commit #$COUNTER"
@@ -230,7 +229,7 @@ PROMPT_CONTINUE
     echo "### Análise por Tipo de Arquivo:"
     echo "\`\`\`"
     echo "Extensões alteradas:"
-    git log --since="2 days ago" --name-only --pretty=format: | \
+    git log --since="6 days ago" --name-only --pretty=format: | \
         grep -v '^$' | sed 's/.*\.//' | sort | uniq -c | sort -rn | \
         awk '{printf "  .%s: %d arquivo(s)\n", $2, $1}'
     echo "\`\`\`"
@@ -377,16 +376,16 @@ echo -e "${YELLOW}Contexto Técnico:${NC}"
 if [ "$HAS_CLAUDE_MD" = true ]; then
     echo "  ✓ CLAUDE.md (encontrado)"
 fi
-if [ "$HAS_CONTEXT_DIR" = true ]; then
-    echo "  ✓ .context/ ($CONTEXT_FILES arquivo(s))"
+if [ "$HAS_AGENTS_PROJECT" = true ]; then
+    echo "  ✓ .agents/project/ ($AGENTS_PROJECT_FILES arquivo(s))"
 fi
-if [ "$HAS_CLAUDE_MD" = false ] && [ "$HAS_CONTEXT_DIR" = false ]; then
+if [ "$HAS_CLAUDE_MD" = false ] && [ "$HAS_AGENTS_PROJECT" = false ]; then
     echo "  • Stack detectado via package.json/requirements.txt/go.mod"
 fi
 echo ""
 echo -e "${YELLOW}Dados Git:${NC}"
-COMMIT_COUNT=$(git log --since='2 days ago' --oneline | wc -l)
-echo "  ✓ $COMMIT_COUNT commit(s) nos últimos 2 dias"
+COMMIT_COUNT=$(git log --since='6 days ago' --oneline | wc -l)
+echo "  ✓ $COMMIT_COUNT commit(s) nos últimos 6 dias"
 echo "  ✓ Branch: $(git rev-parse --abbrev-ref HEAD)"
 echo ""
 echo -e "${YELLOW}Arquivo gerado:${NC}"
@@ -424,7 +423,32 @@ if command -v claude &> /dev/null; then
     if [[ $REPLY =~ ^[Ss]$ ]]; then
         echo -e "${BLUE}▶️  Iniciando análise com Claude CLI...${NC}"
         echo ""
-        cat "$CLAUDE_PROMPT_FILE" | claude
+
+        REPORT_FILE="relatorio_consolidado_$(date +%Y%m%d_%H%M%S).md"
+        FULL_OUTPUT_TMP=$(mktemp)
+
+        cat "$CLAUDE_PROMPT_FILE" | claude | tee "$FULL_OUTPUT_TMP"
+
+        # Extrair seção RELATÓRIO CONSOLIDADO e salvar em .md
+        if grep -q "RELATÓRIO CONSOLIDADO" "$FULL_OUTPUT_TMP"; then
+            {
+                echo "# Relatório Consolidado de Alterações Git"
+                echo ""
+                echo "_Gerado em: $(date)_"
+                echo "_Projeto: $(pwd)_"
+                echo ""
+                echo "---"
+                echo ""
+                awk '/RELATÓRIO CONSOLIDADO/{found=1} found{print}' "$FULL_OUTPUT_TMP"
+            } > "$REPORT_FILE"
+            echo ""
+            echo -e "${GREEN}✅ Relatório consolidado salvo em: $(pwd)/$REPORT_FILE${NC}"
+        else
+            echo ""
+            echo -e "${YELLOW}⚠️  Seção 'RELATÓRIO CONSOLIDADO' não encontrada na saída. Nenhum arquivo salvo.${NC}"
+        fi
+
+        rm -f "$FULL_OUTPUT_TMP"
     fi
 else
     echo -e "${YELLOW}⚠️  Claude CLI não detectado.${NC}"

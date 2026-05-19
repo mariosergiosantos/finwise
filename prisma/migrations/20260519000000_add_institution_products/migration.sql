@@ -1,5 +1,5 @@
--- Remove type column from institutions (already applied)
--- ALTER TABLE institutions DROP COLUMN "type";
+-- Remove type column from institutions
+ALTER TABLE institutions DROP COLUMN IF EXISTS "type";
 
 -- Create institution_products table
 CREATE TABLE institution_products (

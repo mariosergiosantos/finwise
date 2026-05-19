@@ -158,8 +158,8 @@ export function CategoryPanel() {
               Sistema
             </p>
             {systemCategories.map(cat => {
-              const subs = userCategories.filter(c => c.parentId === cat.id);
-              const hasChildren = subs.length > 0;
+              const allSubs = allFlat.filter(c => c.parentId === cat.id);
+              const hasChildren = allSubs.length > 0;
               const isOpen = expanded.has(cat.id);
               return (
                 <div key={cat.id}>
@@ -186,15 +186,15 @@ export function CategoryPanel() {
                       <span className="truncate">{cat.name}</span>
                     </span>
                   </button>
-                  {isOpen && subs.map(sub => (
+                  {isOpen && allSubs.map(sub => (
                     <button
                       key={sub.id}
-                      onClick={() => selectUser(sub)}
+                      onClick={sub.isSystem ? undefined : () => selectUser(sub)}
                       className={cn(
                         "flex items-center gap-1.5 pl-7 pr-2 py-1.5 rounded-md text-sm w-full text-left transition-colors",
-                        selection?.type === 'user' && (selection as any).category.id === sub.id
+                        !sub.isSystem && selection?.type === 'user' && (selection as any).category.id === sub.id
                           ? "bg-primary/10 border border-primary/30"
-                          : "hover:bg-muted"
+                          : !sub.isSystem ? "hover:bg-muted" : "cursor-default opacity-60"
                       )}
                     >
                       <span className="text-muted-foreground text-xs">└</span>
@@ -297,18 +297,30 @@ export function CategoryPanel() {
               />
             </div>
 
-            {/* Subcategorias do usuário */}
+            {/* Todas as subcategorias */}
             <div className="space-y-2">
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                Subcategorias criadas por você
+                Subcategorias
               </p>
               {(() => {
-                const subs = userCategories.filter(c => c.parentId === (selection as any).category.id);
-                return subs.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">Nenhuma subcategoria criada.</p>
+                const catId = (selection as any).category.id;
+                const systemSubs = allFlat.filter(c => c.isSystem && c.parentId === catId);
+                const userSubs = userCategories.filter(c => c.parentId === catId);
+                const total = systemSubs.length + userSubs.length;
+                return total === 0 ? (
+                  <p className="text-xs text-muted-foreground">Nenhuma subcategoria.</p>
                 ) : (
                   <div className="flex flex-col gap-1">
-                    {subs.map(sub => (
+                    {systemSubs.map(sub => (
+                      <div key={sub.id} className="flex items-center justify-between rounded-md border border-border px-3 py-2 opacity-60">
+                        <span className="text-sm flex items-center gap-1.5">
+                          {sub.icon && <span>{sub.icon}</span>}
+                          <span>{sub.name}</span>
+                        </span>
+                        <span className="text-[10px] text-muted-foreground uppercase tracking-wide">sistema</span>
+                      </div>
+                    ))}
+                    {userSubs.map(sub => (
                       <div key={sub.id} className="flex items-center justify-between rounded-md border border-border px-3 py-2">
                         <span className="text-sm flex items-center gap-1.5">
                           {sub.icon && <span>{sub.icon}</span>}

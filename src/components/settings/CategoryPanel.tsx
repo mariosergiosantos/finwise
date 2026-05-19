@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { ChevronRight, ChevronDown, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
@@ -243,7 +243,6 @@ export function CategoryPanel() {
             </p>
           </div>
         ) : selection.type === 'system' ? (
-          /* Toggle de visibilidade para categorias do sistema */
           <div className="space-y-4">
             <p className="text-sm font-semibold">{(selection as any).category.name}</p>
             <p className="text-xs text-muted-foreground">Categoria do sistema — somente leitura.</p>
@@ -261,6 +260,45 @@ export function CategoryPanel() {
                 onCheckedChange={() => handleToggleVisibility((selection as any).category)}
                 disabled={toggleVisibility.isPending}
               />
+            </div>
+
+            {/* Subcategorias do usuário */}
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                Subcategorias criadas por você
+              </p>
+              {(() => {
+                const subs = userCategories.filter(c => c.parentId === (selection as any).category.id);
+                return subs.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Nenhuma subcategoria criada.</p>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    {subs.map(sub => (
+                      <div key={sub.id} className="flex items-center justify-between rounded-md border border-border px-3 py-2">
+                        <span className="text-sm flex items-center gap-1.5">
+                          {sub.icon && <span>{sub.icon}</span>}
+                          {sub.color && <span className="h-2 w-2 rounded-full flex-shrink-0" style={{ backgroundColor: sub.color }} />}
+                          <span>{sub.name}</span>
+                        </span>
+                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => selectUser(sub)}>
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full gap-1"
+                onClick={() => {
+                  setSelection({ type: 'new' });
+                  setForm({ ...DEFAULT_FORM, parentId: (selection as any).category.id });
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" /> Criar subcategoria
+              </Button>
             </div>
           </div>
         ) : (
@@ -291,13 +329,28 @@ export function CategoryPanel() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">— Nenhuma (raiz) —</SelectItem>
-                  {userCategories
-                    .filter(c => selection.type !== 'user' || c.id !== (selection as any).category.id)
-                    .map(c => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.icon ? `${c.icon} ` : ''}{c.name}
-                      </SelectItem>
-                    ))}
+                  {systemCategories.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel>Sistema</SelectLabel>
+                      {systemCategories.map(c => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {c.icon ? `${c.icon} ` : ''}{c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                  {userRootCategories.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel>Minhas categorias</SelectLabel>
+                      {userRootCategories
+                        .filter(c => selection?.type !== 'user' || c.id !== (selection as any).category.id)
+                        .map(c => (
+                          <SelectItem key={c.id} value={c.id}>
+                            {c.icon ? `${c.icon} ` : ''}{c.name}
+                          </SelectItem>
+                        ))}
+                    </SelectGroup>
+                  )}
                 </SelectContent>
               </Select>
             </div>

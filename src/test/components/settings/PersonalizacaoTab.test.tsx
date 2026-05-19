@@ -19,6 +19,9 @@ vi.mock("@/hooks/useInstitutions", () => ({
   useCreateInstitution: vi.fn(),
   useUpdateInstitution: vi.fn(),
   useDeleteInstitution: vi.fn(),
+  useCreateProduct: vi.fn(),
+  useUpdateProduct: vi.fn(),
+  useDeleteProduct: vi.fn(),
   INSTITUTION_TYPE_LABELS: {
     bank: "Banco",
     broker: "Corretora",
@@ -46,11 +49,14 @@ import {
   useCreateInstitution,
   useUpdateInstitution,
   useDeleteInstitution,
+  useCreateProduct,
+  useUpdateProduct,
+  useDeleteProduct,
 } from "@/hooks/useInstitutions";
 
 const mockSystemCategory = { id: "sys-1", name: "Alimentação", isSystem: true, icon: "🍔", color: null, parentId: null, children: [] };
 const mockUserCategory = { id: "usr-1", name: "Freelance", isSystem: false, icon: "💼", color: "#6366f1", parentId: null, children: [] };
-const mockInstitution = { id: "i-1", name: "Nubank", type: "bank" as const, sigla: "NU", color: "#6366f1" };
+const mockInstitution = { id: "i-1", name: "Nubank", sigla: "NU", color: "#6366f1", products: [] };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -64,6 +70,9 @@ beforeEach(() => {
   vi.mocked(useCreateInstitution).mockReturnValue(m());
   vi.mocked(useUpdateInstitution).mockReturnValue(m());
   vi.mocked(useDeleteInstitution).mockReturnValue(m());
+  vi.mocked(useCreateProduct).mockReturnValue(m());
+  vi.mocked(useUpdateProduct).mockReturnValue(m());
+  vi.mocked(useDeleteProduct).mockReturnValue(m());
 });
 
 describe("PersonalizacaoTab", () => {

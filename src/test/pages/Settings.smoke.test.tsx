@@ -71,4 +71,9 @@ describe("Settings page — smoke tests", () => {
     render(<MemoryRouter><Settings /></MemoryRouter>);
     expect(screen.getByRole("tab", { name: /Aparência/i })).toBeInTheDocument();
   });
+
+  it("exibe a aba Personalização", () => {
+    render(<MemoryRouter><Settings /></MemoryRouter>);
+    expect(screen.getByRole("tab", { name: /Personalização/i })).toBeInTheDocument();
+  });
 });

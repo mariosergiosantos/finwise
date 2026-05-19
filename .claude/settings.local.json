@@ -26,7 +26,16 @@
       "PowerShell(New-Item *)",
       "Skill(superpowers:verification-before-completion)",
       "mcp__plugin_chrome-devtools-mcp_chrome-devtools__list_pages",
-      "mcp__plugin_chrome-devtools-mcp_chrome-devtools__navigate_page"
+      "mcp__plugin_chrome-devtools-mcp_chrome-devtools__navigate_page",
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\finwise-hub\" -Recurse -ErrorAction SilentlyContinue)",
+      "Bash(xargs grep -l \"useCategories\\\\|useInstitutions\\\\|export.*use\")",
+      "Bash(node *)",
+      "Bash(cygpath -w /tmp)",
+      "Bash(echo \"tmp is: $\\(cygpath -w /tmp 2>/dev/null || echo 'unknown'\\)\")",
+      "Bash(curl -s http://localhost:62049/)",
+      "Bash(Get-ChildItem *)",
+      "Bash(npx prisma *)",
+      "Bash(npx tsc *)"
     ]
   }
 }

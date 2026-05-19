@@ -7,9 +7,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Camera, User, Lock, Shield, Paintbrush } from "lucide-react";
+import { Camera, User, Lock, Shield, Paintbrush, SlidersHorizontal } from "lucide-react";
 import { PrivacyTab } from "@/components/settings/PrivacyTab";
 import { AppearanceTab } from "@/components/settings/AppearanceTab";
+import { PersonalizacaoTab } from "@/components/settings/PersonalizacaoTab";
 
 export default function Settings() {
   const { user } = useAuth();
@@ -75,7 +76,7 @@ export default function Settings() {
 
   return (
     <AppLayout title="Configurações" subtitle="Gerencie seus dados pessoais">
-      <div className="max-w-2xl mx-auto">
+      <div className="max-w-4xl mx-auto">
         <Tabs defaultValue="profile">
           <TabsList className="mb-6">
             <TabsTrigger value="profile" className="flex items-center gap-2">
@@ -93,6 +94,10 @@ export default function Settings() {
             <TabsTrigger value="appearance" className="flex items-center gap-2">
               <Paintbrush className="h-4 w-4" />
               Aparência
+            </TabsTrigger>
+            <TabsTrigger value="personalization" className="flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4" />
+              Personalização
             </TabsTrigger>
           </TabsList>
 
@@ -251,6 +256,11 @@ export default function Settings() {
           {/* Aba Aparência */}
           <TabsContent value="appearance">
             <AppearanceTab />
+          </TabsContent>
+
+          {/* Aba Personalização */}
+          <TabsContent value="personalization">
+            <PersonalizacaoTab />
           </TabsContent>
         </Tabs>
       </div>

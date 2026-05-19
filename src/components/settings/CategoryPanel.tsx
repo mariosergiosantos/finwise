@@ -152,24 +152,54 @@ export function CategoryPanel() {
             <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-1 mb-1">
               Sistema
             </p>
-            {systemCategories.map(cat => (
-              <button
-                key={cat.id}
-                onClick={() => selectSystem(cat)}
-                className={cn(
-                  "flex items-center justify-between px-2 py-1.5 rounded-md text-sm w-full text-left transition-colors",
-                  selection?.type === 'system' && (selection as any).category.id === cat.id
-                    ? "bg-primary/10 border border-primary/30"
-                    : "hover:bg-muted",
-                  isHidden(cat.id) && "opacity-40"
-                )}
-              >
-                <span className="flex items-center gap-1.5 truncate">
-                  {cat.icon && <span>{cat.icon}</span>}
-                  <span className="truncate">{cat.name}</span>
-                </span>
-              </button>
-            ))}
+            {systemCategories.map(cat => {
+              const subs = userCategories.filter(c => c.parentId === cat.id);
+              const hasChildren = subs.length > 0;
+              const isOpen = expanded.has(cat.id);
+              return (
+                <div key={cat.id}>
+                  <button
+                    onClick={() => selectSystem(cat)}
+                    className={cn(
+                      "flex items-center justify-between px-2 py-1.5 rounded-md text-sm w-full text-left transition-colors",
+                      selection?.type === 'system' && (selection as any).category.id === cat.id
+                        ? "bg-primary/10 border border-primary/30"
+                        : "hover:bg-muted",
+                      isHidden(cat.id) && "opacity-40"
+                    )}
+                  >
+                    <span className="flex items-center gap-1.5 truncate">
+                      {hasChildren && (
+                        <span
+                          onClick={e => { e.stopPropagation(); toggleExpand(cat.id); }}
+                          className="text-muted-foreground"
+                        >
+                          {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                        </span>
+                      )}
+                      {cat.icon && <span>{cat.icon}</span>}
+                      <span className="truncate">{cat.name}</span>
+                    </span>
+                  </button>
+                  {isOpen && subs.map(sub => (
+                    <button
+                      key={sub.id}
+                      onClick={() => selectUser(sub)}
+                      className={cn(
+                        "flex items-center gap-1.5 pl-7 pr-2 py-1.5 rounded-md text-sm w-full text-left transition-colors",
+                        selection?.type === 'user' && (selection as any).category.id === sub.id
+                          ? "bg-primary/10 border border-primary/30"
+                          : "hover:bg-muted"
+                      )}
+                    >
+                      <span className="text-muted-foreground text-xs">└</span>
+                      {sub.icon && <span>{sub.icon}</span>}
+                      <span className="truncate">{sub.name}</span>
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
 
             {/* Categorias do usuário */}
             <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-1 mt-3 mb-1">

@@ -50,9 +50,14 @@ export function CategoryPanel() {
   const [form, setForm] = useState<FormState>(DEFAULT_FORM);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
-  const systemCategories = allCategories.filter(c => c.isSystem);
-  const userRootCategories = allCategories.filter(c => !c.isSystem && !c.parentId);
-  const userCategories = allCategories.filter(c => !c.isSystem);
+  // The API returns a tree (children[]); flatten one level so subcategories are reachable.
+  const allFlat: UserCategory[] = [
+    ...allCategories,
+    ...allCategories.flatMap(c => c.children ?? []),
+  ];
+  const systemCategories = allFlat.filter(c => c.isSystem && !c.parentId);
+  const userRootCategories = allFlat.filter(c => !c.isSystem && !c.parentId);
+  const userCategories = allFlat.filter(c => !c.isSystem);
 
   const hiddenSet = new Set(visibility.filter(v => v.hidden).map(v => v.categoryId));
 

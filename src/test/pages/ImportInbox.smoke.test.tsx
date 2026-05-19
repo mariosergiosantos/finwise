@@ -13,7 +13,6 @@ function renderImportInbox() {
 import {
   useBulkCreateTransactions,
   useCreateImportedFile,
-  useCategories,
   useDeleteImportedFile,
   useImportedFiles,
 } from "@/hooks/useTransactions";
@@ -48,6 +47,9 @@ vi.mock("@/components/AppLayout", () => ({
 
 vi.mock("@/hooks/useTransactions");
 vi.mock("@/hooks/useInvoiceUpload");
+vi.mock("@/hooks/useUserCategories", () => ({
+  useFlatCategories: () => ({ data: [], isLoading: false }),
+}));
 
 const q = (data: unknown, isLoading = false) =>
   ({ data, isLoading, isError: false, error: null } as any);
@@ -71,7 +73,6 @@ describe("ImportInbox page — smoke tests", () => {
       isPending: false,
     } as any);
     vi.mocked(useImportedFiles).mockReturnValue(q([]));
-    vi.mocked(useCategories).mockReturnValue(q([]));
     vi.mocked(useDeleteImportedFile).mockReturnValue({
       mutate: deleteMutate,
       mutateAsync: vi.fn(),

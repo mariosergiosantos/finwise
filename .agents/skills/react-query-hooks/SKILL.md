@@ -20,6 +20,28 @@ Use ao trabalhar em:
 - Prefira tipos compartilhados em vez de `any` nos formatos de retorno dos hooks.
 - Hooks novos ou alterados devem sair com testes cobrindo query key, gating, contrato e mutation path sem derrubar a cobertura global mínima de `90%` em `statements` e `lines`.
 
+## Fronteiras de Domínio entre Hooks
+
+Cada arquivo de hook pertence a um único domínio. Um hook **não pode** chamar endpoint de outro domínio nem ser re-exportado por ele.
+
+| Domínio | Arquivo | Endpoints permitidos |
+|---|---|---|
+| Autenticação | `useAuth.tsx` | `/auth/*` |
+| Transações | `useTransactions.ts` | `/transactions/*`, `/imported-files/*` |
+| Orçamentos | `useBudgets.ts` | `/budgets/*` |
+| Categorias | `useUserCategories.ts` | `/categories/*` |
+| Investimentos | `useInvestments.ts` | `/investments/*` |
+| Financiamentos | `useFinancings.ts` | `/financings/*` |
+| Dashboard | `useDashboard.ts` | `/dashboard/*` |
+| Analytics | `useAnalytics.ts` | `/analytics/*` |
+| Privacidade | `usePrivacy.ts`, `useConsent.ts` | `/auth/export`, `/auth/account`, `/auth/consent*` |
+| Perfil | `useProfile.ts` | `/auth/me`, `/auth/password`, `/auth/avatar` |
+| Instituições | `useInstitutions.ts` | `/institutions/*` |
+
+**Regra de ouro:** se o hook chama `/categories`, ele pertence a `useUserCategories.ts` — não a `useTransactions.ts` nem a qualquer outro arquivo. Use `useFlatCategories()` de `useUserCategories.ts` em qualquer página que precise de uma lista plana de categorias para dropdowns.
+
+O Dashboard é a única exceção aceita: por ser agregador de múltiplos domínios, pode importar hooks de diferentes arquivos.
+
 ## Referências
 
 Carregue apenas o que a tarefa precisa:

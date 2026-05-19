@@ -12,7 +12,8 @@ import {
 import { Link } from "react-router-dom";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { useState, useEffect, useCallback, useRef, type DragEvent, type ChangeEvent } from "react";
-import { useBulkCreateTransactions, useCategories, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
+import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
+import { useFlatCategories } from "@/hooks/useUserCategories";
 import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUpload";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
@@ -38,7 +39,7 @@ export default function ImportInbox() {
   const bulkCreate = useBulkCreateTransactions();
   const createImportedFile = useCreateImportedFile();
   const { data: files, isLoading: isLoadingHistory } = useImportedFiles();
-  const { data: categories = [] } = useCategories();
+  const { data: categories = [] } = useFlatCategories();
   const deleteFile = useDeleteImportedFile();
   const { upload, isUploading, parsedTransactions, fileName, error, reset: resetUpload } = useInvoiceUpload();
 

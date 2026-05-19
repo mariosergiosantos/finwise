@@ -22,6 +22,7 @@ Use ao trabalhar em:
 - Antes de adicionar um novo domínio: defina formato do hook, rota, entrada na sidebar, testes e contrato do backend juntos.
 - Nova página ou fluxo novo precisa sair com testes correspondentes e sem derrubar a cobertura global mínima de `90%` em `statements` e `lines`.
 - Não decomponha páginas grandes durante trabalho de feature não relacionada.
+- **Respeite fronteiras de domínio:** páginas devem importar hooks do arquivo de domínio correto. Nunca importe um hook de domínio A apenas porque a página pertence ao domínio A — verifique se o hook não pertence semanticamente a outro arquivo. Exemplo: dropdowns de categoria em qualquer página usam `useFlatCategories()` de `@/hooks/useUserCategories`, não `useCategories()` de `@/hooks/useTransactions`. Consulte a tabela de domínios em `.agents/skills/react-query-hooks/SKILL.md`.
 
 ## Referências
 

@@ -37,7 +37,8 @@ Este arquivo resume o estado do projeto para agentes. Verifique contra o código
 
 ## Code Smells Conhecidos
 
-- **`src/lib/mock-data.ts` foi removido.** Todas as páginas migraram para dados reais via hooks: `formatCurrency`/`formatDate` estão em `src/lib/utils.ts`; dropdowns de categoria usam `useCategories` de `useTransactions.ts`.
+- **`src/lib/mock-data.ts` foi removido.** Todas as páginas migraram para dados reais via hooks: `formatCurrency`/`formatDate` estão em `src/lib/utils.ts`; dropdowns de categoria em `Budgets`, `Transactions` e `ImportInbox` usam `useFlatCategories` de `useUserCategories.ts`.
+- **Fronteiras de domínio de hooks estão limpas.** `useCategories`/`Category`/`flattenCategories` foram removidos de `useTransactions.ts`. Toda lógica de categoria centralizada em `useUserCategories.ts` (`useFlatCategories` para listas planas, `useUserCategories` para árvore completa). Tabela de domínios documentada em `.agents/skills/react-query-hooks/SKILL.md`.
 - **`useInvoiceUpload` não usa TanStack Query.** Usa `useState`/`useCallback` diretamente. Intencional (operação unidirecional com estado de revisão local), mas é o único hook em `src/hooks/` que quebra o padrão.
 - **`useInvoiceUpload` lê `localStorage` diretamente** (linha 40) como guarda de auth antecipada. Desvio menor do princípio de centralizar acesso a tokens em `api.ts`.
 

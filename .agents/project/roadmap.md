@@ -45,4 +45,5 @@ Gaps conhecidos e trabalhos futuros. Não é uma lista de compromissos.
 - ~~`console.error` em `ImportInbox.tsx`~~ — removido; erro exposto via `toast.error` (2026-05-19).
 - ~~`formatCurrency`/`formatDate` em `mock-data.ts`~~ — migradas para `src/lib/utils.ts`; funções locais duplicadas em `Investments` e `Financings` removidas (2026-05-19).
 - ~~Dois sistemas de toast (`useToast` + `sonner`)~~ — `ImportInbox` migrado para `sonner`; sistema unificado (2026-05-19).
-- ~~`src/lib/mock-data.ts` com dados estáticos de fixture~~ — arquivo removido; dropdowns de categoria em `Budgets` e `Transactions` migrados para `useCategories` (2026-05-19).
+- ~~`src/lib/mock-data.ts` com dados estáticos de fixture~~ — arquivo removido; dropdowns de categoria em `Budgets`, `Transactions` e `ImportInbox` migrados para `useFlatCategories` de `useUserCategories` (2026-05-19).
+- ~~Quebras de domínio em hooks~~ — `useCategories`/`Category`/`flattenCategories` removidos de `useTransactions.ts`; `useFlatCategories` centralizado em `useUserCategories.ts`; tabela de domínios documentada em `react-query-hooks/SKILL.md` e `page-development/SKILL.md` (2026-05-19).

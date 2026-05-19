@@ -189,33 +189,6 @@ export function useBulkCreateTransactions() {
   });
 }
 
-export interface Category {
-  id: string;
-  name: string;
-  parentId?: string | null;
-  children?: Category[];
-}
-
-function flattenCategories(categories: Category[]): Category[] {
-  return categories.flatMap(category => [
-    category,
-    ...(category.children ? flattenCategories(category.children) : []),
-  ]);
-}
-
-export function useCategories() {
-  const { user } = useAuth();
-
-  return useQuery({
-    queryKey: ["categories", user?.id],
-    queryFn: async () => {
-      const response = await api.get<Category[]>("/categories");
-      return flattenCategories(response);
-    },
-    enabled: !!user,
-  });
-}
-
 export function useDeleteImportedFile() {
   const queryClient = useQueryClient();
 

@@ -22,7 +22,8 @@ import { formatCurrency, formatDate } from "@/lib/utils";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
 import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useCategories } from "@/hooks/useTransactions";
+import { useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction } from "@/hooks/useTransactions";
+import { useFlatCategories } from "@/hooks/useUserCategories";
 import { useToast } from "@/hooks/use-toast";
 import {
   AlertDialog,
@@ -80,7 +81,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
   transaction: DisplayTransaction | null; open: boolean; onClose: () => void;
 }) {
   const updateTx = useUpdateTransaction();
-  const { data: cats = [] } = useCategories();
+  const { data: cats = [] } = useFlatCategories();
   const { toast } = useToast();
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState('');
@@ -221,7 +222,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
 function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { user } = useAuth();
   const createTx = useCreateTransaction();
-  const { data: cats = [] } = useCategories();
+  const { data: cats = [] } = useFlatCategories();
   const { toast } = useToast();
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState('');
@@ -352,7 +353,7 @@ export default function Transactions() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
 
-  const { data: backendCategories = [] } = useCategories();
+  const { data: backendCategories = [] } = useFlatCategories();
   const { data: dbTransactionsResponse, isLoading } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
   const { data: summaryResponse } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
 

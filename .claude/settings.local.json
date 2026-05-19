@@ -21,7 +21,12 @@
       "Bash(npm.cmd install *)",
       "Bash(npm.cmd ci *)",
       "Bash(npm.cmd audit *)",
-      "Bash(npm.cmd ls *)"
+      "Bash(npm.cmd ls *)",
+      "Skill(superpowers:brainstorming)",
+      "PowerShell(New-Item *)",
+      "Skill(superpowers:verification-before-completion)",
+      "mcp__plugin_chrome-devtools-mcp_chrome-devtools__list_pages",
+      "mcp__plugin_chrome-devtools-mcp_chrome-devtools__navigate_page"
     ]
   }
 }

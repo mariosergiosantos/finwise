@@ -5,6 +5,10 @@ import { useAuth } from "@/hooks/useAuth";
 import { useUpdateProfile, useChangePassword, useUploadAvatar } from "@/hooks/useProfile";
 import Settings from "@/pages/Settings";
 
+vi.mock("next-themes", () => ({
+  useTheme: () => ({ theme: "system", setTheme: vi.fn() }),
+}));
+
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }));
@@ -61,5 +65,10 @@ describe("Settings page — smoke tests", () => {
   it("exibe o botão Salvar perfil", () => {
     render(<MemoryRouter><Settings /></MemoryRouter>);
     expect(screen.getByRole("button", { name: /Salvar perfil/i })).toBeInTheDocument();
+  });
+
+  it("exibe a aba Aparência", () => {
+    render(<MemoryRouter><Settings /></MemoryRouter>);
+    expect(screen.getByRole("tab", { name: /Aparência/i })).toBeInTheDocument();
   });
 });

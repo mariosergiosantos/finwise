@@ -293,8 +293,9 @@ export function CategoryPanel() {
                 size="sm"
                 className="w-full gap-1"
                 onClick={() => {
+                  const parentId = selection.type === 'system' ? selection.category.id : null;
                   setSelection({ type: 'new' });
-                  setForm({ ...DEFAULT_FORM, parentId: (selection as any).category.id });
+                  setForm({ ...DEFAULT_FORM, parentId });
                 }}
               >
                 <Plus className="h-3.5 w-3.5" /> Criar subcategoria

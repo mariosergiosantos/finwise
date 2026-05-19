@@ -78,7 +78,7 @@ export default function Financings() {
   const [limit, setLimit] = useState(20);
 
   const { data: financingsResponse, isLoading } = useFinancings(page, limit);
-  const { data: summary } = useFinancingsSummary();
+  const { data: summary, isLoading: summaryLoading } = useFinancingsSummary();
   const createFinancing = useCreateFinancing();
   const deleteFinancing = useDeleteFinancing();
   const payInstallment = usePayFinancingInstallment();
@@ -101,8 +101,7 @@ export default function Financings() {
     description: '',
   });
 
-  const isLoggedIn = !!user;
-  const loading = isLoggedIn ? isLoading : false;
+  const loading = isLoading || summaryLoading;
 
   const financings = financingsResponse?.data;
   const meta = financingsResponse?.meta;
@@ -126,10 +125,6 @@ export default function Financings() {
   };
 
   const handleCreate = async () => {
-    if (!isLoggedIn) {
-      toast({ title: "Faça login para criar financiamentos", variant: "destructive" });
-      return;
-    }
     if (!formData.name || !formData.totalAmount || !formData.monthlyPayment || !formData.installmentsTotal || !formData.interestRate || !formData.startDate || !formData.endDate) {
       toast({ title: "Preencha todos os campos obrigatórios (incluindo Taxa e Datas)", variant: "destructive" });
       return;
@@ -189,7 +184,7 @@ export default function Financings() {
                 <span className="text-sm font-medium text-muted-foreground">Dívida Total</span>
                 <CircleDollarSign className="h-4 w-4 text-negative" />
               </div>
-              <p className="text-2xl font-heading font-bold text-negative">{summary ? formatCurrency(summary.totalDebt) : 'R$ 0,00'}</p>
+              {loading ? <Skeleton className="h-7 w-32 mt-1" /> : <p className="text-2xl font-heading font-bold text-negative">{formatCurrency(summary?.totalDebt ?? 0)}</p>}
             </CardContent>
           </Card>
 
@@ -199,7 +194,7 @@ export default function Financings() {
                 <span className="text-sm font-medium text-muted-foreground">Parcela Mensal</span>
                 <Calendar className="h-4 w-4 text-muted-foreground" />
               </div>
-              <p className="text-2xl font-heading font-bold">{summary ? formatCurrency(summary.totalMonthlyPayment) : 'R$ 0,00'}</p>
+              {loading ? <Skeleton className="h-7 w-32 mt-1" /> : <p className="text-2xl font-heading font-bold">{formatCurrency(summary?.totalMonthlyPayment ?? 0)}</p>}
             </CardContent>
           </Card>
 
@@ -209,7 +204,7 @@ export default function Financings() {
                 <span className="text-sm font-medium text-muted-foreground">Total Pago</span>
                 <CheckCircle className="h-4 w-4 text-positive" />
               </div>
-              <p className="text-2xl font-heading font-bold text-positive">{summary ? formatCurrency(summary.totalPaid) : 'R$ 0,00'}</p>
+              {loading ? <Skeleton className="h-7 w-32 mt-1" /> : <p className="text-2xl font-heading font-bold text-positive">{formatCurrency(summary?.totalPaid ?? 0)}</p>}
             </CardContent>
           </Card>
 
@@ -219,7 +214,7 @@ export default function Financings() {
                 <span className="text-sm font-medium text-muted-foreground">Parcelas Restantes</span>
                 <User className="h-4 w-4 text-muted-foreground" />
               </div>
-              <p className="text-2xl font-heading font-bold">{summary?.totalInstallmentsRemaining ?? 0}</p>
+              {loading ? <Skeleton className="h-7 w-16 mt-1" /> : <p className="text-2xl font-heading font-bold">{summary?.totalInstallmentsRemaining ?? 0}</p>}
             </CardContent>
           </Card>
         </div>

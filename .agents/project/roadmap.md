@@ -3,12 +3,9 @@
 Gaps conhecidos e trabalhos futuros. Não é uma lista de compromissos.
 
 ## Curto Prazo (Dívida de Qualidade)
-
-- Corrigir dívida de `no-explicit-any` do ESLint em hooks e componentes remanescentes (o `useAuth.tsx` foi corrigido; a dívida ainda existe em outros arquivos — execute `npm.cmd run lint` para ver a lista atual).
 - Aumentar cobertura de `Settings.tsx` (branches: 11.11%, functions: 10%) — a aba Personalização precisa de testes de behavior.
 - Aumentar cobertura de `Transactions.tsx` (functions: 12.5%) — filtros e edição inline sem testes.
 - Adicionar cobertura E2E com Playwright para os fluxos críticos de auth e transações.
-- Implementar estados de skeleton de carregamento consistentes entre páginas.
 - Centralizar tratamento de erros (error boundary ou padrão compartilhado de exibição de erros).
 
 ## Gaps de Produto
@@ -47,3 +44,5 @@ Gaps conhecidos e trabalhos futuros. Não é uma lista de compromissos.
 - ~~Dois sistemas de toast (`useToast` + `sonner`)~~ — `ImportInbox` migrado para `sonner`; sistema unificado (2026-05-19).
 - ~~`src/lib/mock-data.ts` com dados estáticos de fixture~~ — arquivo removido; dropdowns de categoria em `Budgets`, `Transactions` e `ImportInbox` migrados para `useFlatCategories` de `useUserCategories` (2026-05-19).
 - ~~Quebras de domínio em hooks~~ — `useCategories`/`Category`/`flattenCategories` removidos de `useTransactions.ts`; `useFlatCategories` centralizado em `useUserCategories.ts`; tabela de domínios documentada em `react-query-hooks/SKILL.md` e `page-development/SKILL.md` (2026-05-19).
+- ~~Dívida de `no-explicit-any` do ESLint~~ — `CategoryPanel.tsx` corrigido: `(selection as any)` eliminados com variáveis de estreitamento, `err: any` → `err: unknown`, ternário como statement → `if/else`; warning de `useCallback` em `ImportInbox.tsx` corrigido. Lint passa limpo (2026-05-19).
+- ~~Implementar estados de skeleton de carregamento consistentes entre páginas~~ — `Investments.tsx`, `Financings.tsx` e `Transactions.tsx` com skeletons nos cards de resumo e gráfico; dead code `isLoggedIn` removido; `summaryLoading` propagado em todas as páginas (2026-05-19).

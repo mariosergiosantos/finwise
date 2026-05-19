@@ -68,7 +68,7 @@ export function CategoryPanel() {
   function toggleExpand(id: string) {
     setExpanded(prev => {
       const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
+      if (next.has(id)) { next.delete(id); } else { next.add(id); }
       return next;
     });
   }
@@ -129,8 +129,8 @@ export function CategoryPanel() {
       await deleteCategory.mutateAsync(id);
       toast({ title: 'Categoria removida!' });
       setSelection(null);
-    } catch (err: any) {
-      const msg = err?.message?.includes('uso') ? 'Categoria em uso por transações existentes.' : 'Erro ao remover.';
+    } catch (err: unknown) {
+      const msg = err instanceof Error && err.message.includes('uso') ? 'Categoria em uso por transações existentes.' : 'Erro ao remover.';
       toast({ title: msg, variant: 'destructive' });
     }
   }
@@ -144,6 +144,8 @@ export function CategoryPanel() {
   }
 
   const isPending = createCategory.isPending || updateCategory.isPending;
+  const selectedSystemId = selection?.type === 'system' ? selection.category.id : null;
+  const selectedUserId = selection?.type === 'user' ? selection.category.id : null;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4 min-h-[280px]">
@@ -167,7 +169,7 @@ export function CategoryPanel() {
                     onClick={() => selectSystem(cat)}
                     className={cn(
                       "flex items-center justify-between px-2 py-1.5 rounded-md text-sm w-full text-left transition-colors",
-                      selection?.type === 'system' && (selection as any).category.id === cat.id
+                      selectedSystemId === cat.id
                         ? "bg-primary/10 border border-primary/30"
                         : "hover:bg-muted",
                       isHidden(cat.id) && "opacity-40"
@@ -192,7 +194,7 @@ export function CategoryPanel() {
                       onClick={sub.isSystem ? undefined : () => selectUser(sub)}
                       className={cn(
                         "flex items-center gap-1.5 pl-7 pr-2 py-1.5 rounded-md text-sm w-full text-left transition-colors",
-                        !sub.isSystem && selection?.type === 'user' && (selection as any).category.id === sub.id
+                        !sub.isSystem && selectedUserId === sub.id
                           ? "bg-primary/10 border border-primary/30"
                           : !sub.isSystem ? "hover:bg-muted" : "cursor-default opacity-60"
                       )}
@@ -222,7 +224,7 @@ export function CategoryPanel() {
                     onClick={() => selectUser(cat)}
                     className={cn(
                       "flex items-center justify-between px-2 py-1.5 rounded-md text-sm w-full text-left transition-colors",
-                      selection?.type === 'user' && (selection as any).category.id === cat.id
+                      selectedUserId === cat.id
                         ? "bg-primary/10 border border-primary/30"
                         : "hover:bg-muted"
                     )}
@@ -249,7 +251,7 @@ export function CategoryPanel() {
                       onClick={() => selectUser(child)}
                       className={cn(
                         "flex items-center gap-1.5 pl-7 pr-2 py-1.5 rounded-md text-sm w-full text-left transition-colors",
-                        selection?.type === 'user' && (selection as any).category.id === child.id
+                        selectedUserId === child.id
                           ? "bg-primary/10 border border-primary/30"
                           : "hover:bg-muted"
                       )}
@@ -279,20 +281,20 @@ export function CategoryPanel() {
           </div>
         ) : selection.type === 'system' ? (
           <div className="space-y-4">
-            <p className="text-sm font-semibold">{(selection as any).category.name}</p>
+            <p className="text-sm font-semibold">{selection.category.name}</p>
             <p className="text-xs text-muted-foreground">Categoria do sistema — somente leitura.</p>
             <div className="flex items-center justify-between rounded-lg border border-border p-3">
               <div>
                 <p className="text-sm font-medium">Visível nas transações</p>
                 <p className="text-xs text-muted-foreground">
-                  {isHidden((selection as any).category.id)
+                  {isHidden(selection.category.id)
                     ? 'Oculta — não aparece nos filtros e formulários.'
                     : 'Visível — aparece nos filtros e formulários.'}
                 </p>
               </div>
               <Switch
-                checked={!isHidden((selection as any).category.id)}
-                onCheckedChange={() => handleToggleVisibility((selection as any).category)}
+                checked={!isHidden(selection.category.id)}
+                onCheckedChange={() => handleToggleVisibility(selection.category)}
                 disabled={toggleVisibility.isPending}
               />
             </div>
@@ -303,7 +305,7 @@ export function CategoryPanel() {
                 Subcategorias
               </p>
               {(() => {
-                const catId = (selection as any).category.id;
+                const catId = selection.category.id;
                 const systemSubs = allFlat.filter(c => c.isSystem && c.parentId === catId);
                 const userSubs = userCategories.filter(c => c.parentId === catId);
                 const total = systemSubs.length + userSubs.length;
@@ -391,7 +393,7 @@ export function CategoryPanel() {
                     <SelectGroup>
                       <SelectLabel>Minhas categorias</SelectLabel>
                       {userRootCategories
-                        .filter(c => selection?.type !== 'user' || c.id !== (selection as any).category.id)
+                        .filter(c => selection?.type !== 'user' || c.id !== selectedUserId)
                         .map(c => (
                           <SelectItem key={c.id} value={c.id}>
                             {c.icon ? `${c.icon} ` : ''}{c.name}
@@ -453,7 +455,7 @@ export function CategoryPanel() {
                       <AlertDialogCancel>Cancelar</AlertDialogCancel>
                       <AlertDialogAction
                         className="bg-destructive hover:bg-destructive/90"
-                        onClick={() => handleDelete((selection as any).category.id)}
+                        onClick={() => selectedUserId && handleDelete(selectedUserId)}
                       >
                         Excluir
                       </AlertDialogAction>

@@ -355,9 +355,9 @@ export default function Transactions() {
 
   const { data: backendCategories = [] } = useFlatCategories();
   const { data: dbTransactionsResponse, isLoading } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
-  const { data: summaryResponse } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
+  const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
 
-  const loading = isLoading;
+  const loading = isLoading || summaryLoading;
 
   const dbTransactions = dbTransactionsResponse?.data;
   const meta = dbTransactionsResponse?.meta;
@@ -488,27 +488,39 @@ export default function Transactions() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <Card className="md:col-span-1 flex flex-col justify-between">
             <CardContent className="p-4 space-y-4">
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Gasto</p>
-                <p className="text-2xl font-bold text-negative mt-1">{formatCurrency(summary.totalExpenses)}</p>
-              </div>
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Recebido</p>
-                <p className="text-xl font-bold text-positive mt-1">{formatCurrency(summary.totalIncome)}</p>
-              </div>
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Saldo</p>
-                <p className={`text-xl font-bold mt-1 ${summary.balance >= 0 ? 'text-positive' : 'text-negative'}`}>
-                  {formatCurrency(summary.balance)}
-                </p>
-              </div>
+              {loading ? (
+                <>
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-full" />
+                </>
+              ) : (
+                <>
+                  <div>
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Gasto</p>
+                    <p className="text-2xl font-bold text-negative mt-1">{formatCurrency(summary.totalExpenses)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Recebido</p>
+                    <p className="text-xl font-bold text-positive mt-1">{formatCurrency(summary.totalIncome)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Saldo</p>
+                    <p className={`text-xl font-bold mt-1 ${summary.balance >= 0 ? 'text-positive' : 'text-negative'}`}>
+                      {formatCurrency(summary.balance)}
+                    </p>
+                  </div>
+                </>
+              )}
             </CardContent>
           </Card>
 
           <Card className="md:col-span-3">
             <CardContent className="p-4">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">Gastos por Categoria</p>
-              {summary.categoryBreakdown.length === 0 ? (
+              {loading ? (
+                <Skeleton className="h-[180px] w-full mt-3" />
+              ) : summary.categoryBreakdown.length === 0 ? (
                 <p className="text-xs text-muted-foreground py-8 text-center">Sem gastos no período</p>
               ) : (
                 <ResponsiveContainer width="100%" height={Math.max(180, summary.categoryBreakdown.length * 38)}>

@@ -88,7 +88,7 @@ export default function ImportInbox() {
 
     await upload(file);
     clearInterval(interval);
-  }, [upload, toast]);
+  }, [upload]);
 
   const handleDrop = useCallback((e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();

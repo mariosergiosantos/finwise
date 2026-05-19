@@ -64,7 +64,7 @@ export default function Investments() {
   const [limit, setLimit] = useState(20);
 
   const { data: investmentsResponse, isLoading } = useInvestments(page, limit);
-  const { data: summary } = useInvestmentsSummary();
+  const { data: summary, isLoading: summaryLoading } = useInvestmentsSummary();
   const createInvestment = useCreateInvestment();
   const updateInvestment = useUpdateInvestment();
   const deleteInvestment = useDeleteInvestment();
@@ -87,8 +87,7 @@ export default function Investments() {
     description: '',
   });
 
-  const isLoggedIn = !!user;
-  const loading = isLoggedIn ? isLoading : false;
+  const loading = isLoading || summaryLoading;
 
   const investments = investmentsResponse?.data;
   const meta = investmentsResponse?.meta;
@@ -111,10 +110,6 @@ export default function Investments() {
   };
 
   const handleSave = async () => {
-    if (!isLoggedIn) {
-      toast({ title: "Faça login para salvar investimentos", variant: "destructive" });
-      return;
-    }
     if (!formData.name || !formData.amount) {
       toast({ title: "Preencha os campos obrigatórios", variant: "destructive" });
       return;
@@ -218,7 +213,7 @@ export default function Investments() {
                 <span className="text-sm font-medium text-muted-foreground">Total Investido</span>
                 <Wallet className="h-4 w-4 text-muted-foreground" />
               </div>
-              <p className="text-2xl font-heading font-bold">{summary ? formatCurrency(summary.totalInvested) : 'R$ 0,00'}</p>
+              {loading ? <Skeleton className="h-7 w-32 mt-1" /> : <p className="text-2xl font-heading font-bold">{formatCurrency(summary?.totalInvested ?? 0)}</p>}
             </CardContent>
           </Card>
 
@@ -228,7 +223,7 @@ export default function Investments() {
                 <span className="text-sm font-medium text-muted-foreground">Valor Atual</span>
                 <Building2 className="h-4 w-4 text-muted-foreground" />
               </div>
-              <p className="text-2xl font-heading font-bold">{summary ? formatCurrency(summary.totalCurrentValue) : 'R$ 0,00'}</p>
+              {loading ? <Skeleton className="h-7 w-32 mt-1" /> : <p className="text-2xl font-heading font-bold">{formatCurrency(summary?.totalCurrentValue ?? 0)}</p>}
             </CardContent>
           </Card>
 
@@ -242,14 +237,16 @@ export default function Investments() {
                   <TrendingDown className="h-4 w-4 text-negative" />
                 )}
               </div>
-              <div className="flex items-baseline gap-2">
-                <p className={`text-2xl font-heading font-bold ${(summary?.totalReturns ?? 0) >= 0 ? 'text-positive' : 'text-negative'}`}>
-                  {summary ? formatCurrency(summary.totalReturns) : 'R$ 0,00'}
-                </p>
-                {summary && summary.totalInvested > 0 && (
-                  <span className="text-xs text-muted-foreground">({summary.returnPercentage.toFixed(2)}%)</span>
-                )}
-              </div>
+              {loading ? <Skeleton className="h-7 w-32 mt-1" /> : (
+                <div className="flex items-baseline gap-2">
+                  <p className={`text-2xl font-heading font-bold ${(summary?.totalReturns ?? 0) >= 0 ? 'text-positive' : 'text-negative'}`}>
+                    {formatCurrency(summary?.totalReturns ?? 0)}
+                  </p>
+                  {summary && summary.totalInvested > 0 && (
+                    <span className="text-xs text-muted-foreground">({summary.returnPercentage.toFixed(2)}%)</span>
+                  )}
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -259,7 +256,7 @@ export default function Investments() {
                 <span className="text-sm font-medium text-muted-foreground">Ativos</span>
                 <Percent className="h-4 w-4 text-muted-foreground" />
               </div>
-              <p className="text-2xl font-heading font-bold">{summary?.count ?? 0}</p>
+              {loading ? <Skeleton className="h-7 w-16 mt-1" /> : <p className="text-2xl font-heading font-bold">{summary?.count ?? 0}</p>}
             </CardContent>
           </Card>
         </div>

@@ -43,6 +43,9 @@ vi.mock("@/components/ui/alert-dialog", () => ({
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useBudgets");
 vi.mock("@/hooks/use-toast");
+vi.mock("@/hooks/useUserCategories", () => ({
+  useFlatCategories: () => ({ data: [], isLoading: false }),
+}));
 
 const q = (data: unknown) => ({ data, isLoading: false, isError: false, error: null } as any);
 

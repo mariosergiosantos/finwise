@@ -10,6 +10,9 @@ vi.mock("@/components/AppLayout", () => ({
 }));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useBudgets");
+vi.mock("@/hooks/useUserCategories", () => ({
+  useFlatCategories: () => ({ data: [], isLoading: false }),
+}));
 
 const q = (data: unknown) => ({ data, isLoading: false, isError: false, error: null } as any);
 const m = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);

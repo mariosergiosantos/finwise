@@ -75,6 +75,23 @@ export function useDeleteCategory() {
   });
 }
 
+function flattenUserCategories(cats: UserCategory[]): UserCategory[] {
+  return cats.flatMap(c => [c, ...(c.children ? flattenUserCategories(c.children) : [])]);
+}
+
+export function useFlatCategories() {
+  const { user } = useAuth();
+
+  return useQuery({
+    queryKey: ["user-categories-flat", user?.id],
+    queryFn: async () => {
+      const response = await api.get<UserCategory[]>("/categories");
+      return flattenUserCategories(response);
+    },
+    enabled: !!user,
+  });
+}
+
 export function useToggleCategoryVisibility() {
   const queryClient = useQueryClient();
 

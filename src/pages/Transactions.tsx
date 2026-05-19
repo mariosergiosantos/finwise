@@ -18,7 +18,7 @@ import {
   PaginationPrevious,
 } from "@/components/ui/pagination";
 import { Plus, Search, Filter, ArrowUpRight, ArrowDownRight, Pencil } from "lucide-react";
-import { transactions as mockTransactions, categories, formatCurrency, formatDate } from "@/lib/mock-data";
+import { formatCurrency, formatDate } from "@/lib/utils";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
 import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
@@ -80,6 +80,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
   transaction: DisplayTransaction | null; open: boolean; onClose: () => void;
 }) {
   const updateTx = useUpdateTransaction();
+  const { data: cats = [] } = useCategories();
   const { toast } = useToast();
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState('');
@@ -161,7 +162,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
             <Select value={category} onValueChange={setCategory}>
               <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {categories.filter(c => !c.parentId).map(c => (
+                {cats.filter(c => !c.parentId).map(c => (
                   <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
                 ))}
               </SelectContent>
@@ -172,9 +173,9 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
             <Select value={subCategory} onValueChange={setSubCategory}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
-                {categories
+                {cats
                   .filter(c => {
-                    const parent = categories.find(m => m.name === category);
+                    const parent = cats.find(m => m.name === category);
                     return c.parentId === parent?.id;
                   })
                   .map(c => (
@@ -220,6 +221,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
 function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { user } = useAuth();
   const createTx = useCreateTransaction();
+  const { data: cats = [] } = useCategories();
   const { toast } = useToast();
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState('');
@@ -289,7 +291,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
             <Select value={category} onValueChange={setCategory}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
-                {categories.filter(c => !c.parentId).map(c => (
+                {cats.filter(c => !c.parentId).map(c => (
                   <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
                 ))}
               </SelectContent>
@@ -300,9 +302,9 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
             <Select value={subCategory} onValueChange={setSubCategory}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
-                {categories
+                {cats
                   .filter(c => {
-                    const parent = categories.find(m => m.name === category);
+                    const parent = cats.find(m => m.name === category);
                     return c.parentId === parent?.id;
                   })
                   .map(c => (
@@ -335,7 +337,6 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
 }
 
 export default function Transactions() {
-  const { user } = useAuth();
   const deleteTx = useDeleteTransaction();
   const { toast } = useToast();
   const [search, setSearch] = useState('');
@@ -355,42 +356,19 @@ export default function Transactions() {
   const { data: dbTransactionsResponse, isLoading } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
   const { data: summaryResponse } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
 
-  const isLoggedIn = !!user;
-  const loading = isLoggedIn ? isLoading : false;
+  const loading = isLoading;
 
   const dbTransactions = dbTransactionsResponse?.data;
   const meta = dbTransactionsResponse?.meta;
 
   const allTransactions: DisplayTransaction[] = useMemo(() => {
-    if (isLoggedIn && dbTransactions) return dbTransactions.map(toDisplay);
-    if (!isLoggedIn) return mockTransactions;
-    return [];
-  }, [isLoggedIn, dbTransactions]);
+    return dbTransactions?.map(toDisplay) ?? [];
+  }, [dbTransactions]);
 
-  const filtered = useMemo(() => {
-    if (isLoggedIn) return allTransactions;
-
-    return allTransactions.filter(tx => {
-      if (search && !tx.description.toLowerCase().includes(search.toLowerCase())) return false;
-      if (categoryFilter !== 'all' && tx.category !== categoryFilter) return false;
-      if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
-
-      // Filtro de mês e ano usando objeto Date
-      const txDate = new Date(tx.date);
-      const txYear = txDate.getFullYear();
-      const txMonth = txDate.getMonth() + 1;
-
-      if (selectedMonth !== 'all' && txMonth !== Number(selectedMonth)) return false;
-      if (selectedYear !== 'all' && txYear !== Number(selectedYear)) return false;
-
-      return true;
-    });
-  }, [allTransactions, search, categoryFilter, typeFilter, selectedMonth, selectedYear, isLoggedIn]);
+  const filtered = allTransactions;
 
   const summary = useMemo(() => {
-    if (isLoggedIn && summaryResponse) {
-      return summaryResponse;
-    }
+    if (summaryResponse) return summaryResponse;
 
     const expenses = filtered.filter(tx => tx.type === 'expense');
     const income = filtered.filter(tx => tx.type === 'income');
@@ -411,7 +389,7 @@ export default function Transactions() {
         .map(([name, total]) => ({ name, total }))
         .sort((a, b) => b.total - a.total)
     };
-  }, [filtered, isLoggedIn, summaryResponse]);
+  }, [filtered, summaryResponse]);
 
 
   const handleDelete = async (id: string) => {

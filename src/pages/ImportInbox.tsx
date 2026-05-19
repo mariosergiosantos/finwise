@@ -10,11 +10,11 @@ import {
   AlertCircle, Sparkles, RotateCcw, Brain, FileUp, X, CheckCircle2, Trash2, ShieldCheck
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { formatCurrency, formatDate } from "@/lib/mock-data";
+import { formatCurrency, formatDate } from "@/lib/utils";
 import { useState, useEffect, useCallback, useRef, type DragEvent, type ChangeEvent } from "react";
 import { useBulkCreateTransactions, useCategories, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
 import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUpload";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
 import { History, Landmark, Calendar } from "lucide-react";
 import { format } from "date-fns";
@@ -35,7 +35,6 @@ import {
 type ReviewItem = ParsedTransaction & { id: string };
 
 export default function ImportInbox() {
-  const { toast } = useToast();
   const bulkCreate = useBulkCreateTransactions();
   const createImportedFile = useCreateImportedFile();
   const { data: files, isLoading: isLoadingHistory } = useImportedFiles();
@@ -76,7 +75,7 @@ export default function ImportInbox() {
     const ext = `.${file.name.split('.').pop()?.toLowerCase()}`;
 
     if (!allowedTypes.includes(file.type) && !allowedExts.includes(ext)) {
-      toast({ title: 'Formato não suportado', description: 'Use arquivos PDF ou CSV.', variant: 'destructive' });
+      toast.error('Formato não suportado', { description: 'Use arquivos PDF ou CSV.' });
       return;
     }
 
@@ -166,11 +165,10 @@ export default function ImportInbox() {
       });
 
       await bulkCreate.mutateAsync({ transactions: txs, importedFileId });
-      toast({ title: `✅ ${txs.length} transações importadas com sucesso!` });
+      toast.success(`✅ ${txs.length} transações importadas com sucesso!`);
       setSaved(true);
     } catch (err) {
-      console.error('Erro ao salvar transações:', err);
-      toast({ title: 'Erro ao salvar transações', description: err instanceof Error ? err.message : 'Erro desconhecido', variant: 'destructive' });
+      toast.error('Erro ao salvar transações', { description: err instanceof Error ? err.message : 'Erro desconhecido' });
     }
   };
 
@@ -293,7 +291,7 @@ export default function ImportInbox() {
               }}
               onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
-              onClick={() => selectedBank ? fileInputRef.current?.click() : toast({ title: "Atenção", description: "Selecione a instituição antes do upload." })}
+              onClick={() => selectedBank ? fileInputRef.current?.click() : toast.warning("Atenção", { description: "Selecione a instituição antes do upload." })}
               onKeyDown={e => e.key === 'Enter' && selectedBank && fileInputRef.current?.click()}
             >
               <div className="p-16 flex flex-col items-center justify-center text-center gap-4">

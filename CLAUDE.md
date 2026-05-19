@@ -25,7 +25,7 @@ npm.cmd run dev        # Servidor de desenvolvimento Vite em :8080
 npm.cmd run build      # Build de produção
 npm.cmd run lint       # ESLint
 npm.cmd run test       # Vitest uma vez
-npm.cmd run test:covarage # Vitest com coverage
+npm.cmd run test:coverage # Vitest com coverage
 npm.cmd run test:watch # Vitest modo watch
 ```
 

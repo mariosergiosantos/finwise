@@ -18,7 +18,15 @@ import {
   useImportedFiles,
 } from "@/hooks/useTransactions";
 import { useInvoiceUpload } from "@/hooks/useInvoiceUpload";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
+
+vi.mock("sonner", () => ({
+  toast: Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+  }),
+}));
 
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({
@@ -40,13 +48,11 @@ vi.mock("@/components/AppLayout", () => ({
 
 vi.mock("@/hooks/useTransactions");
 vi.mock("@/hooks/useInvoiceUpload");
-vi.mock("@/hooks/use-toast");
 
 const q = (data: unknown, isLoading = false) =>
   ({ data, isLoading, isError: false, error: null } as any);
 
 describe("ImportInbox page — smoke tests", () => {
-  const toast = vi.fn();
   const bulkMutateAsync = vi.fn();
   const createImportedFileMutateAsync = vi.fn();
   const deleteMutate = vi.fn();
@@ -54,7 +60,6 @@ describe("ImportInbox page — smoke tests", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(useToast).mockReturnValue({ toast } as any);
     vi.mocked(useBulkCreateTransactions).mockReturnValue({
       mutate: vi.fn(),
       mutateAsync: bulkMutateAsync,
@@ -214,7 +219,7 @@ describe("ImportInbox page — smoke tests", () => {
         ]),
       }),
     );
-    expect(toast).toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalled();
     expect(document.getElementById("btn-import-another")).not.toBeNull();
   });
 });

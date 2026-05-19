@@ -35,7 +35,29 @@
       "Bash(curl -s http://localhost:62049/)",
       "Bash(Get-ChildItem *)",
       "Bash(npx prisma *)",
-      "Bash(npx tsc *)"
+      "Bash(npx tsc *)",
+      "Bash(New-Item *)",
+      "Bash(npx.cmd prisma *)",
+      "Bash(npx.cmd ts-node -e ' *)",
+      "Bash(git -C \"C:/Users/mario/projetos/financas/backend\" add prisma/schema.prisma prisma/migrations/)",
+      "Bash(git -C \"C:/Users/mario/projetos/financas/backend\" status)",
+      "Bash(git -C \"C:/Users/mario/projetos/financas/backend\" restore --staged .)",
+      "Bash(git -C \"C:/Users/mario/projetos/financas/backend\" add prisma/schema.prisma \"prisma/migrations/20260519000000_add_institution_products/\")",
+      "Bash(git *)",
+      "Bash(Test-Path *)",
+      "PowerShell(git *)",
+      "PowerShell(cd C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend; npx.cmd tsc --noEmit 2>&1 | Where-Object { $_ -match \"institution\\\\.service\\\\.ts\" })",
+      "Bash(npx.cmd tsc *)",
+      "Bash(Select-String \"institution\")",
+      "Bash(npx.cmd jest *)",
+      "Bash(Select-String \"error TS\")",
+      "Bash(Select-String \"All files|statements|lines|Stmts|File\")",
+      "mcp__plugin_chrome-devtools-mcp_chrome-devtools__click",
+      "mcp__plugin_chrome-devtools-mcp_chrome-devtools__take_snapshot",
+      "mcp__plugin_chrome-devtools-mcp_chrome-devtools__evaluate_script",
+      "mcp__plugin_chrome-devtools-mcp_chrome-devtools__fill",
+      "mcp__plugin_chrome-devtools-mcp_chrome-devtools__take_screenshot",
+      "PowerShell(Remove-Item *)"
     ]
   }
 }

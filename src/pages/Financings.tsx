@@ -34,6 +34,7 @@ import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useFinancings, useCreateFinancing, useDeleteFinancing, useFinancingsSummary, usePayFinancingInstallment } from "@/hooks/useFinancings";
 import { useToast } from "@/hooks/use-toast";
+import { formatCurrency } from "@/lib/utils";
 
 const financingTypes = [
   { value: 'real_estate', label: 'Imobiliário', icon: Home },
@@ -48,10 +49,6 @@ const statusOptions = [
   { value: 'paid_off', label: 'Quitado' },
   { value: 'cancelled', label: 'Cancelado' },
 ];
-
-function formatCurrency(value: number) {
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
-}
 
 function getTypeIcon(type: string) {
   return financingTypes.find(t => t.value === type)?.icon || CircleDollarSign;

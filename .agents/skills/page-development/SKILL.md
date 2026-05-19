@@ -17,7 +17,7 @@ Use ao trabalhar em:
 - Páginas importam apenas hooks; não devem chamar `api.*` diretamente.
 - Registre novas rotas em `App.tsx`; adicione entradas na sidebar em `AppSidebar.tsx`.
 - Use `cn()` de `src/lib/utils.ts` para mesclagem de classes.
-- Use `formatCurrency()` e `formatDate()` de `src/lib/mock-data.ts` (não utils.ts — dívida conhecida, ainda não migrada).
+- Use `formatCurrency()` e `formatDate()` de `src/lib/utils.ts`.
 - Novos textos voltados ao usuário em pt-BR.
 - Antes de adicionar um novo domínio: defina formato do hook, rota, entrada na sidebar, testes e contrato do backend juntos.
 - Nova página ou fluxo novo precisa sair com testes correspondentes e sem derrubar a cobertura global mínima de `90%` em `statements` e `lines`.

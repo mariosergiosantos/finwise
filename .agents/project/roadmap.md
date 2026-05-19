@@ -4,21 +4,18 @@ Gaps conhecidos e trabalhos futuros. Não é uma lista de compromissos.
 
 ## Curto Prazo (Dívida de Qualidade)
 
-- Corrigir dívida de `no-explicit-any` do ESLint em hooks e componentes (incluindo parâmetros de credenciais de `useAuth.tsx`).
-- Corrigir ~10 testes Vitest falhando (drift de testes, não bugs de produto — veja `current-state.md`).
+- Corrigir dívida de `no-explicit-any` do ESLint em hooks e componentes remanescentes (o `useAuth.tsx` foi corrigido; a dívida ainda existe em outros arquivos — execute `npm.cmd run lint` para ver a lista atual).
+- Aumentar cobertura de `Settings.tsx` (branches: 11.11%, functions: 10%) — a aba Personalização precisa de testes de behavior.
+- Aumentar cobertura de `Transactions.tsx` (functions: 12.5%) — filtros e edição inline sem testes.
 - Adicionar cobertura E2E com Playwright para os fluxos críticos de auth e transações.
 - Implementar estados de skeleton de carregamento consistentes entre páginas.
 - Centralizar tratamento de erros (error boundary ou padrão compartilhado de exibição de erros).
-- Remover `console.error` de `ImportInbox.tsx`; expor erros através do estado de toast/erro existente.
-- Migrar `formatCurrency()` e `formatDate()` de `src/lib/mock-data.ts` para `src/lib/utils.ts`.
-- Padronizar em um único sistema de toast: migrar páginas que usam `useToast` (shadcn) para `sonner`.
-- Adicionar hook `useCategories` que busca do `GET /categories` do backend e substituir a lista hardcoded de `categories` em `mock-data.ts` usada pelo `ImportInbox`.
 
 ## Gaps de Produto
 
-- Página de configurações/perfil: rota, componente de página, hook e contrato de backend necessários.
-- Edição de perfil com upload de avatar.
-- Toggle de modo escuro na UI (next-themes está instalado; conexão ao controle de UI pendente).
+- **Aba de conta/perfil em Settings:** `useProfile` existe com `useUpdateProfile`, `useChangePassword` e `useUploadAvatar`, mas a UI da aba ainda não foi implementada.
+- **Endpoints LGPD no backend:** exportação de dados (`POST /auth/export`), deleção de conta (`DELETE /auth/account`) e histórico de consentimento (`GET /auth/consent-history`) — frontend pronto, backend pendente.
+- Edição de perfil com upload de avatar (depende da aba de conta acima).
 
 ## Features Futuras
 
@@ -35,3 +32,17 @@ Gaps conhecidos e trabalhos futuros. Não é uma lista de compromissos.
 - Instrumentação de Web Vitals (CLS, LCP, FID) para monitoramento de performance.
 - Correlation ID entre serviços encaminhado do backend para erros do frontend.
 - Feature flags do frontend para rollout gradual de novas features.
+
+---
+
+## Concluído (referência histórica)
+
+- ~~Toggle de modo escuro na UI~~ — `AppearanceTab` implementado, `next-themes` conectado (2026-05-18).
+- ~~Página de configurações/perfil: rota e componente de página~~ — Settings com abas Aparência, Privacidade e Personalização (2026-05-18).
+- ~~Adicionar hook `useCategories` que busca do `GET /categories`~~ — `useUserCategories` implementado com CRUD completo (2026-05-19).
+- ~~`useAuth.tsx` com tipos `any` para parâmetros de credenciais~~ — corrigido (2026-05-14).
+- ~~Pacote LGPD: consentimento, páginas legais, exportação/deleção de dados~~ — frontend completo (2026-05-14).
+- ~~`console.error` em `ImportInbox.tsx`~~ — removido; erro exposto via `toast.error` (2026-05-19).
+- ~~`formatCurrency`/`formatDate` em `mock-data.ts`~~ — migradas para `src/lib/utils.ts`; funções locais duplicadas em `Investments` e `Financings` removidas (2026-05-19).
+- ~~Dois sistemas de toast (`useToast` + `sonner`)~~ — `ImportInbox` migrado para `sonner`; sistema unificado (2026-05-19).
+- ~~`src/lib/mock-data.ts` com dados estáticos de fixture~~ — arquivo removido; dropdowns de categoria em `Budgets` e `Transactions` migrados para `useCategories` (2026-05-19).

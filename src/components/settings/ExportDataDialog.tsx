@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useExportRequests, useRequestExport, type ExportRequest } from "@/hooks/usePrivacy";
-import { formatDate } from "@/lib/mock-data";
+import { formatDate } from "@/lib/utils";
 
 const STATUS_LABEL: Record<ExportRequest["status"], string> = {
   pending: "Na fila",

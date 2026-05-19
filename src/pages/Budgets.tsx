@@ -19,10 +19,10 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { UtensilsCrossed, Home, Car, Gamepad2, Heart, GraduationCap, Zap, Pencil, Check, Plus, Trash2 } from "lucide-react";
-import { budgets as mockBudgets, formatCurrency, categories } from "@/lib/mock-data";
+import { formatCurrency } from "@/lib/utils";
 import { useState } from "react";
-import { useAuth } from "@/hooks/useAuth";
 import { useBudgets, useBudgetSpending, useUpsertBudget, useDeleteBudget } from "@/hooks/useBudgets";
+import { useFlatCategories } from "@/hooks/useUserCategories";
 import { useToast } from "@/hooks/use-toast";
 
 const iconMap: Record<string, React.ElementType> = {
@@ -36,7 +36,6 @@ function getIconForCategory(category: string) {
 }
 
 export default function Budgets() {
-  const { user } = useAuth();
   const now = new Date();
   const currentMonth = now.getMonth() + 1;
   const currentYear = now.getFullYear();
@@ -44,6 +43,7 @@ export default function Budgets() {
   const { data: spending } = useBudgetSpending();
   const upsertBudget = useUpsertBudget();
   const deleteBudget = useDeleteBudget();
+  const { data: categories = [] } = useFlatCategories();
   const { toast } = useToast();
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -52,8 +52,7 @@ export default function Budgets() {
   const [newCategoryId, setNewCategoryId] = useState('');
   const [newLimit, setNewLimit] = useState('');
 
-  const isLoggedIn = !!user;
-  const loading = isLoggedIn ? isLoading : false;
+  const loading = isLoading;
 
   const dayOfMonth = now.getDate();
   const daysInMonth = new Date(currentYear, currentMonth, 0).getDate();
@@ -67,21 +66,19 @@ export default function Budgets() {
     spent: number;
   }
 
-  const budgetItems: BudgetDisplay[] = isLoggedIn
-    ? (dbBudgets || []).map(b => ({
-      id: b.id,
-      categoryId: b.categoryId,
-      category: b.category,
-      limit: Number(b.monthlyLimit),
-      spent: spending?.[b.category] ?? 0,
-    }))
-    : mockBudgets.map(b => ({ id: b.id, categoryId: b.id, category: b.category, limit: b.limit, spent: b.spent }));
+  const budgetItems: BudgetDisplay[] = (dbBudgets || []).map(b => ({
+    id: b.id,
+    categoryId: b.categoryId,
+    category: b.category,
+    limit: Number(b.monthlyLimit),
+    spent: spending?.[b.category] ?? 0,
+  }));
 
   const totalBudgeted = budgetItems.reduce((s, b) => s + b.limit, 0);
   const totalSpent = budgetItems.reduce((s, b) => s + b.spent, 0);
 
   const handleSaveEdit = async (_budgetId: string, categoryId: string) => {
-    if (!isLoggedIn || !editLimit) { setEditingId(null); return; }
+    if (!editLimit) { setEditingId(null); return; }
     try {
       await upsertBudget.mutateAsync({
         categoryId,
@@ -101,10 +98,6 @@ export default function Budgets() {
       toast({ title: "Preencha todos os campos", variant: "destructive" });
       return;
     }
-    if (!isLoggedIn) {
-      toast({ title: "Faça login para criar orçamentos", variant: "destructive" });
-      return;
-    }
     try {
       await upsertBudget.mutateAsync({
         categoryId: newCategoryId,
@@ -121,7 +114,6 @@ export default function Budgets() {
   };
 
   const handleDeleteBudget = async (id: string) => {
-    if (!isLoggedIn) return;
     try {
       await deleteBudget.mutateAsync(id);
       toast({ title: "Orçamento excluído!" });

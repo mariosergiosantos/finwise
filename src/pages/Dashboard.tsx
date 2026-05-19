@@ -5,9 +5,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 import { Wallet, Sparkles, Lightbulb, AlertTriangle, ArrowUpRight, ArrowDownRight, Building2, TrendingUp, RefreshCw } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-import { cashFlowData, budgets as mockBudgets, aiInsights, formatCurrency } from "@/lib/mock-data";
+import { formatCurrency } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import { useAuth } from "@/hooks/useAuth";
 import { useDashboardData } from "@/hooks/useDashboard";
 import { useBudgets, useBudgetSpending } from "@/hooks/useBudgets";
 import { useAIInsights, useGenerateAIInsights } from "@/hooks/useAnalytics";
@@ -142,35 +141,31 @@ const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?:
 };
 
 export default function Dashboard() {
-  const { user } = useAuth();
   const { data: dashData, isLoading: dashLoading } = useDashboardData();
   const { data: budgetsData, isLoading: budgetsLoading } = useBudgets();
   const { data: spending } = useBudgetSpending();
   const { data: investmentsSummary, isLoading: invLoading } = useInvestmentsSummary();
   const { data: financingsSummary, isLoading: finLoading } = useFinancingsSummary();
 
-  const isLoggedIn = !!user;
-  const loading = isLoggedIn ? (dashLoading || budgetsLoading || invLoading || finLoading) : false;
+  const loading = dashLoading || budgetsLoading || invLoading || finLoading;
 
-  const balance = isLoggedIn ? (dashData?.balance ?? 0) : 47832.45;
-  const investedAmount = isLoggedIn ? (investmentsSummary?.totalCurrentValue ?? 0) : 15000;
-  const debtAmount = isLoggedIn ? (financingsSummary?.totalDebt ?? 0) : 8500;
+  const balance = dashData?.balance ?? 0;
+  const investedAmount = investmentsSummary?.totalCurrentValue ?? 0;
+  const debtAmount = financingsSummary?.totalDebt ?? 0;
   const netWorth = balance + investedAmount - debtAmount;
-  
-  const chartData = isLoggedIn ? (dashData?.cashFlow ?? []) : cashFlowData;
+
+  const chartData = dashData?.cashFlow ?? [];
 
   const { data: dbInsights, isLoading: insightsLoading } = useAIInsights();
   const generateInsights = useGenerateAIInsights();
 
-  const currentInsights = isLoggedIn && dbInsights ? dbInsights : aiInsights;
+  const currentInsights = dbInsights ?? [];
 
-  const budgetItems = isLoggedIn
-    ? (budgetsData || []).map(b => ({
-      category: b.category,
-      limit: Number(b.monthlyLimit),
-      spent: spending?.[b.category] ?? 0,
-    }))
-    : mockBudgets.map(b => ({ category: b.category, limit: b.limit, spent: b.spent }));
+  const budgetItems = (budgetsData || []).map(b => ({
+    category: b.category,
+    limit: Number(b.monthlyLimit),
+    spent: spending?.[b.category] ?? 0,
+  }));
 
   return (
     <AppLayout title="Dashboard" subtitle="Visão geral das suas finanças">
@@ -180,7 +175,7 @@ export default function Dashboard() {
             <SummaryCard 
               title="Saldo em Conta" 
               value={formatCurrency(balance)} 
-              change={isLoggedIn ? "Disponível" : "Exemplo"} 
+              change="Disponível"
               changeType="neutral" 
               icon={Wallet} 
               loading={loading} 
@@ -275,17 +270,15 @@ export default function Dashboard() {
                   <Sparkles className="h-4 w-4 text-primary" />
                   <CardTitle className="text-base font-heading">Insights de IA</CardTitle>
                 </div>
-                {isLoggedIn && (
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="h-8 w-8 text-muted-foreground hover:text-primary transition-colors"
-                    onClick={() => generateInsights.mutate()}
-                    disabled={generateInsights.isPending}
-                  >
-                    <RefreshCw className={`h-4 w-4 ${generateInsights.isPending ? 'animate-spin' : ''}`} />
-                  </Button>
-                )}
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8 text-muted-foreground hover:text-primary transition-colors"
+                  onClick={() => generateInsights.mutate()}
+                  disabled={generateInsights.isPending}
+                >
+                  <RefreshCw className={`h-4 w-4 ${generateInsights.isPending ? 'animate-spin' : ''}`} />
+                </Button>
               </div>
               <p className="text-xs text-muted-foreground">Sugestões inteligentes para suas finanças</p>
             </CardHeader>

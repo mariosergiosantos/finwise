@@ -34,6 +34,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary, type Investment } from "@/hooks/useInvestments";
 import { useToast } from "@/hooks/use-toast";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from "recharts";
+import { formatCurrency } from "@/lib/utils";
 
 const investmentTypes = [
   { value: 'fixed_income', label: 'Renda Fixa' },
@@ -56,10 +57,6 @@ const statusOptions = [
   { value: 'redeemed', label: 'Resgatado' },
   { value: 'matured', label: 'Vencido' },
 ];
-
-function formatCurrency(value: number) {
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
-}
 
 export default function Investments() {
   const { user } = useAuth();

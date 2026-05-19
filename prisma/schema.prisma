@@ -17,18 +17,20 @@ model User {
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  profile        Profile?
-  transactions   Transaction[]
-  budgets        Budget[]
-  importedFiles  ImportedFile[]
-  investments    Investment[]
-  financings     Financing[]
-  aiInsights     AiInsight[]
-  refreshTokens  RefreshToken[]
-  categories     Category[]
-  consents       UserConsent?
-  consentLogs    ConsentLog[]
-  exportRequests DataExportRequest[]
+  profile              Profile?
+  transactions         Transaction[]
+  budgets              Budget[]
+  importedFiles        ImportedFile[]
+  investments          Investment[]
+  financings           Financing[]
+  aiInsights           AiInsight[]
+  refreshTokens        RefreshToken[]
+  categories           Category[]
+  consents             UserConsent?
+  consentLogs          ConsentLog[]
+  exportRequests       DataExportRequest[]
+  categoryVisibilities UserCategoryVisibility[]
+  institutions         Institution[]
 
   @@map("users")
 }
@@ -88,20 +90,70 @@ model Category {
   ruleType        CategoryRuleType? @map("rule_type")
   transactionType TransactionType?  @map("transaction_type")
   isSystem        Boolean           @default(false) @map("is_system")
+  icon            String?           @db.VarChar(10)
+  color           String?           @db.VarChar(20)
   createdAt       DateTime          @default(now()) @map("created_at")
   updatedAt       DateTime          @updatedAt @map("updated_at")
 
-  parent          Category?     @relation("CategoryChildren", fields: [parentId], references: [id])
-  children        Category[]    @relation("CategoryChildren")
-  user            User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  transactions    Transaction[] @relation("TransactionCategory")
-  subTransactions Transaction[] @relation("TransactionSubCategory")
+  parent          Category?                @relation("CategoryChildren", fields: [parentId], references: [id])
+  children        Category[]               @relation("CategoryChildren")
+  user            User?                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions    Transaction[]            @relation("TransactionCategory")
+  subTransactions Transaction[]            @relation("TransactionSubCategory")
   budgets         Budget[]
+  visibility      UserCategoryVisibility[]
 
   @@unique([name, parentId, userId])
   @@index([parentId])
   @@index([userId])
   @@map("categories")
+}
+
+model UserCategoryVisibility {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid @map("user_id")
+  categoryId String   @db.Uuid @map("category_id")
+  hidden     Boolean  @default(false)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, categoryId])
+  @@index([userId])
+  @@map("user_category_visibility")
+}
+
+model Institution {
+  id        String               @id @default(uuid()) @db.Uuid
+  userId    String               @db.Uuid @map("user_id")
+  name      String               @db.VarChar(100)
+  sigla     String               @db.VarChar(3)
+  color     String               @db.VarChar(20)
+  createdAt DateTime             @default(now()) @map("created_at")
+  updatedAt DateTime             @updatedAt @map("updated_at")
+
+  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  products InstitutionProduct[]
+
+  @@unique([name, userId])
+  @@index([userId])
+  @@map("institutions")
+}
+
+model InstitutionProduct {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String      @db.Uuid @map("institution_id")
+  type          String      @db.VarChar(20)
+  nickname      String?     @db.VarChar(100)
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  @@index([institutionId])
+  @@map("institution_products")
 }
 
 model Transaction {

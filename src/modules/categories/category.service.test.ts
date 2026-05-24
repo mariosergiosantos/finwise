@@ -13,6 +13,10 @@ jest.mock('../../lib/prisma', () => ({
     transaction: {
       count: jest.fn(),
     },
+    userCategoryVisibility: {
+      findMany: jest.fn(),
+      upsert: jest.fn(),
+    },
   },
 }));
 
@@ -85,9 +89,21 @@ describe('CategoryService', () => {
         parentId: null,
         ruleType: null,
         transactionType: null,
+        icon: null,
+        color: null,
         userId: 'user-1',
         isSystem: false,
       },
+    });
+  });
+
+  it('should create a category with icon and color when provided', async () => {
+    (prisma.category.create as jest.Mock).mockResolvedValue({ id: 'created-2' });
+
+    await service.create({ name: 'Lazer', icon: '🎮', color: '#6366f1' }, 'user-1');
+
+    expect(prisma.category.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ icon: '🎮', color: '#6366f1' }),
     });
   });
 
@@ -132,5 +148,56 @@ describe('CategoryService', () => {
     await expect(service.delete('cat-1', 'user-1')).resolves.toEqual({ ok: true });
 
     expect(prisma.category.delete).toHaveBeenCalledWith({ where: { id: 'cat-1' } });
+  });
+
+  describe('findVisibility', () => {
+    it('should return visibility preferences for the user', async () => {
+      const mockVisibility = [{ categoryId: 'sys-1', hidden: true }];
+      (prisma.userCategoryVisibility.findMany as jest.Mock).mockResolvedValue(mockVisibility);
+
+      const result = await service.findVisibility('user-1');
+
+      expect(prisma.userCategoryVisibility.findMany).toHaveBeenCalledWith({
+        where: { userId: 'user-1' },
+        select: { categoryId: true, hidden: true },
+      });
+      expect(result).toEqual(mockVisibility);
+    });
+  });
+
+  describe('setVisibility', () => {
+    it('should return notFound when the system category does not exist', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue(null);
+
+      const result = await service.setVisibility('sys-1', true, 'user-1');
+
+      expect(result).toEqual({ notFound: true });
+      expect(prisma.userCategoryVisibility.upsert).not.toHaveBeenCalled();
+    });
+
+    it('should upsert visibility and return ok when category exists', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'sys-1', isSystem: true });
+      (prisma.userCategoryVisibility.upsert as jest.Mock).mockResolvedValue({});
+
+      const result = await service.setVisibility('sys-1', true, 'user-1');
+
+      expect(prisma.userCategoryVisibility.upsert).toHaveBeenCalledWith({
+        where: { userId_categoryId: { userId: 'user-1', categoryId: 'sys-1' } },
+        update: { hidden: true },
+        create: { userId: 'user-1', categoryId: 'sys-1', hidden: true },
+      });
+      expect(result).toEqual({ ok: true });
+    });
+
+    it('should upsert with hidden: false to make a category visible again', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'sys-1', isSystem: true });
+      (prisma.userCategoryVisibility.upsert as jest.Mock).mockResolvedValue({});
+
+      await service.setVisibility('sys-1', false, 'user-1');
+
+      expect(prisma.userCategoryVisibility.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ update: { hidden: false }, create: expect.objectContaining({ hidden: false }) })
+      );
+    });
   });
 });

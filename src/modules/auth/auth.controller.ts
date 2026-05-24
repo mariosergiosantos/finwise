@@ -80,6 +80,12 @@ export class AuthController {
       }
     });
 
+    // Auto-assign plano FREE ao novo usuário
+    const freePlan = await prisma.plan.findUniqueOrThrow({ where: { type: 'FREE' } });
+    await prisma.userSubscription.create({
+      data: { userId: user.id, planId: freePlan.id, status: 'ACTIVE' },
+    });
+
     request.log.info({ userId: user.id, email: data.email }, 'User registered successfully');
 
     const token = await reply.jwtSign({ sub: user.id, email: user.email });

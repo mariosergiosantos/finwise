@@ -23,6 +23,7 @@ module.exports = {
     '!src/**/*.d.ts',
     '!src/server.ts',
     '!src/test/**',
+    '!src/**/*.routes.ts',
   ],
   coverageDirectory: 'coverage',
   coverageReporters: ['text', 'lcov', 'html'],

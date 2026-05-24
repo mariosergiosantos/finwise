@@ -50,6 +50,14 @@ jest.mock('../categories/category.service', () => ({
   CategoryService: jest.fn().mockImplementation(() => mockCategoryService),
 }));
 
+jest.mock('../subscriptions/subscription.service', () => ({
+  subscriptionService: {
+    getFeatureLimit: jest.fn(),
+  },
+}));
+
+import { subscriptionService } from '../subscriptions/subscription.service';
+
 const MOCK_UUID = '550e8400-e29b-41d4-a716-446655440000';
 const MOCK_UUID_2 = '550e8400-e29b-41d4-a716-446655440001';
 const MOCK_CAT_UUID = 'a1000000-0000-4000-8000-000000000001';
@@ -74,6 +82,8 @@ describe('TransactionController', () => {
     mockInvoiceParserService.parse.mockResolvedValue([]);
     mockExtractTextFromBuffer.mockResolvedValue('');
     mockCategoryService.findAll.mockResolvedValue(MOCK_CATEGORIES);
+    // Por padrão: sem limite de transações (undefined = feature não no plano não bloqueante)
+    (subscriptionService.getFeatureLimit as jest.Mock).mockResolvedValue(undefined);
     mockRequest = createMockRequest();
     mockReply = createMockReply();
   });

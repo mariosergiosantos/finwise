@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { CategoryController } from './category.controller';
-import { categoryParamsSchema, createCategorySchema, updateCategorySchema } from './category.schema';
+import { categoryParamsSchema, categoryVisibilityBodySchema, categoryVisibilityParamsSchema, createCategorySchema, updateCategorySchema } from './category.schema';
 
 export async function categoryRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
@@ -56,4 +56,22 @@ export async function categoryRoutes(app: FastifyInstance) {
       body: z.any().optional(),
     },
   }, CategoryController.delete);
+
+  typedApp.get('/visibility', {
+    schema: {
+      tags: ['Categories'],
+      summary: 'Listar preferências de visibilidade das categorias de sistema',
+      security: [{ bearerAuth: [] }],
+    },
+  }, CategoryController.getVisibility);
+
+  typedApp.patch('/system/:id/visibility', {
+    schema: {
+      tags: ['Categories'],
+      summary: 'Ocultar ou mostrar categoria de sistema',
+      security: [{ bearerAuth: [] }],
+      params: categoryVisibilityParamsSchema,
+      body: categoryVisibilityBodySchema,
+    },
+  }, CategoryController.setVisibility);
 }

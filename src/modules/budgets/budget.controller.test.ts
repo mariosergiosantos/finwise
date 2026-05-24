@@ -6,11 +6,21 @@ jest.mock('../../lib/prisma', () => ({
   prisma: {
     budget: {
       findMany: jest.fn(),
+      findUnique: jest.fn(),
+      count: jest.fn(),
       upsert: jest.fn(),
       delete: jest.fn(),
     },
   },
 }));
+
+jest.mock('../subscriptions/subscription.service', () => ({
+  subscriptionService: {
+    getFeatureLimit: jest.fn(),
+  },
+}));
+
+import { subscriptionService } from '../subscriptions/subscription.service';
 
 const MOCK_ID = '550e8400-e29b-41d4-a716-446655440000';
 const MOCK_CAT_ID = 'a1000000-0000-4000-8000-000000000003';
@@ -23,6 +33,9 @@ describe('BudgetController', () => {
     jest.clearAllMocks();
     mockRequest = createMockRequest();
     mockReply = createMockReply();
+    // Por padrão: budget não existe ainda (criação) e limite ilimitado (undefined = não bloqueado por plano)
+    (prisma.budget.findUnique as jest.Mock).mockResolvedValue(null);
+    (subscriptionService.getFeatureLimit as jest.Mock).mockResolvedValue(undefined);
   });
 
   describe('list', () => {

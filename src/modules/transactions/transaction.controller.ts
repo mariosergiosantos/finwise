@@ -6,6 +6,8 @@ import { TransactionAIService, ExtractedTransaction, ExistingCategory } from './
 import { InvoiceParserService } from '../invoices/invoice.parser.service';
 import { FileParser } from '../../lib/file-parser';
 import { CategoryService } from '../categories/category.service';
+import { subscriptionService } from '../subscriptions/subscription.service';
+import { FEATURE_KEYS } from '../../lib/feature-keys';
 
 const ANALYTICS_TRANSACTION_LIMIT = 500;
 
@@ -396,6 +398,29 @@ export class TransactionController {
   ) {
     const body = request.body;
     const { sub: userId } = request.user as { sub: string };
+
+    // Verificar limite de transações do plano
+    const txLimit = await subscriptionService.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
+    if (txLimit !== undefined && txLimit !== null) {
+      const startOfMonth = new Date();
+      startOfMonth.setDate(1);
+      startOfMonth.setHours(0, 0, 0, 0);
+
+      const currentCount = await prisma.transaction.count({
+        where: { userId, createdAt: { gte: startOfMonth } },
+      });
+
+      if (currentCount >= txLimit) {
+        return reply.status(402).send({
+          message: `Limite de ${txLimit} transações por mês atingido no plano atual.`,
+          featureKey: FEATURE_KEYS.TRANSACTIONS_PER_MONTH,
+          current: currentCount,
+          limit: txLimit,
+          upgradeHint: 'Faça upgrade para o plano Pro em GET /plans.',
+        });
+      }
+    }
+
     const categories = await getCategoryService().findAll(userId);
     const categoryFields = resolveCategoryFields(body, categories);
 
@@ -439,6 +464,39 @@ export class TransactionController {
     }
 
     const { transactions, importedFileId } = parsedBody.data;
+
+    // Verificar limite de transações do plano (bulk)
+    const txLimitBulk = await subscriptionService.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
+    if (txLimitBulk !== undefined && txLimitBulk !== null) {
+      const startOfMonth = new Date();
+      startOfMonth.setDate(1);
+      startOfMonth.setHours(0, 0, 0, 0);
+
+      const currentCount = await prisma.transaction.count({
+        where: { userId, createdAt: { gte: startOfMonth } },
+      });
+
+      const remaining = txLimitBulk - currentCount;
+      if (remaining <= 0) {
+        return reply.status(402).send({
+          message: `Limite de ${txLimitBulk} transações por mês atingido no plano atual.`,
+          featureKey: FEATURE_KEYS.TRANSACTIONS_PER_MONTH,
+          current: currentCount,
+          limit: txLimitBulk,
+          upgradeHint: 'Faça upgrade para o plano Pro em GET /plans.',
+        });
+      }
+
+      if (transactions.length > remaining) {
+        return reply.status(402).send({
+          message: `Esta operação adicionaria ${transactions.length} transações, mas restam apenas ${remaining} no limite do mês.`,
+          featureKey: FEATURE_KEYS.TRANSACTIONS_PER_MONTH,
+          current: currentCount,
+          limit: txLimitBulk,
+          remaining,
+        });
+      }
+    }
 
     request.log.info({ count: transactions.length, importedFileId, userId }, 'Bulk creating transactions');
 

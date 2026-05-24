@@ -14,6 +14,10 @@ jest.mock('../../lib/prisma', () => ({
     transaction: {
       count: jest.fn(),
     },
+    userCategoryVisibility: {
+      findMany: jest.fn(),
+      upsert: jest.fn(),
+    },
   },
 }));
 
@@ -217,6 +221,54 @@ describe('CategoryController', () => {
       await CategoryController.delete(mockRequest, mockReply);
 
       expect(prisma.category.delete).toHaveBeenCalledWith({ where: { id: CUSTOM_ID } });
+      expect(mockReply.status).toHaveBeenCalledWith(204);
+      expect(mockReply.send).toHaveBeenCalledWith();
+    });
+  });
+
+  describe('getVisibility', () => {
+    it('should return the visibility list for the authenticated user', async () => {
+      const mockVisibility = [{ categoryId: SYSTEM_ID, hidden: true }];
+      (prisma.userCategoryVisibility.findMany as jest.Mock).mockResolvedValue(mockVisibility);
+
+      await CategoryController.getVisibility(mockRequest, mockReply);
+
+      expect(prisma.userCategoryVisibility.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: USER_ID } })
+      );
+      expect(mockReply.send).toHaveBeenCalledWith(mockVisibility);
+    });
+
+    it('should return empty array when no visibility prefs exist', async () => {
+      (prisma.userCategoryVisibility.findMany as jest.Mock).mockResolvedValue([]);
+
+      await CategoryController.getVisibility(mockRequest, mockReply);
+
+      expect(mockReply.send).toHaveBeenCalledWith([]);
+    });
+  });
+
+  describe('setVisibility', () => {
+    it('should return 404 when the system category does not exist', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue(null);
+      mockRequest.params = { id: SYSTEM_ID };
+      mockRequest.body = { hidden: true };
+
+      await CategoryController.setVisibility(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(404);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Categoria de sistema não encontrada' });
+    });
+
+    it('should upsert visibility and return 204 on success', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: SYSTEM_ID, isSystem: true });
+      (prisma.userCategoryVisibility.upsert as jest.Mock).mockResolvedValue({});
+      mockRequest.params = { id: SYSTEM_ID };
+      mockRequest.body = { hidden: false };
+
+      await CategoryController.setVisibility(mockRequest, mockReply);
+
+      expect(prisma.userCategoryVisibility.upsert).toHaveBeenCalled();
       expect(mockReply.status).toHaveBeenCalledWith(204);
       expect(mockReply.send).toHaveBeenCalledWith();
     });

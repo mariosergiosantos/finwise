@@ -31,7 +31,7 @@ import { importedFileRoutes } from './modules/imported-files/imported-file.route
 import { categoryRoutes } from './modules/categories/category.routes';
 import { institutionRoutes } from './modules/institutions/institution.routes';
 import { privacyRoutes } from './modules/privacy/privacy.routes';
-import { subscriptionRoutes } from './modules/subscriptions/subscription.routes';
+import { billingRoutes } from './modules/billing/billing.routes';
 
 export const app = fastify({
   logger: pinoConfig
@@ -191,7 +191,7 @@ app.register(importedFileRoutes, { prefix: '/imported-files' });
 app.register(categoryRoutes, { prefix: '/categories' });
 app.register(institutionRoutes, { prefix: '/institutions' });
 app.register(privacyRoutes);
-app.register(subscriptionRoutes);
+app.register(billingRoutes);
 
 app.setErrorHandler((error, _, reply) => {
   const err = error as any;

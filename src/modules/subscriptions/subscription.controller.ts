@@ -1,6 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { prisma } from '../../lib/prisma';
 import { subscriptionService } from './subscription.service';
 import {
   acceptInviteParamsSchema,
@@ -11,22 +10,8 @@ import {
 export class SubscriptionController {
   /** GET /plans — público */
   static async listPlans(_request: FastifyRequest, reply: FastifyReply) {
-    const plans = await prisma.plan.findMany({
-      where: { isActive: true },
-      include: { features: true },
-      orderBy: { price: 'asc' },
-    });
-
-    return reply.send(
-      plans.map((p) => ({
-        id: p.id,
-        name: p.name,
-        type: p.type,
-        price: Number(p.price),
-        description: p.description,
-        features: p.features.map((f) => ({ featureKey: f.featureKey, limit: f.limit })),
-      }))
-    );
+    const plans = await subscriptionService.listPlans();
+    return reply.send(plans);
   }
 
   /** GET /subscriptions/me — protegido */

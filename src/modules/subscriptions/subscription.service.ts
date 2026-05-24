@@ -29,6 +29,31 @@ function cacheKey(userId: string): string {
 }
 
 export class SubscriptionService {
+  /** Lista todos os planos ativos ordenados por preço. */
+  async listPlans(): Promise<Array<{
+    id: string;
+    name: string;
+    type: PlanType;
+    price: number;
+    description: string | null;
+    features: Array<{ featureKey: string; limit: number | null }>;
+  }>> {
+    const plans = await prisma.plan.findMany({
+      where: { isActive: true },
+      include: { features: true },
+      orderBy: { price: 'asc' },
+    });
+
+    return plans.map(p => ({
+      id: p.id,
+      name: p.name,
+      type: p.type,
+      price: Number(p.price),
+      description: p.description,
+      features: p.features.map(f => ({ featureKey: f.featureKey, limit: f.limit })),
+    }));
+  }
+
   /** Invalida cache Redis. Chamar após toda mutação de subscription ou família. */
   async invalidateCache(userId: string): Promise<void> {
     await redis.del(cacheKey(userId));

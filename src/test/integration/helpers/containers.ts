@@ -35,6 +35,64 @@ function getPrismaMigrateCommand() {
     : { command: 'npx', args: ['prisma', 'migrate', 'deploy'] };
 }
 
+async function seedPlans(prisma: PrismaClient): Promise<void> {
+  const planDefinitions = [
+    {
+      type: 'FREE' as const,
+      name: 'Gratuito',
+      price: 0,
+      description: 'Controle financeiro essencial sem custo.',
+      features: [
+        { featureKey: 'transactions_per_month', limit: 50 },
+        { featureKey: 'budgets_active', limit: 3 },
+      ],
+    },
+    {
+      type: 'PRO' as const,
+      name: 'Pro',
+      price: 29,
+      description: 'Controle completo com IA e análises avançadas.',
+      features: [
+        { featureKey: 'transactions_per_month', limit: null },
+        { featureKey: 'budgets_active', limit: null },
+        { featureKey: 'ai_categorization', limit: null },
+        { featureKey: 'invoice_parsing', limit: null },
+        { featureKey: 'advanced_analytics', limit: null },
+      ],
+    },
+    {
+      type: 'FAMILY' as const,
+      name: 'Família',
+      price: 49,
+      description: 'Tudo do Pro para até 4 membros da família.',
+      features: [
+        { featureKey: 'transactions_per_month', limit: null },
+        { featureKey: 'budgets_active', limit: null },
+        { featureKey: 'ai_categorization', limit: null },
+        { featureKey: 'invoice_parsing', limit: null },
+        { featureKey: 'advanced_analytics', limit: null },
+        { featureKey: 'family_members', limit: 4 },
+      ],
+    },
+  ];
+
+  for (const def of planDefinitions) {
+    const existing = await prisma.plan.findUnique({ where: { type: def.type } });
+    if (!existing) {
+      await prisma.plan.create({
+        data: {
+          name: def.name,
+          type: def.type,
+          price: def.price,
+          description: def.description,
+          isActive: true,
+          features: { create: def.features },
+        },
+      });
+    }
+  }
+}
+
 function runPrismaMigrations(databaseUrl: string) {
   const { command, args } = getPrismaMigrateCommand();
   execFileSync(command, args, {
@@ -102,6 +160,7 @@ export async function startIntegrationRuntime(): Promise<IntegrationRuntime> {
       import('../../../lib/prisma'),
     ]);
 
+    await seedPlans(prisma);
     await app.ready();
 
     runtime = { app, prisma };
@@ -157,6 +216,7 @@ export async function startIntegrationRuntime(): Promise<IntegrationRuntime> {
     import('../../../lib/prisma'),
   ]);
 
+  await seedPlans(prisma);
   await app.ready();
 
   runtime = { app, prisma, postgres, redis, wiremock };

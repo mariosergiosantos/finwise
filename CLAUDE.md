@@ -18,6 +18,7 @@ Caminhos principais:
 - `prisma/schema.prisma` - Schema do banco de dados.
 - `src/test/mocks/` - Mocks Jest compartilhados.
 - `src/modules/privacy/` - Modulo LGPD: consentimentos, exportacao de dados e exclusao de conta.
+- `src/modules/subscriptions/` - Dominio de planos e assinaturas: FREE/PRO/FAMILY, gates de feature, grupos familiares.
 
 ## Comandos
 

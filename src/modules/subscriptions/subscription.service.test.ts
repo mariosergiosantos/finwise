@@ -4,7 +4,7 @@ import { FamilyMemberStatus, PlanType, SubscriptionStatus } from '@prisma/client
 jest.mock('../../lib/prisma', () => ({
   prisma: {
     userSubscription: { findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
-    plan: { findUnique: jest.fn(), findUniqueOrThrow: jest.fn() },
+    plan: { findUnique: jest.fn(), findUniqueOrThrow: jest.fn(), findMany: jest.fn() },
     familyGroup: { findUnique: jest.fn(), create: jest.fn() },
     familyMember: {
       findUnique: jest.fn(),
@@ -99,6 +99,92 @@ describe('SubscriptionService', () => {
     (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue(null);
     (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null);
     service = new SubscriptionService();
+  });
+
+  describe('listPlans', () => {
+    it('retorna lista de planos ativos com preço convertido para Number', async () => {
+      (prisma.plan.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'p1',
+          name: 'Gratuito',
+          type: PlanType.FREE,
+          price: '0',
+          description: null,
+          features: [{ featureKey: 'transactions_per_month', limit: 50 }],
+        },
+        {
+          id: 'p2',
+          name: 'Pro ✦',
+          type: PlanType.PRO,
+          price: '29',
+          description: 'Plano completo',
+          features: [
+            { featureKey: 'ai_categorization', limit: null },
+            { featureKey: 'transactions_per_month', limit: null },
+          ],
+        },
+      ]);
+
+      const result = await service.listPlans();
+
+      expect(prisma.plan.findMany).toHaveBeenCalledWith({
+        where: { isActive: true },
+        include: { features: true },
+        orderBy: { price: 'asc' },
+      });
+      expect(result).toHaveLength(2);
+      expect(result[0]).toEqual({
+        id: 'p1',
+        name: 'Gratuito',
+        type: PlanType.FREE,
+        price: 0,
+        description: null,
+        features: [{ featureKey: 'transactions_per_month', limit: 50 }],
+      });
+      expect(result[1]).toEqual({
+        id: 'p2',
+        name: 'Pro ✦',
+        type: PlanType.PRO,
+        price: 29,
+        description: 'Plano completo',
+        features: expect.arrayContaining([
+          { featureKey: 'ai_categorization', limit: null },
+          { featureKey: 'transactions_per_month', limit: null },
+        ]),
+      });
+    });
+
+    it('retorna lista vazia quando não há planos ativos', async () => {
+      (prisma.plan.findMany as jest.Mock).mockResolvedValue([]);
+
+      const result = await service.listPlans();
+
+      expect(result).toEqual([]);
+    });
+
+    it('mapeia features corretamente incluindo limite nulo', async () => {
+      (prisma.plan.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'p3',
+          name: 'Família',
+          type: PlanType.FAMILY,
+          price: '49',
+          description: 'Plano familiar',
+          features: [
+            { featureKey: 'family_members', limit: 4 },
+            { featureKey: 'ai_categorization', limit: null },
+          ],
+        },
+      ]);
+
+      const result = await service.listPlans();
+
+      expect(result[0].features).toEqual([
+        { featureKey: 'family_members', limit: 4 },
+        { featureKey: 'ai_categorization', limit: null },
+      ]);
+      expect(typeof result[0].price).toBe('number');
+    });
   });
 
   describe('hasFeatureAccess', () => {
@@ -336,6 +422,21 @@ describe('SubscriptionService', () => {
       updatedAt: new Date(),
     };
 
+    // Info cacheada de dono FAMILY — reutilizada nos testes abaixo
+    const ownerInfoString = JSON.stringify({
+      planType: 'FAMILY',
+      effectivePlanType: 'FAMILY',
+      planName: 'Família',
+      status: 'ACTIVE',
+      features: familyPlan.features.map(f => ({ featureKey: f.featureKey, limit: f.limit })),
+      hadTrial: false,
+      trialEndsAt: null,
+      daysLeftInTrial: null,
+      isFamilyMember: false,
+      familyGroupId: null,
+      isFamilyOwner: true,
+    });
+
     it('rejeita convite se dono não tem plano FAMILY', async () => {
       // Dono tem FREE
       (redis.get as jest.Mock).mockResolvedValue(null);
@@ -351,21 +452,7 @@ describe('SubscriptionService', () => {
     });
 
     it('rejeita convite se dono tenta se auto-convidar', async () => {
-      // Dono com FAMILY cached
-      const ownerInfo = JSON.stringify({
-        planType: 'FAMILY',
-        effectivePlanType: 'FAMILY',
-        planName: 'Família',
-        status: 'ACTIVE',
-        features: familyPlan.features.map(f => ({ featureKey: f.featureKey, limit: f.limit })),
-        hadTrial: false,
-        trialEndsAt: null,
-        daysLeftInTrial: null,
-        isFamilyMember: false,
-        familyGroupId: null,
-        isFamilyOwner: true,
-      });
-      (redis.get as jest.Mock).mockResolvedValue(ownerInfo);
+      (redis.get as jest.Mock).mockResolvedValue(ownerInfoString);
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: OWNER_ID, email: INVITEE_EMAIL, deletedAt: null });
 
       const result = await service.inviteFamilyMember(OWNER_ID, INVITEE_EMAIL);
@@ -373,6 +460,98 @@ describe('SubscriptionService', () => {
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.reason).toMatch(/não pode se convidar/i);
+      }
+    });
+
+    it('cria grupo familiar quando não existe e convida com sucesso', async () => {
+      (redis.get as jest.Mock).mockResolvedValue(ownerInfoString);
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: INVITEE_ID, email: INVITEE_EMAIL, deletedAt: null });
+      (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null); // sem grupo → deve criar
+      (prisma.familyGroup.create as jest.Mock).mockResolvedValue({ id: 'new-group-uuid', ownerId: OWNER_ID, maxMembers: 4 });
+      (prisma.familyMember.count as jest.Mock).mockResolvedValue(0);
+      (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.familyMember.create as jest.Mock).mockResolvedValue({ id: 'new-member-uuid' });
+
+      const result = await service.inviteFamilyMember(OWNER_ID, INVITEE_EMAIL);
+
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.memberId).toBe('new-member-uuid');
+      }
+      expect(prisma.familyGroup.create).toHaveBeenCalledWith({
+        data: { ownerId: OWNER_ID, maxMembers: 4 },
+      });
+    });
+
+    it('rejeita convite quando limite de membros está atingido', async () => {
+      (redis.get as jest.Mock).mockResolvedValue(ownerInfoString);
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: INVITEE_ID, email: INVITEE_EMAIL, deletedAt: null });
+      (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue({ id: 'group-uuid', ownerId: OWNER_ID, maxMembers: 4 });
+      (prisma.familyMember.count as jest.Mock).mockResolvedValue(3); // 3 >= 4 - 1 = 3 → limite atingido
+
+      const result = await service.inviteFamilyMember(OWNER_ID, INVITEE_EMAIL);
+
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.reason).toMatch(/Limite de 4 membros/);
+      }
+    });
+
+    it('rejeita convite quando invitee já pertence a outro grupo familiar', async () => {
+      (redis.get as jest.Mock).mockResolvedValue(ownerInfoString);
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: INVITEE_ID, email: INVITEE_EMAIL, deletedAt: null });
+      (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue({ id: 'group-uuid', ownerId: OWNER_ID, maxMembers: 4 });
+      (prisma.familyMember.count as jest.Mock).mockResolvedValue(0);
+      (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue({
+        userId: INVITEE_ID,
+        familyGroupId: 'outro-grupo-uuid', // grupo diferente do dono
+        status: FamilyMemberStatus.ACTIVE,  // status !== REMOVED
+      });
+
+      const result = await service.inviteFamilyMember(OWNER_ID, INVITEE_EMAIL);
+
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.reason).toMatch(/já pertence a outro grupo/i);
+      }
+    });
+
+    it('rejeita convite quando invitee já está no mesmo grupo familiar', async () => {
+      (redis.get as jest.Mock).mockResolvedValue(ownerInfoString);
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: INVITEE_ID, email: INVITEE_EMAIL, deletedAt: null });
+      (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue({ id: 'group-uuid', ownerId: OWNER_ID, maxMembers: 4 });
+      (prisma.familyMember.count as jest.Mock).mockResolvedValue(1);
+      (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue({
+        userId: INVITEE_ID,
+        familyGroupId: 'group-uuid', // mesmo grupo do dono
+        status: FamilyMemberStatus.ACTIVE,
+      });
+
+      const result = await service.inviteFamilyMember(OWNER_ID, INVITEE_EMAIL);
+
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.reason).toMatch(/já está no seu grupo familiar/i);
+      }
+    });
+
+    it('convida com sucesso quando invitee teve REMOVED em outro grupo', async () => {
+      (redis.get as jest.Mock).mockResolvedValue(ownerInfoString);
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: INVITEE_ID, email: INVITEE_EMAIL, deletedAt: null });
+      (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue({ id: 'group-uuid', ownerId: OWNER_ID, maxMembers: 4 });
+      (prisma.familyMember.count as jest.Mock).mockResolvedValue(0);
+      (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue({
+        userId: INVITEE_ID,
+        familyGroupId: 'outro-grupo-uuid', // grupo diferente
+        status: FamilyMemberStatus.REMOVED, // foi removido → pode ser convidado novamente
+      });
+      (prisma.familyMember.create as jest.Mock).mockResolvedValue({ id: 'new-member-uuid' });
+
+      const result = await service.inviteFamilyMember(OWNER_ID, INVITEE_EMAIL);
+
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.memberId).toBe('new-member-uuid');
       }
     });
   });
@@ -409,6 +588,73 @@ describe('SubscriptionService', () => {
       if (!result.success) {
         expect(result.reason).toMatch(/convite não encontrado/i);
       }
+    });
+  });
+
+  describe('getSubscriptionInfo - herança familiar', () => {
+    const FAMILY_PLAN_ID = 'family-plan-id';
+
+    const familyOwnerFeatures = [
+      { id: 'ff1', planId: FAMILY_PLAN_ID, featureKey: 'advanced_analytics', limit: null, createdAt: new Date() },
+      { id: 'ff2', planId: FAMILY_PLAN_ID, featureKey: 'family_members', limit: 4, createdAt: new Date() },
+      { id: 'ff3', planId: FAMILY_PLAN_ID, featureKey: 'invoice_parsing', limit: null, createdAt: new Date() },
+    ];
+
+    it('herda features do plano FAMILY do dono quando membro está ACTIVE', async () => {
+      (redis.get as jest.Mock).mockResolvedValue(null);
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(makeFreeSub());
+      (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue({
+        userId: UID,
+        familyGroupId: 'group-uuid',
+        status: FamilyMemberStatus.ACTIVE,
+        familyGroup: {
+          owner: {
+            subscription: {
+              plan: {
+                type: PlanType.FAMILY,
+                features: familyOwnerFeatures,
+              },
+            },
+          },
+        },
+      });
+      (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null); // não é dono
+
+      const info = await service.getSubscriptionInfo(UID);
+
+      expect(info.effectivePlanType).toBe(PlanType.FAMILY);
+      expect(info.isFamilyMember).toBe(true);
+      expect(info.familyGroupId).toBe('group-uuid');
+      // family_members não deve aparecer nas features do membro (filtrado)
+      expect(info.features.some(f => f.featureKey === 'family_members')).toBe(false);
+      expect(info.features.some(f => f.featureKey === 'advanced_analytics')).toBe(true);
+      expect(info.features.some(f => f.featureKey === 'invoice_parsing')).toBe(true);
+    });
+
+    it('não herda features quando membro está PENDING (não ACTIVE)', async () => {
+      (redis.get as jest.Mock).mockResolvedValue(null);
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(makeFreeSub());
+      (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue({
+        userId: UID,
+        familyGroupId: 'group-uuid',
+        status: FamilyMemberStatus.PENDING, // PENDING → não herda
+        familyGroup: {
+          owner: {
+            subscription: {
+              plan: {
+                type: PlanType.FAMILY,
+                features: familyOwnerFeatures,
+              },
+            },
+          },
+        },
+      });
+      (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null);
+
+      const info = await service.getSubscriptionInfo(UID);
+
+      expect(info.effectivePlanType).toBe(PlanType.FREE);
+      expect(info.isFamilyMember).toBe(false);
     });
   });
 

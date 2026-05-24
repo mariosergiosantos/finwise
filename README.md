@@ -19,6 +19,7 @@ Novos desenvolvimentos devem seguir Clean Code e SOLID de forma pragmatica: cont
 - CRUD de transacoes, resumos, estatisticas e fluxos de upload e importacao
 - Parse de faturas e extracao de transacoes a partir de arquivos enviados
 - Analytics financeiros com regras de negocio e insights gerados por IA
+- Planos de assinatura (FREE/PRO/FAMILY) com trial de 7 dias, grupos familiares e gates de feature por rota
 - Orcamentos, investimentos, financiamentos, categorias e rastreamento de arquivos importados
 - Logging estruturado, rate limiting, health checks e metricas Prometheus
 
@@ -151,7 +152,7 @@ prisma/
 
 Areas principais:
 
-- `src/modules/` concentra dominios de negocio como `auth`, `transactions`, `analytics`, `budgets`, `invoices`, `investments`, `financings`, `categories`, `imported-files` e `privacy`
+- `src/modules/` concentra dominios de negocio como `auth`, `transactions`, `analytics`, `budgets`, `invoices`, `investments`, `financings`, `categories`, `imported-files`, `privacy` e `subscriptions`
 - `src/lib/` concentra infraestrutura compartilhada como Prisma, AI adapter, crypto, logger, Redis e schemas compartilhados
 - `.claude/` concentra orientacao operacional para agentes, commands de revisao e skills reutilizaveis
 - `.agents/project/` concentra memoria duravel do projeto, principios, decisoes e roadmap
@@ -181,6 +182,7 @@ O repositorio usa Jest para cobertura unitaria e de integracao.
 
 - Testes unitarios focam modulos e bibliotecas compartilhadas
 - Testes de integracao usam `app.inject()` para o comportamento real do ciclo de vida do Fastify
+- `npm run test:coverage` cobre apenas testes unitarios; `npm run test:integration` cobre integracao com containers (Podman)
 - Integracoes de IA devem ser mockadas via `aiAdapter.generate`
 - Nova funcionalidade so fecha quando a suite relevante passa e `npm run test:coverage` confirma a meta global de 90%
 

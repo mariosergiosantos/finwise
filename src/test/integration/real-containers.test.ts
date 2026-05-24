@@ -32,6 +32,14 @@ async function createUser(prefix: string, password = 'password123') {
       profile: { create: { displayName: prefix } },
     },
   });
+
+  const proPlan = await prisma.plan.findUnique({ where: { type: 'PRO' } });
+  if (proPlan) {
+    await prisma.userSubscription.create({
+      data: { userId: user.id, planId: proPlan.id, status: 'ACTIVE' },
+    });
+  }
+
   const token = await (app as any).jwt.sign({ sub: user.id, email: user.email });
   return { user, token };
 }
@@ -86,7 +94,7 @@ describe('Integration containers: auth and user profile', () => {
     const register = await app.inject({
       method: 'POST',
       url: '/auth/register',
-      payload: { email, password: 'password123' },
+      payload: { email, password: 'password123', termsAcceptedAt: new Date().toISOString() },
     });
 
     expect(register.statusCode).toBe(201);

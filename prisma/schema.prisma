@@ -445,6 +445,7 @@ model Plan {
 
   features      PlanFeature[]
   subscriptions UserSubscription[]
+  promotions    Promotion[]
 
   @@map("plans")
 }
@@ -509,4 +510,83 @@ model FamilyMember {
 
   @@index([familyGroupId])
   @@map("family_members")
+}
+
+// ─── Promotions / Coupons ──────────────────────────────────────────────────────
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
+
+  @@map("discount_type")
+}
+
+enum PromotionStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  EXPIRED
+
+  @@map("promotion_status")
+}
+
+model Promotion {
+  id                 String          @id @default(uuid()) @db.Uuid
+  name               String          @db.VarChar(100)
+  description        String?
+  discountType       DiscountType    @map("discount_type")
+  discountValue      Decimal         @map("discount_value") @db.Decimal(10, 2)
+  applicablePlanId   String?         @db.Uuid @map("applicable_plan_id")
+  maxRedemptions     Int?            @map("max_redemptions")
+  currentRedemptions Int             @default(0) @map("current_redemptions")
+  startsAt           DateTime        @map("starts_at")
+  expiresAt          DateTime?       @map("expires_at")
+  status             PromotionStatus @default(DRAFT)
+  isPublic           Boolean         @default(false) @map("is_public")
+  createdByAdminId   String          @db.Uuid @map("created_by_admin_id")
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
+
+  coupons        Coupon[]
+  applicablePlan Plan?    @relation(fields: [applicablePlanId], references: [id])
+
+  @@index([status, startsAt, expiresAt])
+  @@map("promotions")
+}
+
+model Coupon {
+  id                 String    @id @default(uuid()) @db.Uuid
+  promotionId        String    @db.Uuid @map("promotion_id")
+  code               String    @unique @db.VarChar(50)
+  maxUses            Int?      @map("max_uses")
+  currentUses        Int       @default(0) @map("current_uses")
+  restrictedToUserId String?   @db.Uuid @map("restricted_to_user_id")
+  isRevoked          Boolean   @default(false) @map("is_revoked")
+  expiresAt          DateTime? @map("expires_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  promotion   Promotion        @relation(fields: [promotionId], references: [id])
+  redemptions CouponRedemption[]
+
+  @@index([promotionId])
+  @@index([code])
+  @@index([restrictedToUserId])
+  @@map("coupons")
+}
+
+model CouponRedemption {
+  id             String   @id @default(uuid()) @db.Uuid
+  couponId       String   @db.Uuid @map("coupon_id")
+  userId         String   @db.Uuid @map("user_id")
+  // userId sem FK cross-db — UUID puro (usuário vive em auth_db na arquitetura alvo)
+  subscriptionId String   @db.Uuid @map("subscription_id")
+  appliedAt      DateTime @default(now()) @map("applied_at")
+  discountAmount Decimal  @map("discount_amount") @db.Decimal(10, 2)
+
+  coupon Coupon @relation(fields: [couponId], references: [id])
+
+  @@unique([couponId, userId])
+  @@index([userId])
+  @@map("coupon_redemptions")
 }

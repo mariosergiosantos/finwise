@@ -1,42 +1,21 @@
 import { TransactionController } from './transaction.controller';
 import { createMockRequest, createMockReply } from '../../test/mocks/fastify.mock';
-import { prisma } from '../../lib/prisma';
 
-jest.mock('../../lib/prisma', () => ({
-  prisma: {
-    transaction: {
-      findMany: jest.fn(),
-      count: jest.fn(),
-      findUnique: jest.fn(),
-      create: jest.fn(),
-      createMany: jest.fn(),
-      update: jest.fn(),
-      delete: jest.fn(),
-    },
-    importedFile: {
-      create: jest.fn(),
-      update: jest.fn(),
-    },
+jest.mock('./transaction.service', () => ({
+  transactionService: {
+    list: jest.fn(),
+    getAnalytics: jest.fn(),
+    stats: jest.fn(),
+    summary: jest.fn(),
+    create: jest.fn(),
+    bulk: jest.fn(),
+    update: jest.fn(),
+    delete: jest.fn(),
+    processUpload: jest.fn(),
   },
 }));
 
-jest.mock('./transactions.ai.service', () => ({
-  TransactionAIService: jest.fn(),
-}));
-
-jest.mock('../invoices/invoice.parser.service', () => ({
-  InvoiceParserService: jest.fn(),
-}));
-
-jest.mock('../../lib/file-parser', () => ({
-  FileParser: {
-    extractTextFromBuffer: jest.fn(),
-  },
-}));
-
-jest.mock('../categories/category.service', () => ({
-  CategoryService: jest.fn(),
-}));
+import { transactionService } from './transaction.service';
 
 describe('TransactionController additional summary branches', () => {
   let mockRequest: any;
@@ -48,13 +27,14 @@ describe('TransactionController additional summary branches', () => {
     mockReply = createMockReply();
   });
 
-  it('should summarize transactions using the month-and-year billingDate range', async () => {
-    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
-      { amount: 120, type: 'expense', category: { name: 'Food' } },
-      { amount: 80, type: 'expense', category: { name: 'Food' } },
-      { amount: 500, type: 'income', category: null },
-    ]);
-
+  it('should call summary service with month+year filters', async () => {
+    const mockResult = {
+      totalExpenses: 200,
+      totalIncome: 500,
+      balance: 300,
+      categoryBreakdown: [{ name: 'Food', total: 200 }],
+    };
+    (transactionService.summary as jest.Mock).mockResolvedValue(mockResult);
     mockRequest.query = {
       month: '5',
       year: '2026',
@@ -65,26 +45,10 @@ describe('TransactionController additional summary branches', () => {
 
     await TransactionController.summary(mockRequest, mockReply);
 
-    expect(prisma.transaction.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          billingDate: {
-            gte: new Date(Date.UTC(2026, 4, 1)),
-            lte: new Date(Date.UTC(2026, 5, 0, 23, 59, 59, 999)),
-          },
-          type: 'expense',
-          categoryId: '550e8400-e29b-41d4-a716-446655440010',
-          subCategoryId: '550e8400-e29b-41d4-a716-446655440011',
-        }),
-      })
+    expect(transactionService.summary).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ month: 5, year: 2026, type: 'expense' })
     );
-    expect(mockReply.send).toHaveBeenCalledWith({
-      totalExpenses: 200,
-      totalIncome: 500,
-      balance: 300,
-      categoryBreakdown: [
-        { name: 'Food', total: 200 },
-      ],
-    });
+    expect(mockReply.send).toHaveBeenCalledWith(mockResult);
   });
 });

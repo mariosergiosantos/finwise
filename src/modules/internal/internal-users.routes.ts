@@ -1,0 +1,42 @@
+import type { FastifyInstance } from 'fastify';
+import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { verifyServiceToken } from '../../middlewares/verify-service-token';
+import { InternalUsersController } from './internal-users.controller';
+import {
+  internalUserByEmailQuerySchema,
+  internalUserParamsSchema,
+} from './internal-users.schema';
+
+export async function internalUsersRoutes(app: FastifyInstance) {
+  const typedApp = app.withTypeProvider<ZodTypeProvider>();
+
+  typedApp.get('/by-email', {
+    schema: {
+      tags: ['Internal'],
+      summary: 'Obter snapshot interno do usuario por e-mail',
+      description: 'Endpoint interno protegido por X-Service-Token para lookup de usuário por e-mail.',
+      querystring: internalUserByEmailQuerySchema,
+    },
+    preHandler: [verifyServiceToken],
+  }, InternalUsersController.getByEmail);
+
+  typedApp.get('/:id', {
+    schema: {
+      tags: ['Internal'],
+      summary: 'Obter snapshot interno do usuario',
+      description: 'Endpoint interno protegido por X-Service-Token para verificacao de conta excluida.',
+      params: internalUserParamsSchema,
+    },
+    preHandler: [verifyServiceToken],
+  }, InternalUsersController.getById);
+
+  typedApp.get('/:id/consent', {
+    schema: {
+      tags: ['Internal'],
+      summary: 'Obter consentimentos internos do usuario',
+      description: 'Endpoint interno protegido por X-Service-Token para servicos que dependem de consentimento.',
+      params: internalUserParamsSchema,
+    },
+    preHandler: [verifyServiceToken],
+  }, InternalUsersController.getConsent);
+}

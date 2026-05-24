@@ -19,6 +19,7 @@ import PrivacyPolicy from "./pages/legal/PrivacyPolicy";
 import TermsOfService from "./pages/legal/TermsOfService";
 import CookiePolicy from "./pages/legal/CookiePolicy";
 import { CookieBanner } from "./components/consent/CookieBanner";
+import LandingPage from "./pages/LandingPage";
 
 const queryClient = new QueryClient();
 
@@ -47,6 +48,7 @@ const App = () => (
             <CookieBanner />
             <Routes>
             <Route path="/auth" element={<Auth />} />
+            <Route path="/landing" element={<LandingPage />} />
             <Route path="/privacidade" element={<PrivacyPolicy />} />
             <Route path="/termos" element={<TermsOfService />} />
             <Route path="/cookies" element={<CookiePolicy />} />

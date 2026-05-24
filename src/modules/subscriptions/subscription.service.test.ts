@@ -4,7 +4,7 @@ import { FamilyMemberStatus, PlanType, SubscriptionStatus } from '@prisma/client
 jest.mock('../../lib/prisma', () => ({
   prisma: {
     userSubscription: { findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
-    plan: { findUnique: jest.fn(), findUniqueOrThrow: jest.fn() },
+    plan: { findUnique: jest.fn(), findUniqueOrThrow: jest.fn(), findMany: jest.fn() },
     familyGroup: { findUnique: jest.fn(), create: jest.fn() },
     familyMember: {
       findUnique: jest.fn(),
@@ -99,6 +99,92 @@ describe('SubscriptionService', () => {
     (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue(null);
     (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null);
     service = new SubscriptionService();
+  });
+
+  describe('listPlans', () => {
+    it('retorna lista de planos ativos com preço convertido para Number', async () => {
+      (prisma.plan.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'p1',
+          name: 'Gratuito',
+          type: PlanType.FREE,
+          price: '0',
+          description: null,
+          features: [{ featureKey: 'transactions_per_month', limit: 50 }],
+        },
+        {
+          id: 'p2',
+          name: 'Pro ✦',
+          type: PlanType.PRO,
+          price: '29',
+          description: 'Plano completo',
+          features: [
+            { featureKey: 'ai_categorization', limit: null },
+            { featureKey: 'transactions_per_month', limit: null },
+          ],
+        },
+      ]);
+
+      const result = await service.listPlans();
+
+      expect(prisma.plan.findMany).toHaveBeenCalledWith({
+        where: { isActive: true },
+        include: { features: true },
+        orderBy: { price: 'asc' },
+      });
+      expect(result).toHaveLength(2);
+      expect(result[0]).toEqual({
+        id: 'p1',
+        name: 'Gratuito',
+        type: PlanType.FREE,
+        price: 0,
+        description: null,
+        features: [{ featureKey: 'transactions_per_month', limit: 50 }],
+      });
+      expect(result[1]).toEqual({
+        id: 'p2',
+        name: 'Pro ✦',
+        type: PlanType.PRO,
+        price: 29,
+        description: 'Plano completo',
+        features: expect.arrayContaining([
+          { featureKey: 'ai_categorization', limit: null },
+          { featureKey: 'transactions_per_month', limit: null },
+        ]),
+      });
+    });
+
+    it('retorna lista vazia quando não há planos ativos', async () => {
+      (prisma.plan.findMany as jest.Mock).mockResolvedValue([]);
+
+      const result = await service.listPlans();
+
+      expect(result).toEqual([]);
+    });
+
+    it('mapeia features corretamente incluindo limite nulo', async () => {
+      (prisma.plan.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'p3',
+          name: 'Família',
+          type: PlanType.FAMILY,
+          price: '49',
+          description: 'Plano familiar',
+          features: [
+            { featureKey: 'family_members', limit: 4 },
+            { featureKey: 'ai_categorization', limit: null },
+          ],
+        },
+      ]);
+
+      const result = await service.listPlans();
+
+      expect(result[0].features).toEqual([
+        { featureKey: 'family_members', limit: 4 },
+        { featureKey: 'ai_categorization', limit: null },
+      ]);
+      expect(typeof result[0].price).toBe('number');
+    });
   });
 
   describe('hasFeatureAccess', () => {

@@ -1,0 +1,157 @@
+import fastify from 'fastify';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import {
+  serializerCompiler,
+  validatorCompiler,
+  jsonSchemaTransform,
+  ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+
+import { env } from './config/env';
+import { adminAuthRoutes } from './modules/admin-auth/admin-auth.routes';
+import { plansRoutes } from './modules/plans/plans.routes';
+import { promotionsRoutes } from './modules/promotions/promotions.routes';
+import { adminUsersRoutes } from './modules/admin-users/admin-users.routes';
+import { redis } from './lib/redis';
+
+export const app = fastify({
+  logger: env.NODE_ENV !== 'test'
+    ? { transport: { target: 'pino-pretty', options: { colorize: true } } }
+    : false,
+}).withTypeProvider<ZodTypeProvider>();
+
+app.setValidatorCompiler(validatorCompiler);
+app.setSerializerCompiler(serializerCompiler);
+
+// Permite bodies vazios em application/json
+app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+  if (!body || body === '') return done(null, {});
+  try {
+    done(null, JSON.parse(body as string));
+  } catch (err: unknown) {
+    const e = err as Error & { statusCode?: number };
+    e.statusCode = 400;
+    done(e);
+  }
+});
+
+// ─── Plugins de segurança ──────────────────────────────────────────────────────
+app.register(helmet);
+
+/**
+ * ADMIN_JWT_SECRET — completamente separado do JWT_SECRET do portal de usuários.
+ * Um token de usuário final NÃO é aceito neste serviço.
+ */
+app.register(require('@fastify/jwt'), {
+  secret: env.ADMIN_JWT_SECRET,
+  sign: { expiresIn: '8h' },
+});
+
+app.register(cors, {
+  origin: false, // Admin service não deve ser acessível via CORS público
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+});
+
+app.register(rateLimit, {
+  global: false,
+  errorResponseBuilder: (_, context) => ({
+    statusCode: 429,
+    error: 'Too Many Requests',
+    message: `Muitas requisições. Tente novamente em: ${context.after}`,
+  }),
+});
+
+// ─── OpenAPI / Swagger ──────────────────────────────────────────────────────────
+app.register(swagger, {
+  openapi: {
+    openapi: '3.0.3',
+    info: {
+      title: 'FinWise Hub — Admin API',
+      description: 'Painel Administrativo: gestão de planos, promoções, cupons e suporte',
+      version: '1.0.0',
+    },
+    servers: [
+      { url: `http://localhost:${env.PORT}`, description: 'Local (admin-service)' },
+    ],
+    tags: [
+      { name: 'Auth', description: 'Autenticação de administradores' },
+      { name: 'Planos', description: 'CRUD de planos e features' },
+      { name: 'Promoções', description: 'Gestão de promoções' },
+      { name: 'Cupons', description: 'Gestão de cupons' },
+      { name: 'Usuários', description: 'Suporte e override de assinaturas' },
+      { name: 'Auditoria', description: 'Log de ações administrativas' },
+    ],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+          description: 'JWT de admin (ADMIN_JWT_SECRET — diferente do token de usuário)',
+        },
+      },
+    },
+  },
+  transform: jsonSchemaTransform,
+});
+
+app.register(swaggerUi, {
+  routePrefix: '/docs',
+  uiConfig: { docExpansion: 'list', deepLinking: true, persistAuthorization: true },
+});
+
+// ─── Health check ─────────────────────────────────────────────────────────────
+app.get('/health', async () => {
+  let redisStatus = 'skipped';
+  if (env.NODE_ENV !== 'test') {
+    try {
+      await redis.ping();
+      redisStatus = 'ok';
+    } catch {
+      redisStatus = 'unavailable';
+    }
+  }
+  return {
+    status: 'ok',
+    service: 'admin-service',
+    timestamp: new Date().toISOString(),
+    redis: redisStatus,
+  };
+});
+
+// ─── Rotas ─────────────────────────────────────────────────────────────────────
+app.register(adminAuthRoutes, { prefix: '/admin/auth' });
+app.register(plansRoutes, { prefix: '/admin/plans' });
+app.register(promotionsRoutes, { prefix: '/admin' });   // /admin/promotions e /admin/coupons
+app.register(adminUsersRoutes, { prefix: '/admin' });   // /admin/users e /admin/audit-log
+
+// ─── Error handler ─────────────────────────────────────────────────────────────
+app.setErrorHandler((error, _, reply) => {
+  const err = error as Error & { validation?: unknown; statusCode?: number };
+
+  if (err.validation) {
+    return reply.status(400).send({ message: 'Validation Error', errors: err.validation });
+  }
+
+  if (err.statusCode === 429) {
+    return reply.status(429).send({
+      statusCode: 429,
+      error: 'Too Many Requests',
+      message: err.message || 'Too Many Requests',
+    });
+  }
+
+  if (err.statusCode) {
+    return reply.status(err.statusCode).send({ message: err.message || 'Request Error' });
+  }
+
+  if (env.NODE_ENV !== 'production') {
+    app.log.error(error);
+  }
+
+  return reply.status(500).send({ message: 'Internal Server Error' });
+});

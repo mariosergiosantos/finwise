@@ -1,0 +1,48 @@
+// admin_db — banco exclusivo do admin-service
+// Contém apenas entidades de administração e auditoria.
+// Não tem FK para nenhuma tabela de outros serviços.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma-admin"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model AdminUser {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  role         String    @default("SUPPORT") @db.VarChar(20)
+  // SUPERADMIN | SUPPORT
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  auditLogs    AdminAuditLog[]
+
+  @@map("admin_users")
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  adminId    String   @db.Uuid @map("admin_id")
+  action     String   @db.VarChar(100)
+  // ex: "plan.updated", "coupon.created", "subscription.overridden"
+  targetType String   @db.VarChar(50) @map("target_type")
+  // ex: "Plan", "Coupon", "UserSubscription"
+  targetId   String   @db.VarChar(36) @map("target_id")
+  payload    Json?
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  admin      AdminUser @relation(fields: [adminId], references: [id])
+
+  @@index([adminId])
+  @@index([targetType, targetId])
+  @@index([createdAt])
+  @@map("admin_audit_log")
+}

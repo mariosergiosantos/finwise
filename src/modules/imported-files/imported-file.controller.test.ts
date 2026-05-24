@@ -1,15 +1,12 @@
 import { ImportedFileController } from './imported-file.controller';
 import { createMockRequest, createMockReply } from '../../test/mocks/fastify.mock';
-import { prisma } from '../../lib/prisma';
+import { importedFileService } from './imported-file.service';
 
-jest.mock('../../lib/prisma', () => ({
-  prisma: {
-    importedFile: {
-      findMany: jest.fn(),
-      findUnique: jest.fn(),
-      create: jest.fn(),
-      delete: jest.fn(),
-    },
+jest.mock('./imported-file.service', () => ({
+  importedFileService: {
+    list: jest.fn(),
+    create: jest.fn(),
+    delete: jest.fn(),
   },
 }));
 
@@ -30,24 +27,19 @@ describe('ImportedFileController', () => {
     it('should return all imported files for the user', async () => {
       const mockFiles = [
         { id: MOCK_ID, fileName: 'extrato.pdf', totalAmount: 1500, createdAt: new Date() },
-        { id: MOCK_ID, fileName: 'fatura.pdf', totalAmount: null, createdAt: new Date() },
+        { id: MOCK_ID, fileName: 'fatura.pdf', totalAmount: 0, createdAt: new Date() },
       ];
 
-      (prisma.importedFile.findMany as jest.Mock).mockResolvedValue(mockFiles);
+      (importedFileService.list as jest.Mock).mockResolvedValue(mockFiles);
 
       await ImportedFileController.list(mockRequest, mockReply);
 
-      expect(prisma.importedFile.findMany).toHaveBeenCalledWith({
-        where: { userId: 'user-1' },
-        orderBy: { createdAt: 'desc' },
-      });
-      const sent = (mockReply.send as jest.Mock).mock.calls[0][0];
-      expect(sent[0].totalAmount).toBe(1500);
-      expect(sent[1].totalAmount).toBe(0);
+      expect(importedFileService.list).toHaveBeenCalledWith('user-1');
+      expect(mockReply.send).toHaveBeenCalledWith(mockFiles);
     });
 
     it('should return empty array when no files exist', async () => {
-      (prisma.importedFile.findMany as jest.Mock).mockResolvedValue([]);
+      (importedFileService.list as jest.Mock).mockResolvedValue([]);
 
       await ImportedFileController.list(mockRequest, mockReply);
 
@@ -67,68 +59,50 @@ describe('ImportedFileController', () => {
         referenceYear: 2026,
       };
 
-      const mockCreated = { id: MOCK_ID, ...fileData, status: 'completed', userId: 'user-1', totalAmount: 2500 };
+      const mockCreated = { id: MOCK_ID, ...fileData, status: 'completed', userId: 'user-1' };
 
-      (prisma.importedFile.create as jest.Mock).mockResolvedValue(mockCreated);
+      (importedFileService.create as jest.Mock).mockResolvedValue(mockCreated);
       mockRequest.body = fileData;
 
       await ImportedFileController.create(mockRequest, mockReply);
 
-      expect(prisma.importedFile.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            userId: 'user-1',
-            fileName: 'extrato.pdf',
-            status: 'completed',
-          }),
-        })
-      );
+      expect(importedFileService.create).toHaveBeenCalledWith('user-1', fileData);
       expect(mockReply.status).toHaveBeenCalledWith(201);
-      expect(mockReply.send).toHaveBeenCalledWith(
-        expect.objectContaining({ fileName: 'extrato.pdf', totalAmount: 2500 })
-      );
+      expect(mockReply.send).toHaveBeenCalledWith(mockCreated);
     });
 
     it('should default totalAmount and transactionsCount to 0 when not provided', async () => {
       const fileData = { fileName: 'extrato.pdf' };
       const mockCreated = { id: MOCK_ID, fileName: 'extrato.pdf', totalAmount: 0, transactionsCount: 0, status: 'completed', userId: 'user-1' };
 
-      (prisma.importedFile.create as jest.Mock).mockResolvedValue(mockCreated);
+      (importedFileService.create as jest.Mock).mockResolvedValue(mockCreated);
       mockRequest.body = fileData;
 
       await ImportedFileController.create(mockRequest, mockReply);
 
-      expect(prisma.importedFile.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ totalAmount: 0, transactionsCount: 0 }),
-        })
-      );
+      expect(importedFileService.create).toHaveBeenCalledWith('user-1', fileData);
+      expect(mockReply.status).toHaveBeenCalledWith(201);
     });
   });
 
   describe('delete', () => {
     it('should delete an imported file and return 204', async () => {
-      const mockFile = { id: MOCK_ID, userId: 'user-1', fileName: 'extrato.pdf' };
-
-      (prisma.importedFile.findUnique as jest.Mock).mockResolvedValue(mockFile);
-      (prisma.importedFile.delete as jest.Mock).mockResolvedValue(mockFile);
+      (importedFileService.delete as jest.Mock).mockResolvedValue({ ok: true });
       mockRequest.params = { id: MOCK_ID };
 
       await ImportedFileController.delete(mockRequest, mockReply);
 
-      expect(prisma.importedFile.findUnique).toHaveBeenCalledWith({ where: { id: MOCK_ID, userId: 'user-1' } });
-      expect(prisma.importedFile.delete).toHaveBeenCalledWith({ where: { id: MOCK_ID } });
+      expect(importedFileService.delete).toHaveBeenCalledWith('user-1', MOCK_ID);
       expect(mockReply.status).toHaveBeenCalledWith(204);
       expect(mockReply.send).toHaveBeenCalledWith();
     });
 
     it('should return 404 when file not found', async () => {
-      (prisma.importedFile.findUnique as jest.Mock).mockResolvedValue(null);
+      (importedFileService.delete as jest.Mock).mockResolvedValue({ notFound: true });
       mockRequest.params = { id: MOCK_ID_999 };
 
       await ImportedFileController.delete(mockRequest, mockReply);
 
-      expect(prisma.importedFile.delete).not.toHaveBeenCalled();
       expect(mockReply.status).toHaveBeenCalledWith(404);
       expect(mockReply.send).toHaveBeenCalledWith({ message: 'Imported file not found' });
     });

@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
-import { subscriptionService } from '../subscriptions/subscription.service';
+import { subscriptionService } from '../billing/billing.service';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 
 type BudgetWithCategory = Awaited<ReturnType<typeof prisma.budget.findMany>>[number] & {

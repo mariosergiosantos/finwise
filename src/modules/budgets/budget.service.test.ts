@@ -1,6 +1,6 @@
 import { BudgetService } from './budget.service';
 import { prisma } from '../../lib/prisma';
-import { subscriptionService } from '../subscriptions/subscription.service';
+import { subscriptionService } from '../billing/billing.service';
 import { Prisma } from '@prisma/client';
 
 jest.mock('../../lib/prisma', () => ({
@@ -15,7 +15,7 @@ jest.mock('../../lib/prisma', () => ({
   },
 }));
 
-jest.mock('../subscriptions/subscription.service', () => ({
+jest.mock('../billing/billing.service', () => ({
   subscriptionService: {
     getFeatureLimit: jest.fn(),
   },

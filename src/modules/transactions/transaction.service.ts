@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { Prisma, TransactionType, TransactionStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
-import { subscriptionService } from '../subscriptions/subscription.service';
+import { subscriptionService } from '../billing/billing.service';
 import { CategoryService } from '../categories/category.service';
 import { FileParser } from '../../lib/file-parser';
 import { TransactionAIService, type ExtractedTransaction, type ExistingCategory } from './transactions.ai.service';

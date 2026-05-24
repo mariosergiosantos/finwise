@@ -56,13 +56,13 @@ jest.mock('../../lib/prisma', () => ({
 
 import { prisma } from '../../lib/prisma';
 
-jest.mock('../subscriptions/subscription.service', () => ({
+jest.mock('../billing/billing.service', () => ({
   subscriptionService: {
     getFeatureLimit: jest.fn(),
   },
 }));
 
-import { subscriptionService } from '../subscriptions/subscription.service';
+import { subscriptionService } from '../billing/billing.service';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 

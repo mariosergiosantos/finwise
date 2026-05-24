@@ -305,6 +305,22 @@ describe('TransactionService', () => {
         })
       );
     });
+
+    it('should build year-only billingDate range when only year is provided', async () => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+      const filters = { page: 1, limit: 10, year: 2024 } as any;
+      await service.summary(MOCK_USER_ID, filters);
+      expect(prisma.transaction.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            billingDate: {
+              gte: new Date(Date.UTC(2024, 0, 1)),
+              lte: new Date(Date.UTC(2024, 11, 31, 23, 59, 59, 999)),
+            },
+          }),
+        })
+      );
+    });
   });
 
   // ── create ────────────────────────────────────────────────────────────────
@@ -424,6 +440,19 @@ describe('TransactionService', () => {
       (prisma.transaction.createMany as jest.Mock).mockRejectedValue(new Error('DB connection lost'));
 
       await expect(service.bulk(MOCK_USER_ID, [validTransaction as any])).rejects.toThrow('DB connection lost');
+    });
+
+    it('should allow bulk when feature limit is null (unlimited)', async () => {
+      (subscriptionService.getFeatureLimit as jest.Mock).mockResolvedValue(null);
+      (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 2 });
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(999);
+      const transactions = [
+        { description: 'A', amount: 100, type: 'expense', categoryId: MOCK_CAT_UUID, subCategoryId: MOCK_SUB_CAT_UUID, transactionDate: '2024-01-01', billingDate: '2024-01-01', status: 'confirmed' },
+        { description: 'B', amount: 200, type: 'income', categoryId: MOCK_CAT_UUID, subCategoryId: MOCK_SUB_CAT_UUID, transactionDate: '2024-01-02', billingDate: '2024-01-02', status: 'confirmed' },
+      ];
+      const result = await service.bulk(MOCK_USER_ID, transactions as any, null);
+      expect(prisma.transaction.count).not.toHaveBeenCalled();
+      expect(result).toEqual({ count: 2 });
     });
   });
 

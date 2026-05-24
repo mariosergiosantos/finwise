@@ -380,23 +380,28 @@ export class TransactionService {
     }
 
     const categories = await this.categoryService.findAll(userId);
-    const dataToCreate = transactions.map((tx, index) => {
+
+    type TxData = Prisma.TransactionCreateManyInput;
+
+    const validRows: TxData[] = [];
+    let validationError: ValidationErrorResult | undefined;
+
+    for (let index = 0; index < transactions.length; index++) {
+      const tx = transactions[index];
       const categoryFields = this._resolveCategoryFields(tx, categories);
       if (!this._hasRequiredCategoryPair(categoryFields)) {
-        return {
-          _error: {
-            validationError: true as const,
-            message: 'Categoria e subcategoria são obrigatórias para importar transações.',
-            index,
-          } as ValidationErrorResult,
+        validationError = {
+          validationError: true as const,
+          message: 'Categoria e subcategoria são obrigatórias para importar transações.',
+          index,
         };
+        break;
       }
-
-      return {
+      validRows.push({
         userId,
         description: tx.description,
         amount: tx.amount,
-        type: tx.type,
+        type: tx.type as TransactionType,
         categoryId: categoryFields.categoryId,
         subCategoryId: categoryFields.subCategoryId,
         transactionDate: new Date(tx.transactionDate),
@@ -404,19 +409,12 @@ export class TransactionService {
         status: tx.status as TransactionStatus,
         account: tx.account,
         importedFileId: importedFileId || tx.importedFileId,
-      };
-    });
-
-    // Check if any row produced a validation error
-    const firstError = dataToCreate.find(row => '_error' in row);
-    if (firstError && '_error' in firstError) {
-      return firstError._error as ValidationErrorResult;
+      });
     }
 
-    const data = await prisma.transaction.createMany({
-      data: dataToCreate as any[],
-    });
+    if (validationError) return validationError;
 
+    const data = await prisma.transaction.createMany({ data: validRows });
     return { count: data.count };
   }
 
@@ -487,7 +485,7 @@ export class TransactionService {
       }));
       log.debug({ count: extractedTransactions.length }, 'Transactions extracted via parser');
     } catch (err) {
-      log.warn({ error: (err as any)?.message }, 'Parser determinístico falhou, tentando via IA...');
+      log.warn({ error: err instanceof Error ? err.message : String(err) }, 'Parser determinístico falhou, tentando via IA...');
     }
 
     if (extractedTransactions.length === 0) {
@@ -559,8 +557,9 @@ export class TransactionService {
           suggestedSubCategory: trans.subCategoryName,
           confidence: trans.confidence,
         });
-      } catch (error: any) {
-        log.error({ error: error.message, description: trans.description }, 'Error inserting transaction');
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : String(error);
+        log.error({ error: msg, description: trans.description }, 'Error inserting transaction');
       }
     }
 

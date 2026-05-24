@@ -53,3 +53,17 @@ model AiInsight {
   @@index([generatedAt])
   @@map("ai_insights")
 }
+
+/// Insights financeiros personalizados gerados pelo analytics — armazenados no ai_db
+model FinancialInsight {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid @map("user_id")
+  title         String   @db.VarChar(80)
+  description   String   @db.VarChar(240)
+  savingsAmount Decimal  @default(0) @map("savings_amount") @db.Decimal(12, 2)
+  type          String   @db.VarChar(20)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("financial_insights")
+}

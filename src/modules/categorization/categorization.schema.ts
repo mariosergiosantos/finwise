@@ -41,3 +41,9 @@ export type ExistingCategory = z.infer<typeof existingCategorySchema>;
 export type ExtractedTransaction = z.infer<typeof extractedTransactionSchema>;
 export type CategorizeSyncRequest = z.infer<typeof categorizeSyncRequestSchema>;
 export type CategorizationResult = z.infer<typeof categorizationResultSchema>;
+
+export const extractRequestSchema = z.object({
+  text: z.string().min(1),
+});
+
+export type ExtractRequest = z.infer<typeof extractRequestSchema>;

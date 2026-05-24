@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { categorizationService } from './categorization.service';
-import type { CategorizeSyncRequest } from './categorization.schema';
+import type { CategorizeSyncRequest, ExtractRequest } from './categorization.schema';
 
 /**
  * POST /internal/categorize
@@ -61,4 +61,17 @@ export async function categorizationStatsHandler(
   const { transactionCacheService } = await import('../../lib/transaction-cache.service');
   const stats = await transactionCacheService.getStats();
   return reply.status(200).send(stats);
+}
+
+/**
+ * POST /internal/extract
+ * Extrai transações de texto livre usando IA.
+ */
+export async function extractTransactionsHandler(
+  request: FastifyRequest<{ Body: ExtractRequest }>,
+  reply: FastifyReply,
+) {
+  const { text } = request.body;
+  const transactions = await categorizationService.extractTransactionsFromText(text);
+  return reply.status(200).send({ transactions });
 }

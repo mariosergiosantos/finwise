@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { verifyServiceToken } from '../../middlewares/verify-service-token';
 import { categorizeSyncRequestSchema } from './categorization.schema';
-import { categorizeSyncHandler, categorizationStatsHandler } from './categorization.controller';
+import { categorizeSyncHandler, categorizationStatsHandler, extractTransactionsHandler } from './categorization.controller';
 
 export async function categorizationRoutes(app: FastifyInstance) {
   app.post('/categorize', {
@@ -23,5 +23,15 @@ export async function categorizationRoutes(app: FastifyInstance) {
       security: [{ serviceToken: [] }],
     },
     handler: categorizationStatsHandler,
+  });
+
+  app.post('/extract', {
+    preHandler: [verifyServiceToken],
+    schema: {
+      tags: ['Internal - Categorization'],
+      summary: 'Extrai transações de texto livre com IA',
+      security: [{ serviceToken: [] }],
+    },
+    handler: extractTransactionsHandler,
   });
 }

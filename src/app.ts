@@ -14,6 +14,7 @@ import {
 import { env } from './config/env';
 import { redis } from './lib/redis';
 import { categorizationRoutes } from './modules/categorization/categorization.routes';
+import { financialInsightsRoutes } from './modules/financial-insights/financial-insight.routes';
 import { insightsRoutes } from './modules/insights/insights.routes';
 
 export const app = fastify({
@@ -56,6 +57,7 @@ app.register(swagger, {
       { name: 'Health', description: 'Status e saúde do serviço' },
       { name: 'Internal - Categorization', description: 'Endpoints internos de categorização (service-to-service)' },
       { name: 'Internal - Insights', description: 'Endpoints internos de insights (service-to-service)' },
+      { name: 'Internal - Financial Insights', description: 'Endpoints internos de insights financeiros (service-to-service)' },
     ],
     components: {
       securitySchemes: {
@@ -122,6 +124,7 @@ app.get('/health', {
 
 app.register(categorizationRoutes, { prefix: '/internal' });
 app.register(insightsRoutes, { prefix: '/internal' });
+app.register(financialInsightsRoutes, { prefix: '/internal' });
 
 // ─── Error Handler ────────────────────────────────────────────────────────────
 

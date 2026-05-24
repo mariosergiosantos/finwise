@@ -6,6 +6,12 @@ jest.mock('../../lib/billing-prisma', () => ({
   },
 }));
 
+jest.mock('../../lib/plan-cache', () => ({
+  getPlanFromCache: jest.fn().mockResolvedValue(null),
+  setPlanInCache: jest.fn().mockResolvedValue(undefined),
+  invalidatePlanCache: jest.fn().mockResolvedValue(undefined),
+}));
+
 import { FamilyMemberStatus, PlanType, SubscriptionStatus } from '../../generated/billing-client';
 import { billingPrisma } from '../../lib/billing-prisma';
 import { getCurrentPlanInfo } from './current-plan';

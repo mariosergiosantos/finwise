@@ -6,11 +6,11 @@ dotenv.config({ quiet: true });
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
   PORT: z.coerce.number().default(3001),
-  DATABASE_URL: z.string().url(),
-  BILLING_DB_URL: z.string().url(),
+  DATABASE_URL: z.url(),
+  BILLING_DB_URL: z.url(),
   JWT_SECRET: z.string().min(32),
   SERVICE_TOKEN: z.string().min(16),
-  REDIS_URL: z.string().url().default('redis://localhost:6379'),
+  REDIS_URL: z.url(),
   CORS_ORIGIN: z.string().min(1).default('*'),
   EXPORT_DIR: z.string().optional(),
 });

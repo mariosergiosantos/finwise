@@ -1,5 +1,6 @@
 import { FamilyMemberStatus, PlanType, SubscriptionStatus } from '../../generated/billing-client';
 import { billingPrisma } from '../../lib/billing-prisma';
+import { getPlanFromCache, setPlanInCache } from '../../lib/plan-cache';
 
 type PlanFeatureInfo = {
   featureKey: string;
@@ -93,7 +94,7 @@ async function applyFamilyAccess(userId: string, baseInfo: CurrentPlanInfo): Pro
   };
 }
 
-export async function getCurrentPlanInfo(userId: string): Promise<CurrentPlanInfo> {
+async function fetchCurrentPlanFromDb(userId: string): Promise<CurrentPlanInfo> {
   const subscription = await billingPrisma.userSubscription.findUnique({
     where: { userId },
     include: {
@@ -157,4 +158,23 @@ export async function getCurrentPlanInfo(userId: string): Promise<CurrentPlanInf
   }
 
   return applyFamilyAccess(userId, currentPlan);
+}
+
+export async function getCurrentPlanInfo(userId: string): Promise<CurrentPlanInfo> {
+  try {
+    const cached = await getPlanFromCache(userId);
+    if (cached) return cached;
+  } catch (err) {
+    console.warn('[getCurrentPlanInfo] Cache read failed, fetching from DB:', err instanceof Error ? err.message : String(err));
+  }
+
+  const plan = await fetchCurrentPlanFromDb(userId);
+
+  try {
+    await setPlanInCache(userId, plan);
+  } catch (err) {
+    console.warn('[getCurrentPlanInfo] Cache write failed, returning plan anyway:', err instanceof Error ? err.message : String(err));
+  }
+
+  return plan;
 }

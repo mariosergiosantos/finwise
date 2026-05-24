@@ -1,7 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { CategoryService } from './category.service';
-import { categoryParamsSchema, createCategorySchema, updateCategorySchema } from './category.schema';
+import { categoryParamsSchema, categoryVisibilityBodySchema, categoryVisibilityParamsSchema, createCategorySchema, updateCategorySchema } from './category.schema';
 
 const service = new CategoryService();
 
@@ -77,6 +77,26 @@ export class CategoryController {
     if ('notFound' in result) return reply.status(404).send({ message: 'Categoria não encontrada' });
     if ('forbidden' in result) return reply.status(403).send({ message: 'Categorias do sistema não podem ser removidas' });
     if ('conflict' in result) return reply.status(409).send({ message: 'Categoria em uso por transações existentes' });
+
+    return reply.status(204).send();
+  }
+
+  static async getVisibility(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const visibility = await service.findVisibility(userId);
+    return reply.send(visibility);
+  }
+
+  static async setVisibility(
+    request: FastifyRequest<{ Params: z.infer<typeof categoryVisibilityParamsSchema>; Body: z.infer<typeof categoryVisibilityBodySchema> }>,
+    reply: FastifyReply
+  ) {
+    const { id } = categoryVisibilityParamsSchema.parse(request.params);
+    const { hidden } = categoryVisibilityBodySchema.parse(request.body);
+    const { sub: userId } = request.user as { sub: string };
+
+    const result = await service.setVisibility(id, hidden, userId);
+    if ('notFound' in result) return reply.status(404).send({ message: 'Categoria de sistema não encontrada' });
 
     return reply.status(204).send();
   }

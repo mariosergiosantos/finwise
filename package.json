@@ -9,6 +9,7 @@
     "build": "tsc",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
+    "prisma:reset": "prisma migrate reset",
     "test": "jest src/modules",
     "test:integration": "jest --config jest.integration.config.js",
     "test:integration:podman": "bash scripts/test-integration-podman.sh",

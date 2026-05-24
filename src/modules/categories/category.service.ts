@@ -34,13 +34,15 @@ export class CategoryService {
   }
 
   /** Cria categoria customizada (isSystem = false) vinculada ao usuário. */
-  async create(data: { name: string; parentId?: string | null; ruleType?: 'ESSENTIAL' | 'LIFESTYLE' | 'FINANCIAL_GOALS' | null; transactionType?: 'income' | 'expense' | null }, userId: string) {
+  async create(data: { name: string; parentId?: string | null; ruleType?: 'ESSENTIAL' | 'LIFESTYLE' | 'FINANCIAL_GOALS' | null; transactionType?: 'income' | 'expense' | null; icon?: string | null; color?: string | null }, userId: string) {
     return prisma.category.create({
       data: {
         name: data.name,
         parentId: data.parentId ?? null,
         ruleType: data.ruleType ?? null,
         transactionType: data.transactionType ?? null,
+        icon: data.icon ?? null,
+        color: data.color ?? null,
         userId,
         isSystem: false,
       },
@@ -48,7 +50,7 @@ export class CategoryService {
   }
 
   /** Atualiza categoria — somente categorias customizadas do próprio usuário. */
-  async update(id: string, data: { name?: string; parentId?: string | null; ruleType?: 'ESSENTIAL' | 'LIFESTYLE' | 'FINANCIAL_GOALS' | null; transactionType?: 'income' | 'expense' | null }, userId: string) {
+  async update(id: string, data: { name?: string; parentId?: string | null; ruleType?: 'ESSENTIAL' | 'LIFESTYLE' | 'FINANCIAL_GOALS' | null; transactionType?: 'income' | 'expense' | null; icon?: string | null; color?: string | null }, userId: string) {
     return prisma.category.update({
       where: { id, userId, isSystem: false },
       data: {
@@ -56,8 +58,33 @@ export class CategoryService {
         ...(data.parentId !== undefined && { parentId: data.parentId }),
         ...(data.ruleType !== undefined && { ruleType: data.ruleType }),
         ...(data.transactionType !== undefined && { transactionType: data.transactionType }),
+        ...(data.icon !== undefined && { icon: data.icon }),
+        ...(data.color !== undefined && { color: data.color }),
       },
     });
+  }
+
+  /** Retorna preferências de visibilidade das categorias de sistema do usuário. */
+  async findVisibility(userId: string) {
+    return prisma.userCategoryVisibility.findMany({
+      where: { userId },
+      select: { categoryId: true, hidden: true },
+    });
+  }
+
+  /** Cria ou atualiza a visibilidade de uma categoria de sistema para o usuário. */
+  async setVisibility(categoryId: string, hidden: boolean, userId: string) {
+    const category = await prisma.category.findFirst({
+      where: { id: categoryId, isSystem: true },
+    });
+    if (!category) return { notFound: true } as const;
+
+    await prisma.userCategoryVisibility.upsert({
+      where: { userId_categoryId: { userId, categoryId } },
+      update: { hidden },
+      create: { userId, categoryId, hidden },
+    });
+    return { ok: true } as const;
   }
 
   /** Deleta categoria customizada sem transações vinculadas. */

@@ -1,16 +1,8 @@
 import { differenceInDays } from 'date-fns';
-import { z } from 'zod';
-import { aiAdapter } from '../../lib/ai-adapter';
+import { aiServiceClient } from '../../lib/ai-service.client';
 import { Logged } from '../../lib/logger.decorator';
 import type { ContextualLogger } from '../../lib/logger';
 import { prisma } from '../../lib/prisma';
-
-const aiInsightPayloadSchema = z.array(z.object({
-  title: z.string().min(1).max(80),
-  description: z.string().min(1).max(240),
-  savingsAmount: z.number().min(0).default(0),
-  type: z.enum(['saving', 'alert', 'tip']).default('tip'),
-})).min(1).max(4);
 
 const SAAS_HUNTER_TRANSACTION_LIMIT = 1000;
 
@@ -301,69 +293,21 @@ export class AnalyticsService {
       recent_transactions: transactions,
     };
 
-    const prompt = `
-      Atue como um Especialista em Financas Pessoais de alto nivel. Analise os seguintes dados do usuario:
-      ${JSON.stringify(context, null, 2)}
+    const insights = await aiServiceClient.generateFinancialInsights(userId, context);
 
-      Com base nesses dados, gere de 2 a 4 insights financeiros curtos e impactantes para ajudar o usuario a melhorar sua vida financeira.
-      O seu objetivo e ser didatico e pratico.
-
-      Retorne APENAS um JSON no formato de lista abaixo:
-      [{
-        "title": "Titulo curto (maximo 40 caracteres)",
-        "description": "Explicacao do insight e dica pratica (maximo 140 caracteres)",
-        "savingsAmount": 0,
-        "type": "saving"
-      }]
-    `;
-
-    try {
-      const { text: responseText, provider } = await aiAdapter.generate(prompt, { format: 'json' });
-      this.logger?.info({ provider }, 'AI insights generated');
-
-      const jsonContent = responseText.replace(/\`\`\`json|\`\`\`/g, '').trim();
-      const insights = aiInsightPayloadSchema.parse(JSON.parse(jsonContent));
-
-      await prisma.aiInsight.deleteMany({
-        where: { userId },
-      });
-
-      const toInsert = insights.map((insight) => ({
-        userId,
-        title: insight.title,
-        description: insight.description,
-        savingsAmount: insight.savingsAmount || 0,
-        type: insight.type || 'tip',
-      }));
-
-      await prisma.aiInsight.createMany({
-        data: toInsert,
-      });
-
-      const data = await prisma.aiInsight.findMany({
-        where: { userId },
-      });
-
-      return data.map((insight) => ({
-        ...insight,
-        savings_amount: Number(insight.savingsAmount),
-        created_at: insight.createdAt,
-      }));
-    } catch (error) {
-      this.logger?.error({ error }, 'Failed to generate AI insights');
-      throw new Error('Falha ao gerar insights com IA');
-    }
+    return insights.map((insight) => ({
+      ...insight,
+      savings_amount: insight.savingsAmount,
+      created_at: insight.createdAt,
+    }));
   }
 
   async getAIInsights(userId: string) {
-    const data = await prisma.aiInsight.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-    });
+    const insights = await aiServiceClient.getFinancialInsights(userId);
 
-    return data.map((insight) => ({
+    return insights.map((insight) => ({
       ...insight,
-      savingsAmount: Number(insight.savingsAmount),
+      savingsAmount: insight.savingsAmount,
       createdAt: insight.createdAt,
     }));
   }

@@ -1,6 +1,6 @@
+import { aiServiceClient } from '../../lib/ai-service.client';
 import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { CategoryService } from '../categories/category.service';
-import { TransactionAIService } from '../transactions/transactions.ai.service';
 import { InvoiceParserService } from './invoice.parser.service';
 
 export interface ParsedTransaction {
@@ -30,7 +30,6 @@ export type InvoiceParseOutcome =
 
 export class InvoiceService {
   private readonly parserService = new InvoiceParserService();
-  private readonly aiService = new TransactionAIService();
   private readonly categoryService = new CategoryService();
 
   async checkAiConsent(userId: string): Promise<boolean> {
@@ -64,12 +63,7 @@ export class InvoiceService {
       type: transaction.type,
     }));
 
-    const categorizedResults = await this.aiService.categorizeTransactionsBatch(
-      transactionsToCategorize,
-      userId,
-      null,
-      categoriesToUse,
-    );
+    const categorizedResults = await aiServiceClient.categorize(userId, transactionsToCategorize, categoriesToUse);
 
     const transactions: ParsedTransaction[] = categorizedResults.map((result) => ({
       description: result.description,

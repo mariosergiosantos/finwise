@@ -31,6 +31,7 @@ module.exports = {
     '!src/**/*.schema.ts',
     '!src/**/*.routes.ts',
     '!src/**/*.controller.ts',
+    '!src/workers/**',
   ],
   coverageDirectory: 'coverage',
   coverageReporters: ['text', 'lcov', 'html'],

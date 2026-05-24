@@ -6,7 +6,8 @@ import { FileParser } from '../../lib/file-parser';
 import { prisma } from '../../lib/prisma';
 import { CategoryService } from '../categories/category.service';
 import { InvoiceParserService } from '../invoices/invoice.parser.service';
-import { TransactionAIService, type ExistingCategory, type ExtractedTransaction } from './transactions.ai.service';
+import type { ExistingCategory, ExtractedTransaction } from '../../lib/ai-service.client';
+import { aiServiceClient } from '../../lib/ai-service.client';
 import type { listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
 
 const ANALYTICS_TRANSACTION_LIMIT = 500;
@@ -54,7 +55,6 @@ export type Log = {
 const NOOP_LOG: Log = { info: () => {}, debug: () => {}, warn: () => {}, error: () => {} };
 
 export class TransactionService {
-  private readonly aiService = new TransactionAIService();
   private readonly parserService = new InvoiceParserService();
   private readonly categoryService = new CategoryService();
 
@@ -478,7 +478,7 @@ export class TransactionService {
 
     if (extractedTransactions.length === 0) {
       const text = await FileParser.extractTextFromBuffer(buffer, filename);
-      extractedTransactions = await this.aiService.extractTransactionsFromText(text);
+      extractedTransactions = await aiServiceClient.extractTransactions(text);
       extractedTransactions = extractedTransactions.map((transaction) => ({
         ...transaction,
         amount: Math.round(transaction.amount * 100),
@@ -488,10 +488,9 @@ export class TransactionService {
 
     const categories = await this.categoryService.findAll(userId);
 
-    const categorized = await this.aiService.categorizeTransactionsBatch(
-      extractedTransactions,
+    const categorized = await aiServiceClient.categorize(
       userId,
-      null,
+      extractedTransactions,
       categories,
     );
 

@@ -145,7 +145,8 @@ export class AuthService {
       select: { id: true, email: true, createdAt: true, profile: true },
     });
 
-    return user as { id: string; email: string; createdAt: Date; profile: unknown };
+    if (!user) throw new Error('User not found after profile update');
+    return user;
   }
 
   async changePassword(

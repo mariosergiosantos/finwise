@@ -495,6 +495,33 @@ describe('AuthService', () => {
       );
     });
 
+    it('preserva hadTrial quando existingSubscription.hadTrial = true e status = ACTIVE', async () => {
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-pro', type: 'PRO', isActive: true });
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+        hadTrial: true,
+        status: 'ACTIVE',
+      });
+      (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: userId,
+        email: 'u@e.com',
+        createdAt: new Date(),
+        profile: null,
+        deletedAt: null,
+      });
+      (getCurrentPlanInfo as jest.Mock).mockResolvedValue({ planType: 'PRO' });
+
+      const result = await service.updateCurrentPlan(userId, PlanType.PRO);
+
+      expect('userResponse' in result).toBe(true);
+      expect(prisma.userSubscription.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({ hadTrial: true }),
+          update: expect.objectContaining({ hadTrial: true }),
+        }),
+      );
+    });
+
     it('chama familyGroup.upsert quando plan.type === FAMILY', async () => {
       (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'pid', type: 'FAMILY', isActive: true });
       (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);

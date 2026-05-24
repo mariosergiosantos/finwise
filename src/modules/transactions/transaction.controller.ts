@@ -1,0 +1,112 @@
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { bulkTransactionSchema, listTransactionsSchema } from './transaction.schema';
+import { transactionService } from './transaction.service';
+
+export class TransactionController {
+  static async list(request: FastifyRequest, reply: FastifyReply) {
+    const filters = listTransactionsSchema.parse(request.query);
+    const { sub: userId } = request.user as { sub: string };
+    return reply.send(await transactionService.list(userId, filters));
+  }
+
+  static async upload(request: FastifyRequest, reply: FastifyReply) {
+    const file = await request.file();
+    if (!file) return reply.status(400).send({ message: 'No file provided.' });
+
+    const { sub: userId } = request.user as { sub: string };
+    const buffer = await file.toBuffer();
+    const result = await transactionService.processUpload(userId, buffer, file.mimetype, file.filename, request.log as any);
+    return reply.send(result);
+  }
+
+  static async getAnalytics(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    return reply.send(await transactionService.getAnalytics(userId));
+  }
+
+  static async stats(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    return reply.send(await transactionService.stats(userId));
+  }
+
+  static async summary(request: FastifyRequest, reply: FastifyReply) {
+    const filters = listTransactionsSchema.parse(request.query);
+    const { sub: userId } = request.user as { sub: string };
+    return reply.send(await transactionService.summary(userId, filters));
+  }
+
+  static async create(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const result = await transactionService.create(userId, request.body as any);
+    if ('limitReached' in result) {
+      return reply.status(402).send({
+        message: `Limite de ${result.limit} transacoes por mes atingido no plano atual.`,
+        featureKey: result.featureKey,
+        current: result.current,
+        limit: result.limit,
+        upgradeHint: 'Faca upgrade para o plano Pro em GET /plans.',
+      });
+    }
+    return reply.status(201).send(result);
+  }
+
+  static async bulk(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const parsedBody = bulkTransactionSchema.safeParse(request.body);
+    if (!parsedBody.success) {
+      return reply.status(400).send({ message: 'Categoria e subcategoria sao obrigatorias para importar transacoes.' });
+    }
+
+    const { transactions, importedFileId } = parsedBody.data;
+
+    try {
+      const result = await transactionService.bulk(userId, transactions, importedFileId);
+      if ('limitReached' in result) {
+        const message = result.remaining !== undefined
+          ? `Esta operacao adicionaria ${transactions.length} transacoes, mas restam apenas ${result.remaining} no limite do mes.`
+          : `Limite de ${result.limit} transacoes por mes atingido no plano atual.`;
+
+        return reply.status(402).send({
+          message,
+          featureKey: result.featureKey,
+          current: result.current,
+          limit: result.limit,
+          ...(result.remaining !== undefined ? { remaining: result.remaining } : {}),
+          upgradeHint: 'Faca upgrade para o plano Pro em GET /plans.',
+        });
+      }
+
+      if ('validationError' in result) {
+        return reply.status(400).send({
+          message: result.message,
+          ...(result.index !== undefined ? { index: result.index } : {}),
+        });
+      }
+
+      return reply.status(201).send(result);
+    } catch (error: any) {
+      request.log.error({ error: error.message, stack: error.stack }, 'Error in bulk transaction creation');
+      return reply.status(500).send({ message: 'Erro ao salvar transacoes em lote' });
+    }
+  }
+
+  static async update(request: FastifyRequest, reply: FastifyReply) {
+    const { id } = request.params as { id: string };
+    const { sub: userId } = request.user as { sub: string };
+    const result = await transactionService.update(id, userId, request.body as any);
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'Transaction not found' });
+    }
+    return reply.send(result);
+  }
+
+  static async delete(request: FastifyRequest, reply: FastifyReply) {
+    const { id } = request.params as { id: string };
+    const { sub: userId } = request.user as { sub: string };
+    const result = await transactionService.delete(id, userId);
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'Transaction not found' });
+    }
+    return reply.status(204).send();
+  }
+}

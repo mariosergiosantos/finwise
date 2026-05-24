@@ -1,0 +1,178 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum CategoryRuleType {
+  ESSENTIAL
+  LIFESTYLE
+  FINANCIAL_GOALS
+
+  @@map("category_rule_type")
+}
+
+enum TransactionType {
+  income
+  expense
+
+  @@map("transaction_type")
+}
+
+enum TransactionStatus {
+  confirmed
+  pending
+  review
+
+  @@map("transaction_status")
+}
+
+model Category {
+  id              String                 @id @default(uuid()) @db.Uuid
+  name            String
+  parentId        String?                @db.Uuid @map("parent_id")
+  userId          String?                @db.Uuid @map("user_id")
+  ruleType        CategoryRuleType?      @map("rule_type")
+  transactionType TransactionType?       @map("transaction_type")
+  isSystem        Boolean                @default(false) @map("is_system")
+  icon            String?                @db.VarChar(10)
+  color           String?                @db.VarChar(20)
+  createdAt       DateTime               @default(now()) @map("created_at")
+  updatedAt       DateTime               @updatedAt @map("updated_at")
+
+  parent          Category?              @relation("CategoryChildren", fields: [parentId], references: [id])
+  children        Category[]             @relation("CategoryChildren")
+  transactions    Transaction[]          @relation("TransactionCategory")
+  subTransactions Transaction[]          @relation("TransactionSubCategory")
+  budgets         Budget[]
+  visibility      UserCategoryVisibility[]
+
+  @@unique([name, parentId, userId])
+  @@index([parentId])
+  @@index([userId])
+  @@map("categories")
+}
+
+model UserCategoryVisibility {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid @map("user_id")
+  categoryId String   @db.Uuid @map("category_id")
+  hidden     Boolean  @default(false)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, categoryId])
+  @@index([userId])
+  @@map("user_category_visibility")
+}
+
+model ImportedFile {
+  id                String        @id @default(uuid()) @db.Uuid
+  userId            String        @db.Uuid @map("user_id")
+  fileName          String        @map("file_name")
+  fileType          String?       @map("file_type")
+  status            String        @default("processing")
+  transactionsCount Int?          @default(0) @map("transactions_count")
+  bank              String?
+  totalAmount       Decimal?      @default(0) @db.Decimal(12, 2) @map("total_amount")
+  referenceMonth    Int?          @map("reference_month")
+  referenceYear     Int?          @map("reference_year")
+  createdAt         DateTime      @default(now()) @map("created_at")
+
+  transactions Transaction[]
+
+  @@index([userId, referenceYear, referenceMonth])
+  @@map("imported_files")
+}
+
+model Transaction {
+  id              String            @id @default(uuid()) @db.Uuid
+  userId          String            @db.Uuid @map("user_id")
+  description     String
+  amount          Decimal           @db.Decimal(12, 2)
+  type            TransactionType
+  categoryId      String?           @db.Uuid @map("category_id")
+  subCategoryId   String?           @db.Uuid @map("sub_category_id")
+  account         String?
+  status          TransactionStatus @default(confirmed)
+  transactionDate DateTime          @default(dbgenerated("CURRENT_DATE")) @db.Date @map("transaction_date")
+  billingDate     DateTime          @default(dbgenerated("CURRENT_DATE")) @db.Date @map("billing_date")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+  importedFileId  String?           @db.Uuid @map("imported_file_id")
+
+  importedFile ImportedFile? @relation(fields: [importedFileId], references: [id], onDelete: Cascade)
+  category     Category?     @relation("TransactionCategory", fields: [categoryId], references: [id], onDelete: SetNull)
+  subCategory  Category?     @relation("TransactionSubCategory", fields: [subCategoryId], references: [id], onDelete: SetNull)
+
+  @@index([userId, transactionDate(sort: Desc)])
+  @@index([userId, billingDate(sort: Desc)])
+  @@index([userId, categoryId])
+  @@index([userId, subCategoryId])
+  @@map("transactions")
+}
+
+model Budget {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid @map("user_id")
+  categoryId   String   @db.Uuid @map("category_id")
+  monthlyLimit Decimal  @map("monthly_limit") @db.Decimal(12, 2)
+  month        Int
+  year         Int
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  category Category @relation(fields: [categoryId], references: [id])
+
+  @@unique([userId, categoryId, month, year])
+  @@index([userId, year, month])
+  @@map("budgets")
+}
+
+model AiInsight {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid @map("user_id")
+  title         String
+  description   String
+  savingsAmount Decimal? @default(0) @map("savings_amount") @db.Decimal(12, 2)
+  type          String
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("ai_insights")
+}
+
+model CompanyIntelligence {
+  id             String   @id @default(uuid()) @db.Uuid
+  rawDescription String   @unique @map("raw_description")
+  companyName    String?  @map("company_name")
+  cnpj           String?
+  cnae           String?
+  category       String
+  subCategory    String?  @map("sub_category")
+  confidence     Decimal  @db.Decimal(3, 2)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@index([rawDescription])
+  @@map("company_intelligence")
+}
+
+model TransactionCache {
+  id              Int      @id @default(autoincrement())
+  transactionHash String   @unique @db.VarChar(64) @map("transaction_hash")
+  description     String   @db.VarChar(255)
+  category        String   @db.VarChar(100)
+  subCategory     String?  @db.VarChar(100) @map("sub_category")
+  confidence      Decimal  @db.Decimal(3, 2)
+  createdAt       DateTime @default(now()) @map("created_at")
+  lastUsedAt      DateTime @default(now()) @updatedAt @map("last_used_at")
+
+  @@index([transactionHash])
+  @@index([lastUsedAt])
+  @@map("transaction_cache")
+}

@@ -20,6 +20,12 @@ jest.mock('../../lib/prisma', () => ({
       update: jest.fn(),
       updateMany: jest.fn(),
     },
+    plan: {
+      findUniqueOrThrow: jest.fn(),
+    },
+    userSubscription: {
+      create: jest.fn(),
+    },
   },
 }));
 
@@ -51,6 +57,8 @@ describe('AuthController', () => {
     mockReply = createMockReply();
     mockReply.jwtSign = jest.fn().mockResolvedValue('valid-token');
     (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
+    (prisma.plan.findUniqueOrThrow as jest.Mock).mockResolvedValue({ id: 'free-plan-id' });
+    (prisma.userSubscription.create as jest.Mock).mockResolvedValue({});
   });
 
   // ---------------------------------------------------------------------------

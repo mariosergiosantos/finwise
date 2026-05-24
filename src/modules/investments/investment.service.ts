@@ -133,6 +133,7 @@ export class InvestmentService {
     if (result.count === 0) return { notFound: true };
 
     const updated = await prisma.investment.findFirst({ where: { id, userId } });
+    if (!updated) return { notFound: true }; // race condition safety
     return mapInvestment(updated);
   }
 

@@ -573,5 +573,20 @@ describe('FinancingService', () => {
       expect(result).toEqual({ notFound: true });
       expect(prisma.financing.update).not.toHaveBeenCalled();
     });
+
+    it('should return notFound when financing is already paid_off', async () => {
+      (prisma.financing.findFirst as jest.Mock).mockResolvedValue({
+        id: MOCK_ID,
+        installmentsPaid: 12,
+        installmentsTotal: 12,
+        outstandingAmount: 0,
+        monthlyPayment: 500,
+        status: 'paid_off',
+      });
+
+      const result = await service.payInstallment(MOCK_ID, 'user-1');
+      expect(result).toEqual({ notFound: true });
+      expect(prisma.financing.update).not.toHaveBeenCalled();
+    });
   });
 });

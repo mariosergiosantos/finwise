@@ -11,7 +11,7 @@ export interface MappedFinancing {
   userId: string;
   name: string;
   type: string;
-  institution: string;
+  institution: string | null;
   totalAmount: number;
   outstandingAmount: number;
   monthlyPayment: number;
@@ -22,6 +22,9 @@ export interface MappedFinancing {
   endDate: Date | null;
   status: string;
   description: string | null;
+  createdAt?: Date;
+  updatedAt?: Date;
+  // snake_case aliases
   start_date: Date;
   end_date: Date | null;
   total_amount: number;
@@ -30,8 +33,6 @@ export interface MappedFinancing {
   interest_rate: number | null;
   installments_total: number;
   installments_paid: number;
-  createdAt?: Date;
-  updatedAt?: Date;
 }
 
 export interface FinancingSummary {
@@ -46,9 +47,26 @@ export interface FinancingSummary {
 
 function mapFinancing(f: any): MappedFinancing {
   return {
-    ...f,
+    id: f.id,
+    userId: f.userId,
+    name: f.name,
+    type: f.type,
+    institution: f.institution ?? null,
+    totalAmount: Number(f.totalAmount),
+    outstandingAmount: Number(f.outstandingAmount),
+    monthlyPayment: Number(f.monthlyPayment),
+    interestRate: f.interestRate ? Number(f.interestRate) : null,
+    installmentsTotal: f.installmentsTotal,
+    installmentsPaid: f.installmentsPaid,
+    startDate: f.startDate,
+    endDate: f.endDate ?? null,
+    status: f.status,
+    description: f.description ?? null,
+    createdAt: f.createdAt,
+    updatedAt: f.updatedAt,
+    // snake_case aliases
     start_date: f.startDate,
-    end_date: f.endDate,
+    end_date: f.endDate ?? null,
     total_amount: Number(f.totalAmount),
     outstanding_amount: Number(f.outstandingAmount),
     monthly_payment: Number(f.monthlyPayment),
@@ -204,6 +222,10 @@ export class FinancingService {
   async payInstallment(id: string, userId: string): Promise<MappedFinancing | { notFound: true }> {
     const financing = await prisma.financing.findFirst({ where: { id, userId } });
     if (!financing) return { notFound: true };
+
+    if (financing.status !== 'active') {
+      return { notFound: true };
+    }
 
     const newInstallmentsPaid = financing.installmentsPaid + 1;
     const newOutstandingAmount = Math.max(

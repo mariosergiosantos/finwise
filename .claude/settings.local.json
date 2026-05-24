@@ -18,7 +18,10 @@
       "Bash(New-Item -ItemType Directory -Force \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\\\\.claude\\\\agents\")",
       "Bash(Write-Output \"ok\")",
       "Bash(New-Item -ItemType Directory -Force \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\\\\prisma\\\\migrations\\\\20260514000000_add_lgpd_tables\")",
-      "Skill(claude-md-management:revise-claude-md)"
+      "Skill(claude-md-management:revise-claude-md)",
+      "Bash(sort -t\"|\" -k3 -n)",
+      "Bash(git add *)",
+      "Bash(git commit -m 'fix: sanitation after subscriptions return - tests, coverage, docs *)"
     ]
   }
 }

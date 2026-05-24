@@ -110,6 +110,64 @@ describe('BudgetController', () => {
       );
     });
 
+    it('returns 402 when new budget would exceed plan limit', async () => {
+      mockRequest.body = { categoryId: MOCK_CAT_ID, monthlyLimit: 500 };
+      // budget does not exist yet → triggers creation path
+      (prisma.budget.findUnique as jest.Mock).mockResolvedValue(null);
+      // plan limit is 3 budgets
+      (subscriptionService.getFeatureLimit as jest.Mock).mockResolvedValue(3);
+      // user already has 3 budgets → at limit
+      (prisma.budget.count as jest.Mock).mockResolvedValue(3);
+
+      await BudgetController.upsert(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(402);
+      expect(mockReply.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          featureKey: 'budgets_active',
+          limit: 3,
+          current: 3,
+        })
+      );
+      expect(prisma.budget.upsert).not.toHaveBeenCalled();
+    });
+
+    it('allows creation when count is below plan limit', async () => {
+      mockRequest.body = { categoryId: MOCK_CAT_ID, monthlyLimit: 500 };
+      (prisma.budget.findUnique as jest.Mock).mockResolvedValue(null);
+      (subscriptionService.getFeatureLimit as jest.Mock).mockResolvedValue(3);
+      (prisma.budget.count as jest.Mock).mockResolvedValue(2); // below limit of 3
+      const mockBudget = {
+        id: MOCK_ID, categoryId: MOCK_CAT_ID, monthlyLimit: 500,
+        category: { id: MOCK_CAT_ID, name: 'Lazer/Entretenimento' },
+        userId: 'user-1', month: 5, year: 2026,
+      };
+      (prisma.budget.upsert as jest.Mock).mockResolvedValue(mockBudget);
+
+      await BudgetController.upsert(mockRequest, mockReply);
+
+      expect(prisma.budget.upsert).toHaveBeenCalled();
+      expect(mockReply.send).toHaveBeenCalledWith(expect.objectContaining({ categoryId: MOCK_CAT_ID }));
+    });
+
+    it('skips limit check when updating an existing budget', async () => {
+      mockRequest.body = { categoryId: MOCK_CAT_ID, monthlyLimit: 1500 };
+      // budget already exists → update path, no limit check
+      (prisma.budget.findUnique as jest.Mock).mockResolvedValue({ id: MOCK_ID });
+      (subscriptionService.getFeatureLimit as jest.Mock).mockResolvedValue(3);
+      const mockBudget = {
+        id: MOCK_ID, categoryId: MOCK_CAT_ID, monthlyLimit: 1500,
+        category: { id: MOCK_CAT_ID, name: 'Moradia' },
+        userId: 'user-1', month: 5, year: 2026,
+      };
+      (prisma.budget.upsert as jest.Mock).mockResolvedValue(mockBudget);
+
+      await BudgetController.upsert(mockRequest, mockReply);
+
+      expect(prisma.budget.count).not.toHaveBeenCalled();
+      expect(prisma.budget.upsert).toHaveBeenCalled();
+    });
+
     it('should upsert with optional month and year', async () => {
       const budgetData = { categoryId: MOCK_CAT_ID, monthlyLimit: 500, month: 5, year: 2026 };
       const mockBudget = {

@@ -22,10 +22,12 @@ jest.mock('../../lib/prisma', () => ({
     },
     plan: {
       findUnique: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
     },
     userSubscription: {
       findUnique: jest.fn(),
       upsert: jest.fn(),
+      create: jest.fn(),
     },
     familyMember: {
       findUnique: jest.fn(),
@@ -75,6 +77,8 @@ describe('AuthController', () => {
       type: 'FREE',
       isActive: true,
     });
+    (prisma.plan.findUniqueOrThrow as jest.Mock).mockResolvedValue({ id: 'plan-free', type: 'FREE', isActive: true });
+    (prisma.userSubscription.create as jest.Mock).mockResolvedValue({});
   });
 
   // ---------------------------------------------------------------------------
@@ -110,6 +114,12 @@ describe('AuthController', () => {
             tokenHash: expect.any(String),
             expiresAt: expect.any(Date),
           }),
+        })
+      );
+      expect(prisma.plan.findUniqueOrThrow).toHaveBeenCalledWith({ where: { type: 'FREE' } });
+      expect(prisma.userSubscription.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ planId: 'plan-free', status: 'ACTIVE' }),
         })
       );
       expect(mockReply.status).toHaveBeenCalledWith(201);

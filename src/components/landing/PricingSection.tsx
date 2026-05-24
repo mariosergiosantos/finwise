@@ -1,120 +1,78 @@
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
-
-interface PlanFeature {
-  text: string;
-  included: boolean;
-}
-
-interface Plan {
-  name: string;
-  price: string;
-  period: string;
-  description: string;
-  features: PlanFeature[];
-  popular?: boolean;
-  ctaLabel: string;
-}
-
-const PLANS: Plan[] = [
-  {
-    name: "Gratuito",
-    price: "R$ 0",
-    period: "/mês",
-    description: "Para quem está começando a organizar as finanças",
-    ctaLabel: "Começar grátis",
-    features: [
-      { text: "Dashboard financeiro", included: true },
-      { text: "Até 50 transações/mês", included: true },
-      { text: "3 categorias de orçamento", included: true },
-      { text: "Relatórios mensais básicos", included: true },
-      { text: "Importação PDF/CSV", included: false },
-      { text: "Insights com IA", included: false },
-      { text: "Investimentos e Financiamentos", included: false },
-    ],
-  },
-  {
-    name: "Pro",
-    price: "R$ 29",
-    period: "/mês",
-    description: "Controle financeiro completo com IA e análises avançadas",
-    ctaLabel: "Assinar Pro",
-    popular: true,
-    features: [
-      { text: "Tudo do Gratuito", included: true },
-      { text: "Transações ilimitadas", included: true },
-      { text: "Importação de PDF e CSV", included: true },
-      { text: "Insights com IA", included: true },
-      { text: "Análise 50-30-20", included: true },
-      { text: "Detecção de assinaturas", included: true },
-      { text: "Investimentos e Financiamentos", included: true },
-      { text: "Orçamentos ilimitados", included: true },
-    ],
-  },
-  {
-    name: "Família",
-    price: "R$ 49",
-    period: "/mês",
-    description: "Todas as finanças da família em um único lugar",
-    ctaLabel: "Assinar Família",
-    features: [
-      { text: "Tudo do Pro", included: true },
-      { text: "Até 4 membros", included: true },
-      { text: "Visão financeira consolidada", included: true },
-      { text: "Orçamentos compartilhados", included: true },
-      { text: "Relatórios por membro", included: true },
-      { text: "Suporte prioritário", included: true },
-    ],
-  },
-];
+import { getAllPlans } from "@/lib/plans";
 
 export function PricingSection() {
+  const plans = getAllPlans();
+
   return (
-    <section id="planos" className="px-8 md:px-16 py-20 text-center">
-      <span className="inline-block mb-4 px-4 py-1 rounded-full border border-[#38B6E8]/20 bg-[#38B6E8]/8 text-[#38B6E8] text-[11px] font-semibold tracking-widest uppercase">
+    <section id="planos" className="px-8 py-20 text-center md:px-16">
+      <span className="inline-block rounded-full border border-[#38B6E8]/20 bg-[#38B6E8]/8 px-4 py-1 text-[11px] font-semibold uppercase tracking-widest text-[#38B6E8]">
         💰 Planos
       </span>
-      <h2 className="font-sans text-[clamp(28px,4vw,40px)] font-extrabold tracking-[-1px] leading-[1.15] mb-4">
+      <h2 className="mb-4 mt-4 font-sans text-[clamp(28px,4vw,40px)] font-extrabold leading-[1.15] tracking-[-1px]">
         Escolha o plano ideal para você
       </h2>
-      <p className="text-white/50 text-base leading-relaxed max-w-[520px] mx-auto">
-        Comece gratuitamente e faça upgrade quando precisar de mais poder.
+      <p className="mx-auto max-w-[620px] text-base leading-relaxed text-white/50">
+        Comece no gratuito e evolua para um plano com mais automação, IA e colaboração
+        assim que sua rotina pedir mais velocidade e profundidade nas decisões.
       </p>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-12 text-left items-start">
-        {PLANS.map((plan) => (
+      <div className="mt-12 grid items-start gap-4 text-left md:grid-cols-3">
+        {plans.map((plan) => (
           <div
-            key={plan.name}
+            key={plan.key}
             className={cn(
-              "relative rounded-2xl p-7",
+              "relative rounded-2xl border p-7",
               plan.popular
-                ? "bg-gradient-to-b from-[#1a2744]/90 to-[#2C4E99]/30 border border-[#38B6E8]/35 shadow-[0_0_40px_rgba(44,78,153,0.2)]"
-                : "bg-white/[0.03] border border-white/[0.08]",
+                ? "border-[#38B6E8]/35 bg-gradient-to-b from-[#1a2744]/90 to-[#2C4E99]/30 shadow-[0_0_40px_rgba(44,78,153,0.2)]"
+                : "border-white/[0.08] bg-white/[0.03]",
             )}
           >
             {plan.popular && (
-              <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-to-r from-[#2C4E99] to-[#38B6E8] text-white text-[10px] font-bold px-4 py-1 rounded-full tracking-widest uppercase whitespace-nowrap">
+              <div className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-gradient-to-r from-[#2C4E99] to-[#38B6E8] px-4 py-1 text-[10px] font-bold uppercase tracking-widest text-white">
                 Mais popular
               </div>
             )}
 
-            <p className="text-[11px] uppercase tracking-[1.5px] text-white/40 mb-2">
+            <p className="mb-2 text-[11px] uppercase tracking-[1.5px] text-white/40">
               {plan.name}
             </p>
-            <p className="font-sans text-[36px] font-extrabold tracking-[-1px] mb-1">
+            <p className="mb-1 font-sans text-[36px] font-extrabold tracking-[-1px]">
               {plan.price}
               <span className="text-sm font-normal text-white/40">{plan.period}</span>
             </p>
-            <p className="text-[12px] text-white/35 mb-5 pb-5 border-b border-white/[0.07]">
+            <p className="mb-5 border-b border-white/[0.07] pb-5 text-[12px] text-white/35">
               {plan.description}
             </p>
 
-            <ul className="flex flex-col gap-2.5 mb-6">
+            <div
+              className={cn(
+                "mb-6 rounded-xl border p-4",
+                plan.popular
+                  ? "border-[#38B6E8]/20 bg-[#38B6E8]/10"
+                  : "border-white/[0.08] bg-white/[0.02]",
+              )}
+            >
+              <p className="text-[11px] font-semibold uppercase tracking-[1.3px] text-white/50">
+                {plan.key === "free" ? "Bom ponto de partida" : "Vantagens do upgrade"}
+              </p>
+              <ul className="mt-3 space-y-2">
+                {plan.benefits.map((benefit) => (
+                  <li key={benefit} className="flex items-start gap-2 text-[12px] text-white/75">
+                    <span className="mt-px shrink-0 text-[#28C76F]">✓</span>
+                    <span>{benefit}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <ul className="mb-6 flex flex-col gap-2.5">
               {plan.features.map(({ text, included }) => (
                 <li
                   key={text}
                   className={cn(
-                    "flex gap-2 items-start text-[12px]",
+                    "flex items-start gap-2 text-[12px]",
                     included ? "text-white/65" : "text-white/25",
                   )}
                 >
@@ -124,7 +82,7 @@ export function PricingSection() {
                       included ? "text-[#28C76F]" : "text-white/20",
                     )}
                   >
-                    {included ? "✓" : "✗"}
+                    {included ? "✓" : "✕"}
                   </span>
                   {text}
                 </li>
@@ -134,10 +92,10 @@ export function PricingSection() {
             <Link
               to="/auth"
               className={cn(
-                "block w-full text-center text-[13px] font-bold py-3 rounded-lg transition-opacity",
+                "block w-full rounded-lg py-3 text-center text-[13px] font-bold transition-opacity",
                 plan.popular
                   ? "bg-gradient-to-r from-[#2C4E99] to-[#38B6E8] text-white shadow-[0_4px_16px_rgba(44,78,153,0.4)] hover:opacity-90"
-                  : "bg-transparent border border-white/15 text-white/70 hover:bg-white/5",
+                  : "border border-white/15 bg-transparent text-white/70 hover:bg-white/5",
               )}
             >
               {plan.ctaLabel}

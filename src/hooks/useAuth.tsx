@@ -2,13 +2,30 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
-interface User {
+export interface User {
   id: string;
   email: string;
+  createdAt?: string;
   profile?: {
     displayName?: string;
     avatarUrl?: string;
-  }
+  };
+  currentPlan?: {
+    planType: "FREE" | "PRO" | "FAMILY";
+    effectivePlanType: "FREE" | "PRO" | "FAMILY";
+    planName: string;
+    status: "ACTIVE" | "TRIAL" | "PAST_DUE" | "CANCELED" | "INACTIVE";
+    features: Array<{
+      featureKey: string;
+      limit: number | null;
+    }>;
+    hadTrial: boolean;
+    trialEndsAt: string | null;
+    daysLeftInTrial: number | null;
+    isFamilyMember: boolean;
+    familyGroupId: string | null;
+    isFamilyOwner: boolean;
+  };
 }
 
 interface Credentials {

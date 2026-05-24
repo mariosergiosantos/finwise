@@ -1,0 +1,234 @@
+import { useState } from "react";
+import { Check, Crown, Sparkles } from "lucide-react";
+import type { User } from "@/hooks/useAuth";
+import { useUpdateCurrentPlan } from "@/hooks/useProfile";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
+import { getAllPlans, getAvailableUpgrades, resolveCurrentPlan, toApiPlanType, type PlanKey } from "@/lib/plans";
+
+interface PlanTabProps {
+  user: User | null;
+}
+
+export function PlanTab({ user }: PlanTabProps) {
+  const plans = getAllPlans();
+  const [targetPlanKey, setTargetPlanKey] = useState<PlanKey | null>(null);
+  const updateCurrentPlan = useUpdateCurrentPlan();
+  const currentPlanKey = resolveCurrentPlan(user);
+  const currentPlan = plans.find((plan) => plan.key === currentPlanKey) ?? plans[0];
+  const upgrades = getAvailableUpgrades(currentPlanKey);
+  const nextPlan = upgrades[0] ?? null;
+  const currentPlanInfo = user?.currentPlan;
+  const isTrial = currentPlanInfo?.status === "TRIAL";
+  const trialLabel =
+    isTrial && currentPlanInfo?.daysLeftInTrial !== null
+      ? `${currentPlanInfo.daysLeftInTrial} dia${currentPlanInfo.daysLeftInTrial === 1 ? "" : "s"} restantes no trial`
+      : null;
+  const accessLabel = currentPlanInfo?.isFamilyMember
+    ? "Acesso herdado do plano Família"
+    : currentPlanInfo?.isFamilyOwner
+      ? "Plano compartilhável com a família"
+      : null;
+
+  async function handlePlanSelection(planKey: PlanKey) {
+    setTargetPlanKey(planKey);
+    try {
+      await updateCurrentPlan.mutateAsync({ planType: toApiPlanType(planKey) });
+    } finally {
+      setTargetPlanKey(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <Card className="border-primary/20 bg-gradient-to-br from-primary/5 via-background to-background">
+        <CardHeader className="gap-4 md:flex-row md:items-start md:justify-between">
+          <div className="space-y-3">
+            <Badge className="w-fit gap-1.5">
+              <Crown className="h-3.5 w-3.5" />
+              Plano atual
+            </Badge>
+            <div className="space-y-1">
+              <CardTitle className="text-xl">{currentPlan.name}</CardTitle>
+              <CardDescription className="max-w-2xl">
+                {currentPlan.summary}
+              </CardDescription>
+              {(trialLabel || accessLabel) && (
+                <div className="flex flex-wrap gap-2 pt-2">
+                  {trialLabel && <Badge variant="outline">{trialLabel}</Badge>}
+                  {accessLabel && <Badge variant="outline">{accessLabel}</Badge>}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-lg border bg-background/80 px-4 py-3 md:min-w-[180px] md:text-right">
+            <p className="text-3xl font-semibold leading-none">
+              {currentPlan.price}
+              <span className="ml-1 text-sm font-normal text-muted-foreground">
+                {currentPlan.period}
+              </span>
+            </p>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {nextPlan
+                ? `Upgrade disponível para ${nextPlan.name}`
+                : "Você já está no plano mais completo"}
+            </p>
+          </div>
+        </CardHeader>
+
+        <CardContent className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+          <div className="rounded-lg border bg-background/80 p-4">
+            <p className="text-sm font-medium text-foreground">
+              O que você já tem disponível
+            </p>
+            <ul className="mt-3 space-y-2">
+              {currentPlan.features
+                .filter((feature) => feature.included)
+                .slice(0, 4)
+                .map((feature) => (
+                  <li key={feature.text} className="flex items-start gap-2 text-sm text-muted-foreground">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <span>{feature.text}</span>
+                  </li>
+                ))}
+            </ul>
+          </div>
+
+          <div className="rounded-lg border bg-background/80 p-4">
+            <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+              <Sparkles className="h-4 w-4 text-primary" />
+              {nextPlan ? `Por que subir para ${nextPlan.name}` : "Tudo liberado no seu plano"}
+            </div>
+            <ul className="mt-3 space-y-2">
+              {(nextPlan?.benefits ?? currentPlan.benefits).map((benefit) => (
+                <li key={benefit} className="flex items-start gap-2 text-sm text-muted-foreground">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                  <span>{benefit}</span>
+                </li>
+              ))}
+            </ul>
+
+            {nextPlan && (
+              <Button
+                className="mt-5 w-full sm:w-auto"
+                disabled={updateCurrentPlan.isPending}
+                onClick={() => handlePlanSelection(nextPlan.key)}
+              >
+                {updateCurrentPlan.isPending && targetPlanKey === nextPlan.key
+                  ? "Alterando plano..."
+                  : `Fazer upgrade para ${nextPlan.name}`}
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-4 xl:grid-cols-3">
+        {plans.map((plan) => {
+          const isCurrentPlan = plan.key === currentPlanKey;
+          const isUpgrade = upgrades.some((upgrade) => upgrade.key === plan.key);
+
+          return (
+            <Card
+              key={plan.key}
+              className={cn(
+                "flex h-full flex-col",
+                isCurrentPlan && "border-primary shadow-[0_0_0_1px_hsl(var(--primary)/0.15)]",
+                !isCurrentPlan && plan.popular && "border-primary/40",
+              )}
+            >
+              <CardHeader className="space-y-4">
+                <div className="flex flex-wrap gap-2">
+                  {isCurrentPlan && <Badge>Seu plano</Badge>}
+                  {!isCurrentPlan && plan.popular && <Badge variant="secondary">Mais escolhido</Badge>}
+                  {!isCurrentPlan && isUpgrade && (
+                    <Badge variant="outline">Upgrade disponível</Badge>
+                  )}
+                </div>
+
+                <div>
+                  <CardTitle className="text-xl">{plan.name}</CardTitle>
+                  <CardDescription className="mt-2 min-h-[60px]">
+                    {plan.description}
+                  </CardDescription>
+                </div>
+
+                <div>
+                  <p className="text-3xl font-semibold leading-none">
+                    {plan.price}
+                    <span className="ml-1 text-sm font-normal text-muted-foreground">
+                      {plan.period}
+                    </span>
+                  </p>
+                </div>
+              </CardHeader>
+
+              <CardContent className="flex flex-1 flex-col gap-5">
+                <div className="rounded-lg border bg-muted/30 p-4">
+                  <p className="text-sm font-medium text-foreground">
+                    {isUpgrade ? "Vantagens do upgrade" : "Destaques do plano"}
+                  </p>
+                  <ul className="mt-3 space-y-2">
+                    {plan.benefits.map((benefit) => (
+                      <li key={benefit} className="flex items-start gap-2 text-sm text-muted-foreground">
+                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                        <span>{benefit}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div>
+                  <p className="text-sm font-medium text-foreground">Recursos do plano</p>
+                  <ul className="mt-3 space-y-2">
+                    {plan.features.map((feature) => (
+                      <li
+                        key={feature.text}
+                        className={cn(
+                          "flex items-start gap-2 text-sm",
+                          feature.included ? "text-foreground" : "text-muted-foreground/70",
+                        )}
+                      >
+                        <Check
+                          className={cn(
+                            "mt-0.5 h-4 w-4 shrink-0",
+                            feature.included ? "text-primary" : "text-muted-foreground/50",
+                          )}
+                        />
+                        <span>{feature.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="mt-auto">
+                  {isCurrentPlan ? (
+                    <Button className="w-full" disabled>
+                      Seu plano atual
+                    </Button>
+                  ) : (
+                    <Button
+                      className="w-full"
+                      disabled={updateCurrentPlan.isPending}
+                      onClick={() => handlePlanSelection(plan.key)}
+                      variant={isUpgrade ? "default" : "outline"}
+                    >
+                      {updateCurrentPlan.isPending && targetPlanKey === plan.key
+                        ? "Alterando plano..."
+                        : isUpgrade
+                          ? `Fazer upgrade para ${plan.name}`
+                          : `Selecionar ${plan.name}`}
+                    </Button>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

@@ -7,10 +7,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Camera, User, Lock, Shield, Paintbrush, SlidersHorizontal } from "lucide-react";
+import { Camera, User, Lock, Shield, Paintbrush, SlidersHorizontal, CreditCard } from "lucide-react";
 import { PrivacyTab } from "@/components/settings/PrivacyTab";
 import { AppearanceTab } from "@/components/settings/AppearanceTab";
 import { PersonalizacaoTab } from "@/components/settings/PersonalizacaoTab";
+import { PlanTab } from "@/components/settings/PlanTab";
 
 export default function Settings() {
   const { user } = useAuth();
@@ -86,6 +87,10 @@ export default function Settings() {
             <TabsTrigger value="security" className="flex items-center gap-2">
               <Lock className="h-4 w-4" />
               Segurança
+            </TabsTrigger>
+            <TabsTrigger value="plan" className="flex items-center gap-2">
+              <CreditCard className="h-4 w-4" />
+              Plano
             </TabsTrigger>
             <TabsTrigger value="privacy" className="flex items-center gap-2">
               <Shield className="h-4 w-4" />
@@ -246,6 +251,10 @@ export default function Settings() {
                 </Button>
               </CardContent>
             </Card>
+          </TabsContent>
+
+          <TabsContent value="plan">
+            <PlanTab user={user} />
           </TabsContent>
 
           {/* Aba Privacidade e Dados */}

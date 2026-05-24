@@ -1,8 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
-import { useUpdateProfile, useChangePassword, useUploadAvatar } from "@/hooks/useProfile";
+import { useChangePassword, useUpdateCurrentPlan, useUpdateProfile, useUploadAvatar } from "@/hooks/useProfile";
 import Settings from "@/pages/Settings";
 
 vi.mock("next-themes", () => ({
@@ -10,15 +11,39 @@ vi.mock("next-themes", () => ({
 }));
 
 vi.mock("@/components/AppLayout", () => ({
-  AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
+  AppLayout: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="layout">{children}</div>
+  ),
 }));
 
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useProfile");
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const m = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
-const mockUser = { id: "u1", email: "usuario@test.com", profile: { displayName: "Usuário Teste", avatarUrl: null } };
+const mutationMock = () =>
+  ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }) as any;
+
+const mockUser = {
+  id: "u1",
+  email: "usuario@test.com",
+  profile: { displayName: "Usuario Teste", avatarUrl: null },
+  currentPlan: {
+    planType: "PRO",
+    effectivePlanType: "PRO",
+    planName: "Pro",
+    status: "TRIAL",
+    features: [
+      { featureKey: "advanced_analytics", limit: null },
+      { featureKey: "ai_categorization", limit: null },
+    ],
+    hadTrial: true,
+    trialEndsAt: null,
+    daysLeftInTrial: 7,
+    isFamilyMember: false,
+    familyGroupId: null,
+    isFamilyOwner: false,
+  },
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -29,51 +54,88 @@ beforeEach(() => {
     signUp: vi.fn(),
     signOut: vi.fn(),
   });
-  vi.mocked(useUpdateProfile).mockReturnValue(m());
-  vi.mocked(useChangePassword).mockReturnValue(m());
-  vi.mocked(useUploadAvatar).mockReturnValue(m());
+  vi.mocked(useUpdateProfile).mockReturnValue(mutationMock());
+  vi.mocked(useChangePassword).mockReturnValue(mutationMock());
+  vi.mocked(useUploadAvatar).mockReturnValue(mutationMock());
+  vi.mocked(useUpdateCurrentPlan).mockReturnValue(mutationMock());
 });
 
-describe("Settings page — smoke tests", () => {
-  it("renderiza sem erros", () => {
-    render(<MemoryRouter><Settings /></MemoryRouter>);
+describe("Settings page - smoke tests", () => {
+  it("renders without errors", () => {
+    render(
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>,
+    );
+
     expect(screen.getByTestId("layout")).toBeInTheDocument();
   });
 
-  it("exibe a aba Perfil por padrão", () => {
-    render(<MemoryRouter><Settings /></MemoryRouter>);
+  it("shows the main settings tabs", () => {
+    render(
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>,
+    );
+
     expect(screen.getByRole("tab", { name: /Perfil/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Seguran/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Plano/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Apar/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Personaliza/ })).toBeInTheDocument();
   });
 
-  it("exibe a aba Segurança", () => {
-    render(<MemoryRouter><Settings /></MemoryRouter>);
-    expect(screen.getByRole("tab", { name: /Segurança/i })).toBeInTheDocument();
-  });
+  it("shows the user email as read-only", () => {
+    render(
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>,
+    );
 
-  it("exibe o e-mail do usuário no campo somente leitura", () => {
-    render(<MemoryRouter><Settings /></MemoryRouter>);
     const emailInput = screen.getByDisplayValue("usuario@test.com");
     expect(emailInput).toBeInTheDocument();
     expect(emailInput).toHaveAttribute("readonly");
   });
 
-  it("exibe o nome de exibição preenchido", () => {
-    render(<MemoryRouter><Settings /></MemoryRouter>);
-    expect(screen.getByDisplayValue("Usuário Teste")).toBeInTheDocument();
-  });
+  it("shows the profile display name and save button", () => {
+    render(
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>,
+    );
 
-  it("exibe o botão Salvar perfil", () => {
-    render(<MemoryRouter><Settings /></MemoryRouter>);
+    expect(screen.getByDisplayValue("Usuario Teste")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Salvar perfil/i })).toBeInTheDocument();
   });
 
-  it("exibe a aba Aparência", () => {
-    render(<MemoryRouter><Settings /></MemoryRouter>);
-    expect(screen.getByRole("tab", { name: /Aparência/i })).toBeInTheDocument();
+  it("shows current plan data and upgrade CTA in the plan tab", async () => {
+    render(
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(screen.getByRole("tab", { name: /Plano/i }));
+
+    expect(screen.getAllByText(/Plano atual/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Pro").length).toBeGreaterThan(0);
+    expect(screen.getByText(/7 dias restantes no trial/i)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Fazer upgrade para Fam/i }).length).toBeGreaterThan(0);
   });
 
-  it("exibe a aba Personalização", () => {
-    render(<MemoryRouter><Settings /></MemoryRouter>);
-    expect(screen.getByRole("tab", { name: /Personalização/i })).toBeInTheDocument();
+  it("persists the selected plan from settings", async () => {
+    const planMutation = mutationMock();
+    vi.mocked(useUpdateCurrentPlan).mockReturnValue(planMutation);
+
+    render(
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(screen.getByRole("tab", { name: /Plano/i }));
+    await userEvent.click(screen.getAllByRole("button", { name: /Fazer upgrade para Fam/i })[0]);
+
+    expect(planMutation.mutateAsync).toHaveBeenCalledWith({ planType: "FAMILY" });
   });
 });

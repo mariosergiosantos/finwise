@@ -2,22 +2,23 @@
 
 ## CLAUDE.md vs AGENTS.md
 
-| Arquivo | Agente alvo | Localização |
+| Arquivo | Agente alvo | Localizacao |
 |---|---|---|
 | `CLAUDE.md` | Claude Code | `backend/CLAUDE.md` |
 | `AGENTS.md` | Codex (OpenAI) | `backend/AGENTS.md` |
 
-Ambos os arquivos são estruturalmente idênticos. Quando um for alterado, o outro deve ser sincronizado.
+Ambos os arquivos devem permanecer estruturalmente equivalentes. Quando um for alterado, o outro deve ser sincronizado.
 
-Diferenças esperadas:
+Diferencas esperadas:
 
-- Linha de cabeçalho ("Orientações para o Claude Code" vs "Orientações para o Codex").
-- A descrição da skill `project-governance` menciona o arquivo de entrada relevante de cada agente.
+- Linha de cabecalho ("Orientacoes para o Claude Code" vs "Orientacoes para o Codex").
+- Terminologia voltada ao agente alvo quando isso melhorar a leitura sem mudar o roteamento.
 
-## Checklist de sincronização
+## Checklist de sincronizacao
 
 Ao alterar `CLAUDE.md`:
 
-- Aplique a mesma mudança em `AGENTS.md` substituindo referências a `CLAUDE.md` por `AGENTS.md` onde aplicável.
-- Confirme que o roteamento de skills, checklists e agentes permanece idêntico entre os dois.
-- Verifique se `context-policy.md` reflete ambos os arquivos como pontos de entrada primários.
+- Aplique a mesma mudanca em `AGENTS.md`, ajustando apenas o texto especifico do agente quando necessario.
+- Confirme que o roteamento para `.claude/skills/`, `.claude/commands/`, `.claude/agents/` e `.agents/project/` permanece identico.
+- Verifique se `context-policy.md` reflete ambos os arquivos como pontos de entrada primarios.
+- Se a mudanca introduzir nova regra de engenharia, mantenha a regra resumida nos entrypoints e o detalhamento operacional na camada procedural.

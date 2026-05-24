@@ -1,14 +1,15 @@
 ---
-description: Revisão de governança de contexto — execute ao alterar agentes, commands, CLAUDE.md ou documentação de projeto.
+description: Revisao de governanca de contexto. Execute ao alterar agentes, commands, skills, AGENTS.md, CLAUDE.md ou documentacao de projeto.
 allowed-tools: Read, Glob, Grep
 ---
 
-Revise a mudança de contexto de agente verificando:
+Revise a mudanca de contexto de agente verificando:
 
-- O contexto padrão permanece pequeno (CLAUDE.md conciso).
-- Orientações procedurais e workflows ficam nos agentes em `.claude/agents/`.
-- Slash commands de revisão repetível ficam em `.claude/commands/`.
+- O contexto padrao permanece pequeno em `CLAUDE.md` e `AGENTS.md`.
+- Orientacoes procedurais e workflows ficam em `.claude/skills/`.
+- Revisoes repetiveis ficam em `.claude/commands/`.
+- Papeis especialistas ficam em `.claude/agents/`.
 - Estado duradouro do projeto fica em `.agents/project/`.
-- Referências técnicas detalhadas ficam em `.agents/skills/*/references/`.
-- `CLAUDE.md` roteia para agentes em vez de duplicar instruções.
-- Código-fonte prevalece sobre documentação desatualizada quando há conflito.
+- `CLAUDE.md` e `AGENTS.md` permanecem alinhados.
+- Regras novas de engenharia, como Clean Code e SOLID, foram centralizadas na camada correta e sem duplicacao textual desnecessaria.
+- Codigo-fonte prevalece sobre documentacao desatualizada quando ha conflito.

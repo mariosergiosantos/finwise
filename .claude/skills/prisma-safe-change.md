@@ -1,24 +1,25 @@
 ---
 name: prisma-safe-change
-description: Use ao modificar prisma/schema.prisma, migrações, queries Prisma, regras de ownership de dados, relações, índices ou comportamento baseado em banco de dados.
+description: Use ao modificar prisma/schema.prisma, migracoes, queries Prisma, regras de ownership de dados, relacoes, indices ou comportamento baseado em banco de dados.
 ---
 
-# Mudança Segura no Prisma
+# Mudanca Segura no Prisma
 
-Mudanças no banco devem preservar ownership do usuário e segurança das migrações.
+Mudancas no banco devem preservar ownership do usuario, seguranca das migracoes e coesao do desenho.
 
 ## Workflow
 
-1. Inspecione `prisma/schema.prisma` e as migrações existentes para o modelo alvo.
-2. Verifique ownership: modelos do usuário precisam de `userId` e filtros seguros.
-3. Verifique comportamento de delete nas relações.
-4. Adicione índices para filtros e joins comuns.
-5. Crie uma migração para mudanças de schema.
-6. Execute `npx prisma generate` após mudanças de schema.
-7. Atualize testes e mocks Prisma.
+1. Inspecione `prisma/schema.prisma` e as migracoes existentes para o modelo alvo.
+2. Verifique ownership: modelos do usuario precisam de `userId` e filtros seguros.
+3. Verifique comportamento de delete nas relacoes.
+4. Adicione indices para filtros e joins comuns.
+5. Aplique Clean Code e SOLID de forma pragmatica: separe schema, migracao, query e orquestracao de negocio quando a mudanca crescer.
+6. Crie uma migracao para mudancas de schema.
+7. Execute `npx prisma generate` apos mudancas de schema.
+8. Atualize testes e mocks Prisma.
 
-## Referências Obrigatórias
+## Referencias Obrigatorias
 
-- Leia `.claude/skills/prisma-safe-change/schema-change-checklist.md` para mudanças em modelos ou migrações.
-- Leia `.claude/skills/prisma-safe-change/user-ownership-rules.md` para queries em dados do usuário.
-- Leia `.claude/skills/prisma-safe-change/migration-review.md` antes de editar SQL de migração.
+- Leia `.claude/skills/prisma-safe-change/schema-change-checklist.md` para mudancas em modelos ou migracoes.
+- Leia `.claude/skills/prisma-safe-change/user-ownership-rules.md` para queries em dados do usuario.
+- Leia `.claude/skills/prisma-safe-change/migration-review.md` antes de editar SQL de migracao.

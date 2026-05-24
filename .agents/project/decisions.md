@@ -1,23 +1,25 @@
-# Decisões de Arquitetura
+# Decisoes de Arquitetura
 
-Mantenha este arquivo curto. Ele captura decisões duradouras que não são óbvias a partir do código-fonte.
+Mantenha este arquivo curto. Ele captura decisoes duradouras que nao sao obvias a partir do codigo-fonte.
 
-Decisões aceitas:
+Decisoes aceitas:
 
-- Estilo do backend: monólito modular. Extraia services apenas quando pressão de produto ou escala justificar.
-- Transporte: REST JSON sobre Fastify, documentado através de OpenAPI/Swagger a partir de schemas de rota Zod.
-- Validação: Zod nas fronteiras de rota e parse explícito em controllers/services quando chamados fora do ciclo de vida do Fastify.
-- Persistência: PostgreSQL através do Prisma. Dados do usuário devem ser escopados por `userId`.
-- Valores monetários: usar `Decimal` do Prisma na persistência e converter explicitamente nas fronteiras da API.
+- Estilo do backend: monolito modular. Extraia services apenas quando pressao de produto ou escala justificar.
+- Transporte: REST JSON sobre Fastify, documentado atraves de OpenAPI e Swagger a partir de schemas de rota Zod.
+- Validacao: Zod nas fronteiras de rota e parse explicito em controllers e services quando chamados fora do ciclo de vida do Fastify.
+- Persistencia: PostgreSQL atraves do Prisma. Dados do usuario devem ser escopados por `userId`.
+- Valores monetarios: usar `Decimal` do Prisma na persistencia e converter explicitamente nas fronteiras da API.
 - Auth: access tokens JWT emitidos pelo backend e refresh tokens com hash.
-- IA: rotear toda chamada de modelo pelo `AIAdapter`; Gemini é o primário e Ollama é o fallback.
+- IA: rotear toda chamada de modelo pelo `AIAdapter`; Gemini e o primario e Ollama e o fallback.
 - Observabilidade: logs estruturados Pino, correlation IDs, `/health` e `/metrics`.
-- Trabalho de longa duração: uploads, parsing e fluxos caros de IA devem migrar para processamento assíncrono com fila.
-- Contrato de importação categorizada: `/invoices/parse` retorna nomes e IDs de categoria/subcategoria; `/transactions/bulk` exige `categoryId` e `subCategoryId`; nomes ficam como apresentação/revisão, não como contrato de persistência.
+- Trabalho de longa duracao: uploads, parsing e fluxos caros de IA devem migrar para processamento assincrono com fila.
+- Contrato de importacao categorizada: `/invoices/parse` retorna nomes e IDs de categoria e subcategoria; `/transactions/bulk` exige `categoryId` e `subCategoryId`; nomes ficam como apresentacao e revisao, nao como contrato de persistencia.
+- Governanca de agentes: `AGENTS.md` e `CLAUDE.md` sao entrypoints finos; a camada procedural canonica fica em `.claude/` e a memoria duravel fica em `.agents/project/`.
+- Padrao de codigo: novos desenvolvimentos devem seguir Clean Code e SOLID de forma pragmatica, com controllers finos, services coesos, dependencias explicitas e sem abstracoes especulativas.
 
-Higiene de decisões:
+Higiene de decisoes:
 
-- Prefira atualizar o agente relevante em `.claude/agents/` quando a decisão for procedural.
-- Prefira atualizar o command em `.claude/commands/` quando a decisão criar um padrão de revisão repetível.
-- Prefira atualizar `roadmap.md` quando a decisão criar dívida técnica pendente.
-- Código-fonte é a verdade operacional quando a documentação está desatualizada.
+- Prefira atualizar a skill relevante em `.claude/skills/` quando a decisao for procedural.
+- Prefira atualizar o command em `.claude/commands/` quando a decisao criar um padrao de revisao repetivel.
+- Prefira atualizar `roadmap.md` quando a decisao criar divida tecnica pendente.
+- Codigo-fonte e a verdade operacional quando a documentacao estiver desatualizada.

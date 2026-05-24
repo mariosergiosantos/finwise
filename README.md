@@ -1,24 +1,26 @@
 # FinWise Backend
 
-Backend de finanças pessoais com importação de transações, analytics financeiros e classificação/insights assistidos por IA.
+Backend de financas pessoais com importacao de transacoes, analytics financeiros e classificacao e insights assistidos por IA.
 
-## Visão Geral
+## Visao Geral
 
-Este repositório contém uma API REST em Fastify 5 construída com TypeScript, PostgreSQL, Prisma, Zod, Redis e dois provedores de IA:
+Este repositorio contem uma API REST em Fastify 5 construida com TypeScript, PostgreSQL, Prisma, Zod, Redis e dois provedores de IA:
 
 - Gemini como provedor principal
 - Ollama como provedor de fallback
 
-O código segue uma estrutura de monólito modular por domínio de negócio. Os contratos das rotas são validados com Zod e expostos via Swagger/OpenAPI.
+O codigo segue uma estrutura de monolito modular por dominio de negocio. Os contratos das rotas sao validados com Zod e expostos via Swagger/OpenAPI.
+
+Novos desenvolvimentos devem seguir Clean Code e SOLID de forma pragmatica: controllers finos, services coesos, dependencias explicitas e nenhuma abstracao especulativa.
 
 ## Principais Capacidades
 
-- Autenticação JWT com fluxos de access token e refresh token
-- CRUD de transações, resumos, estatísticas e fluxos de upload/importação
-- Parse de faturas e extração de transações a partir de arquivos enviados
-- Analytics financeiros com regras de negócio e insights gerados por IA
-- Orçamentos, investimentos, financiamentos, categorias e rastreamento de arquivos importados
-- Logging estruturado, rate limiting, health checks e métricas Prometheus
+- Autenticacao JWT com fluxos de access token e refresh token
+- CRUD de transacoes, resumos, estatisticas e fluxos de upload e importacao
+- Parse de faturas e extracao de transacoes a partir de arquivos enviados
+- Analytics financeiros com regras de negocio e insights gerados por IA
+- Orcamentos, investimentos, financiamentos, categorias e rastreamento de arquivos importados
+- Logging estruturado, rate limiting, health checks e metricas Prometheus
 
 ## Stack
 
@@ -43,13 +45,13 @@ O código segue uma estrutura de monólito modular por domínio de negócio. Os 
 
 ## Ambiente
 
-Copie `.env.example` para `.env` e preencha os valores obrigatórios:
+Copie `.env.example` para `.env` e preencha os valores obrigatorios:
 
 ```bash
 cp .env.example .env
 ```
 
-Variáveis obrigatórias:
+Variaveis obrigatorias:
 
 - `DATABASE_URL`
 - `JWT_SECRET`
@@ -58,17 +60,17 @@ Variáveis obrigatórias:
 - `REDIS_URL`
 - `CORS_ORIGIN`
 
-A aplicação valida as variáveis de ambiente no startup em `src/config/env.ts` e falha cedo quando a configuração está inválida.
+A aplicacao valida as variaveis de ambiente no startup em `src/config/env.ts` e falha cedo quando a configuracao esta invalida.
 
 ## Setup Local
 
-1. Instale as dependências:
+1. Instale as dependencias:
 
 ```bash
 npm install
 ```
 
-2. Suba a infraestrutura local, se necessário:
+2. Suba a infraestrutura local, se necessario:
 
 ```bash
 docker-compose up -d
@@ -92,23 +94,23 @@ npx prisma generate
 npm run dev
 ```
 
-Por padrão, o servidor escuta em `http://localhost:3333`.
+Por padrao, o servidor escuta em `http://localhost:3333`.
 
 ## Comandos
 
 ```bash
 npm run dev              # Inicia o servidor de desenvolvimento com tsx watch
 npm run build            # Compila o TypeScript para ./build
-npm start                # Executa o build de produção
+npm start                # Executa o build de producao
 
-npm test                 # Executa os testes unitários dos módulos
-npm run test:integration # Executa os testes de integração
-npm run test:all         # Executa toda a suíte
+npm test                 # Executa os testes unitarios dos modulos
+npm run test:integration # Executa os testes de integracao
+npm run test:all         # Executa toda a suite
 npm run test:watch       # Executa os testes em modo watch
-npm run test:coverage    # Gera relatório de cobertura
+npm run test:coverage    # Gera relatorio de cobertura
 
 npx prisma migrate dev   # Aplica migrations de desenvolvimento
-npx prisma generate      # Regenera o Prisma Client após mudanças no schema
+npx prisma generate      # Regenera o Prisma Client apos mudancas no schema
 npx prisma studio        # Abre o Prisma Studio
 ```
 
@@ -116,11 +118,11 @@ Os thresholds de cobertura ficam em `jest.config.js`.
 
 ## Endpoints Operacionais
 
-- `GET /health` para status de saúde
-- `GET /metrics` para métricas Prometheus
+- `GET /health` para status de saude
+- `GET /metrics` para metricas Prometheus
 - `GET /docs` para Swagger UI em desenvolvimento
 
-Para detalhes de rotas da API, prefira `/docs` em vez de duplicar inventário de endpoints neste arquivo.
+Para detalhes de rotas da API, prefira `/docs` em vez de duplicar inventario de endpoints neste arquivo.
 
 ## Estrutura do Projeto
 
@@ -138,67 +140,72 @@ prisma/
   schema.prisma
   migrations/
 
-.agents/
-  skills/
-  checklists/
+.claude/
   agents/
+  commands/
+  skills/
+
+.agents/
   project/
 ```
 
-Áreas principais:
+Areas principais:
 
-- `src/modules/` concentra domínios de negócio como `auth`, `transactions`, `analytics`, `budgets`, `invoices`, `investments`, `financings`, `categories` e `imported-files`
+- `src/modules/` concentra dominios de negocio como `auth`, `transactions`, `analytics`, `budgets`, `invoices`, `investments`, `financings`, `categories`, `imported-files` e `privacy`
 - `src/lib/` concentra infraestrutura compartilhada como Prisma, AI adapter, crypto, logger, Redis e schemas compartilhados
-- `.agents/` concentra guidance durável para agentes, skills reutilizáveis, checklists de revisão e memória do projeto
+- `.claude/` concentra orientacao operacional para agentes, commands de revisao e skills reutilizaveis
+- `.agents/project/` concentra memoria duravel do projeto, principios, decisoes e roadmap
 
 ## Notas de Arquitetura
 
 - Runtime: Node.js com TypeScript em modo strict
 - Framework HTTP: Fastify
-- Validação: Zod com `fastify-type-provider-zod`
-- Persistência: PostgreSQL via Prisma
-- Cache e estado volátil: Redis
+- Validacao: Zod com `fastify-type-provider-zod`
+- Persistencia: PostgreSQL via Prisma
+- Cache e estado volatil: Redis
 - Observabilidade: logs com Pino, correlation IDs, `/metrics`, `/health`
-- Segurança: JWT, Helmet, validação estrita de entrada e erros públicos concisos
+- Seguranca: JWT, Helmet, validacao estrita de entrada e erros publicos concisos
 - Acesso a IA: toda chamada de modelo deve passar pelo `AIAdapter`
+- Padrao de codigo: novos desenvolvimentos seguem Clean Code e SOLID com foco em coesao, clareza e baixo acoplamento
 
-Limites dos módulos:
+Limites dos modulos:
 
 - Rotas declaram transporte e schemas
-- Controllers tratam preocupações HTTP
-- Services concentram regras de negócio e coordenação externa
-- Adapters/providers compartilhados vivem em `src/lib`
+- Controllers tratam preocupacoes HTTP
+- Services concentram regras de negocio e coordenacao externa
+- Adapters e providers compartilhados vivem em `src/lib`
 
 ## Testes
 
-O repositório usa Jest para cobertura unitária e de integração.
+O repositorio usa Jest para cobertura unitaria e de integracao.
 
-- Testes unitários focam módulos e bibliotecas compartilhadas
-- Testes de integração usam `app.inject()` para o comportamento real do ciclo de vida do Fastify
-- Integrações de IA devem ser mockadas via `aiAdapter.generate`
+- Testes unitarios focam modulos e bibliotecas compartilhadas
+- Testes de integracao usam `app.inject()` para o comportamento real do ciclo de vida do Fastify
+- Integracoes de IA devem ser mockadas via `aiAdapter.generate`
+- Nova funcionalidade so fecha quando a suite relevante passa e `npm run test:coverage` confirma a meta global de 90%
 
-Ao alterar autenticação, ownership, validação, uploads ou rate limits, adicione cobertura para caminhos de negação junto com a mudança.
+Ao alterar autenticacao, ownership, validacao, uploads ou rate limits, adicione cobertura para caminhos de negacao junto com a mudanca.
 
 ## Guidance Para Agentes e Claude
 
-Este repositório mantém a orientação de automação em três pontos de entrada:
+Este repositorio mantem a orientacao de automacao em tres pontos de entrada:
 
 - `AGENTS.md` para agentes no estilo Codex
 - `CLAUDE.md` para Claude Code
-- `.agents/` para guidance compartilhado e reutilizável do projeto
+- `.claude/` para guidance operacional compartilhado
 
-Use `.agents/skills/` para fluxos específicos por tarefa, `.agents/checklists/` para guardrails de revisão, `.agents/agents/` para papéis especialistas e `.agents/project/` para memória durável do projeto.
+Use `.claude/skills/` para fluxos especificos por tarefa, `.claude/commands/` para guardrails de revisao, `.claude/agents/` para papeis especialistas e `.agents/project/` para memoria duravel do projeto.
 
 ## Notas Operacionais
 
-- O rate limiting por rota está habilitado em endpoints públicos sensíveis, uploads e rotas de custo com IA
-- Processamento de arquivos enviados e trabalho caro de IA são candidatos a execução assíncrona com filas
-- Analytics de alto volume devem continuar migrando para agregação no banco
+- O rate limiting por rota esta habilitado em endpoints publicos sensiveis, uploads e rotas de custo com IA
+- Processamento de arquivos enviados e trabalho caro de IA sao candidatos a execucao assincrona com filas
+- Analytics de alto volume devem continuar migrando para agregacao no banco
 
-## Regra de Contribuição
+## Regra de Contribuicao
 
-Mantenha a documentação alinhada à fonte de verdade:
+Mantenha a documentacao alinhada a fonte de verdade:
 
-- comportamento de runtime no código
+- comportamento de runtime no codigo
 - detalhes de comandos e thresholds em `package.json` e `jest.config.js`
-- guidance de engenharia durável em `.agents/`
+- guidance de engenharia duravel em `.claude/` e `.agents/project/`

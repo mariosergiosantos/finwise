@@ -1,21 +1,21 @@
-# Gatilhos de Governança
+# Gatilhos de Governanca
 
-Use esta referência para decidir quando e onde persistir conhecimento novo ao fim de uma tarefa.
+Use esta referencia para decidir quando e onde persistir conhecimento novo ao fim de uma tarefa.
 
-| Situação | Onde persistir |
+| Situacao | Onde persistir |
 |---|---|
-| Workflow recorrente introduzido ou consolidado | Criar ou atualizar skill em `.agents/skills/` |
-| Padrão de revisão repetível identificado | Criar ou atualizar checklist em `.agents/checklists/` |
-| Perfil especialista teria ajudado na execução | Criar ou atualizar agente em `.agents/agents/` |
-| Decisão arquitetural não-óbvia tomada | Registrar em `.agents/project/decisions.md` |
-| Estado de implementação alterado | Atualizar `.agents/project/current-state.md` |
+| Workflow recorrente introduzido ou consolidado | Criar ou atualizar skill em `.claude/skills/` |
+| Padrao de revisao repetivel identificado | Criar ou atualizar command em `.claude/commands/` |
+| Perfil especialista teria ajudado na execucao | Criar ou atualizar agente em `.claude/agents/` |
+| Decisao arquitetural nao-obvia tomada | Registrar em `.agents/project/decisions.md` |
+| Estado de implementacao alterado | Atualizar `.agents/project/current-state.md` |
 | Gap novo identificado | Adicionar em `.agents/project/roadmap.md` |
-| Mudança no layout do `.agents/` ou nos pontos de entrada | Atualizar `CLAUDE.md`, `AGENTS.md` e `context-policy.md` em sincronia |
+| Mudanca no layout de contexto ou nos pontos de entrada | Atualizar `CLAUDE.md`, `AGENTS.md` e `context-policy.md` em sincronia |
 
-Se nenhuma condição se aplicar, nenhuma atualização é necessária.
+Se nenhuma condicao se aplicar, nenhuma atualizacao e necessaria.
 
-## Ao alterar skills ou checklists
+## Ao alterar skills ou commands
 
-- Mantenha SKILL.md conciso; mova detalhes para `references/`.
-- Não duplique regras que já constam em `CLAUDE.md`/`AGENTS.md` ou em `architecture-principles.md`.
-- Atualize `CLAUDE.md` e `AGENTS.md` se o roteamento de skills mudar.
+- Mantenha as skills concisas; mova detalhes para referencias ou arquivos auxiliares quando necessario.
+- Nao duplique regras que ja constam em `CLAUDE.md`, `AGENTS.md` ou `architecture-principles.md`.
+- Atualize `CLAUDE.md` e `AGENTS.md` se o roteamento de skills, commands ou agentes mudar.

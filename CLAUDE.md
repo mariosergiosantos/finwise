@@ -1,73 +1,113 @@
 # CLAUDE.md
 
-Orientações para o Claude Code ao trabalhar neste repositório de backend.
+Orientacoes para o Claude Code ao trabalhar neste repositorio de backend.
 
-## Visão Geral do Projeto
+Mantenha este arquivo pequeno. A camada procedural canonica fica em `.claude/`; a memoria duravel do projeto fica em `.agents/project/`.
 
-API REST Fastify 5 com TypeScript, PostgreSQL via Prisma, validação Zod, testes Jest e funcionalidades de IA através do Gemini com fallback para Ollama.
+## Visao Geral do Projeto
+
+API REST Fastify 5 com TypeScript, PostgreSQL via Prisma, validacao Zod, testes Jest e funcionalidades de IA atraves do Gemini com fallback para Ollama.
 
 Caminhos principais:
 
 - `src/app.ts` - App Fastify, plugins, handler global de erros, registro de rotas.
 - `src/server.ts` - Bootstrap HTTP.
-- `src/modules/` - Módulos de domínio.
+- `src/modules/` - Modulos de dominio.
 - `src/lib/` - Infraestrutura compartilhada: Prisma, AI adapter, logger, crypto, schemas, cache, file parser.
-- `src/config/env.ts` - Validação de variáveis de ambiente na inicialização.
+- `src/config/env.ts` - Validacao de variaveis de ambiente na inicializacao.
 - `prisma/schema.prisma` - Schema do banco de dados.
 - `src/test/mocks/` - Mocks Jest compartilhados.
-- `src/modules/privacy/` - Módulo LGPD: consentimentos, exportação de dados e exclusão de conta (art. 18).
+- `src/modules/privacy/` - Modulo LGPD: consentimentos, exportacao de dados e exclusao de conta.
 
 ## Comandos
 
 ```bash
 npm run dev              # Inicia o servidor de desenvolvimento com tsx watch
 npm run build            # Compila TypeScript para ./build
-npm start                # Executa o build de produção
+npm start                # Executa o build de producao
 
-npm test                 # Executa testes unitários dos módulos
-npm run test:integration # Executa testes de integração
+npm test                 # Executa testes unitarios dos modulos
+npm run test:integration # Executa testes de integracao
 npm run test:all         # Executa todos os testes
 npm run test:watch       # Modo watch
-npm run test:coverage    # Relatório de cobertura; use ao fechar nova funcionalidade
+npm run test:coverage    # Relatorio de cobertura; use ao fechar nova funcionalidade
 
-npx prisma migrate dev   # Aplica migrações de desenvolvimento
-npx prisma generate      # Regenera o cliente Prisma após mudanças no schema
+npx prisma migrate dev   # Aplica migracoes de desenvolvimento
+npx prisma generate      # Regenera o cliente Prisma apos mudancas no schema
 npx prisma studio        # Abre o Prisma Studio
 ```
 
-Os thresholds de cobertura estão definidos em `jest.config.js`. Não os duplique aqui.
+Os thresholds de cobertura estao definidos em `jest.config.js`. Nao os duplique aqui.
+
+## Padrao de Engenharia
+
+Todo novo desenvolvimento deve seguir Clean Code e SOLID de forma pragmatica.
+
+Regra operacional:
+
+- Controllers ficam finos e focados em preocupacoes HTTP.
+- Services concentram regra de negocio coesa e com responsabilidade clara.
+- Dependencias e efeitos externos devem ser explicitos.
+- Abstracoes novas so entram quando removem repeticao real ou isolam complexidade real.
+- Nomes devem ser claros; funcoes e blocos devem permanecer pequenos; codigo morto ou especulativo deve ser removido.
+
+## Roteamento de Skills
+
+Antes de editar, carregue a skill de menor escopo relevante em `.claude/skills/`:
+
+- Modulos backend, rotas, controllers, schemas, services e comportamento de endpoints:
+  leia `.claude/skills/backend-module.md`.
+- Prompts de IA, chamadas ao AIAdapter, parsing de JSON de modelos, categorizacao, parsing de notas fiscais e insights:
+  leia `.claude/skills/ai-json-workflow.md`.
+- Schema Prisma, migracoes, relacoes, indices e seguranca de queries Prisma:
+  leia `.claude/skills/prisma-safe-change.md`.
+- Autenticacao, autorizacao, variaveis de ambiente, secrets, uploads, logs e rate limits:
+  leia `.claude/skills/security-review.md`.
+- Estrategia Jest, mocks, testes de integracao e gaps de cobertura:
+  leia `.claude/skills/testing-workflow.md`.
+- Uploads de arquivos, parsing de notas fiscais, parsing CSV/PDF, arquivos importados e importacao de transacoes:
+  leia `.claude/skills/file-import-workflow.md`.
+- Calculos financeiros, analytics, orcamentos, categorias, resumos de transacoes, investimentos e financiamentos:
+  leia `.claude/skills/financial-domain-rules.md`.
+- CI/CD, Docker, scripts npm, health checks, metricas e prontidao operacional:
+  leia `.claude/skills/operations-quality.md`.
+- Memoria do projeto, notas ADR/RFC, roadmap, AGENTS.md, CLAUDE.md, layout de contexto e governanca:
+  leia `.claude/skills/project-governance.md`.
+
+Use as referencias dentro de cada skill somente quando necessario.
 
 ## Sub-agentes Especialistas
 
-Os agentes em `.claude/agents/` são descobertos e acionados automaticamente pelo Claude Code conforme o contexto da tarefa:
+Os agentes em `.claude/agents/` sao descobertos e acionados automaticamente pelo Claude Code conforme o contexto da tarefa:
 
 | Agente | Quando acionar |
 |---|---|
-| `backend-implementer` | Criar ou modificar rotas, controllers, schemas, services em `src/modules` ou `src/lib` |
-| `test-engineer` | Escrever, corrigir ou revisar testes Jest e integração, cobertura |
-| `security-reviewer` | Mudanças em auth, JWT, uploads, rate limits, logs, variáveis de ambiente, LGPD/privacidade |
-| `data-prisma-reviewer` | Schema Prisma, migrações, queries, relações, índices |
-| `ai-workflow-reviewer` | Prompts de IA, AIAdapter, parsing de JSON, categorização, insights |
-| `import-workflow-reviewer` | Upload, parsing de NF, CSV/PDF, importação de transações |
-| `finance-domain-reviewer` | Cálculos financeiros, analytics, orçamentos, investimentos |
-| `ops-reviewer` | CI/CD, Docker, health checks, métricas, dependências |
-| `architecture-governance-reviewer` | CLAUDE.md, ADR/RFC, roadmap, estrutura `.claude/agents` |
+| `backend-implementer` | Criar ou modificar rotas, controllers, schemas Zod, services em `src/modules` ou `src/lib` |
+| `test-engineer` | Escrever, corrigir ou revisar testes Jest e integracao, cobertura |
+| `security-reviewer` | Mudancas em auth, JWT, uploads, rate limits, logs, variaveis de ambiente, LGPD e privacidade |
+| `data-prisma-reviewer` | Schema Prisma, migracoes, queries, relacoes, indices |
+| `ai-workflow-reviewer` | Prompts de IA, AIAdapter, parsing de JSON, categorizacao, insights |
+| `import-workflow-reviewer` | Upload, parsing de NF, CSV/PDF, importacao de transacoes |
+| `finance-domain-reviewer` | Calculos financeiros, analytics, orcamentos, investimentos |
+| `ops-reviewer` | CI/CD, Docker, health checks, metricas, dependencias |
+| `architecture-governance-reviewer` | CLAUDE.md, AGENTS.md, principios de arquitetura, decisoes, roadmap e governanca de contexto |
 
 ## Slash Commands
 
 | Comando | Quando usar |
 |---|---|
-| `/pre-commit` | Antes de finalizar ou commitar mudanças |
+| `/pre-implementation` | Antes de desenhar ou iniciar a implementacao |
+| `/pre-commit` | Antes de finalizar ou commitar mudancas |
 | `/api-endpoint-review` | Ao adicionar ou alterar um endpoint |
 | `/ai-feature-review` | Ao adicionar ou alterar um fluxo de IA |
-| `/file-import-review` | Ao alterar upload, parser ou importação de transações |
-| `/finance-domain-review` | Ao alterar analytics, orçamentos ou lógica monetária |
-| `/operational-change-review` | Ao alterar CI, Docker, scripts ou dependências |
-| `/context-governance-review` | Ao alterar agentes, commands ou CLAUDE.md |
+| `/file-import-review` | Ao alterar upload, parser ou importacao de transacoes |
+| `/finance-domain-review` | Ao alterar analytics, orcamentos ou logica monetaria |
+| `/operational-change-review` | Ao alterar CI, Docker, scripts ou dependencias |
+| `/context-governance-review` | Ao alterar agentes, commands, skills, AGENTS.md, CLAUDE.md ou documentacao de projeto |
 
 ## Regras de Arquitetura
 
-Os módulos ficam em `src/modules/<domain>/` e geralmente seguem:
+Os modulos ficam em `src/modules/<domain>/` e geralmente seguem:
 
 ```text
 <domain>.routes.ts
@@ -78,41 +118,46 @@ Os módulos ficam em `src/modules/<domain>/` e geralmente seguem:
 <domain>.service.test.ts
 ```
 
-Convenções locais:
+Convencoes locais:
 
 - Rotas declaram hooks Fastify, schemas Zod, metadados OpenAPI e handlers de controller.
-- Controllers tratam preocupações HTTP: parse do input, obtém `request.user.sub`, chama service ou Prisma, envia resposta.
-- Services contêm lógica de negócio reutilizável ou complexa e devem usar `@Logged` quando relevante.
+- Controllers tratam preocupacoes HTTP: parse do input, obtem `request.user.sub`, chamam service ou Prisma e enviam resposta.
+- Services contem logica de negocio reutilizavel ou complexa e devem usar `@Logged` quando relevante.
 - Schemas compartilhados pertencem a `src/lib/schemas.ts`.
 - Todo acesso ao Prisma usa o singleton de `src/lib/prisma.ts`.
-- Dados do usuário devem ser escopados por `userId` em leituras, atualizações e exclusões.
-- Usuários têm `deletedAt`; toda leitura de usuário autenticado deve checar se `deletedAt` é nulo antes de responder.
+- Dados do usuario devem ser escopados por `userId` em leituras, atualizacoes e exclusoes.
+- Usuarios tem `deletedAt`; toda leitura de usuario autenticado deve checar se `deletedAt` e nulo antes de responder.
 - Rotas protegidas usam `verifyJWT`.
-- Acesso ao provedor de IA deve passar por `aiAdapter.generate`; nunca chame clientes de provedores diretamente dos módulos.
-- Trate JSON de IA como não confiável. Extraia defensivamente e valide antes de usar.
+- Acesso ao provedor de IA deve passar por `aiAdapter.generate`; nunca chame clientes de provedores diretamente dos modulos.
+- Trate JSON de IA como nao confiavel. Extraia defensivamente e valide antes de usar.
 
 ## Regras de Testes
 
-- Testes unitários usam Jest e mocks compartilhados de `src/test/mocks/`.
-- Testes de integração usam `app.inject()` do Fastify para ciclo de vida de rotas, hooks de auth, schemas, rate limits, uploads e comportamento global de erros.
-- Mock de IA externa através de `aiAdapter.generate`.
-- Nova funcionalidade só é considerada concluída quando a suíte relevante passa e `npm run test:coverage` confirma a meta operacional de 90% para a entrega.
-- Adicione testes para caminhos de negação ao alterar auth, ownership, validação, uploads ou rate limits.
-- Execute o teste de menor escopo útil primeiro, depois `npm run build` quando contratos TypeScript mudarem.
+- Testes unitarios usam Jest e mocks compartilhados de `src/test/mocks/`.
+- Testes de integracao usam `app.inject()` do Fastify para ciclo de vida de rotas, hooks de auth, schemas, rate limits, uploads e comportamento global de erros.
+- Mock de IA externa atraves de `aiAdapter.generate`.
+- Nova funcionalidade so e considerada concluida quando a suite relevante passa e `npm run test:coverage` confirma a meta operacional de 90% para a entrega.
+- Adicione testes para caminhos de negacao ao alterar auth, ownership, validacao, uploads ou rate limits.
+- Execute o teste de menor escopo util primeiro, depois `npm run build` quando contratos TypeScript mudarem.
 
-## Regras de Segurança
+## Regras de Seguranca
 
-- Não registre em log senhas, JWTs, refresh tokens, chaves de criptografia, arquivos enviados brutos, prompts de IA brutos ou identificadores sensíveis de contas.
-- Valide input de requisições com Zod na fronteira da rota.
-- Valide variáveis de ambiente em `src/config/env.ts` e mantenha `.env.example` alinhado.
-- `EXPORT_DIR` deve ser definido em produção; o default `os.tmpdir()` não persiste entre reinicializações.
-- Rotas públicas, de upload, de auth e de custo de IA precisam de controles explícitos contra abuso.
-- Retorne erros concisos para o cliente; mantenha diagnósticos detalhados nos logs fora de produção.
+- Nao registre em log senhas, JWTs, refresh tokens, chaves de criptografia, arquivos enviados brutos, prompts de IA brutos ou identificadores sensiveis de contas.
+- Valide input de requisicoes com Zod na fronteira da rota.
+- Valide variaveis de ambiente em `src/config/env.ts` e mantenha `.env.example` alinhado.
+- `EXPORT_DIR` deve ser definido em producao; o default `os.tmpdir()` nao persiste entre reinicializacoes.
+- Rotas publicas, de upload, de auth e de custo de IA precisam de controles explicitos contra abuso.
+- Retorne erros concisos para o cliente; mantenha diagnosticos detalhados nos logs fora de producao.
 
-## Política de Contexto
+## Politica de Contexto
 
-A memória primária do projeto fica em `.agents/project/`.
+Os pontos de entrada sao `CLAUDE.md` e `AGENTS.md`.
 
-Orientações procedurais e workflows pertencem aos agentes em `.claude/agents/`. Slash commands de revisão repetível ficam em `.claude/commands/`. Referências técnicas detalhadas ficam em `.agents/skills/*/references/`. Estado duradouro e decisões ficam em `.agents/project/`.
+Distribuicao de contexto:
 
-Prefira o código-fonte à documentação desatualizada quando houver conflito.
+- `.claude/skills/` - orientacoes procedurais e workflows por tarefa.
+- `.claude/commands/` - revisoes repetiveis e checklists operacionais.
+- `.claude/agents/` - papeis especialistas para execucao ou revisao focada.
+- `.agents/project/` - memoria duravel, principios, decisoes, estado atual e roadmap.
+
+Prefira o codigo-fonte a documentacao desatualizada quando houver conflito.

@@ -1,6 +1,6 @@
-# Padrão de Módulo
+# Padrao de Modulo
 
-Arquivos esperados do módulo:
+Arquivos esperados do modulo:
 
 ```text
 src/modules/<domain>/
@@ -12,11 +12,11 @@ src/modules/<domain>/
   <domain>.service.test.ts
 ```
 
-Nem todo módulo atualmente possui todos os arquivos. Adicione as camadas faltantes quando a mudança introduzir lógica de negócio reutilizável ou comportamento de query repetido.
+Nem todo modulo atualmente possui todos os arquivos. Adicione as camadas faltantes quando a mudanca introduzir logica de negocio reutilizavel ou comportamento de query repetido.
 
-Controllers podem acessar o Prisma diretamente em módulos mais antigos. Para novo comportamento complexo, prefira um service e mantenha o controller fino.
+Controllers podem acessar o Prisma diretamente em modulos mais antigos. Para novo comportamento complexo, prefira um service e mantenha o controller fino.
 
-Services devem ser classes. Se contiverem lógica de negócio significativa, decore-os com:
+Services devem ser classes. Se contiverem logica de negocio significativa, decore-os com:
 
 ```ts
 @Logged('DomainName')
@@ -25,4 +25,11 @@ export class DomainService {
 }
 ```
 
-Registre novas rotas em `src/app.ts` com um prefixo estável e tag Swagger.
+Registre novas rotas em `src/app.ts` com um prefixo estavel e tag Swagger.
+
+## Clean Code e SOLID no modulo
+
+- Use responsabilidade unica como criterio para decidir quando extrair um service ou colaborador.
+- Nao crie abstracoes genericas antes de existir repeticao ou variacao real.
+- Mantenha nomes de arquivos, classes e metodos alinhados ao dominio.
+- Se o controller estiver validando, transformando, autorizando, persistindo e montando resposta demais, a fronteira do modulo esta errada.

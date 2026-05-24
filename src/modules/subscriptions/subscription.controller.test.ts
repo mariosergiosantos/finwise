@@ -1,14 +1,9 @@
 import { SubscriptionController } from './subscription.controller';
 import { createMockRequest, createMockReply } from '../../test/mocks/fastify.mock';
 
-jest.mock('../../lib/prisma', () => ({
-  prisma: {
-    plan: { findMany: jest.fn() },
-  },
-}));
-
 jest.mock('./subscription.service', () => ({
   subscriptionService: {
+    listPlans: jest.fn(),
     getSubscriptionInfo: jest.fn(),
     activateTrial: jest.fn(),
     inviteFamilyMember: jest.fn(),
@@ -17,7 +12,6 @@ jest.mock('./subscription.service', () => ({
   },
 }));
 
-import { prisma } from '../../lib/prisma';
 import { subscriptionService } from './subscription.service';
 
 describe('SubscriptionController', () => {
@@ -35,7 +29,7 @@ describe('SubscriptionController', () => {
 
   describe('listPlans', () => {
     it('retorna lista de planos formatados com features', async () => {
-      (prisma.plan.findMany as jest.Mock).mockResolvedValue([
+      (subscriptionService.listPlans as jest.Mock).mockResolvedValue([
         {
           id: 'p1',
           name: 'Gratuito',
@@ -59,6 +53,7 @@ describe('SubscriptionController', () => {
 
       await SubscriptionController.listPlans(req, rep);
 
+      expect(subscriptionService.listPlans).toHaveBeenCalled();
       expect(rep.send).toHaveBeenCalledWith([
         expect.objectContaining({
           id: 'p1',
@@ -77,7 +72,7 @@ describe('SubscriptionController', () => {
     });
 
     it('retorna lista vazia quando não há planos ativos', async () => {
-      (prisma.plan.findMany as jest.Mock).mockResolvedValue([]);
+      (subscriptionService.listPlans as jest.Mock).mockResolvedValue([]);
 
       await SubscriptionController.listPlans(req, rep);
 

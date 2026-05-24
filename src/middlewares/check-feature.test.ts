@@ -1,14 +1,15 @@
 import { checkFeature } from './check-feature';
 import { FEATURE_KEYS } from '../lib/feature-keys';
 import { createMockRequest, createMockReply } from '../test/mocks/fastify.mock';
+import type { FeatureGate } from '../lib/feature-gate.interface';
 
-jest.mock('../modules/subscriptions/subscription.service', () => ({
+jest.mock('../modules/billing/billing.service', () => ({
   subscriptionService: {
     hasFeatureAccess: jest.fn(),
   },
 }));
 
-import { subscriptionService } from '../modules/subscriptions/subscription.service';
+import { subscriptionService } from '../modules/billing/billing.service';
 
 const mockHasFeatureAccess = subscriptionService.hasFeatureAccess as jest.Mock;
 
@@ -101,6 +102,33 @@ describe('checkFeature middleware', () => {
 
       await checkFeature(FEATURE_KEYS.INVOICE_PARSING)(req, rep);
       expect(mockHasFeatureAccess).toHaveBeenCalledWith('user-uuid', FEATURE_KEYS.INVOICE_PARSING);
+    });
+  });
+
+  describe('injeção de FeatureGate customizado', () => {
+    it('usa o gate injetado em vez do default quando fornecido', async () => {
+      const customGate: FeatureGate = {
+        hasFeatureAccess: jest.fn().mockResolvedValue(false),
+      };
+
+      const handler = checkFeature(FEATURE_KEYS.ADVANCED_ANALYTICS, customGate);
+      await handler(req, rep);
+
+      expect(customGate.hasFeatureAccess).toHaveBeenCalledWith('user-uuid', FEATURE_KEYS.ADVANCED_ANALYTICS);
+      expect(mockHasFeatureAccess).not.toHaveBeenCalled();
+      expect(rep.status).toHaveBeenCalledWith(402);
+    });
+
+    it('gate injetado que retorna true não bloqueia a requisição', async () => {
+      const customGate: FeatureGate = {
+        hasFeatureAccess: jest.fn().mockResolvedValue(true),
+      };
+
+      const handler = checkFeature(FEATURE_KEYS.AI_CATEGORIZATION, customGate);
+      await handler(req, rep);
+
+      expect(rep.status).not.toHaveBeenCalled();
+      expect(rep.send).not.toHaveBeenCalled();
     });
   });
 });

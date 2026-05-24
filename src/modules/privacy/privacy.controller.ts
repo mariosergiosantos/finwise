@@ -13,7 +13,7 @@ export class PrivacyController {
   static async updateConsents(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
     const updates = updateConsentsSchema.parse(request.body);
-    const ipAddress = (request as any).ip ?? null;
+    const ipAddress = request.ip ?? null;
     const userAgent = (request.headers['user-agent'] as string | undefined) ?? null;
     return reply.send(await privacyService.updateConsents(userId, updates, ipAddress, userAgent));
   }

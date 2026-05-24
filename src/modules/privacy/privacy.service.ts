@@ -107,13 +107,14 @@ export class PrivacyService {
     });
 
     const updated = await prisma.userConsent.findUnique({ where: { userId } });
+    if (!updated) throw new Error('Consent record not found after upsert');
 
     return {
-      cookiesFunctional: updated!.cookiesFunctional,
-      cookiesAnalytics: updated!.cookiesAnalytics,
-      marketingEmails: updated!.marketingEmails,
-      aiProcessing: updated!.aiProcessing,
-      updatedAt: updated!.updatedAt.toISOString(),
+      cookiesFunctional: updated.cookiesFunctional,
+      cookiesAnalytics: updated.cookiesAnalytics,
+      marketingEmails: updated.marketingEmails,
+      aiProcessing: updated.aiProcessing,
+      updatedAt: updated.updatedAt.toISOString(),
     };
   }
 

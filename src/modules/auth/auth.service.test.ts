@@ -19,6 +19,7 @@ import bcrypt from 'bcrypt';
 import { prisma } from '../../lib/prisma';
 import { getCurrentPlanInfo } from './current-plan';
 import { AuthService } from './auth.service';
+import { PlanType } from '@prisma/client';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -443,7 +444,7 @@ describe('AuthService', () => {
       (prisma.plan.findUnique as jest.Mock).mockResolvedValue(null);
       (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
 
-      const result = await service.updateCurrentPlan(userId, 'PRO' as any);
+      const result = await service.updateCurrentPlan(userId, PlanType.PRO);
 
       expect(result).toEqual({ planNotFound: true });
     });
@@ -452,7 +453,7 @@ describe('AuthService', () => {
       (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'pid', type: 'PRO', isActive: false });
       (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
 
-      const result = await service.updateCurrentPlan(userId, 'PRO' as any);
+      const result = await service.updateCurrentPlan(userId, PlanType.PRO);
 
       expect(result).toEqual({ planNotFound: true });
     });
@@ -463,7 +464,7 @@ describe('AuthService', () => {
       (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
 
-      const result = await service.updateCurrentPlan(userId, 'PRO' as any);
+      const result = await service.updateCurrentPlan(userId, PlanType.PRO);
 
       expect(result).toEqual({ userNotFound: true });
     });
@@ -484,7 +485,7 @@ describe('AuthService', () => {
       });
       (getCurrentPlanInfo as jest.Mock).mockResolvedValue({ planType: 'PRO' });
 
-      await service.updateCurrentPlan(userId, 'PRO' as any);
+      await service.updateCurrentPlan(userId, PlanType.PRO);
 
       expect(prisma.userSubscription.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -508,7 +509,7 @@ describe('AuthService', () => {
       });
       (getCurrentPlanInfo as jest.Mock).mockResolvedValue({ planType: 'FAMILY' });
 
-      await service.updateCurrentPlan(userId, 'FAMILY' as any);
+      await service.updateCurrentPlan(userId, PlanType.FAMILY);
 
       expect(prisma.familyGroup.upsert).toHaveBeenCalledWith({
         where: { ownerId: userId },
@@ -530,7 +531,7 @@ describe('AuthService', () => {
       });
       (getCurrentPlanInfo as jest.Mock).mockResolvedValue({ planType: 'PRO' });
 
-      await service.updateCurrentPlan(userId, 'PRO' as any);
+      await service.updateCurrentPlan(userId, PlanType.PRO);
 
       expect(prisma.familyGroup.upsert).not.toHaveBeenCalled();
     });

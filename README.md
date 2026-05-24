@@ -196,6 +196,8 @@ Este repositorio mantem a orientacao de automacao em tres pontos de entrada:
 
 Use `.claude/skills/` para fluxos especificos por tarefa, `.claude/commands/` para guardrails de revisao, `.claude/agents/` para papeis especialistas e `.agents/project/` para memoria duravel do projeto.
 
+Ao alterar a camada de contexto, use `scripts\agent-health.cmd` para localizar referencias quebradas, rotas antigas e drift entre entrypoints.
+
 ## Notas Operacionais
 
 - O rate limiting por rota esta habilitado em endpoints publicos sensiveis, uploads e rotas de custo com IA

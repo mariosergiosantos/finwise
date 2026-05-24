@@ -59,14 +59,20 @@ Antes de editar, carregue a skill de menor escopo relevante em `.claude/skills/`
   leia `.claude/skills/backend-module.md`.
 - Prompts de IA, chamadas ao AIAdapter, parsing de JSON de modelos, categorizacao, parsing de notas fiscais e insights:
   leia `.claude/skills/ai-json-workflow.md`.
+- Fluxos LGPD, consentimentos, exportacao de dados, exclusao de conta, `deletedAt` e bloqueios por consentimento de IA:
+  leia `.claude/skills/privacy-workflow.md`.
 - Schema Prisma, migracoes, relacoes, indices e seguranca de queries Prisma:
   leia `.claude/skills/prisma-safe-change.md`.
 - Autenticacao, autorizacao, variaveis de ambiente, secrets, uploads, logs e rate limits:
   leia `.claude/skills/security-review.md`.
 - Estrategia Jest, mocks, testes de integracao e gaps de cobertura:
   leia `.claude/skills/testing-workflow.md`.
+- Runtime real de integracao com Podman, Postgres, Redis, WireMock e `jest.integration.config.js`:
+  leia `.claude/skills/integration-runtime.md`.
 - Uploads de arquivos, parsing de notas fiscais, parsing CSV/PDF, arquivos importados e importacao de transacoes:
   leia `.claude/skills/file-import-workflow.md`.
+- Pipeline de categorizacao transacional com cache em camadas, `TransactionCache`, `CompanyIntelligence` e call-sites cruzados:
+  leia `.claude/skills/transactions-ai-cache.md`.
 - Calculos financeiros, analytics, orcamentos, categorias, resumos de transacoes, investimentos e financiamentos:
   leia `.claude/skills/financial-domain-rules.md`.
 - CI/CD, Docker, scripts npm, health checks, metricas e prontidao operacional:
@@ -85,6 +91,7 @@ Os agentes em `.claude/agents/` sao descobertos e acionados automaticamente pelo
 | `backend-implementer` | Criar ou modificar rotas, controllers, schemas Zod, services em `src/modules` ou `src/lib` |
 | `test-engineer` | Escrever, corrigir ou revisar testes Jest e integracao, cobertura |
 | `security-reviewer` | Mudancas em auth, JWT, uploads, rate limits, logs, variaveis de ambiente, LGPD e privacidade |
+| `privacy-reviewer` | Consentimentos LGPD, exportacao de dados, exclusao de conta, downloads expiram, `deletedAt` e processamento por IA condicionado a consentimento |
 | `data-prisma-reviewer` | Schema Prisma, migracoes, queries, relacoes, indices |
 | `ai-workflow-reviewer` | Prompts de IA, AIAdapter, parsing de JSON, categorizacao, insights |
 | `import-workflow-reviewer` | Upload, parsing de NF, CSV/PDF, importacao de transacoes |
@@ -100,8 +107,10 @@ Os agentes em `.claude/agents/` sao descobertos e acionados automaticamente pelo
 | `/pre-commit` | Antes de finalizar ou commitar mudancas |
 | `/api-endpoint-review` | Ao adicionar ou alterar um endpoint |
 | `/ai-feature-review` | Ao adicionar ou alterar um fluxo de IA |
+| `/privacy-review` | Ao alterar consentimentos, exportacao de dados, exclusao de conta ou uso de IA condicionado a privacidade |
 | `/file-import-review` | Ao alterar upload, parser ou importacao de transacoes |
 | `/finance-domain-review` | Ao alterar analytics, orcamentos ou logica monetaria |
+| `/integration-review` | Ao alterar runtime de integracao, helpers de containers, WireMock, Redis ou o fluxo oficial com Podman |
 | `/operational-change-review` | Ao alterar CI, Docker, scripts ou dependencias |
 | `/context-governance-review` | Ao alterar agentes, commands, skills, AGENTS.md, CLAUDE.md ou documentacao de projeto |
 
@@ -159,5 +168,7 @@ Distribuicao de contexto:
 - `.claude/commands/` - revisoes repetiveis e checklists operacionais.
 - `.claude/agents/` - papeis especialistas para execucao ou revisao focada.
 - `.agents/project/` - memoria duravel, principios, decisoes, estado atual e roadmap.
+
+Ao alterar a camada de contexto, valide com `scripts\agent-health.cmd`.
 
 Prefira o codigo-fonte a documentacao desatualizada quando houver conflito.

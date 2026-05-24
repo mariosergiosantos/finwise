@@ -59,14 +59,20 @@ Antes de editar, carregue a skill de menor escopo relevante em `.claude/skills/`
   leia `.claude/skills/backend-module.md`.
 - Prompts de IA, chamadas ao AIAdapter, parsing de JSON de modelos, categorizacao, parsing de notas fiscais e insights:
   leia `.claude/skills/ai-json-workflow.md`.
+- Fluxos LGPD, consentimentos, exportacao de dados, exclusao de conta, `deletedAt` e bloqueios por consentimento de IA:
+  leia `.claude/skills/privacy-workflow.md`.
 - Schema Prisma, migracoes, relacoes, indices e seguranca de queries Prisma:
   leia `.claude/skills/prisma-safe-change.md`.
 - Autenticacao, autorizacao, variaveis de ambiente, secrets, uploads, logs e rate limits:
   leia `.claude/skills/security-review.md`.
 - Estrategia Jest, mocks, testes de integracao e gaps de cobertura:
   leia `.claude/skills/testing-workflow.md`.
+- Runtime real de integracao com Podman, Postgres, Redis, WireMock e `jest.integration.config.js`:
+  leia `.claude/skills/integration-runtime.md`.
 - Uploads de arquivos, parsing de notas fiscais, parsing CSV/PDF, arquivos importados e importacao de transacoes:
   leia `.claude/skills/file-import-workflow.md`.
+- Pipeline de categorizacao transacional com cache em camadas, `TransactionCache`, `CompanyIntelligence` e call-sites cruzados:
+  leia `.claude/skills/transactions-ai-cache.md`.
 - Calculos financeiros, analytics, orcamentos, categorias, resumos de transacoes, investimentos e financiamentos:
   leia `.claude/skills/financial-domain-rules.md`.
 - CI/CD, Docker, scripts npm, health checks, metricas e prontidao operacional:
@@ -84,8 +90,10 @@ Use estes comandos curtos como salvaguardas:
 - Antes de finalizar: `.claude/commands/pre-commit.md`.
 - Revisao de endpoint: `.claude/commands/api-endpoint-review.md`.
 - Revisao de feature de IA: `.claude/commands/ai-feature-review.md`.
+- Revisao de privacidade e LGPD: `.claude/commands/privacy-review.md`.
 - Revisao de importacao de arquivos: `.claude/commands/file-import-review.md`.
 - Revisao de dominio financeiro: `.claude/commands/finance-domain-review.md`.
+- Revisao de runtime de integracao: `.claude/commands/integration-review.md`.
 - Revisao de mudanca operacional: `.claude/commands/operational-change-review.md`.
 - Revisao de governanca de contexto: `.claude/commands/context-governance-review.md`.
 
@@ -96,6 +104,7 @@ Ao delegar ou simular uma revisao focada, use:
 - `.claude/agents/backend-implementer.md`
 - `.claude/agents/test-engineer.md`
 - `.claude/agents/security-reviewer.md`
+- `.claude/agents/privacy-reviewer.md`
 - `.claude/agents/data-prisma-reviewer.md`
 - `.claude/agents/ai-workflow-reviewer.md`
 - `.claude/agents/import-workflow-reviewer.md`
@@ -157,5 +166,7 @@ Distribuicao de contexto:
 - `.claude/commands/` - revisoes repetiveis e checklists operacionais.
 - `.claude/agents/` - papeis especialistas para execucao ou revisao focada.
 - `.agents/project/` - memoria duravel, principios, decisoes, estado atual e roadmap.
+
+Ao alterar a camada de contexto, valide com `scripts\agent-health.cmd`.
 
 Prefira o codigo-fonte a documentacao desatualizada quando houver conflito. Se documentacao e codigo divergirem, mencione o conflito e use o codigo como fonte operacional de verdade, a menos que o usuario peca para atualizar a documentacao.

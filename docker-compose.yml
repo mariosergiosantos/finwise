@@ -1,0 +1,75 @@
+version: '3.9'
+
+services:
+  ai-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - '3004:3004'
+    environment:
+      NODE_ENV: production
+      PORT: 3004
+      DATABASE_URL: postgresql://ai_user:ai_pass@ai-postgres:5432/ai_db
+      JWT_SECRET: ${JWT_SECRET}
+      SERVICE_TOKEN: ${SERVICE_TOKEN}
+      REDIS_URL: redis://redis:6379
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:3001}
+      BILLING_SERVICE_URL: ${BILLING_SERVICE_URL:-http://billing-service:3003}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3}
+      AI_PROVIDERS: ${AI_PROVIDERS:-gemini,ollama}
+    depends_on:
+      ai-postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - finwise_net
+
+  ai-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ai_db
+      POSTGRES_USER: ai_user
+      POSTGRES_PASSWORD: ai_pass
+    volumes:
+      - ai_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ai_user -d ai_db']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - finwise_net
+    # Não expõe porta publicamente — apenas acessível internamente
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - finwise_net
+    # Redis compartilhado entre serviços — expor porta apenas em desenvolvimento
+    # ports:
+    #   - '6379:6379'
+
+volumes:
+  ai_postgres_data:
+  redis_data:
+
+networks:
+  finwise_net:
+    external: true
+    # Criar externamente: docker network create finwise_net

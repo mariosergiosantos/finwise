@@ -1,0 +1,64 @@
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { getInternalUserConsent } from '../../lib/auth-service.client';
+import { billingFeatureGateClient } from '../../lib/billing-service.client';
+import { categorizationService } from './categorization.service';
+import type { CategorizeSyncRequest } from './categorization.schema';
+
+/**
+ * POST /internal/categorize
+ * Endpoint síncrono de categorização — chamado diretamente por serviços internos.
+ * Verifica consentimento de IA e feature gate antes de processar.
+ */
+export async function categorizeSyncHandler(
+  request: FastifyRequest<{ Body: CategorizeSyncRequest }>,
+  reply: FastifyReply,
+) {
+  const { userId, transactions, categories } = request.body;
+
+  // 1. Verificar feature gate AI_CATEGORIZATION
+  try {
+    const hasAccess = await billingFeatureGateClient.hasFeatureAccess(userId, 'AI_CATEGORIZATION');
+    if (!hasAccess) {
+      return reply.status(402).send({ message: 'AI categorization not available on current plan.' });
+    }
+  } catch (err) {
+    request.log.warn({ err, userId }, 'Billing service unavailable — skipping feature gate check');
+    // fail-open: permite processar se o billing estiver indisponível
+  }
+
+  // 2. Verificar consentimento aiProcessing
+  try {
+    const consent = await getInternalUserConsent(userId);
+    if (consent && !consent.aiProcessing) {
+      return reply.status(403).send({ message: 'User has not consented to AI processing.' });
+    }
+  } catch (err) {
+    request.log.warn({ err, userId }, 'Auth service unavailable — skipping consent check');
+    // fail-open: permite processar se o auth estiver indisponível
+  }
+
+  // 3. Categorizar
+  const results = await categorizationService.categorizeTransactionsBatch(
+    transactions,
+    userId,
+    categories,
+  );
+
+  return reply.status(200).send({
+    results,
+    processedAt: new Date().toISOString(),
+  });
+}
+
+/**
+ * GET /internal/categorize/stats
+ * Retorna estatísticas do cache de categorização.
+ */
+export async function categorizationStatsHandler(
+  _request: FastifyRequest,
+  reply: FastifyReply,
+) {
+  const { transactionCacheService } = await import('../../lib/transaction-cache.service');
+  const stats = await transactionCacheService.getStats();
+  return reply.status(200).send(stats);
+}

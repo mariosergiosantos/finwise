@@ -7,3 +7,8 @@ build
 build/
 dist/
 *.log
+coverage
+
+/src/generated/prisma
+
+relatorio-git*

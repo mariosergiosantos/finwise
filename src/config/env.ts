@@ -1,18 +1,21 @@
 import { z } from 'zod';
 import dotenv from 'dotenv';
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
   PORT: z.coerce.number().default(3333),
-  SUPABASE_URL: z.string().url().default('https://placeholder.supabase.co'),
-  SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).default('placeholder-key'),
+  DATABASE_URL: z.string().url(),
+  JWT_SECRET: z.string().min(32),
   ENCRYPTION_KEY: z.string().length(32),
   GEMINI_API_KEY: z.string().min(1).default('dummykeystring'),
-  JWT_SECRET: z.string().min(1),
-  OLLAMA_HOST: z.string().url().default('http://localhost:11434'),
+  OLLAMA_HOST: z.string().min(1).default('http://localhost:11434'),
   OLLAMA_MODEL: z.string().min(1).default('llama3'),
+  AI_PROVIDERS: z.string().min(1).default('gemini,ollama'),
+  REDIS_URL: z.string().url().default('redis://localhost:6379'),
+  CORS_ORIGIN: z.string().min(1).default('*'),
+  EXPORT_DIR: z.string().optional(),
 });
 
 const _env = envSchema.safeParse(process.env);

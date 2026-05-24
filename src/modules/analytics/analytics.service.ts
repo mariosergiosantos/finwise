@@ -1,49 +1,63 @@
-import { supabase, getUserSupabase } from '../../lib/supabase';
+import { prisma } from '../../lib/prisma';
 import { differenceInDays, parseISO } from 'date-fns';
 import { aiAdapter } from '../../lib/ai-adapter';
-import type pino from 'pino';
-import { createLogger } from '../../lib/logger';
+import { Logged } from '../../lib/logger.decorator';
+import type { ContextualLogger } from '../../lib/logger';
+import { z } from 'zod';
 
+const aiInsightPayloadSchema = z.array(z.object({
+  title: z.string().min(1).max(80),
+  description: z.string().min(1).max(240),
+  savingsAmount: z.number().min(0).default(0),
+  type: z.enum(['saving', 'alert', 'tip']).default('tip'),
+})).min(1).max(4);
 
+const SAAS_HUNTER_TRANSACTION_LIMIT = 1000;
 
+@Logged('Analytics')
 export class AnalyticsService {
-  private logger: any;
+  private logger!: ContextualLogger;
 
-  constructor(logger: pino.Logger) {
-    this.logger = createLogger(logger, 'analytics-service');
+  private sanitizePromptText(text: string): string {
+    return text
+      .replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, '[CPF]')
+      .replace(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g, '[CNPJ]')
+      .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[EMAIL]')
+      .replace(/\b\d{10,}\b/g, '[NUM_CONTA]')
+      .trim();
+  }
+
+  /** Constrói range de datas em UTC para evitar drift de timezone no comparativo com @db.Date */
+  private monthRange(year: number, month: number) {
+    const startDate = new Date(Date.UTC(year, month - 1, 1));
+    const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+    return { startDate, endDate };
   }
 
   /**
    * Módulo 1: Análise Gastos Fixos vs. Variáveis (Regra 50-30-20)
    */
-  async getRule503020(userId: string, month: number, year: number, token?: string) {
-    const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
-    const lastDay = new Date(year, month, 0).getDate();
-    const endDate = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+  async getRule503020(userId: string, month: number, year: number) {
+    const { startDate, endDate } = this.monthRange(year, month);
 
     this.logger?.debug({ userId, startDate, endDate }, `Querying 50-30-20 rule data`);
 
-    const client = token ? getUserSupabase(token) : supabase;
-
-    const { data: transactions, error } = await client
-      .from('transactions')
-      .select('id, amount, type, category, sub_category, transaction_date')
-      .eq('user_id', userId)
-      .gte('transaction_date', startDate)
-      .lte('transaction_date', endDate);
+    const transactions = await prisma.transaction.findMany({
+      where: {
+        userId,
+        billingDate: { gte: startDate, lte: endDate },
+      },
+      select: {
+        id: true, amount: true, type: true, transactionDate: true,
+        category: { select: { ruleType: true } },
+        subCategory: { select: { ruleType: true } },
+      }
+    });
 
     this.logger?.debug({ count: transactions?.length || 0 }, `Transactions retrieved`);
     if (!transactions || transactions.length === 0) {
       this.logger?.info({ userId }, `No transactions found for period`);
     }
-
-    if (error) throw error;
-
-    const mapping = {
-      ESSENTIAL: ['Moradia', 'Saúde', 'Educação', 'Supermercado', 'Combustível', 'Transporte'],
-      LIFESTYLE: ['Restaurante', 'Delivery/Lanches', 'Café/Padaria', 'Lazer/Entretenimento', 'Compras', 'Uber/99'],
-      FINANCIAL_GOALS: ['Financeiro', 'Investimentos', 'Empréstimos/Parcelas']
-    };
 
     let totalIncome = 0;
     let essential = 0;
@@ -55,17 +69,12 @@ export class AnalyticsService {
       if (tx.type === 'income') {
         totalIncome += amount;
       } else {
-        const cat = tx.category;
-        const sub = tx.sub_category;
-
-        if (mapping.ESSENTIAL.includes(cat) || (sub && mapping.ESSENTIAL.includes(sub))) {
+        const ruleType = tx.category?.ruleType ?? tx.subCategory?.ruleType ?? null;
+        if (ruleType === 'ESSENTIAL') {
           essential += amount;
-        } else if (mapping.LIFESTYLE.includes(cat) || (sub && mapping.LIFESTYLE.includes(sub))) {
-          lifestyle += amount;
-        } else if (mapping.FINANCIAL_GOALS.includes(cat) || (sub && mapping.FINANCIAL_GOALS.includes(sub))) {
+        } else if (ruleType === 'FINANCIAL_GOALS') {
           savings += amount;
         } else {
-          // Default to lifestyle for unknown expenses
           lifestyle += amount;
         }
       }
@@ -76,31 +85,32 @@ export class AnalyticsService {
     const savingsPercent = totalIncome > 0 ? (savings / totalIncome) * 100 : 0;
 
     return {
-      total_income: Math.round(totalIncome * 100) / 100,
-      essential_percent: Math.round(essentialPercent),
-      lifestyle_percent: Math.round(lifestylePercent),
-      savings_percent: Math.round(savingsPercent)
+      totalIncome: Math.round(totalIncome * 100) / 100,
+      essentialPercent: Math.round(essentialPercent),
+      lifestylePercent: Math.round(lifestylePercent),
+      savingsPercent: Math.round(savingsPercent)
     };
   }
 
   /**
    * Módulo 2: Relatório de Recorrências e Assinaturas (SaaS Hunter)
    */
-  async getSaaSHunter(userId: string, token?: string) {
+  async getSaaSHunter(userId: string) {
     const ninetyDaysAgo = new Date();
     ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
 
-    const client = token ? getUserSupabase(token) : supabase;
-
-    const { data: transactions, error } = await client
-      .from('transactions')
-      .select('id, description, amount, transaction_date')
-      .eq('user_id', userId)
-      .eq('type', 'expense')
-      .gte('transaction_date', ninetyDaysAgo.toISOString())
-      .order('transaction_date', { ascending: false });
-
-    if (error) throw error;
+    const transactions = await prisma.transaction.findMany({
+      where: {
+        userId,
+        type: 'expense',
+        transactionDate: {
+          gte: ninetyDaysAgo
+        }
+      },
+      select: { id: true, description: true, amount: true, transactionDate: true },
+      orderBy: { transactionDate: 'desc' },
+      take: SAAS_HUNTER_TRANSACTION_LIMIT
+    });
 
     const subscriptions: Record<string, any[]> = {};
 
@@ -114,7 +124,7 @@ export class AnalyticsService {
       if (!subscriptions[normalizedDescription]) subscriptions[normalizedDescription] = [];
       subscriptions[normalizedDescription].push({
         ...tx,
-        date: parseISO(tx.transaction_date),
+        date: tx.transactionDate,
         amount: Number(tx.amount)
       });
     }
@@ -160,8 +170,8 @@ export class AnalyticsService {
 
         result.push({
           name,
-          last_amount: last.amount,
-          next_expected_date: nextExpectedDate.toISOString().split('T')[0],
+          lastAmount: last.amount,
+          nextExpectedDate: nextExpectedDate.toISOString().split('T')[0],
           status: hasIncreased ? 'increased' : hasDuplicate ? 'duplicate' : 'active'
         });
       }
@@ -173,75 +183,144 @@ export class AnalyticsService {
   /**
    * Módulo 3: Comparativo Orçado vs. Realizado (Variance Analysis)
    */
-  async getBudgetVariance(userId: string, month: number, year: number, token?: string) {
-    const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
-    const lastDay = new Date(year, month, 0).getDate();
-    const endDate = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+  async getBudgetVariance(userId: string, month: number, year: number) {
+    const { startDate, endDate } = this.monthRange(year, month);
 
-    const client = token ? getUserSupabase(token) : supabase;
-
-    // 1. Busch Budgets
-    const { data: budgets, error: budgetError } = await client
-      .from('budgets')
-      .select('category, monthly_limit')
-      .eq('user_id', userId);
-
-    if (budgetError) throw budgetError;
+    // 1. Busca orçamentos com nome da categoria
+    const budgets = await prisma.budget.findMany({
+      where: { userId, month, year },
+      select: { monthlyLimit: true, category: { select: { id: true, name: true } } }
+    });
 
     // 2. Busca gastos reais (expense) no mês
-    const { data: expenses, error: expenseError } = await client
-      .from('transactions')
-      .select('category, amount')
-      .eq('user_id', userId)
-      .eq('type', 'expense')
-      .gte('transaction_date', startDate)
-      .lte('transaction_date', endDate);
+    const expenses = await prisma.transaction.findMany({
+      where: {
+        userId,
+        type: 'expense',
+        billingDate: { gte: startDate, lte: endDate },
+      },
+      select: { amount: true, category: { select: { name: true } } }
+    });
 
-    if (expenseError) throw expenseError;
-
-    // 3. Agrega gastos reais por categoria
+    // 3. Agrega gastos reais por nome de categoria
     const actualSpent: Record<string, number> = {};
     for (const ex of expenses ?? []) {
-      actualSpent[ex.category] = (actualSpent[ex.category] || 0) + Number(ex.amount);
+      const catName = ex.category?.name ?? 'Outros';
+      actualSpent[catName] = (actualSpent[catName] || 0) + Number(ex.amount);
     }
 
     // 4. Constrói Variância
     return (budgets ?? []).map(b => {
-      const spent = actualSpent[b.category] || 0;
-      const remaining = Number(b.monthly_limit) - spent;
+      const catName = b.category?.name ?? 'Outros';
+      const spent = actualSpent[catName] || 0;
+      const remaining = Number(b.monthlyLimit) - spent;
       return {
-        category: b.category,
-        budget_limit: Number(b.monthly_limit),
-        actual_spent: Math.round(spent * 100) / 100,
+        category: catName,
+        categoryId: b.category?.id,
+        budgetLimit: Number(b.monthlyLimit),
+        actualSpent: Math.round(spent * 100) / 100,
         remaining: Math.round(remaining * 100) / 100,
-        variance_amount: Math.round(Math.abs(remaining) * 100) / 100,
-        variance_percentage: Number(b.monthly_limit) > 0 ? (spent / Number(b.monthly_limit)) * 100 : 0,
-        is_over_budget: spent > Number(b.monthly_limit)
+        varianceAmount: Math.round(Math.abs(remaining) * 100) / 100,
+        variancePercentage: Number(b.monthlyLimit) > 0 ? (spent / Number(b.monthlyLimit)) * 100 : 0,
+        isOverBudget: spent > Number(b.monthlyLimit)
       };
     });
   }
 
   /**
+   * Módulo 3.1: Gastos por Orçamento (Formato Record para UI)
+   */
+  async getBudgetSpending(userId: string, month: number, year: number) {
+    const { startDate, endDate } = this.monthRange(year, month);
+
+    const expenses = await prisma.transaction.findMany({
+      where: {
+        userId,
+        type: 'expense',
+        billingDate: { gte: startDate, lte: endDate },
+      },
+      select: { amount: true, category: { select: { name: true } } }
+    });
+
+    const spending: Record<string, number> = {};
+    for (const ex of expenses ?? []) {
+      const catName = ex.category?.name ?? 'Outros';
+      spending[catName] = (spending[catName] || 0) + Number(ex.amount);
+    }
+    return spending;
+  }
+
+  /**
+   * Módulo 5: Resumo de Fluxo de Caixa (Últimos 6 meses)
+   */
+  async getSummary(userId: string) {
+    const results = [];
+    const now = new Date();
+
+    for (let i = 5; i >= 0; i--) {
+      const date = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const month = date.getMonth() + 1;
+      const year = date.getFullYear();
+      const monthName = date.toLocaleString('pt-BR', { month: 'short' });
+
+      const { startDate, endDate } = this.monthRange(year, month);
+
+      const transactions = await prisma.transaction.findMany({
+        where: {
+          userId,
+          billingDate: { gte: startDate, lte: endDate },
+        },
+        select: { amount: true, type: true }
+      });
+
+      let income = 0;
+      let expenses = 0;
+
+      for (const tx of transactions ?? []) {
+        if (tx.type === 'income') income += Number(tx.amount);
+        else expenses += Number(tx.amount);
+      }
+
+      results.push({
+        month: monthName.charAt(0).toUpperCase() + monthName.slice(1).replace('.', ''),
+        income: Math.round(income),
+        expenses: Math.round(expenses)
+      });
+    }
+
+    return results;
+  }
+
+  /**
    * Módulo 4: Geração de Insights com Gemini AI
    */
-  async generateAIInsights(userId: string, token?: string) {
-    const client = token ? getUserSupabase(token) : supabase;
-
+  async generateAIInsights(userId: string) {
     // 1. Gather all necessary data
-    const month = new Date().getMonth() - 1;
+    const month = new Date().getMonth() + 1; // getMonth is 0-indexed, but our params are 1-indexed
     const year = new Date().getFullYear();
 
-    const [rule503020, saas, variance, { data: transactions }] = await Promise.all([
-      this.getRule503020(userId, month, year, token),
-      this.getSaaSHunter(userId, token),
-      this.getBudgetVariance(userId, month, year, token),
-      client
-        .from('transactions')
-        .select('description, amount, type, category, transaction_date')
-        .eq('user_id', userId)
-        .order('transaction_date', { ascending: false })
-        .limit(70)
+    const [rule503020, saas, variance, rawTransactions] = await Promise.all([
+      this.getRule503020(userId, month, year),
+      this.getSaaSHunter(userId),
+      this.getBudgetVariance(userId, month, year),
+      prisma.transaction.findMany({
+        where: { userId },
+        select: {
+          description: true, amount: true, type: true, transactionDate: true,
+          category: { select: { name: true } },
+        },
+        orderBy: { transactionDate: 'desc' },
+        take: 70
+      })
     ]);
+
+    const transactions = rawTransactions.map(tx => ({
+      description: this.sanitizePromptText(tx.description),
+      amount: Number(tx.amount),
+      type: tx.type,
+      category: tx.category?.name ?? 'Outros',
+      transactionDate: tx.transactionDate,
+    }));
 
     // 2. Prepare the context for Gemini
     const context = {
@@ -268,47 +347,218 @@ export class AnalyticsService {
     `;
 
     try {
-      const { text: responseText, provider } = await aiAdapter.generate(prompt);
+      const { text: responseText, provider } = await aiAdapter.generate(prompt, { format: 'json' });
       this.logger?.info({ provider }, `AI insights generated`);
 
       // Limpa possíveis marcações de markdown do JSON
-      const jsonContent = responseText.replace(/```json|```/g, '').trim();
+      const jsonContent = responseText.replace(/\`\`\`json|\`\`\`/g, '').trim();
 
-      const insights = JSON.parse(jsonContent);
+      const insights = aiInsightPayloadSchema.parse(JSON.parse(jsonContent));
 
       // 3. Persist to Database
       // Clear old insights first
-      await client.from('ai_insights').delete().eq('user_id', userId);
+      await prisma.aiInsight.deleteMany({
+        where: { userId }
+      });
 
       // Insert new ones
       const toInsert = insights.map((ins: any) => ({
-        user_id: userId,
+        userId: userId,
         title: ins.title,
         description: ins.description,
-        savings_amount: ins.savingsAmount || 0,
+        savingsAmount: ins.savingsAmount || 0,
         type: ins.type || 'tip'
       }));
 
-      const { data, error } = await client.from('ai_insights').insert(toInsert).select();
-      if (error) throw error;
+      await prisma.aiInsight.createMany({
+        data: toInsert
+      });
 
-      return data;
+      const data = await prisma.aiInsight.findMany({
+        where: { userId }
+      });
+
+      return data.map(d => ({
+        ...d,
+        savings_amount: Number(d.savingsAmount),
+        created_at: d.createdAt
+      }));
     } catch (err) {
       this.logger?.error({ error: err }, 'Failed to generate AI insights');
       throw new Error('Falha ao gerar insights com IA');
     }
   }
 
-  async getAIInsights(userId: string, token?: string) {
-    const client = token ? getUserSupabase(token) : supabase;
-    const { data, error } = await client
-      .from('ai_insights')
-      .select('*')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false });
+  async getAIInsights(userId: string) {
+    const data = await prisma.aiInsight.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' }
+    });
 
-    if (error) throw error;
-    return data;
+    return data.map(d => ({
+      ...d,
+      savingsAmount: Number(d.savingsAmount),
+      createdAt: d.createdAt
+    }));
+  }
+
+  /**
+   * Overview Consolidado: todos os dados da tela de análise em uma única chamada
+   */
+  async getOverview(userId: string, month: number, year: number) {
+    const { startDate, endDate } = this.monthRange(year, month);
+
+    // Queries paralelas: transações do período, orçamentos e SaaS hunter
+    const [periodTxs, budgets, saasAnalysis] = await Promise.all([
+      prisma.transaction.findMany({
+        where: { userId, billingDate: { gte: startDate, lte: endDate } },
+        select: {
+          amount: true, type: true, account: true,
+          category: { select: { id: true, name: true, ruleType: true } },
+          subCategory: { select: { id: true, name: true, ruleType: true } },
+        }
+      }),
+      prisma.budget.findMany({
+        where: { userId, month, year },
+        select: { monthlyLimit: true, category: { select: { id: true, name: true } } }
+      }),
+      this.getSaaSHunter(userId)
+    ]);
+
+    // ── Agregações base ────────────────────────────────────────────────────────
+    let totalSpent = 0;
+    let totalIncome = 0;
+    let essential = 0;
+    let lifestyle = 0;
+    let savings = 0;
+
+    const categoryMap: Record<string, number> = {};
+    const subcategoryMap: Record<string, { amount: number; category: string }> = {};
+    const institutionMap: Record<string, number> = {};
+
+    for (const tx of periodTxs) {
+      const amount = Number(tx.amount);
+
+      if (tx.type === 'income') {
+        totalIncome += amount;
+        continue;
+      }
+
+      totalSpent += amount;
+
+      // 50-30-20 via ruleType do banco
+      const ruleType = tx.category?.ruleType ?? tx.subCategory?.ruleType ?? null;
+      if (ruleType === 'ESSENTIAL') {
+        essential += amount;
+      } else if (ruleType === 'FINANCIAL_GOALS') {
+        savings += amount;
+      } else {
+        lifestyle += amount;
+      }
+
+      // Por categoria
+      const cat = tx.category?.name ?? 'Outros';
+      categoryMap[cat] = (categoryMap[cat] || 0) + amount;
+
+      // Por subcategoria
+      const sub = tx.subCategory?.name;
+      if (sub) {
+        if (!subcategoryMap[sub]) subcategoryMap[sub] = { amount: 0, category: cat };
+        subcategoryMap[sub].amount += amount;
+      }
+
+      // Por instituição
+      const institution = tx.account || 'Não informado';
+      institutionMap[institution] = (institutionMap[institution] || 0) + amount;
+    }
+
+    // ── Regra 50-30-20 ────────────────────────────────────────────────────────
+    const essentialPercent = totalIncome > 0 ? (essential / totalIncome) * 100 : 0;
+    const lifestylePercent = totalIncome > 0 ? (lifestyle / totalIncome) * 100 : 0;
+    const savingsPercent = totalIncome > 0 ? (savings / totalIncome) * 100 : 0;
+
+    const financialRule = {
+      totalIncome: Math.round(totalIncome * 100) / 100,
+      essential: Math.round(essential * 100) / 100,
+      lifestyle: Math.round(lifestyle * 100) / 100,
+      savings: Math.round(savings * 100) / 100,
+      essentialPercent: Math.round(essentialPercent * 10) / 10,
+      lifestylePercent: Math.round(lifestylePercent * 10) / 10,
+      savingsPercent: Math.round(savingsPercent * 10) / 10
+    };
+
+    // ── Meta de saúde financeira ───────────────────────────────────────────────
+    const essentialOk = essentialPercent <= 50;
+    const lifestyleOk = lifestylePercent <= 30;
+    const savingsOk = savingsPercent >= 20;
+    const healthScore = (essentialOk ? 33 : Math.max(0, 33 - Math.round((essentialPercent - 50) / 2)))
+      + (lifestyleOk ? 33 : Math.max(0, 33 - Math.round((lifestylePercent - 30) / 2)))
+      + (savingsOk ? 34 : Math.max(0, Math.round((savingsPercent / 20) * 34)));
+
+    const healthGoal = {
+      score: Math.min(100, Math.max(0, healthScore)),
+      status: healthScore >= 80 ? 'excellent' : healthScore >= 60 ? 'good' : healthScore >= 40 ? 'warning' : 'critical' as string,
+      details: { essentialOk, lifestyleOk, savingsOk }
+    };
+
+    // ── Acurácia do orçamento ──────────────────────────────────────────────────
+    const budgetAccuracy = budgets.map(b => {
+      const catName = b.category?.name ?? 'Outros';
+      const spent = categoryMap[catName] || 0;
+      const limit = Number(b.monthlyLimit);
+      const remaining = limit - spent;
+      return {
+        category: catName,
+        categoryId: b.category?.id,
+        budgetLimit: limit,
+        actualSpent: Math.round(spent * 100) / 100,
+        remaining: Math.round(remaining * 100) / 100,
+        varianceAmount: Math.round(Math.abs(remaining) * 100) / 100,
+        variancePercentage: limit > 0 ? Math.round((spent / limit) * 1000) / 10 : 0,
+        isOverBudget: spent > limit
+      };
+    });
+
+    // ── Gastos por categoria ───────────────────────────────────────────────────
+    const spendingByCategory = Object.entries(categoryMap)
+      .map(([category, amount]) => ({
+        category,
+        amount: Math.round(amount * 100) / 100,
+        percentage: totalSpent > 0 ? Math.round((amount / totalSpent) * 1000) / 10 : 0
+      }))
+      .sort((a, b) => b.amount - a.amount);
+
+    // ── Top subcategorias ──────────────────────────────────────────────────────
+    const topSubcategories = Object.entries(subcategoryMap)
+      .map(([subcategory, { amount, category }]) => ({
+        subcategory,
+        category,
+        amount: Math.round(amount * 100) / 100,
+        percentage: totalSpent > 0 ? Math.round((amount / totalSpent) * 1000) / 10 : 0
+      }))
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 10);
+
+    // ── Gastos por instituição ─────────────────────────────────────────────────
+    const spendingByInstitution = Object.entries(institutionMap)
+      .map(([institution, amount]) => ({
+        institution,
+        amount: Math.round(amount * 100) / 100,
+        percentage: totalSpent > 0 ? Math.round((amount / totalSpent) * 1000) / 10 : 0
+      }))
+      .sort((a, b) => b.amount - a.amount);
+
+    return {
+      period: { month, year },
+      totalSpent: Math.round(totalSpent * 100) / 100,
+      totalIncome: Math.round(totalIncome * 100) / 100,
+      financialRule,
+      healthGoal,
+      saasAnalysis,
+      budgetAccuracy,
+      spendingByCategory,
+      topSubcategories,
+      spendingByInstitution
+    };
   }
 }
-

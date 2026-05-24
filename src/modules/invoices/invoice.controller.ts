@@ -1,23 +1,31 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { InvoiceParserService } from './invoice.parser.service';
-import { TransactionAIService, ExistingCategory } from '../transactions/transactions.ai.service';
-import { getUserSupabase, supabase } from '../../lib/supabase';
-import { getLogger } from '../../lib/logger-instance';
-import { DEFAULT_CATEGORIES } from '../transactions/categories';
+import { TransactionAIService } from '../transactions/transactions.ai.service';
+import { CategoryService } from '../categories/category.service';
+import { runWithLogContextAsync } from '../../lib/logger-instance';
+import { prisma } from '../../lib/prisma';
 
 let parserService: InvoiceParserService | null = null;
 let aiService: TransactionAIService | null = null;
+let categoryService: CategoryService | null = null;
 
 function getParserService() {
   if (!parserService) {
-    parserService = new InvoiceParserService(getLogger());
+    parserService = new InvoiceParserService();
   }
   return parserService;
 }
 
+function getCategoryService() {
+  if (!categoryService) {
+    categoryService = new CategoryService();
+  }
+  return categoryService;
+}
+
 function getAIService() {
   if (!aiService) {
-    aiService = new TransactionAIService(getLogger());
+    aiService = new TransactionAIService();
   }
   return aiService;
 }
@@ -30,14 +38,25 @@ export class InvoiceController {
    * extrai as transações usando regex/pdf-parse, categoriza via esquema híbrido
    * (Histórico + Cache + IA), e retorna o JSON das transações para revisão no frontend.
    *
-   * Não salva nada no banco — o frontend salva no Supabase após revisão.
+   * Não salva nada no banco — o frontend salva no banco após revisão.
    */
   static async parse(request: FastifyRequest, reply: FastifyReply) {
-    const { sub: userId, token } = request.user as { sub: string, token: string };
-    const client = token ? getUserSupabase(token) : supabase;
+    const { sub: userId } = request.user as { sub: string };
+
+    const consent = await prisma.userConsent.findUnique({
+      where: { userId },
+      select: { aiProcessing: true },
+    });
+
+    if (consent?.aiProcessing === false) {
+      return reply.status(403).send({
+        message: 'O processamento de dados por IA está desativado nas suas configurações de privacidade.',
+        code: 'AI_PROCESSING_DISABLED',
+      });
+    }
 
     request.log.info(
-      { userId, hasToken: !!token, contentType: request.headers['content-type'] },
+      { userId, contentType: request.headers['content-type'] },
       'Invoice parse request received'
     );
 
@@ -52,15 +71,6 @@ export class InvoiceController {
     if (!data) {
       return reply.status(400).send({ message: 'Nenhum arquivo encontrado no campo "file".' });
     }
-
-    const allowedMimetypes = [
-      'application/pdf',
-      'text/csv',
-      'application/csv',
-      'text/plain',
-      'application/vnd.ms-excel',
-      'application/octet-stream',
-    ];
 
     const fileBuffer = await data.toBuffer();
 
@@ -78,8 +88,7 @@ export class InvoiceController {
     } catch (err: any) {
       request.log.error({ err }, 'Erro ao parsear arquivo');
       return reply.status(422).send({
-        message: 'Não foi possível extrair transações do arquivo. Verifique o formato.',
-        detail: err?.message
+        message: 'Não foi possível extrair transações do arquivo. Verifique o formato.'
       });
     }
 
@@ -89,28 +98,21 @@ export class InvoiceController {
       });
     }
 
-    // Busca categorias do usuário (incluindo hierarquia) para a IA escolher
-    const { data: userCategories } = await client
-      .from('categories')
-      .select('id, name, parent_id')
-      .eq('user_id', userId);
-
-    const categoriesToUse: ExistingCategory[] = (userCategories && userCategories.length > 0)
-      ? userCategories as ExistingCategory[]
-      : DEFAULT_CATEGORIES;
+    const categoriesToUse = await getCategoryService().findAll(userId);
 
     // Converte para o formato esperado pelo categorizeTransactionsBatch
     const transactionsToCategorize = extractedTransactions.map(tx => ({
       description: tx.rawDescription,
       amount: tx.rawAmount, // em centavos
-      date: tx.date
+      date: tx.date,
+      type: tx.type // 'expense' ou 'income'
     }));
 
     // Categoriza em lote usando o serviço otimizado
     const categorizedResults = await getAIService().categorizeTransactionsBatch(
       transactionsToCategorize,
       userId,
-      client,
+      null,
       categoriesToUse
     );
 
@@ -120,6 +122,8 @@ export class InvoiceController {
       amount: res.amount / 100, // converte centavos para reais
       date: res.date,
       type: res.type,
+      categoryId: res.categoryId ?? null,
+      subCategoryId: res.subCategoryId ?? null,
       category: res.categoryName,
       subCategory: res.subCategoryName,
       confidence: res.confidence,

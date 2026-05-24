@@ -4,6 +4,8 @@ import { TransactionController } from './transaction.controller';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { listTransactionsSchema, transactionSchema, updateTransactionSchema, bulkTransactionSchema } from './transaction.schema';
+import { checkFeature } from '../../middlewares/check-feature';
+import { FEATURE_KEYS } from '../../lib/feature-keys';
 
 export async function transactionRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
@@ -22,6 +24,7 @@ export async function transactionRoutes(app: FastifyInstance) {
   }, TransactionController.list);
 
   typedApp.post('/upload', {
+    preHandler: [checkFeature(FEATURE_KEYS.AI_CATEGORIZATION)],
     config: {
       rateLimit: {
         max: 10,
@@ -31,7 +34,7 @@ export async function transactionRoutes(app: FastifyInstance) {
     schema: {
       tags: ['Transactions'],
       summary: 'Upload de extrato/fatura',
-      description: 'Envia PDF/CSV para extração e categorização via IA. Rate limit: 10 req/hora.',
+      description: '**Requer plano Pro ou Família.** Envia PDF/CSV para extração e categorização via IA. Rate limit: 10 req/hora.',
       security: [{ bearerAuth: [] }],
     }
   }, TransactionController.upload);

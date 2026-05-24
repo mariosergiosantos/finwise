@@ -2,6 +2,8 @@ import { FastifyInstance } from 'fastify';
 import { InvoiceController } from './invoice.controller';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { checkFeature } from '../../middlewares/check-feature';
+import { FEATURE_KEYS } from '../../lib/feature-keys';
 
 /**
  * Rotas de importação de faturas.
@@ -14,10 +16,11 @@ export async function invoiceRoutes(app: FastifyInstance) {
   
   typedApp.addHook('onRequest', verifyJWT);
   typedApp.post('/parse', {
+    preHandler: [checkFeature(FEATURE_KEYS.INVOICE_PARSING)],
     schema: {
       tags: ['Invoices'],
       summary: 'Parsear fatura (PDF/CSV)',
-      description: 'Realiza parse de extrato sem persistência; retorna preview das transações.',
+      description: '**Requer plano Pro ou Família.** Realiza parse de extrato sem persistência; retorna preview das transações.',
       security: [{ bearerAuth: [] }],
     }
   }, InvoiceController.parse);

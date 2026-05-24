@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, PlanType } from '@prisma/client';
@@ -8,8 +7,9 @@ const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
-  console.log('Seeding plans...');
+  console.log('🌱 Seeding plans...');
 
+  // ── FREE — R$ 0/mês ─────────────────────────────────────────────────────────
   const freePlan = await prisma.plan.upsert({
     where: { type: PlanType.FREE },
     create: {
@@ -29,18 +29,18 @@ async function main() {
       name: 'Gratuito',
       price: 0,
       description: 'Controle financeiro essencial sem custo.',
-      isActive: true,
     },
   });
-  console.log(`FREE plan: ${freePlan.id}`);
+  console.log(`✅ FREE plan: ${freePlan.id}`);
 
+  // ── PRO — R$ 29/mês ─────────────────────────────────────────────────────────
   const proPlan = await prisma.plan.upsert({
     where: { type: PlanType.PRO },
     create: {
-      name: 'Pro',
+      name: 'Pro ✦',
       type: PlanType.PRO,
       price: 29,
-      description: 'Controle completo com IA, importa\u00E7\u00F5es ilimitadas e an\u00E1lises avan\u00E7adas.',
+      description: 'Controle completo com IA, importações ilimitadas e análises avançadas.',
       isActive: true,
       features: {
         create: [
@@ -53,21 +53,21 @@ async function main() {
       },
     },
     update: {
-      name: 'Pro',
+      name: 'Pro ✦',
       price: 29,
-      description: 'Controle completo com IA, importa\u00E7\u00F5es ilimitadas e an\u00E1lises avan\u00E7adas.',
-      isActive: true,
+      description: 'Controle completo com IA, importações ilimitadas e análises avançadas.',
     },
   });
-  console.log(`PRO plan: ${proPlan.id}`);
+  console.log(`✅ PRO plan: ${proPlan.id}`);
 
+  // ── FAMILY — R$ 49/mês ──────────────────────────────────────────────────────
   const familyPlan = await prisma.plan.upsert({
     where: { type: PlanType.FAMILY },
     create: {
-      name: 'Fam\u00EDlia',
+      name: 'Família',
       type: PlanType.FAMILY,
       price: 49,
-      description: 'Tudo do Pro para at\u00E9 4 membros da fam\u00EDlia.',
+      description: 'Tudo do Pro para até 4 membros da família.',
       isActive: true,
       features: {
         create: [
@@ -81,23 +81,19 @@ async function main() {
       },
     },
     update: {
-      name: 'Fam\u00EDlia',
+      name: 'Família',
       price: 49,
-      description: 'Tudo do Pro para at\u00E9 4 membros da fam\u00EDlia.',
-      isActive: true,
+      description: 'Tudo do Pro para até 4 membros da família.',
     },
   });
-  console.log(`FAMILY plan: ${familyPlan.id}`);
+  console.log(`✅ FAMILY plan: ${familyPlan.id}`);
 
-  console.log('Seed complete.');
+  console.log('🌱 Seed complete.');
 }
 
 main()
-  .catch((error) => {
-    console.error(error);
+  .catch((e) => {
+    console.error(e);
     process.exit(1);
   })
-  .finally(async () => {
-    await prisma.$disconnect();
-    await pool.end();
-  });
+  .finally(() => prisma.$disconnect());

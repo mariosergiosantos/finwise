@@ -3,6 +3,8 @@ import { AnalyticsController } from './analytics.controller';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { analyticsQuerySchema } from './analytics.schema';
+import { checkFeature } from '../../middlewares/check-feature';
+import { FEATURE_KEYS } from '../../lib/feature-keys';
 
 /**
  * Registra rotas para BI e Analytics.
@@ -13,6 +15,9 @@ export async function analyticsRoutes(app: FastifyInstance) {
 
   // Configura interceptação via Owner-Only access
   typedApp.addHook('onRequest', verifyJWT);
+
+  // Todos os endpoints de analytics requerem plano Pro ou Família
+  typedApp.addHook('preHandler', checkFeature(FEATURE_KEYS.ADVANCED_ANALYTICS));
 
   // Endpoint: Análise Gastos Fixos vs. Variáveis (Regra 50-30-20)
   typedApp.get('/financial-rule', {

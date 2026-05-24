@@ -1,13 +1,11 @@
-// src/lib/feature-keys.ts
-
-/** Chaves de features do sistema de planos. */
+/** Chaves de features do sistema de planos de assinatura. */
 export const FEATURE_KEYS = {
   // Limites de quantidade (verificados nos services de domínio)
   TRANSACTIONS_PER_MONTH: 'transactions_per_month',
   BUDGETS_ACTIVE: 'budgets_active',
   FAMILY_MEMBERS: 'family_members',
 
-  // Features booleanas (bloqueiam a rota inteira via checkFeature)
+  // Features booleanas (bloqueiam a rota inteira via checkFeature middleware)
   AI_CATEGORIZATION: 'ai_categorization',
   INVOICE_PARSING: 'invoice_parsing',
   ADVANCED_ANALYTICS: 'advanced_analytics',

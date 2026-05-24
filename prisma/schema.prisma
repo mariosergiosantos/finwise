@@ -408,6 +408,8 @@ model TransactionCache {
   @@map("transaction_cache")
 }
 
+// ─── Subscription / Plans ──────────────────────────────────────────────────────
+
 enum PlanType {
   FREE
   PRO

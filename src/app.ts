@@ -31,6 +31,7 @@ import { importedFileRoutes } from './modules/imported-files/imported-file.route
 import { categoryRoutes } from './modules/categories/category.routes';
 import { institutionRoutes } from './modules/institutions/institution.routes';
 import { privacyRoutes } from './modules/privacy/privacy.routes';
+import { subscriptionRoutes } from './modules/subscriptions/subscription.routes';
 
 export const app = fastify({
   logger: pinoConfig
@@ -124,6 +125,7 @@ app.register(swagger, {
       { name: 'Categories', description: 'Gestão de categorias e subcategorias' },
       { name: 'Institutions', description: 'Gestão de instituições financeiras do usuário' },
       { name: 'Privacy', description: 'Consentimentos LGPD, exportação e exclusão de dados' },
+      { name: 'Subscriptions', description: 'Planos de assinatura, trial e grupo familiar' },
     ],
     components: {
       securitySchemes: {
@@ -189,6 +191,7 @@ app.register(importedFileRoutes, { prefix: '/imported-files' });
 app.register(categoryRoutes, { prefix: '/categories' });
 app.register(institutionRoutes, { prefix: '/institutions' });
 app.register(privacyRoutes);
+app.register(subscriptionRoutes);
 
 app.setErrorHandler((error, _, reply) => {
   const err = error as any;

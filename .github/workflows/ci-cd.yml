@@ -30,11 +30,13 @@ on:
 #   contents: write        → criar tags e GitHub Releases (job: release)
 #   pull-requests: read    → ler títulos dos PRs para o changelog automático
 #   security-events: write → upload de relatórios SARIF no GitHub Security tab
+#   id-token: write        → necessário para OIDC com AWS (alternativa às chaves de acesso)
 permissions:
   contents: write
   pull-requests: read
   security-events: write
   packages: write
+  id-token: write
 
 # ── VARIÁVEIS DE AMBIENTE GLOBAIS ───────────────────────────────────────────
 env:
@@ -103,8 +105,11 @@ jobs:
       - name: Build (Vite/TypeScript)
         run: npm run build
 
-      # ── 7. Testes unitários com cobertura ─────────────────────────
-      - name: Testes Unitários + Cobertura (Vitest)
+      # ── 7. Testes unitários + gate de cobertura mínima ────────────
+      # O vitest.config.ts define thresholds: statements ≥ 90 %, lines ≥ 90 %.
+      # O Vitest sai com código 1 se qualquer threshold não for atingido,
+      # bloqueando CI automaticamente — nenhum script extra necessário.
+      - name: Testes Unitários + Cobertura ≥ 90 % (Vitest)
         run: npm run test:coverage
 
       # ── 8. Salvar relatório de cobertura como artefato ────────────
@@ -159,20 +164,42 @@ jobs:
       - name: Build (homologação)
         run: npm ci && npm run build
 
-      # ── Step de deploy para homologação ──────────────────────────
-      # Configure o comando do seu provedor para o ambiente de staging:
-      #
-      #   Vercel  → vercel deploy --token ${{ secrets.VERCEL_TOKEN }}
-      #   Netlify → netlify deploy --dir dist --auth ${{ secrets.NETLIFY_TOKEN }}
-      #   Render  → curl -s -X POST "${{ secrets.RENDER_STAGING_DEPLOY_HOOK_URL }}"
-      - name: Deploy Staging (configure seu provedor aqui)
+      # ── Credenciais AWS ───────────────────────────────────────────
+      # Opção A (recomendada): OIDC — sem segredos de longa duração.
+      #   Substitua aws-access-key-id/aws-secret-access-key por:
+      #     role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+      # Opção B: chaves de acesso IAM nos GitHub Secrets.
+      - name: Configurar credenciais AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # ── Deploy S3 — Homologação ───────────────────────────────────
+      # Estratégia de cache:
+      #   assets (JS/CSS/imagens) → imutáveis; Vite insere hash no nome do arquivo
+      #   index.html              → sem cache; garante que o cliente busque o manifest atual
+      - name: Deploy para S3 — homologação
         run: |
-          echo "✅ Artefatos gerados em: dist/"
-          echo "⚠️  Substitua este step pelo comando do seu provedor de nuvem (staging)."
-        env:
-          STAGING_DEPLOY_TOKEN: ${{ secrets.STAGING_DEPLOY_TOKEN }}
-          # VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          # RENDER_STAGING_DEPLOY_HOOK_URL: ${{ secrets.RENDER_STAGING_DEPLOY_HOOK_URL }}
+          aws s3 sync dist/ s3://${{ vars.STAGING_S3_BUCKET }} \
+            --delete \
+            --exclude "*.html" \
+            --cache-control "public,max-age=31536000,immutable"
+
+          aws s3 cp dist/index.html s3://${{ vars.STAGING_S3_BUCKET }}/index.html \
+            --cache-control "no-cache,no-store,must-revalidate" \
+            --content-type "text/html; charset=utf-8"
+
+      # ── Invalidação CloudFront (opcional) ────────────────────────
+      # Configure STAGING_CLOUDFRONT_DISTRIBUTION_ID em GitHub Variables
+      # se o bucket de homologação estiver atrás de uma distribuição CloudFront.
+      - name: Invalidar cache CloudFront — homologação
+        if: vars.STAGING_CLOUDFRONT_DISTRIBUTION_ID != ''
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ vars.STAGING_CLOUDFRONT_DISTRIBUTION_ID }} \
+            --paths "/*"
 
       - name: Notificação de sucesso
         run: |
@@ -274,22 +301,42 @@ jobs:
       - name: Build (produção)
         run: npm ci && npm run build
 
-      # ── Step de deploy parametrizado ─────────────────────────────
-      # Configure este step com o comando do seu provedor de nuvem:
-      #
-      #   Vercel  → vercel deploy --prod --token ${{ secrets.VERCEL_TOKEN }}
-      #   Netlify → netlify deploy --prod --dir dist --auth ${{ secrets.NETLIFY_TOKEN }}
-      #   Render  → curl -s -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
-      #   AWS S3  → aws s3 sync dist/ s3://${{ vars.S3_BUCKET }} --delete
-      - name: Deploy (configure seu provedor aqui)
+      # ── Credenciais AWS ───────────────────────────────────────────
+      # Opção A (recomendada): OIDC — sem segredos de longa duração.
+      #   Substitua aws-access-key-id/aws-secret-access-key por:
+      #     role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+      # Opção B: chaves de acesso IAM nos GitHub Secrets.
+      - name: Configurar credenciais AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # ── Deploy S3 — Produção ──────────────────────────────────────
+      # Estratégia de cache:
+      #   assets (JS/CSS/imagens) → imutáveis; Vite insere hash no nome do arquivo
+      #   index.html              → sem cache; garante que o cliente busque o manifest atual
+      - name: Deploy para S3 — produção
         run: |
-          echo "✅ Artefatos gerados em: dist/"
-          echo "⚠️  Substitua este step pelo comando do seu provedor de nuvem."
-        env:
-          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
-          # VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          # NETLIFY_TOKEN: ${{ secrets.NETLIFY_TOKEN }}
-          # RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          aws s3 sync dist/ s3://${{ vars.S3_BUCKET }} \
+            --delete \
+            --exclude "*.html" \
+            --cache-control "public,max-age=31536000,immutable"
+
+          aws s3 cp dist/index.html s3://${{ vars.S3_BUCKET }}/index.html \
+            --cache-control "no-cache,no-store,must-revalidate" \
+            --content-type "text/html; charset=utf-8"
+
+      # ── Invalidação CloudFront (opcional) ────────────────────────
+      # Configure CLOUDFRONT_DISTRIBUTION_ID em GitHub Variables
+      # se o bucket estiver atrás de uma distribuição CloudFront.
+      - name: Invalidar cache CloudFront — produção
+        if: vars.CLOUDFRONT_DISTRIBUTION_ID != ''
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }} \
+            --paths "/*"
 
       - name: Notificação de sucesso
         run: |

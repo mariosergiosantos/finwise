@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Prisma, TransactionType, TransactionStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { subscriptionService } from '../subscriptions/subscription.service';
@@ -48,10 +49,10 @@ export type UploadResult = {
 };
 
 export type Log = {
-  info: (data: any, msg?: string) => void;
-  debug: (data: any, msg?: string) => void;
-  warn: (data: any, msg?: string) => void;
-  error: (data: any, msg?: string) => void;
+  info: (data: unknown, msg?: string) => void;
+  debug: (data: unknown, msg?: string) => void;
+  warn: (data: unknown, msg?: string) => void;
+  error: (data: unknown, msg?: string) => void;
 };
 
 const NOOP_LOG: Log = { info: () => {}, debug: () => {}, warn: () => {}, error: () => {} };
@@ -146,7 +147,7 @@ export class TransactionService {
     const { page, limit, category_id, sub_category_id, account, status, month, year, search, type } = filters;
     const skip = (page - 1) * limit;
 
-    const where: any = { userId };
+    const where: Prisma.TransactionWhereInput = { userId };
 
     if (year && month) {
       const startDate = new Date(Date.UTC(year, month - 1, 1));
@@ -245,7 +246,7 @@ export class TransactionService {
   async summary(userId: string, filters: z.infer<typeof listTransactionsSchema>) {
     const { category_id, sub_category_id, account, status, month, year, search, type } = filters;
 
-    const where: any = { userId };
+    const where: Prisma.TransactionWhereInput = { userId };
 
     if (year && month) {
       const startDate = new Date(Date.UTC(year, month - 1, 1));
@@ -326,7 +327,7 @@ export class TransactionService {
         subCategoryId: categoryFields.subCategoryId,
         transactionDate: new Date(body.transactionDate),
         billingDate: new Date(body.billingDate ?? body.transactionDate),
-        status: body.status as any,
+        status: body.status as TransactionStatus,
         account: body.account,
       },
       include: {
@@ -400,7 +401,7 @@ export class TransactionService {
         subCategoryId: categoryFields.subCategoryId,
         transactionDate: new Date(tx.transactionDate),
         billingDate: new Date(tx.billingDate ?? tx.transactionDate),
-        status: tx.status as any,
+        status: tx.status as TransactionStatus,
         account: tx.account,
         importedFileId: importedFileId || tx.importedFileId,
       };
@@ -444,7 +445,7 @@ export class TransactionService {
         subCategoryId: categoryFields?.subCategoryId,
         transactionDate: body.transactionDate ? new Date(body.transactionDate) : undefined,
         billingDate: body.billingDate !== undefined ? new Date(body.billingDate) : undefined,
-        status: body.status as any,
+        status: body.status as TransactionStatus,
         account: body.account,
       },
       include: {
@@ -504,7 +505,7 @@ export class TransactionService {
     const categorized = await this.aiService.categorizeTransactionsBatch(
       extractedTransactions,
       userId,
-      null as any,
+      null,
       categories
     );
 
@@ -540,7 +541,7 @@ export class TransactionService {
           data: {
             userId,
             amount: Math.abs(trans.amount) / 100,
-            type: trans.type as any,
+            type: trans.type as TransactionType,
             transactionDate: txDate,
             billingDate: txDate,
             description: trans.description,

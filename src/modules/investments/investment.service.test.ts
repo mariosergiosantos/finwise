@@ -6,7 +6,7 @@ jest.mock('../../lib/prisma', () => ({
     investment: {
       findMany: jest.fn(),
       count: jest.fn(),
-      findUnique: jest.fn(),
+      findFirst: jest.fn(),
       create: jest.fn(),
       updateMany: jest.fn(),
       deleteMany: jest.fn(),
@@ -106,11 +106,11 @@ describe('InvestmentService', () => {
 
   describe('getById', () => {
     it('should return mapped investment when found', async () => {
-      (prisma.investment.findUnique as jest.Mock).mockResolvedValue(baseInvestment);
+      (prisma.investment.findFirst as jest.Mock).mockResolvedValue(baseInvestment);
 
       const result = await service.getById(MOCK_ID, USER_ID);
 
-      expect(prisma.investment.findUnique).toHaveBeenCalledWith({
+      expect(prisma.investment.findFirst).toHaveBeenCalledWith({
         where: { id: MOCK_ID, userId: USER_ID },
       });
       expect(result).not.toBeNull();
@@ -119,7 +119,7 @@ describe('InvestmentService', () => {
     });
 
     it('should return null when investment not found', async () => {
-      (prisma.investment.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.investment.findFirst as jest.Mock).mockResolvedValue(null);
 
       const result = await service.getById('nonexistent', USER_ID);
 
@@ -215,7 +215,7 @@ describe('InvestmentService', () => {
     it('should update and return mapped investment on success', async () => {
       const updatedRecord = { ...baseInvestment, name: 'Updated Name' };
       (prisma.investment.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
-      (prisma.investment.findUnique as jest.Mock).mockResolvedValue(updatedRecord);
+      (prisma.investment.findFirst as jest.Mock).mockResolvedValue(updatedRecord);
 
       const result = await service.update(MOCK_ID, USER_ID, { name: 'Updated Name' });
 
@@ -234,12 +234,12 @@ describe('InvestmentService', () => {
       const result = await service.update(MOCK_ID, USER_ID, { name: 'X' });
 
       expect(result).toEqual({ notFound: true });
-      expect(prisma.investment.findUnique).not.toHaveBeenCalled();
+      expect(prisma.investment.findFirst).not.toHaveBeenCalled();
     });
 
     it('should convert start_date and end_date strings to Date objects', async () => {
       (prisma.investment.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
-      (prisma.investment.findUnique as jest.Mock).mockResolvedValue(baseInvestment);
+      (prisma.investment.findFirst as jest.Mock).mockResolvedValue(baseInvestment);
 
       await service.update(MOCK_ID, USER_ID, {
         start_date: '2026-01-01',
@@ -253,7 +253,7 @@ describe('InvestmentService', () => {
       expect(updateCall.data.currentValue).toBe(5500);
     });
 
-    it('should map snake_case fields from findUnique result', async () => {
+    it('should map snake_case fields from findFirst result', async () => {
       const recordWithRateType = {
         ...baseInvestment,
         rateType: 'prefixed',
@@ -262,7 +262,7 @@ describe('InvestmentService', () => {
       };
 
       (prisma.investment.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
-      (prisma.investment.findUnique as jest.Mock).mockResolvedValue(recordWithRateType);
+      (prisma.investment.findFirst as jest.Mock).mockResolvedValue(recordWithRateType);
 
       const result = await service.update(MOCK_ID, USER_ID, { name: 'Updated' });
 

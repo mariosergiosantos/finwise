@@ -14,7 +14,7 @@ export interface MappedInvestment {
   institution: string | null;
   amount: number;
   currentValue: number;
-  current_value: unknown;
+  current_value: number | null;
   startDate: Date;
   start_date: Date;
   endDate: Date | null;
@@ -79,8 +79,8 @@ export class InvestmentService {
   }
 
   async getById(id: string, userId: string): Promise<MappedInvestment | null> {
-    const data = await prisma.investment.findUnique({
-      where: { id, userId } as any,
+    const data = await prisma.investment.findFirst({
+      where: { id, userId },
     });
 
     if (!data) return null;
@@ -132,7 +132,7 @@ export class InvestmentService {
 
     if (result.count === 0) return { notFound: true };
 
-    const updated = await prisma.investment.findUnique({ where: { id } });
+    const updated = await prisma.investment.findFirst({ where: { id, userId } });
     return mapInvestment(updated);
   }
 

@@ -31,6 +31,9 @@ model User {
   exportRequests       DataExportRequest[]
   categoryVisibilities UserCategoryVisibility[]
   institutions         Institution[]
+  subscription         UserSubscription?
+  familyGroup          FamilyGroup?             @relation("FamilyGroupOwner")
+  familyMembership     FamilyMember?            @relation("FamilyMemberOf")
 
   @@map("users")
 }
@@ -403,4 +406,107 @@ model TransactionCache {
   @@index([transactionHash])
   @@index([lastUsedAt])
   @@map("transaction_cache")
+}
+
+// ─── Subscription / Plans ──────────────────────────────────────────────────────
+
+enum PlanType {
+  FREE
+  PRO
+  FAMILY
+
+  @@map("plan_type")
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIAL
+
+  @@map("subscription_status")
+}
+
+enum FamilyMemberStatus {
+  PENDING
+  ACTIVE
+  REMOVED
+
+  @@map("family_member_status")
+}
+
+model Plan {
+  id          String    @id @default(uuid()) @db.Uuid
+  name        String
+  type        PlanType  @unique
+  price       Decimal   @db.Decimal(10, 2)
+  description String?
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  features      PlanFeature[]
+  subscriptions UserSubscription[]
+
+  @@map("plans")
+}
+
+model PlanFeature {
+  id         String   @id @default(uuid()) @db.Uuid
+  planId     String   @db.Uuid @map("plan_id")
+  featureKey String   @map("feature_key")
+  limit      Int?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  plan Plan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, featureKey])
+  @@index([featureKey])
+  @@map("plan_features")
+}
+
+model UserSubscription {
+  id          String             @id @default(uuid()) @db.Uuid
+  userId      String             @unique @db.Uuid @map("user_id")
+  planId      String             @db.Uuid @map("plan_id")
+  status      SubscriptionStatus @default(ACTIVE)
+  trialEndsAt DateTime?          @map("trial_ends_at")
+  hadTrial    Boolean            @default(false) @map("had_trial")
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan Plan @relation(fields: [planId], references: [id])
+
+  @@index([status])
+  @@index([trialEndsAt])
+  @@map("user_subscriptions")
+}
+
+model FamilyGroup {
+  id         String   @id @default(uuid()) @db.Uuid
+  ownerId    String   @unique @db.Uuid @map("owner_id")
+  maxMembers Int      @default(4) @map("max_members")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  owner   User           @relation("FamilyGroupOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members FamilyMember[]
+
+  @@map("family_groups")
+}
+
+model FamilyMember {
+  id            String             @id @default(uuid()) @db.Uuid
+  familyGroupId String             @db.Uuid @map("family_group_id")
+  userId        String             @unique @db.Uuid @map("user_id")
+  status        FamilyMemberStatus @default(PENDING)
+  invitedAt     DateTime           @default(now()) @map("invited_at")
+  joinedAt      DateTime?          @map("joined_at")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  familyGroup FamilyGroup @relation(fields: [familyGroupId], references: [id], onDelete: Cascade)
+  user        User        @relation("FamilyMemberOf", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([familyGroupId])
+  @@map("family_members")
 }

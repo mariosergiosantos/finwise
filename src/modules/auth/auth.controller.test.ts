@@ -20,6 +20,20 @@ jest.mock('../../lib/prisma', () => ({
       update: jest.fn(),
       updateMany: jest.fn(),
     },
+    plan: {
+      findUnique: jest.fn(),
+    },
+    userSubscription: {
+      findUnique: jest.fn(),
+      upsert: jest.fn(),
+    },
+    familyMember: {
+      findUnique: jest.fn(),
+    },
+    familyGroup: {
+      findUnique: jest.fn(),
+      upsert: jest.fn(),
+    },
   },
 }));
 
@@ -51,6 +65,16 @@ describe('AuthController', () => {
     mockReply = createMockReply();
     mockReply.jwtSign = jest.fn().mockResolvedValue('valid-token');
     (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
+    (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.familyGroup.upsert as jest.Mock).mockResolvedValue({});
+    (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
+      id: 'plan-free',
+      type: 'FREE',
+      isActive: true,
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -339,7 +363,7 @@ describe('AuthController', () => {
 
   // ---------------------------------------------------------------------------
   describe('me', () => {
-    it('should return the authenticated user data', async () => {
+    it('should return the authenticated user data with fallback free plan info', async () => {
       mockRequest.user = { sub: 'user-123' };
 
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
@@ -359,6 +383,22 @@ describe('AuthController', () => {
       const sentPayload = (mockReply.send as jest.Mock).mock.calls[0][0];
       expect(sentPayload).toMatchObject({ id: 'user-123', email: 'test@example.com' });
       expect(sentPayload.deletedAt).toBeUndefined();
+      expect(sentPayload.currentPlan).toEqual({
+        planType: 'FREE',
+        effectivePlanType: 'FREE',
+        planName: 'Gratuito',
+        status: 'ACTIVE',
+        features: [
+          { featureKey: 'transactions_per_month', limit: 50 },
+          { featureKey: 'budgets_active', limit: 3 },
+        ],
+        hadTrial: false,
+        trialEndsAt: null,
+        daysLeftInTrial: null,
+        isFamilyMember: false,
+        familyGroupId: null,
+        isFamilyOwner: false,
+      });
     });
 
     it('should return 404 when user account is soft-deleted', async () => {
@@ -387,6 +427,102 @@ describe('AuthController', () => {
 
       expect(mockReply.status).toHaveBeenCalledWith(404);
       expect(mockReply.send).toHaveBeenCalledWith({ message: 'User not found.' });
+    });
+
+    it('should return persisted subscription info when the user has an active plan', async () => {
+      mockRequest.user = { sub: 'user-123' };
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'user-123',
+        email: 'test@example.com',
+        createdAt: new Date(),
+        profile: { displayName: 'test' },
+        deletedAt: null,
+      });
+
+      const trialEndsAt = new Date(Date.now() + 3 * 86_400_000);
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+        userId: 'user-123',
+        status: 'TRIAL',
+        hadTrial: true,
+        trialEndsAt,
+        plan: {
+          type: 'PRO',
+          name: 'Pro',
+          features: [
+            { featureKey: 'ai_categorization', limit: null },
+            { featureKey: 'advanced_analytics', limit: null },
+          ],
+        },
+      });
+
+      await AuthController.me(mockRequest, mockReply);
+
+      const sentPayload = (mockReply.send as jest.Mock).mock.calls[0][0];
+      expect(sentPayload.currentPlan).toMatchObject({
+        planType: 'PRO',
+        effectivePlanType: 'PRO',
+        planName: 'Pro',
+        status: 'TRIAL',
+        hadTrial: true,
+        trialEndsAt: trialEndsAt.toISOString(),
+        isFamilyMember: false,
+        familyGroupId: null,
+        isFamilyOwner: false,
+      });
+      expect(sentPayload.currentPlan.features).toEqual([
+        { featureKey: 'ai_categorization', limit: null },
+        { featureKey: 'advanced_analytics', limit: null },
+      ]);
+      expect(sentPayload.currentPlan.daysLeftInTrial).toBeGreaterThanOrEqual(1);
+    });
+
+    it('should inherit effective family features for active family members on free plan', async () => {
+      mockRequest.user = { sub: 'user-123' };
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'user-123',
+        email: 'test@example.com',
+        createdAt: new Date(),
+        profile: { displayName: 'test' },
+        deletedAt: null,
+      });
+
+      (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue({
+        familyGroupId: 'family-group-1',
+        status: 'ACTIVE',
+        familyGroup: {
+          owner: {
+            subscription: {
+              plan: {
+                type: 'FAMILY',
+                features: [
+                  { featureKey: 'family_members', limit: 4 },
+                  { featureKey: 'advanced_analytics', limit: null },
+                  { featureKey: 'invoice_parsing', limit: null },
+                ],
+              },
+            },
+          },
+        },
+      });
+
+      await AuthController.me(mockRequest, mockReply);
+
+      const sentPayload = (mockReply.send as jest.Mock).mock.calls[0][0];
+      expect(sentPayload.currentPlan).toMatchObject({
+        planType: 'FREE',
+        effectivePlanType: 'FAMILY',
+        planName: 'Gratuito',
+        status: 'ACTIVE',
+        isFamilyMember: true,
+        familyGroupId: 'family-group-1',
+        isFamilyOwner: false,
+      });
+      expect(sentPayload.currentPlan.features).toEqual([
+        { featureKey: 'advanced_analytics', limit: null },
+        { featureKey: 'invoice_parsing', limit: null },
+      ]);
     });
   });
 
@@ -501,6 +637,130 @@ describe('AuthController', () => {
       expect(mockReply.status).toHaveBeenCalledWith(400);
       expect(mockReply.send).toHaveBeenCalledWith({ message: 'Senha atual incorreta.' });
       expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  describe('updateCurrentPlan', () => {
+    it('should persist the selected plan and return the updated currentPlan', async () => {
+      mockRequest.user = { sub: 'user-123' };
+      mockRequest.body = { planType: 'PRO' };
+
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
+        id: 'plan-pro',
+        type: 'PRO',
+        isActive: true,
+      });
+      (prisma.userSubscription.findUnique as jest.Mock)
+        .mockResolvedValueOnce({ hadTrial: false, status: 'ACTIVE' })
+        .mockResolvedValueOnce({
+          userId: 'user-123',
+          status: 'ACTIVE',
+          hadTrial: false,
+          trialEndsAt: null,
+          plan: {
+            type: 'PRO',
+            name: 'Pro',
+            features: [{ featureKey: 'advanced_analytics', limit: null }],
+          },
+        });
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'user-123',
+        email: 'test@example.com',
+        createdAt: new Date(),
+        profile: { displayName: 'test' },
+        deletedAt: null,
+      });
+
+      await AuthController.updateCurrentPlan(mockRequest, mockReply);
+
+      expect(prisma.plan.findUnique).toHaveBeenCalledWith({
+        where: { type: 'PRO' },
+        select: { id: true, type: true, isActive: true },
+      });
+      expect(prisma.userSubscription.upsert).toHaveBeenCalledWith({
+        where: { userId: 'user-123' },
+        create: {
+          userId: 'user-123',
+          planId: 'plan-pro',
+          status: 'ACTIVE',
+          trialEndsAt: null,
+          hadTrial: false,
+        },
+        update: {
+          planId: 'plan-pro',
+          status: 'ACTIVE',
+          trialEndsAt: null,
+          hadTrial: false,
+        },
+      });
+
+      const sentPayload = (mockReply.send as jest.Mock).mock.calls[0][0];
+      expect(sentPayload.currentPlan).toMatchObject({
+        planType: 'PRO',
+        effectivePlanType: 'PRO',
+        planName: 'Pro',
+        status: 'ACTIVE',
+      });
+    });
+
+    it('should create or update the family group when selecting FAMILY', async () => {
+      mockRequest.user = { sub: 'user-123' };
+      mockRequest.body = { planType: 'FAMILY' };
+
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
+        id: 'plan-family',
+        type: 'FAMILY',
+        isActive: true,
+      });
+      (prisma.userSubscription.findUnique as jest.Mock)
+        .mockResolvedValueOnce({ hadTrial: true, status: 'TRIAL' })
+        .mockResolvedValueOnce({
+          userId: 'user-123',
+          status: 'ACTIVE',
+          hadTrial: true,
+          trialEndsAt: null,
+          plan: {
+            type: 'FAMILY',
+            name: 'Família',
+            features: [{ featureKey: 'family_members', limit: 4 }],
+          },
+        });
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'user-123',
+        email: 'test@example.com',
+        createdAt: new Date(),
+        profile: { displayName: 'test' },
+        deletedAt: null,
+      });
+      (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue({ id: 'family-group-1' });
+
+      await AuthController.updateCurrentPlan(mockRequest, mockReply);
+
+      expect(prisma.familyGroup.upsert).toHaveBeenCalledWith({
+        where: { ownerId: 'user-123' },
+        create: { ownerId: 'user-123', maxMembers: 4 },
+        update: { maxMembers: 4 },
+      });
+      expect(prisma.userSubscription.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({ hadTrial: true }),
+          update: expect.objectContaining({ hadTrial: true }),
+        }),
+      );
+    });
+
+    it('should return 404 when the selected plan does not exist', async () => {
+      mockRequest.user = { sub: 'user-123' };
+      mockRequest.body = { planType: 'PRO' };
+
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await AuthController.updateCurrentPlan(mockRequest, mockReply);
+
+      expect(mockReply.status).toHaveBeenCalledWith(404);
+      expect(mockReply.send).toHaveBeenCalledWith({ message: 'Plano não encontrado.' });
+      expect(prisma.userSubscription.upsert).not.toHaveBeenCalled();
     });
   });
 

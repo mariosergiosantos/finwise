@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import bcrypt from 'bcrypt';
+import { PlanType, SubscriptionStatus } from '@prisma/client';
+import { getCurrentPlanInfo } from './current-plan';
 
 export const registerSchema = z.object({
   email: z.string().email().describe('Endereço de e-mail válido'),
@@ -37,6 +39,10 @@ export const changePasswordSchema = z.object({
   newPassword: z.string().min(6).describe('Nova senha com no mínimo 6 caracteres'),
 });
 
+export const updateCurrentPlanSchema = z.object({
+  planType: z.nativeEnum(PlanType).describe('Plano selecionado pelo usuário'),
+});
+
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
@@ -48,6 +54,21 @@ async function createRefreshToken(userId: string): Promise<string> {
     data: { userId, tokenHash: hashToken(token), expiresAt }
   });
   return token;
+}
+
+async function getAuthenticatedUserResponse(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, email: true, createdAt: true, profile: true, deletedAt: true }
+  });
+
+  if (!user || user.deletedAt) {
+    return null;
+  }
+
+  const currentPlan = await getCurrentPlanInfo(userId);
+  const { deletedAt: _, ...userResponse } = user;
+  return { ...userResponse, currentPlan };
 }
 
 export class AuthController {
@@ -178,17 +199,10 @@ export class AuthController {
 
   static async me(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true, email: true, createdAt: true, profile: true, deletedAt: true }
-    });
-
-    if (!user || user.deletedAt) {
+    const userResponse = await getAuthenticatedUserResponse(userId);
+    if (!userResponse) {
       return reply.status(404).send({ message: 'User not found.' });
     }
-
-    const { deletedAt: _, ...userResponse } = user;
     return reply.send(userResponse);
   }
 
@@ -234,6 +248,65 @@ export class AuthController {
     await prisma.user.update({ where: { id: userId }, data: { password: hashedPassword } });
 
     return reply.status(204).send();
+  }
+
+  static async updateCurrentPlan(
+    request: FastifyRequest<{ Body: z.infer<typeof updateCurrentPlanSchema> }>,
+    reply: FastifyReply
+  ) {
+    const { sub: userId } = request.user as { sub: string };
+    const { planType } = updateCurrentPlanSchema.parse(request.body);
+
+    const [plan, existingSubscription] = await Promise.all([
+      prisma.plan.findUnique({
+        where: { type: planType },
+        select: { id: true, type: true, isActive: true },
+      }),
+      prisma.userSubscription.findUnique({
+        where: { userId },
+        select: { hadTrial: true, status: true },
+      }),
+    ]);
+
+    if (!plan || !plan.isActive) {
+      return reply.status(404).send({ message: 'Plano não encontrado.' });
+    }
+
+    const hadTrial = Boolean(
+      existingSubscription?.hadTrial || existingSubscription?.status === SubscriptionStatus.TRIAL,
+    );
+
+    await prisma.userSubscription.upsert({
+      where: { userId },
+      create: {
+        userId,
+        planId: plan.id,
+        status: SubscriptionStatus.ACTIVE,
+        trialEndsAt: null,
+        hadTrial,
+      },
+      update: {
+        planId: plan.id,
+        status: SubscriptionStatus.ACTIVE,
+        trialEndsAt: null,
+        hadTrial,
+      },
+    });
+
+    if (plan.type === PlanType.FAMILY) {
+      await prisma.familyGroup.upsert({
+        where: { ownerId: userId },
+        create: { ownerId: userId, maxMembers: 4 },
+        update: { maxMembers: 4 },
+      });
+    }
+
+    const userResponse = await getAuthenticatedUserResponse(userId);
+    if (!userResponse) {
+      return reply.status(404).send({ message: 'User not found.' });
+    }
+
+    return reply.send(userResponse);
   }
 
   static async uploadAvatar(request: FastifyRequest, reply: FastifyReply) {

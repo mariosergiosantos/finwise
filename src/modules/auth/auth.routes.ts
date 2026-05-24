@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { AuthController, registerSchema, loginSchema, refreshSchema, logoutSchema, updateMeSchema, changePasswordSchema } from './auth.controller';
+import { AuthController, registerSchema, loginSchema, refreshSchema, logoutSchema, updateMeSchema, changePasswordSchema, updateCurrentPlanSchema } from './auth.controller';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 
 export async function authRoutes(app: FastifyInstance) {
@@ -96,6 +96,20 @@ export async function authRoutes(app: FastifyInstance) {
     },
     preHandler: [app.authenticate]
   }, AuthController.changePassword);
+
+  typedApp.put('/me/plan', {
+    config: {
+      rateLimit: { max: 20, timeWindow: '1 hour' }
+    },
+    schema: {
+      tags: ['Auth'],
+      summary: 'Atualizar plano atual',
+      description: 'Altera o plano atual do usuário autenticado e persiste a assinatura no banco.',
+      body: updateCurrentPlanSchema,
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [app.authenticate]
+  }, AuthController.updateCurrentPlan);
 
   typedApp.post('/avatar', {
     config: {

@@ -4,26 +4,21 @@
       "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\" -Force)",
       "Bash(Select-Object Name, PSIsContainer)",
       "Bash(Format-Table -AutoSize)",
-      "Bash(npm test *)",
-      "Bash(npx jest *)",
-      "Bash(npm run *)",
+      "Bash(npm *)",
+      "Bash(npx *)",
       "Bash(Get-ChildItem *)",
-      "Bash(npm install *)",
-      "Bash(npx tsc *)",
       "Bash(Out-Null)",
       "Bash(Write-Output \"OK\")",
-      "Bash(npx prisma *)",
       "Bash(dir C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\\\\src\\\\modules *)",
       "Bash(New-Item -ItemType Directory -Force \"C:\\\\Users\\\\mario\\\\projetos\\\\financas\\\\backend\\\\.claude\\\\agents\")",
       "Bash(Write-Output \"ok\")",
       "Skill(claude-md-management:revise-claude-md)",
       "Bash(sort -t\"|\" -k3 -n)",
-      "Bash(git add *)",
-      "Bash(git commit -m 'fix: sanitation after subscriptions return - tests, coverage, docs *)",
       "Skill(pre-implementation)",
       "Bash(Select-Object Name)",
       "Bash(Select-Object -ExpandProperty FullName)",
-      "Bash(xargs wc -l)"
+      "Bash(xargs wc -l)",
+      "Bash(git *)"
     ]
   }
 }

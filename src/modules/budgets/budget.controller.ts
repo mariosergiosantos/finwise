@@ -1,7 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { upsertBudgetSchema, budgetParamsSchema } from './budget.schema';
 import { budgetService } from './budget.service';
-import { FEATURE_KEYS } from '../../lib/feature-keys';
 
 export class BudgetController {
   static async list(request: FastifyRequest, reply: FastifyReply) {

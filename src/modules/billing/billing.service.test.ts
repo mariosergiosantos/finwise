@@ -1,0 +1,871 @@
+jest.mock('../../lib/prisma', () => ({
+  prisma: {
+    plan: {
+      findMany: jest.fn(),
+      findUnique: jest.fn(),
+    },
+    userSubscription: {
+      findUnique: jest.fn(),
+      update: jest.fn(),
+      upsert: jest.fn(),
+    },
+    familyGroup: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      upsert: jest.fn(),
+    },
+    familyMember: {
+      count: jest.fn(),
+      findUnique: jest.fn(),
+      findFirst: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    coupon: {
+      findUnique: jest.fn(),
+      update: jest.fn(),
+    },
+    couponRedemption: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+    },
+    promotion: {
+      update: jest.fn(),
+    },
+    $transaction: jest.fn(),
+  },
+}));
+
+jest.mock('../../lib/redis', () => ({
+  redis: {
+    get: jest.fn(),
+    set: jest.fn(),
+    del: jest.fn(),
+  },
+}));
+
+jest.mock('../../lib/events', () => ({
+  publishPlanUpdated: jest.fn(),
+}));
+
+jest.mock('../../lib/auth-service.client', () => ({
+  getInternalUserByEmail: jest.fn(),
+}));
+
+import { DiscountType, FamilyMemberStatus, PlanType, PromotionStatus, SubscriptionStatus } from '@prisma/client';
+import { getInternalUserByEmail } from '../../lib/auth-service.client';
+import { publishPlanUpdated } from '../../lib/events';
+import { prisma } from '../../lib/prisma';
+import { redis } from '../../lib/redis';
+import { BillingService } from './billing.service';
+
+describe('BillingService', () => {
+  const service = new BillingService();
+
+  beforeEach(() => {
+    jest.restoreAllMocks();
+    jest.resetAllMocks();
+    (redis.get as jest.Mock).mockResolvedValue(null);
+    (redis.set as jest.Mock).mockResolvedValue('OK');
+    (redis.del as jest.Mock).mockResolvedValue(1);
+  });
+
+  it('maps active plans with numeric prices', async () => {
+    (prisma.plan.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: 'plan-free',
+        name: 'Gratuito',
+        type: PlanType.FREE,
+        price: { valueOf: () => 0 },
+        description: null,
+        features: [{ featureKey: 'transactions_per_month', limit: 50 }],
+      },
+    ]);
+
+    await expect(service.listPlans()).resolves.toEqual([
+      {
+        id: 'plan-free',
+        name: 'Gratuito',
+        type: PlanType.FREE,
+        price: 0,
+        description: null,
+        features: [{ featureKey: 'transactions_per_month', limit: 50 }],
+      },
+    ]);
+  });
+
+  it('activates trial and publishes updates for impacted users', async () => {
+    (prisma.userSubscription.findUnique as jest.Mock)
+      .mockResolvedValueOnce({ userId: 'owner-1', hadTrial: false, status: SubscriptionStatus.ACTIVE })
+      .mockResolvedValueOnce({
+        userId: 'owner-1',
+        hadTrial: true,
+        status: SubscriptionStatus.TRIAL,
+        trialEndsAt: new Date(Date.now() + 2 * 86_400_000),
+        plan: {
+          type: PlanType.PRO,
+          name: 'Pro',
+          features: [{ featureKey: 'ai_categorization', limit: null }],
+        },
+      });
+    (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
+      id: 'plan-pro',
+      type: PlanType.PRO,
+      isActive: true,
+    });
+    (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
+    (prisma.familyGroup.findUnique as jest.Mock)
+      .mockResolvedValueOnce({
+        id: 'family-group',
+        ownerId: 'owner-1',
+        members: [{ userId: 'member-1' }],
+      })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null);
+    (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue(null);
+
+    const result = await service.activateTrial('owner-1');
+
+    expect(result.success).toBe(true);
+    expect(prisma.userSubscription.update).toHaveBeenCalledWith({
+      where: { userId: 'owner-1' },
+      data: expect.objectContaining({
+        status: SubscriptionStatus.TRIAL,
+        hadTrial: true,
+      }),
+    });
+    expect(publishPlanUpdated).toHaveBeenCalledWith({
+      userId: 'owner-1',
+      newPlanType: PlanType.PRO,
+    });
+  });
+
+  it('creates or reuses a removed family membership when inviting by email', async () => {
+    jest.spyOn(service, 'getSubscriptionInfo').mockResolvedValue({
+      planType: PlanType.FAMILY,
+      effectivePlanType: PlanType.FAMILY,
+      planName: 'Família',
+      status: SubscriptionStatus.ACTIVE,
+      features: [],
+      hadTrial: true,
+      trialEndsAt: null,
+      daysLeftInTrial: null,
+      isFamilyMember: false,
+      familyGroupId: null,
+      isFamilyOwner: true,
+    });
+    (getInternalUserByEmail as jest.Mock).mockResolvedValue({
+      id: 'user-2',
+      email: 'guest@example.com',
+      deletedAt: null,
+    });
+    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue({
+      id: 'group-1',
+      ownerId: 'owner-1',
+      maxMembers: 4,
+    });
+    (prisma.familyMember.count as jest.Mock).mockResolvedValue(1);
+    (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue({
+      id: 'member-1',
+      familyGroupId: 'group-old',
+      userId: 'user-2',
+      status: FamilyMemberStatus.REMOVED,
+    });
+    (prisma.familyMember.update as jest.Mock).mockResolvedValue({
+      id: 'member-1',
+      familyGroupId: 'group-1',
+      userId: 'user-2',
+      status: FamilyMemberStatus.PENDING,
+    });
+
+    await expect(service.inviteFamilyMember('owner-1', 'guest@example.com')).resolves.toEqual({
+      success: true,
+      memberId: 'member-1',
+    });
+
+    expect(prisma.familyMember.update).toHaveBeenCalledWith({
+      where: { id: 'member-1' },
+      data: expect.objectContaining({
+        familyGroupId: 'group-1',
+        status: FamilyMemberStatus.PENDING,
+      }),
+    });
+  });
+
+  it('rejects trial activation when the user already consumed it', async () => {
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      userId: 'user-1',
+      hadTrial: true,
+      status: SubscriptionStatus.ACTIVE,
+    });
+
+    await expect(service.activateTrial('user-1')).resolves.toEqual({
+      success: false,
+      reason: 'O período de trial já foi utilizado.',
+    });
+  });
+
+  it('updates current plan, ensures family group and publishes affected users', async () => {
+    (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
+      id: 'plan-family',
+      type: PlanType.FAMILY,
+      isActive: true,
+    });
+    (prisma.userSubscription.findUnique as jest.Mock)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        userId: 'owner-1',
+        hadTrial: false,
+        status: SubscriptionStatus.ACTIVE,
+        trialEndsAt: null,
+        plan: {
+          type: PlanType.FAMILY,
+          name: 'Família',
+          features: [{ featureKey: 'family_members', limit: 4 }],
+        },
+      })
+      .mockResolvedValueOnce({
+        userId: 'member-1',
+        hadTrial: false,
+        status: SubscriptionStatus.ACTIVE,
+        trialEndsAt: null,
+        plan: {
+          type: PlanType.FREE,
+          name: 'Gratuito',
+          features: [{ featureKey: 'transactions_per_month', limit: 50 }],
+        },
+      })
+      .mockResolvedValueOnce({
+        userId: 'owner-1',
+        hadTrial: false,
+        status: SubscriptionStatus.ACTIVE,
+        trialEndsAt: null,
+        plan: {
+          type: PlanType.FAMILY,
+          name: 'Família',
+          features: [{ featureKey: 'family_members', limit: 4 }],
+        },
+      })
+      .mockResolvedValueOnce({
+        userId: 'owner-1',
+        hadTrial: false,
+        status: SubscriptionStatus.ACTIVE,
+        trialEndsAt: null,
+        plan: {
+          type: PlanType.FAMILY,
+          name: 'Família',
+          features: [{ featureKey: 'family_members', limit: 4 }],
+        },
+      });
+    (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
+    (prisma.familyGroup.upsert as jest.Mock).mockResolvedValue({});
+    (prisma.familyGroup.findUnique as jest.Mock)
+      .mockResolvedValueOnce({
+        id: 'group-1',
+        ownerId: 'owner-1',
+        members: [{ userId: 'member-1' }],
+      })
+      .mockResolvedValueOnce({ id: 'group-1' })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'group-1' });
+    (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue({
+      userId: 'member-1',
+      status: FamilyMemberStatus.ACTIVE,
+      familyGroupId: 'group-1',
+      familyGroup: { ownerId: 'owner-1' },
+    });
+
+    const result = await service.updateCurrentPlan('owner-1', PlanType.FAMILY);
+
+    expect('userResponse' in result).toBe(true);
+    expect(prisma.familyGroup.upsert).toHaveBeenCalledWith({
+      where: { ownerId: 'owner-1' },
+      create: { ownerId: 'owner-1', maxMembers: 4 },
+      update: { maxMembers: 4 },
+    });
+    expect(publishPlanUpdated).toHaveBeenCalledWith({
+      userId: 'member-1',
+      newPlanType: PlanType.FAMILY,
+    });
+  });
+
+  it('returns planNotFound when the selected plan is inactive', async () => {
+    (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
+      id: 'plan-pro',
+      type: PlanType.PRO,
+      isActive: false,
+    });
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+
+    await expect(service.updateCurrentPlan('user-1', PlanType.PRO)).resolves.toEqual({
+      planNotFound: true,
+    });
+  });
+
+  it('accepts a family invite and publishes the resulting effective plan', async () => {
+    (prisma.familyMember.findFirst as jest.Mock).mockResolvedValue({
+      id: 'member-1',
+      userId: 'member-user',
+      status: FamilyMemberStatus.PENDING,
+    });
+    (prisma.familyMember.update as jest.Mock).mockResolvedValue({});
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      userId: 'member-user',
+      hadTrial: false,
+      status: SubscriptionStatus.ACTIVE,
+      trialEndsAt: null,
+      plan: {
+        type: PlanType.FREE,
+        name: 'Gratuito',
+        features: [{ featureKey: 'transactions_per_month', limit: 50 }],
+      },
+    });
+    (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue({
+      userId: 'member-user',
+      status: FamilyMemberStatus.ACTIVE,
+      familyGroupId: 'group-1',
+      familyGroup: { ownerId: 'owner-1' },
+    });
+    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null);
+
+    await expect(service.acceptFamilyInvite('member-user', 'member-1')).resolves.toEqual({
+      success: true,
+    });
+
+    expect(prisma.familyMember.update).toHaveBeenCalledWith({
+      where: { id: 'member-1' },
+      data: expect.objectContaining({ status: FamilyMemberStatus.ACTIVE }),
+    });
+    expect(publishPlanUpdated).toHaveBeenCalled();
+  });
+
+  it('removes a family member and publishes the fallback plan', async () => {
+    (prisma.familyGroup.findUnique as jest.Mock)
+      .mockResolvedValueOnce({ id: 'group-1', ownerId: 'owner-1' })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null);
+    (prisma.familyMember.findFirst as jest.Mock).mockResolvedValue({
+      id: 'member-1',
+      userId: 'member-user',
+      familyGroupId: 'group-1',
+    });
+    (prisma.familyMember.update as jest.Mock).mockResolvedValue({});
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue(null);
+
+    await expect(service.removeFamilyMember('owner-1', 'member-1')).resolves.toEqual({
+      success: true,
+    });
+
+    expect(publishPlanUpdated).toHaveBeenCalledWith({
+      userId: 'member-user',
+      newPlanType: PlanType.FREE,
+    });
+  });
+
+  it('applies a percentage coupon using the effective plan price snapshot', async () => {
+    (prisma.$transaction as jest.Mock).mockImplementation(async (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma as typeof prisma));
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      id: 'subscription-1',
+      userId: 'user-1',
+      planId: 'plan-pro',
+      plan: {
+        id: 'plan-pro',
+        price: { valueOf: () => 29.9 },
+      },
+    });
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+      id: 'coupon-1',
+      code: 'SAVE20',
+      isRevoked: false,
+      maxUses: 5,
+      currentUses: 1,
+      restrictedToUserId: null,
+      expiresAt: null,
+      promotionId: 'promotion-1',
+      promotion: {
+        id: 'promotion-1',
+        name: '20% OFF',
+        status: PromotionStatus.ACTIVE,
+        startsAt: new Date(Date.now() - 1_000),
+        expiresAt: null,
+        applicablePlanId: 'plan-pro',
+        maxRedemptions: 10,
+        currentRedemptions: 2,
+        discountType: DiscountType.PERCENTAGE,
+        discountValue: { valueOf: () => 20 },
+      },
+    });
+    (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.couponRedemption.create as jest.Mock).mockResolvedValue({});
+    (prisma.coupon.update as jest.Mock).mockResolvedValue({});
+    (prisma.promotion.update as jest.Mock).mockResolvedValue({});
+
+    await expect(service.applyCoupon('user-1', 'save20')).resolves.toEqual({
+      success: true,
+      couponCode: 'SAVE20',
+      promotionName: '20% OFF',
+      discountAmount: 5.98,
+    });
+
+    expect(prisma.couponRedemption.create).toHaveBeenCalledWith({
+      data: {
+        couponId: 'coupon-1',
+        userId: 'user-1',
+        subscriptionId: 'subscription-1',
+        discountAmount: 5.98,
+      },
+    });
+  });
+
+  it('rejects a coupon already redeemed by the user', async () => {
+    (prisma.$transaction as jest.Mock).mockImplementation(async (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma as typeof prisma));
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      id: 'subscription-1',
+      userId: 'user-1',
+      planId: 'plan-pro',
+      plan: {
+        id: 'plan-pro',
+        price: { valueOf: () => 29.9 },
+      },
+    });
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+      id: 'coupon-1',
+      code: 'SAVE20',
+      isRevoked: false,
+      maxUses: null,
+      currentUses: 0,
+      restrictedToUserId: null,
+      expiresAt: null,
+      promotionId: 'promotion-1',
+      promotion: {
+        id: 'promotion-1',
+        name: '20% OFF',
+        status: PromotionStatus.ACTIVE,
+        startsAt: new Date(Date.now() - 1_000),
+        expiresAt: null,
+        applicablePlanId: null,
+        maxRedemptions: null,
+        currentRedemptions: 0,
+        discountType: DiscountType.FIXED_AMOUNT,
+        discountValue: { valueOf: () => 10 },
+      },
+    });
+    (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue({
+      id: 'redemption-1',
+    });
+
+    await expect(service.applyCoupon('user-1', 'save20')).resolves.toEqual({
+      success: false,
+      reason: 'Este cupom já foi utilizado por este usuário.',
+      statusCode: 422,
+    });
+  });
+
+  it('returns cached subscription info when the cached trial is still valid', async () => {
+    const cached = {
+      planType: PlanType.PRO,
+      effectivePlanType: PlanType.PRO,
+      planName: 'Pro',
+      status: SubscriptionStatus.TRIAL,
+      features: [{ featureKey: 'ai_categorization', limit: null }],
+      hadTrial: true,
+      trialEndsAt: new Date(Date.now() + 86_400_000).toISOString(),
+      daysLeftInTrial: 1,
+      isFamilyMember: false,
+      familyGroupId: null,
+      isFamilyOwner: false,
+    };
+    (redis.get as jest.Mock).mockResolvedValue(JSON.stringify(cached));
+
+    await expect(service.getSubscriptionInfo('user-1')).resolves.toEqual(cached);
+    expect(prisma.userSubscription.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('invalidates expired cached trials and refreshes from the database', async () => {
+    (redis.get as jest.Mock).mockResolvedValue(JSON.stringify({
+      planType: PlanType.PRO,
+      effectivePlanType: PlanType.PRO,
+      planName: 'Pro',
+      status: SubscriptionStatus.TRIAL,
+      features: [],
+      hadTrial: true,
+      trialEndsAt: new Date(Date.now() - 1_000).toISOString(),
+      daysLeftInTrial: 0,
+      isFamilyMember: false,
+      familyGroupId: null,
+      isFamilyOwner: false,
+    }));
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      userId: 'user-1',
+      hadTrial: true,
+      status: SubscriptionStatus.ACTIVE,
+      trialEndsAt: null,
+      plan: {
+        type: PlanType.PRO,
+        name: 'Pro',
+        features: [{ featureKey: 'ai_categorization', limit: null }],
+      },
+    });
+    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null);
+
+    const result = await service.getSubscriptionInfo('user-1');
+
+    expect(redis.del).toHaveBeenCalledWith('subscription:user-1');
+    expect(result.effectivePlanType).toBe(PlanType.PRO);
+  });
+
+  it('checks feature access and limits from the effective subscription snapshot', async () => {
+    jest.spyOn(service, 'getSubscriptionInfo').mockResolvedValue({
+      planType: PlanType.FAMILY,
+      effectivePlanType: PlanType.FAMILY,
+      planName: 'Família',
+      status: SubscriptionStatus.ACTIVE,
+      features: [
+        { featureKey: 'ai_categorization', limit: null },
+        { featureKey: 'family_members', limit: 4 },
+      ],
+      hadTrial: true,
+      trialEndsAt: null,
+      daysLeftInTrial: null,
+      isFamilyMember: false,
+      familyGroupId: null,
+      isFamilyOwner: true,
+    });
+
+    await expect(service.hasFeatureAccess('user-1', 'ai_categorization')).resolves.toBe(true);
+    await expect(service.hasFeatureAccess('user-1', 'invoice_parsing')).resolves.toBe(false);
+    await expect(service.getFeatureLimit('user-1', 'family_members')).resolves.toBe(4);
+    await expect(service.getFeatureLimit('user-1', 'advanced_analytics')).resolves.toBeUndefined();
+  });
+
+  it('rejects trial activation when the subscription is missing or Pro is inactive', async () => {
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({
+      userId: 'user-1',
+      hadTrial: false,
+      status: SubscriptionStatus.ACTIVE,
+    });
+    (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-pro', isActive: false });
+
+    await expect(service.activateTrial('user-1')).resolves.toEqual({
+      success: false,
+      reason: 'Assinatura não encontrada.',
+    });
+
+    await expect(service.activateTrial('user-1')).resolves.toEqual({
+      success: false,
+      reason: 'Plano Pro não disponível.',
+    });
+  });
+
+  it('rejects family invite when the owner is not on FAMILY, the invitee is the owner, or the group is full', async () => {
+    jest.spyOn(service, 'getSubscriptionInfo')
+      .mockResolvedValueOnce({
+        planType: PlanType.PRO,
+        effectivePlanType: PlanType.PRO,
+        planName: 'Pro',
+        status: SubscriptionStatus.ACTIVE,
+        features: [],
+        hadTrial: true,
+        trialEndsAt: null,
+        daysLeftInTrial: null,
+        isFamilyMember: false,
+        familyGroupId: null,
+        isFamilyOwner: false,
+      })
+      .mockResolvedValueOnce({
+        planType: PlanType.FAMILY,
+        effectivePlanType: PlanType.FAMILY,
+        planName: 'Família',
+        status: SubscriptionStatus.ACTIVE,
+        features: [],
+        hadTrial: true,
+        trialEndsAt: null,
+        daysLeftInTrial: null,
+        isFamilyMember: false,
+        familyGroupId: null,
+        isFamilyOwner: true,
+      })
+      .mockResolvedValueOnce({
+        planType: PlanType.FAMILY,
+        effectivePlanType: PlanType.FAMILY,
+        planName: 'Família',
+        status: SubscriptionStatus.ACTIVE,
+        features: [],
+        hadTrial: true,
+        trialEndsAt: null,
+        daysLeftInTrial: null,
+        isFamilyMember: false,
+        familyGroupId: null,
+        isFamilyOwner: true,
+      });
+    (getInternalUserByEmail as jest.Mock)
+      .mockResolvedValueOnce({ id: 'owner-1', email: 'owner@example.com', deletedAt: null })
+      .mockResolvedValueOnce({ id: 'user-2', email: 'guest@example.com', deletedAt: null });
+    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue({
+      id: 'group-1',
+      ownerId: 'owner-1',
+      maxMembers: 4,
+    });
+    (prisma.familyMember.count as jest.Mock).mockResolvedValue(3);
+
+    await expect(service.inviteFamilyMember('owner-1', 'guest@example.com')).resolves.toEqual({
+      success: false,
+      reason: 'É necessário o plano Família para convidar membros.',
+    });
+
+    await expect(service.inviteFamilyMember('owner-1', 'owner@example.com')).resolves.toEqual({
+      success: false,
+      reason: 'Você não pode se convidar.',
+    });
+
+    await expect(service.inviteFamilyMember('owner-1', 'guest@example.com')).resolves.toEqual({
+      success: false,
+      reason: 'Limite de 4 membros atingido.',
+    });
+  });
+
+  it('rejects family invite when the user already belongs to the same or another active group', async () => {
+    jest.spyOn(service, 'getSubscriptionInfo').mockResolvedValue({
+      planType: PlanType.FAMILY,
+      effectivePlanType: PlanType.FAMILY,
+      planName: 'Família',
+      status: SubscriptionStatus.ACTIVE,
+      features: [],
+      hadTrial: true,
+      trialEndsAt: null,
+      daysLeftInTrial: null,
+      isFamilyMember: false,
+      familyGroupId: null,
+      isFamilyOwner: true,
+    });
+    (getInternalUserByEmail as jest.Mock).mockResolvedValue({
+      id: 'user-2',
+      email: 'guest@example.com',
+      deletedAt: null,
+    });
+    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue({
+      id: 'group-1',
+      ownerId: 'owner-1',
+      maxMembers: 4,
+    });
+    (prisma.familyMember.count as jest.Mock).mockResolvedValue(1);
+    (prisma.familyMember.findUnique as jest.Mock)
+      .mockResolvedValueOnce({
+        id: 'member-1',
+        familyGroupId: 'group-1',
+        userId: 'user-2',
+        status: FamilyMemberStatus.ACTIVE,
+      })
+      .mockResolvedValueOnce({
+        id: 'member-2',
+        familyGroupId: 'group-2',
+        userId: 'user-2',
+        status: FamilyMemberStatus.PENDING,
+      });
+
+    await expect(service.inviteFamilyMember('owner-1', 'guest@example.com')).resolves.toEqual({
+      success: false,
+      reason: 'Usuário já está no seu grupo familiar.',
+    });
+
+    await expect(service.inviteFamilyMember('owner-1', 'guest@example.com')).resolves.toEqual({
+      success: false,
+      reason: 'Usuário já pertence a outro grupo familiar.',
+    });
+  });
+
+  it('rejects accepting an unknown family invite', async () => {
+    (prisma.familyMember.findFirst as jest.Mock).mockResolvedValue(null);
+
+    await expect(service.acceptFamilyInvite('member-user', 'member-1')).resolves.toEqual({
+      success: false,
+      reason: 'Convite não encontrado ou já processado.',
+    });
+  });
+
+  it('rejects removing a family member when the group or member is missing', async () => {
+    (prisma.familyGroup.findUnique as jest.Mock)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'group-1', ownerId: 'owner-1' });
+    (prisma.familyMember.findFirst as jest.Mock).mockResolvedValue(null);
+
+    await expect(service.removeFamilyMember('owner-1', 'member-1')).resolves.toEqual({
+      success: false,
+      reason: 'Grupo familiar não encontrado.',
+    });
+
+    await expect(service.removeFamilyMember('owner-1', 'member-1')).resolves.toEqual({
+      success: false,
+      reason: 'Membro não encontrado no seu grupo.',
+    });
+  });
+
+  it('rejects invalid coupon states and promo constraints', async () => {
+    (prisma.$transaction as jest.Mock).mockImplementation(async (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma as typeof prisma));
+    const subscription = {
+      id: 'subscription-1',
+      userId: 'user-1',
+      planId: 'plan-pro',
+      plan: { id: 'plan-pro', price: { valueOf: () => 29.9 } },
+    };
+    const baseCoupon = {
+      id: 'coupon-1',
+      code: 'SAVE20',
+      isRevoked: false,
+      maxUses: null,
+      currentUses: 0,
+      restrictedToUserId: null,
+      expiresAt: null,
+      promotionId: 'promotion-1',
+      promotion: {
+        id: 'promotion-1',
+        name: 'Promo',
+        status: PromotionStatus.ACTIVE,
+        startsAt: new Date(Date.now() - 1_000),
+        expiresAt: null,
+        applicablePlanId: null,
+        maxRedemptions: null,
+        currentRedemptions: 0,
+        discountType: DiscountType.FIXED_AMOUNT,
+        discountValue: { valueOf: () => 10 },
+      },
+    };
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(subscription);
+    (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue(null);
+
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValueOnce(null);
+    await expect(service.applyCoupon('user-1', 'save20')).resolves.toEqual({
+      success: false,
+      reason: 'Cupom inválido ou revogado.',
+      statusCode: 404,
+    });
+
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValueOnce({
+      ...baseCoupon,
+      promotion: { ...baseCoupon.promotion, status: PromotionStatus.DRAFT },
+    });
+    await expect(service.applyCoupon('user-1', 'save20')).resolves.toEqual({
+      success: false,
+      reason: 'A promoção associada ao cupom não está ativa.',
+      statusCode: 422,
+    });
+
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValueOnce({
+      ...baseCoupon,
+      promotion: { ...baseCoupon.promotion, startsAt: new Date(Date.now() + 1_000) },
+    });
+    await expect(service.applyCoupon('user-1', 'save20')).resolves.toEqual({
+      success: false,
+      reason: 'A promoção ainda não iniciou.',
+      statusCode: 422,
+    });
+
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValueOnce({
+      ...baseCoupon,
+      promotion: { ...baseCoupon.promotion, expiresAt: new Date(Date.now() - 1_000) },
+    });
+    await expect(service.applyCoupon('user-1', 'save20')).resolves.toEqual({
+      success: false,
+      reason: 'A promoção associada ao cupom expirou.',
+      statusCode: 422,
+    });
+
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValueOnce({
+      ...baseCoupon,
+      expiresAt: new Date(Date.now() - 1_000),
+    });
+    await expect(service.applyCoupon('user-1', 'save20')).resolves.toEqual({
+      success: false,
+      reason: 'Cupom expirado.',
+      statusCode: 422,
+    });
+
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValueOnce({
+      ...baseCoupon,
+      restrictedToUserId: 'another-user',
+    });
+    await expect(service.applyCoupon('user-1', 'save20')).resolves.toEqual({
+      success: false,
+      reason: 'Este cupom é nominal.',
+      statusCode: 403,
+    });
+
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValueOnce({
+      ...baseCoupon,
+      maxUses: 1,
+      currentUses: 1,
+    });
+    await expect(service.applyCoupon('user-1', 'save20')).resolves.toEqual({
+      success: false,
+      reason: 'Cupom sem usos disponíveis.',
+      statusCode: 422,
+    });
+
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValueOnce({
+      ...baseCoupon,
+      promotion: { ...baseCoupon.promotion, maxRedemptions: 1, currentRedemptions: 1 },
+    });
+    await expect(service.applyCoupon('user-1', 'save20')).resolves.toEqual({
+      success: false,
+      reason: 'A promoção atingiu o limite máximo de resgates.',
+      statusCode: 422,
+    });
+
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValueOnce({
+      ...baseCoupon,
+      promotion: { ...baseCoupon.promotion, applicablePlanId: 'plan-family' },
+    });
+    await expect(service.applyCoupon('user-1', 'save20')).resolves.toEqual({
+      success: false,
+      reason: 'Cupom não aplicável ao plano atual.',
+      statusCode: 422,
+    });
+  });
+
+  it('returns missing subscription when applying a coupon without an active subscription', async () => {
+    (prisma.$transaction as jest.Mock).mockImplementation(async (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma as typeof prisma));
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValue(null);
+
+    await expect(service.applyCoupon('user-1', 'save20')).resolves.toEqual({
+      success: false,
+      reason: 'Assinatura não encontrada.',
+      statusCode: 404,
+    });
+  });
+
+  it('falls back to FREE when an expired trial is refreshed from the database', async () => {
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      userId: 'user-1',
+      hadTrial: true,
+      status: SubscriptionStatus.TRIAL,
+      trialEndsAt: new Date(Date.now() - 1_000),
+      plan: {
+        type: PlanType.PRO,
+        name: 'Pro',
+        features: [{ featureKey: 'ai_categorization', limit: null }],
+      },
+    });
+    (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
+      id: 'plan-free',
+      type: PlanType.FREE,
+      isActive: true,
+    });
+    (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
+    (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null);
+
+    const result = await service.getSubscriptionInfo('user-1');
+
+    expect(prisma.userSubscription.update).toHaveBeenCalledWith({
+      where: { userId: 'user-1' },
+      data: {
+        planId: 'plan-free',
+        status: SubscriptionStatus.ACTIVE,
+      },
+    });
+    expect(result.effectivePlanType).toBe(PlanType.FREE);
+    expect(result.hadTrial).toBe(true);
+  });
+});

@@ -1,0 +1,136 @@
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import jwt from '@fastify/jwt';
+import rateLimit from '@fastify/rate-limit';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import fastify from 'fastify';
+import {
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+  ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+import { env } from './config/env';
+import { redis } from './lib/redis';
+import { billingRoutes } from './modules/billing/billing.routes';
+import { internalSubscriptionsRoutes } from './modules/internal/internal-subscriptions.routes';
+
+export const app = fastify({
+  logger: env.NODE_ENV !== 'test',
+}).withTypeProvider<ZodTypeProvider>();
+
+app.setValidatorCompiler(validatorCompiler);
+app.setSerializerCompiler(serializerCompiler);
+
+app.register(helmet);
+
+app.register(jwt, {
+  secret: env.JWT_SECRET,
+  sign: { expiresIn: '15m' },
+});
+
+const corsOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);
+
+app.decorate('authenticate', async (request: any, reply: any) => {
+  try {
+    await request.jwtVerify();
+    const decoded = request.user as any;
+    request.user = {
+      sub: decoded.sub || decoded.id,
+      email: decoded.email,
+      planType: decoded.planType,
+    };
+  } catch {
+    reply.status(401).send({ message: 'Unauthorized' });
+  }
+});
+
+app.register(cors, {
+  origin: corsOrigins.includes('*') ? true : corsOrigins,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+});
+
+app.register(rateLimit, {
+  global: false,
+});
+
+app.register(swagger, {
+  openapi: {
+    openapi: '3.0.3',
+    info: {
+      title: 'FinWise Billing Service',
+      description: 'Serviço de billing: planos, assinaturas, família, promoções e cupons.',
+      version: '1.0.0',
+    },
+    servers: [
+      { url: 'http://localhost:3003', description: 'Local Development' },
+    ],
+    tags: [
+      { name: 'Billing', description: 'Operações de planos e assinaturas' },
+      { name: 'Internal', description: 'Endpoints service-to-service' },
+    ],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+        },
+      },
+    },
+  },
+  transform: jsonSchemaTransform,
+});
+
+app.register(swaggerUi, {
+  routePrefix: '/docs',
+  uiConfig: {
+    docExpansion: 'list',
+    deepLinking: true,
+    persistAuthorization: true,
+  },
+});
+
+app.get('/health', async () => {
+  let redisStatus = 'skipped';
+
+  if (env.NODE_ENV !== 'test') {
+    try {
+      await redis.ping();
+      redisStatus = 'ok';
+    } catch {
+      redisStatus = 'unavailable';
+    }
+  }
+
+  return {
+    status: 'ok',
+    service: 'billing-service',
+    timestamp: new Date().toISOString(),
+    redis: redisStatus,
+  };
+});
+
+app.register(billingRoutes);
+app.register(internalSubscriptionsRoutes, { prefix: '/internal/subscriptions' });
+
+app.setErrorHandler((error, _request, reply) => {
+  const err = error as any;
+
+  if (err.validation) {
+    return reply.status(400).send({ message: 'Validation Error', errors: err.validation });
+  }
+
+  if (err.statusCode) {
+    return reply.status(err.statusCode).send({
+      message: err.message || 'Request Error',
+    });
+  }
+
+  if (env.NODE_ENV !== 'production') {
+    app.log.error(error);
+  }
+
+  return reply.status(500).send({ message: 'Internal Server Error' });
+});

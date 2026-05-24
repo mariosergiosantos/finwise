@@ -1,0 +1,32 @@
+import { env } from '../config/env';
+
+type InternalUserSnapshot = {
+  id: string;
+  email: string;
+  deletedAt: string | null;
+  purgeScheduledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export async function getInternalUserByEmail(email: string): Promise<InternalUserSnapshot | null> {
+  const url = new URL('/internal/users/by-email', env.AUTH_SERVICE_URL);
+  url.searchParams.set('email', email);
+
+  const response = await fetch(url, {
+    headers: {
+      'x-service-token': env.SERVICE_TOKEN,
+    },
+    signal: AbortSignal.timeout(5000),
+  });
+
+  if (response.status === 404) {
+    return null;
+  }
+
+  if (!response.ok) {
+    throw new Error(`Auth service lookup failed with status ${response.status}`);
+  }
+
+  return response.json() as Promise<InternalUserSnapshot>;
+}

@@ -1,0 +1,33 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { verifyServiceToken } from '../../middlewares/verify-service-token';
+import { InternalSubscriptionsController } from './internal-subscriptions.controller';
+import { internalSubscriptionParamsSchema } from './internal-subscriptions.schema';
+
+export async function internalSubscriptionsRoutes(app: FastifyInstance) {
+  const typedApp = app.withTypeProvider<ZodTypeProvider>();
+
+  typedApp.get('/:userId/features', {
+    schema: {
+      tags: ['Internal'],
+      summary: 'Obter snapshot interno de features',
+      description: 'Endpoint interno protegido por X-Service-Token para consulta de feature gate.',
+      params: internalSubscriptionParamsSchema,
+      response: {
+        200: z.object({
+          userId: z.string().uuid(),
+          planType: z.enum(['FREE', 'PRO', 'FAMILY']),
+          effectivePlanType: z.enum(['FREE', 'PRO', 'FAMILY']),
+          status: z.enum(['ACTIVE', 'TRIAL']),
+          features: z.array(z.object({
+            featureKey: z.string(),
+            limit: z.number().nullable(),
+          })),
+          generatedAt: z.string(),
+        }),
+      },
+    },
+    preHandler: [verifyServiceToken],
+  }, InternalSubscriptionsController.getFeatures);
+}

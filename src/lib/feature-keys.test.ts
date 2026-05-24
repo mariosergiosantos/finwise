@@ -1,0 +1,14 @@
+import { FEATURE_KEYS } from './feature-keys';
+
+describe('FEATURE_KEYS', () => {
+  it('exports the canonical billing feature keys', () => {
+    expect(FEATURE_KEYS).toEqual({
+      TRANSACTIONS_PER_MONTH: 'transactions_per_month',
+      BUDGETS_ACTIVE: 'budgets_active',
+      FAMILY_MEMBERS: 'family_members',
+      AI_CATEGORIZATION: 'ai_categorization',
+      INVOICE_PARSING: 'invoice_parsing',
+      ADVANCED_ANALYTICS: 'advanced_analytics',
+    });
+  });
+});

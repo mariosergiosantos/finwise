@@ -6,10 +6,16 @@ export function Logged(moduleName: string) {
 
     const newConstructor: any = function (...args: any[]) {
       const instance = Reflect.construct(originalConstructor, args);
+      let serviceLogger: ReturnType<typeof createServiceLogger> | null = null;
 
       Object.defineProperty(instance, 'logger', {
-        value: createServiceLogger(moduleName),
-        writable: false,
+        get() {
+          if (!serviceLogger) {
+            serviceLogger = createServiceLogger(moduleName);
+          }
+
+          return serviceLogger;
+        },
         enumerable: false,
         configurable: false,
       });

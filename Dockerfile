@@ -25,6 +25,7 @@ ENV BILLING_DB_URL=postgresql://postgres:postgres@localhost:5432/build_billing_d
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/build ./build
 COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/src/generated ./build/generated
 
 ENV NODE_ENV=production
 

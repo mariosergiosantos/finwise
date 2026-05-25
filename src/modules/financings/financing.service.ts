@@ -6,8 +6,8 @@ import {
   updateFinancingSchema,
 } from './financing.schema';
 
-export type FinancingCreateDto = z.infer<typeof financingSchema>;
-export type FinancingUpdateDto = z.infer<typeof updateFinancingSchema>;
+export type FinancingCreateDto = z.input<typeof financingSchema>;
+export type FinancingUpdateDto = z.input<typeof updateFinancingSchema>;
 export type ListFinancingsFilters = z.infer<typeof listFinancingsSchema>;
 
 export interface MappedFinancing {

@@ -12,6 +12,7 @@ import {
   ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import { env } from './config/env';
+import { internalSyncRoutes } from './modules/internal/internal-sync.routes';
 import { financingRoutes } from './modules/financings/financing.routes';
 import { institutionRoutes } from './modules/institutions/institution.routes';
 import { investmentRoutes } from './modules/investments/investment.routes';
@@ -88,6 +89,7 @@ app.get('/health', async () => ({
 app.register(investmentRoutes, { prefix: '/investments' });
 app.register(financingRoutes, { prefix: '/financings' });
 app.register(institutionRoutes, { prefix: '/institutions' });
+app.register(internalSyncRoutes, { prefix: '/internal/sync' });
 
 app.setErrorHandler((error, _, reply) => {
   const err = error as any;

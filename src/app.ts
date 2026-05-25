@@ -88,17 +88,6 @@ app.get('/health', {
   schema: {
     tags: ['Health'],
     summary: 'Health check do ai-service',
-    response: {
-      200: {
-        type: 'object',
-        properties: {
-          status: { type: 'string' },
-          service: { type: 'string' },
-          timestamp: { type: 'string' },
-          redis: { type: 'string' },
-        },
-      },
-    },
   },
 }, async () => {
   let redisStatus = 'skipped';

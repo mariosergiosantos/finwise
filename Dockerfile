@@ -1,33 +1,30 @@
-# Stage 1: Build
 FROM node:22-alpine AS build
 
 WORKDIR /app
+ENV DATABASE_URL=postgresql://postgres:postgres@localhost:5432/build_db
 
-# Instala dependências antes para aproveitar o cache do Docker
 COPY package*.json ./
-RUN npm install
+RUN npm install --ignore-scripts
 
-# Copia o restante do código e compila
 COPY . .
+RUN npm run prisma:generate
 RUN npm run build
 
-# Stage 2: Run
 FROM node:22-alpine AS release
 
 WORKDIR /app
-
-# Configura variáveisl de ambiente padrão
 ENV NODE_ENV=production
+ENV DATABASE_URL=postgresql://postgres:postgres@localhost:5432/build_db
 
-# Copia dependências necessárias e arquivos compilados
 COPY package*.json ./
-RUN npm install --omit=dev
+RUN npm install --omit=dev --ignore-scripts
 
-# Copia o build do estágio anterior
+COPY prisma ./prisma
+COPY prisma.config.ts ./prisma.config.ts
+RUN npm run prisma:generate
+
 COPY --from=build /app/build ./build
 
-# Expondo a porta padrão da aplicação
 EXPOSE 3333
 
-# Comando de inicialização
 CMD ["npm", "start"]

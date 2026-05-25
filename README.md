@@ -71,11 +71,13 @@ A aplicacao valida as variaveis de ambiente no startup em `src/config/env.ts` e 
 npm install
 ```
 
-2. Suba a infraestrutura local, se necessario:
+2. Suba a infraestrutura compartilhada na raiz do monorepo, se necessario:
 
 ```bash
-docker-compose up -d
+cd .. && docker compose up -d
 ```
+
+O `backend/docker-compose.yml` agora sobe apenas a aplicacao. PostgreSQL e Redis vivem no `docker-compose.yml` raiz.
 
 3. Aplique as migrations do Prisma:
 

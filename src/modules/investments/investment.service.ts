@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
+import { wealthServiceSyncClient } from '../../lib/wealth-service-sync.client';
 import { investmentSchema, updateInvestmentSchema, listInvestmentsSchema } from './investment.schema';
 
 export type InvestmentCreateDto = z.infer<typeof investmentSchema>;
@@ -105,6 +106,22 @@ export class InvestmentService {
       },
     });
 
+    await wealthServiceSyncClient.syncInvestment({
+      id: data.id,
+      userId: data.userId,
+      name: data.name,
+      type: data.type,
+      institution: data.institution ?? null,
+      amount: Number(data.amount),
+      currentValue: Number(data.currentValue ?? data.amount),
+      startDate: data.startDate,
+      endDate: data.endDate ?? null,
+      rate: data.rate == null ? null : Number(data.rate),
+      rateType: data.rateType ?? null,
+      status: data.status,
+      description: data.description ?? null,
+    });
+
     return mapInvestment(data);
   }
 
@@ -134,6 +151,23 @@ export class InvestmentService {
 
     const updated = await prisma.investment.findFirst({ where: { id, userId } });
     if (!updated) return { notFound: true }; // race condition safety
+
+    await wealthServiceSyncClient.syncInvestment({
+      id: updated.id,
+      userId: updated.userId,
+      name: updated.name,
+      type: updated.type,
+      institution: updated.institution ?? null,
+      amount: Number(updated.amount),
+      currentValue: Number(updated.currentValue ?? updated.amount),
+      startDate: updated.startDate,
+      endDate: updated.endDate ?? null,
+      rate: updated.rate == null ? null : Number(updated.rate),
+      rateType: updated.rateType ?? null,
+      status: updated.status,
+      description: updated.description ?? null,
+    });
+
     return mapInvestment(updated);
   }
 
@@ -143,6 +177,7 @@ export class InvestmentService {
     });
 
     if (result.count === 0) return { notFound: true };
+    await wealthServiceSyncClient.deleteInvestment(id);
     return { ok: true };
   }
 

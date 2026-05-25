@@ -16,6 +16,14 @@ export const envSchema = z.object({
   REDIS_URL: z.string().url().default('redis://localhost:6379'),
   CORS_ORIGIN: z.string().min(1).default('*'),
   EXPORT_DIR: z.string().optional(),
+  DUAL_WRITE_ENABLED: z.coerce.boolean().default(false),
+  DUAL_WRITE_STRICT: z.coerce.boolean().default(false),
+  DUAL_WRITE_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
+  SERVICE_TOKEN: z.string().min(16).default('service-token-0123456789'),
+  WEALTH_SERVICE_URL: z.string().url().default('http://localhost:3005'),
+  CORE_FINANCE_SERVICE_URL: z.string().url().default('http://localhost:3002'),
+  BILLING_SERVICE_URL: z.string().url().default('http://localhost:3003'),
+  AUTH_SERVICE_URL: z.string().url().default('http://localhost:3001'),
 });
 
 const _env = envSchema.safeParse(process.env);

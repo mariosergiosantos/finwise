@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
+import { coreFinanceServiceSyncClient } from '../../lib/core-finance-service-sync.client';
 import { subscriptionService } from '../billing/billing.service';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 
@@ -100,12 +101,22 @@ export class BudgetService {
       include: { category: true },
     });
 
+    await coreFinanceServiceSyncClient.syncBudget({
+      id: budget.id,
+      userId: budget.userId,
+      categoryId: budget.categoryId,
+      monthlyLimit: Number(budget.monthlyLimit),
+      month: budget.month,
+      year: budget.year,
+    });
+
     return mapBudget(budget);
   }
 
   async delete(userId: string, id: string): Promise<{ ok: true } | { notFound: true }> {
     try {
       await prisma.budget.delete({ where: { id, userId } });
+      await coreFinanceServiceSyncClient.deleteBudget(id);
       return { ok: true };
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {

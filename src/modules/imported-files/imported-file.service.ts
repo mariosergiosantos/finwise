@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma';
+import { coreFinanceServiceSyncClient } from '../../lib/core-finance-service-sync.client';
 
 export interface ImportedFileDto {
   id: string;
@@ -52,6 +53,20 @@ export class ImportedFileService {
       },
     });
 
+    await coreFinanceServiceSyncClient.syncImportedFile({
+      id: file.id,
+      userId: file.userId,
+      fileName: file.fileName,
+      fileType: file.fileType ?? null,
+      bank: file.bank ?? null,
+      totalAmount: Number(file.totalAmount),
+      transactionsCount: file.transactionsCount ?? 0,
+      referenceMonth: file.referenceMonth ?? null,
+      referenceYear: file.referenceYear ?? null,
+      status: file.status,
+      createdAt: file.createdAt,
+    });
+
     return {
       ...file,
       totalAmount: Number(file.totalAmount),
@@ -70,6 +85,8 @@ export class ImportedFileService {
     await prisma.importedFile.delete({
       where: { id },
     });
+
+    await coreFinanceServiceSyncClient.deleteImportedFile(id);
 
     return { ok: true };
   }

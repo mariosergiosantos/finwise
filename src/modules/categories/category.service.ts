@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma';
+import { coreFinanceServiceSyncClient } from '../../lib/core-finance-service-sync.client';
 import type { ExistingCategory } from '../transactions/transactions.ai.service';
 
 export class CategoryService {
@@ -35,7 +36,7 @@ export class CategoryService {
 
   /** Cria categoria customizada (isSystem = false) vinculada ao usuário. */
   async create(data: { name: string; parentId?: string | null; ruleType?: 'ESSENTIAL' | 'LIFESTYLE' | 'FINANCIAL_GOALS' | null; transactionType?: 'income' | 'expense' | null; icon?: string | null; color?: string | null }, userId: string) {
-    return prisma.category.create({
+    const category = await prisma.category.create({
       data: {
         name: data.name,
         parentId: data.parentId ?? null,
@@ -47,11 +48,25 @@ export class CategoryService {
         isSystem: false,
       },
     });
+
+    await coreFinanceServiceSyncClient.syncCategory({
+      id: category.id,
+      userId: category.userId,
+      name: category.name,
+      parentId: category.parentId ?? null,
+      ruleType: category.ruleType,
+      transactionType: category.transactionType,
+      icon: category.icon ?? null,
+      color: category.color ?? null,
+      isSystem: category.isSystem,
+    });
+
+    return category;
   }
 
   /** Atualiza categoria — somente categorias customizadas do próprio usuário. */
   async update(id: string, data: { name?: string; parentId?: string | null; ruleType?: 'ESSENTIAL' | 'LIFESTYLE' | 'FINANCIAL_GOALS' | null; transactionType?: 'income' | 'expense' | null; icon?: string | null; color?: string | null }, userId: string) {
-    return prisma.category.update({
+    const category = await prisma.category.update({
       where: { id, userId, isSystem: false },
       data: {
         ...(data.name !== undefined && { name: data.name }),
@@ -62,6 +77,20 @@ export class CategoryService {
         ...(data.color !== undefined && { color: data.color }),
       },
     });
+
+    await coreFinanceServiceSyncClient.syncCategory({
+      id: category.id,
+      userId: category.userId,
+      name: category.name,
+      parentId: category.parentId ?? null,
+      ruleType: category.ruleType,
+      transactionType: category.transactionType,
+      icon: category.icon ?? null,
+      color: category.color ?? null,
+      isSystem: category.isSystem,
+    });
+
+    return category;
   }
 
   /** Retorna preferências de visibilidade das categorias de sistema do usuário. */
@@ -84,6 +113,7 @@ export class CategoryService {
       update: { hidden },
       create: { userId, categoryId, hidden },
     });
+    await coreFinanceServiceSyncClient.syncCategoryVisibility({ userId, categoryId, hidden });
     return { ok: true } as const;
   }
 
@@ -102,6 +132,7 @@ export class CategoryService {
     if (inUse > 0) return { conflict: true } as const;
 
     await prisma.category.delete({ where: { id } });
+    await coreFinanceServiceSyncClient.deleteCategory(id);
     return { ok: true } as const;
   }
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
+import { wealthServiceSyncClient } from '../../lib/wealth-service-sync.client';
 import { financingSchema, updateFinancingSchema, listFinancingsSchema } from './financing.schema';
 
 export type FinancingCreateDto = z.infer<typeof financingSchema>;
@@ -133,6 +134,24 @@ export class FinancingService {
       },
     });
 
+    await wealthServiceSyncClient.syncFinancing({
+      id: data.id,
+      userId: data.userId,
+      name: data.name,
+      type: data.type,
+      institution: data.institution ?? null,
+      totalAmount: Number(data.totalAmount),
+      outstandingAmount: Number(data.outstandingAmount),
+      monthlyPayment: Number(data.monthlyPayment),
+      interestRate: data.interestRate == null ? null : Number(data.interestRate),
+      installmentsTotal: data.installmentsTotal,
+      installmentsPaid: data.installmentsPaid,
+      startDate: data.startDate,
+      endDate: data.endDate ?? null,
+      status: data.status,
+      description: data.description ?? null,
+    });
+
     return mapFinancing(data);
   }
 
@@ -163,6 +182,24 @@ export class FinancingService {
       },
     });
 
+    await wealthServiceSyncClient.syncFinancing({
+      id: updated.id,
+      userId: updated.userId,
+      name: updated.name,
+      type: updated.type,
+      institution: updated.institution ?? null,
+      totalAmount: Number(updated.totalAmount),
+      outstandingAmount: Number(updated.outstandingAmount),
+      monthlyPayment: Number(updated.monthlyPayment),
+      interestRate: updated.interestRate == null ? null : Number(updated.interestRate),
+      installmentsTotal: updated.installmentsTotal,
+      installmentsPaid: updated.installmentsPaid,
+      startDate: updated.startDate,
+      endDate: updated.endDate ?? null,
+      status: updated.status,
+      description: updated.description ?? null,
+    });
+
     return mapFinancing(updated);
   }
 
@@ -171,6 +208,7 @@ export class FinancingService {
     if (!existing) return { notFound: true };
 
     await prisma.financing.delete({ where: { id } });
+    await wealthServiceSyncClient.deleteFinancing(id);
     return { ok: true };
   }
 
@@ -242,6 +280,24 @@ export class FinancingService {
         outstandingAmount: newOutstandingAmount,
         status: newStatus as any,
       },
+    });
+
+    await wealthServiceSyncClient.syncFinancing({
+      id: updated.id,
+      userId: updated.userId,
+      name: updated.name,
+      type: updated.type,
+      institution: updated.institution ?? null,
+      totalAmount: Number(updated.totalAmount),
+      outstandingAmount: Number(updated.outstandingAmount),
+      monthlyPayment: Number(updated.monthlyPayment),
+      interestRate: updated.interestRate == null ? null : Number(updated.interestRate),
+      installmentsTotal: updated.installmentsTotal,
+      installmentsPaid: updated.installmentsPaid,
+      startDate: updated.startDate,
+      endDate: updated.endDate ?? null,
+      status: updated.status,
+      description: updated.description ?? null,
     });
 
     return mapFinancing(updated);

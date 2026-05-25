@@ -2,7 +2,9 @@ import path from 'path';
 import os from 'os';
 import fs from 'fs';
 import zlib from 'zlib';
+import { randomUUID } from 'crypto';
 import { promisify } from 'util';
+import { authServiceSyncClient } from '../../lib/auth-service-sync.client';
 import { prisma } from '../../lib/prisma';
 
 const gzip = promisify(zlib.gzip);
@@ -68,10 +70,12 @@ export class PrivacyService {
     };
 
     const logEntries: Array<{
+      id: string;
       userId: string;
       field: string;
       oldValue: string;
       newValue: string;
+      changedAt: Date;
       ipAddress: string | null;
       userAgent: string | null;
     }> = [];
@@ -84,10 +88,12 @@ export class PrivacyService {
         updateData[field] = newValue;
         if (newValue !== current[field]) {
           logEntries.push({
+            id: randomUUID(),
             userId,
             field,
             oldValue: String(current[field]),
             newValue: String(newValue),
+            changedAt: new Date(),
             ipAddress,
             userAgent,
           });
@@ -108,6 +114,27 @@ export class PrivacyService {
 
     const updated = await prisma.userConsent.findUnique({ where: { userId } });
     if (!updated) throw new Error('Consent record not found after upsert');
+
+    await authServiceSyncClient.syncConsent({
+      userId,
+      cookiesFunctional: updated.cookiesFunctional,
+      cookiesAnalytics: updated.cookiesAnalytics,
+      marketingEmails: updated.marketingEmails,
+      aiProcessing: updated.aiProcessing,
+    });
+
+    await authServiceSyncClient.bulkSyncConsentLogs({
+      logs: logEntries.map((entry) => ({
+        id: entry.id,
+        userId: entry.userId,
+        field: entry.field,
+        oldValue: entry.oldValue,
+        newValue: entry.newValue,
+        changedAt: entry.changedAt,
+        ipAddress: entry.ipAddress,
+        userAgent: entry.userAgent,
+      })),
+    });
 
     return {
       cookiesFunctional: updated.cookiesFunctional,
@@ -136,6 +163,18 @@ export class PrivacyService {
       data: { userId, status: 'pending' },
     });
 
+    await authServiceSyncClient.syncDataExportRequest({
+      id: exportRequest.id,
+      userId: exportRequest.userId,
+      status: exportRequest.status,
+      filePath: exportRequest.filePath ?? null,
+      downloadUrl: exportRequest.downloadUrl ?? null,
+      expiresAt: exportRequest.expiresAt ?? null,
+      error: exportRequest.error ?? null,
+      createdAt: exportRequest.createdAt,
+      completedAt: exportRequest.completedAt ?? null,
+    });
+
     return {
       id: exportRequest.id,
       status: exportRequest.status,
@@ -144,10 +183,25 @@ export class PrivacyService {
   }
 
   async runExportJob(exportId: string, userId: string): Promise<void> {
-    await prisma.dataExportRequest.update({
+    const processingRequest = await prisma.dataExportRequest.update({
       where: { id: exportId },
       data: { status: 'processing' },
     });
+
+    if ('id' in (processingRequest as object)) {
+      const request = processingRequest as any;
+      await authServiceSyncClient.syncDataExportRequest({
+        id: request.id,
+        userId: request.userId,
+        status: request.status,
+        filePath: request.filePath ?? null,
+        downloadUrl: request.downloadUrl ?? null,
+        expiresAt: request.expiresAt ?? null,
+        error: request.error ?? null,
+        createdAt: request.createdAt,
+        completedAt: request.completedAt ?? null,
+      });
+    }
 
     try {
       const [user, transactions, budgets, financings, investments, importedFiles, consents, consentLogs] =
@@ -207,7 +261,7 @@ export class PrivacyService {
       const filePath = path.join(EXPORT_DIR, fileName);
       fs.writeFileSync(filePath, compressed);
 
-      await prisma.dataExportRequest.update({
+      const readyRequest = await prisma.dataExportRequest.update({
         where: { id: exportId },
         data: {
           status: 'ready',
@@ -217,11 +271,41 @@ export class PrivacyService {
           completedAt: new Date(),
         },
       });
+
+      if ('id' in (readyRequest as object)) {
+        const request = readyRequest as any;
+        await authServiceSyncClient.syncDataExportRequest({
+          id: request.id,
+          userId: request.userId,
+          status: request.status,
+          filePath: request.filePath ?? null,
+          downloadUrl: request.downloadUrl ?? null,
+          expiresAt: request.expiresAt ?? null,
+          error: request.error ?? null,
+          createdAt: request.createdAt,
+          completedAt: request.completedAt ?? null,
+        });
+      }
     } catch (err) {
-      await prisma.dataExportRequest.update({
+      const failedRequest = await prisma.dataExportRequest.update({
         where: { id: exportId },
         data: { status: 'failed', error: err instanceof Error ? err.message : String(err) },
       });
+
+      if ('id' in (failedRequest as object)) {
+        const request = failedRequest as any;
+        await authServiceSyncClient.syncDataExportRequest({
+          id: request.id,
+          userId: request.userId,
+          status: request.status,
+          filePath: request.filePath ?? null,
+          downloadUrl: request.downloadUrl ?? null,
+          expiresAt: request.expiresAt ?? null,
+          error: request.error ?? null,
+          createdAt: request.createdAt,
+          completedAt: request.completedAt ?? null,
+        });
+      }
       throw err;
     }
   }
@@ -268,6 +352,16 @@ export class PrivacyService {
   }
 
   async deleteMe(userId: string): Promise<void> {
+    const refreshTokenModel = prisma.refreshToken as typeof prisma.refreshToken & {
+      findMany?: typeof prisma.refreshToken.findMany;
+    };
+    const activeTokens = typeof refreshTokenModel.findMany === 'function'
+      ? await refreshTokenModel.findMany({
+          where: { userId, revoked: false },
+          select: { userId: true, tokenHash: true, expiresAt: true },
+        })
+      : [];
+
     await prisma.$transaction([
       prisma.user.update({
         where: { id: userId },
@@ -281,6 +375,42 @@ export class PrivacyService {
         data: { revoked: true },
       }),
     ]);
+
+    try {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          email: true,
+          password: true,
+          termsAcceptedAt: true,
+          termsVersion: true,
+          deletedAt: true,
+          purgeScheduledAt: true,
+        },
+      });
+
+      if (user) {
+        await authServiceSyncClient.syncUser({
+          id: user.id,
+          email: user.email,
+          password: user.password,
+          termsAcceptedAt: user.termsAcceptedAt ?? null,
+          termsVersion: user.termsVersion ?? null,
+          deletedAt: user.deletedAt ?? null,
+          purgeScheduledAt: user.purgeScheduledAt ?? null,
+        });
+      }
+    } catch {
+      // Best-effort sync: soft delete local state must not fail because of a follow-up read.
+    }
+
+    await Promise.all(activeTokens.map((token) => authServiceSyncClient.syncRefreshToken({
+      userId: token.userId,
+      tokenHash: token.tokenHash,
+      expiresAt: token.expiresAt,
+      revoked: true,
+    })));
   }
 }
 

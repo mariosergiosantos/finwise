@@ -1,7 +1,8 @@
 import { FamilyMemberStatus, PlanType, SubscriptionStatus } from '@prisma/client';
+import type { FeatureKey } from '../../lib/feature-keys';
+import { billingServiceSyncClient } from '../../lib/billing-service-sync.client';
 import { prisma } from '../../lib/prisma';
 import { redis } from '../../lib/redis';
-import type { FeatureKey } from '../../lib/feature-keys';
 
 export interface PlanFeatureInfo {
   featureKey: string;
@@ -29,6 +30,67 @@ function cacheKey(userId: string): string {
 }
 
 export class SubscriptionService {
+  private async syncUserSubscription(userId: string): Promise<void> {
+    const subscription = await prisma.userSubscription.findUnique({
+      where: { userId },
+      select: {
+        userId: true,
+        planId: true,
+        status: true,
+        trialEndsAt: true,
+        hadTrial: true,
+      },
+    });
+
+    if (!subscription) return;
+
+    await billingServiceSyncClient.syncUserSubscription({
+      userId: subscription.userId,
+      planId: subscription.planId,
+      status: subscription.status,
+      trialEndsAt: subscription.trialEndsAt ?? null,
+      hadTrial: subscription.hadTrial,
+    });
+  }
+
+  private async syncFamilyGroup(ownerId: string): Promise<void> {
+    const group = await prisma.familyGroup.findUnique({
+      where: { ownerId },
+      select: { ownerId: true, maxMembers: true },
+    });
+
+    if (!group) return;
+
+    await billingServiceSyncClient.syncFamilyGroup({
+      ownerId: group.ownerId,
+      maxMembers: group.maxMembers,
+    });
+  }
+
+  private async syncFamilyMember(memberId: string): Promise<void> {
+    const member = await prisma.familyMember.findUnique({
+      where: { id: memberId },
+      select: {
+        id: true,
+        familyGroupId: true,
+        userId: true,
+        status: true,
+        invitedAt: true,
+        joinedAt: true,
+      },
+    });
+
+    if (!member) return;
+
+    await billingServiceSyncClient.syncFamilyMember({
+      id: member.id,
+      familyGroupId: member.familyGroupId,
+      userId: member.userId,
+      status: member.status,
+      invitedAt: member.invitedAt ?? null,
+      joinedAt: member.joinedAt ?? null,
+    });
+  }
   /** Lista todos os planos ativos ordenados por preço. */
   async listPlans(): Promise<Array<{
     id: string;
@@ -127,6 +189,7 @@ export class SubscriptionService {
         hadTrial: true,
       },
     });
+    await this.syncUserSubscription(userId);
 
     await this.invalidateCache(userId);
     return { success: true, trialEndsAt };
@@ -157,6 +220,7 @@ export class SubscriptionService {
     let familyGroup = await prisma.familyGroup.findUnique({ where: { ownerId } });
     if (!familyGroup) {
       familyGroup = await prisma.familyGroup.create({ data: { ownerId, maxMembers: 4 } });
+      await this.syncFamilyGroup(ownerId);
     }
 
     // Verificar limite (não conta REMOVED)
@@ -189,6 +253,7 @@ export class SubscriptionService {
         status: FamilyMemberStatus.PENDING,
       },
     });
+    await this.syncFamilyMember(member.id);
 
     return { success: true, memberId: member.id };
   }
@@ -211,6 +276,7 @@ export class SubscriptionService {
       where: { id: memberId },
       data: { status: FamilyMemberStatus.ACTIVE, joinedAt: new Date() },
     });
+    await this.syncFamilyMember(memberId);
 
     await this.invalidateCache(userId);
     return { success: true };
@@ -235,6 +301,7 @@ export class SubscriptionService {
       where: { id: memberId },
       data: { status: FamilyMemberStatus.REMOVED },
     });
+    await this.syncFamilyMember(memberId);
 
     await this.invalidateCache(member.userId);
     return { success: true };
@@ -264,6 +331,7 @@ export class SubscriptionService {
         where: { userId },
         data: { planId: freePlan.id, status: SubscriptionStatus.ACTIVE },
       });
+      await this.syncUserSubscription(userId);
       subscription.plan = freePlan;
       subscription.status = SubscriptionStatus.ACTIVE;
     }

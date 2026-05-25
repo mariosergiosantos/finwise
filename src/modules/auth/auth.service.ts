@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import { PlanType, SubscriptionStatus } from '@prisma/client';
+import { authServiceSyncClient } from '../../lib/auth-service-sync.client';
+import { billingServiceSyncClient } from '../../lib/billing-service-sync.client';
 import { prisma } from '../../lib/prisma';
 import { getCurrentPlanInfo, type CurrentPlanInfo } from './current-plan';
 
@@ -20,10 +22,94 @@ export class AuthService {
   private async _createRefreshToken(userId: string): Promise<string> {
     const token = crypto.randomBytes(40).toString('hex');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const tokenHash = this._hashToken(token);
     await prisma.refreshToken.create({
-      data: { userId, tokenHash: this._hashToken(token), expiresAt },
+      data: { userId, tokenHash, expiresAt },
+    });
+    await authServiceSyncClient.syncRefreshToken({
+      userId,
+      tokenHash,
+      expiresAt,
+      revoked: false,
     });
     return token;
+  }
+
+  private async _syncUserById(userId: string): Promise<void> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        password: true,
+        termsAcceptedAt: true,
+        termsVersion: true,
+        deletedAt: true,
+        purgeScheduledAt: true,
+      },
+    });
+
+    if (!user) return;
+
+    await authServiceSyncClient.syncUser({
+      id: user.id,
+      email: user.email,
+      password: user.password,
+      termsAcceptedAt: user.termsAcceptedAt ?? null,
+      termsVersion: user.termsVersion ?? null,
+      deletedAt: user.deletedAt ?? null,
+      purgeScheduledAt: user.purgeScheduledAt ?? null,
+    });
+  }
+
+  private async _syncProfile(userId: string, payload: { displayName?: string | null; avatarUrl?: string | null }): Promise<void> {
+    await authServiceSyncClient.syncProfile({ userId, ...payload });
+  }
+
+  private async _syncSubscription(userId: string): Promise<void> {
+    const subscription = await prisma.userSubscription.findUnique({
+      where: { userId },
+      select: {
+        userId: true,
+        planId: true,
+        status: true,
+        trialEndsAt: true,
+        hadTrial: true,
+      },
+    });
+
+    if (!subscription) return;
+
+    await billingServiceSyncClient.syncUserSubscription({
+      userId: subscription.userId,
+      planId: subscription.planId,
+      status: subscription.status,
+      trialEndsAt: subscription.trialEndsAt ?? null,
+      hadTrial: subscription.hadTrial,
+    });
+  }
+
+  private async _syncFamilyGroup(ownerId: string): Promise<void> {
+    const familyGroup = await prisma.familyGroup.findUnique({
+      where: { ownerId },
+      select: { ownerId: true, maxMembers: true },
+    });
+
+    if (!familyGroup) return;
+
+    await billingServiceSyncClient.syncFamilyGroup({
+      ownerId: familyGroup.ownerId,
+      maxMembers: familyGroup.maxMembers,
+    });
+  }
+
+  private async _syncRevokedRefreshToken(stored: { userId: string; tokenHash: string; expiresAt: Date }): Promise<void> {
+    await authServiceSyncClient.syncRefreshToken({
+      userId: stored.userId,
+      tokenHash: stored.tokenHash,
+      expiresAt: stored.expiresAt,
+      revoked: true,
+    });
   }
 
   private async _getAuthenticatedUserResponse(userId: string): Promise<UserResponse | null> {
@@ -64,11 +150,14 @@ export class AuthService {
         },
       },
     });
+    await this._syncUserById(user.id);
+    await this._syncProfile(user.id, { displayName: data.email.split('@')[0] });
 
     const freePlan = await prisma.plan.findUniqueOrThrow({ where: { type: 'FREE' } });
     await prisma.userSubscription.create({
       data: { userId: user.id, planId: freePlan.id, status: 'ACTIVE' },
     });
+    await this._syncSubscription(user.id);
 
     const refreshToken = await this._createRefreshToken(user.id);
     return { userId: user.id, email: user.email, refreshToken };
@@ -110,6 +199,11 @@ export class AuthService {
       where: { id: stored.id },
       data: { revoked: true },
     });
+    await this._syncRevokedRefreshToken({
+      userId: stored.userId,
+      tokenHash: stored.tokenHash,
+      expiresAt: stored.expiresAt,
+    });
 
     const user = await prisma.user.findUnique({ where: { id: stored.userId } });
     if (!user) return { userNotFound: true };
@@ -120,10 +214,28 @@ export class AuthService {
 
   async revokeRefreshToken(refreshToken: string): Promise<void> {
     const tokenHash = this._hashToken(refreshToken);
+    const refreshTokenModel = prisma.refreshToken as typeof prisma.refreshToken & {
+      findUnique?: typeof prisma.refreshToken.findUnique;
+    };
+    const stored = typeof refreshTokenModel.findUnique === 'function'
+      ? await refreshTokenModel.findUnique({
+          where: { tokenHash },
+          select: {
+            userId: true,
+            tokenHash: true,
+            expiresAt: true,
+          },
+        })
+      : null;
+
     await prisma.refreshToken.updateMany({
       where: { tokenHash, revoked: false },
       data: { revoked: true },
     });
+
+    if (stored) {
+      await this._syncRevokedRefreshToken(stored);
+    }
   }
 
   async getMe(userId: string): Promise<UserResponse | null> {
@@ -139,6 +251,7 @@ export class AuthService {
       create: { userId, displayName },
       update: { displayName },
     });
+    await this._syncProfile(userId, { displayName: displayName ?? null });
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
@@ -162,6 +275,7 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     await prisma.user.update({ where: { id: userId }, data: { password: hashedPassword } });
+    await this._syncUserById(userId);
 
     return { ok: true };
   }
@@ -207,6 +321,7 @@ export class AuthService {
         hadTrial,
       },
     });
+    await this._syncSubscription(userId);
 
     if (plan.type === PlanType.FAMILY) {
       await prisma.familyGroup.upsert({
@@ -214,6 +329,7 @@ export class AuthService {
         create: { ownerId: userId, maxMembers: 4 },
         update: { maxMembers: 4 },
       });
+      await this._syncFamilyGroup(userId);
     }
 
     const userResponse = await this._getAuthenticatedUserResponse(userId);
@@ -237,6 +353,7 @@ export class AuthService {
       create: { userId, avatarUrl },
       update: { avatarUrl },
     });
+    await this._syncProfile(userId, { avatarUrl });
 
     return { avatarUrl };
   }

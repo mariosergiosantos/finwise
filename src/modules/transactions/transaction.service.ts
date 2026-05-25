@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma, TransactionType, TransactionStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
+import { coreFinanceServiceSyncClient } from '../../lib/core-finance-service-sync.client';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { subscriptionService } from '../billing/billing.service';
 import { CategoryService } from '../categories/category.service';
@@ -336,6 +338,21 @@ export class TransactionService {
       },
     });
 
+    await coreFinanceServiceSyncClient.syncTransaction({
+      id: data.id,
+      userId: data.userId,
+      description: data.description,
+      amount: Number(data.amount),
+      type: data.type,
+      categoryId: data.categoryId ?? null,
+      subCategoryId: data.subCategoryId ?? null,
+      transactionDate: data.transactionDate,
+      billingDate: data.billingDate,
+      status: data.status,
+      account: data.account ?? null,
+      importedFileId: data.importedFileId ?? null,
+    });
+
     return {
       ...data,
       amount: Number(data.amount),
@@ -398,6 +415,7 @@ export class TransactionService {
         break;
       }
       validRows.push({
+        id: randomUUID(),
         userId,
         description: tx.description,
         amount: tx.amount,
@@ -415,6 +433,22 @@ export class TransactionService {
     if (validationError) return validationError;
 
     const data = await prisma.transaction.createMany({ data: validRows });
+    await coreFinanceServiceSyncClient.bulkSyncTransactions({
+      transactions: validRows.map((transaction) => ({
+        id: transaction.id!,
+        userId: transaction.userId,
+        description: transaction.description,
+        amount: Number(transaction.amount),
+        type: transaction.type,
+        categoryId: transaction.categoryId ?? null,
+        subCategoryId: transaction.subCategoryId ?? null,
+        transactionDate: transaction.transactionDate as Date,
+        billingDate: transaction.billingDate as Date,
+        status: transaction.status ?? 'confirmed',
+        account: transaction.account ?? null,
+        importedFileId: transaction.importedFileId ?? null,
+      })),
+    });
     return { count: data.count };
   }
 
@@ -452,6 +486,21 @@ export class TransactionService {
       },
     });
 
+    await coreFinanceServiceSyncClient.syncTransaction({
+      id: data.id,
+      userId: data.userId,
+      description: data.description,
+      amount: Number(data.amount),
+      type: data.type,
+      categoryId: data.categoryId ?? null,
+      subCategoryId: data.subCategoryId ?? null,
+      transactionDate: data.transactionDate,
+      billingDate: data.billingDate,
+      status: data.status,
+      account: data.account ?? null,
+      importedFileId: data.importedFileId ?? null,
+    });
+
     return {
       ...data,
       amount: Number(data.amount),
@@ -464,6 +513,7 @@ export class TransactionService {
     if (!existing) return { notFound: true as const };
 
     await prisma.transaction.delete({ where: { id } });
+    await coreFinanceServiceSyncClient.deleteTransaction(id);
     return { ok: true as const };
   }
 
@@ -518,6 +568,20 @@ export class TransactionService {
       },
     });
 
+    await coreFinanceServiceSyncClient.syncImportedFile({
+      id: importedFile.id,
+      userId: importedFile.userId,
+      fileName: importedFile.fileName,
+      fileType: importedFile.fileType ?? null,
+      bank: importedFile.bank ?? null,
+      totalAmount: Number(importedFile.totalAmount),
+      transactionsCount: importedFile.transactionsCount ?? 0,
+      referenceMonth: importedFile.referenceMonth ?? null,
+      referenceYear: importedFile.referenceYear ?? null,
+      status: importedFile.status,
+      createdAt: importedFile.createdAt,
+    });
+
     const results: UploadResult[] = [];
 
     for (const trans of categorized) {
@@ -550,6 +614,21 @@ export class TransactionService {
           },
         });
 
+        await coreFinanceServiceSyncClient.syncTransaction({
+          id: trx.id,
+          userId: trx.userId,
+          description: trx.description,
+          amount: Number(trx.amount),
+          type: trx.type,
+          categoryId: trx.categoryId ?? null,
+          subCategoryId: trx.subCategoryId ?? null,
+          transactionDate: trx.transactionDate,
+          billingDate: trx.billingDate,
+          status: trx.status,
+          account: trx.account ?? null,
+          importedFileId: trx.importedFileId ?? null,
+        });
+
         results.push({
           transactionId: trx.id,
           description: trans.description,
@@ -574,6 +653,20 @@ export class TransactionService {
         status: finalStatus,
         transactionsCount: results.length,
       },
+    });
+
+    await coreFinanceServiceSyncClient.syncImportedFile({
+      id: importedFile.id,
+      userId: importedFile.userId,
+      fileName: importedFile.fileName,
+      fileType: importedFile.fileType ?? null,
+      bank: importedFile.bank ?? null,
+      totalAmount: Number(importedFile.totalAmount),
+      transactionsCount: results.length,
+      referenceMonth: importedFile.referenceMonth ?? null,
+      referenceYear: importedFile.referenceYear ?? null,
+      status: finalStatus,
+      createdAt: importedFile.createdAt,
     });
 
     return { uploaded: results };

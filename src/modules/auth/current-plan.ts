@@ -1,11 +1,6 @@
-import { FamilyMemberStatus, PlanType, SubscriptionStatus } from '../../generated/billing-client';
-import { billingPrisma } from '../../lib/billing-prisma';
+import { getBillingSnapshot } from '../../lib/billing-service.client';
 import { getPlanFromCache, setPlanInCache } from '../../lib/plan-cache';
-
-type PlanFeatureInfo = {
-  featureKey: string;
-  limit: number | null;
-};
+import { getPlanName, type PlanFeatureInfo, type PlanType, type SubscriptionStatus } from './plan.types';
 
 export type CurrentPlanInfo = {
   planType: PlanType;
@@ -31,10 +26,10 @@ function getDaysLeftInTrial(trialEndsAt: Date | null): number | null {
 
 function buildFreeFallback(overrides?: Partial<CurrentPlanInfo>): CurrentPlanInfo {
   return {
-    planType: PlanType.FREE,
-    effectivePlanType: PlanType.FREE,
-    planName: 'Gratuito',
-    status: SubscriptionStatus.ACTIVE,
+    planType: 'FREE',
+    effectivePlanType: 'FREE',
+    planName: getPlanName('FREE'),
+    status: 'ACTIVE',
     features: [
       { featureKey: 'transactions_per_month', limit: 50 },
       { featureKey: 'budgets_active', limit: 3 },
@@ -49,115 +44,23 @@ function buildFreeFallback(overrides?: Partial<CurrentPlanInfo>): CurrentPlanInf
   };
 }
 
-async function applyFamilyAccess(userId: string, baseInfo: CurrentPlanInfo): Promise<CurrentPlanInfo> {
-  const [membership, ownedGroup] = await Promise.all([
-    billingPrisma.familyMember.findUnique({
-      where: { userId },
-      include: { familyGroup: true },
-    }),
-    billingPrisma.familyGroup.findUnique({
-      where: { ownerId: userId },
-      select: { id: true },
-    }),
-  ]);
-
-  const ownerSubscription = membership
-    ? await billingPrisma.userSubscription.findUnique({
-        where: { userId: membership.familyGroup.ownerId },
-        include: { plan: { include: { features: true } } },
-      })
-    : null;
-
-  const inheritedFamilyPlan =
-    membership?.status === FamilyMemberStatus.ACTIVE &&
-    ownerSubscription?.plan.type === PlanType.FAMILY;
-
-  if (!inheritedFamilyPlan || !membership || !ownerSubscription) {
-    return {
-      ...baseInfo,
-      isFamilyOwner: Boolean(ownedGroup),
-    };
-  }
-
-  return {
-    ...baseInfo,
-    effectivePlanType: PlanType.FAMILY,
-    features: ownerSubscription.plan.features
-      .filter((feature) => feature.featureKey !== 'family_members')
-      .map((feature) => ({
-        featureKey: feature.featureKey,
-        limit: feature.limit,
-      })),
-    isFamilyMember: true,
-    familyGroupId: membership.familyGroupId,
-    isFamilyOwner: Boolean(ownedGroup),
-  };
-}
-
 async function fetchCurrentPlanFromDb(userId: string): Promise<CurrentPlanInfo> {
-  const subscription = await billingPrisma.userSubscription.findUnique({
-    where: { userId },
-    include: {
-      plan: {
-        include: {
-          features: true,
-        },
-      },
-    },
-  });
-
-  if (!subscription) {
-    return applyFamilyAccess(userId, buildFreeFallback());
-  }
-
-  const trialEndsAt = subscription.trialEndsAt;
-  const isExpiredTrial =
-    subscription.status === SubscriptionStatus.TRIAL &&
-    trialEndsAt !== null &&
-    trialEndsAt < new Date();
-
-  if (isExpiredTrial) {
-    return applyFamilyAccess(
-      userId,
-      buildFreeFallback({
-        hadTrial: subscription.hadTrial,
-      }),
-    );
-  }
-
-  const currentPlan: CurrentPlanInfo = {
-    planType: subscription.plan.type,
-    effectivePlanType: subscription.plan.type,
-    planName: subscription.plan.name,
-    status: subscription.status,
-    features: subscription.plan.features.map((feature) => ({
-      featureKey: feature.featureKey,
-      limit: feature.limit,
-    })),
-    hadTrial: subscription.hadTrial,
-    trialEndsAt: subscription.trialEndsAt?.toISOString() ?? null,
-    daysLeftInTrial:
-      subscription.status === SubscriptionStatus.TRIAL
-        ? getDaysLeftInTrial(subscription.trialEndsAt)
-        : null,
-    isFamilyMember: false,
-    familyGroupId: null,
-    isFamilyOwner: false,
-  };
-
-  if (subscription.plan.type !== PlanType.FREE) {
-    const ownedGroup = await billingPrisma.familyGroup.findUnique({
-      where: { ownerId: userId },
-      select: { id: true },
-    });
-
+  try {
+    const snapshot = await getBillingSnapshot(userId);
     return {
-      ...currentPlan,
-      isFamilyOwner: Boolean(ownedGroup),
+      ...snapshot,
+      daysLeftInTrial:
+        snapshot.status === 'TRIAL' && snapshot.trialEndsAt
+          ? getDaysLeftInTrial(new Date(snapshot.trialEndsAt))
+          : snapshot.daysLeftInTrial,
     };
+  } catch (err) {
+    console.warn(
+      '[getCurrentPlanInfo] Billing lookup failed, falling back to FREE plan:',
+      err instanceof Error ? err.message : String(err),
+    );
+    return buildFreeFallback();
   }
-
-  return applyFamilyAccess(userId, currentPlan);
 }
 
 export async function getCurrentPlanInfo(userId: string): Promise<CurrentPlanInfo> {

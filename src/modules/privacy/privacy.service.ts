@@ -4,7 +4,6 @@ import path from 'path';
 import { promisify } from 'util';
 import zlib from 'zlib';
 import { env } from '../../config/env';
-import { billingPrisma } from '../../lib/billing-prisma';
 import { prisma } from '../../lib/prisma';
 import { getCurrentPlanInfo } from '../auth/current-plan';
 
@@ -161,7 +160,7 @@ export class PrivacyService {
     });
 
     try {
-      const [user, consents, consentLogs, currentPlan, subscription, familyMembership, familyGroup] =
+      const [user, consents, consentLogs, currentPlan] =
         await Promise.all([
           prisma.user.findUnique({
             where: { id: userId },
@@ -180,12 +179,6 @@ export class PrivacyService {
           prisma.userConsent.findUnique({ where: { userId } }),
           prisma.consentLog.findMany({ where: { userId }, orderBy: { changedAt: 'desc' } }),
           getCurrentPlanInfo(userId),
-          billingPrisma.userSubscription.findUnique({
-            where: { userId },
-            include: { plan: true },
-          }),
-          billingPrisma.familyMember.findUnique({ where: { userId } }),
-          billingPrisma.familyGroup.findUnique({ where: { ownerId: userId } }),
         ]);
 
       const exportData = {
@@ -197,9 +190,7 @@ export class PrivacyService {
         },
         billingSnapshot: {
           currentPlan,
-          subscription,
-          familyMembership,
-          familyGroup,
+          source: 'billing-service',
         },
         pendingFederatedDomains: ['core-finance-service', 'wealth-service', 'ai-service'],
       };

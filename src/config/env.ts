@@ -7,7 +7,7 @@ export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
   PORT: z.coerce.number().default(3001),
   DATABASE_URL: z.url(),
-  BILLING_DB_URL: z.url(),
+  BILLING_SERVICE_URL: z.url().default('http://localhost:3003'),
   JWT_SECRET: z.string().min(32),
   SERVICE_TOKEN: z.string().min(16),
   REDIS_URL: z.url(),

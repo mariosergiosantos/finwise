@@ -6,7 +6,6 @@ import {
   logoutSchema,
   refreshSchema,
   registerSchema,
-  updateCurrentPlanSchema,
   updateMeSchema,
 } from './auth.schema';
 
@@ -129,25 +128,6 @@ export class AuthController {
     }
 
     return reply.status(204).send();
-  }
-
-  static async updateCurrentPlan(
-    request: FastifyRequest<{ Body: typeof updateCurrentPlanSchema._output }>,
-    reply: FastifyReply,
-  ) {
-    const { sub: userId } = request.user as { sub: string };
-    const { planType } = updateCurrentPlanSchema.parse(request.body);
-    const result = await authService.updateCurrentPlan(userId, planType);
-
-    if ('planNotFound' in result) {
-      return reply.status(404).send({ message: 'Plano nao encontrado.' });
-    }
-
-    if ('userNotFound' in result) {
-      return reply.status(404).send({ message: 'User not found.' });
-    }
-
-    return reply.send(result.userResponse);
   }
 
   static async uploadAvatar(request: FastifyRequest, reply: FastifyReply) {

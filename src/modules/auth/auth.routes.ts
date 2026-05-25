@@ -7,7 +7,6 @@ import {
   logoutSchema,
   refreshSchema,
   registerSchema,
-  updateCurrentPlanSchema,
   updateMeSchema,
 } from './auth.schema';
 
@@ -105,20 +104,6 @@ export async function authRoutes(app: FastifyInstance) {
     },
     preHandler: [app.authenticate],
   }, AuthController.changePassword);
-
-  typedApp.put('/me/plan', {
-    config: {
-      rateLimit: { max: 20, timeWindow: '1 hour' },
-    },
-    schema: {
-      tags: ['Auth'],
-      summary: 'Atualizar plano atual',
-      description: 'Transicao temporaria enquanto billing-service ainda nao expõe o endpoint final de troca de plano.',
-      body: updateCurrentPlanSchema,
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [app.authenticate],
-  }, AuthController.updateCurrentPlan);
 
   typedApp.post('/avatar', {
     config: {

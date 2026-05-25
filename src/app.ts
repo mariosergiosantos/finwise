@@ -17,6 +17,7 @@ import { pinoConfig } from './config/logger';
 import { setLogger } from './lib/logger-instance';
 import { redis } from './lib/redis';
 import { authRoutes } from './modules/auth/auth.routes';
+import { internalSyncRoutes } from './modules/internal/internal-sync.routes';
 import { internalUsersRoutes } from './modules/internal/internal-users.routes';
 import { privacyRoutes } from './modules/privacy/privacy.routes';
 
@@ -145,6 +146,7 @@ app.get('/health', async () => {
 app.register(authRoutes, { prefix: '/auth' });
 app.register(privacyRoutes);
 app.register(internalUsersRoutes, { prefix: '/internal/users' });
+app.register(internalSyncRoutes, { prefix: '/internal/sync' });
 
 app.setErrorHandler((error, _request, reply) => {
   const err = error as any;

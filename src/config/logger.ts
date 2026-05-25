@@ -8,17 +8,6 @@ const isProduction = env.NODE_ENV === 'production';
 
 export const pinoConfig = {
   level: isDevelopment ? 'debug' : isProduction ? 'info' : 'warn',
-  transport: isDevelopment
-    ? {
-        target: 'pino-pretty',
-        options: {
-          colorize: true,
-          translateTime: 'SYS:standard',
-          ignore: 'pid,hostname',
-          singleLine: false,
-        },
-      }
-    : undefined,
 };
 
 export function createContextLogger(name: string, logger: LoggerOptions) {

@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { PlanType } from '../../generated/billing-client';
 
 export const registerSchema = z.object({
   email: z.string().email().describe('Endereco de e-mail valido'),
@@ -34,8 +33,4 @@ export const updateMeSchema = z.object({
 export const changePasswordSchema = z.object({
   currentPassword: z.string().describe('Senha atual'),
   newPassword: z.string().min(6).describe('Nova senha com no minimo 6 caracteres'),
-});
-
-export const updateCurrentPlanSchema = z.object({
-  planType: z.nativeEnum(PlanType).describe('Plano selecionado pelo usuario'),
 });

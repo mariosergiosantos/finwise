@@ -1,9 +1,8 @@
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
-import { PlanType, SubscriptionStatus } from '../../generated/billing-client';
-import { billingPrisma } from '../../lib/billing-prisma';
 import { prisma } from '../../lib/prisma';
 import { getCurrentPlanInfo, type CurrentPlanInfo } from './current-plan';
+import type { PlanType } from './plan.types';
 
 type UserResponse = {
   id: string;
@@ -88,17 +87,6 @@ export class AuthService {
         },
       },
     });
-
-    try {
-      const freePlan = await billingPrisma.plan.findUniqueOrThrow({ where: { type: PlanType.FREE } });
-
-      await billingPrisma.userSubscription.create({
-        data: { userId: user.id, planId: freePlan.id, status: SubscriptionStatus.ACTIVE },
-      });
-    } catch (error) {
-      await prisma.user.delete({ where: { id: user.id } });
-      throw error;
-    }
 
     const refreshToken = await this.createRefreshToken(user.id);
     return { userId: user.id, email: user.email, refreshToken };
@@ -219,67 +207,6 @@ export class AuthService {
     });
 
     return { ok: true };
-  }
-
-  async updateCurrentPlan(
-    userId: string,
-    planType: PlanType,
-  ): Promise<
-    | { userResponse: UserResponse }
-    | { planNotFound: true }
-    | { userNotFound: true }
-  > {
-    const [plan, existingSubscription] = await Promise.all([
-      billingPrisma.plan.findUnique({
-        where: { type: planType },
-        select: { id: true, type: true, isActive: true },
-      }),
-      billingPrisma.userSubscription.findUnique({
-        where: { userId },
-        select: { hadTrial: true, status: true },
-      }),
-    ]);
-
-    if (!plan || !plan.isActive) {
-      return { planNotFound: true };
-    }
-
-    const hadTrial = Boolean(
-      existingSubscription?.hadTrial || existingSubscription?.status === SubscriptionStatus.TRIAL,
-    );
-
-    await billingPrisma.userSubscription.upsert({
-      where: { userId },
-      create: {
-        userId,
-        planId: plan.id,
-        status: SubscriptionStatus.ACTIVE,
-        trialEndsAt: null,
-        hadTrial,
-      },
-      update: {
-        planId: plan.id,
-        status: SubscriptionStatus.ACTIVE,
-        trialEndsAt: null,
-        hadTrial,
-      },
-    });
-
-    if (plan.type === PlanType.FAMILY) {
-      await billingPrisma.familyGroup.upsert({
-        where: { ownerId: userId },
-        create: { ownerId: userId, maxMembers: 4 },
-        update: { maxMembers: 4 },
-      });
-    }
-
-    const userResponse = await this.getAuthenticatedUserResponse(userId);
-
-    if (!userResponse) {
-      return { userNotFound: true };
-    }
-
-    return { userResponse };
   }
 
   async uploadAvatar(

@@ -3,8 +3,9 @@
 // Não tem FK para nenhuma tabela de outros serviços.
 
 generator client {
-  provider = "prisma-client-js"
-  output   = "../src/generated/prisma-admin"
+  provider   = "prisma-client-js"
+  engineType = "client"
+  output     = "../src/generated/prisma-admin"
 }
 
 datasource db {

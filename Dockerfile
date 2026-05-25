@@ -27,4 +27,4 @@ COPY --from=build /app/build ./build
 
 EXPOSE 3005
 
-CMD ["node", "build/server.js"]
+CMD ["node", "build/src/server.js"]

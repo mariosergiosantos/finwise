@@ -1,0 +1,25 @@
+services:
+  wealth-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: wealth-service
+    ports:
+      - '3005:3005'
+    environment:
+      NODE_ENV: production
+      PORT: 3005
+      DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/wealth_db
+      JWT_SECRET: ${JWT_SECRET}
+      SERVICE_TOKEN: ${SERVICE_TOKEN}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    networks:
+      - finwise_net
+
+networks:
+  finwise_net:
+    external: true
+    # Infra compartilhada vem do docker-compose raiz.

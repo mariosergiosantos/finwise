@@ -1,11 +1,13 @@
 FROM node:22-alpine AS builder
 
 WORKDIR /app
+ENV DATABASE_URL=postgresql://postgres:postgres@localhost:5432/build_db
 
 COPY package*.json ./
-RUN npm ci
+RUN npm ci --ignore-scripts
 
 COPY prisma ./prisma
+COPY prisma.config.ts ./prisma.config.ts
 RUN npm run prisma:generate
 
 COPY tsconfig.json ./
@@ -17,14 +19,15 @@ RUN npm run build
 FROM node:22-alpine AS runtime
 
 WORKDIR /app
+ENV DATABASE_URL=postgresql://postgres:postgres@localhost:5432/build_db
 
 COPY package*.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev --ignore-scripts
 
 COPY --from=builder /app/build ./build
-COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
-COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY prisma ./prisma
+COPY prisma.config.ts ./prisma.config.ts
+RUN npm run prisma:generate
 
 EXPOSE 3004
 

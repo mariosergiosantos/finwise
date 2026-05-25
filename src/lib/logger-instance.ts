@@ -1,4 +1,4 @@
-import type pino from 'pino';
+import pino from 'pino';
 import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID } from 'crypto';
 import type { LogContext } from '../types/logging';
@@ -86,6 +86,6 @@ export async function runWithLogContextAsync<T>(
  * Usado internamente pelo decorator @Logged()
  */
 export function createServiceLogger(moduleName: string): ContextualLogger {
-  const baseLogger = getLogger();
+  const baseLogger = loggerInstance ?? pino({ enabled: false });
   return new ContextualLogger(baseLogger, moduleName);
 }

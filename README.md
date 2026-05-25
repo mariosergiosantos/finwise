@@ -23,7 +23,7 @@ npm.cmd install
 Crie o `.env` se o backend estiver em outro endereço:
 
 ```env
-VITE_API_URL=http://localhost:3333
+VITE_API_URL=http://localhost:9000
 ```
 
 ```powershell

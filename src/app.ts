@@ -14,6 +14,7 @@ import {
 import { env } from './config/env';
 import { redis } from './lib/redis';
 import { billingRoutes } from './modules/billing/billing.routes';
+import { internalSyncRoutes } from './modules/internal/internal-sync.routes';
 import { internalSubscriptionsRoutes } from './modules/internal/internal-subscriptions.routes';
 
 export const app = fastify({
@@ -114,6 +115,7 @@ app.get('/health', async () => {
 
 app.register(billingRoutes);
 app.register(internalSubscriptionsRoutes, { prefix: '/internal/subscriptions' });
+app.register(internalSyncRoutes, { prefix: '/internal/sync' });
 
 app.setErrorHandler((error, _request, reply) => {
   const err = error as any;

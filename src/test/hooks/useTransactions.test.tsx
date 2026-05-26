@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -26,6 +27,12 @@ vi.mock("@/lib/api", () => ({
 }));
 
 vi.mock("@/hooks/useAuth");
+vi.mock("sonner", () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+}));
 
 const mockUser = { id: "user-1", email: "test@test.com" };
 
@@ -185,6 +192,15 @@ describe("useImportedFiles", () => {
     const { result } = renderHook(() => useImportedFiles(), { wrapper: createWrapper() });
     expect(result.current.fetchStatus).toBe("idle");
   });
+
+  it("propagates errors instead of returning empty array", async () => {
+    vi.mocked(api.get).mockRejectedValue(new Error("Unauthorized"));
+
+    const { result } = renderHook(() => useImportedFiles(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
+  });
 });
 
 describe("useDeleteImportedFile", () => {
@@ -196,6 +212,29 @@ describe("useDeleteImportedFile", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(vi.mocked(api.delete)).toHaveBeenCalledWith("/imported-files/file-1");
+  });
+
+  it("shows success toast on delete", async () => {
+    vi.mocked(api.delete).mockResolvedValue({});
+
+    const { result } = renderHook(() => useDeleteImportedFile(), { wrapper: createWrapper() });
+    result.current.mutate("file-1");
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Importação excluída com sucesso.");
+  });
+
+  it("shows error toast when delete fails", async () => {
+    vi.mocked(api.delete).mockRejectedValue(new Error("Server error"));
+
+    const { result } = renderHook(() => useDeleteImportedFile(), { wrapper: createWrapper() });
+    result.current.mutate("file-1");
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith(
+      "Erro ao excluir importação",
+      expect.objectContaining({ description: "Não foi possível excluir. Tente novamente." }),
+    );
   });
 });
 

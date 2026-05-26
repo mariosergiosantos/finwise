@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
+import { toast } from "sonner";
 
 export interface Transaction {
   id: string;
@@ -200,6 +201,12 @@ export function useDeleteImportedFile() {
       queryClient.invalidateQueries({ queryKey: ["imported-files"] });
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success("Importação excluída com sucesso.");
+    },
+    onError: () => {
+      toast.error("Erro ao excluir importação", {
+        description: "Não foi possível excluir. Tente novamente.",
+      });
     },
   });
 }
@@ -210,7 +217,7 @@ export function useImportedFiles() {
   return useQuery({
     queryKey: ["imported-files", user?.id],
     queryFn: async () => {
-      return api.get<unknown[]>("/imported-files").catch(() => []);
+      return api.get<unknown[]>("/imported-files");
     },
     enabled: !!user,
   });

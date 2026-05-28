@@ -51,9 +51,10 @@ export default function Auth() {
         termsVersion: TERMS_VERSION,
       });
       toast({
-        title: "Conta criada com sucesso!",
-        description: "Você já pode fazer login.",
+        title: "Bem-vindo ao FinIntelligence!",
+        description: "Sua conta foi criada com sucesso.",
       });
+      navigate("/");
     } catch (error: unknown) {
       toast({
         title: "Erro ao criar conta",

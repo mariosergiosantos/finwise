@@ -32,7 +32,7 @@ export function useAIInsights() {
   return useQuery({
     queryKey: ["ai-insights", user?.id],
     queryFn: async () => {
-      return api.get<unknown[]>("/analytics/ai-insights").catch(() => []);
+      return api.get<unknown[]>("/ai-insights").catch(() => []);
     },
     enabled: !!user,
   });
@@ -43,8 +43,7 @@ export function useGenerateAIInsights() {
 
   return useMutation({
     mutationFn: async () => {
-      // Assuming POST /analytics/ai-insights/generate exists
-      return api.post("/analytics/ai-insights/generate", {});
+      return api.post("/ai-insights/generate", {});
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["ai-insights"] });

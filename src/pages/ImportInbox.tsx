@@ -145,8 +145,9 @@ export default function ImportInbox() {
         const subCat = reviewSubCategories[tx.id] || tx.subCategory;
         const category = categories.find(c => !c.parentId && c.name === cat);
         const subCategory = categories.find(c => c.parentId === category?.id && c.name === subCat);
-        const categoryId = cat === tx.category ? tx.categoryId : category?.id;
-        const subCategoryId = subCat === tx.subCategory ? tx.subCategoryId : subCategory?.id;
+        // Prefere sempre o ID resolvido por nome; cai para o ID do AI só se lookup falhar
+        const categoryId = category?.id ?? tx.categoryId;
+        const subCategoryId = subCategory?.id ?? tx.subCategoryId;
 
         if (!categoryId || !subCategoryId) {
           throw new Error(`Categoria e subcategoria são obrigatórias para "${tx.description}".`);

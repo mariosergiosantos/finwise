@@ -56,7 +56,9 @@ interface DisplayTransaction {
   date: string;
   description: string;
   category: string;
+  categoryId?: string;
   subCategory: string | null;
+  subCategoryId?: string;
   type: 'income' | 'expense';
   amount: number;
   account: string;
@@ -69,7 +71,9 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     date: tx.transactionDate,
     description: tx.description,
     category: tx.category,
+    categoryId: tx.categoryId,
     subCategory: tx.subCategory || null,
+    subCategoryId: tx.subCategoryId,
     type: tx.type,
     amount: tx.amount,
     account: tx.account || '',
@@ -97,8 +101,8 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
       setDesc(transaction.description);
       setAmount(String(transaction.amount).replace('.', ','));
       setType(transaction.type);
-      setCategory(transaction.category);
-      setSubCategory(transaction.subCategory || '');
+      setCategory(transaction.categoryId || transaction.category);
+      setSubCategory(transaction.subCategoryId || transaction.subCategory || '');
       setDate(transaction.date.slice(0, 10));
       setAccount(transaction.account || '');
       setStatus(transaction.status === 'review' ? 'review' : transaction.status === 'pending' ? 'pending' : 'confirmed');
@@ -111,13 +115,17 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
       return;
     }
     try {
+      const catObj = cats.find(c => c.id === category);
+      const subCatObj = cats.find(c => c.id === subCategory);
       await updateTx.mutateAsync({
         id: transaction!.id,
         description: desc,
         amount: parseFloat(amount.replace(',', '.')),
         type,
-        category,
-        subCategory: subCategory || null,
+        categoryId: category,
+        category: catObj?.name || category,
+        subCategoryId: subCategory || undefined,
+        subCategory: subCatObj?.name || subCategory || null,
         transactionDate: date,
         billingDate: date,
         account: account || null,
@@ -160,11 +168,11 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
           </div>
           <div>
             <Label>Categoria *</Label>
-            <Select value={category} onValueChange={setCategory}>
+            <Select value={category} onValueChange={v => { setCategory(v); setSubCategory(''); }}>
               <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {cats.filter(c => !c.parentId).map(c => (
-                  <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                  <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -175,14 +183,10 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
                 {cats
-                  .filter(c => {
-                    const parent = cats.find(m => m.name === category);
-                    return c.parentId === parent?.id;
-                  })
+                  .filter(c => c.parentId === category)
                   .map(c => (
-                    <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                    <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
                   ))}
-                <SelectItem value="Geral">Geral</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -242,12 +246,16 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
       return;
     }
     try {
+      const catObj = cats.find(c => c.id === category);
+      const subCatObj = cats.find(c => c.id === subCategory);
       await createTx.mutateAsync({
         description: desc,
         amount: parseFloat(amount.replace(',', '.')),
         type,
-        category,
-        subCategory: subCategory || null,
+        categoryId: category,
+        category: catObj?.name || category,
+        subCategoryId: subCategory || undefined,
+        subCategory: subCatObj?.name || subCategory || null,
         transactionDate: date,
         billingDate: date,
         account: account || null,
@@ -289,11 +297,11 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </div>
           <div>
             <Label>Categoria *</Label>
-            <Select value={category} onValueChange={setCategory}>
+            <Select value={category} onValueChange={v => { setCategory(v); setSubCategory(''); }}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
                 {cats.filter(c => !c.parentId).map(c => (
-                  <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                  <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -304,14 +312,10 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
                 {cats
-                  .filter(c => {
-                    const parent = cats.find(m => m.name === category);
-                    return c.parentId === parent?.id;
-                  })
+                  .filter(c => c.parentId === category)
                   .map(c => (
-                    <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                    <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
                   ))}
-                <SelectItem value="Geral">Geral</SelectItem>
               </SelectContent>
             </Select>
           </div>

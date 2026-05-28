@@ -13,6 +13,7 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().min(1).default('*'),
   AUTH_SERVICE_URL: z.string().url().default('http://localhost:3001'),
   BILLING_SERVICE_URL: z.string().url().default('http://localhost:3003'),
+  CORE_FINANCE_SERVICE_URL: z.string().url().default('http://localhost:3002'),
   GEMINI_API_KEY: z.string().min(1).default('dummykeystring'),
   OLLAMA_HOST: z.string().min(1).default('http://localhost:11434'),
   OLLAMA_MODEL: z.string().min(1).default('llama3'),

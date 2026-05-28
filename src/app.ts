@@ -15,6 +15,7 @@ import { env } from './config/env';
 import { redis } from './lib/redis';
 import { categorizationRoutes } from './modules/categorization/categorization.routes';
 import { financialInsightsRoutes } from './modules/financial-insights/financial-insight.routes';
+import { financialInsightsPublicRoutes } from './modules/financial-insights/financial-insight.public-routes';
 import { insightsRoutes } from './modules/insights/insights.routes';
 
 export const app = fastify({
@@ -55,12 +56,19 @@ app.register(swagger, {
     ],
     tags: [
       { name: 'Health', description: 'Status e saúde do serviço' },
+      { name: 'Financial Insights', description: 'Insights financeiros gerados por IA (autenticação JWT)' },
       { name: 'Internal - Categorization', description: 'Endpoints internos de categorização (service-to-service)' },
       { name: 'Internal - Insights', description: 'Endpoints internos de insights (service-to-service)' },
       { name: 'Internal - Financial Insights', description: 'Endpoints internos de insights financeiros (service-to-service)' },
     ],
     components: {
       securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+          description: 'Token JWT do usuário',
+        },
         serviceToken: {
           type: 'apiKey',
           in: 'header',
@@ -109,6 +117,10 @@ app.get('/health', {
   };
 });
 
+// ─── Rotas Públicas (JWT) ────────────────────────────────────────────────────
+
+app.register(financialInsightsPublicRoutes, { prefix: '/ai-insights' });
+
 // ─── Rotas Internas ───────────────────────────────────────────────────────────
 
 app.register(categorizationRoutes, { prefix: '/internal' });
@@ -124,15 +136,18 @@ app.setErrorHandler((error, _request, reply) => {
     return reply.status(400).send({ message: 'Validation Error', errors: err.validation });
   }
 
+  // ZodError thrown inside controllers (outside route schema) — return 400 not 500
+  if (err.name === 'ZodError' || err.issues) {
+    return reply.status(400).send({ message: 'Validation Error', errors: err.issues ?? err.errors });
+  }
+
   if (err.statusCode) {
     return reply.status(err.statusCode).send({
       message: err.message || 'Request Error',
     });
   }
 
-  if (env.NODE_ENV !== 'production') {
-    app.log.error(error);
-  }
+  app.log.error(error);
 
   return reply.status(500).send({ message: 'Internal Server Error' });
 });

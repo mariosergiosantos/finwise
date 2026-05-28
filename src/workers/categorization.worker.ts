@@ -104,7 +104,7 @@ async function processCategorizationMessage(messageId: string, fields: string[])
 
     // Verificar feature gate
     try {
-      const hasAccess = await billingFeatureGateClient.hasFeatureAccess(userId, 'AI_CATEGORIZATION');
+      const hasAccess = await billingFeatureGateClient.hasFeatureAccess(userId, 'ai_categorization');
       if (!hasAccess) {
         await publishResult(requestId, userId, [], 'AI categorization not available on current plan.');
         await redis.xack(STREAM_IN, CONSUMER_GROUP, messageId);

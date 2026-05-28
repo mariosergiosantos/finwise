@@ -17,7 +17,7 @@ export async function categorizeSyncHandler(
 
   // 1. Verificar feature gate AI_CATEGORIZATION
   try {
-    const hasAccess = await billingFeatureGateClient.hasFeatureAccess(userId, 'AI_CATEGORIZATION');
+    const hasAccess = await billingFeatureGateClient.hasFeatureAccess(userId, 'ai_categorization');
     if (!hasAccess) {
       return reply.status(402).send({ message: 'AI categorization not available on current plan.' });
     }

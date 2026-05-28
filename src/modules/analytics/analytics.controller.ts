@@ -81,28 +81,6 @@ export class AnalyticsController {
     }
   }
 
-  static async generateInsights(request: FastifyRequest, reply: FastifyReply) {
-    try {
-      const user = request.user as { sub: string };
-      const insights = await getAnalyticsService().generateAIInsights(user.sub);
-      return reply.send(insights);
-    } catch (error) {
-      request.log.error(error);
-      return reply.status(500).send({ message: 'Error generating AI insights' });
-    }
-  }
-
-  static async getInsights(request: FastifyRequest, reply: FastifyReply) {
-    try {
-      const user = request.user as { sub: string };
-      const insights = await getAnalyticsService().getAIInsights(user.sub);
-      return reply.send(insights);
-    } catch (error) {
-      request.log.error(error);
-      return reply.status(500).send({ message: 'Error fetching AI insights' });
-    }
-  }
-
   static async getOverview(
     request: FastifyRequest<{ Querystring: z.infer<typeof analyticsQuerySchema> }>,
     reply: FastifyReply,

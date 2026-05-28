@@ -60,15 +60,6 @@ export async function analyticsRoutes(app: FastifyInstance) {
     },
   }, AnalyticsController.getSummary);
 
-  typedApp.get('/ai-insights', {
-    schema: {
-      tags: ['Analytics'],
-      summary: 'Listar insights de IA',
-      description: 'Retorna insights financeiros gerados anteriormente.',
-      security: [{ bearerAuth: [] }],
-    },
-  }, AnalyticsController.getInsights);
-
   typedApp.get('/overview', {
     schema: {
       tags: ['Analytics'],
@@ -79,18 +70,5 @@ export async function analyticsRoutes(app: FastifyInstance) {
     },
   }, AnalyticsController.getOverview);
 
-  typedApp.post('/ai-insights/generate', {
-    config: {
-      rateLimit: {
-        max: 5,
-        timeWindow: '1 hour',
-      },
-    },
-    schema: {
-      tags: ['Analytics'],
-      summary: 'Gerar insights via IA',
-      description: 'Gera novos insights financeiros personalizados via IA. Rate limit: 5 req/hora.',
-      security: [{ bearerAuth: [] }],
-    },
-  }, AnalyticsController.generateInsights);
+
 }

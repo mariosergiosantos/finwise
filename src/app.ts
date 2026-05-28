@@ -131,15 +131,18 @@ app.setErrorHandler((error, _request, reply) => {
     return reply.status(400).send({ message: 'Validation Error', errors: err.validation });
   }
 
+  // ZodError thrown inside controllers (outside route schema) — return 400 not 500
+  if (err.name === 'ZodError' || err.issues) {
+    return reply.status(400).send({ message: 'Validation Error', errors: err.issues ?? err.errors });
+  }
+
   if (err.statusCode) {
     return reply.status(err.statusCode).send({
       message: err.message || 'Request Error',
     });
   }
 
-  if (env.NODE_ENV !== 'production') {
-    app.log.error(error);
-  }
+  app.log.error(error);
 
   return reply.status(500).send({ message: 'Internal Server Error' });
 });

@@ -1,5 +1,4 @@
 import { differenceInDays } from 'date-fns';
-import { aiServiceClient } from '../../lib/ai-service.client';
 import { Logged } from '../../lib/logger.decorator';
 import type { ContextualLogger } from '../../lib/logger';
 import { prisma } from '../../lib/prisma';
@@ -256,7 +255,7 @@ export class AnalyticsService {
     return results;
   }
 
-  async generateAIInsights(userId: string) {
+  async buildInsightsContext(userId: string) {
     const month = new Date().getMonth() + 1;
     const year = new Date().getFullYear();
 
@@ -286,30 +285,12 @@ export class AnalyticsService {
       transactionDate: transaction.transactionDate,
     }));
 
-    const context = {
+    return {
       summary: rule503020,
       subscriptions: saas,
       budgets_variance: variance,
       recent_transactions: transactions,
     };
-
-    const insights = await aiServiceClient.generateFinancialInsights(userId, context);
-
-    return insights.map((insight) => ({
-      ...insight,
-      savings_amount: insight.savingsAmount,
-      created_at: insight.createdAt,
-    }));
-  }
-
-  async getAIInsights(userId: string) {
-    const insights = await aiServiceClient.getFinancialInsights(userId);
-
-    return insights.map((insight) => ({
-      ...insight,
-      savingsAmount: insight.savingsAmount,
-      createdAt: insight.createdAt,
-    }));
   }
 
   async getOverview(userId: string, month: number, year: number) {

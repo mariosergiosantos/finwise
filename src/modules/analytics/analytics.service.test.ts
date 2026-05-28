@@ -6,29 +6,21 @@ jest.mock('../../lib/prisma', () => ({
   },
 }));
 
-jest.mock('../../lib/ai-service.client', () => ({
-  aiServiceClient: {
-    generateFinancialInsights: jest.fn(),
-    getFinancialInsights: jest.fn(),
-  },
-}));
-
 jest.mock('../../lib/logger.decorator', () => ({
   Logged: () => (target: unknown) => target,
 }));
 
-import { aiServiceClient } from '../../lib/ai-service.client';
 import { prisma } from '../../lib/prisma';
 import { AnalyticsService } from './analytics.service';
 
 const service = new AnalyticsService();
 
-describe('AnalyticsService.generateAIInsights', () => {
+describe('AnalyticsService.buildInsightsContext', () => {
   beforeEach(() => {
     jest.resetAllMocks();
   });
 
-  it('coleta contexto, chama aiServiceClient.generateFinancialInsights e retorna insights mapeados', async () => {
+  it('retorna contexto com summary, subscriptions, budgets_variance e recent_transactions', async () => {
     const now = new Date();
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
       {
@@ -36,81 +28,71 @@ describe('AnalyticsService.generateAIInsights', () => {
         amount: '200',
         type: 'expense',
         transactionDate: now,
-        category: { name: 'Alimentação' },
+        billingDate: now,
+        category: { name: 'Alimentação', ruleType: 'ESSENTIAL' },
+        subCategory: null,
+        account: 'Nubank',
       },
     ]);
 
-    const insights = [
-      {
-        id: 'id-1',
-        userId: 'user-1',
-        title: 'Tip',
-        description: 'Dica',
-        savingsAmount: 100,
-        type: 'saving',
-        createdAt: now.toISOString(),
-      },
-    ];
-    (aiServiceClient.generateFinancialInsights as jest.Mock).mockResolvedValue(insights);
+    jest.spyOn(service as any, 'getRule503020').mockResolvedValue({
+      totalIncome: 5000,
+      essentialPercent: 40,
+      lifestylePercent: 30,
+      savingsPercent: 20,
+    });
+    jest.spyOn(service as any, 'getSaaSHunter').mockResolvedValue([
+      { name: 'NETFLIX', lastAmount: 39.9, nextExpectedDate: '2025-07-01', status: 'active' },
+    ]);
+    jest.spyOn(service as any, 'getBudgetVariance').mockResolvedValue([
+      { category: 'Alimentação', budgetLimit: 1000, actualSpent: 200, remaining: 800, varianceAmount: 800, variancePercentage: 20, isOverBudget: false },
+    ]);
 
-    jest.spyOn(service as any, 'getRule503020').mockResolvedValue({ essential: 0, lifestyle: 0, financial_goals: 0, income: 0 });
-    jest.spyOn(service as any, 'getSaaSHunter').mockResolvedValue([]);
-    jest.spyOn(service as any, 'getBudgetVariance').mockResolvedValue([]);
+    const result = await service.buildInsightsContext('user-1');
 
-    const result = await service.generateAIInsights('user-1');
-
-    expect(aiServiceClient.generateFinancialInsights).toHaveBeenCalledWith(
-      'user-1',
-      expect.objectContaining({
-        summary: expect.any(Object),
-        subscriptions: expect.any(Array),
-        budgets_variance: expect.any(Array),
-        recent_transactions: expect.any(Array),
-      }),
-    );
-    expect(result[0]).toMatchObject({
-      title: 'Tip',
-      savings_amount: 100,
-      created_at: now.toISOString(),
+    expect(result).toMatchObject({
+      summary: expect.objectContaining({ totalIncome: 5000 }),
+      subscriptions: expect.arrayContaining([expect.objectContaining({ name: 'NETFLIX' })]),
+      budgets_variance: expect.arrayContaining([expect.objectContaining({ category: 'Alimentação' })]),
+      recent_transactions: expect.any(Array),
     });
   });
 
-  it('retorna array vazio quando aiServiceClient retorna vazio (fail-open)', async () => {
-    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
-    (aiServiceClient.generateFinancialInsights as jest.Mock).mockResolvedValue([]);
+  it('sanitiza CPF e CNPJ nas descrições das transações', async () => {
+    const now = new Date();
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+      {
+        description: 'Pix para 123.456.789-00 teste',
+        amount: '100',
+        type: 'expense',
+        transactionDate: now,
+        billingDate: now,
+        category: { name: 'Outros' },
+        subCategory: null,
+        account: null,
+      },
+    ]);
+
     jest.spyOn(service as any, 'getRule503020').mockResolvedValue({});
     jest.spyOn(service as any, 'getSaaSHunter').mockResolvedValue([]);
     jest.spyOn(service as any, 'getBudgetVariance').mockResolvedValue([]);
 
-    const result = await service.generateAIInsights('user-1');
+    const result = await service.buildInsightsContext('user-1');
 
-    expect(result).toEqual([]);
-  });
-});
-
-describe('AnalyticsService.getAIInsights', () => {
-  beforeEach(() => {
-    jest.resetAllMocks();
+    expect(result.recent_transactions[0].description).toContain('[CPF]');
+    expect(result.recent_transactions[0].description).not.toMatch(/\d{3}\.\d{3}\.\d{3}-\d{2}/);
   });
 
-  it('delega para aiServiceClient.getFinancialInsights e mapeia resultado', async () => {
-    const now = new Date().toISOString();
-    const insights = [
-      {
-        id: 'id-1',
-        userId: 'user-1',
-        title: 'Alert',
-        description: 'Alerta',
-        savingsAmount: 50,
-        type: 'alert',
-        createdAt: now,
-      },
-    ];
-    (aiServiceClient.getFinancialInsights as jest.Mock).mockResolvedValue(insights);
+  it('retorna recent_transactions vazio quando não há transações', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    jest.spyOn(service as any, 'getRule503020').mockResolvedValue({});
+    jest.spyOn(service as any, 'getSaaSHunter').mockResolvedValue([]);
+    jest.spyOn(service as any, 'getBudgetVariance').mockResolvedValue([]);
 
-    const result = await service.getAIInsights('user-1');
+    const result = await service.buildInsightsContext('user-1');
 
-    expect(aiServiceClient.getFinancialInsights).toHaveBeenCalledWith('user-1');
-    expect(result[0]).toMatchObject({ savingsAmount: 50, createdAt: now });
+    expect(result.recent_transactions).toEqual([]);
+    expect(result.subscriptions).toEqual([]);
+    expect(result.budgets_variance).toEqual([]);
   });
 });

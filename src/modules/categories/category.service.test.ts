@@ -1,0 +1,187 @@
+jest.mock('../../lib/prisma', () => ({
+  prisma: {
+    category: {
+      findMany: jest.fn(),
+      findFirst: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      delete: jest.fn(),
+    },
+    userCategoryVisibility: {
+      findMany: jest.fn(),
+      upsert: jest.fn(),
+    },
+    transaction: {
+      count: jest.fn(),
+    },
+  },
+}));
+
+import { prisma } from '../../lib/prisma';
+import { CategoryService } from './category.service';
+
+const service = new CategoryService();
+
+describe('CategoryService', () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+  });
+
+  describe('findTree', () => {
+    it('agrupa filhos sob seus pais e inclui categorias de sistema e do usuário', async () => {
+      (prisma.category.findMany as jest.Mock).mockResolvedValue([
+        { id: 'p1', name: 'Pai', parentId: null },
+        { id: 'c1', name: 'Filho', parentId: 'p1' },
+        { id: 'p2', name: 'Pai2', parentId: null },
+      ]);
+
+      const result = await service.findTree('user-1');
+
+      expect(prisma.category.findMany).toHaveBeenCalledWith({
+        where: { OR: [{ isSystem: true }, { userId: 'user-1' }] },
+        orderBy: { name: 'asc' },
+      });
+      expect(result).toHaveLength(2);
+      expect(result[0].children).toEqual([{ id: 'c1', name: 'Filho', parentId: 'p1' }]);
+      expect(result[1].children).toEqual([]);
+    });
+  });
+
+  describe('findAll', () => {
+    it('mapeia parentId para parent_id (null quando ausente)', async () => {
+      (prisma.category.findMany as jest.Mock).mockResolvedValue([
+        { id: 'c1', name: 'A', parentId: 'p1' },
+        { id: 'c2', name: 'B', parentId: undefined },
+      ]);
+
+      const result = await service.findAll('user-1');
+
+      expect(result).toEqual([
+        { id: 'c1', name: 'A', parent_id: 'p1' },
+        { id: 'c2', name: 'B', parent_id: null },
+      ]);
+    });
+  });
+
+  describe('findById', () => {
+    it('busca por id escopado e inclui filhos', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'c1', children: [] });
+      await service.findById('c1', 'user-1');
+      expect(prisma.category.findFirst).toHaveBeenCalledWith({
+        where: { id: 'c1', OR: [{ isSystem: true }, { userId: 'user-1' }] },
+        include: { children: true },
+      });
+    });
+  });
+
+  describe('create', () => {
+    it('aplica defaults null e isSystem false', async () => {
+      (prisma.category.create as jest.Mock).mockResolvedValue({ id: 'new' });
+      await service.create({ name: 'Nova' }, 'user-1');
+      expect(prisma.category.create).toHaveBeenCalledWith({
+        data: {
+          name: 'Nova',
+          parentId: null,
+          ruleType: null,
+          transactionType: null,
+          icon: null,
+          color: null,
+          userId: 'user-1',
+          isSystem: false,
+        },
+      });
+    });
+
+    it('preserva valores informados', async () => {
+      (prisma.category.create as jest.Mock).mockResolvedValue({ id: 'new' });
+      await service.create(
+        { name: 'X', parentId: 'p1', ruleType: 'ESSENTIAL', transactionType: 'expense', icon: 'i', color: '#fff' },
+        'user-1',
+      );
+      expect((prisma.category.create as jest.Mock).mock.calls[0][0].data).toMatchObject({
+        parentId: 'p1',
+        ruleType: 'ESSENTIAL',
+        transactionType: 'expense',
+        icon: 'i',
+        color: '#fff',
+      });
+    });
+  });
+
+  describe('update', () => {
+    it('inclui apenas campos definidos no data', async () => {
+      (prisma.category.update as jest.Mock).mockResolvedValue({ id: 'c1' });
+      await service.update('c1', { name: 'Novo', color: '#000' }, 'user-1');
+      expect(prisma.category.update).toHaveBeenCalledWith({
+        where: { id: 'c1', userId: 'user-1', isSystem: false },
+        data: { name: 'Novo', color: '#000' },
+      });
+    });
+
+    it('permite definir parentId como null explicitamente', async () => {
+      (prisma.category.update as jest.Mock).mockResolvedValue({ id: 'c1' });
+      await service.update('c1', { parentId: null }, 'user-1');
+      expect((prisma.category.update as jest.Mock).mock.calls[0][0].data).toEqual({ parentId: null });
+    });
+  });
+
+  describe('findVisibility', () => {
+    it('retorna visibilidades do usuário', async () => {
+      (prisma.userCategoryVisibility.findMany as jest.Mock).mockResolvedValue([{ categoryId: 'c1', hidden: true }]);
+      const result = await service.findVisibility('user-1');
+      expect(prisma.userCategoryVisibility.findMany).toHaveBeenCalledWith({
+        where: { userId: 'user-1' },
+        select: { categoryId: true, hidden: true },
+      });
+      expect(result).toEqual([{ categoryId: 'c1', hidden: true }]);
+    });
+  });
+
+  describe('setVisibility', () => {
+    it('retorna notFound quando categoria de sistema inexistente', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue(null);
+      const result = await service.setVisibility('c1', true, 'user-1');
+      expect(result).toEqual({ notFound: true });
+      expect(prisma.userCategoryVisibility.upsert).not.toHaveBeenCalled();
+    });
+
+    it('faz upsert de visibilidade e retorna ok', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'c1', isSystem: true });
+      (prisma.userCategoryVisibility.upsert as jest.Mock).mockResolvedValue({});
+      const result = await service.setVisibility('c1', true, 'user-1');
+      expect(prisma.userCategoryVisibility.upsert).toHaveBeenCalledWith({
+        where: { userId_categoryId: { userId: 'user-1', categoryId: 'c1' } },
+        update: { hidden: true },
+        create: { userId: 'user-1', categoryId: 'c1', hidden: true },
+      });
+      expect(result).toEqual({ ok: true });
+    });
+  });
+
+  describe('delete', () => {
+    it('retorna notFound quando categoria não existe', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue(null);
+      expect(await service.delete('c1', 'user-1')).toEqual({ notFound: true });
+    });
+
+    it('retorna forbidden para categoria de sistema', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'c1', isSystem: true });
+      expect(await service.delete('c1', 'user-1')).toEqual({ forbidden: true });
+    });
+
+    it('retorna conflict quando categoria está em uso', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'c1', isSystem: false });
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(3);
+      expect(await service.delete('c1', 'user-1')).toEqual({ conflict: true });
+      expect(prisma.category.delete).not.toHaveBeenCalled();
+    });
+
+    it('deleta e retorna ok quando não está em uso', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'c1', isSystem: false });
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+      (prisma.category.delete as jest.Mock).mockResolvedValue({});
+      expect(await service.delete('c1', 'user-1')).toEqual({ ok: true });
+      expect(prisma.category.delete).toHaveBeenCalledWith({ where: { id: 'c1' } });
+    });
+  });
+});

@@ -215,4 +215,32 @@ describe('AiServiceClient', () => {
       expect(result).toEqual([]);
     });
   });
+
+  describe('tratamento de erros não-Error e status não-OK', () => {
+    it('generateFinancialInsights retorna vazio quando status não-OK', async () => {
+      (global.fetch as jest.Mock).mockResolvedValue({ ok: false, status: 502 });
+      expect(await client.generateFinancialInsights('user-1', {})).toEqual([]);
+    });
+
+    it('categorize lida com rejeição que não é Error (String(err))', async () => {
+      (global.fetch as jest.Mock).mockRejectedValue('falha textual');
+      const results = await client.categorize('user-1', sampleTransactions, sampleCategories);
+      expect(results[0].categoryName).toBe('Outros');
+    });
+
+    it('extractTransactions lida com rejeição que não é Error', async () => {
+      (global.fetch as jest.Mock).mockRejectedValue('falha textual');
+      expect(await client.extractTransactions('t')).toEqual([]);
+    });
+
+    it('generateFinancialInsights lida com rejeição que não é Error', async () => {
+      (global.fetch as jest.Mock).mockRejectedValue('falha textual');
+      expect(await client.generateFinancialInsights('user-1', {})).toEqual([]);
+    });
+
+    it('getFinancialInsights lida com rejeição que não é Error', async () => {
+      (global.fetch as jest.Mock).mockRejectedValue('falha textual');
+      expect(await client.getFinancialInsights('user-1')).toEqual([]);
+    });
+  });
 });

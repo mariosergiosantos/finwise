@@ -228,4 +228,43 @@ describe('SystemCategoryService', () => {
       expect(prisma.category.delete).not.toHaveBeenCalled();
     });
   });
+
+  describe('updateSystemCategory - montagem parcial de data', () => {
+    it('inclui todos os campos quando informados', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue(makeCategory());
+      (prisma.category.update as jest.Mock).mockResolvedValue(makeCategory());
+
+      await service.updateSystemCategory('cat-1', {
+        name: 'Novo',
+        parentId: 'p1',
+        ruleType: 'LIFESTYLE',
+        transactionType: 'income',
+        icon: '💸',
+        color: '#abc',
+      } as any);
+
+      expect((prisma.category.update as jest.Mock).mock.calls[0][0].data).toEqual({
+        name: 'Novo',
+        parentId: 'p1',
+        ruleType: 'LIFESTYLE',
+        transactionType: 'income',
+        icon: '💸',
+        color: '#abc',
+      });
+    });
+
+    it('omite campos não informados', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue(makeCategory());
+      (prisma.category.update as jest.Mock).mockResolvedValue(makeCategory());
+
+      await service.updateSystemCategory('cat-1', { name: 'Só Nome' } as any);
+
+      expect((prisma.category.update as jest.Mock).mock.calls[0][0].data).toEqual({ name: 'Só Nome' });
+    });
+
+    it('lança 404 quando categoria de sistema não existe', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue(null);
+      await expect(service.updateSystemCategory('x', { name: 'a' } as any)).rejects.toMatchObject({ statusCode: 404 });
+    });
+  });
 });

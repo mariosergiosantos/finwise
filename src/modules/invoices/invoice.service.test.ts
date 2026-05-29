@@ -103,4 +103,21 @@ describe('InvoiceService', () => {
 
     expect(result.transactions[0].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
+
+  describe('checkAiConsent', () => {
+    it('retorna true quando não há registro de consentimento', async () => {
+      (getInternalUserConsent as jest.Mock).mockResolvedValue(null);
+      expect(await service.checkAiConsent('user-1')).toBe(true);
+    });
+
+    it('retorna true quando aiProcessing habilitado', async () => {
+      (getInternalUserConsent as jest.Mock).mockResolvedValue({ aiProcessing: true });
+      expect(await service.checkAiConsent('user-1')).toBe(true);
+    });
+
+    it('retorna false quando aiProcessing desabilitado', async () => {
+      (getInternalUserConsent as jest.Mock).mockResolvedValue({ aiProcessing: false });
+      expect(await service.checkAiConsent('user-1')).toBe(false);
+    });
+  });
 });

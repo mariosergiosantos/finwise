@@ -1,0 +1,134 @@
+jest.mock('pdf-parse', () => jest.fn());
+
+jest.mock('../../lib/logger.decorator', () => ({
+  Logged: () => (ctor: any) =>
+    class extends ctor {
+      constructor(...args: any[]) {
+        super(...args);
+        (this as any).logger = { debug() {}, info() {}, warn() {}, error() {} };
+      }
+    },
+}));
+
+const pdfParse = require('pdf-parse') as jest.Mock;
+import { InvoiceParserService } from './invoice.parser.service';
+
+const service = new InvoiceParserService();
+const priv = service as any;
+
+describe('InvoiceParserService.parse', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('processa PDF via pdf-parse e extrai transações por padrão data/desc/valor', async () => {
+    pdfParse.mockResolvedValue({ text: '10/05/2024 Mercado Central 150,00\n', numpages: 1 });
+    const result = await service.parse(Buffer.from('x'), 'application/pdf', 'fatura.pdf');
+    expect(pdfParse).toHaveBeenCalled();
+    expect(result[0]).toMatchObject({ rawDescription: 'Mercado Central', rawAmount: 15000, date: '2024-05-10', type: 'expense' });
+  });
+
+  it('processa CSV quando mimetype text/csv', async () => {
+    const csv = 'data;descricao;valor\n10/05/2024;Padaria;12,50\n';
+    const result = await service.parse(Buffer.from(csv), 'text/csv', 'extrato.csv');
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ rawDescription: 'Padaria', rawAmount: 1250, type: 'expense' });
+  });
+
+  it('usa parseCSV como fallback para mimetype desconhecido', async () => {
+    const csv = 'data,descricao,valor\n2024-05-10,Loja,-30.00\n';
+    const result = await service.parse(Buffer.from(csv), 'application/octet-stream', 'arquivo.txt');
+    expect(result[0]).toMatchObject({ rawDescription: 'Loja', rawAmount: 3000, type: 'income' });
+  });
+});
+
+describe('InvoiceParserService.parseCSV', () => {
+  it('retorna vazio quando não há linhas', () => {
+    expect(priv.parseCSV('   \n  ')).toEqual([]);
+  });
+
+  it('detecta colunas por posição quando sem header reconhecível e ignora linhas inválidas', () => {
+    const csv = 'col1;col2;col3\n01/02/2024;Conta;100,00\nlinhaunica\n;;\n';
+    const result = priv.parseCSV(csv);
+    expect(result).toHaveLength(1);
+    expect(result[0].rawDescription).toBe('Conta');
+  });
+
+  it('pula linha cujo valor não é parseável', () => {
+    const csv = 'data;descricao;valor\n01/02/2024;Item;abc\n';
+    expect(priv.parseCSV(csv)).toEqual([]);
+  });
+});
+
+describe('InvoiceParserService.extractFromText', () => {
+  it('ignora linhas de cabeçalho de fatura e aplica pattern2 (desc antes da data)', () => {
+    const text = [
+      'Total da fatura 999,99',
+      'Compra Online 05/06/2024 -30,00',
+    ].join('\n');
+    const result = priv.extractFromText(text);
+    expect(result).toEqual([
+      { rawDescription: 'Compra Online', rawAmount: 3000, date: '2024-06-05', type: 'income' },
+    ]);
+  });
+});
+
+describe('InvoiceParserService.parseAmount', () => {
+  it.each([
+    ['1.234,56', 123456],
+    ['1,234.56', 123456],
+    ['12,5', 1250],
+    ['100.00', 10000],
+    ['R$ 50,00', 5000],
+  ])('converte %s em centavos %i', (raw, expected) => {
+    expect(priv.parseAmount(raw)).toBe(expected);
+  });
+
+  it.each(['', '   ', '-', '+', 'abc'])('retorna null para entrada inválida %s', (raw) => {
+    expect(priv.parseAmount(raw)).toBeNull();
+  });
+});
+
+describe('InvoiceParserService.parseDate', () => {
+  it('mantém formato ISO', () => {
+    expect(priv.parseDate('2024-05-10')).toBe('2024-05-10');
+  });
+
+  it('converte dd/mm/yyyy e dd-mm-yy', () => {
+    expect(priv.parseDate('10/05/2024')).toBe('2024-05-10');
+    expect(priv.parseDate('1/2/24')).toBe('2024-02-01');
+  });
+
+  it('usa ano atual para formato curto dd/mm', () => {
+    const year = new Date().getFullYear();
+    expect(priv.parseDate('10/05')).toBe(`${year}-05-10`);
+  });
+
+  it('usa Date() para formatos parseáveis genéricos', () => {
+    expect(priv.parseDate('2024/05/10')).toBe('2024-05-10');
+  });
+
+  it('retorna data de hoje quando raw vazio', () => {
+    const today = new Date().toISOString().split('T')[0];
+    expect(priv.parseDate('')).toBe(today);
+  });
+
+  it('retorna fallback de hoje quando não parseável', () => {
+    const today = new Date().toISOString().split('T')[0];
+    expect(priv.parseDate('xyz-invalido')).toBe(today);
+  });
+});
+
+describe('InvoiceParserService helpers', () => {
+  it('detectDelimiter reconhece ; \\t e , (default)', () => {
+    expect(priv.detectDelimiter('a;b')).toBe(';');
+    expect(priv.detectDelimiter('a\tb')).toBe('\t');
+    expect(priv.detectDelimiter('a,b')).toBe(',');
+  });
+
+  it('findColumnIndex retorna -1 quando nenhum candidato encontrado', () => {
+    expect(priv.findColumnIndex(['x', 'y'], ['data'])).toBe(-1);
+  });
+
+  it('splitCsvLine respeita aspas', () => {
+    expect(priv.splitCsvLine('a;"b;c";d', ';')).toEqual(['a', 'b;c', 'd']);
+  });
+});

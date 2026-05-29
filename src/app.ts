@@ -17,6 +17,7 @@ import { setLogger } from './lib/logger-instance';
 import { redis } from './lib/redis';
 import { analyticsRoutes } from './modules/analytics/analytics.routes';
 import { internalSyncRoutes } from './modules/internal/internal-sync.routes';
+import { internalAdminCategoriesRoutes } from './modules/internal/internal-admin-categories.routes';
 import { budgetRoutes } from './modules/budgets/budget.routes';
 import { categoryRoutes } from './modules/categories/category.routes';
 import { importedFileRoutes } from './modules/imported-files/imported-file.routes';
@@ -123,6 +124,7 @@ app.register(transactionRoutes, { prefix: '/transactions' });
 app.register(invoiceRoutes, { prefix: '/invoices' });
 app.register(analyticsRoutes, { prefix: '/analytics' });
 app.register(internalSyncRoutes, { prefix: '/internal/sync' });
+app.register(internalAdminCategoriesRoutes, { prefix: '/internal/admin/categories' });
 
 app.setErrorHandler((error, _request, reply) => {
   const err = error as any;

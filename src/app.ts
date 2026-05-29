@@ -14,6 +14,7 @@ import {
 import { env } from './config/env';
 import { redis } from './lib/redis';
 import { billingRoutes } from './modules/billing/billing.routes';
+import { internalAdminRoutes } from './modules/internal-admin/internal-admin.routes';
 import { internalSubscriptionsRoutes } from './modules/internal/internal-subscriptions.routes';
 
 export const app = fastify({
@@ -69,6 +70,7 @@ app.register(swagger, {
     tags: [
       { name: 'Billing', description: 'Operações de planos e assinaturas' },
       { name: 'Internal', description: 'Endpoints service-to-service' },
+      { name: 'InternalAdmin', description: 'Operações administrativas internas (service-to-service)' },
     ],
     components: {
       securitySchemes: {
@@ -114,6 +116,7 @@ app.get('/health', async () => {
 
 app.register(billingRoutes);
 app.register(internalSubscriptionsRoutes, { prefix: '/internal/subscriptions' });
+app.register(internalAdminRoutes, { prefix: '/internal/admin' });
 
 app.setErrorHandler((error, _request, reply) => {
   const err = error as any;

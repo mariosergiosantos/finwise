@@ -7,8 +7,8 @@ import { adminPrisma } from './admin-prisma';
 export async function logAdminAction(params: {
   adminId: string;
   action: string;
-  targetType: string;
-  targetId: string;
+  targetType?: string;
+  targetId?: string;
   payload?: Record<string, unknown>;
   ipAddress?: string;
 }): Promise<void> {
@@ -17,8 +17,8 @@ export async function logAdminAction(params: {
       data: {
         adminId: params.adminId,
         action: params.action,
-        targetType: params.targetType,
-        targetId: params.targetId,
+        targetType: params.targetType ?? null,
+        targetId: params.targetId ?? null,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         payload: params.payload ? (params.payload as any) : undefined,
         ipAddress: params.ipAddress ?? null,

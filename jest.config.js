@@ -8,6 +8,7 @@ module.exports = {
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json' }],
   },
+  setupFiles: ['<rootDir>/src/test/setup-env.ts'],
   clearMocks: true,
   coverageDirectory: 'coverage',
   collectCoverageFrom: [

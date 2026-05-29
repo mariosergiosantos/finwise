@@ -10,7 +10,11 @@ export class AdminUsersController {
     request: FastifyRequest<{ Params: UserIdParam }>,
     reply: FastifyReply,
   ): Promise<void> {
-    const subscription = await adminUsersService.getUserSubscription(request.params.userId);
+    const admin = request.user as AdminJwtPayload;
+    const subscription = await adminUsersService.getUserSubscription(
+      request.params.userId,
+      { id: admin.sub, role: admin.role },
+    );
     reply.send(subscription);
   }
 
@@ -18,11 +22,11 @@ export class AdminUsersController {
     request: FastifyRequest<{ Params: UserIdParam; Body: OverrideSubscriptionInput }>,
     reply: FastifyReply,
   ): Promise<void> {
-    const { sub } = request.user as AdminJwtPayload;
+    const admin = request.user as AdminJwtPayload;
     const result = await adminUsersService.overrideSubscription(
       request.params.userId,
       request.body,
-      sub,
+      { id: admin.sub, role: admin.role },
       request.ip,
     );
     reply.send(result);
@@ -32,11 +36,11 @@ export class AdminUsersController {
     request: FastifyRequest<{ Params: UserIdParam; Body: ApplyCouponInput }>,
     reply: FastifyReply,
   ): Promise<void> {
-    const { sub } = request.user as AdminJwtPayload;
+    const admin = request.user as AdminJwtPayload;
     const result = await adminUsersService.applyCouponToUser(
       request.params.userId,
       request.body,
-      sub,
+      { id: admin.sub, role: admin.role },
       request.ip,
     );
     reply.send(result);

@@ -32,10 +32,8 @@ model AdminAuditLog {
   id         String   @id @default(uuid()) @db.Uuid
   adminId    String   @db.Uuid @map("admin_id")
   action     String   @db.VarChar(100)
-  // ex: "plan.updated", "coupon.created", "subscription.overridden"
-  targetType String   @db.VarChar(50) @map("target_type")
-  // ex: "Plan", "Coupon", "UserSubscription"
-  targetId   String   @db.VarChar(36) @map("target_id")
+  targetType String?  @db.VarChar(50) @map("target_type")
+  targetId   String?  @db.VarChar(36) @map("target_id")
   payload    Json?
   ipAddress  String?  @map("ip_address")
   createdAt  DateTime @default(now()) @map("created_at")

@@ -11,19 +11,21 @@ import { AdminJwtPayload } from '../../middlewares/verify-admin-jwt';
 type PlanIdParam = { id: string };
 
 export class PlansController {
-  async list(_request: FastifyRequest, reply: FastifyReply): Promise<void> {
-    const plans = await plansService.listPlans();
+  async list(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+    const admin = request.user as AdminJwtPayload;
+    const plans = await plansService.listPlans({ id: admin.sub, role: admin.role });
     reply.send(plans);
   }
 
   async get(request: FastifyRequest<{ Params: PlanIdParam }>, reply: FastifyReply): Promise<void> {
-    const plan = await plansService.getPlan(request.params.id);
+    const admin = request.user as AdminJwtPayload;
+    const plan = await plansService.getPlan(request.params.id, { id: admin.sub, role: admin.role });
     reply.send(plan);
   }
 
   async create(request: FastifyRequest<{ Body: CreatePlanInput }>, reply: FastifyReply): Promise<void> {
-    const { sub } = request.user as AdminJwtPayload;
-    const plan = await plansService.createPlan(request.body, sub, request.ip);
+    const admin = request.user as AdminJwtPayload;
+    const plan = await plansService.createPlan(request.body, { id: admin.sub, role: admin.role }, request.ip);
     reply.status(201).send(plan);
   }
 
@@ -31,8 +33,8 @@ export class PlansController {
     request: FastifyRequest<{ Params: PlanIdParam; Body: UpdatePlanInput }>,
     reply: FastifyReply,
   ): Promise<void> {
-    const { sub } = request.user as AdminJwtPayload;
-    const plan = await plansService.updatePlan(request.params.id, request.body, sub, request.ip);
+    const admin = request.user as AdminJwtPayload;
+    const plan = await plansService.updatePlan(request.params.id, request.body, { id: admin.sub, role: admin.role }, request.ip);
     reply.send(plan);
   }
 
@@ -40,8 +42,8 @@ export class PlansController {
     request: FastifyRequest<{ Params: PlanIdParam; Body: UpdatePlanStatusInput }>,
     reply: FastifyReply,
   ): Promise<void> {
-    const { sub } = request.user as AdminJwtPayload;
-    const plan = await plansService.updatePlanStatus(request.params.id, request.body, sub, request.ip);
+    const admin = request.user as AdminJwtPayload;
+    const plan = await plansService.updatePlanStatus(request.params.id, request.body, { id: admin.sub, role: admin.role }, request.ip);
     reply.send(plan);
   }
 
@@ -49,8 +51,8 @@ export class PlansController {
     request: FastifyRequest<{ Params: PlanIdParam; Body: PlanFeaturesInput }>,
     reply: FastifyReply,
   ): Promise<void> {
-    const { sub } = request.user as AdminJwtPayload;
-    const plan = await plansService.replacePlanFeatures(request.params.id, request.body, sub, request.ip);
+    const admin = request.user as AdminJwtPayload;
+    const plan = await plansService.replacePlanFeatures(request.params.id, request.body, { id: admin.sub, role: admin.role }, request.ip);
     reply.send(plan);
   }
 }

@@ -16,6 +16,8 @@ import { adminAuthRoutes } from './modules/admin-auth/admin-auth.routes';
 import { plansRoutes } from './modules/plans/plans.routes';
 import { promotionsRoutes } from './modules/promotions/promotions.routes';
 import { adminUsersRoutes } from './modules/admin-users/admin-users.routes';
+import { adminsRoutes } from './modules/admins/admins.routes';
+import { defaultCategoriesRoutes } from './modules/default-categories/default-categories.routes';
 import { redis } from './lib/redis';
 
 export const app = fastify({
@@ -51,8 +53,20 @@ app.register(require('@fastify/jwt'), {
   sign: { expiresIn: '8h' },
 });
 
+const allowedOrigins = env.ADMIN_PORTAL_ORIGINS
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
 app.register(cors, {
-  origin: false, // Admin service não deve ser acessível via CORS público
+  origin: (origin, cb) => {
+    if (!origin || allowedOrigins.includes(origin)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Not allowed by CORS'), false);
+    }
+  },
+  credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
 });
 
@@ -83,6 +97,8 @@ app.register(swagger, {
       { name: 'Promoções', description: 'Gestão de promoções' },
       { name: 'Cupons', description: 'Gestão de cupons' },
       { name: 'Usuários', description: 'Suporte e override de assinaturas' },
+      { name: 'Administradores', description: 'Gestão de contas de administrador' },
+      { name: 'Categorias Padrão', description: 'Gestão de categorias padrão do sistema' },
       { name: 'Auditoria', description: 'Log de ações administrativas' },
     ],
     components: {
@@ -128,6 +144,8 @@ app.register(adminAuthRoutes, { prefix: '/admin/auth' });
 app.register(plansRoutes, { prefix: '/admin/plans' });
 app.register(promotionsRoutes, { prefix: '/admin' });   // /admin/promotions e /admin/coupons
 app.register(adminUsersRoutes, { prefix: '/admin' });   // /admin/users e /admin/audit-log
+app.register(adminsRoutes, { prefix: '/admin/admins' });
+app.register(defaultCategoriesRoutes, { prefix: '/admin/default-categories' });
 
 // ─── Error handler ─────────────────────────────────────────────────────────────
 app.setErrorHandler((error, _, reply) => {

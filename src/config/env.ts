@@ -5,7 +5,11 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(4001),
   ADMIN_JWT_SECRET: z.string().min(32, 'ADMIN_JWT_SECRET deve ter ao menos 32 caracteres'),
   DATABASE_URL: z.string().url('DATABASE_URL inválida'),
-  BILLING_DB_URL: z.string().url('BILLING_DB_URL inválida'),
+  BILLING_SERVICE_URL: z.string().url('BILLING_SERVICE_URL inválida').default('http://localhost:3003'),
+  CORE_FINANCE_SERVICE_URL: z.string().url('CORE_FINANCE_SERVICE_URL inválida').default('http://localhost:3333'),
+  SERVICE_TOKEN: z.string().min(16, 'SERVICE_TOKEN deve ter ao menos 16 caracteres').default('dev-service-token'),
+  ADMIN_PORTAL_ORIGINS: z.string().default('http://localhost:8081'),
+  ADMIN_REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
   REDIS_URL: z.string().url('REDIS_URL inválida').default('redis://localhost:6379'),
 });
 

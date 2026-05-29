@@ -1,9 +1,15 @@
 import { FastifyInstance } from 'fastify';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { adminAuthController } from './admin-auth.controller';
-import { loginSchema } from './admin-auth.schema';
-import { verifyAdminJWT } from '../../middlewares/verify-admin-jwt';
 import { z } from 'zod';
+import { adminAuthController } from './admin-auth.controller';
+import {
+  loginSchema,
+  loginResponseSchema,
+  logoutSchema,
+  refreshResponseSchema,
+  refreshSchema,
+} from './admin-auth.schema';
+import { verifyAdminJWT } from '../../middlewares/verify-admin-jwt';
 
 export async function adminAuthRoutes(app: FastifyInstance): Promise<void> {
   const server = app.withTypeProvider<ZodTypeProvider>();
@@ -15,18 +21,25 @@ export async function adminAuthRoutes(app: FastifyInstance): Promise<void> {
       summary: 'Login do administrador',
       body: loginSchema,
       response: {
-        200: z.object({
-          accessToken: z.string(),
-          admin: z.object({
-            id: z.string(),
-            email: z.string(),
-            role: z.string(),
-          }),
-        }),
+        200: loginResponseSchema,
         401: z.object({ message: z.string() }),
       },
     },
   }, adminAuthController.login.bind(adminAuthController));
+
+  server.post('/refresh', {
+    config: { rateLimit: { max: 30, timeWindow: '15 minutes' } },
+    schema: {
+      tags: ['Auth'],
+      summary: 'Renovar token de acesso',
+      description: 'Rotaciona o refresh token e emite novo accessToken. O refreshToken anterior é invalidado.',
+      body: refreshSchema,
+      response: {
+        200: refreshResponseSchema,
+        401: z.object({ message: z.string() }),
+      },
+    },
+  }, adminAuthController.refresh.bind(adminAuthController));
 
   server.get('/me', {
     preHandler: [verifyAdminJWT],
@@ -51,7 +64,9 @@ export async function adminAuthRoutes(app: FastifyInstance): Promise<void> {
     schema: {
       tags: ['Auth'],
       summary: 'Logout do administrador',
+      description: 'Revoga o refreshToken se fornecido. O accessToken expira naturalmente.',
       security: [{ bearerAuth: [] }],
+      body: logoutSchema,
       response: {
         200: z.object({ message: z.string() }),
       },

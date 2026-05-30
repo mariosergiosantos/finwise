@@ -1,0 +1,369 @@
+import type { FastifyInstance } from 'fastify';
+import type { PrismaClient } from '@prisma/client';
+import {
+  resetIntegrationDatabase,
+  startIntegrationRuntime,
+  stopIntegrationRuntime,
+  WIREMOCK_URL,
+} from './helpers/runtime';
+import { authHeader, makeUser, seedSystemCategories } from './helpers/auth';
+import { freeFeatures, proFeatures, resetWiremock, stubBillingFeatures } from './helpers/wiremock';
+
+let app: FastifyInstance;
+let prisma: PrismaClient;
+
+beforeAll(async () => {
+  ({ app, prisma } = await startIntegrationRuntime());
+});
+
+afterAll(async () => {
+  await stopIntegrationRuntime();
+});
+
+beforeEach(async () => {
+  await resetIntegrationDatabase(prisma);
+  await resetWiremock(WIREMOCK_URL);
+});
+
+function txPayload(categoryId: string, overrides: Record<string, unknown> = {}) {
+  return {
+    description: 'Almoco no restaurante',
+    amount: 42.5,
+    type: 'expense',
+    categoryId,
+    transactionDate: '2026-05-10',
+    status: 'confirmed',
+    ...overrides,
+  };
+}
+
+describe('Jornada: criar transacao', () => {
+  it('cria transacao resolvendo categoria e persiste no banco (PRO, sem limite)', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/transactions',
+      headers: authHeader(user.token),
+      payload: txPayload(cats.parentId),
+    });
+
+    expect(res.statusCode).toBe(201);
+    const body = res.json();
+    expect(body).toMatchObject({ description: 'Almoco no restaurante', amount: 42.5, type: 'expense' });
+    expect(body.categoryId).toBe(cats.parentId);
+
+    const rows = await prisma.transaction.findMany({ where: { userId: user.userId } });
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].amount)).toBe(42.5);
+  });
+
+  it('bloqueia criacao com 402 quando o limite mensal de transacoes e atingido', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    // limite = 1 transacao/mes
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures({ transactions: 1 }), 'FREE');
+
+    const first = await app.inject({
+      method: 'POST',
+      url: '/transactions',
+      headers: authHeader(user.token),
+      payload: txPayload(cats.parentId),
+    });
+    expect(first.statusCode).toBe(201);
+
+    const second = await app.inject({
+      method: 'POST',
+      url: '/transactions',
+      headers: authHeader(user.token),
+      payload: txPayload(cats.parentId, { description: 'Outra' }),
+    });
+    expect(second.statusCode).toBe(402);
+    expect(second.json()).toMatchObject({ featureKey: 'transactions_per_month', limit: 1, current: 1 });
+
+    const count = await prisma.transaction.count({ where: { userId: user.userId } });
+    expect(count).toBe(1);
+  });
+
+  it('exige autenticacao (401 sem token)', async () => {
+    const res = await app.inject({ method: 'POST', url: '/transactions', payload: {} });
+    expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('Jornada: listar, filtrar e resumir transacoes', () => {
+  async function seedTwo(userId: string, parentId: string) {
+    await prisma.transaction.createMany({
+      data: [
+        {
+          userId,
+          description: 'Mercado',
+          amount: 100,
+          type: 'expense',
+          categoryId: parentId,
+          transactionDate: new Date('2026-05-05'),
+          billingDate: new Date('2026-05-05'),
+          status: 'confirmed',
+        },
+        {
+          userId,
+          description: 'Salario',
+          amount: 5000,
+          type: 'income',
+          categoryId: parentId,
+          transactionDate: new Date('2026-05-01'),
+          billingDate: new Date('2026-05-01'),
+          status: 'confirmed',
+        },
+      ],
+    });
+  }
+
+  it('lista com paginacao e filtra por tipo', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await seedTwo(user.userId, cats.parentId);
+
+    const all = await app.inject({
+      method: 'GET',
+      url: '/transactions?page=1&limit=10',
+      headers: authHeader(user.token),
+    });
+    expect(all.statusCode).toBe(200);
+    expect(all.json().meta).toMatchObject({ page: 1, limit: 10, total: 2 });
+
+    const onlyIncome = await app.inject({
+      method: 'GET',
+      url: '/transactions?type=income',
+      headers: authHeader(user.token),
+    });
+    expect(onlyIncome.json().data).toHaveLength(1);
+    expect(onlyIncome.json().data[0].description).toBe('Salario');
+  });
+
+  it('summary consolida totais e breakdown por categoria', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await seedTwo(user.userId, cats.parentId);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/transactions/summary?month=5&year=2026',
+      headers: authHeader(user.token),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ totalExpenses: 100, totalIncome: 5000, balance: 4900 });
+    expect(res.json().categoryBreakdown[0]).toMatchObject({ name: 'Alimentacao', total: 100 });
+  });
+
+  it('stats retorna receitas/despesas/burn rate', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await prisma.transaction.create({
+      data: {
+        userId: user.userId,
+        description: 'Gasto de hoje',
+        amount: 30,
+        type: 'expense',
+        categoryId: cats.parentId,
+        transactionDate: new Date(),
+        billingDate: new Date(),
+        status: 'confirmed',
+      },
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/transactions/stats',
+      headers: authHeader(user.token),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ expenses_cents: 3000 });
+    expect(res.json().burn_rate).toHaveProperty('daily_avg_cents');
+  });
+
+  it('analytics retorna transacoes do usuario', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await seedTwo(user.userId, cats.parentId);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/transactions/analytics',
+      headers: authHeader(user.token),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toHaveLength(2);
+  });
+});
+
+describe('Jornada: atualizar e excluir transacao', () => {
+  it('atualiza descricao/valor e reflete no banco', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const created = await prisma.transaction.create({
+      data: {
+        userId: user.userId,
+        description: 'Original',
+        amount: 10,
+        type: 'expense',
+        categoryId: cats.parentId,
+        transactionDate: new Date('2026-05-01'),
+        billingDate: new Date('2026-05-01'),
+        status: 'confirmed',
+      },
+    });
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/transactions/${created.id}`,
+      headers: authHeader(user.token),
+      payload: { description: 'Editada', amount: 99 },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ description: 'Editada', amount: 99 });
+
+    const row = await prisma.transaction.findUnique({ where: { id: created.id } });
+    expect(row?.description).toBe('Editada');
+  });
+
+  it('retorna 404 ao atualizar transacao de outro usuario', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const owner = makeUser(app);
+    const intruder = makeUser(app);
+    const created = await prisma.transaction.create({
+      data: {
+        userId: owner.userId,
+        description: 'Alheia',
+        amount: 10,
+        type: 'expense',
+        categoryId: cats.parentId,
+        transactionDate: new Date('2026-05-01'),
+        billingDate: new Date('2026-05-01'),
+        status: 'confirmed',
+      },
+    });
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/transactions/${created.id}`,
+      headers: authHeader(intruder.token),
+      payload: { description: 'Hack' },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('exclui transacao (204) e remove do banco', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const created = await prisma.transaction.create({
+      data: {
+        userId: user.userId,
+        description: 'Para excluir',
+        amount: 10,
+        type: 'expense',
+        categoryId: cats.parentId,
+        transactionDate: new Date('2026-05-01'),
+        billingDate: new Date('2026-05-01'),
+        status: 'confirmed',
+      },
+    });
+
+    const res = await app.inject({
+      method: 'DELETE',
+      url: `/transactions/${created.id}`,
+      headers: authHeader(user.token),
+    });
+    expect(res.statusCode).toBe(204);
+    expect(await prisma.transaction.count({ where: { id: created.id } })).toBe(0);
+  });
+});
+
+describe('Jornada: criacao em lote (bulk) com limit gate', () => {
+  it('cria em lote quando ha categoria+subcategoria validas', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/transactions/bulk',
+      headers: authHeader(user.token),
+      payload: {
+        transactions: [
+          {
+            description: 'Importada 1',
+            amount: 20,
+            type: 'expense',
+            categoryId: cats.parentId,
+            subCategoryId: cats.subId,
+            transactionDate: '2026-05-10',
+          },
+          {
+            description: 'Importada 2',
+            amount: 30,
+            type: 'expense',
+            categoryId: cats.parentId,
+            subCategoryId: cats.subId,
+            transactionDate: '2026-05-11',
+          },
+        ],
+      },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ count: 2 });
+    expect(await prisma.transaction.count({ where: { userId: user.userId } })).toBe(2);
+  });
+
+  it('bloqueia o lote com 402 quando excede o restante do limite mensal', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures({ transactions: 1 }), 'FREE');
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/transactions/bulk',
+      headers: authHeader(user.token),
+      payload: {
+        transactions: [
+          {
+            description: 'A',
+            amount: 20,
+            type: 'expense',
+            categoryId: cats.parentId,
+            subCategoryId: cats.subId,
+            transactionDate: '2026-05-10',
+          },
+          {
+            description: 'B',
+            amount: 30,
+            type: 'expense',
+            categoryId: cats.parentId,
+            subCategoryId: cats.subId,
+            transactionDate: '2026-05-11',
+          },
+        ],
+      },
+    });
+    expect(res.statusCode).toBe(402);
+    expect(res.json()).toMatchObject({ featureKey: 'transactions_per_month', remaining: 1 });
+    expect(await prisma.transaction.count({ where: { userId: user.userId } })).toBe(0);
+  });
+});
+
+describe('Jornada: feature-gate de upload (ai_categorization)', () => {
+  it('retorna 402 quando o plano nao tem ai_categorization', async () => {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures(), 'FREE');
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/transactions/upload',
+      headers: authHeader(user.token),
+    });
+    expect(res.statusCode).toBe(402);
+    expect(res.json()).toMatchObject({ featureKey: 'ai_categorization' });
+  });
+});

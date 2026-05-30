@@ -15,6 +15,8 @@ import {
 import { env } from './config/env';
 import { pinoConfig } from './config/logger';
 import { setLogger } from './lib/logger-instance';
+import { logContextPlugin } from './middlewares/log-context';
+import { requestLoggerPlugin } from './middlewares/request-logger';
 import { redis } from './lib/redis';
 import { authRoutes } from './modules/auth/auth.routes';
 import { internalUsersRoutes } from './modules/internal/internal-users.routes';
@@ -41,6 +43,11 @@ app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, bo
 });
 
 setLogger(app.log as any);
+
+// Contexto de logging (correlationId + userId) e log de requisições.
+// Registrados cedo para que o hook onRoute envolva todas as rotas seguintes.
+app.register(logContextPlugin);
+app.register(requestLoggerPlugin);
 
 app.register(helmet);
 

@@ -1,4 +1,5 @@
 import { invalidatePlanCache } from '../lib/plan-cache';
+import { createServiceLogger, runWithLogContextAsync } from '../lib/logger-instance';
 import { redis } from '../lib/redis';
 
 const STREAM = 'billing.plan_updated';
@@ -6,17 +7,22 @@ const CONSUMER_GROUP = 'auth-service-billing-events';
 const CONSUMER_NAME = `auth-worker-${process.pid}`;
 const BLOCK_MS = 5000;
 
+const logger = createServiceLogger('billing-events.worker');
+
 export async function startBillingEventsWorker(): Promise<void> {
   try {
     await redis.xgroup('CREATE', STREAM, CONSUMER_GROUP, '$', 'MKSTREAM');
-    console.info(`[BillingEventsWorker:auth] Consumer group '${CONSUMER_GROUP}' created on '${STREAM}'`);
+    logger.info({ stream: STREAM, group: CONSUMER_GROUP }, 'Consumer group criado');
   } catch (err: any) {
     if (!err.message?.includes('BUSYGROUP')) {
-      console.warn(`[BillingEventsWorker:auth] xgroup CREATE warning: ${err.message}`);
+      logger.warn({ err: err.message }, 'xgroup CREATE warning');
     }
   }
 
-  console.info(`[BillingEventsWorker:auth] Started | stream=${STREAM} group=${CONSUMER_GROUP} consumer=${CONSUMER_NAME}`);
+  logger.info(
+    { stream: STREAM, group: CONSUMER_GROUP, consumer: CONSUMER_NAME },
+    'BillingEventsWorker iniciado',
+  );
 
   while (true) {
     try {
@@ -48,10 +54,7 @@ export async function startBillingEventsWorker(): Promise<void> {
           // ignora BUSYGROUP
         }
       } else {
-        console.error(
-          '[BillingEventsWorker:auth] Erro no loop:',
-          err instanceof Error ? err.message : String(err),
-        );
+        logger.error(err instanceof Error ? err : { err: String(err) }, 'Erro no loop do worker');
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }
     }
@@ -61,24 +64,28 @@ export async function startBillingEventsWorker(): Promise<void> {
 export async function processBillingEvent(messageId: string, fields: string[]): Promise<void> {
   const parsed = parseFields(fields);
   const userId = parsed['userId'];
+  // Reaproveita o correlationId propagado pelo produtor (billing-service), se houver.
+  const correlationId = parsed['correlationId'];
 
-  if (!userId) {
-    console.warn('[BillingEventsWorker:auth] Mensagem sem userId, ignorando', messageId);
+  await runWithLogContextAsync({ correlationId, userId }, async () => {
+    if (!userId) {
+      logger.warn({ messageId }, 'Mensagem sem userId, ignorando');
+      await redis.xack(STREAM, CONSUMER_GROUP, messageId);
+      return;
+    }
+
+    try {
+      await invalidatePlanCache(userId);
+      logger.info({ userId }, 'Cache de plano invalidado');
+    } catch (err) {
+      logger.error(
+        err instanceof Error ? err : { err: String(err) },
+        'Falha ao invalidar cache de plano',
+      );
+    }
+
     await redis.xack(STREAM, CONSUMER_GROUP, messageId);
-    return;
-  }
-
-  try {
-    await invalidatePlanCache(userId);
-    console.info(`[BillingEventsWorker:auth] Cache de plano invalidado userId=${userId}`);
-  } catch (err) {
-    console.error(
-      '[BillingEventsWorker:auth] Falha ao invalidar cache:',
-      err instanceof Error ? err.message : String(err),
-    );
-  }
-
-  await redis.xack(STREAM, CONSUMER_GROUP, messageId);
+  });
 }
 
 function parseFields(fields: string[]): Record<string, string> {

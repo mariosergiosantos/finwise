@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Ancora no diretório do serviço (pai de scripts/), independente do cwd de invocação.
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
 COMPOSE_FILE="podman-compose.integration.yml"
 cleanup() {
   podman compose -f "$COMPOSE_FILE" down -v >/dev/null 2>&1 || true

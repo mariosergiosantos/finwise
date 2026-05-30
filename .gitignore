@@ -9,6 +9,9 @@ dist/
 *.log
 coverage
 
+# Artefatos de testes de integração
+tmp/
+
 /src/generated/prisma
 
 relatorio-git*

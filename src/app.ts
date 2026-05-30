@@ -72,6 +72,9 @@ app.register(cors, {
 
 app.register(rateLimit, {
   global: false,
+  // Em testes (unit/integração) o rate-limit é desativado para não interferir
+  // em chamadas repetidas via app.inject.
+  allowList: env.NODE_ENV === 'test' ? () => true : undefined,
   errorResponseBuilder: (_, context) => ({
     statusCode: 429,
     error: 'Too Many Requests',

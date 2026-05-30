@@ -12,6 +12,8 @@
     "prisma:studio": "prisma studio",
     "test:coverage": "jest --coverage",
     "test": "jest",
+    "test:integration": "bash scripts/test-integration-podman.sh",
+    "test:integration:ci": "jest --config jest.integration.config.js --runInBand",
     "seed": "tsx prisma/seed.ts"
   },
   "prisma": {

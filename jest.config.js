@@ -3,6 +3,10 @@ module.exports = {
   testEnvironment: 'node',
   roots: ['<rootDir>/src'],
   testMatch: ['**/*.test.ts'],
+  // Testes de integracao tem config propria (jest.integration.config.js) e
+  // dependem de servicos externos (Postgres/Redis/WireMock). Nunca devem ser
+  // coletados pelo `npm test` unitario.
+  testPathIgnorePatterns: ['/node_modules/', '<rootDir>/src/test/integration/'],
   transform: {
     '^.+\\.ts$': ['ts-jest', {
       tsconfig: {

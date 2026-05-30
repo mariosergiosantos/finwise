@@ -1,0 +1,133 @@
+async function waitForWiremock(baseUrl: string, attempts = 40): Promise<void> {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetch(`${baseUrl}/__admin/mappings`);
+      if (res.ok) return;
+    } catch {
+      // ainda subindo
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`WireMock não respondeu em ${baseUrl}`);
+}
+
+async function postMapping(baseUrl: string, mapping: unknown): Promise<void> {
+  const res = await fetch(`${baseUrl}/__admin/mappings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(mapping),
+  });
+  if (!res.ok) {
+    throw new Error(`WireMock mapping falhou: ${res.status} ${await res.text()}`);
+  }
+}
+
+function aiGenerateMapping(marker: string, responseJson: string) {
+  return {
+    priority: 1,
+    request: {
+      method: 'POST',
+      urlPath: '/api/generate',
+      bodyPatterns: [{ contains: marker }],
+    },
+    response: {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+      jsonBody: { model: 'llama3', response: responseJson, done: true },
+    },
+  };
+}
+
+/**
+ * Registra todos os stubs de que o ai-service depende:
+ * - billing: snapshot com a feature ai_categorization
+ * - auth: consentimento com aiProcessing=true
+ * - core-finance: contexto de analytics para insights
+ * - provedor de IA (ollama /api/generate): respostas determinísticas por tipo de prompt
+ */
+export async function registerAiServiceStubs(baseUrl: string): Promise<void> {
+  await waitForWiremock(baseUrl);
+
+  // billing — feature gate ai_categorization liberado
+  await postMapping(baseUrl, {
+    request: { method: 'GET', urlPathPattern: '/internal/subscriptions/[^/]+/features' },
+    response: {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+      jsonBody: {
+        userId: 'integration-user',
+        planType: 'PRO',
+        effectivePlanType: 'PRO',
+        status: 'ACTIVE',
+        features: [
+          { featureKey: 'ai_categorization', limit: null },
+          { featureKey: 'advanced_analytics', limit: null },
+        ],
+        generatedAt: new Date().toISOString(),
+      },
+    },
+  });
+
+  // auth — consentimento de IA concedido
+  await postMapping(baseUrl, {
+    request: { method: 'GET', urlPathPattern: '/internal/users/[^/]+/consent' },
+    response: {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+      jsonBody: {
+        userId: 'integration-user',
+        consents: {
+          cookiesFunctional: true,
+          cookiesAnalytics: true,
+          marketingEmails: false,
+          aiProcessing: true,
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    },
+  });
+
+  // core-finance — contexto de analytics
+  await postMapping(baseUrl, {
+    request: { method: 'GET', urlPath: '/internal/sync/analytics-context' },
+    response: {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+      jsonBody: { summary: {}, subscriptions: [], budgets_variance: [], recent_transactions: [] },
+    },
+  });
+
+  // IA — insights financeiros
+  await postMapping(
+    baseUrl,
+    aiGenerateMapping(
+      'Financas Pessoais',
+      JSON.stringify([
+        { title: 'Reduza delivery', description: 'Gastos com delivery altos neste mes.', savingsAmount: 120, type: 'saving' },
+        { title: 'Reserva em dia', description: 'Mantenha aportes mensais.', savingsAmount: 0, type: 'tip' },
+      ]),
+    ),
+  );
+
+  // IA — categorização em lote
+  await postMapping(
+    baseUrl,
+    aiGenerateMapping(
+      'MULTIPLAS transacoes',
+      JSON.stringify([
+        { index: 0, categoryName: 'Alimentação', subCategoryName: 'Restaurantes', confidence: 0.9 },
+      ]),
+    ),
+  );
+
+  // IA — extração de transações de texto
+  await postMapping(
+    baseUrl,
+    aiGenerateMapping(
+      'extracao de dados',
+      JSON.stringify([
+        { description: 'PADARIA PAORAO', amount: -25.5, date: '2026-05-10' },
+      ]),
+    ),
+  );
+}

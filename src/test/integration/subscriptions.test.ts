@@ -1,0 +1,219 @@
+import type { FastifyInstance } from 'fastify';
+import type { PrismaClient } from '@prisma/client';
+import {
+  resetIntegrationDatabase,
+  startIntegrationRuntime,
+  stopIntegrationRuntime,
+} from './helpers/runtime';
+import { authHeader, makeUser, seedPlans } from './helpers/auth';
+
+let app: FastifyInstance;
+let prisma: PrismaClient;
+
+beforeAll(async () => {
+  ({ app, prisma } = await startIntegrationRuntime());
+});
+
+afterAll(async () => {
+  await stopIntegrationRuntime();
+});
+
+beforeEach(async () => {
+  await resetIntegrationDatabase(prisma);
+});
+
+describe('Jornada usuário: planos públicos', () => {
+  it('lista apenas planos ativos com features', async () => {
+    await seedPlans(prisma);
+    await prisma.plan.update({ where: { type: 'FAMILY' }, data: { isActive: false } });
+
+    const res = await app.inject({ method: 'GET', url: '/plans' });
+    expect(res.statusCode).toBe(200);
+    const plans = res.json();
+    const types = plans.map((p: { type: string }) => p.type);
+    expect(types).toEqual(expect.arrayContaining(['FREE', 'PRO']));
+    expect(types).not.toContain('FAMILY');
+    expect(plans[0]).toHaveProperty('features');
+  });
+});
+
+describe('Jornada usuário: assinatura atual', () => {
+  it('retorna fallback FREE para usuário sem assinatura', async () => {
+    await seedPlans(prisma);
+    const user = makeUser(app);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/subscriptions/me',
+      headers: authHeader(user.token),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ planType: 'FREE', effectivePlanType: 'FREE', status: 'ACTIVE' });
+  });
+
+  it('exige autenticação (401 sem token)', async () => {
+    const res = await app.inject({ method: 'GET', url: '/subscriptions/me' });
+    expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('Jornada usuário: troca de plano', () => {
+  it('troca para PRO e reflete em /subscriptions/me e no banco', async () => {
+    await seedPlans(prisma);
+    const user = makeUser(app);
+
+    const change = await app.inject({
+      method: 'PUT',
+      url: '/subscriptions/me/plan',
+      headers: authHeader(user.token),
+      payload: { planType: 'PRO' },
+    });
+    expect(change.statusCode).toBe(200);
+    expect(change.json()).toMatchObject({ planType: 'PRO', status: 'ACTIVE' });
+
+    const sub = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+    expect(sub).not.toBeNull();
+
+    const me = await app.inject({
+      method: 'GET',
+      url: '/subscriptions/me',
+      headers: authHeader(user.token),
+    });
+    expect(me.json().planType).toBe('PRO');
+  });
+
+  it('retorna 404 ao trocar para um plano inexistente/inativo', async () => {
+    // só FREE existe; PRO não foi semeado
+    await prisma.plan.create({ data: { name: 'Gratuito', type: 'FREE', price: 0 } });
+    const user = makeUser(app);
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/subscriptions/me/plan',
+      headers: authHeader(user.token),
+      payload: { planType: 'PRO' },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+});
+
+describe('Jornada usuário: trial', () => {
+  it('ativa trial de 7 dias uma vez e bloqueia a segunda (409)', async () => {
+    await seedPlans(prisma);
+    const user = makeUser(app);
+
+    // precisa existir uma assinatura para ativar trial
+    await app.inject({
+      method: 'PUT',
+      url: '/subscriptions/me/plan',
+      headers: authHeader(user.token),
+      payload: { planType: 'FREE' },
+    });
+
+    const first = await app.inject({
+      method: 'POST',
+      url: '/subscriptions/trial',
+      headers: authHeader(user.token),
+    });
+    expect(first.statusCode).toBe(201);
+    expect(first.json()).toMatchObject({ daysLeft: expect.any(Number) });
+
+    const second = await app.inject({
+      method: 'POST',
+      url: '/subscriptions/trial',
+      headers: authHeader(user.token),
+    });
+    expect(second.statusCode).toBe(409);
+
+    const sub = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+    expect(sub?.hadTrial).toBe(true);
+    expect(sub?.status).toBe('TRIAL');
+  });
+});
+
+describe('Jornada usuário: aplicar cupom', () => {
+  async function setupActiveCoupon(opts: { code: string; restrictedToUserId?: string }) {
+    const plans = await seedPlans(prisma);
+    const promotion = await prisma.promotion.create({
+      data: {
+        name: 'Promo PRO',
+        discountType: 'PERCENTAGE',
+        discountValue: 50,
+        startsAt: new Date(Date.now() - 60_000),
+        status: 'ACTIVE',
+        isPublic: true,
+        createdByAdminId: '00000000-0000-0000-0000-000000000000',
+      },
+    });
+    await prisma.coupon.create({
+      data: {
+        promotionId: promotion.id,
+        code: opts.code,
+        restrictedToUserId: opts.restrictedToUserId ?? null,
+      },
+    });
+    return plans;
+  }
+
+  it('aplica cupom válido na assinatura e registra resgate', async () => {
+    await setupActiveCoupon({ code: 'HALF50' });
+    const user = makeUser(app);
+    await app.inject({
+      method: 'PUT',
+      url: '/subscriptions/me/plan',
+      headers: authHeader(user.token),
+      payload: { planType: 'PRO' },
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/subscriptions/coupon/apply',
+      headers: authHeader(user.token),
+      payload: { couponCode: 'half50' },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ couponCode: 'HALF50', discountAmount: expect.any(Number) });
+
+    const redemptions = await prisma.couponRedemption.findMany({ where: { userId: user.userId } });
+    expect(redemptions).toHaveLength(1);
+  });
+
+  it('rejeita cupom nominal de outro usuário (403)', async () => {
+    const otherUserId = '11111111-1111-1111-1111-111111111111';
+    await setupActiveCoupon({ code: 'NOMINAL', restrictedToUserId: otherUserId });
+    const user = makeUser(app);
+    await app.inject({
+      method: 'PUT',
+      url: '/subscriptions/me/plan',
+      headers: authHeader(user.token),
+      payload: { planType: 'PRO' },
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/subscriptions/coupon/apply',
+      headers: authHeader(user.token),
+      payload: { couponCode: 'NOMINAL' },
+    });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('rejeita cupom inexistente (404)', async () => {
+    await seedPlans(prisma);
+    const user = makeUser(app);
+    await app.inject({
+      method: 'PUT',
+      url: '/subscriptions/me/plan',
+      headers: authHeader(user.token),
+      payload: { planType: 'PRO' },
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/subscriptions/coupon/apply',
+      headers: authHeader(user.token),
+      payload: { couponCode: 'DOESNOTEXIST' },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+});

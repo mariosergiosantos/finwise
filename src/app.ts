@@ -54,6 +54,8 @@ app.register(cors, {
 
 app.register(rateLimit, {
   global: false,
+  // Em testes de integração, desativamos o rate limit para não bloquear a suíte.
+  allowList: env.NODE_ENV === 'integration-test' ? () => true : undefined,
 });
 
 app.register(swagger, {

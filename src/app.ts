@@ -21,9 +21,14 @@ import { defaultCategoriesRoutes } from './modules/default-categories/default-ca
 import { redis } from './lib/redis';
 
 export const app = fastify({
-  logger: env.NODE_ENV !== 'test'
-    ? { transport: { target: 'pino-pretty', options: { colorize: true } } }
-    : false,
+  // pino-pretty e devDependency: usar apenas em desenvolvimento.
+  // Em producao usa o logger JSON padrao; em teste o logger fica desligado.
+  logger:
+    env.NODE_ENV === 'development'
+      ? { transport: { target: 'pino-pretty', options: { colorize: true } } }
+      : env.NODE_ENV === 'test'
+        ? false
+        : true,
 }).withTypeProvider<ZodTypeProvider>();
 
 app.setValidatorCompiler(validatorCompiler);

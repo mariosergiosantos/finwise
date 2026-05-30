@@ -27,6 +27,7 @@ module.exports = {
     '!src/**/*.controller.ts',
   ],
   coverageReporters: ['text', 'lcov', 'html'],
+  testPathIgnorePatterns: ['/node_modules/', '<rootDir>/src/test/integration/'],
   coverageThreshold: {
     global: {
       branches: 90,

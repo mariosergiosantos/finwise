@@ -79,6 +79,8 @@ app.register(multipart, {
 
 app.register(rateLimit, {
   global: false,
+  // Em testes de integração, desativamos o rate limit para não bloquear a suíte.
+  allowList: env.NODE_ENV === 'integration-test' ? () => true : undefined,
   errorResponseBuilder: function (_request, context) {
     return {
       statusCode: 429,

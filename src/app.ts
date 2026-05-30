@@ -54,6 +54,8 @@ app.register(multipart, {
 
 app.register(rateLimit, {
   global: false,
+  // Em testes de integracao, desativamos o rate limit para nao bloquear a suite.
+  allowList: env.NODE_ENV === 'integration-test' ? () => true : undefined,
 });
 
 app.register(swagger, {

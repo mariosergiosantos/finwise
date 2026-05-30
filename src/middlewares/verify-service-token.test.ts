@@ -39,4 +39,18 @@ describe('verifyServiceToken', () => {
     expect(reply.status).toHaveBeenCalledWith(401);
     expect(reply.send).toHaveBeenCalledWith({ message: 'Unauthorized service request.' });
   });
+
+  it('aceita token quando o header chega como array', async () => {
+    const reply = {
+      status: jest.fn().mockReturnThis(),
+      send: jest.fn(),
+    };
+
+    await verifyServiceToken({
+      headers: { 'x-service-token': ['service-token-0123456789'] },
+      log: { warn: jest.fn() },
+    } as any, reply as any);
+
+    expect(reply.status).not.toHaveBeenCalled();
+  });
 });

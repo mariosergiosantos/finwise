@@ -74,10 +74,10 @@ npm install
 2. Suba a infraestrutura compartilhada na raiz do monorepo, se necessario:
 
 ```bash
-cd .. && docker compose up -d
+cd .. && podman compose -f docker/docker-compose.yml up -d
 ```
 
-O `backend/docker-compose.yml` agora sobe apenas a aplicacao. PostgreSQL e Redis vivem no `docker-compose.yml` raiz.
+O `backend/docker-compose.yml` agora sobe apenas a aplicacao. PostgreSQL e Redis vivem no `docker/docker-compose.yml`.
 
 3. Aplique as migrations do Prisma:
 

@@ -1,0 +1,29 @@
+jest.mock('../config/env', () => ({
+  env: { CORE_FINANCE_SERVICE_URL: 'http://core.test', SERVICE_TOKEN: 'svc-token' },
+}));
+
+import { CoreFinanceServiceClient } from './core-finance-service.client';
+
+const client = new CoreFinanceServiceClient('http://core.test', 'svc-token');
+
+beforeEach(() => {
+  global.fetch = jest.fn();
+});
+
+describe('CoreFinanceServiceClient.getAnalyticsContext', () => {
+  it('retorna o contexto e envia userId + service token', async () => {
+    const ctx = { summary: {}, subscriptions: [], budgets_variance: [], recent_transactions: [] };
+    (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ctx });
+    const result = await client.getAnalyticsContext('user-1');
+    expect(result).toEqual(ctx);
+    const [url, opts] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(String(url)).toContain('/internal/sync/analytics-context');
+    expect(String(url)).toContain('userId=user-1');
+    expect(opts.headers['x-service-token']).toBe('svc-token');
+  });
+
+  it('lança erro quando resposta não é ok', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue({ ok: false, status: 502 });
+    await expect(client.getAnalyticsContext('user-1')).rejects.toThrow('returned 502');
+  });
+});

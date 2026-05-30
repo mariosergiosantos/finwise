@@ -34,6 +34,7 @@ module.exports = {
     '!src/types/**',
     '!src/**/*.schema.ts',
     '!src/**/*.routes.ts',
+    '!src/**/*.public-routes.ts',
     '!src/**/*.controller.ts',
     '!src/workers/**',
   ],

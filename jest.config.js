@@ -8,5 +8,12 @@ module.exports = {
     '!src/**/*.test.ts',
     '!src/types/**/*.d.ts',
   ],
+  coverageThreshold: {
+    global: {
+      statements: 90,
+      functions: 90,
+      lines: 90,
+    },
+  },
   clearMocks: true,
 };

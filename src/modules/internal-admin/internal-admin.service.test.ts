@@ -514,6 +514,43 @@ describe('InternalAdminUsersService', () => {
     });
   });
 
+  it('overrides subscription with expiration and preserves false trial state when none exists', async () => {
+    (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
+      id: 'plan-pro',
+      type: PlanType.PRO,
+      isActive: true,
+    });
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({
+      id: 'sub-1',
+      userId: 'user-1',
+      planId: 'plan-pro',
+      status: SubscriptionStatus.ACTIVE,
+      hadTrial: false,
+      trialEndsAt: new Date('2024-12-31T00:00:00.000Z'),
+      createdAt: new Date('2024-01-01'),
+      updatedAt: new Date('2024-01-01'),
+    });
+
+    const result = await service.overrideSubscription('user-1', {
+      planId: 'plan-pro',
+      reason: 'Temporary access',
+      expiresAt: '2024-12-31T00:00:00.000Z',
+    });
+
+    expect(prisma.userSubscription.upsert).toHaveBeenCalledWith({
+      where: { userId: 'user-1' },
+      create: expect.objectContaining({
+        trialEndsAt: new Date('2024-12-31T00:00:00.000Z'),
+      }),
+      update: expect.objectContaining({
+        trialEndsAt: new Date('2024-12-31T00:00:00.000Z'),
+        hadTrial: false,
+      }),
+    });
+    expect(result.trialEndsAt).toBe('2024-12-31T00:00:00.000Z');
+  });
+
   it('throws 404 when overriding with a non-existent plan', async () => {
     (prisma.plan.findUnique as jest.Mock).mockResolvedValue(null);
 
@@ -556,6 +593,40 @@ describe('InternalAdminUsersService', () => {
     expect(result.couponCode).toBe('SAVE20');
     expect(result.discountAmount).toBe(5.98);
     expect(result.message).toBe('Cupom aplicado com sucesso.');
+  });
+
+  it('applies a fixed amount coupon to user subscription by admin', async () => {
+    (prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: typeof prisma) => Promise<unknown>) => cb(prisma as typeof prisma));
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      id: 'sub-1',
+      userId: 'user-1',
+      planId: 'plan-pro',
+      plan: { id: 'plan-pro', price: { valueOf: () => 29.9 } },
+    });
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+      id: 'coupon-1',
+      code: 'SAVE10',
+      isRevoked: false,
+      maxUses: null,
+      currentUses: 0,
+      expiresAt: null,
+      promotionId: 'promo-1',
+      promotion: {
+        id: 'promo-1',
+        name: '10 OFF',
+        status: PromotionStatus.ACTIVE,
+        discountType: DiscountType.FIXED_AMOUNT,
+        discountValue: { valueOf: () => 10 },
+      },
+    });
+    (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.couponRedemption.create as jest.Mock).mockResolvedValue({});
+    (prisma.coupon.update as jest.Mock).mockResolvedValue({});
+    (prisma.promotion.update as jest.Mock).mockResolvedValue({});
+
+    const result = await service.applyCouponByAdmin('user-1', 'save10');
+
+    expect(result.discountAmount).toBe(10);
   });
 
   it('throws 404 when applying coupon for non-existent subscription', async () => {

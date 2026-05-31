@@ -1,4 +1,5 @@
 import { env } from '../config/env';
+import { getLogContext } from './logger-instance';
 
 type InternalUserSnapshot = {
   id: string;
@@ -16,6 +17,7 @@ export async function getInternalUserByEmail(email: string): Promise<InternalUse
   const response = await fetch(url, {
     headers: {
       'x-service-token': env.SERVICE_TOKEN,
+      'x-correlation-id': getLogContext().correlationId,
     },
     signal: AbortSignal.timeout(5000),
   });

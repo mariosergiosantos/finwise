@@ -1,4 +1,4 @@
-import { PromotionStatus } from '@prisma/client';
+import { DiscountType, PromotionStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { VALID_TRANSITIONS } from './internal-admin-promotions.schema';
 
@@ -6,14 +6,14 @@ function serializePromotion(promotion: {
   id: string;
   name: string;
   description: string | null;
-  discountType: string;
+  discountType: DiscountType;
   discountValue: unknown;
   applicablePlanId: string | null;
   maxRedemptions: number | null;
   currentRedemptions: number;
   startsAt: Date;
   expiresAt: Date | null;
-  status: string;
+  status: PromotionStatus;
   isPublic: boolean;
   createdByAdminId: string;
   createdAt: Date;
@@ -86,7 +86,7 @@ export class InternalAdminPromotionsService {
   async createPromotion(data: {
     name: string;
     description?: string;
-    discountType: string;
+    discountType: DiscountType;
     discountValue: number;
     applicablePlanId?: string;
     maxRedemptions?: number;
@@ -99,7 +99,7 @@ export class InternalAdminPromotionsService {
       data: {
         name: data.name,
         description: data.description ?? null,
-        discountType: data.discountType as never,
+        discountType: data.discountType,
         discountValue: data.discountValue,
         applicablePlanId: data.applicablePlanId ?? null,
         maxRedemptions: data.maxRedemptions ?? null,

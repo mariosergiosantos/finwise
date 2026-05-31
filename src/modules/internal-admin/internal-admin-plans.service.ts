@@ -1,9 +1,10 @@
+import { PlanType } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 
 function serializePlan(plan: {
   id: string;
   name: string;
-  type: string;
+  type: PlanType;
   price: unknown;
   description: string | null;
   isActive: boolean;
@@ -53,7 +54,7 @@ export class InternalAdminPlansService {
 
   async createPlan(data: {
     name: string;
-    type: string;
+    type: PlanType;
     price: number;
     description?: string;
     isActive?: boolean;
@@ -61,7 +62,7 @@ export class InternalAdminPlansService {
     const plan = await prisma.plan.create({
       data: {
         name: data.name,
-        type: data.type as never,
+        type: data.type,
         price: data.price,
         description: data.description ?? null,
         isActive: data.isActive ?? true,

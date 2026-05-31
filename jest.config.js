@@ -25,6 +25,7 @@ module.exports = {
     '!src/app.ts',
     '!src/server.ts',
     '!src/config/**',
+    '!src/test/**',
     '!src/lib/auth-service.client.ts',
     '!src/lib/events.ts',
     '!src/lib/prisma.ts',

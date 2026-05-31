@@ -12,6 +12,9 @@ import {
   ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import { env } from './config/env';
+import { setLogger } from './lib/logger-instance';
+import { logContextPlugin } from './middlewares/log-context';
+import { requestLoggerPlugin } from './middlewares/request-logger';
 import { financingRoutes } from './modules/financings/financing.routes';
 import { institutionRoutes } from './modules/institutions/institution.routes';
 import { investmentRoutes } from './modules/investments/investment.routes';
@@ -22,6 +25,13 @@ export const app = fastify({
 
 app.setValidatorCompiler(validatorCompiler);
 app.setSerializerCompiler(serializerCompiler);
+
+setLogger(app.log as any);
+
+// Contexto de logging (correlationId + userId) e log de requisições.
+// Registrados cedo para que o hook onRoute envolva todas as rotas seguintes.
+app.register(logContextPlugin);
+app.register(requestLoggerPlugin);
 
 app.register(helmet);
 

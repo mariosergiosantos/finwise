@@ -14,10 +14,6 @@ const envSchema = z.object({
   BILLING_SERVICE_URL: z.url().default('http://localhost:3003'),
   AUTH_SERVICE_URL: z.url().default('http://localhost:3001'),
   AI_SERVICE_URL: z.url().default('http://localhost:3004'),
-  GEMINI_API_KEY: z.string().min(1).default('dummykeystring'),
-  OLLAMA_HOST: z.string().min(1).default('http://localhost:11434'),
-  OLLAMA_MODEL: z.string().min(1).default('llama3'),
-  AI_PROVIDERS: z.string().min(1).default('gemini,ollama'),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

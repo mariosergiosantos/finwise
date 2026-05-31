@@ -43,8 +43,8 @@ export class FinancialInsightsService {
         userId,
         title: insight.title,
         description: insight.description,
-        savingsAmount: insight.savingsAmount ?? 0,
-        type: insight.type ?? 'tip',
+        savingsAmount: insight.savingsAmount,
+        type: insight.type,
       })),
     });
 

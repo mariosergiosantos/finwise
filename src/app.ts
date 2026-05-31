@@ -12,7 +12,10 @@ import {
   ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import { env } from './config/env';
+import { setLogger } from './lib/logger-instance';
 import { redis } from './lib/redis';
+import { logContextPlugin } from './middlewares/log-context';
+import { requestLoggerPlugin } from './middlewares/request-logger';
 import { categorizationRoutes } from './modules/categorization/categorization.routes';
 import { financialInsightsRoutes } from './modules/financial-insights/financial-insight.routes';
 import { financialInsightsPublicRoutes } from './modules/financial-insights/financial-insight.public-routes';
@@ -24,6 +27,10 @@ export const app = fastify({
 
 app.setValidatorCompiler(validatorCompiler);
 app.setSerializerCompiler(serializerCompiler);
+
+setLogger(app.log);
+app.register(logContextPlugin);
+app.register(requestLoggerPlugin);
 
 app.register(helmet);
 

@@ -29,6 +29,7 @@ module.exports = {
     '!src/app.ts',
     '!src/server.ts',
     '!src/config/**',
+    '!src/test/**',
     '!src/lib/prisma.ts',
     '!src/lib/redis.ts',
     '!src/lib/gemini.ts',

@@ -1,4 +1,5 @@
 import '@fastify/jwt';
+import 'fastify';
 
 declare module '@fastify/jwt' {
   interface FastifyJWT {
@@ -11,5 +12,14 @@ declare module '@fastify/jwt' {
       sub: string;
       token: string;
     };
+  }
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    correlationId?: string;
+    userId?: string;
+    startTime?: number;
+    logUserId?: string;
   }
 }

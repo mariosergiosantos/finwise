@@ -1,5 +1,7 @@
+import { randomUUID } from 'crypto';
 import { redis } from '../lib/redis';
 import { getInternalUserConsent } from '../lib/auth-service.client';
+import { createServiceLogger, getLogContext, runWithLogContextAsync } from '../lib/logger-instance';
 import { insightsService } from '../modules/insights/insights.service';
 import type { InsightRequest } from '../modules/insights/insights.schema';
 
@@ -8,36 +10,19 @@ const STREAM_OUT = 'ai.insights_results';
 const CONSUMER_GROUP = 'ai-service-insights';
 const CONSUMER_NAME = `insights-worker-${process.pid}`;
 const BLOCK_MS = 5000;
+const logger = createServiceLogger('insights-worker');
 
-/**
- * Worker que consome requisições de insights do Redis Stream.
- *
- * Contrato de entrada (ai.insights_requests):
- *   requestId  — UUID da requisição
- *   userId     — UUID do usuário
- *   type       — spending_pattern | budget_alert | savings_opportunity | invoice_summary
- *   context    — JSON.stringify({ ... })
- *
- * Contrato de saída (ai.insights_results):
- *   requestId    — mesmo UUID recebido
- *   userId       — mesmo userId
- *   insightId    — ID do insight persistido
- *   type         — tipo do insight
- *   payload      — JSON.stringify(InsightPayload)
- *   generatedAt  — ISO timestamp
- *   error?       — mensagem de erro se falhou
- */
 export async function startInsightsWorker(): Promise<void> {
   try {
     await redis.xgroup('CREATE', STREAM_IN, CONSUMER_GROUP, '$', 'MKSTREAM');
-    console.info(`[InsightsWorker] Consumer group '${CONSUMER_GROUP}' created on stream '${STREAM_IN}'`);
+    logger.info({ stream: STREAM_IN, consumerGroup: CONSUMER_GROUP }, 'Consumer group created');
   } catch (err: any) {
     if (!err.message?.includes('BUSYGROUP')) {
-      console.warn(`[InsightsWorker] xgroup CREATE error: ${err.message}`);
+      logger.warn({ err }, 'Consumer group creation failed');
     }
   }
 
-  console.info(`[InsightsWorker] Started | stream=${STREAM_IN} group=${CONSUMER_GROUP} consumer=${CONSUMER_NAME}`);
+  logger.info({ stream: STREAM_IN, consumerGroup: CONSUMER_GROUP, consumer: CONSUMER_NAME }, 'Worker started');
 
   while (true) {
     try {
@@ -59,33 +44,55 @@ export async function startInsightsWorker(): Promise<void> {
       if (err.message?.includes('NOGROUP')) {
         try {
           await redis.xgroup('CREATE', STREAM_IN, CONSUMER_GROUP, '$', 'MKSTREAM');
-        } catch {}
+        } catch (groupError) {
+          logger.warn({ err: groupError }, 'Consumer group recreation failed');
+        }
       } else {
-        console.error('[InsightsWorker] Read error:', err.message);
+        logger.error({ err }, 'Read error');
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }
     }
   }
 }
 
-async function processInsightMessage(messageId: string, fields: string[]): Promise<void> {
+export async function processInsightMessage(messageId: string, fields: string[]): Promise<void> {
+  const data = toRedisObject(fields);
+
+  await runWithLogContextAsync(
+    {
+      correlationId: data.correlationId || randomUUID(),
+      userId: data.userId,
+      operation: 'process-insight-message',
+    },
+    async () => processInsightMessageInContext(messageId, data),
+  );
+}
+
+function toRedisObject(fields: string[]): Record<string, string> {
   const data: Record<string, string> = {};
+
   for (let i = 0; i < fields.length; i += 2) {
     data[fields[i]] = fields[i + 1];
   }
 
+  return data;
+}
+
+async function processInsightMessageInContext(
+  messageId: string,
+  data: Record<string, string>,
+): Promise<void> {
   const { requestId, userId, type, context: contextJson } = data;
 
   if (!requestId || !userId || !type || !contextJson) {
-    console.warn(`[InsightsWorker] Malformed message ${messageId} — skipping`);
+    logger.warn({ messageId }, 'Malformed message skipped');
     await redis.xack(STREAM_IN, CONSUMER_GROUP, messageId);
     return;
   }
 
-  console.info(`[InsightsWorker] Processing requestId=${requestId} userId=${userId} type=${type}`);
+  logger.info({ messageId, requestId, type }, 'Processing insight request');
 
   try {
-    // Verificar consentimento aiProcessing
     try {
       const consent = await getInternalUserConsent(userId);
       if (consent && !consent.aiProcessing) {
@@ -93,8 +100,8 @@ async function processInsightMessage(messageId: string, fields: string[]): Promi
         await redis.xack(STREAM_IN, CONSUMER_GROUP, messageId);
         return;
       }
-    } catch (err: any) {
-      console.warn(`[InsightsWorker] Consent check failed (fail-open): ${err.message}`);
+    } catch (err) {
+      logger.warn({ err, requestId }, 'Consent check failed; continuing fail-open');
     }
 
     const context = JSON.parse(contextJson);
@@ -109,9 +116,9 @@ async function processInsightMessage(messageId: string, fields: string[]): Promi
     await publishInsightResult(requestId, userId, insight, type);
     await redis.xack(STREAM_IN, CONSUMER_GROUP, messageId);
 
-    console.info(`[InsightsWorker] Done requestId=${requestId} insightId=${insight.id}`);
+    logger.info({ messageId, requestId, insightId: insight.id }, 'Insight request processed');
   } catch (err: any) {
-    console.error(`[InsightsWorker] Error processing requestId=${requestId}: ${err.message}`);
+    logger.error({ err, messageId, requestId }, 'Insight request failed');
     await publishInsightResult(requestId, userId, null, type, err.message);
     await redis.xack(STREAM_IN, CONSUMER_GROUP, messageId);
   }
@@ -125,11 +132,13 @@ async function publishInsightResult(
   error?: string,
 ): Promise<void> {
   try {
+    const logContext = getLogContext();
     const fields: string[] = [
       'requestId', requestId,
       'userId', userId,
       'type', type,
       'generatedAt', new Date().toISOString(),
+      'correlationId', logContext.correlationId,
     ];
 
     if (insight) {
@@ -142,7 +151,7 @@ async function publishInsightResult(
     }
 
     await redis.xadd(STREAM_OUT, '*', ...fields);
-  } catch (err: any) {
-    console.error(`[InsightsWorker] Failed to publish result for requestId=${requestId}: ${err.message}`);
+  } catch (err) {
+    logger.error({ err, requestId }, 'Failed to publish insight result');
   }
 }

@@ -1,4 +1,5 @@
 import { env } from '../config/env';
+import { getLogContext } from './logger-instance';
 
 export interface InsightsContext {
   summary: Record<string, unknown>;
@@ -22,7 +23,10 @@ export class CoreFinanceServiceClient {
     url.searchParams.set('userId', userId);
 
     const response = await fetch(url, {
-      headers: { 'x-service-token': this.serviceToken },
+      headers: {
+        'x-service-token': this.serviceToken,
+        'x-correlation-id': getLogContext().correlationId,
+      },
       signal: AbortSignal.timeout(this.timeoutMs),
     });
 

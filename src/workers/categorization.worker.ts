@@ -1,6 +1,8 @@
+import { randomUUID } from 'crypto';
 import { redis } from '../lib/redis';
 import { getInternalUserConsent } from '../lib/auth-service.client';
 import { billingFeatureGateClient } from '../lib/billing-service.client';
+import { createServiceLogger, getLogContext, runWithLogContextAsync } from '../lib/logger-instance';
 import { categorizationService } from '../modules/categorization/categorization.service';
 
 const STREAM_IN = 'ai.categorization_requests';
@@ -8,37 +10,20 @@ const STREAM_OUT = 'ai.categorization_results';
 const CONSUMER_GROUP = 'ai-service-categorization';
 const CONSUMER_NAME = `ai-worker-${process.pid}`;
 const BLOCK_MS = 5000;
+const logger = createServiceLogger('categorization-worker');
 
-/**
- * Worker que consome mensagens de categorização do Redis Stream.
- *
- * Contrato de entrada (ai.categorization_requests):
- *   requestId     — UUID da requisição para correlação
- *   userId        — UUID do usuário
- *   transactions  — JSON.stringify([{ description, amount, date?, type? }])
- *   categories    — JSON.stringify([{ id, name, parent_id? }])
- *
- * Contrato de saída (ai.categorization_results):
- *   requestId     — mesmo UUID recebido
- *   userId        — mesmo userId recebido
- *   results       — JSON.stringify([CategorizedResult])
- *   processedAt   — ISO timestamp
- *   error?        — mensagem de erro se falhou
- */
 export async function startCategorizationWorker(): Promise<void> {
-  // Criar consumer group se não existir
   try {
     await redis.xgroup('CREATE', STREAM_IN, CONSUMER_GROUP, '$', 'MKSTREAM');
-    console.info(`[CategorizationWorker] Consumer group '${CONSUMER_GROUP}' created on stream '${STREAM_IN}'`);
+    logger.info({ stream: STREAM_IN, consumerGroup: CONSUMER_GROUP }, 'Consumer group created');
   } catch (err: any) {
     if (!err.message?.includes('BUSYGROUP')) {
-      console.warn(`[CategorizationWorker] xgroup CREATE error: ${err.message}`);
+      logger.warn({ err }, 'Consumer group creation failed');
     }
   }
 
-  console.info(`[CategorizationWorker] Started | stream=${STREAM_IN} group=${CONSUMER_GROUP} consumer=${CONSUMER_NAME}`);
+  logger.info({ stream: STREAM_IN, consumerGroup: CONSUMER_GROUP, consumer: CONSUMER_NAME }, 'Worker started');
 
-  // Loop principal de consumo
   while (true) {
     try {
       const response = await redis.xreadgroup(
@@ -57,40 +42,60 @@ export async function startCategorizationWorker(): Promise<void> {
       }
     } catch (err: any) {
       if (err.message?.includes('NOGROUP')) {
-        // Stream foi recriado — recriar o grupo
         try {
           await redis.xgroup('CREATE', STREAM_IN, CONSUMER_GROUP, '$', 'MKSTREAM');
-        } catch {}
+        } catch (groupError) {
+          logger.warn({ err: groupError }, 'Consumer group recreation failed');
+        }
       } else {
-        console.error('[CategorizationWorker] Read error:', err.message);
+        logger.error({ err }, 'Read error');
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }
     }
   }
 }
 
-async function processCategorizationMessage(messageId: string, fields: string[]): Promise<void> {
-  // Redis retorna fields como array plano: [key1, val1, key2, val2, ...]
+export async function processCategorizationMessage(messageId: string, fields: string[]): Promise<void> {
+  const data = toRedisObject(fields);
+
+  await runWithLogContextAsync(
+    {
+      correlationId: data.correlationId || randomUUID(),
+      userId: data.userId,
+      operation: 'process-categorization-message',
+    },
+    async () => processCategorizationMessageInContext(messageId, data),
+  );
+}
+
+function toRedisObject(fields: string[]): Record<string, string> {
   const data: Record<string, string> = {};
+
   for (let i = 0; i < fields.length; i += 2) {
     data[fields[i]] = fields[i + 1];
   }
 
+  return data;
+}
+
+async function processCategorizationMessageInContext(
+  messageId: string,
+  data: Record<string, string>,
+): Promise<void> {
   const { requestId, userId, transactions: transactionsJson, categories: categoriesJson } = data;
 
   if (!requestId || !userId || !transactionsJson || !categoriesJson) {
-    console.warn(`[CategorizationWorker] Malformed message ${messageId} — skipping`);
+    logger.warn({ messageId }, 'Malformed message skipped');
     await redis.xack(STREAM_IN, CONSUMER_GROUP, messageId);
     return;
   }
 
-  console.info(`[CategorizationWorker] Processing requestId=${requestId} userId=${userId}`);
+  logger.info({ messageId, requestId }, 'Processing categorization request');
 
   try {
     const transactions = JSON.parse(transactionsJson);
     const categories = JSON.parse(categoriesJson);
 
-    // Verificar consentimento
     try {
       const consent = await getInternalUserConsent(userId);
       if (consent && !consent.aiProcessing) {
@@ -98,11 +103,10 @@ async function processCategorizationMessage(messageId: string, fields: string[])
         await redis.xack(STREAM_IN, CONSUMER_GROUP, messageId);
         return;
       }
-    } catch (err: any) {
-      console.warn(`[CategorizationWorker] Consent check failed (fail-open): ${err.message}`);
+    } catch (err) {
+      logger.warn({ err, requestId }, 'Consent check failed; continuing fail-open');
     }
 
-    // Verificar feature gate
     try {
       const hasAccess = await billingFeatureGateClient.hasFeatureAccess(userId, 'ai_categorization');
       if (!hasAccess) {
@@ -110,19 +114,18 @@ async function processCategorizationMessage(messageId: string, fields: string[])
         await redis.xack(STREAM_IN, CONSUMER_GROUP, messageId);
         return;
       }
-    } catch (err: any) {
-      console.warn(`[CategorizationWorker] Feature gate check failed (fail-open): ${err.message}`);
+    } catch (err) {
+      logger.warn({ err, requestId }, 'Feature gate check failed; continuing fail-open');
     }
 
-    // Processar categorização
     const results = await categorizationService.categorizeTransactionsBatch(transactions, userId, categories);
 
     await publishResult(requestId, userId, results);
     await redis.xack(STREAM_IN, CONSUMER_GROUP, messageId);
 
-    console.info(`[CategorizationWorker] Done requestId=${requestId} count=${results.length}`);
+    logger.info({ messageId, requestId, count: results.length }, 'Categorization request processed');
   } catch (err: any) {
-    console.error(`[CategorizationWorker] Error processing requestId=${requestId}: ${err.message}`);
+    logger.error({ err, messageId, requestId }, 'Categorization request failed');
     await publishResult(requestId, userId, [], err.message);
     await redis.xack(STREAM_IN, CONSUMER_GROUP, messageId);
   }
@@ -135,11 +138,13 @@ async function publishResult(
   error?: string,
 ): Promise<void> {
   try {
+    const logContext = getLogContext();
     const fields: string[] = [
       'requestId', requestId,
       'userId', userId,
       'results', JSON.stringify(results),
       'processedAt', new Date().toISOString(),
+      'correlationId', logContext.correlationId,
     ];
 
     if (error) {
@@ -147,7 +152,7 @@ async function publishResult(
     }
 
     await redis.xadd(STREAM_OUT, '*', ...fields);
-  } catch (err: any) {
-    console.error(`[CategorizationWorker] Failed to publish result for requestId=${requestId}: ${err.message}`);
+  } catch (err) {
+    logger.error({ err, requestId }, 'Failed to publish categorization result');
   }
 }

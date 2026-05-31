@@ -115,3 +115,30 @@ describe('FinancialInsightsService', () => {
     });
   });
 });
+
+describe('FinancialInsightsService optional AI fields', () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+  });
+
+  it('remove markdown fences and applies defaults for optional fields', async () => {
+    (aiAdapter.generate as jest.Mock).mockResolvedValue({
+      text: '```json\n[{"title":"Dica","description":"Revise seus gastos"}]\n```',
+      provider: 'gemini',
+      durationMs: 300,
+    });
+    (prisma.financialInsight.findMany as jest.Mock).mockResolvedValue([]);
+
+    await service.generate('user-1', { summary: {} });
+
+    expect(prisma.financialInsight.createMany).toHaveBeenCalledWith({
+      data: [{
+        userId: 'user-1',
+        title: 'Dica',
+        description: 'Revise seus gastos',
+        savingsAmount: 0,
+        type: 'tip',
+      }],
+    });
+  });
+});

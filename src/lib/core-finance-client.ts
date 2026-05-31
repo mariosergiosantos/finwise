@@ -1,9 +1,11 @@
 import { env } from '../config/env';
+import { getLogContext } from './logger-instance';
 
 async function call<T>(method: string, path: string, body?: unknown, actingAdminId?: string, actingAdminRole?: string): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Service-Token': env.SERVICE_TOKEN,
+    'x-correlation-id': getLogContext().correlationId,
   };
   if (actingAdminId) headers['X-Acting-Admin-Id'] = actingAdminId;
   if (actingAdminRole) headers['X-Acting-Admin-Role'] = actingAdminRole;

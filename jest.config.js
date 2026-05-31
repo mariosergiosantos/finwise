@@ -15,6 +15,7 @@ module.exports = {
     'src/**/*.ts',
     '!src/**/*.d.ts',
     '!src/**/*.test.ts',
+    '!src/test/**',
     '!src/server.ts',
     '!src/app.ts',
     '!src/config/**',

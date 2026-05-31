@@ -12,6 +12,9 @@ import {
 } from 'fastify-type-provider-zod';
 
 import { env } from './config/env';
+import { setLogger } from './lib/logger-instance';
+import { logContextPlugin } from './middlewares/log-context';
+import { requestLoggerPlugin } from './middlewares/request-logger';
 import { adminAuthRoutes } from './modules/admin-auth/admin-auth.routes';
 import { plansRoutes } from './modules/plans/plans.routes';
 import { promotionsRoutes } from './modules/promotions/promotions.routes';
@@ -33,6 +36,10 @@ export const app = fastify({
 
 app.setValidatorCompiler(validatorCompiler);
 app.setSerializerCompiler(serializerCompiler);
+
+setLogger(app.log as any);
+app.register(logContextPlugin);
+app.register(requestLoggerPlugin);
 
 // Permite bodies vazios em application/json
 app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {

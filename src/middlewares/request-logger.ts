@@ -12,6 +12,7 @@ export async function requestLoggerPlugin(app: FastifyInstance): Promise<void> {
         url: request.url,
         query: Object.keys(query).length > 0 ? query : undefined,
         userId,
+        correlationId: (request as any).correlationId,
       },
       `${request.method} ${request.url} - New request`,
     );
@@ -33,6 +34,7 @@ export async function requestLoggerPlugin(app: FastifyInstance): Promise<void> {
         statusCode: reply.statusCode,
         responseTime: duration,
         userId,
+        correlationId: (request as any).correlationId,
       },
       `${request.method} ${request.url} - Completed with status ${reply.statusCode} in ${duration}ms`,
     );

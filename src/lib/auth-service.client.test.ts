@@ -2,6 +2,10 @@ jest.mock('../config/env', () => ({
   env: { AUTH_SERVICE_URL: 'http://auth.test', SERVICE_TOKEN: 'svc-token' },
 }));
 
+jest.mock('./logger-instance', () => ({
+  getLogContext: jest.fn(() => ({ correlationId: 'cid-auth' })),
+}));
+
 import { getInternalUserConsent } from './auth-service.client';
 
 const consents = {
@@ -24,6 +28,7 @@ describe('getInternalUserConsent', () => {
     const [url, opts] = (global.fetch as jest.Mock).mock.calls[0];
     expect(String(url)).toContain('/internal/users/user-1/consent');
     expect(opts.headers['x-service-token']).toBe('svc-token');
+    expect(opts.headers['x-correlation-id']).toBe('cid-auth');
   });
 
   it('retorna null quando 404', async () => {

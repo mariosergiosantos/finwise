@@ -1,4 +1,4 @@
-import type pino from 'pino';
+import pino from 'pino';
 import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID } from 'crypto';
 import type { LogContext } from '../types/logging';
@@ -30,6 +30,37 @@ export function getLogContext(): LogContext {
   return { correlationId: randomUUID() };
 }
 
+export function runWithLogContext<T>(
+  context: Partial<LogContext>,
+  fn: () => T,
+): T {
+  const current = getLogContext();
+  const mergedContext: LogContext = {
+    correlationId: context.correlationId ?? current.correlationId,
+    userId: context.userId ?? current.userId,
+    route: context.route ?? current.route,
+    operation: context.operation ?? current.operation,
+  };
+
+  return asyncLocalStorage.run(mergedContext, fn);
+}
+
+export async function runWithLogContextAsync<T>(
+  context: Partial<LogContext>,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const current = getLogContext();
+  const mergedContext: LogContext = {
+    correlationId: context.correlationId ?? current.correlationId,
+    userId: context.userId ?? current.userId,
+    route: context.route ?? current.route,
+    operation: context.operation ?? current.operation,
+  };
+
+  return asyncLocalStorage.run(mergedContext, fn);
+}
+
 export function createServiceLogger(moduleName: string): ContextualLogger {
-  return new ContextualLogger(getLogger(), moduleName);
+  const baseLogger = loggerInstance ?? pino({ enabled: false });
+  return new ContextualLogger(baseLogger, moduleName);
 }

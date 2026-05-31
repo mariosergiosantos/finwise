@@ -1,22 +1,24 @@
 import { billingFeatureGateClient } from '../lib/billing-service.client';
+import { createServiceLogger, runWithLogContextAsync } from '../lib/logger-instance';
 import { redis } from '../lib/redis';
 
 const STREAM = 'billing.plan_updated';
 const CONSUMER_GROUP = 'core-finance-billing-events';
 const CONSUMER_NAME = `core-finance-worker-${process.pid}`;
 const BLOCK_MS = 5000;
+const logger = createServiceLogger('BillingEventsWorker');
 
 export async function startBillingEventsWorker(): Promise<void> {
   try {
     await redis.xgroup('CREATE', STREAM, CONSUMER_GROUP, '$', 'MKSTREAM');
-    console.info(`[BillingEventsWorker:core] Consumer group '${CONSUMER_GROUP}' created on '${STREAM}'`);
+    logger.info({ stream: STREAM, consumerGroup: CONSUMER_GROUP }, 'Consumer group created');
   } catch (err: any) {
     if (!err.message?.includes('BUSYGROUP')) {
-      console.warn(`[BillingEventsWorker:core] xgroup CREATE warning: ${err.message}`);
+      logger.warn({ err }, 'xgroup CREATE warning');
     }
   }
 
-  console.info(`[BillingEventsWorker:core] Started | stream=${STREAM} group=${CONSUMER_GROUP} consumer=${CONSUMER_NAME}`);
+  logger.info({ stream: STREAM, consumerGroup: CONSUMER_GROUP, consumer: CONSUMER_NAME }, 'Worker started');
 
   while (true) {
     try {
@@ -48,10 +50,7 @@ export async function startBillingEventsWorker(): Promise<void> {
           // ignora BUSYGROUP
         }
       } else {
-        console.error(
-          '[BillingEventsWorker:core] Erro no loop:',
-          err instanceof Error ? err.message : String(err),
-        );
+        logger.error({ err }, 'Worker loop error');
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }
     }
@@ -61,24 +60,24 @@ export async function startBillingEventsWorker(): Promise<void> {
 export async function processBillingEvent(messageId: string, fields: string[]): Promise<void> {
   const parsed = parseFields(fields);
   const userId = parsed['userId'];
+  const correlationId = parsed['correlationId'];
 
-  if (!userId) {
-    console.warn('[BillingEventsWorker:core] Mensagem sem userId, ignorando', messageId);
+  await runWithLogContextAsync({ correlationId, userId, operation: 'billing.plan_updated' }, async () => {
+    if (!userId) {
+      logger.warn({ messageId }, 'Message without userId ignored');
+      await redis.xack(STREAM, CONSUMER_GROUP, messageId);
+      return;
+    }
+
+    try {
+      await billingFeatureGateClient.invalidateCache(userId);
+      logger.info({ messageId, userId }, 'Feature gate cache invalidated');
+    } catch (err) {
+      logger.error({ err, messageId, userId }, 'Failed to invalidate feature gate cache');
+    }
+
     await redis.xack(STREAM, CONSUMER_GROUP, messageId);
-    return;
-  }
-
-  try {
-    await billingFeatureGateClient.invalidateCache(userId);
-    console.info(`[BillingEventsWorker:core] Cache invalidado userId=${userId}`);
-  } catch (err) {
-    console.error(
-      '[BillingEventsWorker:core] Falha ao invalidar cache:',
-      err instanceof Error ? err.message : String(err),
-    );
-  }
-
-  await redis.xack(STREAM, CONSUMER_GROUP, messageId);
+  });
 }
 
 function parseFields(fields: string[]): Record<string, string> {

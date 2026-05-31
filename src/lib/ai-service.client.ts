@@ -1,4 +1,5 @@
 import { env } from '../config/env';
+import { getLogContext } from './logger-instance';
 
 export interface AiTransaction {
   description: string;
@@ -63,6 +64,7 @@ export class AiServiceClient {
         headers: {
           'Content-Type': 'application/json',
           'x-service-token': this.serviceToken,
+          'x-correlation-id': getLogContext().correlationId,
         },
         body: JSON.stringify({ userId, transactions, categories }),
         signal: AbortSignal.timeout(this.timeoutMs),
@@ -94,6 +96,7 @@ export class AiServiceClient {
         headers: {
           'Content-Type': 'application/json',
           'x-service-token': this.serviceToken,
+          'x-correlation-id': getLogContext().correlationId,
         },
         body: JSON.stringify({ text }),
         signal: AbortSignal.timeout(this.timeoutMs),
@@ -124,6 +127,7 @@ export class AiServiceClient {
         headers: {
           'Content-Type': 'application/json',
           'x-service-token': this.serviceToken,
+          'x-correlation-id': getLogContext().correlationId,
         },
         body: JSON.stringify({ userId, context }),
         signal: AbortSignal.timeout(this.timeoutMs),
@@ -152,6 +156,7 @@ export class AiServiceClient {
       const response = await fetch(url, {
         headers: {
           'x-service-token': this.serviceToken,
+          'x-correlation-id': getLogContext().correlationId,
         },
         signal: AbortSignal.timeout(this.timeoutMs),
       });

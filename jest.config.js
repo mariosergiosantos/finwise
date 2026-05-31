@@ -28,6 +28,7 @@ module.exports = {
     '!src/lib/prisma.ts',
     '!src/lib/redis.ts',
     '!src/types/**',
+    '!src/test/**',
     '!src/**/*.schema.ts',
     '!src/**/*.routes.ts',
     '!src/**/*.controller.ts',

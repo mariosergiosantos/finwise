@@ -6,7 +6,12 @@ jest.mock('./redis', () => ({
   redis: { get: jest.fn(), set: jest.fn(), del: jest.fn() },
 }));
 
+jest.mock('./logger-instance', () => ({
+  getLogContext: jest.fn(() => ({ correlationId: 'cid-123' })),
+}));
+
 import { redis } from './redis';
+import { getLogContext } from './logger-instance';
 import { BillingFeatureGateClient } from './billing-service.client';
 
 const client = new BillingFeatureGateClient();
@@ -22,6 +27,7 @@ const snapshot = {
 describe('BillingFeatureGateClient', () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    (getLogContext as jest.Mock).mockReturnValue({ correlationId: 'cid-123' });
     global.fetch = jest.fn();
   });
 
@@ -38,6 +44,13 @@ describe('BillingFeatureGateClient', () => {
       (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => snapshot });
       const result = await client.getSubscriptionInfo('user-1');
       expect(result).toEqual(snapshot);
+      expect(global.fetch).toHaveBeenCalledWith(new URL('/internal/subscriptions/user-1/features', 'http://billing.test'), {
+        headers: {
+          'x-service-token': 'svc-token',
+          'x-correlation-id': 'cid-123',
+        },
+        signal: expect.any(AbortSignal),
+      });
       expect(redis.set).toHaveBeenCalledWith('billing:subscription:user-1', JSON.stringify(snapshot), 'EX', 300);
     });
 

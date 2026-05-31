@@ -12,7 +12,21 @@ jest.mock('../lib/billing-service.client', () => ({
   },
 }));
 
+jest.mock('../lib/logger-instance', () => {
+  const actual = jest.requireActual('../lib/logger-instance');
+  return {
+    ...actual,
+    createServiceLogger: jest.fn(() => ({
+      info: jest.fn(),
+      warn: jest.fn(),
+      error: jest.fn(),
+      debug: jest.fn(),
+    })),
+  };
+});
+
 import { redis } from '../lib/redis';
+import { getLogContext } from '../lib/logger-instance';
 import { billingFeatureGateClient } from '../lib/billing-service.client';
 import { processBillingEvent } from './billing-events.worker';
 
@@ -37,6 +51,21 @@ describe('processBillingEvent', () => {
 
     expect(billingFeatureGateClient.invalidateCache).toHaveBeenCalledWith('user-xyz');
     expect(redis.xack).toHaveBeenCalledWith('billing.plan_updated', 'core-finance-billing-events', 'msg-2');
+  });
+
+  it('executa o processamento dentro do contexto recebido da mensagem', async () => {
+    (redis.xack as jest.Mock).mockResolvedValue(1);
+    (billingFeatureGateClient.invalidateCache as jest.Mock).mockImplementation(async () => {
+      expect(getLogContext()).toEqual(expect.objectContaining({
+        correlationId: 'cid-worker',
+        userId: 'user-abc',
+        operation: 'billing.plan_updated',
+      }));
+    });
+
+    await processBillingEvent('msg-ctx', ['userId', 'user-abc', 'correlationId', 'cid-worker']);
+
+    expect(redis.xack).toHaveBeenCalledWith('billing.plan_updated', 'core-finance-billing-events', 'msg-ctx');
   });
 
   it('faz xack e pula quando userId ausente na mensagem', async () => {

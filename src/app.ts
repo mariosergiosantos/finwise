@@ -15,6 +15,8 @@ import {
 import { env } from './config/env';
 import { setLogger } from './lib/logger-instance';
 import { redis } from './lib/redis';
+import { logContextPlugin } from './middlewares/log-context';
+import { requestLoggerPlugin } from './middlewares/request-logger';
 import { analyticsRoutes } from './modules/analytics/analytics.routes';
 import { internalSyncRoutes } from './modules/internal/internal-sync.routes';
 import { internalAdminCategoriesRoutes } from './modules/internal/internal-admin-categories.routes';
@@ -31,6 +33,9 @@ export const app = fastify({
 app.setValidatorCompiler(validatorCompiler);
 app.setSerializerCompiler(serializerCompiler);
 setLogger(app.log as any);
+
+app.register(logContextPlugin);
+app.register(requestLoggerPlugin);
 
 app.register(helmet);
 

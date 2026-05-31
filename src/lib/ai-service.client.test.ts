@@ -5,7 +5,12 @@ jest.mock('../config/env', () => ({
   },
 }));
 
+jest.mock('./logger-instance', () => ({
+  getLogContext: jest.fn(() => ({ correlationId: 'cid-ai' })),
+}));
+
 import { AiServiceClient } from './ai-service.client';
+import { getLogContext } from './logger-instance';
 
 const client = new AiServiceClient('http://ai-service:3004', 'test-token');
 
@@ -20,6 +25,7 @@ const sampleTransactions = [
 describe('AiServiceClient', () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    (getLogContext as jest.Mock).mockReturnValue({ correlationId: 'cid-ai' });
     global.fetch = jest.fn();
   });
 
@@ -42,7 +48,7 @@ describe('AiServiceClient', () => {
         expect.any(URL),
         expect.objectContaining({
           method: 'POST',
-          headers: expect.objectContaining({ 'x-service-token': 'test-token' }),
+          headers: expect.objectContaining({ 'x-service-token': 'test-token', 'x-correlation-id': 'cid-ai' }),
         }),
       );
     });
@@ -134,6 +140,7 @@ describe('AiServiceClient', () => {
       const [, options] = (global.fetch as jest.Mock).mock.calls[0];
       expect(JSON.parse(options.body).text).toBe('meu extrato');
       expect(options.headers['x-service-token']).toBe('test-token');
+      expect(options.headers['x-correlation-id']).toBe('cid-ai');
     });
   });
 

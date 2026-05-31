@@ -1,4 +1,12 @@
-import { setLogger, getLogger, getLogContext, createServiceLogger, asyncLocalStorage } from './logger-instance';
+import {
+  setLogger,
+  getLogger,
+  getLogContext,
+  createServiceLogger,
+  asyncLocalStorage,
+  runWithLogContext,
+  runWithLogContextAsync,
+} from './logger-instance';
 import { ContextualLogger } from './logger';
 
 const fakePino = {
@@ -31,9 +39,61 @@ describe('logger-instance', () => {
     });
   });
 
+  it('runWithLogContext mescla contexto atual e sobrescreve campos informados', () => {
+    const stored = { correlationId: 'fixo', userId: 'u1', route: '/old' };
+    let captured: any;
+
+    asyncLocalStorage.run(stored, () => {
+      runWithLogContext({ userId: 'u2', operation: 'op' }, () => {
+        captured = getLogContext();
+      });
+    });
+
+    expect(captured).toEqual({
+      correlationId: 'fixo',
+      userId: 'u2',
+      route: '/old',
+      operation: 'op',
+    });
+  });
+
+  it('runWithLogContext usa campos informados mesmo sem contexto externo', () => {
+    const result = runWithLogContext({
+      correlationId: 'novo',
+      userId: 'u3',
+      route: '/new',
+      operation: 'op-new',
+    }, () => getLogContext());
+
+    expect(result).toEqual({
+      correlationId: 'novo',
+      userId: 'u3',
+      route: '/new',
+      operation: 'op-new',
+    });
+  });
+
+  it('runWithLogContextAsync preserva contexto durante operacoes async', async () => {
+    let captured: any;
+
+    await runWithLogContextAsync({ correlationId: 'async-id', userId: 'u1' }, async () => {
+      await Promise.resolve();
+      captured = getLogContext();
+    });
+
+    expect(captured).toEqual(expect.objectContaining({ correlationId: 'async-id', userId: 'u1' }));
+  });
+
   it('createServiceLogger retorna um ContextualLogger', () => {
     setLogger(fakePino);
     const logger = createServiceLogger('Mod');
     expect(logger).toBeInstanceOf(ContextualLogger);
+  });
+
+  it('createServiceLogger funciona com logger silencioso quando setLogger ainda nao foi chamado', () => {
+    jest.isolateModules(() => {
+      const mod = require('./logger-instance');
+      expect(() => mod.createServiceLogger('Mod')).not.toThrow();
+    });
   });
 });

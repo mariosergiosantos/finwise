@@ -1,6 +1,10 @@
+import Redis from 'ioredis';
 import { billingFeatureGateClient } from '../lib/billing-service.client';
 import { createServiceLogger, runWithLogContextAsync } from '../lib/logger-instance';
-import { redis } from '../lib/redis';
+import { env } from '../config/env';
+
+// Client dedicado: XREADGROUP com BLOCK não pode compartilhar conexão com o resto da app
+const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 3 });
 
 const STREAM = 'billing.plan_updated';
 const CONSUMER_GROUP = 'core-finance-billing-events';

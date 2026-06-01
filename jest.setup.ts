@@ -1,0 +1,14 @@
+process.env.NODE_ENV ??= 'test';
+process.env.PORT ??= '3006';
+process.env.DATABASE_URL ??= 'postgresql://postgres:postgres@localhost:5432/notification_test';
+process.env.SERVICE_TOKEN ??= 'service-token-0123456789';
+process.env.REDIS_URL ??= 'redis://localhost:6379';
+process.env.CORS_ORIGIN ??= '*';
+process.env.SMTP_HOST ??= 'localhost';
+process.env.SMTP_PORT ??= '1025';
+process.env.SMTP_SECURE ??= 'false';
+process.env.SMTP_USER ??= '';
+process.env.SMTP_PASS ??= '';
+process.env.SMTP_FROM ??= 'FinWise <no-reply@finwise.local>';
+process.env.NOTIFICATION_WORKERS_ENABLED ??= 'false';
+process.env.NOTIFICATION_MAX_ATTEMPTS ??= '3';

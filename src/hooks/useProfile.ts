@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { useAuth, type User } from "@/hooks/useAuth";
+import { useAuth } from "@/hooks/useAuth";
 
 interface UpdateProfileInput {
   displayName?: string;
@@ -10,10 +10,6 @@ interface UpdateProfileInput {
 interface ChangePasswordInput {
   currentPassword: string;
   newPassword: string;
-}
-
-interface UpdateCurrentPlanInput {
-  planType: "FREE" | "PRO" | "FAMILY";
 }
 
 export function useUpdateProfile() {
@@ -59,17 +55,3 @@ export function useUploadAvatar() {
   });
 }
 
-export function useUpdateCurrentPlan() {
-  const { refreshUser } = useAuth();
-  return useMutation({
-    mutationFn: (data: UpdateCurrentPlanInput) =>
-      api.put<User>("/auth/me/plan", data),
-    onSuccess: async () => {
-      await refreshUser?.();
-      toast.success("Plano atualizado com sucesso.");
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || "Erro ao atualizar plano.");
-    },
-  });
-}

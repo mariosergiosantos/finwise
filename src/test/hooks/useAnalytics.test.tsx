@@ -83,7 +83,7 @@ describe("useAIInsights", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(insights);
-    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/analytics/ai-insights");
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/ai-insights");
   });
 
   it("returns empty array when API fails", async () => {
@@ -104,7 +104,7 @@ describe("useGenerateAIInsights", () => {
     result.current.mutate();
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/analytics/ai-insights/generate", {});
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/ai-insights/generate", {});
   });
 });
 

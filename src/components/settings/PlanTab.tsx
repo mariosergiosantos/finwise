@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, Crown, Sparkles } from "lucide-react";
 import type { User } from "@/hooks/useAuth";
-import { useUpdateCurrentPlan } from "@/hooks/useProfile";
+import { useBillingPlans, useUpdateCurrentPlan, formatPrice } from "@/hooks/useBillingPlans";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,7 +13,28 @@ interface PlanTabProps {
 }
 
 export function PlanTab({ user }: PlanTabProps) {
-  const plans = getAllPlans();
+  const staticPlans = getAllPlans();
+  const { data: billingPlans, isLoading: plansLoading } = useBillingPlans();
+
+  // Mostra apenas planos ativos na API; todos os dados de apresentação vêm da API quando disponíveis
+  const plans = staticPlans
+    .filter(plan => !billingPlans || billingPlans.some(p => p.type === plan.key.toUpperCase()))
+    .map(plan => {
+      const apiPlan = billingPlans?.find(p => p.type === plan.key.toUpperCase());
+      if (!apiPlan) return plan;
+      return {
+        ...plan,
+        name: apiPlan.name,
+        price: formatPrice(apiPlan.price),
+        period: apiPlan.period ?? plan.period,
+        description: apiPlan.description ?? plan.description,
+        summary: apiPlan.summary ?? plan.summary,
+        ctaLabel: apiPlan.ctaLabel ?? plan.ctaLabel,
+        popular: apiPlan.popular,
+        benefits: apiPlan.highlights.length > 0 ? apiPlan.highlights : plan.benefits,
+        features: apiPlan.marketingFeatures.length > 0 ? apiPlan.marketingFeatures : plan.features,
+      };
+    });
   const [targetPlanKey, setTargetPlanKey] = useState<PlanKey | null>(null);
   const updateCurrentPlan = useUpdateCurrentPlan();
   const currentPlanKey = resolveCurrentPlan(user);
@@ -31,6 +52,10 @@ export function PlanTab({ user }: PlanTabProps) {
     : currentPlanInfo?.isFamilyOwner
       ? "Plano compartilhável com a família"
       : null;
+
+  if (plansLoading) {
+    return <p className="text-sm text-muted-foreground py-8 text-center">Carregando planos...</p>;
+  }
 
   async function handlePlanSelection(planKey: PlanKey) {
     setTargetPlanKey(planKey);

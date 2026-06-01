@@ -1,9 +1,30 @@
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { getAllPlans } from "@/lib/plans";
+import { useBillingPlans, formatPrice } from "@/hooks/useBillingPlans";
 
 export function PricingSection() {
-  const plans = getAllPlans();
+  const staticPlans = getAllPlans();
+  const { data: billingPlans } = useBillingPlans();
+
+  // Mostra apenas planos ativos na API; todos os dados de apresentação vêm da API quando disponíveis
+  const plans = staticPlans
+    .filter(plan => !billingPlans || billingPlans.some(p => p.type === plan.key.toUpperCase()))
+    .map(plan => {
+      const apiPlan = billingPlans?.find(p => p.type === plan.key.toUpperCase());
+      if (!apiPlan) return plan;
+      return {
+        ...plan,
+        name: apiPlan.name,
+        price: formatPrice(apiPlan.price),
+        period: apiPlan.period ?? plan.period,
+        description: apiPlan.description ?? plan.description,
+        ctaLabel: apiPlan.ctaLabel ?? plan.ctaLabel,
+        popular: apiPlan.popular,
+        benefits: apiPlan.highlights.length > 0 ? apiPlan.highlights : plan.benefits,
+        features: apiPlan.marketingFeatures.length > 0 ? apiPlan.marketingFeatures : plan.features,
+      };
+    });
 
   return (
     <section id="planos" className="px-8 py-20 text-center md:px-16">

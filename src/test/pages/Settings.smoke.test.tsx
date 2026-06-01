@@ -3,7 +3,8 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
-import { useChangePassword, useUpdateCurrentPlan, useUpdateProfile, useUploadAvatar } from "@/hooks/useProfile";
+import { useChangePassword, useUpdateProfile, useUploadAvatar } from "@/hooks/useProfile";
+import { useBillingPlans, useUpdateCurrentPlan } from "@/hooks/useBillingPlans";
 import Settings from "@/pages/Settings";
 
 vi.mock("next-themes", () => ({
@@ -18,6 +19,7 @@ vi.mock("@/components/AppLayout", () => ({
 
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useProfile");
+vi.mock("@/hooks/useBillingPlans");
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const mutationMock = () =>
@@ -57,6 +59,14 @@ beforeEach(() => {
   vi.mocked(useUpdateProfile).mockReturnValue(mutationMock());
   vi.mocked(useChangePassword).mockReturnValue(mutationMock());
   vi.mocked(useUploadAvatar).mockReturnValue(mutationMock());
+  vi.mocked(useBillingPlans).mockReturnValue({
+    data: [
+      { id: "p1", name: "Gratuito", type: "FREE", price: 0, description: "", features: [] },
+      { id: "p2", name: "Pro", type: "PRO", price: 29.9, description: "", features: [] },
+      { id: "p3", name: "Família", type: "FAMILY", price: 49.9, description: "", features: [] },
+    ],
+    isLoading: false,
+  } as any);
   vi.mocked(useUpdateCurrentPlan).mockReturnValue(mutationMock());
 });
 

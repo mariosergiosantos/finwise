@@ -104,4 +104,35 @@ describe('processInsightMessage', () => {
     );
     expect(redis.xack).toHaveBeenCalledWith('ai.insights_requests', 'ai-service-insights', 'message-3');
   });
+
+  it('publishes an error and acks when auth service is unavailable', async () => {
+    (getInternalUserConsent as jest.Mock).mockRejectedValue(new Error('Auth service down'));
+
+    await processInsightMessage('message-4', [
+      'requestId', 'request-4',
+      'userId', 'user-1',
+      'type', 'budget_alert',
+      'context', '{}',
+      'correlationId', 'correlation-auth-down',
+    ]);
+
+    expect(insightsService.generateInsight).not.toHaveBeenCalled();
+    expect(redis.xadd).toHaveBeenCalledWith(
+      'ai.insights_results',
+      '*',
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+      'correlationId',
+      'correlation-auth-down',
+      'error',
+      'Não foi possível verificar o consentimento. Tente novamente.',
+    );
+    expect(redis.xack).toHaveBeenCalledWith('ai.insights_requests', 'ai-service-insights', 'message-4');
+  });
 });

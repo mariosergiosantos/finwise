@@ -1,9 +1,13 @@
+import Redis from 'ioredis';
 import { randomUUID } from 'crypto';
-import { redis } from '../lib/redis';
 import { getInternalUserConsent } from '../lib/auth-service.client';
 import { createServiceLogger, getLogContext, runWithLogContextAsync } from '../lib/logger-instance';
 import { insightsService } from '../modules/insights/insights.service';
 import type { InsightRequest } from '../modules/insights/insights.schema';
+import { env } from '../config/env';
+
+// Client dedicado: XREADGROUP com BLOCK não pode compartilhar conexão com o resto da app
+const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 3 });
 
 const STREAM_IN = 'ai.insights_requests';
 const STREAM_OUT = 'ai.insights_results';
@@ -101,7 +105,10 @@ async function processInsightMessageInContext(
         return;
       }
     } catch (err) {
-      logger.warn({ err, requestId }, 'Consent check failed; continuing fail-open');
+      logger.error({ err, requestId }, 'Consent check failed; publishing error and acknowledging');
+      await publishInsightResult(requestId, userId, null, type, 'Não foi possível verificar o consentimento. Tente novamente.');
+      await redis.xack(STREAM_IN, CONSUMER_GROUP, messageId);
+      return;
     }
 
     const context = JSON.parse(contextJson);

@@ -33,8 +33,8 @@ export async function categorizeSyncHandler(
       return reply.status(403).send({ message: 'User has not consented to AI processing.' });
     }
   } catch (err) {
-    request.log.warn({ err, userId }, 'Auth service unavailable — skipping consent check');
-    // fail-open: permite processar se o auth estiver indisponível
+    request.log.error({ err, userId }, 'Auth service unavailable — blocking AI processing');
+    return reply.status(503).send({ message: 'Não foi possível verificar o consentimento. Tente novamente.' });
   }
 
   // 3. Categorizar

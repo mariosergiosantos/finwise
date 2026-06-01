@@ -12,9 +12,10 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       SERVICE_TOKEN: ${SERVICE_TOKEN}
       REDIS_URL: redis://financas-redis:6379
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
-      AUTH_SERVICE_URL: http://host.docker.internal:3001
-      BILLING_SERVICE_URL: http://host.docker.internal:3003
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+      AUTH_SERVICE_URL: http://auth-service:3001
+      BILLING_SERVICE_URL: http://billing-service:3003
+      CORE_FINANCE_SERVICE_URL: http://core-finance-service:3002
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       OLLAMA_HOST: http://host.docker.internal:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3}

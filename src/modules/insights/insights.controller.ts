@@ -16,7 +16,8 @@ export async function generateInsightHandler(
       return reply.status(403).send({ message: 'User has not consented to AI processing.' });
     }
   } catch (err) {
-    request.log.warn({ err, userId }, 'Auth service unavailable — skipping consent check');
+    request.log.error({ err, userId }, 'Auth service unavailable — blocking AI processing');
+    return reply.status(503).send({ message: 'Não foi possível verificar o consentimento. Tente novamente.' });
   }
 
   try {

@@ -107,4 +107,35 @@ describe('processCategorizationMessage', () => {
     );
     expect(redis.xack).toHaveBeenCalledWith('ai.categorization_requests', 'ai-service-categorization', 'message-3');
   });
+
+  it('publishes an error and acks when auth service is unavailable', async () => {
+    (getInternalUserConsent as jest.Mock).mockRejectedValue(new Error('Auth service down'));
+
+    await processCategorizationMessage('message-4', [
+      'requestId', 'request-4',
+      'userId', 'user-1',
+      'transactions', '[]',
+      'categories', '[]',
+      'correlationId', 'correlation-auth-down',
+    ]);
+
+    expect(categorizationService.categorizeTransactionsBatch).not.toHaveBeenCalled();
+    expect(redis.xadd).toHaveBeenCalledWith(
+      'ai.categorization_results',
+      '*',
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+      'correlationId',
+      'correlation-auth-down',
+      'error',
+      'Não foi possível verificar o consentimento. Tente novamente.',
+    );
+    expect(redis.xack).toHaveBeenCalledWith('ai.categorization_requests', 'ai-service-categorization', 'message-4');
+  });
 });

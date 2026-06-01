@@ -32,7 +32,11 @@ export async function listInsightsForUserHandler(request: FastifyRequest, reply:
 }
 
 export async function generateInsightsForUserHandler(request: FastifyRequest, reply: FastifyReply) {
-  const user = request.user as { sub: string };
+  const user = request.user as unknown as { sub: string; planType: string };
+
+  if (user.planType === 'FREE') {
+    return reply.status(402).send({ message: 'Insights de IA disponíveis apenas nos planos Pro e Família.' });
+  }
 
   try {
     const context = await coreFinanceServiceClient.getAnalyticsContext(user.sub);

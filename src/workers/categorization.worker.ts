@@ -1,9 +1,13 @@
+import Redis from 'ioredis';
 import { randomUUID } from 'crypto';
-import { redis } from '../lib/redis';
 import { getInternalUserConsent } from '../lib/auth-service.client';
 import { billingFeatureGateClient } from '../lib/billing-service.client';
 import { createServiceLogger, getLogContext, runWithLogContextAsync } from '../lib/logger-instance';
 import { categorizationService } from '../modules/categorization/categorization.service';
+import { env } from '../config/env';
+
+// Client dedicado: XREADGROUP com BLOCK não pode compartilhar conexão com o resto da app
+const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 3 });
 
 const STREAM_IN = 'ai.categorization_requests';
 const STREAM_OUT = 'ai.categorization_results';
@@ -104,7 +108,10 @@ async function processCategorizationMessageInContext(
         return;
       }
     } catch (err) {
-      logger.warn({ err, requestId }, 'Consent check failed; continuing fail-open');
+      logger.error({ err, requestId }, 'Consent check failed; publishing error and acknowledging');
+      await publishResult(requestId, userId, [], 'Não foi possível verificar o consentimento. Tente novamente.');
+      await redis.xack(STREAM_IN, CONSUMER_GROUP, messageId);
+      return;
     }
 
     try {

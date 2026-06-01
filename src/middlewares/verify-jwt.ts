@@ -8,6 +8,7 @@ export async function verifyJWT(request: FastifyRequest, reply: FastifyReply) {
     request.user = {
       sub: decoded.id || decoded.sub,
       token: request.headers.authorization?.split(' ')[1] || '',
+      planType: decoded.planType,
     };
   } catch (err) {
     request.log.warn(

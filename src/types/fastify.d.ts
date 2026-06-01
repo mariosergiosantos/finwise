@@ -11,6 +11,7 @@ declare module '@fastify/jwt' {
     user: {
       sub: string;
       token: string;
+      planType?: string;
     };
   }
 }

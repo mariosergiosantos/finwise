@@ -9,6 +9,7 @@ import LoginPage from "@/pages/Login";
 import DashboardPage from "@/pages/Dashboard";
 import PlansPage from "@/pages/Plans";
 import PlanFeaturesPage from "@/pages/PlanFeatures";
+import FeaturesPage from "@/pages/Features";
 import PromotionsPage from "@/pages/Promotions";
 import CouponsPage from "@/pages/Coupons";
 import UsersPage from "@/pages/Users";
@@ -61,6 +62,14 @@ function AppRoutes() {
         element={
           <ProtectedAdminRoute>
             <PlanFeaturesPage />
+          </ProtectedAdminRoute>
+        }
+      />
+      <Route
+        path="/features"
+        element={
+          <ProtectedAdminRoute>
+            <FeaturesPage />
           </ProtectedAdminRoute>
         }
       />

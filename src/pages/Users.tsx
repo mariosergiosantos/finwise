@@ -145,7 +145,7 @@ export default function UsersPage() {
 
       <div className="flex gap-2 max-w-md">
         <Input
-          placeholder="ID ou e-mail do usuário"
+          placeholder="UUID ou e-mail do usuário"
           value={userId}
           onChange={e => setUserId(e.target.value)}
           onKeyDown={e => e.key === "Enter" && setSearchedId(userId)}

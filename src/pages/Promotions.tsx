@@ -40,6 +40,7 @@ const promoSchema = z.object({
   description: z.string().optional(),
   discountType: z.enum(["PERCENTAGE", "FIXED"]),
   discountValue: z.coerce.number().min(0),
+  isPublic: z.boolean().default(true),
   startsAt: z.string().optional(),
   expiresAt: z.string().optional(),
   maxRedemptions: z.union([z.coerce.number().int().positive(), z.literal("")]).optional(),
@@ -50,6 +51,7 @@ type PromoForm = {
   description?: string;
   discountType: "PERCENTAGE" | "FIXED";
   discountValue: number;
+  isPublic: boolean;
   startsAt?: string;
   expiresAt?: string;
   maxRedemptions?: number | "";
@@ -74,25 +76,30 @@ function PromoDialog({
           description: promo.description ?? undefined,
           discountType: promo.discountType,
           discountValue: promo.discountValue,
+          isPublic: promo.isPublic ?? true,
           maxRedemptions: promo.maxRedemptions ?? "",
           startsAt: promo.startsAt?.slice(0, 16) ?? "",
           expiresAt: promo.expiresAt?.slice(0, 16) ?? "",
         }
-      : { discountType: "PERCENTAGE" },
+      : { discountType: "PERCENTAGE", isPublic: true },
   });
 
   const discountType = watch("discountType");
+
+  const toISO = (dt?: string) => dt ? new Date(dt).toISOString() : undefined;
 
   const onSubmit: SubmitHandler<PromoForm> = async (data) => {
     const payload = {
       ...data,
       maxRedemptions: data.maxRedemptions === "" ? undefined : Number(data.maxRedemptions),
-      startsAt: data.startsAt || undefined,
-      expiresAt: data.expiresAt || undefined,
+      startsAt: toISO(data.startsAt),
+      expiresAt: toISO(data.expiresAt),
     };
     try {
       if (promo) {
-        await updateMutation.mutateAsync(payload as Partial<Promotion>);
+        // discountType não é editável após a criação — o backend rejeita campos extras
+        const { discountType: _discountType, ...updatePayload } = payload;
+        await updateMutation.mutateAsync(updatePayload as Partial<Promotion>);
         toast.success("Promoção atualizada");
       } else {
         await createMutation.mutateAsync(payload as Omit<Promotion, "id" | "status" | "redemptionsCount" | "createdAt" | "updatedAt">);
@@ -146,6 +153,18 @@ function PromoDialog({
               <Label>Expiração</Label>
               <Input type="datetime-local" {...register("expiresAt")} />
             </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <input
+              type="checkbox"
+              id="isPublic"
+              className="h-4 w-4 rounded border"
+              checked={watch("isPublic") ?? true}
+              onChange={e => setValue("isPublic", e.target.checked)}
+            />
+            <Label htmlFor="isPublic" className="cursor-pointer">
+              Promoção pública (visível para usuários)
+            </Label>
           </div>
           <div className="space-y-1">
             <Label>Máx. Resgates (opcional)</Label>
@@ -232,7 +251,7 @@ export default function PromotionsPage() {
       )}
 
       <RoleGate roles={["SUPERADMIN"]}>
-        <PromoDialog open={dialogOpen} onOpenChange={setDialogOpen} promo={editPromo} />
+        <PromoDialog key={editPromo?.id ?? 'new'} open={dialogOpen} onOpenChange={setDialogOpen} promo={editPromo} />
       </RoleGate>
 
       <AlertDialog open={!!deletePromo} onOpenChange={open => !open && setDeletePromo(undefined)}>

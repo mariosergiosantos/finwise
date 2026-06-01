@@ -81,7 +81,7 @@ export default function AuditLogPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data?.data.map(entry => (
+              {data?.data?.map(entry => (
                 <TableRow key={entry.id} className="cursor-pointer" onClick={() => setExpandedEntry(entry)}>
                   <TableCell>
                     <Badge variant="outline" className="font-mono text-xs">{entry.action}</Badge>

@@ -60,7 +60,7 @@ export default function DashboardPage() {
         </CardHeader>
         <CardContent>
           <div className="space-y-2">
-            {auditLog?.data.slice(0, 10).map(entry => (
+            {auditLog?.data?.slice(0, 10).map(entry => (
               <div key={entry.id} className="flex items-center justify-between text-sm py-1 border-b border-border last:border-0">
                 <div className="flex items-center gap-2">
                   <Badge variant="outline" className="text-xs font-mono">{entry.action}</Badge>
@@ -71,7 +71,7 @@ export default function DashboardPage() {
                 </span>
               </div>
             ))}
-            {!auditLog?.data.length && (
+            {!auditLog?.data?.length && (
               <p className="text-muted-foreground text-sm">Nenhuma ação registrada.</p>
             )}
           </div>

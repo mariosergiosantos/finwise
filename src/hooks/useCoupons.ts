@@ -6,18 +6,27 @@ export interface Coupon {
   id: string;
   code: string;
   promotionId: string;
-  promotionName?: string;
-  isActive: boolean;
-  usedAt: string | null;
-  userId: string | null;
+  maxUses: number | null;
+  currentUses: number;
+  restrictedToUserId: string | null;
+  isRevoked: boolean;
+  expiresAt: string | null;
   createdAt: string;
+  updatedAt: string;
 }
 
 export interface CouponUsage {
   code: string;
-  usedAt: string | null;
-  userId: string | null;
-  userEmail: string | null;
+  isRevoked: boolean;
+  currentUses: number;
+  maxUses: number | null;
+  redemptions: Array<{
+    id: string;
+    userId: string;
+    subscriptionId: string;
+    appliedAt: string;
+    discountAmount: number;
+  }>;
 }
 
 export function useCoupons(promotionId?: string) {
@@ -34,8 +43,8 @@ export function useCreateCoupon() {
   const qc = useQueryClient();
   const { admin } = useAdminAuth();
   return useMutation({
-    mutationFn: (data: { promotionId: string; code?: string; quantity?: number }) =>
-      api.post<Coupon | Coupon[]>("/admin/coupons", data),
+    mutationFn: (data: { promotionId: string; code: string }) =>
+      api.post<Coupon>("/admin/coupons", data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["coupons", admin?.id] }),
   });
 }

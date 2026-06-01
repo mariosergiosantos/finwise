@@ -167,7 +167,7 @@ function CategoryRow({
   onEdit: (c: DefaultCategory) => void;
   onDelete: (c: DefaultCategory) => void;
 }) {
-  const children = allCategories.filter(c => c.parentId === category.id);
+  const children = category.children ?? [];
 
   return (
     <>
@@ -282,6 +282,7 @@ export default function DefaultCategoriesPage() {
 
       <RoleGate roles={["SUPERADMIN"]}>
         <CategoryDialog
+          key={editCategory?.id ?? 'new'}
           open={dialogOpen}
           onOpenChange={setDialogOpen}
           category={editCategory}

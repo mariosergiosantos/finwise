@@ -24,6 +24,15 @@ const couponSchema = z.object({
 
 type CouponForm = z.infer<typeof couponSchema>;
 
+function generateCouponCode(): string {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  let code = "";
+  for (let i = 0; i < 8; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
+
 function CreateCouponDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const { data: promotions } = usePromotions();
   const createMutation = useCreateCoupon();
@@ -33,9 +42,20 @@ function CreateCouponDialog({ open, onOpenChange }: { open: boolean; onOpenChang
   });
 
   const onSubmit = async (data: CouponForm) => {
+    const quantity = data.quantity ?? 1;
+    const baseCode = data.code?.trim().toUpperCase();
     try {
-      await createMutation.mutateAsync(data);
-      toast.success("Cupom(s) criado(s)");
+      if (quantity === 1) {
+        // Usa o código informado ou gera um automaticamente
+        const code = baseCode && baseCode.length >= 3 ? baseCode : generateCouponCode();
+        await createMutation.mutateAsync({ promotionId: data.promotionId, code });
+      } else {
+        // Lote: gera um código único por cupom (o backend cria um por requisição)
+        for (let i = 0; i < quantity; i++) {
+          await createMutation.mutateAsync({ promotionId: data.promotionId, code: generateCouponCode() });
+        }
+      }
+      toast.success(quantity === 1 ? "Cupom criado" : `${quantity} cupons criados`);
       reset();
       onOpenChange(false);
     } catch (err) {
@@ -82,9 +102,13 @@ function CreateCouponDialog({ open, onOpenChange }: { open: boolean; onOpenChang
 
 export default function CouponsPage() {
   const { data: coupons, isLoading } = useCoupons();
+  const { data: promotions } = usePromotions();
   const revokeMutation = useRevokeCoupon();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [revokeCoupon, setRevokeCoupon] = useState<Coupon | undefined>();
+
+  const promotionName = (promotionId: string) =>
+    promotions?.find(p => p.id === promotionId)?.name ?? promotionId.slice(0, 8);
 
   const handleRevoke = async () => {
     if (!revokeCoupon) return;
@@ -117,7 +141,7 @@ export default function CouponsPage() {
               <TableHead>Código</TableHead>
               <TableHead>Promoção</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead>Usado em</TableHead>
+              <TableHead>Usos</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
@@ -125,18 +149,18 @@ export default function CouponsPage() {
             {coupons?.map(coupon => (
               <TableRow key={coupon.id}>
                 <TableCell className="font-mono text-sm">{coupon.code}</TableCell>
-                <TableCell className="text-sm text-muted-foreground">{coupon.promotionName ?? coupon.promotionId.slice(0, 8)}</TableCell>
+                <TableCell className="text-sm text-muted-foreground">{promotionName(coupon.promotionId)}</TableCell>
                 <TableCell>
-                  <Badge variant={coupon.isActive ? "default" : "secondary"}>
-                    {coupon.isActive ? "Ativo" : "Revogado"}
+                  <Badge variant={coupon.isRevoked ? "secondary" : "default"}>
+                    {coupon.isRevoked ? "Revogado" : "Ativo"}
                   </Badge>
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">
-                  {coupon.usedAt ? new Date(coupon.usedAt).toLocaleDateString("pt-BR") : "—"}
+                  {coupon.currentUses}{coupon.maxUses ? ` / ${coupon.maxUses}` : ""}
                 </TableCell>
                 <TableCell>
                   <RoleGate roles={["SUPERADMIN"]}>
-                    {coupon.isActive && !coupon.usedAt && (
+                    {!coupon.isRevoked && coupon.currentUses === 0 && (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -155,7 +179,7 @@ export default function CouponsPage() {
       )}
 
       <RoleGate roles={["SUPERADMIN"]}>
-        <CreateCouponDialog open={dialogOpen} onOpenChange={setDialogOpen} />
+        <CreateCouponDialog key={dialogOpen ? "open" : "closed"} open={dialogOpen} onOpenChange={setDialogOpen} />
       </RoleGate>
 
       <AlertDialog open={!!revokeCoupon} onOpenChange={open => !open && setRevokeCoupon(undefined)}>

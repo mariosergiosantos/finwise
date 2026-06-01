@@ -3,8 +3,17 @@ import { api } from "@/lib/api";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
 
 export interface PlanFeature {
-  featureKey: string;
+  featureId: string;
+  key: string;
+  label: string;
+  type: "BOOLEAN" | "LIMIT";
+  unit: string | null;
   limit: number | null;
+}
+
+export interface MarketingFeature {
+  text: string;
+  included: boolean;
 }
 
 export interface Plan {
@@ -14,6 +23,12 @@ export interface Plan {
   price: number;
   description: string | null;
   isActive: boolean;
+  summary: string | null;
+  period: string;
+  ctaLabel: string | null;
+  popular: boolean;
+  highlights: string[];
+  marketingFeatures: MarketingFeature[];
   features: PlanFeature[];
   createdAt: string;
   updatedAt: string;
@@ -52,7 +67,7 @@ export function useUpdatePlan(id: string) {
   const { admin } = useAdminAuth();
   return useMutation({
     mutationFn: (data: Partial<Omit<Plan, "id" | "features" | "createdAt" | "updatedAt">>) =>
-      api.patch<Plan>(`/admin/plans/${id}`, data),
+      api.put<Plan>(`/admin/plans/${id}`, data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["plans", admin?.id] }),
   });
 }
@@ -71,7 +86,7 @@ export function useReplacePlanFeatures(id: string) {
   const qc = useQueryClient();
   const { admin } = useAdminAuth();
   return useMutation({
-    mutationFn: (features: PlanFeature[]) =>
+    mutationFn: (features: Array<{ featureId: string; limit: number | null }>) =>
       api.put<Plan>(`/admin/plans/${id}/features`, { features }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["plans", admin?.id] }),
   });

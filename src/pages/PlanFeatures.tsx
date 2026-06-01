@@ -1,105 +1,107 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { usePlan, useReplacePlanFeatures, type PlanFeature } from "@/hooks/usePlans";
+import { usePlan, useReplacePlanFeatures } from "@/hooks/usePlans";
+import { useFeatures } from "@/hooks/useFeatures";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Plus, Trash2, ArrowLeft, Save } from "lucide-react";
+import { ArrowLeft, Save } from "lucide-react";
+
+type Row = { featureId: string; enabled: boolean; limit: number | null };
 
 export default function PlanFeaturesPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { data: plan, isLoading } = usePlan(id!);
+  const { data: plan, isLoading: planLoading } = usePlan(id!);
+  const { data: catalog, isLoading: catalogLoading } = useFeatures();
   const replaceMutation = useReplacePlanFeatures(id!);
-  const [features, setFeatures] = useState<PlanFeature[]>([]);
+  const [rows, setRows] = useState<Record<string, Row>>({});
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  // Inicializa as linhas a partir do catálogo + features atuais do plano
   useEffect(() => {
-    if (plan) setFeatures(plan.features);
-  }, [plan]);
+    if (!catalog || !plan) return;
+    const current = new Map(plan.features.map(f => [f.featureId, f]));
+    const next: Record<string, Row> = {};
+    for (const feat of catalog) {
+      const existing = current.get(feat.id);
+      next[feat.id] = {
+        featureId: feat.id,
+        enabled: !!existing,
+        limit: existing?.limit ?? null,
+      };
+    }
+    setRows(next);
+  }, [catalog, plan]);
 
-  const addFeature = () => setFeatures(f => [...f, { featureKey: "", limit: null }]);
+  const toggle = (featureId: string, enabled: boolean) =>
+    setRows(r => ({ ...r, [featureId]: { ...r[featureId], enabled } }));
 
-  const removeFeature = (i: number) =>
-    setFeatures(f => f.filter((_, idx) => idx !== i));
-
-  const updateFeature = (i: number, key: keyof PlanFeature, value: string | null) => {
-    setFeatures(f =>
-      f.map((feat, idx) =>
-        idx === i
-          ? { ...feat, [key]: key === "limit" ? (value === "" || value === null ? null : Number(value)) : value }
-          : feat
-      )
-    );
-  };
+  const setLimit = (featureId: string, value: string) =>
+    setRows(r => ({ ...r, [featureId]: { ...r[featureId], limit: value === "" ? null : Number(value) } }));
 
   const handleSave = async () => {
+    const features = Object.values(rows)
+      .filter(r => r.enabled)
+      .map(r => ({ featureId: r.featureId, limit: r.limit }));
     try {
       await replaceMutation.mutateAsync(features);
-      toast.success("Features atualizadas");
+      toast.success("Features do plano atualizadas");
       setConfirmOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao salvar features");
     }
   };
 
-  if (isLoading) return <p className="text-muted-foreground text-sm p-6">Carregando...</p>;
+  if (planLoading || catalogLoading) return <p className="text-muted-foreground text-sm p-6">Carregando...</p>;
   if (!plan) return <p className="text-muted-foreground text-sm p-6">Plano não encontrado.</p>;
 
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="sm" onClick={() => navigate("/plans")}>
-          <ArrowLeft size={16} />
-        </Button>
+        <Button variant="ghost" size="sm" onClick={() => navigate("/plans")}><ArrowLeft size={16} /></Button>
         <div>
           <h1 className="text-2xl font-heading font-semibold">Features — {plan.name}</h1>
-          <p className="text-sm text-muted-foreground">Substituição atômica de todas as features</p>
+          <p className="text-sm text-muted-foreground">Selecione as features do catálogo que este plano oferece</p>
         </div>
       </div>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-base">Feature Keys</CardTitle>
-          <Button variant="outline" size="sm" onClick={addFeature} className="gap-1">
-            <Plus size={14} /> Adicionar
-          </Button>
-        </CardHeader>
+        <CardHeader><CardTitle className="text-base">Catálogo</CardTitle></CardHeader>
         <CardContent className="space-y-3">
-          {features.map((feat, i) => (
-            <div key={i} className="flex gap-3 items-end">
-              <div className="flex-1 space-y-1">
-                <Label className="text-xs">Feature Key</Label>
-                <Input
-                  value={feat.featureKey}
-                  onChange={e => updateFeature(i, "featureKey", e.target.value)}
-                  placeholder="ex: transactions_per_month"
+          {catalog?.map(feat => {
+            const row = rows[feat.id];
+            if (!row) return null;
+            return (
+              <div key={feat.id} className="flex items-center gap-3 border-b border-border pb-3 last:border-0">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 rounded border shrink-0"
+                  checked={row.enabled}
+                  onChange={e => toggle(feat.id, e.target.checked)}
                 />
+                <div className="flex-1">
+                  <p className="text-sm font-medium">{feat.label}</p>
+                  <p className="text-xs font-mono text-muted-foreground">{feat.key}</p>
+                </div>
+                {feat.type === "LIMIT" && (
+                  <div className="w-40">
+                    <Input
+                      type="number"
+                      value={row.limit ?? ""}
+                      onChange={e => setLimit(feat.id, e.target.value)}
+                      placeholder={`∞ ${feat.unit ?? ""}`}
+                      disabled={!row.enabled}
+                    />
+                  </div>
+                )}
               </div>
-              <div className="w-32 space-y-1">
-                <Label className="text-xs">Limite (null = ilimitado)</Label>
-                <Input
-                  type="number"
-                  value={feat.limit ?? ""}
-                  onChange={e => updateFeature(i, "limit", e.target.value)}
-                  placeholder="∞"
-                />
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => removeFeature(i)}
-                className="text-negative hover:text-negative"
-              >
-                <Trash2 size={14} />
-              </Button>
-            </div>
-          ))}
-          {features.length === 0 && (
-            <p className="text-sm text-muted-foreground">Nenhuma feature definida.</p>
+            );
+          })}
+          {(!catalog || catalog.length === 0) && (
+            <p className="text-sm text-muted-foreground">Nenhuma feature no catálogo. Crie features na página "Features".</p>
           )}
         </CardContent>
       </Card>
@@ -113,9 +115,9 @@ export default function PlanFeaturesPage() {
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Substituir todas as features?</AlertDialogTitle>
+            <AlertDialogTitle>Salvar features do plano?</AlertDialogTitle>
             <AlertDialogDescription>
-              Esta operação substitui atomicamente todas as {features.length} feature(s) do plano {plan.name}.
+              As features marcadas substituem atomicamente as features atuais do plano {plan.name}.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -14,17 +14,32 @@ import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Plus, Pencil, Layers } from "lucide-react";
+import { Plus, Pencil, Layers, Trash2 } from "lucide-react";
+import type { MarketingFeature } from "@/hooks/usePlans";
 
 const planSchema = z.object({
   name: z.string().min(1, "Nome obrigatório"),
   type: z.string().min(1, "Tipo obrigatório"),
   price: z.coerce.number().min(0, "Preço inválido"),
   description: z.string().optional(),
+  summary: z.string().optional(),
+  period: z.string().optional(),
+  ctaLabel: z.string().optional(),
+  popular: z.boolean().optional(),
   isActive: z.boolean(),
 });
 
-type PlanForm = { name: string; type: string; price: number; description?: string; isActive: boolean };
+type PlanForm = {
+  name: string;
+  type: string;
+  price: number;
+  description?: string;
+  summary?: string;
+  period?: string;
+  ctaLabel?: string;
+  popular?: boolean;
+  isActive: boolean;
+};
 
 function PlanDialog({
   open,
@@ -37,18 +52,39 @@ function PlanDialog({
 }) {
   const createMutation = useCreatePlan();
   const updateMutation = useUpdatePlan(plan?.id ?? "");
-  const { register, handleSubmit, formState: { errors }, reset } = useForm<PlanForm>({
+  const { register, handleSubmit, formState: { errors }, reset, watch, setValue } = useForm<PlanForm>({
     resolver: zodResolver(planSchema) as never,
-    defaultValues: plan ? { ...plan, description: plan.description ?? undefined } : { isActive: true },
+    defaultValues: plan
+      ? {
+          name: plan.name,
+          type: plan.type,
+          price: plan.price,
+          description: plan.description ?? undefined,
+          summary: plan.summary ?? undefined,
+          period: plan.period ?? "/mês",
+          ctaLabel: plan.ctaLabel ?? undefined,
+          popular: plan.popular,
+          isActive: plan.isActive,
+        }
+      : { isActive: true, popular: false, period: "/mês" },
   });
 
+  // Arrays gerenciados em estado local (não cabem no register simples)
+  const [highlights, setHighlights] = useState<string[]>(plan?.highlights ?? []);
+  const [marketingFeatures, setMarketingFeatures] = useState<MarketingFeature[]>(plan?.marketingFeatures ?? []);
+
   const onSubmit: SubmitHandler<PlanForm> = async (data) => {
+    const payload = {
+      ...data,
+      highlights: highlights.filter(h => h.trim() !== ""),
+      marketingFeatures: marketingFeatures.filter(f => f.text.trim() !== ""),
+    };
     try {
       if (plan) {
-        await updateMutation.mutateAsync(data);
+        await updateMutation.mutateAsync(payload);
         toast.success("Plano atualizado");
       } else {
-        await createMutation.mutateAsync(data as Omit<Plan, "id" | "features" | "createdAt" | "updatedAt">);
+        await createMutation.mutateAsync(payload as Omit<Plan, "id" | "features" | "createdAt" | "updatedAt">);
         toast.success("Plano criado");
       }
       reset();
@@ -60,30 +96,108 @@ function PlanDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{plan ? "Editar Plano" : "Novo Plano"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <div className="space-y-1">
-            <Label>Nome</Label>
-            <Input {...register("name")} />
-            {errors.name && <p className="text-xs text-negative">{errors.name.message}</p>}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label>Nome</Label>
+              <Input {...register("name")} />
+              {errors.name && <p className="text-xs text-negative">{errors.name.message}</p>}
+            </div>
+            <div className="space-y-1">
+              <Label>Tipo</Label>
+              <Input {...register("type")} placeholder="FREE, PRO, FAMILY..." disabled={!!plan} />
+              {errors.type && <p className="text-xs text-negative">{errors.type.message}</p>}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label>Preço (R$)</Label>
+              <Input type="number" step="0.01" {...register("price")} />
+              {errors.price && <p className="text-xs text-negative">{errors.price.message}</p>}
+            </div>
+            <div className="space-y-1">
+              <Label>Período</Label>
+              <Input {...register("period")} placeholder="/mês" />
+            </div>
           </div>
           <div className="space-y-1">
-            <Label>Tipo</Label>
-            <Input {...register("type")} placeholder="FREE, PRO, FAMILY..." />
-            {errors.type && <p className="text-xs text-negative">{errors.type.message}</p>}
-          </div>
-          <div className="space-y-1">
-            <Label>Preço (R$)</Label>
-            <Input type="number" step="0.01" {...register("price")} />
-            {errors.price && <p className="text-xs text-negative">{errors.price.message}</p>}
-          </div>
-          <div className="space-y-1">
-            <Label>Descrição</Label>
+            <Label>Descrição (subtítulo do card)</Label>
             <Input {...register("description")} />
           </div>
+          <div className="space-y-1">
+            <Label>Resumo (frase de destaque)</Label>
+            <Input {...register("summary")} />
+          </div>
+          <div className="space-y-1">
+            <Label>Texto do botão (CTA)</Label>
+            <Input {...register("ctaLabel")} placeholder="Assinar Pro" />
+          </div>
+          <div className="flex items-center gap-3">
+            <input
+              type="checkbox"
+              id="popular"
+              className="h-4 w-4 rounded border"
+              checked={watch("popular") ?? false}
+              onChange={e => setValue("popular", e.target.checked)}
+            />
+            <Label htmlFor="popular" className="cursor-pointer">Marcar como "Mais popular"</Label>
+          </div>
+
+          {/* Benefícios (highlights) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label>Benefícios</Label>
+              <Button type="button" variant="outline" size="sm" onClick={() => setHighlights(h => [...h, ""])} className="gap-1">
+                <Plus size={13} /> Adicionar
+              </Button>
+            </div>
+            {highlights.map((h, i) => (
+              <div key={i} className="flex gap-2 items-center">
+                <Input
+                  value={h}
+                  onChange={e => setHighlights(arr => arr.map((v, idx) => idx === i ? e.target.value : v))}
+                  placeholder="Benefício do plano"
+                />
+                <Button type="button" variant="ghost" size="sm" onClick={() => setHighlights(arr => arr.filter((_, idx) => idx !== i))} className="text-negative hover:text-negative">
+                  <Trash2 size={14} />
+                </Button>
+              </div>
+            ))}
+          </div>
+
+          {/* Features de marketing (checklist) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label>Recursos exibidos (checklist)</Label>
+              <Button type="button" variant="outline" size="sm" onClick={() => setMarketingFeatures(f => [...f, { text: "", included: true }])} className="gap-1">
+                <Plus size={13} /> Adicionar
+              </Button>
+            </div>
+            {marketingFeatures.map((f, i) => (
+              <div key={i} className="flex gap-2 items-center">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 rounded border shrink-0"
+                  checked={f.included}
+                  onChange={e => setMarketingFeatures(arr => arr.map((v, idx) => idx === i ? { ...v, included: e.target.checked } : v))}
+                  title="Incluído no plano"
+                />
+                <Input
+                  value={f.text}
+                  onChange={e => setMarketingFeatures(arr => arr.map((v, idx) => idx === i ? { ...v, text: e.target.value } : v))}
+                  placeholder="Recurso"
+                />
+                <Button type="button" variant="ghost" size="sm" onClick={() => setMarketingFeatures(arr => arr.filter((_, idx) => idx !== i))} className="text-negative hover:text-negative">
+                  <Trash2 size={14} />
+                </Button>
+              </div>
+            ))}
+          </div>
+
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
             <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
@@ -134,7 +248,7 @@ export default function PlansPage() {
       )}
 
       <RoleGate roles={["SUPERADMIN"]}>
-        <PlanDialog open={dialogOpen} onOpenChange={setDialogOpen} plan={editPlan} />
+        <PlanDialog key={editPlan?.id ?? "new"} open={dialogOpen} onOpenChange={setDialogOpen} plan={editPlan} />
         <ToggleStatusDialog plan={togglePlan} onClose={() => setTogglePlan(undefined)} />
       </RoleGate>
     </div>

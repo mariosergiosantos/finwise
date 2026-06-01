@@ -6,6 +6,7 @@ import { RoleGate } from "./RoleGate";
 import {
   LayoutDashboard,
   Package,
+  ListChecks,
   Tag,
   Ticket,
   Users,
@@ -27,6 +28,7 @@ const navItems: Array<{
 }> = [
   { to: "/", icon: LayoutDashboard, label: "Dashboard", roles: ["SUPERADMIN", "SUPPORT"] },
   { to: "/plans", icon: Package, label: "Planos", roles: ["SUPERADMIN", "SUPPORT"] },
+  { to: "/features", icon: ListChecks, label: "Features", roles: ["SUPERADMIN"] },
   { to: "/promotions", icon: Tag, label: "Promoções", roles: ["SUPERADMIN", "SUPPORT"] },
   { to: "/coupons", icon: Ticket, label: "Cupons", roles: ["SUPERADMIN", "SUPPORT"] },
   { to: "/users", icon: Users, label: "Usuários", roles: ["SUPERADMIN", "SUPPORT"] },

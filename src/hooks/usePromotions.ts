@@ -8,6 +8,7 @@ export interface Promotion {
   description: string | null;
   discountType: "PERCENTAGE" | "FIXED";
   discountValue: number;
+  isPublic: boolean;
   status: "DRAFT" | "ACTIVE" | "PAUSED" | "EXPIRED";
   startsAt: string | null;
   expiresAt: string | null;
@@ -50,7 +51,7 @@ export function useUpdatePromotion(id: string) {
   const { admin } = useAdminAuth();
   return useMutation({
     mutationFn: (data: Partial<Omit<Promotion, "id" | "status" | "redemptionsCount" | "createdAt" | "updatedAt">>) =>
-      api.patch<Promotion>(`/admin/promotions/${id}`, data),
+      api.put<Promotion>(`/admin/promotions/${id}`, data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["promotions", admin?.id] }),
   });
 }

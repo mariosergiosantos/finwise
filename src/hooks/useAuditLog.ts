@@ -36,7 +36,13 @@ export function useAuditLog(params: AuditLogParams = {}) {
 
   return useQuery({
     queryKey: ["audit-log", admin?.id, params],
-    queryFn: () => api.get<{ data: AuditEntry[]; total: number; page: number; totalPages: number }>(`/admin/audit-log?${qs}`),
+    queryFn: () => api.get<{ logs: AuditEntry[]; total: number; page: number; limit: number }>(`/admin/audit-log?${qs}`),
+    select: (raw) => ({
+      data: raw.logs,
+      total: raw.total,
+      page: raw.page,
+      totalPages: Math.ceil(raw.total / raw.limit),
+    }),
     enabled: !!admin,
   });
 }

@@ -6,12 +6,23 @@ const planFeatureInfoSchema = z.object({
   limit: z.number().nullable(),
 });
 
+const marketingFeatureSchema = z.object({
+  text: z.string(),
+  included: z.boolean(),
+});
+
 export const planResponseSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
   type: z.nativeEnum(PlanType),
   price: z.number(),
   description: z.string().nullable(),
+  summary: z.string().nullable(),
+  period: z.string(),
+  ctaLabel: z.string().nullable(),
+  popular: z.boolean(),
+  highlights: z.array(z.string()),
+  marketingFeatures: z.array(marketingFeatureSchema),
   features: z.array(planFeatureInfoSchema),
 });
 

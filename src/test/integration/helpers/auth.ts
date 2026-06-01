@@ -29,6 +29,25 @@ export function makeUser(app: FastifyInstance, overrides: Partial<{ userId: stri
   return { userId, email, token };
 }
 
+const INTEGRATION_FEATURE_CATALOG = [
+  { key: 'transactions_per_month', label: 'Transações por mês', type: 'LIMIT' as const, unit: 'transações/mês', sortOrder: 1 },
+  { key: 'budgets_active', label: 'Orçamentos ativos', type: 'LIMIT' as const, unit: 'orçamentos', sortOrder: 2 },
+  { key: 'family_members', label: 'Membros da família', type: 'LIMIT' as const, unit: 'membros', sortOrder: 6 },
+];
+
+/**
+ * Garante o catálogo mestre de features usado pelos planos de teste.
+ */
+async function seedFeatureCatalog(prisma: PrismaClient): Promise<void> {
+  for (const f of INTEGRATION_FEATURE_CATALOG) {
+    await prisma.feature.upsert({
+      where: { key: f.key },
+      update: { label: f.label, type: f.type, unit: f.unit, sortOrder: f.sortOrder },
+      create: { key: f.key, label: f.label, type: f.type, unit: f.unit, sortOrder: f.sortOrder },
+    });
+  }
+}
+
 /**
  * Semeia os três planos canônicos (FREE/PRO/FAMILY) com features e devolve seus ids.
  */
@@ -37,6 +56,8 @@ export async function seedPlans(prisma: PrismaClient): Promise<{
   pro: string;
   family: string;
 }> {
+  await seedFeatureCatalog(prisma);
+
   const free = await prisma.plan.create({
     data: {
       name: 'Gratuito',
@@ -45,8 +66,8 @@ export async function seedPlans(prisma: PrismaClient): Promise<{
       isActive: true,
       features: {
         create: [
-          { featureKey: 'transactions_per_month', limit: 50 },
-          { featureKey: 'budgets_active', limit: 3 },
+          { feature: { connect: { key: 'transactions_per_month' } }, limit: 50 },
+          { feature: { connect: { key: 'budgets_active' } }, limit: 3 },
         ],
       },
     },
@@ -60,8 +81,8 @@ export async function seedPlans(prisma: PrismaClient): Promise<{
       isActive: true,
       features: {
         create: [
-          { featureKey: 'transactions_per_month', limit: null },
-          { featureKey: 'budgets_active', limit: null },
+          { feature: { connect: { key: 'transactions_per_month' } }, limit: null },
+          { feature: { connect: { key: 'budgets_active' } }, limit: null },
         ],
       },
     },
@@ -75,9 +96,9 @@ export async function seedPlans(prisma: PrismaClient): Promise<{
       isActive: true,
       features: {
         create: [
-          { featureKey: 'transactions_per_month', limit: null },
-          { featureKey: 'budgets_active', limit: null },
-          { featureKey: 'family_members', limit: 4 },
+          { feature: { connect: { key: 'transactions_per_month' } }, limit: null },
+          { feature: { connect: { key: 'budgets_active' } }, limit: null },
+          { feature: { connect: { key: 'family_members' } }, limit: 4 },
         ],
       },
     },

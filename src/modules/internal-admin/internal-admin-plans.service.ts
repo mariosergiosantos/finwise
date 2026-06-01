@@ -1,6 +1,8 @@
 import { PlanType } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 
+type MarketingFeature = { text: string; included: boolean };
+
 function serializePlan(plan: {
   id: string;
   name: string;
@@ -8,9 +10,19 @@ function serializePlan(plan: {
   price: unknown;
   description: string | null;
   isActive: boolean;
+  summary: string | null;
+  period: string;
+  ctaLabel: string | null;
+  popular: boolean;
+  highlights: string[];
+  marketingFeatures: unknown;
   createdAt: Date;
   updatedAt: Date;
-  features: Array<{ id: string; featureKey: string; limit: number | null }>;
+  features: Array<{
+    featureId: string;
+    limit: number | null;
+    feature: { key: string; label: string; type: 'BOOLEAN' | 'LIMIT'; unit: string | null };
+  }>;
 }) {
   return {
     id: plan.id,
@@ -19,12 +31,21 @@ function serializePlan(plan: {
     price: Number(plan.price),
     description: plan.description,
     isActive: plan.isActive,
+    summary: plan.summary,
+    period: plan.period,
+    ctaLabel: plan.ctaLabel,
+    popular: plan.popular,
+    highlights: plan.highlights ?? [],
+    marketingFeatures: (Array.isArray(plan.marketingFeatures) ? plan.marketingFeatures : []) as MarketingFeature[],
     createdAt: plan.createdAt.toISOString(),
     updatedAt: plan.updatedAt.toISOString(),
-    features: plan.features.map((f) => ({
-      id: f.id,
-      featureKey: f.featureKey,
-      limit: f.limit ?? null,
+    features: plan.features.map((pf) => ({
+      featureId: pf.featureId,
+      key: pf.feature.key,
+      label: pf.feature.label,
+      type: pf.feature.type,
+      unit: pf.feature.unit,
+      limit: pf.limit ?? null,
     })),
   };
 }
@@ -32,7 +53,7 @@ function serializePlan(plan: {
 export class InternalAdminPlansService {
   async listPlans() {
     const plans = await prisma.plan.findMany({
-      include: { features: true },
+      include: { features: { include: { feature: true } } },
       orderBy: { price: 'asc' },
     });
 
@@ -42,7 +63,7 @@ export class InternalAdminPlansService {
   async getPlanById(id: string) {
     const plan = await prisma.plan.findUnique({
       where: { id },
-      include: { features: true },
+      include: { features: { include: { feature: true } } },
     });
 
     if (!plan) {
@@ -58,6 +79,12 @@ export class InternalAdminPlansService {
     price: number;
     description?: string;
     isActive?: boolean;
+    summary?: string;
+    period?: string;
+    ctaLabel?: string;
+    popular?: boolean;
+    highlights?: string[];
+    marketingFeatures?: MarketingFeature[];
   }) {
     const plan = await prisma.plan.create({
       data: {
@@ -66,8 +93,14 @@ export class InternalAdminPlansService {
         price: data.price,
         description: data.description ?? null,
         isActive: data.isActive ?? true,
+        summary: data.summary ?? null,
+        ...(data.period !== undefined && { period: data.period }),
+        ctaLabel: data.ctaLabel ?? null,
+        popular: data.popular ?? false,
+        highlights: data.highlights ?? [],
+        marketingFeatures: data.marketingFeatures ?? [],
       },
-      include: { features: true },
+      include: { features: { include: { feature: true } } },
     });
 
     return serializePlan(plan);
@@ -77,6 +110,12 @@ export class InternalAdminPlansService {
     name?: string;
     price?: number;
     description?: string;
+    summary?: string;
+    period?: string;
+    ctaLabel?: string;
+    popular?: boolean;
+    highlights?: string[];
+    marketingFeatures?: MarketingFeature[];
   }) {
     const existing = await prisma.plan.findUnique({ where: { id } });
 
@@ -90,8 +129,14 @@ export class InternalAdminPlansService {
         ...(data.name !== undefined && { name: data.name }),
         ...(data.price !== undefined && { price: data.price }),
         ...(data.description !== undefined && { description: data.description }),
+        ...(data.summary !== undefined && { summary: data.summary }),
+        ...(data.period !== undefined && { period: data.period }),
+        ...(data.ctaLabel !== undefined && { ctaLabel: data.ctaLabel }),
+        ...(data.popular !== undefined && { popular: data.popular }),
+        ...(data.highlights !== undefined && { highlights: data.highlights }),
+        ...(data.marketingFeatures !== undefined && { marketingFeatures: data.marketingFeatures }),
       },
-      include: { features: true },
+      include: { features: { include: { feature: true } } },
     });
 
     return serializePlan(plan);
@@ -107,13 +152,13 @@ export class InternalAdminPlansService {
     const plan = await prisma.plan.update({
       where: { id },
       data: { isActive },
-      include: { features: true },
+      include: { features: { include: { feature: true } } },
     });
 
     return serializePlan(plan);
   }
 
-  async replacePlanFeatures(id: string, features: Array<{ featureKey: string; limit?: number }>) {
+  async replacePlanFeatures(id: string, features: Array<{ featureId: string; limit?: number | null }>) {
     const existing = await prisma.plan.findUnique({ where: { id } });
 
     if (!existing) {
@@ -126,14 +171,14 @@ export class InternalAdminPlansService {
       await tx.planFeature.createMany({
         data: features.map((f) => ({
           planId: id,
-          featureKey: f.featureKey,
+          featureId: f.featureId,
           limit: f.limit ?? null,
         })),
       });
 
       const updated = await tx.plan.findUnique({
         where: { id },
-        include: { features: true },
+        include: { features: { include: { feature: true } } },
       });
 
       if (!updated) {

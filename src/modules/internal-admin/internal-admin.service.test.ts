@@ -143,7 +143,7 @@ describe('InternalAdminPlansService', () => {
 
     expect(prisma.plan.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ name: 'New Plan', type: PlanType.FREE }),
-      include: { features: true },
+      include: { features: { include: { feature: true } } },
     });
     expect(result.price).toBe(0);
   });
@@ -189,7 +189,11 @@ describe('InternalAdminPlansService', () => {
   it('replaces plan features atomically via transaction', async () => {
     (prisma.plan.findUnique as jest.Mock).mockResolvedValue(makePlan());
     const updatedPlan = makePlan({
-      features: [{ id: 'feat-1', featureKey: 'ai_categorization', limit: null }],
+      features: [{
+        featureId: 'f0000000-0000-4000-8000-000000000003',
+        limit: null,
+        feature: { key: 'ai_categorization', label: 'Categorização e insights com IA', type: 'BOOLEAN', unit: null },
+      }],
     });
     (prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: typeof prisma) => Promise<unknown>) => cb(prisma as typeof prisma));
     (prisma.planFeature.deleteMany as jest.Mock).mockResolvedValue({ count: 0 });
@@ -197,12 +201,12 @@ describe('InternalAdminPlansService', () => {
     (prisma.plan.findUnique as jest.Mock).mockResolvedValueOnce(makePlan()).mockResolvedValueOnce(updatedPlan);
 
     const result = await service.replacePlanFeatures('plan-1', [
-      { featureKey: 'ai_categorization' },
+      { featureId: 'f0000000-0000-4000-8000-000000000003' },
     ]);
 
     expect(prisma.planFeature.deleteMany).toHaveBeenCalledWith({ where: { planId: 'plan-1' } });
     expect(prisma.planFeature.createMany).toHaveBeenCalledWith({
-      data: [{ planId: 'plan-1', featureKey: 'ai_categorization', limit: null }],
+      data: [{ planId: 'plan-1', featureId: 'f0000000-0000-4000-8000-000000000003', limit: null }],
     });
     expect(result.features).toHaveLength(1);
   });
@@ -210,7 +214,7 @@ describe('InternalAdminPlansService', () => {
   it('throws 404 when replacing features of a non-existent plan', async () => {
     (prisma.plan.findUnique as jest.Mock).mockResolvedValue(null);
 
-    await expect(service.replacePlanFeatures('missing', [{ featureKey: 'x' }])).rejects.toMatchObject({
+    await expect(service.replacePlanFeatures('missing', [{ featureId: 'f0000000-0000-4000-8000-000000000003' }])).rejects.toMatchObject({
       statusCode: 404,
     });
   });

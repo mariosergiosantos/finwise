@@ -83,11 +83,17 @@ export class BillingService {
     type: PlanType;
     price: number;
     description: string | null;
+    summary: string | null;
+    period: string;
+    ctaLabel: string | null;
+    popular: boolean;
+    highlights: string[];
+    marketingFeatures: Array<{ text: string; included: boolean }>;
     features: PlanFeatureInfo[];
   }>> {
     const plans = await prisma.plan.findMany({
       where: { isActive: true },
-      include: { features: true },
+      include: { features: { include: { feature: true } } },
       orderBy: { price: 'asc' },
     });
 
@@ -97,9 +103,15 @@ export class BillingService {
       type: plan.type,
       price: Number(plan.price),
       description: plan.description,
-      features: plan.features.map((feature) => ({
-        featureKey: feature.featureKey,
-        limit: feature.limit,
+      summary: plan.summary,
+      period: plan.period,
+      ctaLabel: plan.ctaLabel,
+      popular: plan.popular,
+      highlights: plan.highlights ?? [],
+      marketingFeatures: (Array.isArray(plan.marketingFeatures) ? plan.marketingFeatures : []) as Array<{ text: string; included: boolean }>,
+      features: plan.features.map((pf) => ({
+        featureKey: pf.feature.key,
+        limit: pf.limit,
       })),
     }));
   }
@@ -493,7 +505,7 @@ export class BillingService {
       include: {
         plan: {
           include: {
-            features: true,
+            features: { include: { feature: true } },
           },
         },
       },
@@ -536,9 +548,9 @@ export class BillingService {
       effectivePlanType: subscription.plan.type,
       planName: subscription.plan.name,
       status: subscription.status,
-      features: subscription.plan.features.map((feature) => ({
-        featureKey: feature.featureKey,
-        limit: feature.limit,
+      features: subscription.plan.features.map((pf) => ({
+        featureKey: pf.feature.key,
+        limit: pf.limit,
       })),
       hadTrial: subscription.hadTrial,
       trialEndsAt: subscription.trialEndsAt?.toISOString() ?? null,
@@ -578,7 +590,7 @@ export class BillingService {
     const ownerSubscription = membership
       ? await prisma.userSubscription.findUnique({
           where: { userId: membership.familyGroup.ownerId },
-          include: { plan: { include: { features: true } } },
+          include: { plan: { include: { features: { include: { feature: true } } } } },
         })
       : null;
 
@@ -596,10 +608,10 @@ export class BillingService {
       ...baseInfo,
       effectivePlanType: PlanType.FAMILY,
       features: ownerSubscription.plan.features
-        .filter((feature) => feature.featureKey !== 'family_members')
-        .map((feature) => ({
-          featureKey: feature.featureKey,
-          limit: feature.limit,
+        .filter((pf) => pf.feature.key !== 'family_members')
+        .map((pf) => ({
+          featureKey: pf.feature.key,
+          limit: pf.limit,
         })),
       isFamilyMember: true,
       familyGroupId: membership.familyGroupId,

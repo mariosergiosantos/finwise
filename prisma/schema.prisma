@@ -53,6 +53,13 @@ model Plan {
   price       Decimal   @db.Decimal(10, 2)
   description String?
   isActive    Boolean   @default(true) @map("is_active")
+  // Campos de apresentação exibidos no portal do usuário
+  summary           String?
+  period            String   @default("/mês")
+  ctaLabel          String?  @map("cta_label")
+  popular           Boolean  @default(false)
+  highlights        String[] @default([])
+  marketingFeatures Json     @default("[]") @map("marketing_features")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
@@ -63,17 +70,39 @@ model Plan {
   @@map("plans")
 }
 
+enum FeatureType {
+  BOOLEAN
+  LIMIT
+}
+
+model Feature {
+  id          String      @id @default(uuid()) @db.Uuid
+  key         String      @unique
+  label       String
+  description String?
+  type        FeatureType @default(BOOLEAN)
+  unit        String?
+  sortOrder   Int         @default(0) @map("sort_order")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  planFeatures PlanFeature[]
+
+  @@map("features")
+}
+
 model PlanFeature {
-  id         String   @id @default(uuid()) @db.Uuid
-  planId     String   @db.Uuid @map("plan_id")
-  featureKey String   @map("feature_key")
-  limit      Int?
-  createdAt  DateTime @default(now()) @map("created_at")
+  id        String   @id @default(uuid()) @db.Uuid
+  planId    String   @db.Uuid @map("plan_id")
+  featureId String   @db.Uuid @map("feature_id")
+  limit     Int?
+  createdAt DateTime @default(now()) @map("created_at")
 
-  plan Plan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  plan    Plan    @relation(fields: [planId], references: [id], onDelete: Cascade)
+  feature Feature @relation(fields: [featureId], references: [id], onDelete: Cascade)
 
-  @@unique([planId, featureKey])
-  @@index([featureKey])
+  @@unique([planId, featureId])
+  @@index([featureId])
   @@map("plan_features")
 }
 

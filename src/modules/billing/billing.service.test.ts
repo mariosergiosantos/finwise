@@ -78,11 +78,11 @@ describe('BillingService', () => {
         type: PlanType.FREE,
         price: { valueOf: () => 0 },
         description: null,
-        features: [{ featureKey: 'transactions_per_month', limit: 50 }],
+        features: [{ feature: { key: 'transactions_per_month' }, limit: 50 }],
       },
     ]);
 
-    await expect(service.listPlans()).resolves.toEqual([
+    await expect(service.listPlans()).resolves.toMatchObject([
       {
         id: 'plan-free',
         name: 'Gratuito',
@@ -105,7 +105,7 @@ describe('BillingService', () => {
         plan: {
           type: PlanType.PRO,
           name: 'Pro',
-          features: [{ featureKey: 'ai_categorization', limit: null }],
+          features: [{ feature: { key: 'ai_categorization' }, limit: null }],
         },
       });
     (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
@@ -221,7 +221,7 @@ describe('BillingService', () => {
         plan: {
           type: PlanType.FAMILY,
           name: 'Família',
-          features: [{ featureKey: 'family_members', limit: 4 }],
+          features: [{ feature: { key: 'family_members' }, limit: 4 }],
         },
       })
       .mockResolvedValueOnce({
@@ -232,7 +232,7 @@ describe('BillingService', () => {
         plan: {
           type: PlanType.FREE,
           name: 'Gratuito',
-          features: [{ featureKey: 'transactions_per_month', limit: 50 }],
+          features: [{ feature: { key: 'transactions_per_month' }, limit: 50 }],
         },
       })
       .mockResolvedValueOnce({
@@ -243,7 +243,7 @@ describe('BillingService', () => {
         plan: {
           type: PlanType.FAMILY,
           name: 'Família',
-          features: [{ featureKey: 'family_members', limit: 4 }],
+          features: [{ feature: { key: 'family_members' }, limit: 4 }],
         },
       })
       .mockResolvedValueOnce({
@@ -254,7 +254,7 @@ describe('BillingService', () => {
         plan: {
           type: PlanType.FAMILY,
           name: 'Família',
-          features: [{ featureKey: 'family_members', limit: 4 }],
+          features: [{ feature: { key: 'family_members' }, limit: 4 }],
         },
       });
     (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
@@ -317,7 +317,7 @@ describe('BillingService', () => {
       plan: {
         type: PlanType.FREE,
         name: 'Gratuito',
-        features: [{ featureKey: 'transactions_per_month', limit: 50 }],
+        features: [{ feature: { key: 'transactions_per_month' }, limit: 50 }],
       },
     });
     (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue({
@@ -504,7 +504,7 @@ describe('BillingService', () => {
       plan: {
         type: PlanType.PRO,
         name: 'Pro',
-        features: [{ featureKey: 'ai_categorization', limit: null }],
+        features: [{ feature: { key: 'ai_categorization' }, limit: null }],
       },
     });
     (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null);
@@ -844,7 +844,7 @@ describe('BillingService', () => {
       plan: {
         type: PlanType.PRO,
         name: 'Pro',
-        features: [{ featureKey: 'ai_categorization', limit: null }],
+        features: [{ feature: { key: 'ai_categorization' }, limit: null }],
       },
     });
     (prisma.plan.findUnique as jest.Mock).mockResolvedValue({

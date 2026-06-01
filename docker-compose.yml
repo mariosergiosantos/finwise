@@ -9,13 +9,15 @@ services:
       PORT: 4001
       ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET}
       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/admin_db
-      BILLING_DB_URL: postgresql://postgres:postgres@financas-postgres:5432/billing_db
       REDIS_URL: redis://financas-redis:6379
+      SERVICE_TOKEN: ${SERVICE_TOKEN}
+      BILLING_SERVICE_URL: http://billing-service:3003
+      CORE_FINANCE_SERVICE_URL: http://core-finance-service:3002
+      AUTH_SERVICE_URL: http://auth-service:3001
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # Em producao: nao expor esta porta no host; usar VPN ou SSH tunnel.
-    # ports:
-    #   - "4001:4001"
+    ports:
+      - "4001:4001"
     restart: unless-stopped
     networks:
       - finwise_net

@@ -28,7 +28,7 @@ const mockPlan = {
   price: 29.9,
   description: 'Plano profissional',
   isActive: true,
-  features: [{ featureKey: 'transactions_per_month', limit: null }],
+  features: [{ featureId: 'f0000000-0000-4000-8000-000000000001', key: 'transactions_per_month', label: 'Transações por mês', type: 'LIMIT' as const, unit: 'transações/mês', limit: null }],
   createdAt: '2024-01-01T00:00:00.000Z',
   updatedAt: '2024-01-01T00:00:00.000Z',
 };
@@ -98,9 +98,9 @@ describe('PlansService.updatePlanStatus', () => {
 
 describe('PlansService.replacePlanFeatures', () => {
   it('substitui features e registra audit log', async () => {
-    const planWithFeatures = { ...mockPlan, features: [{ featureKey: 'new_feat', limit: 5 }] };
+    const planWithFeatures = { ...mockPlan, features: [{ featureId: 'f0000000-0000-4000-8000-000000000003', key: 'ai_categorization', label: 'IA', type: 'BOOLEAN' as const, unit: null, limit: 5 }] };
     client.replacePlanFeatures.mockResolvedValue(planWithFeatures);
-    await service.replacePlanFeatures('plan-uuid-1', { features: [{ featureKey: 'new_feat', limit: 5 }] }, admin);
+    await service.replacePlanFeatures('plan-uuid-1', { features: [{ featureId: 'f0000000-0000-4000-8000-000000000003', limit: 5 }] }, admin);
     expect(logAdminAction).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'plan.features_replaced' }),
     );

@@ -17,6 +17,7 @@ import { logContextPlugin } from './middlewares/log-context';
 import { requestLoggerPlugin } from './middlewares/request-logger';
 import { adminAuthRoutes } from './modules/admin-auth/admin-auth.routes';
 import { plansRoutes } from './modules/plans/plans.routes';
+import { featuresRoutes } from './modules/features/features.routes';
 import { promotionsRoutes } from './modules/promotions/promotions.routes';
 import { adminUsersRoutes } from './modules/admin-users/admin-users.routes';
 import { adminsRoutes } from './modules/admins/admins.routes';
@@ -157,6 +158,7 @@ app.get('/health', async () => {
 // ─── Rotas ─────────────────────────────────────────────────────────────────────
 app.register(adminAuthRoutes, { prefix: '/admin/auth' });
 app.register(plansRoutes, { prefix: '/admin/plans' });
+app.register(featuresRoutes, { prefix: '/admin/features' });
 app.register(promotionsRoutes, { prefix: '/admin' });   // /admin/promotions e /admin/coupons
 app.register(adminUsersRoutes, { prefix: '/admin' });   // /admin/users e /admin/audit-log
 app.register(adminsRoutes, { prefix: '/admin/admins' });

@@ -14,6 +14,11 @@ export const userIdParamSchema = z.object({
   userId: z.string().uuid(),
 });
 
+// Aceita UUID ou e-mail — o service resolve e-mail → UUID antes de chamar o billing
+export const userLookupParamSchema = z.object({
+  userId: z.string().min(1),
+});
+
 export const auditLogQuerySchema = z.object({
   adminId: z.string().uuid().optional(),
   targetType: z.string().optional(),

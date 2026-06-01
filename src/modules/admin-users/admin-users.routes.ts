@@ -5,6 +5,7 @@ import {
   overrideSubscriptionSchema,
   applyCouponSchema,
   userIdParamSchema,
+  userLookupParamSchema,
   auditLogQuerySchema,
 } from './admin-users.schema';
 import { verifyAdminJWT, requireSuperAdmin } from '../../middlewares/verify-admin-jwt';
@@ -16,9 +17,9 @@ export async function adminUsersRoutes(app: FastifyInstance): Promise<void> {
     preHandler: [verifyAdminJWT],
     schema: {
       tags: ['Usuários'],
-      summary: 'Consultar assinatura de um usuário',
+      summary: 'Consultar assinatura de um usuário (UUID ou e-mail)',
       security: [{ bearerAuth: [] }],
-      params: userIdParamSchema,
+      params: userLookupParamSchema,
     },
   }, adminUsersController.getUserSubscription.bind(adminUsersController));
 

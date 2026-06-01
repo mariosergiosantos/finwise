@@ -1,10 +1,22 @@
 import { billingClient } from '../../lib/billing-client';
 import { adminPrisma } from '../../lib/admin-prisma';
 import { logAdminAction } from '../../lib/audit';
+import { resolveUserIdFromEmail } from '../../lib/auth-service.client';
 import { OverrideSubscriptionInput, ApplyCouponInput, AuditLogQuery } from './admin-users.schema';
 
 export class AdminUsersService {
-  async getUserSubscription(userId: string, admin: { id: string; role: string }) {
+  async getUserSubscription(userIdOrEmail: string, admin: { id: string; role: string }) {
+    const isEmail = userIdOrEmail.includes('@');
+    let userId = userIdOrEmail;
+
+    if (isEmail) {
+      const resolved = await resolveUserIdFromEmail(userIdOrEmail);
+      if (!resolved) {
+        throw Object.assign(new Error('Usuário não encontrado com este e-mail.'), { statusCode: 404 });
+      }
+      userId = resolved;
+    }
+
     return billingClient.getUserSubscription(userId, admin);
   }
 

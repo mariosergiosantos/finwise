@@ -2,7 +2,6 @@ FROM node:22-alpine AS builder
 
 WORKDIR /app
 ENV DATABASE_URL=postgresql://postgres:postgres@localhost:5432/build_db
-ENV BILLING_DB_URL=postgresql://postgres:postgres@localhost:5432/build_billing_db
 
 COPY package*.json ./
 RUN npm ci --ignore-scripts
@@ -20,7 +19,6 @@ FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV DATABASE_URL=postgresql://postgres:postgres@localhost:5432/build_db
-ENV BILLING_DB_URL=postgresql://postgres:postgres@localhost:5432/build_billing_db
 
 # Instala apenas dependencias de producao (em vez de copiar node_modules com devDeps).
 COPY package*.json ./

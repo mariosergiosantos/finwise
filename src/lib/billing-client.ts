@@ -11,10 +11,10 @@ class ServiceError extends Error {
 
 async function call<T>(method: string, path: string, body?: unknown, actingAdminId?: string, actingAdminRole?: string): Promise<T> {
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
     'X-Service-Token': env.SERVICE_TOKEN,
     'x-correlation-id': getLogContext().correlationId,
   };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (actingAdminId) headers['X-Acting-Admin-Id'] = actingAdminId;
   if (actingAdminRole) headers['X-Acting-Admin-Role'] = actingAdminRole;
 
@@ -31,10 +31,22 @@ async function call<T>(method: string, path: string, body?: unknown, actingAdmin
   return data as T;
 }
 
-export interface PlanFeature { featureKey: string; limit: number | null }
+export type FeatureType = 'BOOLEAN' | 'LIMIT';
+export interface Feature {
+  id: string; key: string; label: string; description: string | null;
+  type: FeatureType; unit: string | null; sortOrder: number;
+  createdAt: string; updatedAt: string;
+}
+export interface PlanFeature {
+  featureId: string; key: string; label: string;
+  type: FeatureType; unit: string | null; limit: number | null;
+}
+export interface MarketingFeature { text: string; included: boolean }
 export interface Plan {
   id: string; name: string; type: string; price: number;
   description: string | null; isActive: boolean; features: PlanFeature[];
+  summary?: string | null; period?: string; ctaLabel?: string | null;
+  popular?: boolean; highlights?: string[]; marketingFeatures?: MarketingFeature[];
   createdAt: string; updatedAt: string;
 }
 export interface Promotion {
@@ -72,6 +84,16 @@ export const billingClient = {
     call<Plan>('PATCH', `/plans/${id}/status`, body, admin.id, admin.role),
   replacePlanFeatures: (id: string, body: unknown, admin: { id: string; role: string }) =>
     call<Plan>('PUT', `/plans/${id}/features`, body, admin.id, admin.role),
+
+  // Feature catalog
+  listFeatures: (admin?: { id: string; role: string }) =>
+    call<Feature[]>('GET', '/features', undefined, admin?.id, admin?.role),
+  createFeature: (body: unknown, admin: { id: string; role: string }) =>
+    call<Feature>('POST', '/features', body, admin.id, admin.role),
+  updateFeature: (id: string, body: unknown, admin: { id: string; role: string }) =>
+    call<Feature>('PUT', `/features/${id}`, body, admin.id, admin.role),
+  deleteFeature: (id: string, admin: { id: string; role: string }) =>
+    call<void>('DELETE', `/features/${id}`, undefined, admin.id, admin.role),
 
   // Promotions
   listPromotions: (query: Record<string, unknown>, admin?: { id: string; role: string }) => {

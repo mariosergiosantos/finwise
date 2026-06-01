@@ -9,25 +9,6 @@ import {
   planIdParamSchema,
 } from './plans.schema';
 import { verifyAdminJWT, requireSuperAdmin } from '../../middlewares/verify-admin-jwt';
-import { z } from 'zod';
-
-const planResponseSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  type: z.string(),
-  price: z.number(),
-  description: z.string().nullable(),
-  isActive: z.boolean(),
-  createdAt: z.date(),
-  updatedAt: z.date(),
-  features: z.array(z.object({
-    id: z.string(),
-    planId: z.string(),
-    featureKey: z.string(),
-    limit: z.number().nullable(),
-    createdAt: z.date(),
-  })),
-});
 
 export async function plansRoutes(app: FastifyInstance): Promise<void> {
   const server = app.withTypeProvider<ZodTypeProvider>();

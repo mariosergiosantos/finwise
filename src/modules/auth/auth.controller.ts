@@ -1,13 +1,19 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { authService } from './auth.service';
-import {
+import type {
   changePasswordSchema,
   loginSchema,
-  logoutSchema,
-  refreshSchema,
   registerSchema,
   updateMeSchema,
 } from './auth.schema';
+
+const COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'lax' as const,
+  path: '/auth',
+  maxAge: 7 * 24 * 60 * 60, // 7 dias — alinhado ao TTL em auth.service.ts
+};
 
 async function signAccessToken(reply: FastifyReply, userId: string, email: string) {
   const claims = await authService.buildAccessTokenClaims(userId, email);
@@ -19,7 +25,7 @@ export class AuthController {
     request: FastifyRequest<{ Body: typeof registerSchema._output }>,
     reply: FastifyReply,
   ) {
-    const data = registerSchema.parse(request.body);
+    const data = request.body;
     request.log.debug({ email: data.email }, 'Registration attempt');
 
     const result = await authService.registerUser(data);
@@ -29,12 +35,12 @@ export class AuthController {
     }
 
     const token = await signAccessToken(reply, result.userId, result.email);
+    reply.setCookie('refresh_token', result.refreshToken, COOKIE_OPTIONS);
     request.log.info({ userId: result.userId, email: data.email }, 'User registered successfully');
 
     return reply.status(201).send({
       userId: result.userId,
       token,
-      refreshToken: result.refreshToken,
       message: 'Registration successful',
     });
   }
@@ -43,7 +49,7 @@ export class AuthController {
     request: FastifyRequest<{ Body: typeof loginSchema._output }>,
     reply: FastifyReply,
   ) {
-    const { email, password } = loginSchema.parse(request.body);
+    const { email, password } = request.body;
     request.log.debug({ email }, 'Login attempt');
 
     const result = await authService.loginUser(email, password);
@@ -54,16 +60,19 @@ export class AuthController {
     }
 
     const token = await signAccessToken(reply, result.userId, result.email);
+    reply.setCookie('refresh_token', result.refreshToken, COOKIE_OPTIONS);
     request.log.info({ userId: result.userId, email }, 'User authenticated successfully');
 
-    return reply.status(200).send({ token, refreshToken: result.refreshToken });
+    return reply.status(200).send({ token });
   }
 
-  static async refresh(
-    request: FastifyRequest<{ Body: typeof refreshSchema._output }>,
-    reply: FastifyReply,
-  ) {
-    const { refreshToken } = refreshSchema.parse(request.body);
+  static async refresh(request: FastifyRequest, reply: FastifyReply) {
+    const refreshToken = request.cookies['refresh_token'];
+    if (!refreshToken) {
+      request.log.warn('Tentativa de refresh sem cookie');
+      return reply.status(401).send({ message: 'Refresh token não encontrado.' });
+    }
+
     const result = await authService.refreshTokens(refreshToken);
 
     if ('invalidToken' in result) {
@@ -76,17 +85,18 @@ export class AuthController {
     }
 
     const token = await signAccessToken(reply, result.userId, result.email);
+    reply.setCookie('refresh_token', result.newRefreshToken, COOKIE_OPTIONS);
     request.log.info({ userId: result.userId }, 'Token renovado com sucesso');
 
-    return reply.status(200).send({ token, refreshToken: result.newRefreshToken });
+    return reply.status(200).send({ token });
   }
 
-  static async logout(
-    request: FastifyRequest<{ Body: typeof logoutSchema._output }>,
-    reply: FastifyReply,
-  ) {
-    const { refreshToken } = logoutSchema.parse(request.body);
-    await authService.revokeRefreshToken(refreshToken);
+  static async logout(request: FastifyRequest, reply: FastifyReply) {
+    const refreshToken = request.cookies['refresh_token'];
+    if (refreshToken) {
+      await authService.revokeRefreshToken(refreshToken);
+    }
+    reply.clearCookie('refresh_token', { path: '/auth' });
     return reply.status(204).send();
   }
 
@@ -106,7 +116,7 @@ export class AuthController {
     reply: FastifyReply,
   ) {
     const { sub: userId } = request.user as { sub: string };
-    const data = updateMeSchema.parse(request.body);
+    const data = request.body;
     const user = await authService.updateProfile(userId, data.displayName);
     return reply.send(user);
   }
@@ -116,7 +126,7 @@ export class AuthController {
     reply: FastifyReply,
   ) {
     const { sub: userId } = request.user as { sub: string };
-    const { currentPassword, newPassword } = changePasswordSchema.parse(request.body);
+    const { currentPassword, newPassword } = request.body;
     const result = await authService.changePassword(userId, currentPassword, newPassword);
 
     if ('notFound' in result) {

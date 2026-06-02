@@ -1,5 +1,6 @@
 import fastify from 'fastify';
 import cors from '@fastify/cors';
+import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
@@ -56,6 +57,7 @@ app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, 
 
 // ─── Plugins de segurança ──────────────────────────────────────────────────────
 app.register(helmet);
+app.register(cookie);
 
 /**
  * ADMIN_JWT_SECRET — completamente separado do JWT_SECRET do portal de usuários.

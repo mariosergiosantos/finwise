@@ -1,0 +1,128 @@
+jest.mock('./admin-auth.service', () => ({
+  adminAuthService: {
+    login: jest.fn(),
+    refresh: jest.fn(),
+    logout: jest.fn(),
+    getMe: jest.fn(),
+  },
+}));
+
+import { adminAuthService } from './admin-auth.service';
+import { AdminAuthController } from './admin-auth.controller';
+
+const fakeAdmin = {
+  id: 'admin-1',
+  email: 'admin@test.com',
+  role: 'SUPERADMIN',
+  isActive: true,
+  lastLoginAt: null,
+  createdAt: new Date(),
+};
+
+function createReply() {
+  return {
+    status: jest.fn().mockReturnThis(),
+    send: jest.fn().mockReturnThis(),
+    jwtSign: jest.fn().mockResolvedValue('mock-admin-jwt'),
+    setCookie: jest.fn().mockReturnThis(),
+    clearCookie: jest.fn().mockReturnThis(),
+  };
+}
+
+function createRequest(overrides: Record<string, unknown> = {}) {
+  return {
+    body: {},
+    cookies: {},
+    ip: '127.0.0.1',
+    server: { jwt: { verify: jest.fn() } },
+    log: { debug: jest.fn(), info: jest.fn(), warn: jest.fn() },
+    ...overrides,
+  };
+}
+
+beforeEach(() => jest.clearAllMocks());
+
+describe('AdminAuthController.login', () => {
+  it('seta cookie admin_refresh_token e retorna accessToken no body', async () => {
+    (adminAuthService.login as jest.Mock).mockResolvedValue({
+      accessToken: 'mock-admin-jwt',
+      refreshToken: 'raw-admin-refresh',
+      admin: fakeAdmin,
+    });
+
+    const reply = createReply();
+    const request = createRequest({ body: { email: 'admin@test.com', password: 'Admin@123' } });
+
+    const controller = new AdminAuthController();
+    await controller.login(request as any, reply as any);
+
+    expect(reply.setCookie).toHaveBeenCalledWith(
+      'admin_refresh_token',
+      'raw-admin-refresh',
+      expect.objectContaining({ httpOnly: true, path: '/admin/auth' }),
+    );
+    expect(reply.status).toHaveBeenCalledWith(200);
+    const body = (reply.send as jest.Mock).mock.calls[0][0];
+    expect(body).toHaveProperty('accessToken', 'mock-admin-jwt');
+    expect(body).not.toHaveProperty('refreshToken');
+    expect(body).toHaveProperty('admin');
+  });
+});
+
+describe('AdminAuthController.refresh', () => {
+  it('lê admin_refresh_token do cookie e retorna novo accessToken', async () => {
+    (adminAuthService.refresh as jest.Mock).mockResolvedValue({
+      accessToken: 'new-access-token',
+      refreshToken: 'new-refresh-token',
+    });
+
+    const reply = createReply();
+    reply.jwtSign = jest.fn().mockResolvedValue('new-access-token');
+    const request = createRequest({ cookies: { admin_refresh_token: 'existing-refresh' } });
+
+    const controller = new AdminAuthController();
+    await controller.refresh(request as any, reply as any);
+
+    expect(adminAuthService.refresh).toHaveBeenCalledWith(
+      'existing-refresh',
+      expect.any(Function),
+      expect.any(Function),
+    );
+    expect(reply.setCookie).toHaveBeenCalledWith(
+      'admin_refresh_token',
+      'new-refresh-token',
+      expect.objectContaining({ httpOnly: true, path: '/admin/auth' }),
+    );
+    const body = (reply.send as jest.Mock).mock.calls[0][0];
+    expect(body).not.toHaveProperty('refreshToken');
+  });
+
+  it('retorna 401 quando cookie admin_refresh_token ausente', async () => {
+    const reply = createReply();
+    const request = createRequest({ cookies: {} });
+
+    const controller = new AdminAuthController();
+    await controller.refresh(request as any, reply as any);
+
+    expect(reply.status).toHaveBeenCalledWith(401);
+    expect(adminAuthService.refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminAuthController.logout', () => {
+  it('revoga token do cookie e apaga o cookie', async () => {
+    (adminAuthService.logout as jest.Mock).mockResolvedValue(undefined);
+
+    const reply = createReply();
+    const request = createRequest({ cookies: { admin_refresh_token: 'token-to-revoke' } });
+
+    const controller = new AdminAuthController();
+    await controller.logout(request as any, reply as any);
+
+    expect(adminAuthService.logout).toHaveBeenCalledWith(
+      'token-to-revoke',
+      expect.any(Function),
+    );
+    expect(reply.clearCookie).toHaveBeenCalledWith('admin_refresh_token', expect.objectContaining({ path: '/admin/auth' }));
+  });
+});

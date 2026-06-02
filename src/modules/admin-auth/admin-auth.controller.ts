@@ -1,7 +1,15 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { adminAuthService } from './admin-auth.service';
-import { LoginInput, RefreshInput } from './admin-auth.schema';
+import { LoginInput } from './admin-auth.schema';
 import { AdminJwtPayload } from '../../middlewares/verify-admin-jwt';
+
+const COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'lax' as const,
+  path: '/admin/auth',
+  maxAge: 7 * 24 * 60 * 60,
+};
 
 export class AdminAuthController {
   async login(request: FastifyRequest<{ Body: LoginInput }>, reply: FastifyReply): Promise<void> {
@@ -15,11 +23,16 @@ export class AdminAuthController {
       ipAddress,
     );
 
-    reply.status(200).send(result);
+    reply.setCookie('admin_refresh_token', result.refreshToken, COOKIE_OPTIONS);
+    reply.status(200).send({ accessToken: result.accessToken, admin: result.admin });
   }
 
-  async refresh(request: FastifyRequest<{ Body: RefreshInput }>, reply: FastifyReply): Promise<void> {
-    const { refreshToken } = request.body;
+  async refresh(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+    const refreshToken = request.cookies['admin_refresh_token'];
+    if (!refreshToken) {
+      reply.status(401).send({ message: 'Refresh token não encontrado.' });
+      return;
+    }
 
     const result = await adminAuthService.refresh(
       refreshToken,
@@ -27,7 +40,8 @@ export class AdminAuthController {
       (token) => request.server.jwt.verify(token),
     );
 
-    reply.status(200).send(result);
+    reply.setCookie('admin_refresh_token', result.refreshToken, COOKIE_OPTIONS);
+    reply.status(200).send({ accessToken: result.accessToken });
   }
 
   async getMe(request: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -36,11 +50,12 @@ export class AdminAuthController {
     reply.status(200).send(admin);
   }
 
-  async logout(request: FastifyRequest<{ Body: Partial<RefreshInput> }>, reply: FastifyReply): Promise<void> {
-    const { refreshToken } = request.body ?? {};
+  async logout(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+    const refreshToken = request.cookies['admin_refresh_token'];
     if (refreshToken) {
       await adminAuthService.logout(refreshToken, (token) => request.server.jwt.verify(token));
     }
+    reply.clearCookie('admin_refresh_token', { path: COOKIE_OPTIONS.path });
     reply.status(200).send({ message: 'Logout realizado' });
   }
 }

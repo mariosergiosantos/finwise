@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, setAccessToken, tryRefresh } from "@/lib/api";
 
 export interface User {
   id: string;
@@ -61,28 +61,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    const token = localStorage.getItem('finwise-token');
-    if (token) {
-      api.get<User>('/auth/me')
-        .then(userData => {
+    tryRefresh().then(async (token) => {
+      if (token) {
+        try {
+          const userData = await api.get<User>('/auth/me');
           setUser(userData);
-        })
-        .catch(() => {
-          localStorage.removeItem('finwise-token');
-          localStorage.removeItem('finwise-refresh-token');
-          setUser(null);
-        })
-        .finally(() => {
-          setLoading(false);
-        });
-    } else {
+        } catch {
+          setAccessToken(null);
+        }
+      }
       setLoading(false);
-    }
+    });
   }, []);
 
-  // Escuta logout programático disparado por api.ts quando o refresh falha
   useEffect(() => {
     const onLogout = () => {
+      setAccessToken(null);
       queryClient.clear();
       setUser(null);
     };
@@ -91,23 +85,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   const signIn = async (credentials: Credentials) => {
-    const { token, refreshToken } = await api.post<{ token: string; refreshToken: string }>(
-      '/auth/login',
-      credentials
-    );
-    localStorage.setItem('finwise-token', token);
-    localStorage.setItem('finwise-refresh-token', refreshToken);
+    const { token } = await api.post<{ token: string }>('/auth/login', credentials);
+    setAccessToken(token);
     const userData = await api.get<User>('/auth/me');
     setUser(userData);
   };
 
   const signUp = async (credentials: SignUpInput) => {
-    const { token, refreshToken } = await api.post<{ token: string; refreshToken: string }>(
-      '/auth/register',
-      credentials
-    );
-    localStorage.setItem('finwise-token', token);
-    localStorage.setItem('finwise-refresh-token', refreshToken);
+    const { token } = await api.post<{ token: string }>('/auth/register', credentials);
+    setAccessToken(token);
     const userData = await api.get<User>('/auth/me');
     setUser(userData);
   };
@@ -118,16 +104,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
-    const refreshToken = localStorage.getItem('finwise-refresh-token');
-    if (refreshToken) {
-      try {
-        await api.post('/auth/logout', { refreshToken });
-      } catch {
-        // Continua mesmo se a revogação falhar (token pode já ter expirado)
-      }
+    try {
+      await api.post('/auth/logout', {});
+    } catch {
+      // Continua mesmo se a revogação falhar
     }
-    localStorage.removeItem('finwise-token');
-    localStorage.removeItem('finwise-refresh-token');
+    setAccessToken(null);
     queryClient.clear();
     setUser(null);
   };

@@ -20,8 +20,10 @@ export default function CookiePolicy() {
       <h3>2.1 Essenciais (sempre ativos)</h3>
       <ul>
         <li>
-          <code>finwise-token</code> e <code>finwise-refresh-token</code>: tokens de autenticação,
-          armazenados em <code>localStorage</code>. Sem eles você precisa fazer login a cada requisição.
+          <code>refresh_token</code> (cookie <code>HttpOnly</code>, <code>Secure</code>,{" "}
+          <code>SameSite=Lax</code>): token de renovação de sessão, inacessível a JavaScript por
+          segurança. O token de acesso fica apenas em memória durante a navegação. Sem eles você precisa
+          fazer login a cada requisição.
         </li>
         <li>
           <code>sidebar-state</code> (cookie): preserva o estado expandido/colapsado da barra lateral.

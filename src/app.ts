@@ -1,3 +1,4 @@
+import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import jwt from '@fastify/jwt';
@@ -50,6 +51,7 @@ app.register(logContextPlugin);
 app.register(requestLoggerPlugin);
 
 app.register(helmet);
+app.register(cookie);
 
 app.register(jwt, {
   secret: env.JWT_SECRET,
@@ -75,6 +77,7 @@ app.decorate('authenticate', async (request: any, reply: any) => {
 
 app.register(cors, {
   origin: corsOrigin,
+  credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
 });
 

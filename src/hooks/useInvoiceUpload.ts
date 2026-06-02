@@ -39,8 +39,7 @@ export function useInvoiceUpload(): UseInvoiceUploadReturn {
   const [error, setError] = useState<string | null>(null);
 
   const upload = useCallback(async (file: File) => {
-    const token = localStorage.getItem('finwise-token');
-    if (!token) {
+    if (!user) {
       setError('Você precisa estar autenticado para fazer upload de faturas.');
       return;
     }

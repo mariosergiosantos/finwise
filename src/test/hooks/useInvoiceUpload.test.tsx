@@ -28,6 +28,13 @@ describe("useInvoiceUpload", () => {
   });
 
   it("blocks upload when there is no auth token", async () => {
+    vi.mocked(useAuth).mockReturnValue({
+      user: null,
+      loading: false,
+      signIn: vi.fn(),
+      signUp: vi.fn(),
+      signOut: vi.fn(),
+    });
     const file = new File(["invoice"], "invoice.pdf", { type: "application/pdf" });
     const { result } = renderHook(() => useInvoiceUpload());
 
@@ -62,7 +69,6 @@ describe("useInvoiceUpload", () => {
       ],
     };
 
-    localStorage.setItem("finwise-token", "token");
     vi.mocked(api.upload).mockResolvedValue(response);
 
     const { result } = renderHook(() => useInvoiceUpload());
@@ -84,7 +90,6 @@ describe("useInvoiceUpload", () => {
   it("surfaces API failures", async () => {
     const file = new File(["invoice"], "invoice.csv", { type: "text/csv" });
 
-    localStorage.setItem("finwise-token", "token");
     vi.mocked(api.upload).mockRejectedValue(new Error("Falha ao processar"));
 
     const { result } = renderHook(() => useInvoiceUpload());
@@ -102,7 +107,6 @@ describe("useInvoiceUpload", () => {
   it("resets local state", async () => {
     const file = new File(["invoice"], "invoice.pdf", { type: "application/pdf" });
 
-    localStorage.setItem("finwise-token", "token");
     vi.mocked(api.upload).mockResolvedValue({
       fileName: "invoice.pdf",
       totalFound: 1,

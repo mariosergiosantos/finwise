@@ -9,24 +9,24 @@ describe("api", () => {
   beforeEach(() => {
     fetchMock.mockReset();
     dispatchEventSpy.mockClear();
-    localStorage.clear();
     vi.resetModules();
   });
 
   it("sends auth headers and parses json responses", async () => {
-    localStorage.setItem("admin-token", "access-token");
     fetchMock.mockResolvedValueOnce({
       ok: true,
       status: 200,
       json: () => Promise.resolve({ ok: true }),
     });
-    const { api } = await import("./api");
+    const { api, setAccessToken } = await import("./api");
+    setAccessToken("access-token");
 
     await expect(api.get("/plans")).resolves.toEqual({ ok: true });
 
     expect(fetchMock).toHaveBeenCalledWith(
       "http://localhost:4001/plans",
       expect.objectContaining({
+        credentials: "include",
         headers: expect.objectContaining({
           Authorization: "Bearer access-token",
           "Content-Type": "application/json",
@@ -83,14 +83,12 @@ describe("api", () => {
   });
 
   it("refreshes the token once and retries the original request", async () => {
-    localStorage.setItem("admin-token", "old-token");
-    localStorage.setItem("admin-refresh-token", "refresh-token");
     fetchMock
       .mockResolvedValueOnce({ ok: false, status: 401, json: () => Promise.resolve({}) })
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        json: () => Promise.resolve({ accessToken: "new-token", refreshToken: "new-refresh" }),
+        json: () => Promise.resolve({ accessToken: "new-token" }),
       })
       .mockResolvedValueOnce({
         ok: true,
@@ -101,8 +99,6 @@ describe("api", () => {
 
     await expect(api.get("/plans")).resolves.toEqual({ data: [] });
 
-    expect(localStorage.getItem("admin-token")).toBe("new-token");
-    expect(localStorage.getItem("admin-refresh-token")).toBe("new-refresh");
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock).toHaveBeenNthCalledWith(
       3,
@@ -114,8 +110,6 @@ describe("api", () => {
   });
 
   it("queues concurrent 401 responses behind a single refresh", async () => {
-    localStorage.setItem("admin-token", "old-token");
-    localStorage.setItem("admin-refresh-token", "refresh-token");
     fetchMock
       .mockResolvedValueOnce({ ok: false, status: 401, json: () => Promise.resolve({}) })
       .mockResolvedValueOnce({ ok: false, status: 401, json: () => Promise.resolve({}) })
@@ -141,12 +135,9 @@ describe("api", () => {
     );
 
     expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/admin/auth/refresh"))).toHaveLength(1);
-    expect(localStorage.getItem("admin-token")).toBe("queued-token");
   });
 
-  it("clears auth storage and emits logout when refresh fails", async () => {
-    localStorage.setItem("admin-token", "old-token");
-    localStorage.setItem("admin-refresh-token", "refresh-token");
+  it("dispatches logout event and throws when refresh fails", async () => {
     fetchMock
       .mockResolvedValueOnce({ ok: false, status: 401, json: () => Promise.resolve({}) })
       .mockResolvedValueOnce({ ok: false, status: 401, json: () => Promise.resolve({ message: "refresh failed" }) });
@@ -154,8 +145,6 @@ describe("api", () => {
 
     await expect(api.get("/plans")).rejects.toThrow(/expirada/i);
 
-    expect(localStorage.getItem("admin-token")).toBeNull();
-    expect(localStorage.getItem("admin-refresh-token")).toBeNull();
     expect(dispatchEventSpy).toHaveBeenCalledWith(expect.objectContaining({ type: "admin-auth:logout" }));
   });
 });

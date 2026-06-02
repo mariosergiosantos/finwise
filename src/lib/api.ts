@@ -1,30 +1,35 @@
 const API_URL = import.meta.env.VITE_ADMIN_API_URL ?? 'http://localhost:4001';
 
+let accessToken: string | null = null;
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+}
+
 let isRefreshing = false;
 let refreshQueue: ((token: string | null) => void)[] = [];
 
-async function tryRefresh(): Promise<string | null> {
-  const refreshToken = localStorage.getItem('admin-refresh-token');
-  if (!refreshToken) return null;
-
+export async function tryRefresh(): Promise<string | null> {
   try {
     const res = await fetch(`${API_URL}/admin/auth/refresh`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
+      credentials: 'include',
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      setAccessToken(null);
+      return null;
+    }
     const data = await res.json();
-    localStorage.setItem('admin-token', data.accessToken);
-    localStorage.setItem('admin-refresh-token', data.refreshToken);
+    setAccessToken(data.accessToken as string);
     return data.accessToken as string;
   } catch {
+    setAccessToken(null);
     return null;
   }
 }
 
 async function request<T>(path: string, options: RequestInit = {}, overrideToken?: string): Promise<T> {
-  const token = overrideToken ?? localStorage.getItem('admin-token');
+  const token = overrideToken ?? accessToken;
   const headers = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -33,6 +38,7 @@ async function request<T>(path: string, options: RequestInit = {}, overrideToken
 
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
+    credentials: 'include',
     headers,
   });
 
@@ -69,8 +75,6 @@ async function request<T>(path: string, options: RequestInit = {}, overrideToken
       return request<T>(path, options, newToken);
     }
 
-    localStorage.removeItem('admin-token');
-    localStorage.removeItem('admin-refresh-token');
     window.dispatchEvent(new Event('admin-auth:logout'));
     throw new Error('Sessão expirada. Faça login novamente.');
   }

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, setAccessToken, tryRefresh } from "@/lib/api";
 
 export interface AdminUser {
   id: string;
@@ -33,23 +33,22 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    const token = localStorage.getItem('admin-token');
-    if (token) {
-      api.get<AdminUser>('/admin/auth/me')
-        .then(setAdmin)
-        .catch(() => {
-          localStorage.removeItem('admin-token');
-          localStorage.removeItem('admin-refresh-token');
-          setAdmin(null);
-        })
-        .finally(() => setLoading(false));
-    } else {
+    tryRefresh().then(async (token) => {
+      if (token) {
+        try {
+          const adminData = await api.get<AdminUser>('/admin/auth/me');
+          setAdmin(adminData);
+        } catch {
+          setAccessToken(null);
+        }
+      }
       setLoading(false);
-    }
+    });
   }, []);
 
   useEffect(() => {
     const onLogout = () => {
+      setAccessToken(null);
       queryClient.clear();
       setAdmin(null);
     };
@@ -58,14 +57,11 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   const login = async (email: string, password: string) => {
-    const { accessToken, refreshToken } = await api.post<{
-      accessToken: string;
-      refreshToken: string;
-      admin: AdminUser;
-    }>('/admin/auth/login', { email, password });
-
-    localStorage.setItem('admin-token', accessToken);
-    localStorage.setItem('admin-refresh-token', refreshToken);
+    const { accessToken } = await api.post<{ accessToken: string; admin: AdminUser }>(
+      '/admin/auth/login',
+      { email, password },
+    );
+    setAccessToken(accessToken);
     const adminData = await api.get<AdminUser>('/admin/auth/me');
     setAdmin(adminData);
   };
@@ -76,16 +72,12 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
-    const refreshToken = localStorage.getItem('admin-refresh-token');
-    if (refreshToken) {
-      try {
-        await api.post('/admin/auth/logout', { refreshToken });
-      } catch {
-        // Continua mesmo se a revogação falhar
-      }
+    try {
+      await api.post('/admin/auth/logout', {});
+    } catch {
+      // Continua mesmo se a revogação falhar
     }
-    localStorage.removeItem('admin-token');
-    localStorage.removeItem('admin-refresh-token');
+    setAccessToken(null);
     queryClient.clear();
     setAdmin(null);
   };

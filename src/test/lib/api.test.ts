@@ -31,11 +31,23 @@ describe("api.get", () => {
       expect.stringContaining("/test"),
       expect.objectContaining({
         method: "GET",
-        credentials: "include",
+        credentials: "same-origin",
         headers: expect.objectContaining({ Authorization: "Bearer test-token" }),
       })
     );
     expect(result).toEqual({ id: 1 });
+  });
+
+  it("rotas não-auth usam same-origin; rotas /auth usam include", async () => {
+    setAccessToken("test-token");
+    global.fetch = mockFetch(200, { ok: true });
+
+    await api.get("/transactions");
+    await api.get("/auth/me");
+
+    const calls = (global.fetch as ReturnType<typeof vi.fn>).mock.calls;
+    expect(calls[0][1].credentials).toBe("same-origin");
+    expect(calls[1][1].credentials).toBe("include");
   });
 
   it("envia GET sem Authorization quando não há token", async () => {
@@ -45,7 +57,7 @@ describe("api.get", () => {
 
     const [, options] = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(options.headers?.Authorization).toBeUndefined();
-    expect(options.credentials).toBe("include");
+    expect(options.credentials).toBe("same-origin");
   });
 
   it("retorna objeto vazio para 204 No Content", async () => {
@@ -63,7 +75,7 @@ describe("api.get", () => {
 });
 
 describe("api.post", () => {
-  it("envia POST com body JSON e credentials:include", async () => {
+  it("envia POST com body JSON (rota não-auth usa same-origin)", async () => {
     global.fetch = mockFetch(201, { id: 42 });
 
     await api.post("/items", { name: "test" });
@@ -72,7 +84,7 @@ describe("api.post", () => {
       expect.any(String),
       expect.objectContaining({
         method: "POST",
-        credentials: "include",
+        credentials: "same-origin",
         body: JSON.stringify({ name: "test" }),
         headers: expect.objectContaining({ "Content-Type": "application/json" }),
       })
@@ -189,7 +201,7 @@ describe("api — 401 token refresh", () => {
 });
 
 describe("api.upload", () => {
-  it("envia FormData POST com credentials:include", async () => {
+  it("envia FormData POST com Authorization (sem credentials — rota não-auth)", async () => {
     setAccessToken("tok");
     global.fetch = mockFetch(200, { parsed: [] });
 
@@ -198,7 +210,7 @@ describe("api.upload", () => {
 
     const [, options] = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(options.method).toBe("POST");
-    expect(options.credentials).toBe("include");
+    expect(options.credentials).toBeUndefined();
     expect(options.body).toBeInstanceOf(FormData);
     expect(options.headers?.Authorization).toBe("Bearer tok");
   });

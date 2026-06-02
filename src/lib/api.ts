@@ -36,9 +36,12 @@ async function request<T>(path: string, options: RequestInit = {}, overrideToken
     ...options.headers,
   };
 
+  // Só as rotas /auth lidam com o cookie de refresh (Path=/auth). As demais usam
+  // apenas o Authorization header; enviar credentials a elas quebraria o CORS,
+  // pois esses serviços não respondem com Access-Control-Allow-Credentials: true.
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
-    credentials: 'include',
+    credentials: path.startsWith('/auth') ? 'include' : 'same-origin',
     headers,
   });
 
@@ -104,7 +107,6 @@ export const api = {
     const response = await fetch(`${API_URL}${path}`, {
       method: 'POST',
       body: formData,
-      credentials: 'include',
       headers: {
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
@@ -116,7 +118,6 @@ export const api = {
         const retry = await fetch(`${API_URL}${path}`, {
           method: 'POST',
           body: formData,
-          credentials: 'include',
           headers: { Authorization: `Bearer ${newToken}` },
         });
         const retryData = await retry.json();

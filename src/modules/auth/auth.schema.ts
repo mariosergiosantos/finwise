@@ -18,10 +18,6 @@ export const loginSchema = z.object({
   password: z.string().describe('Senha do usuario'),
 });
 
-export const refreshSchema = z.object({});
-
-export const logoutSchema = z.object({});
-
 export const updateMeSchema = z.object({
   displayName: z.string().min(1).max(100).optional().describe('Nome de exibicao'),
 });

@@ -96,7 +96,7 @@ export class AuthController {
     if (refreshToken) {
       await authService.revokeRefreshToken(refreshToken);
     }
-    reply.clearCookie('refresh_token', { path: '/auth' });
+    reply.clearCookie('refresh_token', { path: COOKIE_OPTIONS.path });
     return reply.status(204).send();
   }
 

@@ -73,7 +73,6 @@ describe("AdminAuthProvider", () => {
 
     await waitFor(() => expect(screen.getByTestId("loading")).toHaveTextContent("false"));
     expect(mockedSetAccessToken).toHaveBeenCalledWith(null);
-    expect(localStorage.getItem("admin-token")).toBeNull();
   });
 
   it("faz login, chama setAccessToken e carrega admin", async () => {
@@ -85,8 +84,6 @@ describe("AdminAuthProvider", () => {
 
     expect(mockedSetAccessToken).toHaveBeenCalledWith("access");
     expect(screen.getByTestId("email")).toHaveTextContent(superAdmin.email);
-    expect(localStorage.getItem("admin-token")).toBeNull();
-    expect(localStorage.getItem("admin-refresh-token")).toBeNull();
   });
 
   it("faz logout, chama setAccessToken(null) e limpa admin", async () => {

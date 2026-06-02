@@ -63,7 +63,7 @@ describe('Jornada: cadastro e login', () => {
     expect(res.json()).toMatchObject({ message: 'User already exists.' });
   });
 
-  it('faz login com sucesso e retorna tokens', async () => {
+  it('faz login com sucesso e retorna token — refresh via cookie', async () => {
     const user = await registerUser(app);
     const res = await app.inject({
       method: 'POST',
@@ -72,7 +72,12 @@ describe('Jornada: cadastro e login', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toHaveProperty('token');
-    expect(res.json()).toHaveProperty('refreshToken');
+    expect(res.json()).not.toHaveProperty('refreshToken');
+    const cookieHeader = res.headers['set-cookie'] as string | string[];
+    const cookieStr = Array.isArray(cookieHeader) ? cookieHeader[0] : cookieHeader;
+    expect(cookieStr).toContain('refresh_token=');
+    expect(cookieStr).toContain('HttpOnly');
+    expect(cookieStr).toContain('Path=/auth');
   });
 
   it('rejeita login com senha incorreta (400)', async () => {
@@ -94,35 +99,49 @@ describe('Jornada: rotação de refresh token e logout', () => {
     const refreshed = await app.inject({
       method: 'POST',
       url: '/auth/refresh',
-      payload: { refreshToken: user.refreshToken },
+      headers: { Cookie: `refresh_token=${user.refreshTokenCookie}` },
     });
     expect(refreshed.statusCode).toBe(200);
-    const newRefresh = refreshed.json().refreshToken as string;
-    expect(newRefresh).not.toBe(user.refreshToken);
+    expect(refreshed.json()).toHaveProperty('token');
+    expect(refreshed.json()).not.toHaveProperty('refreshToken');
+
+    const newCookieHeader = refreshed.headers['set-cookie'] as string | string[];
+    const newCookieStr = Array.isArray(newCookieHeader) ? newCookieHeader[0] : newCookieHeader;
+    const newRefreshMatch = newCookieStr.match(/refresh_token=([^;]+)/);
+    const newRefreshToken = newRefreshMatch?.[1] ?? '';
+    expect(newRefreshToken).not.toBe(user.refreshTokenCookie);
 
     const reuseOld = await app.inject({
       method: 'POST',
       url: '/auth/refresh',
-      payload: { refreshToken: user.refreshToken },
+      headers: { Cookie: `refresh_token=${user.refreshTokenCookie}` },
     });
     expect(reuseOld.statusCode).toBe(401);
   });
 
-  it('logout revoga o refresh token', async () => {
+  it('logout revoga o refresh token e apaga o cookie', async () => {
     const user = await registerUser(app);
 
     const logout = await app.inject({
       method: 'POST',
       url: '/auth/logout',
-      payload: { refreshToken: user.refreshToken },
+      headers: { Cookie: `refresh_token=${user.refreshTokenCookie}` },
     });
     expect(logout.statusCode).toBe(204);
+    const logoutCookie = logout.headers['set-cookie'] as string | string[];
+    const logoutCookieStr = Array.isArray(logoutCookie) ? logoutCookie[0] : logoutCookie;
+    expect(logoutCookieStr).toMatch(/Max-Age=0|Expires=.*1970/);
 
     const afterLogout = await app.inject({
       method: 'POST',
       url: '/auth/refresh',
-      payload: { refreshToken: user.refreshToken },
+      headers: { Cookie: `refresh_token=${user.refreshTokenCookie}` },
     });
     expect(afterLogout.statusCode).toBe(401);
+  });
+
+  it('retorna 401 para refresh sem cookie', async () => {
+    const res = await app.inject({ method: 'POST', url: '/auth/refresh' });
+    expect(res.statusCode).toBe(401);
   });
 });

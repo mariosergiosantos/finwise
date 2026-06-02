@@ -12,7 +12,7 @@ export type RegisteredUser = {
   email: string;
   password: string;
   token: string;
-  refreshToken: string;
+  refreshTokenCookie: string; // valor bruto do cookie para uso em headers Cookie
 };
 
 export async function registerUser(
@@ -38,8 +38,13 @@ export async function registerUser(
     throw new Error(`registerUser falhou: ${response.statusCode} ${response.body}`);
   }
 
-  const body = response.json() as { userId: string; token: string; refreshToken: string };
-  return { userId: body.userId, email, password, token: body.token, refreshToken: body.refreshToken };
+  const body = response.json() as { userId: string; token: string };
+  const setCookieHeader = response.headers['set-cookie'];
+  const cookieStr = Array.isArray(setCookieHeader) ? setCookieHeader[0] : (setCookieHeader ?? '');
+  const match = cookieStr.match(/refresh_token=([^;]+)/);
+  const refreshTokenCookie = match?.[1] ?? '';
+
+  return { userId: body.userId, email, password, token: body.token, refreshTokenCookie };
 }
 
 export function authHeader(token: string): { authorization: string } {

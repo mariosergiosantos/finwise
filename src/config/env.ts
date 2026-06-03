@@ -6,10 +6,10 @@ dotenv.config({ quiet: true });
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().default(3005),
-  DATABASE_URL: z.string().url(),
+  DATABASE_URL: z.url(),
   JWT_SECRET: z.string().min(32),
-  SERVICE_TOKEN: z.string().min(16).default('service-token-0123456789'),
-  CORS_ORIGIN: z.string().min(1).default('*'),
+  SERVICE_TOKEN: z.string().min(16),
+  CORS_ORIGIN: z.string().min(1),
 });
 
 const parsed = envSchema.safeParse(process.env);

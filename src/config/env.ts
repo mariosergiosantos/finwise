@@ -9,11 +9,11 @@ const envSchema = z.object({
   DATABASE_URL: z.url(),
   JWT_SECRET: z.string().min(32),
   SERVICE_TOKEN: z.string().min(16),
-  REDIS_URL: z.url().default('redis://localhost:6379'),
-  CORS_ORIGIN: z.string().min(1).default('*'),
-  BILLING_SERVICE_URL: z.url().default('http://localhost:3003'),
-  AUTH_SERVICE_URL: z.url().default('http://localhost:3001'),
-  AI_SERVICE_URL: z.url().default('http://localhost:3004'),
+  REDIS_URL: z.url(),
+  CORS_ORIGIN: z.string().min(1),
+  BILLING_SERVICE_URL: z.url(),
+  AUTH_SERVICE_URL: z.url(),
+  AI_SERVICE_URL: z.url(),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

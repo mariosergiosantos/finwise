@@ -28,7 +28,7 @@ export async function tryRefresh(): Promise<string | null> {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}, overrideToken?: string): Promise<T> {
+async function request<T>(path: string, options: RequestInit = {}, overrideToken?: string, isRetry = false): Promise<T> {
   const token = overrideToken ?? accessToken;
   const headers = {
     'Content-Type': 'application/json',
@@ -50,6 +50,14 @@ async function request<T>(path: string, options: RequestInit = {}, overrideToken
   }
 
   if (response.status === 401) {
+    // Já retentamos uma vez com um token recém-renovado e ainda recebemos 401:
+    // não dispare outro refresh (evita loop infinito de refresh→401→refresh).
+    if (isRetry) {
+      setAccessToken(null);
+      window.dispatchEvent(new Event('auth:logout'));
+      throw new Error('Sessão expirada. Faça login novamente.');
+    }
+
     if (isRefreshing) {
       return new Promise<T>((resolve, reject) => {
         refreshQueue.push(async (newToken) => {
@@ -58,7 +66,7 @@ async function request<T>(path: string, options: RequestInit = {}, overrideToken
             return;
           }
           try {
-            resolve(await request<T>(path, options, newToken));
+            resolve(await request<T>(path, options, newToken, true));
           } catch (err) {
             reject(err);
           }
@@ -75,7 +83,7 @@ async function request<T>(path: string, options: RequestInit = {}, overrideToken
     queue.forEach(cb => cb(newToken));
 
     if (newToken) {
-      return request<T>(path, options, newToken);
+      return request<T>(path, options, newToken, true);
     }
 
     window.dispatchEvent(new Event('auth:logout'));

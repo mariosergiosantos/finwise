@@ -140,6 +140,32 @@ describe("api — 401 token refresh", () => {
     expect(refreshCall![1].body).toBeUndefined();
   });
 
+  it("não entra em loop infinito quando 401 persiste mesmo após refresh bem-sucedido", async () => {
+    setAccessToken("old-token");
+
+    const logoutSpy = vi.fn();
+    window.addEventListener("auth:logout", logoutSpy);
+
+    // /auth/refresh sempre renova com sucesso, mas a rota protegida nunca aceita
+    // o token: sem o guard de retry único isso recairia em refresh→401→refresh.
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.includes("/auth/refresh")) {
+        return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ token: "new-token" }) });
+      }
+      return Promise.resolve({ status: 401, ok: false, json: () => Promise.resolve({}) });
+    });
+
+    await expect(api.get("/protected")).rejects.toThrow("Sessão expirada");
+    expect(logoutSpy).toHaveBeenCalled();
+
+    const refreshCalls = (global.fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) =>
+      String(url).includes("/auth/refresh")
+    );
+    expect(refreshCalls).toHaveLength(1);
+
+    window.removeEventListener("auth:logout", logoutSpy);
+  });
+
   it("dispara auth:logout e lança erro quando refresh falha", async () => {
     setAccessToken("old-token");
 

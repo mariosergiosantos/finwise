@@ -6,12 +6,12 @@ dotenv.config({ quiet: true });
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
   PORT: z.coerce.number().default(3003),
-  DATABASE_URL: z.string().url(),
+  DATABASE_URL: z.url(),
   JWT_SECRET: z.string().min(32),
   SERVICE_TOKEN: z.string().min(16),
-  REDIS_URL: z.string().url().default('redis://localhost:6379'),
-  CORS_ORIGIN: z.string().min(1).default('*'),
-  AUTH_SERVICE_URL: z.string().url().default('http://localhost:3001'),
+  REDIS_URL: z.url(),
+  CORS_ORIGIN: z.string().min(1),
+  AUTH_SERVICE_URL: z.url(),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

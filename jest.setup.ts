@@ -4,6 +4,7 @@ process.env.DATABASE_URL ??= 'postgresql://postgres:postgres@localhost:5432/finw
 process.env.ENCRYPTION_KEY ??= '01234567890123456789012345678901';
 process.env.GEMINI_API_KEY ??= 'test-gemini-api-key';
 process.env.JWT_SECRET ??= 'test-jwt-secret-01234567890123456789';
+process.env.SERVICE_TOKEN ??= 'service-token-0123456789';
 process.env.OLLAMA_HOST ??= 'http://localhost:11434';
 process.env.OLLAMA_MODEL ??= 'llama3';
 process.env.AI_PROVIDERS ??= 'gemini,ollama';

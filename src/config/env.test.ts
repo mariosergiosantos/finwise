@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { envSchema } from './env';
 
 describe('env module', () => {
   it('should throw when ENCRYPTION_KEY is invalid at module load time', () => {
@@ -33,97 +33,62 @@ describe('env', () => {
   });
 
   describe('envSchema validation', () => {
-    const envSchema = z.object({
-      NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-      PORT: z.coerce.number().default(3333),
-      DATABASE_URL: z.string().url(),
-      JWT_SECRET: z.string().min(32),
-      ENCRYPTION_KEY: z.string().length(32),
-      GEMINI_API_KEY: z.string().min(1).default('dummykeystring'),
-      OLLAMA_HOST: z.string().url().default('http://localhost:11434'),
-      OLLAMA_MODEL: z.string().min(1).default('llama3'),
-      REDIS_URL: z.string().url().default('redis://localhost:6379'),
-      CORS_ORIGIN: z.string().min(1).default('*'),
+    // Baseline minimo valido contra o schema REAL exportado por ./env.
+    // Inclui apenas o que e obrigatorio sem default: secrets e CORS_ORIGIN.
+    const validEnv = {
+      DATABASE_URL: 'postgresql://localhost/test',
+      JWT_SECRET: 'test-jwt-secret-01234567890123456789',
+      ENCRYPTION_KEY: '01234567890123456789012345678901',
+      GEMINI_API_KEY: 'test-gemini-key',
+      CORS_ORIGIN: 'http://localhost:5173',
+      SERVICE_TOKEN: 'service-token-0123456789',
+    };
+
+    it('valida um ambiente completo', () => {
+      expect(envSchema.safeParse(validEnv).success).toBe(true);
     });
 
-    it('should validate valid environment variables', () => {
-      process.env = {
-        NODE_ENV: 'test',
-        PORT: '3333',
-        DATABASE_URL: 'postgresql://localhost/test',
-        JWT_SECRET: 'test-jwt-secret-01234567890123456789',
-        ENCRYPTION_KEY: '01234567890123456789012345678901',
-        GEMINI_API_KEY: 'test-gemini-key',
-        OLLAMA_HOST: 'http://localhost:11434',
-        OLLAMA_MODEL: 'llama3',
-        CORS_ORIGIN: 'http://localhost:5173',
-      };
-
-      const result = envSchema.safeParse(process.env);
-      expect(result.success).toBe(true);
-    });
-
-    it('should use default values when optional vars are missing', () => {
-      process.env = {
-        DATABASE_URL: 'postgresql://localhost/test',
-        ENCRYPTION_KEY: '01234567890123456789012345678901',
-        JWT_SECRET: 'test-jwt-secret-01234567890123456789',
-      };
-
-      const result = envSchema.safeParse(process.env);
+    it('aplica defaults apenas para variaveis realmente opcionais', () => {
+      const result = envSchema.safeParse(validEnv);
       expect(result.success).toBe(true);
       if (result.success) {
         expect(result.data.NODE_ENV).toBe('development');
         expect(result.data.PORT).toBe(3333);
-        expect(result.data.CORS_ORIGIN).toBe('*');
+        expect(result.data.OLLAMA_MODEL).toBe('llama3');
+        expect(result.data.REDIS_URL).toBe('redis://localhost:6379');
       }
     });
 
-    it('should fail when ENCRYPTION_KEY is not 32 characters', () => {
-      process.env = {
-        DATABASE_URL: 'postgresql://localhost/test',
-        ENCRYPTION_KEY: 'short-key',
-        JWT_SECRET: 'test-jwt-secret-01234567890123456789',
-      };
-
-      const result = envSchema.safeParse(process.env);
-      expect(result.success).toBe(false);
+    it('exige CORS_ORIGIN (sem default permissivo)', () => {
+      const { CORS_ORIGIN, ...rest } = validEnv;
+      expect(envSchema.safeParse(rest).success).toBe(false);
     });
 
-    it('should fail when JWT_SECRET is missing', () => {
-      process.env = {
-        DATABASE_URL: 'postgresql://localhost/test',
-        ENCRYPTION_KEY: '01234567890123456789012345678901',
-      };
-
-      const result = envSchema.safeParse(process.env);
-      expect(result.success).toBe(false);
+    it('exige GEMINI_API_KEY (sem default dummy)', () => {
+      const { GEMINI_API_KEY, ...rest } = validEnv;
+      expect(envSchema.safeParse(rest).success).toBe(false);
     });
 
-    it('should fail when OLLAMA_HOST is invalid URL', () => {
-      process.env = {
-        DATABASE_URL: 'postgresql://localhost/test',
-        ENCRYPTION_KEY: '01234567890123456789012345678901',
-        JWT_SECRET: 'test-jwt-secret-01234567890123456789',
-        OLLAMA_HOST: 'not-a-url',
-      };
-
-      const result = envSchema.safeParse(process.env);
-      expect(result.success).toBe(false);
+    it('exige SERVICE_TOKEN com no minimo 16 caracteres', () => {
+      const { SERVICE_TOKEN, ...rest } = validEnv;
+      expect(envSchema.safeParse(rest).success).toBe(false);
+      expect(envSchema.safeParse({ ...validEnv, SERVICE_TOKEN: 'curto' }).success).toBe(false);
     });
 
-    it('should accept valid NODE_ENV values', () => {
-      const validEnvs = ['development', 'test', 'production'] as const;
+    it('falha quando ENCRYPTION_KEY nao tem 32 caracteres', () => {
+      expect(envSchema.safeParse({ ...validEnv, ENCRYPTION_KEY: 'short-key' }).success).toBe(false);
+    });
+
+    it('falha quando JWT_SECRET esta ausente', () => {
+      const { JWT_SECRET, ...rest } = validEnv;
+      expect(envSchema.safeParse(rest).success).toBe(false);
+    });
+
+    it('aceita valores validos de NODE_ENV', () => {
+      const validEnvs = ['development', 'test', 'integration-test', 'production'] as const;
 
       validEnvs.forEach((nodeEnv) => {
-        process.env = {
-          NODE_ENV: nodeEnv,
-          DATABASE_URL: 'postgresql://localhost/test',
-          ENCRYPTION_KEY: '01234567890123456789012345678901',
-          JWT_SECRET: 'test-jwt-secret-01234567890123456789',
-        };
-
-        const result = envSchema.safeParse(process.env);
+        const result = envSchema.safeParse({ ...validEnv, NODE_ENV: nodeEnv });
         expect(result.success).toBe(true);
         if (result.success) {
           expect(result.data.NODE_ENV).toBe(nodeEnv);
@@ -131,27 +96,12 @@ describe('env', () => {
       });
     });
 
-    it('should reject invalid NODE_ENV values', () => {
-      process.env = {
-        NODE_ENV: 'invalid',
-        DATABASE_URL: 'postgresql://localhost/test',
-        ENCRYPTION_KEY: '01234567890123456789012345678901',
-        JWT_SECRET: 'test-jwt-secret-01234567890123456789',
-      };
-
-      const result = envSchema.safeParse(process.env);
-      expect(result.success).toBe(false);
+    it('rejeita valores invalidos de NODE_ENV', () => {
+      expect(envSchema.safeParse({ ...validEnv, NODE_ENV: 'invalid' }).success).toBe(false);
     });
 
-    it('should coerce PORT to number', () => {
-      process.env = {
-        PORT: '8080',
-        DATABASE_URL: 'postgresql://localhost/test',
-        ENCRYPTION_KEY: '01234567890123456789012345678901',
-        JWT_SECRET: 'test-jwt-secret-01234567890123456789',
-      };
-
-      const result = envSchema.safeParse(process.env);
+    it('faz coerce de PORT para number', () => {
+      const result = envSchema.safeParse({ ...validEnv, PORT: '8080' });
       expect(result.success).toBe(true);
       if (result.success) {
         expect(result.data.PORT).toBe(8080);

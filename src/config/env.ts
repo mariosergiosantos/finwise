@@ -14,10 +14,10 @@ const booleanFromEnv = z.preprocess((value) => {
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
   PORT: z.coerce.number().default(3006),
-  DATABASE_URL: z.string().url(),
+  DATABASE_URL: z.url(),
   SERVICE_TOKEN: z.string().min(16),
-  REDIS_URL: z.string().url().default('redis://localhost:6379'),
-  CORS_ORIGIN: z.string().min(1).default('*'),
+  REDIS_URL: z.url().default('redis://localhost:6379'),
+  CORS_ORIGIN: z.string().min(1),
   SMTP_HOST: z.string().min(1),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_SECURE: booleanFromEnv.default(false),

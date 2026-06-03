@@ -7,6 +7,7 @@ process.env.REDIS_URL ??= 'redis://localhost:6379';
 process.env.CORS_ORIGIN ??= '*';
 process.env.AUTH_SERVICE_URL ??= 'http://localhost:3001';
 process.env.BILLING_SERVICE_URL ??= 'http://localhost:3003';
+process.env.CORE_FINANCE_SERVICE_URL ??= 'http://localhost:3002';
 process.env.GEMINI_API_KEY ??= 'dummykeyfortests';
 process.env.OLLAMA_HOST ??= 'http://localhost:11434';
 process.env.OLLAMA_MODEL ??= 'llama3';

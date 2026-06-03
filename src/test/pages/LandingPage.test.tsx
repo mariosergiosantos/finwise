@@ -1,7 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import LandingPage from "@/pages/LandingPage";
+
+// A seção de planos cai para os dados estáticos quando a API não responde, que é
+// o conteúdo verificado aqui; mockar evita exigir um QueryClientProvider.
+vi.mock("@/hooks/useBillingPlans", async (importActual) => {
+  const actual = await importActual<typeof import("@/hooks/useBillingPlans")>();
+  return { ...actual, useBillingPlans: () => ({ data: undefined }) };
+});
 
 function renderLanding() {
   return render(

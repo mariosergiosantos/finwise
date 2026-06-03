@@ -61,9 +61,9 @@ beforeEach(() => {
   vi.mocked(useUploadAvatar).mockReturnValue(mutationMock());
   vi.mocked(useBillingPlans).mockReturnValue({
     data: [
-      { id: "p1", name: "Gratuito", type: "FREE", price: 0, description: "", features: [] },
-      { id: "p2", name: "Pro", type: "PRO", price: 29.9, description: "", features: [] },
-      { id: "p3", name: "Família", type: "FAMILY", price: 49.9, description: "", features: [] },
+      { id: "p1", name: "Gratuito", type: "FREE", price: 0, description: "", features: [], highlights: [], marketingFeatures: [] },
+      { id: "p2", name: "Pro", type: "PRO", price: 29.9, description: "", features: [], highlights: [], marketingFeatures: [] },
+      { id: "p3", name: "Família", type: "FAMILY", price: 49.9, description: "", features: [], highlights: [], marketingFeatures: [] },
     ],
     isLoading: false,
   } as any);

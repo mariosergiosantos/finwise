@@ -30,6 +30,6 @@ describe("Páginas legais", () => {
     renderPage(<CookiePolicy />);
     expect(screen.getByRole("heading", { level: 1, name: /pol[ií]tica de cookies/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /essenciais/i })).toBeInTheDocument();
-    expect(screen.getByText(/finwise-token/i)).toBeInTheDocument();
+    expect(screen.getByText(/refresh_token/i)).toBeInTheDocument();
   });
 });

@@ -105,6 +105,13 @@ jobs:
       - name: Build (Vite/TypeScript)
         run: npm run build
 
+      # ── 6b. Budget de bundle (carga inicial gzip) ─────────────────
+      # Mede o JS/CSS do first paint via dist/.vite/manifest.json e falha o job
+      # se ultrapassar o teto (scripts/check-bundle-budget.mjs). Roda após o build
+      # porque depende do manifest gerado em dist/.
+      - name: Budget de bundle (carga inicial gzip)
+        run: npm run budget
+
       # ── 7. Testes unitários + gate de cobertura mínima ────────────
       # O vitest.config.ts define thresholds: statements ≥ 90 %, lines ≥ 90 %.
       # O Vitest sai com código 1 se qualquer threshold não for atingido,

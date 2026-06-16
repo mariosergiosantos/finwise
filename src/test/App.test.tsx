@@ -95,7 +95,7 @@ describe("App routes", () => {
     expect(await screen.findByText("Auth page")).toBeInTheDocument();
   });
 
-  it("renders protected routes for authenticated users", () => {
+  it("renders protected routes for authenticated users", async () => {
     window.history.pushState({}, "", "/analysis");
     vi.mocked(useAuth).mockReturnValue({
       user: { id: "u1", email: "user@test.com" },
@@ -107,10 +107,10 @@ describe("App routes", () => {
 
     render(<App />);
 
-    expect(screen.getByText("Analysis page")).toBeInTheDocument();
+    expect(await screen.findByText("Analysis page")).toBeInTheDocument();
   });
 
-  it("renders the auth route directly", () => {
+  it("renders the auth route directly", async () => {
     window.history.pushState({}, "", "/auth");
     vi.mocked(useAuth).mockReturnValue({
       user: null,
@@ -122,10 +122,10 @@ describe("App routes", () => {
 
     render(<App />);
 
-    expect(screen.getByText("Auth page")).toBeInTheDocument();
+    expect(await screen.findByText("Auth page")).toBeInTheDocument();
   });
 
-  it("renders the not-found route", () => {
+  it("renders the not-found route", async () => {
     window.history.pushState({}, "", "/unknown");
     vi.mocked(useAuth).mockReturnValue({
       user: { id: "u1", email: "user@test.com" },
@@ -137,6 +137,6 @@ describe("App routes", () => {
 
     render(<App />);
 
-    expect(screen.getByText("NotFound page")).toBeInTheDocument();
+    expect(await screen.findByText("NotFound page")).toBeInTheDocument();
   });
 });

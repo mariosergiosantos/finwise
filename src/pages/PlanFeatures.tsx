@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { usePlan, useReplacePlanFeatures } from "@/hooks/usePlans";
@@ -17,12 +17,13 @@ export default function PlanFeaturesPage() {
   const { data: plan, isLoading: planLoading } = usePlan(id!);
   const { data: catalog, isLoading: catalogLoading } = useFeatures();
   const replaceMutation = useReplacePlanFeatures(id!);
-  const [rows, setRows] = useState<Record<string, Row>>({});
+  const [overrides, setOverrides] = useState<Record<string, Row>>({});
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  // Inicializa as linhas a partir do catálogo + features atuais do plano
-  useEffect(() => {
-    if (!catalog || !plan) return;
+  // Baseline derivado do catálogo + features atuais do plano — calculado durante
+  // o render (sem efeito/setState, que dispararia re-renders em cascata).
+  const baseline = useMemo<Record<string, Row>>(() => {
+    if (!catalog || !plan) return {};
     const current = new Map(plan.features.map(f => [f.featureId, f]));
     const next: Record<string, Row> = {};
     for (const feat of catalog) {
@@ -33,14 +34,17 @@ export default function PlanFeaturesPage() {
         limit: existing?.limit ?? null,
       };
     }
-    setRows(next);
+    return next;
   }, [catalog, plan]);
 
+  // As edições do usuário sobrescrevem o baseline.
+  const rows: Record<string, Row> = { ...baseline, ...overrides };
+
   const toggle = (featureId: string, enabled: boolean) =>
-    setRows(r => ({ ...r, [featureId]: { ...r[featureId], enabled } }));
+    setOverrides(o => ({ ...o, [featureId]: { ...(o[featureId] ?? baseline[featureId]), enabled } }));
 
   const setLimit = (featureId: string, value: string) =>
-    setRows(r => ({ ...r, [featureId]: { ...r[featureId], limit: value === "" ? null : Number(value) } }));
+    setOverrides(o => ({ ...o, [featureId]: { ...(o[featureId] ?? baseline[featureId]), limit: value === "" ? null : Number(value) } }));
 
   const handleSave = async () => {
     const features = Object.values(rows)

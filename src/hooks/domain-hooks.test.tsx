@@ -22,6 +22,7 @@ import {
   useUpdatePromotionStatus,
 } from "./usePromotions";
 import { useCouponUsage, useCoupons, useCreateCoupon, useRevokeCoupon } from "./useCoupons";
+import { useCreateFeature, useDeleteFeature, useFeatures, useUpdateFeature } from "./useFeatures";
 import { useApplyCouponToUser, useOverrideSubscription, useUserSubscription } from "./useAdminUsers";
 import { useAdmins, useCreateAdmin, useResetAdminPassword, useUpdateAdmin } from "./useAdmins";
 import { useAuditLog } from "./useAuditLog";
@@ -93,6 +94,7 @@ describe("domain hooks", () => {
     await expectQueryPath(() => usePromotion("promo-1"), "get", "/admin/promotions/promo-1");
     await expectQueryPath(() => useCoupons("promo-1"), "get", "/admin/coupons?promotionId=promo-1");
     await expectQueryPath(() => useCouponUsage("PROMO"), "get", "/admin/coupons/PROMO/usage");
+    await expectQueryPath(() => useFeatures(), "get", "/admin/features");
     await expectQueryPath(() => useUserSubscription("user-1"), "get", "/admin/users/user-1/subscription");
     await expectQueryPath(() => useAdmins(), "get", "/admin/admins");
     await expectQueryPath(() => useDefaultCategories(), "get", "/admin/default-categories");
@@ -181,6 +183,29 @@ describe("domain hooks", () => {
     const { result: revokeCoupon } = renderHook(() => useRevokeCoupon(), { wrapper });
     await act(() => revokeCoupon.current.mutateAsync("coupon-1"));
     expect(mockedApi.patch).toHaveBeenCalledWith("/admin/coupons/coupon-1/revoke", {});
+  });
+
+  it("calls feature mutation endpoints", async () => {
+    mockedApi.post.mockResolvedValue({ id: "feat-1" });
+    mockedApi.put.mockResolvedValue({ id: "feat-1" });
+    mockedApi.delete.mockResolvedValue(undefined);
+
+    const { result: createFeature } = renderHook(() => useCreateFeature(), { wrapper });
+    await act(() =>
+      createFeature.current.mutateAsync({ key: "ai_categorization", label: "IA", type: "BOOLEAN" }),
+    );
+    expect(mockedApi.post).toHaveBeenCalledWith(
+      "/admin/features",
+      expect.objectContaining({ key: "ai_categorization" }),
+    );
+
+    const { result: updateFeature } = renderHook(() => useUpdateFeature("feat-1"), { wrapper });
+    await act(() => updateFeature.current.mutateAsync({ label: "IA v2" }));
+    expect(mockedApi.put).toHaveBeenCalledWith("/admin/features/feat-1", { label: "IA v2" });
+
+    const { result: deleteFeature } = renderHook(() => useDeleteFeature(), { wrapper });
+    await act(() => deleteFeature.current.mutateAsync("feat-1"));
+    expect(mockedApi.delete).toHaveBeenCalledWith("/admin/features/feat-1");
   });
 
   it("calls admin, user and category mutation endpoints", async () => {

@@ -23,7 +23,7 @@ import {
   useTogglePlanStatus,
   useUpdatePlan,
 } from "@/hooks/usePlans";
-import { useFeatures } from "@/hooks/useFeatures";
+import { useCreateFeature, useDeleteFeature, useFeatures, useUpdateFeature } from "@/hooks/useFeatures";
 import {
   useCreatePromotion,
   useDeletePromotion,
@@ -36,6 +36,7 @@ import AuditLogPage from "./AuditLog";
 import CouponsPage from "./Coupons";
 import DashboardPage from "./Dashboard";
 import DefaultCategoriesPage from "./DefaultCategories";
+import FeaturesPage from "./Features";
 import LoginPage from "./Login";
 import PlanFeaturesPage from "./PlanFeatures";
 import PlansPage from "./Plans";
@@ -138,6 +139,11 @@ const categoryMutations = {
   update: vi.fn(),
   delete: vi.fn(),
 };
+const featureMutations = {
+  create: vi.fn(),
+  update: vi.fn(),
+  delete: vi.fn(),
+};
 
 const featureCatalog = [
   { id: "feat-tx", key: "transactions_per_month", label: "Transações por mês", description: null, type: "LIMIT", unit: "transações/mês", sortOrder: 1, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" },
@@ -231,6 +237,7 @@ function resetMocks(admin = superAdmin) {
   Object.values(userMutations).forEach(fn => fn.mockResolvedValue({}));
   Object.values(adminMutations).forEach(fn => fn.mockResolvedValue({}));
   Object.values(categoryMutations).forEach(fn => fn.mockResolvedValue({}));
+  Object.values(featureMutations).forEach(fn => fn.mockResolvedValue({}));
 
   mockedUseAdminAuth.mockReturnValue({
     admin,
@@ -242,6 +249,9 @@ function resetMocks(admin = superAdmin) {
   vi.mocked(usePlans).mockReturnValue({ data: plans, isLoading: false } as never);
   vi.mocked(usePlan).mockReturnValue({ data: plans[0], isLoading: false } as never);
   vi.mocked(useFeatures).mockReturnValue({ data: featureCatalog, isLoading: false } as never);
+  vi.mocked(useCreateFeature).mockReturnValue(mutation(featureMutations.create) as never);
+  vi.mocked(useUpdateFeature).mockReturnValue(mutation(featureMutations.update) as never);
+  vi.mocked(useDeleteFeature).mockReturnValue(mutation(featureMutations.delete) as never);
   vi.mocked(useCreatePlan).mockReturnValue(mutation(planMutations.create) as never);
   vi.mocked(useUpdatePlan).mockReturnValue(mutation(planMutations.update) as never);
   vi.mocked(useTogglePlanStatus).mockReturnValue(mutation(planMutations.toggle) as never);
@@ -434,6 +444,58 @@ describe("admin pages", () => {
     await waitFor(() => expect(planMutations.toggle).toHaveBeenCalledWith(false));
   });
 
+  it("manages highlights, marketing features and the popular flag when creating a plan", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PlansPage />);
+
+    await user.click(screen.getByRole("button", { name: /Novo Plano/i }));
+    const dialog = screen.getByRole("dialog");
+
+    await user.click(within(dialog).getByLabelText(/Mais popular/i));
+
+    // Adiciona um benefício e um recurso de marketing.
+    const addButtons = within(dialog).getAllByRole("button", { name: /Adicionar/i });
+    await user.click(addButtons[0]); // Benefícios
+    await user.click(addButtons[1]); // Recursos exibidos
+
+    const textboxes = within(dialog).getAllByRole("textbox");
+    await user.type(textboxes[0], "Plus");
+    await user.type(textboxes[1], "PLUS");
+    await user.type(within(dialog).getByRole("spinbutton"), "19.9");
+    // Após name/type/period/description/summary/ctaLabel vêm o highlight e o marketing.
+    await user.type(textboxes[6], "Benefício A");
+    await user.type(textboxes[7], "Recurso A");
+
+    // Marca o "incluído" do recurso (o primeiro checkbox é o "popular").
+    const checkboxes = within(dialog).getAllByRole("checkbox");
+    await user.click(checkboxes[1]);
+
+    await user.click(within(dialog).getByRole("button", { name: "Criar" }));
+    await waitFor(() => expect(planMutations.create).toHaveBeenCalled());
+  });
+
+  it("surfaces plan create and toggle errors", async () => {
+    const user = userEvent.setup();
+    planMutations.create.mockRejectedValueOnce(new Error("boom"));
+    renderWithProviders(<PlansPage />);
+
+    await user.click(screen.getByRole("button", { name: /Novo Plano/i }));
+    const dialog = screen.getByRole("dialog");
+    const textboxes = within(dialog).getAllByRole("textbox");
+    await user.type(textboxes[0], "Plus");
+    await user.type(textboxes[1], "PLUS");
+    await user.type(within(dialog).getByRole("spinbutton"), "10");
+    await user.click(within(dialog).getByRole("button", { name: "Criar" }));
+    await waitFor(() => expect(planMutations.create).toHaveBeenCalled());
+    // O create falhou, então o diálogo continua aberto: fecha antes de seguir.
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+
+    planMutations.toggle.mockRejectedValueOnce(new Error("boom"));
+    await user.click(screen.getAllByRole("switch")[0]);
+    await user.click(screen.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(planMutations.toggle).toHaveBeenCalled());
+  });
+
   it("edits plan features and handles loading/not-found states", async () => {
     const user = userEvent.setup();
     renderWithProviders(<PlanFeaturesPage />, { route: "/plans/plan-free/features", path: "/plans/:id/features" });
@@ -514,6 +576,51 @@ describe("admin pages", () => {
     renderWithProviders(<CouponsPage />);
 
     expect(screen.getByText("Carregando...")).toBeInTheDocument();
+  });
+
+  it("creates a single coupon with a chosen promotion", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<CouponsPage />);
+
+    await user.click(screen.getByRole("button", { name: /Gerar Cupom/i }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("combobox"));
+    await user.click(screen.getByRole("option", { name: "Launch" }));
+    await user.click(within(dialog).getByRole("button", { name: "Gerar" }));
+
+    await waitFor(() => expect(couponMutations.create).toHaveBeenCalledTimes(1));
+    expect(couponMutations.create).toHaveBeenCalledWith(
+      expect.objectContaining({ promotionId: "promo-1" }),
+    );
+  });
+
+  it("creates coupons in batch when quantity is greater than one", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<CouponsPage />);
+
+    await user.click(screen.getByRole("button", { name: /Gerar Cupom/i }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("combobox"));
+    await user.click(screen.getByRole("option", { name: "Launch" }));
+    const quantity = within(dialog).getByRole("spinbutton");
+    await user.clear(quantity);
+    await user.type(quantity, "3");
+    await user.click(within(dialog).getByRole("button", { name: "Gerar" }));
+
+    await waitFor(() => expect(couponMutations.create).toHaveBeenCalledTimes(3));
+  });
+
+  it("cancels coupon creation and surfaces revoke errors", async () => {
+    const user = userEvent.setup();
+    couponMutations.revoke.mockRejectedValueOnce(new Error("boom"));
+    renderWithProviders(<CouponsPage />);
+
+    await user.click(screen.getByRole("button", { name: /Gerar Cupom/i }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancelar" }));
+
+    await user.click(screen.getByRole("button", { name: "Revogar" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(couponMutations.revoke).toHaveBeenCalledWith("coupon-1"));
   });
 
   it("searches a user subscription and applies a coupon", async () => {
@@ -661,6 +768,95 @@ describe("admin pages", () => {
     vi.mocked(useAuditLog).mockReturnValue({ data: undefined, isLoading: true } as never);
     renderWithProviders(<AuditLogPage />);
     expect(screen.getByText("Carregando...")).toBeInTheDocument();
+  });
+
+  it("renders the feature catalog and creates a feature", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<FeaturesPage />);
+
+    expect(screen.getByText("Catálogo de Features")).toBeInTheDocument();
+    expect(screen.getByText("transactions_per_month")).toBeInTheDocument();
+    expect(screen.getByText("ai_categorization")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Nova Feature/i }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Nova Feature");
+    const textboxes = within(dialog).getAllByRole("textbox");
+    await user.type(textboxes[0], "reports");
+    await user.type(textboxes[1], "Relatórios");
+    await user.type(within(dialog).getByRole("spinbutton"), "3");
+    await user.click(within(dialog).getByRole("button", { name: "Criar" }));
+    await waitFor(() => expect(featureMutations.create).toHaveBeenCalled());
+  });
+
+  it("edits a LIMIT feature with the unit field enabled", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<FeaturesPage />);
+
+    // O primeiro lápis é o da feature LIMIT (transactions_per_month).
+    await user.click(screen.getAllByRole("button")[1]);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Editar Feature");
+    const textboxes = within(dialog).getAllByRole("textbox");
+    expect(textboxes[0]).toHaveValue("transactions_per_month");
+    // Unidade vem habilitada/preenchida porque o tipo é LIMIT.
+    expect(textboxes[2]).toHaveValue("transações/mês");
+    await user.clear(textboxes[1]);
+    await user.type(textboxes[1], "Transações por mês v2");
+    await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(featureMutations.update).toHaveBeenCalled());
+  });
+
+  it("deletes a feature after confirmation", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<FeaturesPage />);
+
+    await user.click(screen.getAllByRole("button", { name: /Excluir/i })[0]);
+    const alert = screen.getByRole("alertdialog");
+    await user.click(within(alert).getByRole("button", { name: "Excluir" }));
+    await waitFor(() => expect(featureMutations.delete).toHaveBeenCalledWith("feat-tx"));
+  });
+
+  it("renders the feature catalog loading state", () => {
+    vi.mocked(useFeatures).mockReturnValue({ data: undefined, isLoading: true } as never);
+    renderWithProviders(<FeaturesPage />);
+    expect(screen.getByText("Carregando...")).toBeInTheDocument();
+  });
+
+  it("switches feature type to LIMIT and cancels the dialog", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<FeaturesPage />);
+
+    await user.click(screen.getByRole("button", { name: /Nova Feature/i }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("combobox"));
+    await user.click(screen.getByRole("option", { name: /Numérica/i }));
+    // Com tipo LIMIT, o campo de unidade fica habilitado.
+    const textboxes = within(dialog).getAllByRole("textbox");
+    await user.type(textboxes[2], "GB");
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("surfaces feature create and delete errors", async () => {
+    const user = userEvent.setup();
+    featureMutations.create.mockRejectedValueOnce(new Error("boom"));
+    renderWithProviders(<FeaturesPage />);
+
+    await user.click(screen.getByRole("button", { name: /Nova Feature/i }));
+    const dialog = screen.getByRole("dialog");
+    const textboxes = within(dialog).getAllByRole("textbox");
+    await user.type(textboxes[0], "x_key");
+    await user.type(textboxes[1], "X Label");
+    await user.click(within(dialog).getByRole("button", { name: "Criar" }));
+    await waitFor(() => expect(featureMutations.create).toHaveBeenCalled());
+    // create falhou → diálogo continua aberto; fecha antes de seguir.
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+
+    featureMutations.delete.mockRejectedValueOnce(new Error("boom"));
+    await user.click(screen.getAllByRole("button", { name: /Excluir/i })[0]);
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Excluir" }));
+    await waitFor(() => expect(featureMutations.delete).toHaveBeenCalledWith("feat-tx"));
   });
 
   it("submits login and shows failed login feedback path", async () => {

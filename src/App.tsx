@@ -3,19 +3,21 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
 import { AdminAuthProvider, useAdminAuth } from "@/hooks/useAdminAuth";
 import { AdminShell } from "@/components/layout/AdminShell";
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 
-import LoginPage from "@/pages/Login";
-import DashboardPage from "@/pages/Dashboard";
-import PlansPage from "@/pages/Plans";
-import PlanFeaturesPage from "@/pages/PlanFeatures";
-import FeaturesPage from "@/pages/Features";
-import PromotionsPage from "@/pages/Promotions";
-import CouponsPage from "@/pages/Coupons";
-import UsersPage from "@/pages/Users";
-import DefaultCategoriesPage from "@/pages/DefaultCategories";
-import AdminsPage from "@/pages/Admins";
-import AuditLogPage from "@/pages/AuditLog";
+// Páginas carregadas sob demanda (code splitting por rota): cada uma vira um
+// chunk assíncrono próprio, mantendo o bundle inicial enxuto.
+const LoginPage = lazy(() => import("@/pages/Login"));
+const DashboardPage = lazy(() => import("@/pages/Dashboard"));
+const PlansPage = lazy(() => import("@/pages/Plans"));
+const PlanFeaturesPage = lazy(() => import("@/pages/PlanFeatures"));
+const FeaturesPage = lazy(() => import("@/pages/Features"));
+const PromotionsPage = lazy(() => import("@/pages/Promotions"));
+const CouponsPage = lazy(() => import("@/pages/Coupons"));
+const UsersPage = lazy(() => import("@/pages/Users"));
+const DefaultCategoriesPage = lazy(() => import("@/pages/DefaultCategories"));
+const AdminsPage = lazy(() => import("@/pages/Admins"));
+const AuditLogPage = lazy(() => import("@/pages/AuditLog"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -36,7 +38,8 @@ function AppRoutes() {
   if (loading) return null;
 
   return (
-    <Routes>
+    <Suspense fallback={null}>
+      <Routes>
       <Route
         path="/login"
         element={admin ? <Navigate to="/" replace /> : <LoginPage />}
@@ -122,7 +125,8 @@ function AppRoutes() {
         }
       />
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }
 

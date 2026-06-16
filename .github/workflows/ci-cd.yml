@@ -1,0 +1,94 @@
+# ════════════════════════════════════════════════════════════════════════════
+# Admin Hub — Pipeline de CI (Frontend)
+#
+# Repositório: admin-hub (React 19 + TypeScript + Vite)
+#
+# FLUXO:
+#   Pull Request / Push → ci-frontend
+#     Lint → Build → Budget de bundle → Testes com cobertura
+#
+# Escopo: validação de qualidade. Deploy/release/docker ficam fora deste P2 e
+# podem ser adicionados depois (ver ci-cd.yml do finwise-hub como referência).
+# ════════════════════════════════════════════════════════════════════════════
+
+name: 🛠️ Admin Hub — CI Frontend
+
+# ── GATILHOS ────────────────────────────────────────────────────────────────
+on:
+  pull_request:
+    branches:
+      - 'feature/**'
+      - 'release/**'
+      - main
+    types: [opened, synchronize, reopened]
+
+  push:
+    branches:
+      - 'release/**'
+      - main
+
+# ── VARIÁVEIS DE AMBIENTE GLOBAIS ───────────────────────────────────────────
+env:
+  NODE_VERSION: '22'
+
+jobs:
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # CI FRONTEND
+  # Lint → Build → Budget de bundle → Testes com cobertura
+  # ══════════════════════════════════════════════════════════════════════════
+  ci-frontend:
+    name: '🛠️ CI Frontend'
+    runs-on: ubuntu-latest
+
+    steps:
+      # ── 1. Checkout ──────────────────────────────────────────────
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      # ── 2. Setup Node.js com cache de dependências ───────────────
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      # ── 3. Instalação reproduzível ───────────────────────────────
+      - name: Instalar dependências
+        run: npm ci
+
+      # ── 4. Lint e Code Style ─────────────────────────────────────
+      # Nota: há dívida pré-existente de lint (erros react-refresh em
+      # src/components/ui/*, setState-in-effect em PlanFeatures, vars não usadas
+      # etc.), independente do P2. Este passo torna a dívida visível.
+      - name: Lint & Code Style (ESLint)
+        run: npm run lint
+
+      # ── 5. Build ──────────────────────────────────────────────────
+      # build = "tsc -b && vite build": compila TS e gera os assets em dist/.
+      - name: Build (TypeScript/Vite)
+        run: npm run build
+
+      # ── 6. Budget de bundle (carga inicial gzip) ──────────────────
+      # Mede o JS/CSS do first paint via dist/.vite/manifest.json e falha o job
+      # se ultrapassar o teto (scripts/check-bundle-budget.mjs). Roda após o build
+      # porque depende do manifest gerado em dist/.
+      - name: Budget de bundle (carga inicial gzip)
+        run: npm run budget
+
+      # ── 7. Testes unitários + gate de cobertura mínima ────────────
+      # O vitest.config.ts define thresholds: statements ≥ 90 %, lines ≥ 90 %.
+      # Nota: a cobertura atual está abaixo do gate por dívida pré-existente
+      # (ex.: Features.tsx sem teste); este passo torna a dívida visível.
+      - name: Testes Unitários + Cobertura ≥ 90 % (Vitest)
+        run: npm run test:coverage
+
+      # ── 8. Salvar relatório de cobertura como artefato ────────────
+      - name: Upload relatório de cobertura
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: admin-coverage
+          path: coverage/
+          retention-days: 7

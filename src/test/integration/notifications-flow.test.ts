@@ -6,7 +6,7 @@ import {
   startIntegrationRuntime,
   stopIntegrationRuntime,
 } from './helpers/runtime';
-import { serviceHeader } from './helpers/auth';
+import { internalServiceHeader } from './helpers/auth';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -64,7 +64,7 @@ describe('Notification integration flow', () => {
     const createResponse = await app.inject({
       method: 'POST',
       url: '/internal/notifications',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('core-finance-service'),
       payload: {
         channel: 'EMAIL',
         recipient: 'integration@finwise.test',
@@ -119,7 +119,7 @@ describe('Notification integration flow', () => {
     const statusResponse = await app.inject({
       method: 'GET',
       url: `/internal/notifications/${notificationId}`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('core-finance-service'),
     });
     expect(statusResponse.statusCode).toBe(200);
     expect(statusResponse.json()).toMatchObject({
@@ -148,13 +148,13 @@ describe('Notification integration flow', () => {
     const first = await app.inject({
       method: 'POST',
       url: '/internal/notifications',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('core-finance-service'),
       payload,
     });
     const second = await app.inject({
       method: 'POST',
       url: '/internal/notifications',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('core-finance-service'),
       payload,
     });
 
@@ -171,7 +171,7 @@ describe('Notification integration flow', () => {
     const createResponse = await app.inject({
       method: 'POST',
       url: '/internal/notifications',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('core-finance-service'),
       payload: {
         channel: 'EMAIL',
         recipient: 'welcome@finwise.test',

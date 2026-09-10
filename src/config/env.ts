@@ -15,7 +15,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
   PORT: z.coerce.number().default(3006),
   DATABASE_URL: z.url(),
-  SERVICE_TOKEN: z.string().min(16),
+  INTERNAL_JWT_SECRET: z.string().min(32),
   REDIS_URL: z.url().default('redis://localhost:6379'),
   CORS_ORIGIN: z.string().min(1),
   SMTP_HOST: z.string().min(1),

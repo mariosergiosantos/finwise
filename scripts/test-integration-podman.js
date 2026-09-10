@@ -10,7 +10,7 @@ const integrationEnv = {
   NODE_ENV: 'integration-test',
   DATABASE_URL: 'postgresql://postgres:postgres@localhost:5434/notification_integration?schema=public',
   REDIS_URL: 'redis://localhost:6381',
-  SERVICE_TOKEN: 'integration-service-token-0123456789',
+  INTERNAL_JWT_SECRET: 'integration-internal-jwt-secret-0123456789ab',
   CORS_ORIGIN: '*',
   SMTP_HOST: 'localhost',
   SMTP_PORT: '1026',

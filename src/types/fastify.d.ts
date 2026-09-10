@@ -6,5 +6,6 @@ declare module 'fastify' {
     userId?: string;
     startTime?: number;
     logUserId?: string;
+    internalCaller?: string;
   }
 }

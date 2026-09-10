@@ -1,7 +1,7 @@
 process.env.NODE_ENV ??= 'test';
 process.env.PORT ??= '3006';
 process.env.DATABASE_URL ??= 'postgresql://postgres:postgres@localhost:5432/notification_test';
-process.env.SERVICE_TOKEN ??= 'service-token-0123456789';
+process.env.INTERNAL_JWT_SECRET ??= 'test-internal-jwt-secret-0123456789012345';
 process.env.REDIS_URL ??= 'redis://localhost:6379';
 process.env.CORS_ORIGIN ??= '*';
 process.env.SMTP_HOST ??= 'localhost';

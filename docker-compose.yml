@@ -10,7 +10,7 @@ services:
       NODE_ENV: production
       PORT: 3006
       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/notification_db
-      SERVICE_TOKEN: ${SERVICE_TOKEN}
+      INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
       REDIS_URL: redis://financas-redis:6379
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080,http://localhost:8081}
       SMTP_HOST: ${SMTP_HOST}

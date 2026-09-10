@@ -16,7 +16,7 @@ export INTEGRATION_EXTERNAL_SERVICES=true
 export NODE_ENV=integration-test
 export DATABASE_URL="postgresql://postgres:postgres@localhost:5434/notification_integration?schema=public"
 export REDIS_URL="redis://localhost:6381"
-export SERVICE_TOKEN="integration-service-token-0123456789"
+export INTERNAL_JWT_SECRET="integration-internal-jwt-secret-0123456789ab"
 export CORS_ORIGIN="*"
 export SMTP_HOST="localhost"
 export SMTP_PORT="1026"

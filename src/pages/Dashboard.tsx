@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
-import { Wallet, Sparkles, Lightbulb, AlertTriangle, ArrowUpRight, ArrowDownRight, Building2, TrendingUp, RefreshCw, Landmark } from "lucide-react";
+import { Wallet, Sparkles, Lightbulb, AlertTriangle, ArrowUpRight, ArrowDownRight, Building2, TrendingUp, RefreshCw, Landmark, Target } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { formatCurrency } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,7 @@ import { useAIInsights, useGenerateAIInsights } from "@/hooks/useAnalytics";
 import { useInvestmentsSummary } from "@/hooks/useInvestments";
 import { useFinancingsSummary } from "@/hooks/useFinancings";
 import { useAccountsSummary } from "@/hooks/useAccounts";
+import { useGoalsSummary } from "@/hooks/useGoals";
 
 interface Insight {
   id: string;
@@ -148,8 +149,9 @@ export default function Dashboard() {
   const { data: investmentsSummary, isLoading: invLoading } = useInvestmentsSummary();
   const { data: financingsSummary, isLoading: finLoading } = useFinancingsSummary();
   const { data: accountsSummary, isLoading: accountsLoading } = useAccountsSummary();
+  const { data: goalsSummary, isLoading: goalsLoading } = useGoalsSummary();
 
-  const loading = dashLoading || budgetsLoading || invLoading || finLoading || accountsLoading;
+  const loading = dashLoading || budgetsLoading || invLoading || finLoading || accountsLoading || goalsLoading;
 
   const balance = dashData?.balance ?? 0;
   const investedAmount = investmentsSummary?.totalCurrentValue ?? 0;
@@ -212,6 +214,14 @@ export default function Dashboard() {
               change={`${accountsSummary?.accounts.length ?? 0} conta(s) cadastrada(s)`}
               changeType="neutral"
               icon={Landmark}
+              loading={loading}
+            />
+            <SummaryCard
+              title="Metas Ativas"
+              value={formatCurrency(goalsSummary?.totalCurrentAmount ?? 0)}
+              change={`${goalsSummary?.completedCount ?? 0} de ${goalsSummary?.totalGoals ?? 0} metas concluídas`}
+              changeType="neutral"
+              icon={Target}
               loading={loading}
             />
           </div>

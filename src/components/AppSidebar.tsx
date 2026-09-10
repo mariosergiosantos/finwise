@@ -10,6 +10,7 @@ import {
   Wallet,
   Building2,
   Landmark,
+  Target,
 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -36,6 +37,7 @@ const navItems = [
   { title: "Financiamentos", url: "/financings", icon: Building2 },
   { title: "Importar", url: "/import", icon: Upload },
   { title: "Orçamentos", url: "/budgets", icon: PiggyBank },
+  { title: "Metas", url: "/goals", icon: Target },
 ];
 
 export function AppSidebar() {

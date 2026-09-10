@@ -1,0 +1,200 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { useAuth } from "@/hooks/useAuth";
+
+export type GoalType = "savings" | "debt_payoff" | "spending_limit" | "income";
+export type GoalStatus = "active" | "completed" | "archived";
+
+export const GOAL_TYPE_LABELS: Record<GoalType, string> = {
+  savings: "Poupança",
+  debt_payoff: "Quitação de dívida",
+  spending_limit: "Limite de gasto",
+  income: "Meta de renda",
+};
+
+export interface Goal {
+  id: string;
+  userId: string;
+  name: string;
+  description?: string | null;
+  type: GoalType;
+  targetAmount: number;
+  startDate: string;
+  targetDate?: string | null;
+  accountId?: string | null;
+  categoryId?: string | null;
+  color?: string | null;
+  icon?: string | null;
+  status: GoalStatus;
+  completedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  currentAmount: number;
+  percentage: number;
+  remainingAmount: number;
+  daysRemaining: number | null;
+  isOverdue: boolean;
+  linkedAccountBalance?: number;
+}
+
+export interface GoalContribution {
+  id: string;
+  userId: string;
+  goalId: string;
+  amount: number;
+  note?: string | null;
+  contributedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GoalDetail extends Goal {
+  contributions: GoalContribution[];
+}
+
+export interface GoalsSummary {
+  totalGoals: number;
+  activeCount: number;
+  completedCount: number;
+  totalCurrentAmount: number;
+  totalTargetAmount: number;
+  goals: Goal[];
+}
+
+export interface CreateGoalInput {
+  name: string;
+  description?: string | null;
+  type?: GoalType;
+  targetAmount: number;
+  startDate?: string;
+  targetDate?: string | null;
+  accountId?: string | null;
+  categoryId?: string | null;
+  color?: string | null;
+  icon?: string | null;
+}
+
+export type UpdateGoalInput = Partial<CreateGoalInput> & { id: string };
+
+export interface CreateGoalContributionInput {
+  goalId: string;
+  amount: number;
+  note?: string | null;
+  contributedAt?: string;
+}
+
+export function useGoals(status?: GoalStatus, includeArchived: boolean = false) {
+  const { user } = useAuth();
+
+  return useQuery({
+    queryKey: ["goals", user?.id, status, includeArchived],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (status) params.set("status", status);
+      params.set("includeArchived", String(includeArchived));
+      return api.get<Goal[]>(`/goals?${params.toString()}`);
+    },
+    enabled: !!user,
+  });
+}
+
+export function useGoalsSummary() {
+  const { user } = useAuth();
+
+  return useQuery({
+    queryKey: ["goals-summary", user?.id],
+    queryFn: () => api.get<GoalsSummary>("/goals/summary"),
+    enabled: !!user,
+  });
+}
+
+export function useGoal(id: string | undefined) {
+  const { user } = useAuth();
+
+  return useQuery({
+    queryKey: ["goal", user?.id, id],
+    queryFn: () => api.get<GoalDetail>(`/goals/${id}`),
+    enabled: !!user && !!id,
+  });
+}
+
+function invalidateGoalQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ["goals"] });
+  queryClient.invalidateQueries({ queryKey: ["goal"] });
+  queryClient.invalidateQueries({ queryKey: ["goals-summary"] });
+  queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+}
+
+export function useCreateGoal() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: CreateGoalInput) => api.post<Goal>("/goals", data),
+    onSuccess: () => invalidateGoalQueries(queryClient),
+  });
+}
+
+export function useUpdateGoal() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, ...data }: UpdateGoalInput) => api.put<Goal>(`/goals/${id}`, data),
+    onSuccess: () => invalidateGoalQueries(queryClient),
+  });
+}
+
+export function useCompleteGoal() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => api.post<Goal>(`/goals/${id}/complete`, {}),
+    onSuccess: () => invalidateGoalQueries(queryClient),
+  });
+}
+
+export function useArchiveGoal() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => api.post<Goal>(`/goals/${id}/archive`, {}),
+    onSuccess: () => invalidateGoalQueries(queryClient),
+  });
+}
+
+export function useUnarchiveGoal() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => api.post<Goal>(`/goals/${id}/unarchive`, {}),
+    onSuccess: () => invalidateGoalQueries(queryClient),
+  });
+}
+
+export function useDeleteGoal() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => api.delete<void>(`/goals/${id}`),
+    onSuccess: () => invalidateGoalQueries(queryClient),
+  });
+}
+
+export function useAddContribution() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ goalId, ...data }: CreateGoalContributionInput) =>
+      api.post<{ contribution: GoalContribution; goal: Goal }>(`/goals/${goalId}/contributions`, data),
+    onSuccess: () => invalidateGoalQueries(queryClient),
+  });
+}
+
+export function useDeleteContribution() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ goalId, contributionId }: { goalId: string; contributionId: string }) =>
+      api.delete<void>(`/goals/${goalId}/contributions/${contributionId}`),
+    onSuccess: () => invalidateGoalQueries(queryClient),
+  });
+}

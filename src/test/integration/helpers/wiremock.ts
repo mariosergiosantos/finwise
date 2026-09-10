@@ -145,6 +145,22 @@ export function sampleSubscription(overrides: Record<string, unknown> = {}): Rec
   };
 }
 
+export function sampleFeature(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const now = new Date().toISOString();
+  return {
+    id: '88888888-8888-4888-8888-888888888888',
+    key: 'ai_categorization',
+    label: 'Categorização por IA',
+    description: null,
+    type: 'BOOLEAN',
+    unit: null,
+    sortOrder: 0,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
 // ───────────────────────── core-finance-service (categories) ─────────────────────────
 
 export function sampleSystemCategory(overrides: Record<string, unknown> = {}): Record<string, unknown> {

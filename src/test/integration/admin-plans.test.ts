@@ -83,14 +83,28 @@ describe('Jornada admin: ciclo de vida de planos', () => {
     });
     const plan = create.json();
 
+    // `resetIntegrationDatabase` não limpa a tabela `feature` (catálogo global, não
+    // pertence a um tenant/plano), então usamos upsert para o teste ser idempotente
+    // entre execuções sucessivas da suíte.
+    const featureA = await prisma.feature.upsert({
+      where: { key: 'transactions_per_month' },
+      update: {},
+      create: { key: 'transactions_per_month', label: 'Transações por mês', type: 'LIMIT' },
+    });
+    const featureB = await prisma.feature.upsert({
+      where: { key: 'budgets_active' },
+      update: {},
+      create: { key: 'budgets_active', label: 'Orçamentos ativos', type: 'LIMIT' },
+    });
+
     const replace = await app.inject({
       method: 'PUT',
       url: `/internal/admin/plans/${plan.id}/features`,
       headers: serviceHeader(),
       payload: {
         features: [
-          { featureKey: 'transactions_per_month', limit: 50 },
-          { featureKey: 'budgets_active', limit: 3 },
+          { featureId: featureA.id, limit: 50 },
+          { featureId: featureB.id, limit: 3 },
         ],
       },
     });
@@ -102,7 +116,7 @@ describe('Jornada admin: ciclo de vida de planos', () => {
       method: 'PUT',
       url: `/internal/admin/plans/${plan.id}/features`,
       headers: serviceHeader(),
-      payload: { features: [{ featureKey: 'transactions_per_month', limit: 100 }] },
+      payload: { features: [{ featureId: featureA.id, limit: 100 }] },
     });
     expect(replace2.statusCode).toBe(200);
     expect(replace2.json().features).toHaveLength(1);

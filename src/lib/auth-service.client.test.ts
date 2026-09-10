@@ -1,4 +1,4 @@
-import { getInternalUserByEmail } from './auth-service.client';
+import { getInternalUserByEmail, getInternalUserById } from './auth-service.client';
 import { runWithLogContext } from './logger-instance';
 
 describe('getInternalUserByEmail', () => {
@@ -56,5 +56,41 @@ describe('getInternalUserByEmail', () => {
     await expect(getInternalUserByEmail('error@example.com')).rejects.toThrow(
       'Auth service lookup failed with status 503',
     );
+  });
+});
+
+describe('getInternalUserById', () => {
+  const fetchMock = jest.fn();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    global.fetch = fetchMock as any;
+  });
+
+  it('resolves the user snapshot by id', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: 'user-1',
+        email: 'user@example.com',
+        deletedAt: null,
+        purgeScheduledAt: null,
+        createdAt: '2024-01-01T00:00:00.000Z',
+        updatedAt: '2024-01-01T00:00:00.000Z',
+      }),
+    });
+
+    await expect(getInternalUserById('user-1')).resolves.toMatchObject({ email: 'user@example.com' });
+    const [url] = fetchMock.mock.calls[0];
+    expect(String(url)).toContain('/internal/users/user-1');
+  });
+
+  it('returns null for missing users and throws for service errors', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404 });
+    await expect(getInternalUserById('missing')).resolves.toBeNull();
+
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503 });
+    await expect(getInternalUserById('user-1')).rejects.toThrow('Auth service lookup failed with status 503');
   });
 });

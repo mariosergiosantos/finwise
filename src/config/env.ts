@@ -12,6 +12,7 @@ const envSchema = z.object({
   REDIS_URL: z.url(),
   CORS_ORIGIN: z.string().min(1),
   AUTH_SERVICE_URL: z.url(),
+  NOTIFICATION_SERVICE_URL: z.url(),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

@@ -6,6 +6,7 @@ import {
   stopIntegrationRuntime,
 } from './helpers/runtime';
 import { authHeader, makeUser, seedPlans } from './helpers/auth';
+import { findWiremockRequests, stubAuthUserById } from './helpers/wiremock';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -82,6 +83,46 @@ describe('Jornada usuário: troca de plano', () => {
     expect(me.json().planType).toBe('PRO');
   });
 
+  it('envia e-mail de plan-changed ao trocar de FREE para PRO', async () => {
+    await seedPlans(prisma);
+    const user = makeUser(app);
+    await stubAuthUserById(process.env.AUTH_SERVICE_URL!, {
+      id: user.userId,
+      email: user.email,
+      deletedAt: null,
+      purgeScheduledAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    await app.inject({
+      method: 'PUT',
+      url: '/subscriptions/me/plan',
+      headers: authHeader(user.token),
+      payload: { planType: 'FREE' },
+    });
+
+    const change = await app.inject({
+      method: 'PUT',
+      url: '/subscriptions/me/plan',
+      headers: authHeader(user.token),
+      payload: { planType: 'PRO' },
+    });
+    expect(change.statusCode).toBe(200);
+
+    const notificationCalls = await findWiremockRequests(
+      process.env.NOTIFICATION_SERVICE_URL!,
+      '/internal/notifications',
+    );
+    const planChangedCall = notificationCalls.find(
+      (c) => c.request.bodyAsJson?.recipient === user.email && c.request.bodyAsJson?.templateKey === 'plan-changed',
+    );
+    expect(planChangedCall?.request.bodyAsJson).toMatchObject({
+      templateKey: 'plan-changed',
+      recipient: user.email,
+    });
+  });
+
   it('retorna 404 ao trocar para um plano inexistente/inativo', async () => {
     // só FREE existe; PRO não foi semeado
     await prisma.plan.create({ data: { name: 'Gratuito', type: 'FREE', price: 0 } });
@@ -101,6 +142,14 @@ describe('Jornada usuário: trial', () => {
   it('ativa trial de 7 dias uma vez e bloqueia a segunda (409)', async () => {
     await seedPlans(prisma);
     const user = makeUser(app);
+    await stubAuthUserById(process.env.AUTH_SERVICE_URL!, {
+      id: user.userId,
+      email: user.email,
+      deletedAt: null,
+      purgeScheduledAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
 
     // precisa existir uma assinatura para ativar trial
     await app.inject({
@@ -117,6 +166,18 @@ describe('Jornada usuário: trial', () => {
     });
     expect(first.statusCode).toBe(201);
     expect(first.json()).toMatchObject({ daysLeft: expect.any(Number) });
+
+    const notificationCalls = await findWiremockRequests(
+      process.env.NOTIFICATION_SERVICE_URL!,
+      '/internal/notifications',
+    );
+    const trialCall = notificationCalls.find(
+      (c) => c.request.bodyAsJson?.recipient === user.email && c.request.bodyAsJson?.templateKey === 'trial-started',
+    );
+    expect(trialCall?.request.bodyAsJson).toMatchObject({
+      templateKey: 'trial-started',
+      recipient: user.email,
+    });
 
     const second = await app.inject({
       method: 'POST',

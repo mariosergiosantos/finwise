@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
-import { stubAuthUserNotFound } from './wiremock';
+import { stubAuthUserNotFound, stubNotificationServiceAccept } from './wiremock';
 
 type IntegrationRuntime = {
   app: FastifyInstance;
@@ -21,6 +21,7 @@ export async function startIntegrationRuntime(): Promise<IntegrationRuntime> {
   // Stub padrão do auth-service: lookup por e-mail desconhecido devolve 404.
   // Testes que precisam de um usuário existente registram um stub mais específico.
   await stubAuthUserNotFound(process.env.AUTH_SERVICE_URL!);
+  await stubNotificationServiceAccept(process.env.NOTIFICATION_SERVICE_URL!);
 
   jest.resetModules();
   const [{ app }, { prisma }] = await Promise.all([

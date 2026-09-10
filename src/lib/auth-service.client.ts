@@ -32,3 +32,25 @@ export async function getInternalUserByEmail(email: string): Promise<InternalUse
 
   return response.json() as Promise<InternalUserSnapshot>;
 }
+
+export async function getInternalUserById(userId: string): Promise<InternalUserSnapshot | null> {
+  const url = new URL(`/internal/users/${userId}`, env.AUTH_SERVICE_URL);
+
+  const response = await fetch(url, {
+    headers: {
+      'x-service-token': env.SERVICE_TOKEN,
+      'x-correlation-id': getLogContext().correlationId,
+    },
+    signal: AbortSignal.timeout(5000),
+  });
+
+  if (response.status === 404) {
+    return null;
+  }
+
+  if (!response.ok) {
+    throw new Error(`Auth service lookup failed with status ${response.status}`);
+  }
+
+  return response.json() as Promise<InternalUserSnapshot>;
+}

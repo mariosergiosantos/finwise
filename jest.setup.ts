@@ -6,3 +6,4 @@ process.env.SERVICE_TOKEN ??= 'service-token-0123456789';
 process.env.REDIS_URL ??= 'redis://localhost:6379';
 process.env.CORS_ORIGIN ??= '*';
 process.env.AUTH_SERVICE_URL ??= 'http://localhost:3001';
+process.env.NOTIFICATION_SERVICE_URL ??= 'http://localhost:3006';

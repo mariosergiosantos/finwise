@@ -1,11 +1,34 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 
-const SERVICE_TOKEN = process.env.SERVICE_TOKEN ?? 'integration-service-token-0123456789';
+const INTERNAL_JWT_SECRET = process.env.INTERNAL_JWT_SECRET ?? 'integration-internal-jwt-secret-0123456789ab';
 
-export function serviceHeader(): { 'x-service-token': string } {
-  return { 'x-service-token': SERVICE_TOKEN };
+function base64url(input: string): string {
+  return Buffer.from(input).toString('base64url');
+}
+
+/**
+ * Assina um JWT interno de teste, simulando um servico emissor arbitrario chamando
+ * este servico. Espelha `src/lib/internal-jwt.ts`, mas aceita qualquer `iss` (para
+ * testar tanto o caminho feliz quanto o 403 de emissor nao autorizado).
+ */
+function signTestInternalToken(issuer: string): string {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const body = base64url(
+    JSON.stringify({ iss: issuer, aud: 'core-finance-service', iat: now, exp: now + 90 }),
+  );
+  const signature = createHmac('sha256', INTERNAL_JWT_SECRET).update(`${header}.${body}`).digest('base64url');
+  return `${header}.${body}.${signature}`;
+}
+
+/**
+ * Header `x-service-token` com um JWT interno valido, assinado como `issuer`
+ * (ex.: `'admin-service'`) — substitui o antigo token estatico compartilhado.
+ */
+export function internalServiceHeader(issuer: string): { 'x-service-token': string } {
+  return { 'x-service-token': signTestInternalToken(issuer) };
 }
 
 export function authHeader(token: string): { authorization: string } {

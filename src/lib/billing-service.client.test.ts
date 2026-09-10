@@ -1,5 +1,5 @@
 jest.mock('../config/env', () => ({
-  env: { BILLING_SERVICE_URL: 'http://billing.test', SERVICE_TOKEN: 'svc-token' },
+  env: { BILLING_SERVICE_URL: 'http://billing.test' },
 }));
 
 jest.mock('./redis', () => ({
@@ -10,8 +10,13 @@ jest.mock('./logger-instance', () => ({
   getLogContext: jest.fn(() => ({ correlationId: 'cid-123' })),
 }));
 
+jest.mock('./internal-jwt', () => ({
+  signInternalToken: jest.fn(() => 'signed-internal-token'),
+}));
+
 import { redis } from './redis';
 import { getLogContext } from './logger-instance';
+import { signInternalToken } from './internal-jwt';
 import { BillingFeatureGateClient } from './billing-service.client';
 
 const client = new BillingFeatureGateClient();
@@ -28,6 +33,7 @@ describe('BillingFeatureGateClient', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     (getLogContext as jest.Mock).mockReturnValue({ correlationId: 'cid-123' });
+    (signInternalToken as jest.Mock).mockReturnValue('signed-internal-token');
     global.fetch = jest.fn();
   });
 
@@ -46,7 +52,7 @@ describe('BillingFeatureGateClient', () => {
       expect(result).toEqual(snapshot);
       expect(global.fetch).toHaveBeenCalledWith(new URL('/internal/subscriptions/user-1/features', 'http://billing.test'), {
         headers: {
-          'x-service-token': 'svc-token',
+          'x-service-token': 'signed-internal-token',
           'x-correlation-id': 'cid-123',
         },
         signal: expect.any(AbortSignal),

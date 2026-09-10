@@ -1,7 +1,6 @@
 jest.mock('../config/env', () => ({
   env: {
     IA_SERVICE_URL: 'http://ai-service:3004',
-    SERVICE_TOKEN: 'test-token',
   },
 }));
 
@@ -9,10 +8,15 @@ jest.mock('./logger-instance', () => ({
   getLogContext: jest.fn(() => ({ correlationId: 'cid-ai' })),
 }));
 
+jest.mock('./internal-jwt', () => ({
+  signInternalToken: jest.fn(() => 'signed-internal-token'),
+}));
+
 import { AiServiceClient } from './ai-service.client';
 import { getLogContext } from './logger-instance';
+import { signInternalToken } from './internal-jwt';
 
-const client = new AiServiceClient('http://ai-service:3004', 'test-token');
+const client = new AiServiceClient('http://ai-service:3004');
 
 const sampleCategories = [
   { id: 'cat-1', name: 'Alimentação', parent_id: null },
@@ -26,6 +30,7 @@ describe('AiServiceClient', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     (getLogContext as jest.Mock).mockReturnValue({ correlationId: 'cid-ai' });
+    (signInternalToken as jest.Mock).mockReturnValue('signed-internal-token');
     global.fetch = jest.fn();
   });
 
@@ -48,7 +53,7 @@ describe('AiServiceClient', () => {
         expect.any(URL),
         expect.objectContaining({
           method: 'POST',
-          headers: expect.objectContaining({ 'x-service-token': 'test-token', 'x-correlation-id': 'cid-ai' }),
+          headers: expect.objectContaining({ 'x-service-token': 'signed-internal-token', 'x-correlation-id': 'cid-ai' }),
         }),
       );
     });
@@ -139,7 +144,7 @@ describe('AiServiceClient', () => {
 
       const [, options] = (global.fetch as jest.Mock).mock.calls[0];
       expect(JSON.parse(options.body).text).toBe('meu extrato');
-      expect(options.headers['x-service-token']).toBe('test-token');
+      expect(options.headers['x-service-token']).toBe('signed-internal-token');
       expect(options.headers['x-correlation-id']).toBe('cid-ai');
     });
   });

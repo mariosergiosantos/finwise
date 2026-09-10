@@ -6,7 +6,7 @@ import {
   stopIntegrationRuntime,
   WIREMOCK_URL,
 } from './helpers/runtime';
-import { serviceHeader } from './helpers/auth';
+import { internalServiceHeader } from './helpers/auth';
 import { resetWiremock } from './helpers/wiremock';
 
 let app: FastifyInstance;
@@ -30,7 +30,7 @@ describe('Jornada interna (service token): categorias de sistema', () => {
     const created = await app.inject({
       method: 'POST',
       url: '/internal/admin/categories',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { name: 'Saude', transactionType: 'expense', ruleType: 'ESSENTIAL' },
     });
     expect(created.statusCode).toBe(201);
@@ -40,7 +40,7 @@ describe('Jornada interna (service token): categorias de sistema', () => {
     const child = await app.inject({
       method: 'POST',
       url: '/internal/admin/categories',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { name: 'Farmacia', parentId, transactionType: 'expense' },
     });
     expect(child.statusCode).toBe(201);
@@ -48,7 +48,7 @@ describe('Jornada interna (service token): categorias de sistema', () => {
     const tree = await app.inject({
       method: 'GET',
       url: '/internal/admin/categories',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
     });
     expect(tree.statusCode).toBe(200);
     const saude = tree.json().find((c: { name: string }) => c.name === 'Saude');
@@ -60,7 +60,7 @@ describe('Jornada interna (service token): categorias de sistema', () => {
     const created = await app.inject({
       method: 'POST',
       url: '/internal/admin/categories',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { name: 'Temp', transactionType: 'expense' },
     });
     const id = created.json().id;
@@ -68,7 +68,7 @@ describe('Jornada interna (service token): categorias de sistema', () => {
     const patched = await app.inject({
       method: 'PATCH',
       url: `/internal/admin/categories/${id}`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { name: 'Renomeada' },
     });
     expect(patched.statusCode).toBe(200);
@@ -77,7 +77,7 @@ describe('Jornada interna (service token): categorias de sistema', () => {
     const del = await app.inject({
       method: 'DELETE',
       url: `/internal/admin/categories/${id}`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
     });
     expect(del.statusCode).toBe(204);
     expect(await prisma.category.count({ where: { id } })).toBe(0);
@@ -94,7 +94,7 @@ describe('Jornada interna (service token): categorias de sistema', () => {
     const del = await app.inject({
       method: 'DELETE',
       url: `/internal/admin/categories/${parent.id}`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
     });
     expect(del.statusCode).toBe(409);
   });
@@ -102,5 +102,14 @@ describe('Jornada interna (service token): categorias de sistema', () => {
   it('rejeita requisicao sem service token (401)', async () => {
     const res = await app.inject({ method: 'GET', url: '/internal/admin/categories' });
     expect(res.statusCode).toBe(401);
+  });
+
+  it('rejeita chamada de servico nao autorizado (403) mesmo com JWT interno valido', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/internal/admin/categories',
+      headers: internalServiceHeader('ai-service'),
+    });
+    expect(res.statusCode).toBe(403);
   });
 });

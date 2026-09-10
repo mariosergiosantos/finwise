@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { verifyServiceToken } from '../../middlewares/verify-service-token';
+import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
 import {
   createSystemCategorySchema,
   systemCategoryParamSchema,
@@ -14,7 +15,7 @@ export async function internalAdminCategoriesRoutes(app: FastifyInstance) {
   const service = new SystemCategoryService();
 
   typedApp.get('/', {
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
     schema: {
       tags: ['InternalAdmin', 'Internal'],
       summary: 'Listar arvore de categorias do sistema',
@@ -26,7 +27,7 @@ export async function internalAdminCategoriesRoutes(app: FastifyInstance) {
   });
 
   typedApp.get('/:id', {
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
     schema: {
       tags: ['InternalAdmin', 'Internal'],
       summary: 'Buscar categoria do sistema por ID',
@@ -39,7 +40,7 @@ export async function internalAdminCategoriesRoutes(app: FastifyInstance) {
   });
 
   typedApp.post('/', {
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
     schema: {
       tags: ['InternalAdmin', 'Internal'],
       summary: 'Criar categoria do sistema (SUPERADMIN)',
@@ -51,7 +52,7 @@ export async function internalAdminCategoriesRoutes(app: FastifyInstance) {
   });
 
   typedApp.patch('/:id', {
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
     schema: {
       tags: ['InternalAdmin', 'Internal'],
       summary: 'Atualizar categoria do sistema',
@@ -65,7 +66,7 @@ export async function internalAdminCategoriesRoutes(app: FastifyInstance) {
   });
 
   typedApp.delete('/:id', {
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
     schema: {
       tags: ['InternalAdmin', 'Internal'],
       summary: 'Excluir categoria do sistema',

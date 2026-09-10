@@ -22,7 +22,7 @@ export AUTH_SERVICE_URL="http://localhost:8088"
 export IA_SERVICE_URL="http://localhost:8088"
 export NOTIFICATION_SERVICE_URL="http://localhost:8088"
 export JWT_SECRET="integration-jwt-secret-0123456789abcdef"
-export SERVICE_TOKEN="integration-service-token-0123456789"
+export INTERNAL_JWT_SECRET="integration-internal-jwt-secret-0123456789ab"
 export CORS_ORIGIN="*"
 
 echo "[integration] aplicando migracoes Prisma..."

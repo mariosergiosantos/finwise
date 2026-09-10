@@ -1,5 +1,6 @@
 import { env } from '../config/env';
 import { getLogContext } from './logger-instance';
+import { signInternalToken } from './internal-jwt';
 
 export interface AiTransaction {
   description: string;
@@ -45,12 +46,10 @@ export interface AiFinancialInsight {
 
 export class AiServiceClient {
   private readonly baseUrl: string;
-  private readonly serviceToken: string;
   private readonly timeoutMs = 15_000;
 
-  constructor(baseUrl: string, serviceToken: string) {
+  constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
-    this.serviceToken = serviceToken;
   }
 
   async categorize(
@@ -63,7 +62,7 @@ export class AiServiceClient {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-service-token': this.serviceToken,
+          'x-service-token': signInternalToken('ai-service'),
           'x-correlation-id': getLogContext().correlationId,
         },
         body: JSON.stringify({ userId, transactions, categories }),
@@ -95,7 +94,7 @@ export class AiServiceClient {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-service-token': this.serviceToken,
+          'x-service-token': signInternalToken('ai-service'),
           'x-correlation-id': getLogContext().correlationId,
         },
         body: JSON.stringify({ text }),
@@ -126,7 +125,7 @@ export class AiServiceClient {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-service-token': this.serviceToken,
+          'x-service-token': signInternalToken('ai-service'),
           'x-correlation-id': getLogContext().correlationId,
         },
         body: JSON.stringify({ userId, context }),
@@ -155,7 +154,7 @@ export class AiServiceClient {
 
       const response = await fetch(url, {
         headers: {
-          'x-service-token': this.serviceToken,
+          'x-service-token': signInternalToken('ai-service'),
           'x-correlation-id': getLogContext().correlationId,
         },
         signal: AbortSignal.timeout(this.timeoutMs),
@@ -177,10 +176,7 @@ export class AiServiceClient {
   }
 }
 
-export const aiServiceClient = new AiServiceClient(
-  env.IA_SERVICE_URL,
-  env.SERVICE_TOKEN,
-);
+export const aiServiceClient = new AiServiceClient(env.IA_SERVICE_URL);
 
 // Aliases de compatibilidade para módulos que usavam transactions.ai.service.ts
 export type ExistingCategory = AiCategory;

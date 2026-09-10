@@ -38,6 +38,9 @@ export async function startIntegrationRuntime(): Promise<IntegrationRuntime> {
 
 export async function resetIntegrationDatabase(prisma: PrismaClient): Promise<void> {
   // Ordem respeitando FKs:
+  //   goal_contributions -> goals (onDelete Cascade)
+  //   goals -> accounts / categories (onDelete SetNull, mas limpamos aqui
+  //     para nao vazar metas entre testes)
   //   budgets -> categories
   //   transactions -> categories / imported_files / accounts
   //   user_category_visibility -> categories
@@ -46,6 +49,8 @@ export async function resetIntegrationDatabase(prisma: PrismaClient): Promise<vo
   //     limpamos aqui para nao vazar contas entre testes)
   //   categories (self-FK parent_id: deleteMany cobre tudo numa unica operacao)
   await prisma.$transaction([
+    prisma.goalContribution.deleteMany(),
+    prisma.goal.deleteMany(),
     prisma.budget.deleteMany(),
     prisma.transaction.deleteMany(),
     prisma.userCategoryVisibility.deleteMany(),

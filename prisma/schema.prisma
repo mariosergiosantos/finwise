@@ -40,6 +40,23 @@ enum AccountType {
   @@map("account_type")
 }
 
+enum GoalType {
+  savings
+  debt_payoff
+  spending_limit
+  income
+
+  @@map("goal_type")
+}
+
+enum GoalStatus {
+  active
+  completed
+  archived
+
+  @@map("goal_status")
+}
+
 model Category {
   id              String                 @id @default(uuid()) @db.Uuid
   name            String
@@ -58,6 +75,7 @@ model Category {
   transactions    Transaction[]          @relation("TransactionCategory")
   subTransactions Transaction[]          @relation("TransactionSubCategory")
   budgets         Budget[]
+  goals           Goal[]
   visibility      UserCategoryVisibility[]
 
   @@unique([name, parentId, userId])
@@ -113,6 +131,7 @@ model Account {
   updatedAt       DateTime    @updatedAt @map("updated_at")
 
   transactions Transaction[]
+  goals        Goal[]
 
   @@index([userId])
   @@index([userId, archivedAt])
@@ -163,4 +182,48 @@ model Budget {
   @@unique([userId, categoryId, month, year])
   @@index([userId, year, month])
   @@map("budgets")
+}
+
+model Goal {
+  id            String     @id @default(uuid()) @db.Uuid
+  userId        String     @db.Uuid @map("user_id")
+  name          String
+  description   String?
+  type          GoalType   @default(savings)
+  targetAmount  Decimal    @db.Decimal(12, 2) @map("target_amount")
+  startDate     DateTime   @default(dbgenerated("CURRENT_DATE")) @db.Date @map("start_date")
+  targetDate    DateTime?  @db.Date @map("target_date")
+  accountId     String?    @db.Uuid @map("account_id")
+  categoryId    String?    @db.Uuid @map("category_id")
+  color         String?    @db.VarChar(20)
+  icon          String?    @db.VarChar(10)
+  status        GoalStatus @default(active)
+  completedAt   DateTime?  @map("completed_at")
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
+
+  account       Account?           @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  category      Category?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  contributions GoalContribution[]
+
+  @@index([userId])
+  @@index([userId, status])
+  @@map("goals")
+}
+
+model GoalContribution {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid @map("user_id")
+  goalId        String   @db.Uuid @map("goal_id")
+  amount        Decimal  @db.Decimal(12, 2)
+  note          String?
+  contributedAt DateTime @default(dbgenerated("CURRENT_DATE")) @db.Date @map("contributed_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([userId, goalId])
+  @@index([goalId, contributedAt(sort: Desc)])
+  @@map("goal_contributions")
 }

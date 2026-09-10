@@ -22,6 +22,7 @@ import { internalSyncRoutes } from './modules/internal/internal-sync.routes';
 import { internalAdminCategoriesRoutes } from './modules/internal/internal-admin-categories.routes';
 import { budgetRoutes } from './modules/budgets/budget.routes';
 import { accountRoutes } from './modules/accounts/account.routes';
+import { goalRoutes } from './modules/goals/goal.routes';
 import { categoryRoutes } from './modules/categories/category.routes';
 import { importedFileRoutes } from './modules/imported-files/imported-file.routes';
 import { invoiceRoutes } from './modules/invoices/invoice.routes';
@@ -82,6 +83,7 @@ app.register(swagger, {
       { name: 'Categories', description: 'Gestao de categorias' },
       { name: 'Budgets', description: 'Gestao de orcamentos' },
       { name: 'Accounts', description: 'Gestao de contas e cartoes' },
+      { name: 'Goals', description: 'Gestao de metas financeiras' },
       { name: 'Imported Files', description: 'Historico de importacoes financeiras' },
     ],
     components: {
@@ -129,6 +131,7 @@ app.get('/health', async () => {
 app.register(categoryRoutes, { prefix: '/categories' });
 app.register(budgetRoutes, { prefix: '/budgets' });
 app.register(accountRoutes, { prefix: '/accounts' });
+app.register(goalRoutes, { prefix: '/goals' });
 app.register(importedFileRoutes, { prefix: '/imported-files' });
 app.register(transactionRoutes, { prefix: '/transactions' });
 app.register(invoiceRoutes, { prefix: '/invoices' });

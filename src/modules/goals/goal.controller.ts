@@ -1,0 +1,157 @@
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import {
+  createGoalContributionSchema,
+  createGoalSchema,
+  goalContributionParamsSchema,
+  goalParamsSchema,
+  listGoalsQuerySchema,
+  updateGoalSchema,
+} from './goal.schema';
+import { goalService } from './goal.service';
+
+export class GoalController {
+  static async list(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const { status, includeArchived } = listGoalsQuerySchema.parse(request.query);
+
+    const result = await goalService.list(userId, status, includeArchived);
+    return reply.send(result);
+  }
+
+  static async summary(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const result = await goalService.getSummary(userId);
+    return reply.send(result);
+  }
+
+  static async getById(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const { id } = goalParamsSchema.parse(request.params);
+
+    const result = await goalService.getById(userId, id);
+
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'Meta nao encontrada.' });
+    }
+
+    return reply.send(result);
+  }
+
+  static async create(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const data = createGoalSchema.parse(request.body);
+
+    const result = await goalService.create(userId, data);
+
+    if ('limitReached' in result) {
+      return reply.status(402).send({
+        message: `Limite de ${result.limit} metas ativas atingido no plano atual.`,
+        featureKey: result.featureKey,
+        current: result.current,
+        limit: result.limit,
+        upgradeHint: 'Faca upgrade para o plano Pro em GET /plans.',
+      });
+    }
+
+    return reply.status(201).send(result);
+  }
+
+  static async update(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const { id } = goalParamsSchema.parse(request.params);
+    const data = updateGoalSchema.parse(request.body);
+
+    const result = await goalService.update(userId, id, data);
+
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'Meta nao encontrada.' });
+    }
+
+    return reply.send(result);
+  }
+
+  static async complete(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const { id } = goalParamsSchema.parse(request.params);
+
+    const result = await goalService.complete(userId, id);
+
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'Meta nao encontrada.' });
+    }
+
+    return reply.send(result);
+  }
+
+  static async archive(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const { id } = goalParamsSchema.parse(request.params);
+
+    const result = await goalService.archive(userId, id);
+
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'Meta nao encontrada.' });
+    }
+
+    return reply.send(result);
+  }
+
+  static async unarchive(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const { id } = goalParamsSchema.parse(request.params);
+
+    const result = await goalService.unarchive(userId, id);
+
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'Meta nao encontrada.' });
+    }
+
+    return reply.send(result);
+  }
+
+  static async delete(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const { id } = goalParamsSchema.parse(request.params);
+
+    const result = await goalService.delete(userId, id);
+
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'Meta nao encontrada.' });
+    }
+
+    return reply.status(204).send();
+  }
+
+  static async addContribution(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const { id } = goalParamsSchema.parse(request.params);
+    const data = createGoalContributionSchema.parse(request.body);
+
+    const result = await goalService.addContribution(userId, id, data);
+
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'Meta nao encontrada.' });
+    }
+
+    if ('conflict' in result) {
+      return reply.status(409).send({
+        message: 'Esta meta calcula o progresso automaticamente a partir das transacoes e nao aceita aportes manuais.',
+      });
+    }
+
+    return reply.status(201).send(result);
+  }
+
+  static async deleteContribution(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const { id, contributionId } = goalContributionParamsSchema.parse(request.params);
+
+    const result = await goalService.deleteContribution(userId, id, contributionId);
+
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'Aporte nao encontrado.' });
+    }
+
+    return reply.status(204).send();
+  }
+}

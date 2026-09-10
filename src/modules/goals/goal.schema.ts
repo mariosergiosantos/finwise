@@ -1,0 +1,38 @@
+import { z } from 'zod';
+
+export const goalTypeSchema = z.enum(['savings', 'debt_payoff', 'spending_limit', 'income']);
+
+export const goalStatusSchema = z.enum(['active', 'completed', 'archived']);
+
+export const createGoalSchema = z.object({
+  name: z.string().min(1),
+  description: z.string().optional().nullable(),
+  type: goalTypeSchema.optional().default('savings'),
+  targetAmount: z.number().positive(),
+  startDate: z.coerce.date().optional(),
+  targetDate: z.coerce.date().optional().nullable(),
+  accountId: z.string().uuid().optional().nullable(),
+  categoryId: z.string().uuid().optional().nullable(),
+  color: z.string().optional().nullable(),
+  icon: z.string().optional().nullable(),
+});
+
+export const updateGoalSchema = createGoalSchema.partial();
+
+export const goalParamsSchema = z.object({ id: z.string().uuid() });
+
+export const goalContributionParamsSchema = z.object({
+  id: z.string().uuid(),
+  contributionId: z.string().uuid(),
+});
+
+export const listGoalsQuerySchema = z.object({
+  status: goalStatusSchema.optional(),
+  includeArchived: z.coerce.boolean().optional().default(false),
+});
+
+export const createGoalContributionSchema = z.object({
+  amount: z.number().positive(),
+  note: z.string().optional().nullable(),
+  contributedAt: z.coerce.date().optional(),
+});

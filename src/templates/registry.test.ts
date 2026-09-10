@@ -1,7 +1,7 @@
 import { resolveEmailTemplate } from './registry';
 
 describe('resolveEmailTemplate', () => {
-  it.each(['welcome', 'plan-changed', 'trial-started', 'budget-exceeded'])(
+  it.each(['welcome', 'plan-changed', 'trial-started', 'budget-exceeded', 'goal-reached'])(
     'resolves a function for known key %s',
     (key) => {
       expect(typeof resolveEmailTemplate(key)).toBe('function');

@@ -14,7 +14,7 @@ services:
       NOTIFICATION_SERVICE_URL: http://host.docker.internal:3006
       CORE_FINANCE_SERVICE_URL: http://host.docker.internal:3002
       JWT_SECRET: ${JWT_SECRET}
-      SERVICE_TOKEN: ${SERVICE_TOKEN}
+      INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
       REDIS_URL: redis://financas-redis:6379
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
       EXPORT_DIR: ${EXPORT_DIR:-}

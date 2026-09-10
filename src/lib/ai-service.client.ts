@@ -178,7 +178,7 @@ export class AiServiceClient {
 }
 
 export const aiServiceClient = new AiServiceClient(
-  env.AI_SERVICE_URL,
+  env.IA_SERVICE_URL,
   env.SERVICE_TOKEN,
 );
 

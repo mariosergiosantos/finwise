@@ -199,3 +199,71 @@ export async function stubAiExtract(
     },
   });
 }
+
+// ───────────────────────── auth-service (usuario por id) ─────────────────────────
+// GET /internal/users/:id -> InternalUserSnapshot
+// notification-service consome via getInternalUserById (e-mail de orcamento estourado)
+
+export type AuthUserSnapshot = {
+  id: string;
+  email: string;
+  deletedAt: string | null;
+  purgeScheduledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export async function stubAuthUserById(baseUrl: string, snapshot: AuthUserSnapshot): Promise<void> {
+  await postMapping(baseUrl, {
+    priority: 1,
+    request: {
+      method: 'GET',
+      urlPath: `/internal/users/${snapshot.id}`,
+    },
+    response: {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+      jsonBody: snapshot,
+    },
+  });
+}
+
+// ───────────────────────── notification-service ─────────────────────────
+// POST /internal/notifications -> sempre aceita (202)
+
+export async function stubNotificationServiceAccept(baseUrl: string): Promise<void> {
+  await postMapping(baseUrl, {
+    request: {
+      method: 'POST',
+      urlPath: '/internal/notifications',
+    },
+    response: {
+      status: 202,
+      headers: { 'Content-Type': 'application/json' },
+      jsonBody: { notificationId: 'stub-notification-id', status: 'QUEUED' },
+    },
+  });
+}
+
+export type WiremockRequest = {
+  request: {
+    url: string;
+    body?: string;
+    bodyAsJson?: Record<string, unknown>;
+  };
+};
+
+export async function findWiremockRequests(baseUrl: string, urlPath: string): Promise<WiremockRequest[]> {
+  const res = await fetch(`${baseUrl}/__admin/requests`);
+  const { requests } = (await res.json()) as { requests: WiremockRequest[] };
+
+  return requests
+    .filter((r) => r.request.url === urlPath)
+    .map((r) => ({
+      ...r,
+      request: {
+        ...r.request,
+        bodyAsJson: r.request.body ? JSON.parse(r.request.body) : undefined,
+      },
+    }));
+}

@@ -34,6 +34,17 @@ jest.mock('../invoices/invoice.parser.service', () => ({
   })),
 }));
 
+const mockCheckCreate = jest.fn();
+const mockCheckUpdate = jest.fn();
+const mockCheckBulk = jest.fn();
+jest.mock('../budgets/budget-alert.service', () => ({
+  BudgetAlertService: jest.fn().mockImplementation(() => ({
+    checkCreate: (...args: unknown[]) => mockCheckCreate(...args),
+    checkUpdate: (...args: unknown[]) => mockCheckUpdate(...args),
+    checkBulk: (...args: unknown[]) => mockCheckBulk(...args),
+  })),
+}));
+
 jest.mock('../../lib/file-parser', () => ({
   FileParser: { extractTextFromBuffer: jest.fn() },
 }));
@@ -241,6 +252,19 @@ describe('TransactionService.create', () => {
     await service.create('user-1', { ...body, categoryId: 'cat-alim', subCategoryId: 'sub-mercado', accountId: 'acc-1' } as any);
     expect(createArgs()).toMatchObject({ accountId: 'acc-1' });
   });
+
+  it('checa orçamento estourado antes de persistir a transação', async () => {
+    getFeatureLimit.mockResolvedValue(null);
+    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1', amount: '50', transactionDate: new Date() });
+    await service.create('user-1', { ...body, categoryId: 'cat-alim', subCategoryId: 'sub-mercado', billingDate: '2026-05-15' } as any);
+
+    expect(mockCheckCreate).toHaveBeenCalledWith('user-1', {
+      categoryId: 'cat-alim',
+      billingDate: new Date('2026-05-15'),
+      amount: 50,
+      type: 'expense',
+    });
+  });
 });
 
 describe('TransactionService.bulk', () => {
@@ -280,6 +304,16 @@ describe('TransactionService.bulk', () => {
     expect(rows[0]).toMatchObject({ importedFileId: 'file-1', categoryId: 'cat-alim', accountId: 'acc-1' });
     expect(result).toEqual({ count: 1 });
   });
+
+  it('checa orçamento estourado do lote antes de persistir', async () => {
+    getFeatureLimit.mockResolvedValue(null);
+    (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 1 });
+    await service.bulk('user-1', [tx] as any);
+
+    expect(mockCheckBulk).toHaveBeenCalledWith('user-1', [
+      expect.objectContaining({ categoryId: 'cat-alim', amount: 10, type: 'expense' }),
+    ]);
+  });
 });
 
 describe('TransactionService.update', () => {
@@ -316,6 +350,44 @@ describe('TransactionService.update', () => {
     expect(data.transactionDate).toEqual(new Date('2026-05-10'));
     expect(data.billingDate).toEqual(new Date('2026-05-11'));
     expect(result).toMatchObject({ amount: 20 });
+  });
+
+  it('checa orçamento estourado com valores resolvidos (categoria/valor novos, resto herdado)', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({
+      id: 't1',
+      categoryId: 'cat-outros',
+      billingDate: new Date('2026-05-01'),
+      amount: '30',
+      type: 'expense',
+    });
+    (prisma.transaction.update as jest.Mock).mockResolvedValue({ id: 't1', amount: '80', transactionDate: new Date() });
+
+    await service.update('t1', 'user-1', { categoryId: 'cat-alim', subCategoryId: 'sub-mercado', amount: 80 } as any);
+
+    expect(mockCheckUpdate).toHaveBeenCalledWith(
+      'user-1',
+      { categoryId: 'cat-alim', billingDate: new Date('2026-05-01'), amount: 80, type: 'expense' },
+      't1',
+    );
+  });
+
+  it('herda categoria/valor/data existentes quando não enviados na atualização', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({
+      id: 't1',
+      categoryId: 'cat-outros',
+      billingDate: new Date('2026-05-01'),
+      amount: '30',
+      type: 'expense',
+    });
+    (prisma.transaction.update as jest.Mock).mockResolvedValue({ id: 't1', amount: '30', transactionDate: new Date() });
+
+    await service.update('t1', 'user-1', { description: 'Novo' } as any);
+
+    expect(mockCheckUpdate).toHaveBeenCalledWith(
+      'user-1',
+      { categoryId: 'cat-outros', billingDate: new Date('2026-05-01'), amount: 30, type: 'expense' },
+      't1',
+    );
   });
 });
 

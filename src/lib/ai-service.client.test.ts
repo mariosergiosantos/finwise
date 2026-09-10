@@ -1,6 +1,6 @@
 jest.mock('../config/env', () => ({
   env: {
-    AI_SERVICE_URL: 'http://ai-service:3004',
+    IA_SERVICE_URL: 'http://ai-service:3004',
     SERVICE_TOKEN: 'test-token',
   },
 }));

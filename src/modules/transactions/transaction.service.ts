@@ -4,6 +4,7 @@ import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { FileParser } from '../../lib/file-parser';
 import { prisma } from '../../lib/prisma';
+import { BudgetAlertService } from '../budgets/budget-alert.service';
 import { CategoryService } from '../categories/category.service';
 import { InvoiceParserService } from '../invoices/invoice.parser.service';
 import type { ExistingCategory, ExtractedTransaction } from '../../lib/ai-service.client';
@@ -57,6 +58,7 @@ const NOOP_LOG: Log = { info: () => {}, debug: () => {}, warn: () => {}, error: 
 export class TransactionService {
   private readonly parserService = new InvoiceParserService();
   private readonly categoryService = new CategoryService();
+  private readonly budgetAlertService = new BudgetAlertService();
 
   private normalizeCategoryName(value?: string | null): string | undefined {
     return value
@@ -164,8 +166,7 @@ export class TransactionService {
         take: limit,
         include: {
           category: { select: { id: true, name: true } },
-          subCategory: { select: { id: true, name: true } },
-          account: { select: { id: true, name: true, type: true } },
+          subCategory: { select: { id: true, name: true } }
         },
       }),
       prisma.transaction.count({ where }),
@@ -306,6 +307,14 @@ export class TransactionService {
 
     const categories = await this.categoryService.findAll(userId);
     const categoryFields = this.resolveCategoryFields(body, categories);
+    const billingDate = new Date(body.billingDate ?? body.transactionDate);
+
+    await this.budgetAlertService.checkCreate(userId, {
+      categoryId: categoryFields.categoryId,
+      billingDate,
+      amount: body.amount,
+      type: body.type,
+    });
 
     const data = await prisma.transaction.create({
       data: {
@@ -316,7 +325,7 @@ export class TransactionService {
         categoryId: categoryFields.categoryId,
         subCategoryId: categoryFields.subCategoryId,
         transactionDate: new Date(body.transactionDate),
-        billingDate: new Date(body.billingDate ?? body.transactionDate),
+        billingDate,
         status: body.status as TransactionStatus,
         accountId: body.accountId,
       },
@@ -405,6 +414,16 @@ export class TransactionService {
 
     if (validationError) return validationError;
 
+    await this.budgetAlertService.checkBulk(
+      userId,
+      validRows.map((row) => ({
+        categoryId: row.categoryId,
+        billingDate: new Date(row.billingDate as Date | string),
+        amount: Number(row.amount),
+        type: row.type as string,
+      })),
+    );
+
     const data = await prisma.transaction.createMany({ data: validRows });
     return { count: data.count };
   }
@@ -421,6 +440,17 @@ export class TransactionService {
     const categoryFields = shouldUpdateCategory
       ? this.resolveCategoryFields(body, await this.categoryService.findAll(userId))
       : undefined;
+
+    await this.budgetAlertService.checkUpdate(
+      userId,
+      {
+        categoryId: categoryFields ? categoryFields.categoryId : existing.categoryId,
+        billingDate: body.billingDate !== undefined ? new Date(body.billingDate) : existing.billingDate,
+        amount: body.amount !== undefined ? body.amount : Number(existing.amount),
+        type: body.type ?? existing.type,
+      },
+      existing.id,
+    );
 
     const data = await prisma.transaction.update({
       where: { id },

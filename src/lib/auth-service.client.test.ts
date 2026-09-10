@@ -6,7 +6,7 @@ jest.mock('./logger-instance', () => ({
   getLogContext: jest.fn(() => ({ correlationId: 'cid-auth' })),
 }));
 
-import { getInternalUserConsent } from './auth-service.client';
+import { getInternalUserById, getInternalUserConsent } from './auth-service.client';
 
 const consents = {
   cookiesFunctional: true,
@@ -39,5 +39,38 @@ describe('getInternalUserConsent', () => {
   it('lança erro quando resposta não ok (e não 404)', async () => {
     (global.fetch as jest.Mock).mockResolvedValue({ ok: false, status: 500 });
     await expect(getInternalUserConsent('user-1')).rejects.toThrow('status 500');
+  });
+});
+
+describe('getInternalUserById', () => {
+  beforeEach(() => {
+    global.fetch = jest.fn();
+  });
+
+  it('resolve o snapshot do usuário por id', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: 'user-1',
+        email: 'user@example.com',
+        deletedAt: null,
+        purgeScheduledAt: null,
+        createdAt: '2024-01-01T00:00:00.000Z',
+        updatedAt: '2024-01-01T00:00:00.000Z',
+      }),
+    });
+
+    await expect(getInternalUserById('user-1')).resolves.toMatchObject({ email: 'user@example.com' });
+    const [url] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(String(url)).toContain('/internal/users/user-1');
+  });
+
+  it('retorna null para usuário inexistente e lança para outros erros', async () => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: false, status: 404 });
+    await expect(getInternalUserById('missing')).resolves.toBeNull();
+
+    (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: false, status: 503 });
+    await expect(getInternalUserById('user-1')).rejects.toThrow('Auth service lookup failed with status 503');
   });
 });

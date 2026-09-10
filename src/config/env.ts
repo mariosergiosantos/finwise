@@ -13,7 +13,8 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().min(1),
   BILLING_SERVICE_URL: z.url(),
   AUTH_SERVICE_URL: z.url(),
-  AI_SERVICE_URL: z.url(),
+  IA_SERVICE_URL: z.url(),
+  NOTIFICATION_SERVICE_URL: z.url(),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

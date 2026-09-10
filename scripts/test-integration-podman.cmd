@@ -11,6 +11,7 @@ set REDIS_URL=redis://localhost:6380
 set BILLING_SERVICE_URL=http://localhost:8088
 set AUTH_SERVICE_URL=http://localhost:8088
 set AI_SERVICE_URL=http://localhost:8088
+set NOTIFICATION_SERVICE_URL=http://localhost:8088
 set JWT_SECRET=integration-jwt-secret-0123456789abcdef
 set SERVICE_TOKEN=integration-service-token-0123456789
 set CORS_ORIGIN=*

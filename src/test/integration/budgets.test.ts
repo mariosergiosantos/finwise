@@ -7,7 +7,15 @@ import {
   WIREMOCK_URL,
 } from './helpers/runtime';
 import { authHeader, makeUser, seedSystemCategories } from './helpers/auth';
-import { freeFeatures, proFeatures, resetWiremock, stubBillingFeatures } from './helpers/wiremock';
+import {
+  findWiremockRequests,
+  freeFeatures,
+  proFeatures,
+  resetWiremock,
+  stubAuthUserById,
+  stubBillingFeatures,
+  stubNotificationServiceAccept,
+} from './helpers/wiremock';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -127,5 +135,147 @@ describe('Jornada: orcamentos (list/upsert/delete + limit gate)', () => {
   it('exige autenticacao (401 sem token)', async () => {
     const res = await app.inject({ method: 'GET', url: '/budgets' });
     expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('Jornada: alerta de orcamento estourado por e-mail', () => {
+  function txPayload(categoryId: string, subCategoryId: string, overrides: Record<string, unknown> = {}) {
+    return {
+      description: 'Gasto',
+      amount: 60,
+      type: 'expense',
+      categoryId,
+      subCategoryId,
+      transactionDate: '2026-05-10',
+      billingDate: '2026-05-10',
+      status: 'confirmed',
+      ...overrides,
+    };
+  }
+
+  async function countBudgetExceededCalls(email: string) {
+    const calls = await findWiremockRequests(process.env.NOTIFICATION_SERVICE_URL!, '/internal/notifications');
+    return calls.filter(
+      (c) => c.request.bodyAsJson?.recipient === email && c.request.bodyAsJson?.templateKey === 'budget-exceeded',
+    );
+  }
+
+  it('notifica na transacao que estoura o orcamento e nao repete na seguinte (create)', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const email = `user-${user.userId.slice(0, 8)}@integration.test`;
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    await stubAuthUserById(WIREMOCK_URL, {
+      id: user.userId,
+      email,
+      deletedAt: null,
+      purgeScheduledAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    await stubNotificationServiceAccept(WIREMOCK_URL);
+
+    await prisma.budget.create({
+      data: { userId: user.userId, categoryId: cats.parentId, monthlyLimit: 100, month: 5, year: 2026 },
+    });
+
+    const first = await app.inject({
+      method: 'POST',
+      url: '/transactions',
+      headers: authHeader(user.token),
+      payload: txPayload(cats.parentId, cats.subId, { amount: 60 }),
+    });
+    expect(first.statusCode).toBe(201);
+    expect(await countBudgetExceededCalls(email)).toHaveLength(0);
+
+    const second = await app.inject({
+      method: 'POST',
+      url: '/transactions',
+      headers: authHeader(user.token),
+      payload: txPayload(cats.parentId, cats.subId, { amount: 60 }),
+    });
+    expect(second.statusCode).toBe(201);
+    expect(await countBudgetExceededCalls(email)).toHaveLength(1);
+
+    const third = await app.inject({
+      method: 'POST',
+      url: '/transactions',
+      headers: authHeader(user.token),
+      payload: txPayload(cats.parentId, cats.subId, { amount: 60 }),
+    });
+    expect(third.statusCode).toBe(201);
+    expect(await countBudgetExceededCalls(email)).toHaveLength(1);
+  });
+
+  it('notifica quando uma edicao (update) faz o gasto ultrapassar o limite', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const email = `user-${user.userId.slice(0, 8)}@integration.test`;
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    await stubAuthUserById(WIREMOCK_URL, {
+      id: user.userId,
+      email,
+      deletedAt: null,
+      purgeScheduledAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    await stubNotificationServiceAccept(WIREMOCK_URL);
+
+    await prisma.budget.create({
+      data: { userId: user.userId, categoryId: cats.parentId, monthlyLimit: 100, month: 5, year: 2026 },
+    });
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/transactions',
+      headers: authHeader(user.token),
+      payload: txPayload(cats.parentId, cats.subId, { amount: 60 }),
+    });
+    const transactionId = created.json().id;
+    expect(await countBudgetExceededCalls(email)).toHaveLength(0);
+
+    const updated = await app.inject({
+      method: 'PUT',
+      url: `/transactions/${transactionId}`,
+      headers: authHeader(user.token),
+      payload: { amount: 150 },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(await countBudgetExceededCalls(email)).toHaveLength(1);
+  });
+
+  it('notifica apenas uma vez quando um lote (bulk) estoura o orcamento', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const email = `user-${user.userId.slice(0, 8)}@integration.test`;
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    await stubAuthUserById(WIREMOCK_URL, {
+      id: user.userId,
+      email,
+      deletedAt: null,
+      purgeScheduledAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    await stubNotificationServiceAccept(WIREMOCK_URL);
+
+    await prisma.budget.create({
+      data: { userId: user.userId, categoryId: cats.parentId, monthlyLimit: 100, month: 5, year: 2026 },
+    });
+
+    const bulk = await app.inject({
+      method: 'POST',
+      url: '/transactions/bulk',
+      headers: authHeader(user.token),
+      payload: {
+        transactions: [
+          txPayload(cats.parentId, cats.subId, { amount: 70 }),
+          txPayload(cats.parentId, cats.subId, { amount: 70 }),
+        ],
+      },
+    });
+    expect(bulk.statusCode).toBe(201);
+    expect(await countBudgetExceededCalls(email)).toHaveLength(1);
   });
 });

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { verifyServiceToken } from '../../middlewares/verify-service-token';
+import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
 import { internalAdminFeaturesService } from './internal-admin-features.service';
 import {
   createFeatureBodySchema,
@@ -20,7 +21,7 @@ export async function internalAdminFeaturesRoutes(app: FastifyInstance) {
       summary: 'Listar catálogo de features',
       response: { 200: featuresListResponseSchema },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (_request, reply) => {
     const features = await internalAdminFeaturesService.list();
     return reply.send(features);
@@ -33,7 +34,7 @@ export async function internalAdminFeaturesRoutes(app: FastifyInstance) {
       body: createFeatureBodySchema,
       response: { 201: featureResponseSchema, 409: z.object({ message: z.string() }) },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const feature = await internalAdminFeaturesService.create(request.body);
     return reply.status(201).send(feature);
@@ -51,7 +52,7 @@ export async function internalAdminFeaturesRoutes(app: FastifyInstance) {
         409: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const feature = await internalAdminFeaturesService.update(request.params.id, request.body);
     return reply.send(feature);
@@ -64,7 +65,7 @@ export async function internalAdminFeaturesRoutes(app: FastifyInstance) {
       params: featureIdParamsSchema,
       response: { 204: z.null(), 404: z.object({ message: z.string() }) },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     await internalAdminFeaturesService.remove(request.params.id);
     return reply.status(204).send(null);

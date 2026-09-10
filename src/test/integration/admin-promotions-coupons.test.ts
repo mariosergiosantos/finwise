@@ -6,7 +6,7 @@ import {
   startIntegrationRuntime,
   stopIntegrationRuntime,
 } from './helpers/runtime';
-import { serviceHeader } from './helpers/auth';
+import { internalServiceHeader } from './helpers/auth';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -27,7 +27,7 @@ async function createPromotion(overrides: Record<string, unknown> = {}) {
   const res = await app.inject({
     method: 'POST',
     url: '/internal/admin/promotions',
-    headers: { ...serviceHeader(), 'x-acting-admin-id': randomUUID() },
+    headers: { ...internalServiceHeader('admin-service'), 'x-acting-admin-id': randomUUID() },
     payload: {
       name: 'Black Friday',
       discountType: 'PERCENTAGE',
@@ -50,7 +50,7 @@ describe('Jornada admin: promoções', () => {
     const list = await app.inject({
       method: 'GET',
       url: '/internal/admin/promotions',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
     });
     expect(list.statusCode).toBe(200);
     expect(list.json()).toHaveLength(1);
@@ -58,7 +58,7 @@ describe('Jornada admin: promoções', () => {
     const getOne = await app.inject({
       method: 'GET',
       url: `/internal/admin/promotions/${promo.id}`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
     });
     expect(getOne.statusCode).toBe(200);
     expect(getOne.json().id).toBe(promo.id);
@@ -70,7 +70,7 @@ describe('Jornada admin: promoções', () => {
     const invalid = await app.inject({
       method: 'PATCH',
       url: `/internal/admin/promotions/${promo.id}/status`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { status: 'EXPIRED' },
     });
     expect(invalid.statusCode).toBe(422);
@@ -78,7 +78,7 @@ describe('Jornada admin: promoções', () => {
     const activate = await app.inject({
       method: 'PATCH',
       url: `/internal/admin/promotions/${promo.id}/status`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { status: 'ACTIVE' },
     });
     expect(activate.statusCode).toBe(200);
@@ -87,7 +87,7 @@ describe('Jornada admin: promoções', () => {
     const pause = await app.inject({
       method: 'PATCH',
       url: `/internal/admin/promotions/${promo.id}/status`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { status: 'PAUSED' },
     });
     expect(pause.statusCode).toBe(200);
@@ -99,7 +99,7 @@ describe('Jornada admin: promoções', () => {
     const del = await app.inject({
       method: 'DELETE',
       url: `/internal/admin/promotions/${promo.id}`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
     });
     expect(del.statusCode).toBe(200);
     expect(del.json().status).toBe('EXPIRED');
@@ -116,7 +116,7 @@ describe('Jornada admin: cupons', () => {
     const create = await app.inject({
       method: 'POST',
       url: '/internal/admin/coupons',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { promotionId: promo.id, code: 'bf20', maxUses: 100 },
     });
     expect(create.statusCode).toBe(201);
@@ -126,7 +126,7 @@ describe('Jornada admin: cupons', () => {
     const duplicate = await app.inject({
       method: 'POST',
       url: '/internal/admin/coupons',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { promotionId: promo.id, code: 'BF20' },
     });
     expect(duplicate.statusCode).toBe(409);
@@ -134,7 +134,7 @@ describe('Jornada admin: cupons', () => {
     const list = await app.inject({
       method: 'GET',
       url: `/internal/admin/coupons?promotionId=${promo.id}`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
     });
     expect(list.statusCode).toBe(200);
     expect(list.json()).toHaveLength(1);
@@ -144,7 +144,7 @@ describe('Jornada admin: cupons', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/internal/admin/coupons',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { promotionId: randomUUID(), code: 'GHOST' },
     });
     expect(res.statusCode).toBe(404);
@@ -155,14 +155,14 @@ describe('Jornada admin: cupons', () => {
     const coupon = (await app.inject({
       method: 'POST',
       url: '/internal/admin/coupons',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { promotionId: promo.id, code: 'REV10' },
     })).json();
 
     const revoke = await app.inject({
       method: 'PATCH',
       url: `/internal/admin/coupons/${coupon.id}/revoke`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
     });
     expect(revoke.statusCode).toBe(200);
     expect(revoke.json().isRevoked).toBe(true);
@@ -170,17 +170,26 @@ describe('Jornada admin: cupons', () => {
     const revokeAgain = await app.inject({
       method: 'PATCH',
       url: `/internal/admin/coupons/${coupon.id}/revoke`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
     });
     expect(revokeAgain.statusCode).toBe(422);
 
     const usage = await app.inject({
       method: 'GET',
       url: '/internal/admin/coupons/REV10/usage',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
     });
     expect(usage.statusCode).toBe(200);
     expect(usage.json()).toMatchObject({ code: 'REV10', isRevoked: true, currentUses: 0 });
     expect(usage.json().redemptions).toEqual([]);
+  });
+
+  it('rejeita chamada de servico nao autorizado (403) mesmo com JWT interno valido', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/internal/admin/promotions',
+      headers: internalServiceHeader('ai-service'),
+    });
+    expect(res.statusCode).toBe(403);
   });
 });

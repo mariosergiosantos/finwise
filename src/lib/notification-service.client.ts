@@ -1,5 +1,6 @@
 import { env } from '../config/env';
 import { getLogContext } from './logger-instance';
+import { signInternalToken } from './internal-jwt';
 
 export type SendTransactionalEmailInput = {
   recipient: string;
@@ -14,10 +15,7 @@ export type SendTransactionalEmailInput = {
 export class NotificationServiceClient {
   private readonly timeoutMs = 5_000;
 
-  constructor(
-    private readonly baseUrl: string,
-    private readonly serviceToken: string,
-  ) {}
+  constructor(private readonly baseUrl: string) {}
 
   async sendTransactionalEmail(input: SendTransactionalEmailInput): Promise<void> {
     try {
@@ -25,7 +23,7 @@ export class NotificationServiceClient {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-service-token': this.serviceToken,
+          'x-service-token': signInternalToken('notification-service'),
           'x-correlation-id': getLogContext().correlationId,
         },
         body: JSON.stringify({
@@ -53,7 +51,4 @@ export class NotificationServiceClient {
   }
 }
 
-export const notificationServiceClient = new NotificationServiceClient(
-  env.NOTIFICATION_SERVICE_URL,
-  env.SERVICE_TOKEN,
-);
+export const notificationServiceClient = new NotificationServiceClient(env.NOTIFICATION_SERVICE_URL);

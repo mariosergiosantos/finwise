@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { verifyServiceToken } from '../../middlewares/verify-service-token';
+import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
 import { internalAdminUsersService } from './internal-admin-users.service';
 import {
   applyCouponByAdminBodySchema,
@@ -24,7 +25,7 @@ export async function internalAdminUsersRoutes(app: FastifyInstance) {
         404: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const subscription = await internalAdminUsersService.getUserSubscription(request.params.userId);
     return reply.send(subscription);
@@ -41,7 +42,7 @@ export async function internalAdminUsersRoutes(app: FastifyInstance) {
         404: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const subscription = await internalAdminUsersService.overrideSubscription(
       request.params.userId,
@@ -62,7 +63,7 @@ export async function internalAdminUsersRoutes(app: FastifyInstance) {
         422: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const result = await internalAdminUsersService.applyCouponByAdmin(
       request.params.userId,

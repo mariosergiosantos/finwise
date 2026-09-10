@@ -1,56 +1,121 @@
-jest.mock('../config/env', () => ({
-  env: {
-    SERVICE_TOKEN: 'service-token-0123456789',
-  },
-}));
+jest.mock('../config/env', () => ({ env: { INTERNAL_JWT_SECRET: 'internal-jwt-secret-for-unit-tests-0123456789' } }));
 
+import { createHmac } from 'node:crypto';
 import { verifyServiceToken } from './verify-service-token';
 
-describe('verifyServiceToken', () => {
-  it('allows the request when the token matches', async () => {
-    const reply = {
-      status: jest.fn().mockReturnThis(),
-      send: jest.fn(),
-    };
+const SECRET = 'internal-jwt-secret-for-unit-tests-0123456789';
 
-    await verifyServiceToken({
-      headers: { 'x-service-token': 'service-token-0123456789' },
-      log: { warn: jest.fn() },
-    } as any, reply as any);
+function base64url(input: string): string {
+  return Buffer.from(input).toString('base64url');
+}
+
+function makeToken(payload: Record<string, unknown>, secret = SECRET): string {
+  const header = base64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const body = base64url(JSON.stringify(payload));
+  const signature = createHmac('sha256', secret).update(`${header}.${body}`).digest('base64url');
+  return `${header}.${body}.${signature}`;
+}
+
+function validToken(overrides: Record<string, unknown> = {}): string {
+  const now = Math.floor(Date.now() / 1000);
+  return makeToken({ iss: 'core-finance-service', aud: 'billing-service', iat: now, exp: now + 90, ...overrides });
+}
+
+function makeReply() {
+  return { status: jest.fn().mockReturnThis(), send: jest.fn() };
+}
+
+function makeRequest(token?: string | string[]) {
+  return {
+    headers: token !== undefined ? { 'x-service-token': token } : {},
+    method: 'GET',
+    url: '/internal/subscriptions/user/features',
+    log: { warn: jest.fn() },
+  } as any;
+}
+
+describe('verifyServiceToken', () => {
+  it('aceita JWT interno valido e anota request.internalCaller com o iss', async () => {
+    const request = makeRequest(validToken());
+    const reply = makeReply();
+
+    await verifyServiceToken(request, reply as any);
+
+    expect(reply.status).not.toHaveBeenCalled();
+    expect(request.internalCaller).toBe('core-finance-service');
+  });
+
+  it('aceita token valido em array de header', async () => {
+    const request = makeRequest([validToken()]);
+    const reply = makeReply();
+
+    await verifyServiceToken(request, reply as any);
 
     expect(reply.status).not.toHaveBeenCalled();
   });
 
-  it('rejects the request when the token is invalid', async () => {
-    const reply = {
-      status: jest.fn().mockReturnThis(),
-      send: jest.fn(),
-    };
-    const request = {
-      headers: { 'x-service-token': 'invalid' },
-      log: { warn: jest.fn() },
-      method: 'GET',
-      url: '/internal/subscriptions/user/features',
-    };
+  it('rejeita com 401 quando o header esta ausente', async () => {
+    const request = makeRequest();
+    const reply = makeReply();
 
-    await verifyServiceToken(request as any, reply as any);
+    await verifyServiceToken(request, reply as any);
 
     expect(request.log.warn).toHaveBeenCalled();
     expect(reply.status).toHaveBeenCalledWith(401);
     expect(reply.send).toHaveBeenCalledWith({ message: 'Unauthorized service request.' });
   });
 
-  it('aceita token quando o header chega como array', async () => {
-    const reply = {
-      status: jest.fn().mockReturnThis(),
-      send: jest.fn(),
-    };
+  it('rejeita com 401 quando o aud nao e este servico', async () => {
+    const request = makeRequest(validToken({ aud: 'auth-service' }));
+    const reply = makeReply();
 
-    await verifyServiceToken({
-      headers: { 'x-service-token': ['service-token-0123456789'] },
-      log: { warn: jest.fn() },
-    } as any, reply as any);
+    await verifyServiceToken(request, reply as any);
 
-    expect(reply.status).not.toHaveBeenCalled();
+    expect(reply.status).toHaveBeenCalledWith(401);
+  });
+
+  it('rejeita com 401 quando o token esta expirado', async () => {
+    const expired = Math.floor(Date.now() / 1000) - 10;
+    const request = makeRequest(validToken({ exp: expired }));
+    const reply = makeReply();
+
+    await verifyServiceToken(request, reply as any);
+
+    expect(reply.status).toHaveBeenCalledWith(401);
+  });
+
+  it('rejeita com 401 quando a assinatura foi adulterada', async () => {
+    const tampered = validToken().slice(0, -4) + 'aaaa';
+    const request = makeRequest(tampered);
+    const reply = makeReply();
+
+    await verifyServiceToken(request, reply as any);
+
+    expect(reply.status).toHaveBeenCalledWith(401);
+  });
+
+  it('rejeita com 401 quando o token e assinado com outro segredo', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const wrongSecretToken = makeToken(
+      { iss: 'core-finance-service', aud: 'billing-service', iat: now, exp: now + 90 },
+      'segredo-completamente-diferente',
+    );
+    const request = makeRequest(wrongSecretToken);
+    const reply = makeReply();
+
+    await verifyServiceToken(request, reply as any);
+
+    expect(reply.status).toHaveBeenCalledWith(401);
+  });
+
+  it('rejeita com 401 quando o token esta malformado', async () => {
+    const request = makeRequest('nao-e-um-jwt');
+    const reply = makeReply();
+
+    await verifyServiceToken(request, reply as any);
+
+    expect(request.log.warn).toHaveBeenCalled();
+    expect(reply.status).toHaveBeenCalledWith(401);
+    expect(reply.send).toHaveBeenCalledWith({ message: 'Unauthorized service request.' });
   });
 });

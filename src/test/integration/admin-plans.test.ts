@@ -6,7 +6,7 @@ import {
   startIntegrationRuntime,
   stopIntegrationRuntime,
 } from './helpers/runtime';
-import { serviceHeader } from './helpers/auth';
+import { internalServiceHeader } from './helpers/auth';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -28,7 +28,7 @@ describe('Jornada admin: ciclo de vida de planos', () => {
     const create = await app.inject({
       method: 'POST',
       url: '/internal/admin/plans',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { name: 'Pro', type: 'PRO', price: 19.9, description: 'Plano pago' },
     });
     expect(create.statusCode).toBe(201);
@@ -38,7 +38,7 @@ describe('Jornada admin: ciclo de vida de planos', () => {
     const list = await app.inject({
       method: 'GET',
       url: '/internal/admin/plans',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
     });
     expect(list.statusCode).toBe(200);
     expect(list.json()).toHaveLength(1);
@@ -46,7 +46,7 @@ describe('Jornada admin: ciclo de vida de planos', () => {
     const getOne = await app.inject({
       method: 'GET',
       url: `/internal/admin/plans/${plan.id}`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
     });
     expect(getOne.statusCode).toBe(200);
     expect(getOne.json().id).toBe(plan.id);
@@ -54,7 +54,7 @@ describe('Jornada admin: ciclo de vida de planos', () => {
     const update = await app.inject({
       method: 'PUT',
       url: `/internal/admin/plans/${plan.id}`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { name: 'Pro Plus', price: 24.9 },
     });
     expect(update.statusCode).toBe(200);
@@ -63,7 +63,7 @@ describe('Jornada admin: ciclo de vida de planos', () => {
     const status = await app.inject({
       method: 'PATCH',
       url: `/internal/admin/plans/${plan.id}/status`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { isActive: false },
     });
     expect(status.statusCode).toBe(200);
@@ -78,7 +78,7 @@ describe('Jornada admin: ciclo de vida de planos', () => {
     const create = await app.inject({
       method: 'POST',
       url: '/internal/admin/plans',
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { name: 'Free', type: 'FREE', price: 0 },
     });
     const plan = create.json();
@@ -100,7 +100,7 @@ describe('Jornada admin: ciclo de vida de planos', () => {
     const replace = await app.inject({
       method: 'PUT',
       url: `/internal/admin/plans/${plan.id}/features`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: {
         features: [
           { featureId: featureA.id, limit: 50 },
@@ -115,7 +115,7 @@ describe('Jornada admin: ciclo de vida de planos', () => {
     const replace2 = await app.inject({
       method: 'PUT',
       url: `/internal/admin/plans/${plan.id}/features`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { features: [{ featureId: featureA.id, limit: 100 }] },
     });
     expect(replace2.statusCode).toBe(200);
@@ -130,7 +130,7 @@ describe('Jornada admin: ciclo de vida de planos', () => {
     const res = await app.inject({
       method: 'GET',
       url: `/internal/admin/plans/${randomUUID()}`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
     });
     expect(res.statusCode).toBe(404);
   });
@@ -138,5 +138,14 @@ describe('Jornada admin: ciclo de vida de planos', () => {
   it('rejeita acesso sem service token (401)', async () => {
     const res = await app.inject({ method: 'GET', url: '/internal/admin/plans' });
     expect(res.statusCode).toBe(401);
+  });
+
+  it('rejeita chamada de servico nao autorizado (403) mesmo com JWT interno valido', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/internal/admin/plans',
+      headers: internalServiceHeader('ai-service'),
+    });
+    expect(res.statusCode).toBe(403);
   });
 });

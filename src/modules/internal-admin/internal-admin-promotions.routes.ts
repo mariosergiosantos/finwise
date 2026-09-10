@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { verifyServiceToken } from '../../middlewares/verify-service-token';
+import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
 import { internalAdminPromotionsService } from './internal-admin-promotions.service';
 import {
   couponCodeParamsSchema,
@@ -28,7 +29,7 @@ export async function internalAdminPromotionsRoutes(app: FastifyInstance) {
       summary: 'Listar promoções',
       response: { 200: promotionsListResponseSchema },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (_request, reply) => {
     const promotions = await internalAdminPromotionsService.listPromotions();
     return reply.send(promotions);
@@ -44,7 +45,7 @@ export async function internalAdminPromotionsRoutes(app: FastifyInstance) {
         404: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const promotion = await internalAdminPromotionsService.getPromotionById(request.params.id);
     return reply.send(promotion);
@@ -60,7 +61,7 @@ export async function internalAdminPromotionsRoutes(app: FastifyInstance) {
         404: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const adminId = request.headers['x-acting-admin-id'];
     const createdByAdminId = (Array.isArray(adminId) ? adminId[0] : adminId) ?? '00000000-0000-0000-0000-000000000000';
@@ -84,7 +85,7 @@ export async function internalAdminPromotionsRoutes(app: FastifyInstance) {
         404: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const promotion = await internalAdminPromotionsService.updatePromotion(
       request.params.id,
@@ -105,7 +106,7 @@ export async function internalAdminPromotionsRoutes(app: FastifyInstance) {
         422: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const promotion = await internalAdminPromotionsService.updatePromotionStatus(
       request.params.id,
@@ -124,7 +125,7 @@ export async function internalAdminPromotionsRoutes(app: FastifyInstance) {
         404: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const promotion = await internalAdminPromotionsService.softDeletePromotion(request.params.id);
     return reply.send(promotion);
@@ -137,7 +138,7 @@ export async function internalAdminPromotionsRoutes(app: FastifyInstance) {
       querystring: couponQuerySchema,
       response: { 200: couponsListResponseSchema },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const coupons = await internalAdminPromotionsService.listCoupons(request.query.promotionId);
     return reply.send(coupons);
@@ -154,7 +155,7 @@ export async function internalAdminPromotionsRoutes(app: FastifyInstance) {
         409: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const coupon = await internalAdminPromotionsService.createCoupon(request.body);
     return reply.status(201).send(coupon);
@@ -171,7 +172,7 @@ export async function internalAdminPromotionsRoutes(app: FastifyInstance) {
         422: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const coupon = await internalAdminPromotionsService.revokeCoupon(request.params.id);
     return reply.send(coupon);
@@ -187,7 +188,7 @@ export async function internalAdminPromotionsRoutes(app: FastifyInstance) {
         404: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const usage = await internalAdminPromotionsService.getCouponUsage(request.params.code);
     return reply.send(usage);

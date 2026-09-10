@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { verifyServiceToken } from '../../middlewares/verify-service-token';
+import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
 import { internalAdminPlansService } from './internal-admin-plans.service';
 import {
   createPlanBodySchema,
@@ -23,7 +24,7 @@ export async function internalAdminPlansRoutes(app: FastifyInstance) {
       description: 'Retorna todos os planos incluindo inativos.',
       response: { 200: plansListResponseSchema },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (_request, reply) => {
     const plans = await internalAdminPlansService.listPlans();
     return reply.send(plans);
@@ -39,7 +40,7 @@ export async function internalAdminPlansRoutes(app: FastifyInstance) {
         404: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const plan = await internalAdminPlansService.getPlanById(request.params.id);
     return reply.send(plan);
@@ -54,7 +55,7 @@ export async function internalAdminPlansRoutes(app: FastifyInstance) {
         201: planResponseSchema,
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const plan = await internalAdminPlansService.createPlan(request.body);
     return reply.status(201).send(plan);
@@ -71,7 +72,7 @@ export async function internalAdminPlansRoutes(app: FastifyInstance) {
         404: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const plan = await internalAdminPlansService.updatePlan(request.params.id, request.body);
     return reply.send(plan);
@@ -88,7 +89,7 @@ export async function internalAdminPlansRoutes(app: FastifyInstance) {
         404: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const plan = await internalAdminPlansService.updatePlanStatus(
       request.params.id,
@@ -108,7 +109,7 @@ export async function internalAdminPlansRoutes(app: FastifyInstance) {
         404: z.object({ message: z.string() }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(['admin-service'])],
   }, async (request, reply) => {
     const plan = await internalAdminPlansService.replacePlanFeatures(
       request.params.id,

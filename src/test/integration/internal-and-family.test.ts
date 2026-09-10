@@ -6,7 +6,7 @@ import {
   startIntegrationRuntime,
   stopIntegrationRuntime,
 } from './helpers/runtime';
-import { authHeader, makeUser, seedPlans, serviceHeader } from './helpers/auth';
+import { authHeader, internalServiceHeader, makeUser, seedPlans } from './helpers/auth';
 import { stubAuthUserByEmail } from './helpers/wiremock';
 
 let app: FastifyInstance;
@@ -36,7 +36,7 @@ describe('Jornada interna: snapshot de features (consumido por outros serviços)
     const res = await app.inject({
       method: 'GET',
       url: `/internal/subscriptions/${userId}/features`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('core-finance-service'),
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({
@@ -54,7 +54,7 @@ describe('Jornada interna: snapshot de features (consumido por outros serviços)
     const res = await app.inject({
       method: 'GET',
       url: `/internal/subscriptions/${userId}/features`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('core-finance-service'),
     });
     expect(res.statusCode).toBe(200);
     expect(res.json().planType).toBe('FREE');
@@ -77,7 +77,7 @@ describe('Jornada admin: gestão de assinatura de usuário', () => {
     const override = await app.inject({
       method: 'POST',
       url: `/internal/admin/users/${userId}/subscription/override`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { planId: plans.pro, reason: 'cortesia de suporte' },
     });
     expect(override.statusCode).toBe(200);
@@ -86,7 +86,7 @@ describe('Jornada admin: gestão de assinatura de usuário', () => {
     const get = await app.inject({
       method: 'GET',
       url: `/internal/admin/users/${userId}/subscription`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
     });
     expect(get.statusCode).toBe(200);
     expect(get.json().planId).toBe(plans.pro);
@@ -97,7 +97,7 @@ describe('Jornada admin: gestão de assinatura de usuário', () => {
     const res = await app.inject({
       method: 'POST',
       url: `/internal/admin/users/${randomUUID()}/subscription/override`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { planId: randomUUID(), reason: 'x' },
     });
     expect(res.statusCode).toBe(404);
@@ -125,7 +125,7 @@ describe('Jornada admin: gestão de assinatura de usuário', () => {
     const res = await app.inject({
       method: 'POST',
       url: `/internal/admin/users/${userId}/subscription/coupon`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader('admin-service'),
       payload: { couponCode: 'ADMIN5' },
     });
     expect(res.statusCode).toBe(201);

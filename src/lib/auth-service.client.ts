@@ -1,5 +1,6 @@
 import { env } from '../config/env';
 import { getLogContext } from './logger-instance';
+import { signInternalToken } from './internal-jwt';
 
 type InternalUserSnapshot = {
   id: string;
@@ -16,7 +17,7 @@ export async function getInternalUserByEmail(email: string): Promise<InternalUse
 
   const response = await fetch(url, {
     headers: {
-      'x-service-token': env.SERVICE_TOKEN,
+      'x-service-token': signInternalToken('auth-service'),
       'x-correlation-id': getLogContext().correlationId,
     },
     signal: AbortSignal.timeout(5000),
@@ -38,7 +39,7 @@ export async function getInternalUserById(userId: string): Promise<InternalUserS
 
   const response = await fetch(url, {
     headers: {
-      'x-service-token': env.SERVICE_TOKEN,
+      'x-service-token': signInternalToken('auth-service'),
       'x-correlation-id': getLogContext().correlationId,
     },
     signal: AbortSignal.timeout(5000),

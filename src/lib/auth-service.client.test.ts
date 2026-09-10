@@ -33,7 +33,7 @@ describe('getInternalUserByEmail', () => {
       expect.any(URL),
       expect.objectContaining({
         headers: expect.objectContaining({
-          'x-service-token': 'service-token-0123456789',
+          'x-service-token': expect.stringMatching(/^[\w-]+\.[\w-]+\.[\w-]+$/),
           'x-correlation-id': 'correlation-http',
         }),
       }),

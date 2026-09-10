@@ -1,18 +1,21 @@
-jest.mock('../lib/redis', () => ({
-  redis: {
-    xgroup: jest.fn(),
-    xreadgroup: jest.fn(),
-    xack: jest.fn(),
-  },
-}));
+// O worker usa um client Redis dedicado (`new Redis(...)`, ver billing-events.worker.ts),
+// não o singleton de '../lib/redis' — por isso mockamos o módulo 'ioredis' diretamente.
+const mockRedis = {
+  xgroup: jest.fn(),
+  xreadgroup: jest.fn(),
+  xack: jest.fn(),
+};
+
+jest.mock('ioredis', () => jest.fn().mockImplementation(() => mockRedis));
 
 jest.mock('../lib/plan-cache', () => ({
   invalidatePlanCache: jest.fn(),
 }));
 
-import { redis } from '../lib/redis';
 import { invalidatePlanCache } from '../lib/plan-cache';
 import { processBillingEvent } from './billing-events.worker';
+
+const redis = mockRedis;
 
 describe('processBillingEvent (auth-service)', () => {
   beforeEach(() => jest.resetAllMocks());

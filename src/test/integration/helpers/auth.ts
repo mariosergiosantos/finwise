@@ -46,11 +46,12 @@ export async function seedAdmin(
 
 export type LoggedInAdmin = SeededAdmin & {
   accessToken: string;
-  refreshToken: string;
+  refreshTokenCookie: string;
 };
 
 /**
  * Faz login real via POST /admin/auth/login e devolve os tokens emitidos.
+ * O refresh token e emitido via cookie HttpOnly (admin_refresh_token), nao no body.
  */
 export async function loginAdmin(
   app: FastifyInstance,
@@ -66,8 +67,13 @@ export async function loginAdmin(
     throw new Error(`loginAdmin falhou: ${response.statusCode} ${response.body}`);
   }
 
-  const body = response.json() as { accessToken: string; refreshToken: string };
-  return { ...admin, accessToken: body.accessToken, refreshToken: body.refreshToken };
+  const body = response.json() as { accessToken: string };
+  const setCookieHeader = response.headers['set-cookie'];
+  const cookieStr = Array.isArray(setCookieHeader) ? setCookieHeader[0] : (setCookieHeader ?? '');
+  const match = cookieStr.match(/admin_refresh_token=([^;]+)/);
+  const refreshTokenCookie = match?.[1] ?? '';
+
+  return { ...admin, accessToken: body.accessToken, refreshTokenCookie };
 }
 
 /**

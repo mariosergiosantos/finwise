@@ -35,8 +35,13 @@ describe('Jornada: Autenticação de administrador', () => {
     expect(response.statusCode).toBe(200);
     const body = response.json();
     expect(typeof body.accessToken).toBe('string');
-    expect(typeof body.refreshToken).toBe('string');
+    expect(body.refreshToken).toBeUndefined();
     expect(body.admin).toMatchObject({ id: admin.id, email: admin.email, role: 'SUPERADMIN' });
+
+    const setCookieHeader = response.headers['set-cookie'];
+    const cookieStr = Array.isArray(setCookieHeader) ? setCookieHeader[0] : (setCookieHeader ?? '');
+    expect(cookieStr).toContain('admin_refresh_token=');
+    expect(cookieStr).toContain('HttpOnly');
 
     // login persiste auditoria + atualiza lastLoginAt
     const audit = await prisma.adminAuditLog.findFirst({ where: { action: 'auth.login', adminId: admin.id } });
@@ -79,20 +84,25 @@ describe('Jornada: Autenticação de administrador', () => {
     const refreshRes = await app.inject({
       method: 'POST',
       url: '/admin/auth/refresh',
-      payload: { refreshToken: loggedIn.refreshToken },
+      cookies: { admin_refresh_token: loggedIn.refreshTokenCookie },
     });
 
     expect(refreshRes.statusCode).toBe(200);
     const body = refreshRes.json();
     expect(typeof body.accessToken).toBe('string');
-    expect(typeof body.refreshToken).toBe('string');
-    expect(body.refreshToken).not.toBe(loggedIn.refreshToken);
+    expect(body.refreshToken).toBeUndefined();
+
+    const setCookieHeader = refreshRes.headers['set-cookie'];
+    const cookieStr = Array.isArray(setCookieHeader) ? setCookieHeader[0] : (setCookieHeader ?? '');
+    const match = cookieStr.match(/admin_refresh_token=([^;]+)/);
+    const newRefreshTokenCookie = match?.[1] ?? '';
+    expect(newRefreshTokenCookie).not.toBe(loggedIn.refreshTokenCookie);
 
     // o refresh token anterior foi revogado (single-use)
     const reuse = await app.inject({
       method: 'POST',
       url: '/admin/auth/refresh',
-      payload: { refreshToken: loggedIn.refreshToken },
+      cookies: { admin_refresh_token: loggedIn.refreshTokenCookie },
     });
     expect(reuse.statusCode).toBe(401);
   });
@@ -124,7 +134,7 @@ describe('Jornada: Autenticação de administrador', () => {
       method: 'POST',
       url: '/admin/auth/logout',
       headers: authHeader(loggedIn.accessToken),
-      payload: { refreshToken: loggedIn.refreshToken },
+      cookies: { admin_refresh_token: loggedIn.refreshTokenCookie },
     });
     expect(logoutRes.statusCode).toBe(200);
 
@@ -132,7 +142,7 @@ describe('Jornada: Autenticação de administrador', () => {
     const refreshRes = await app.inject({
       method: 'POST',
       url: '/admin/auth/refresh',
-      payload: { refreshToken: loggedIn.refreshToken },
+      cookies: { admin_refresh_token: loggedIn.refreshTokenCookie },
     });
     expect(refreshRes.statusCode).toBe(401);
   });

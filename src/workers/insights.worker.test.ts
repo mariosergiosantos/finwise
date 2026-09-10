@@ -1,9 +1,12 @@
-jest.mock('../lib/redis', () => ({
-  redis: {
-    xack: jest.fn(),
-    xadd: jest.fn(),
-  },
-}));
+// O worker usa um client Redis dedicado (`new Redis(...)`, ver insights.worker.ts),
+// não o singleton de '../lib/redis' — por isso mockamos o módulo 'ioredis' diretamente.
+const mockRedis = {
+  xack: jest.fn(),
+  xadd: jest.fn(),
+  xgroup: jest.fn().mockResolvedValue('OK'),
+};
+
+jest.mock('ioredis', () => jest.fn().mockImplementation(() => mockRedis));
 
 jest.mock('../lib/auth-service.client', () => ({
   getInternalUserConsent: jest.fn(),
@@ -15,10 +18,11 @@ jest.mock('../modules/insights/insights.service', () => ({
   },
 }));
 
-import { redis } from '../lib/redis';
 import { getInternalUserConsent } from '../lib/auth-service.client';
 import { insightsService } from '../modules/insights/insights.service';
 import { processInsightMessage } from './insights.worker';
+
+const redis = mockRedis;
 
 describe('processInsightMessage', () => {
   beforeEach(() => {

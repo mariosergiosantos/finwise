@@ -1,9 +1,12 @@
-jest.mock('../lib/redis', () => ({
-  redis: {
-    xack: jest.fn(),
-    xadd: jest.fn(),
-  },
-}));
+// O worker usa um client Redis dedicado (`new Redis(...)`, ver categorization.worker.ts),
+// não o singleton de '../lib/redis' — por isso mockamos o módulo 'ioredis' diretamente.
+const mockRedis = {
+  xack: jest.fn(),
+  xadd: jest.fn(),
+  xgroup: jest.fn().mockResolvedValue('OK'),
+};
+
+jest.mock('ioredis', () => jest.fn().mockImplementation(() => mockRedis));
 
 jest.mock('../lib/auth-service.client', () => ({
   getInternalUserConsent: jest.fn(),
@@ -21,11 +24,12 @@ jest.mock('../modules/categorization/categorization.service', () => ({
   },
 }));
 
-import { redis } from '../lib/redis';
 import { getInternalUserConsent } from '../lib/auth-service.client';
 import { billingFeatureGateClient } from '../lib/billing-service.client';
 import { categorizationService } from '../modules/categorization/categorization.service';
 import { processCategorizationMessage } from './categorization.worker';
+
+const redis = mockRedis;
 
 describe('processCategorizationMessage', () => {
   beforeEach(() => {

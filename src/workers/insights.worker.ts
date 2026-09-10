@@ -16,7 +16,11 @@ const CONSUMER_NAME = `insights-worker-${process.pid}`;
 const BLOCK_MS = 5000;
 const logger = createServiceLogger('insights-worker');
 
+let stopping = false;
+
 export async function startInsightsWorker(): Promise<void> {
+  stopping = false;
+
   try {
     await redis.xgroup('CREATE', STREAM_IN, CONSUMER_GROUP, '$', 'MKSTREAM');
     logger.info({ stream: STREAM_IN, consumerGroup: CONSUMER_GROUP }, 'Consumer group created');
@@ -28,7 +32,7 @@ export async function startInsightsWorker(): Promise<void> {
 
   logger.info({ stream: STREAM_IN, consumerGroup: CONSUMER_GROUP, consumer: CONSUMER_NAME }, 'Worker started');
 
-  while (true) {
+  while (!stopping) {
     try {
       const response = await redis.xreadgroup(
         'GROUP', CONSUMER_GROUP, CONSUMER_NAME,
@@ -57,6 +61,10 @@ export async function startInsightsWorker(): Promise<void> {
       }
     }
   }
+}
+
+export function stopInsightsWorker(): void {
+  stopping = true;
 }
 
 export async function processInsightMessage(messageId: string, fields: string[]): Promise<void> {

@@ -39,15 +39,18 @@ export async function startIntegrationRuntime(): Promise<IntegrationRuntime> {
 export async function resetIntegrationDatabase(prisma: PrismaClient): Promise<void> {
   // Ordem respeitando FKs:
   //   budgets -> categories
-  //   transactions -> categories / imported_files
+  //   transactions -> categories / imported_files / accounts
   //   user_category_visibility -> categories
   //   imported_files (orfaos apos transactions)
+  //   accounts (orfas apos transactions; accountId usa onDelete SetNull, mas
+  //     limpamos aqui para nao vazar contas entre testes)
   //   categories (self-FK parent_id: deleteMany cobre tudo numa unica operacao)
   await prisma.$transaction([
     prisma.budget.deleteMany(),
     prisma.transaction.deleteMany(),
     prisma.userCategoryVisibility.deleteMany(),
     prisma.importedFile.deleteMany(),
+    prisma.account.deleteMany(),
     prisma.category.deleteMany(),
   ]);
 

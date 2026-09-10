@@ -353,6 +353,101 @@ describe('Jornada: criacao em lote (bulk) com limit gate', () => {
   });
 });
 
+describe('Jornada: transacoes vinculadas a conta', () => {
+  it('cria transacao com accountId e retorna a conta vinculada (account: {id, name, type})', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const account = await prisma.account.create({
+      data: { userId: user.userId, name: 'Nubank', type: 'checking' },
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/transactions',
+      headers: authHeader(user.token),
+      payload: txPayload(cats.parentId, { accountId: account.id }),
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({
+      accountId: account.id,
+      account: { id: account.id, name: 'Nubank', type: 'checking' },
+    });
+  });
+
+  it('filtra listagem por account_id', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const accountA = await prisma.account.create({
+      data: { userId: user.userId, name: 'Conta A', type: 'checking' },
+    });
+    const accountB = await prisma.account.create({
+      data: { userId: user.userId, name: 'Conta B', type: 'checking' },
+    });
+    await prisma.transaction.createMany({
+      data: [
+        {
+          userId: user.userId,
+          description: 'Da conta A',
+          amount: 10,
+          type: 'expense',
+          categoryId: cats.parentId,
+          accountId: accountA.id,
+          transactionDate: new Date('2026-05-01'),
+          billingDate: new Date('2026-05-01'),
+          status: 'confirmed',
+        },
+        {
+          userId: user.userId,
+          description: 'Da conta B',
+          amount: 20,
+          type: 'expense',
+          categoryId: cats.parentId,
+          accountId: accountB.id,
+          transactionDate: new Date('2026-05-02'),
+          billingDate: new Date('2026-05-02'),
+          status: 'confirmed',
+        },
+      ],
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/transactions?account_id=${accountA.id}`,
+      headers: authHeader(user.token),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toHaveLength(1);
+    expect(res.json().data[0].description).toBe('Da conta A');
+  });
+
+  it('desvincula a transacao (accountId null) quando a conta e excluida', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const account = await prisma.account.create({
+      data: { userId: user.userId, name: 'Sera excluida', type: 'checking' },
+    });
+    const tx = await prisma.transaction.create({
+      data: {
+        userId: user.userId,
+        description: 'Vinculada',
+        amount: 10,
+        type: 'expense',
+        categoryId: cats.parentId,
+        accountId: account.id,
+        transactionDate: new Date('2026-05-01'),
+        billingDate: new Date('2026-05-01'),
+        status: 'confirmed',
+      },
+    });
+
+    await prisma.account.delete({ where: { id: account.id } });
+
+    const row = await prisma.transaction.findUnique({ where: { id: tx.id } });
+    expect(row?.accountId).toBeNull();
+  });
+});
+
 describe('Jornada: feature-gate de upload (ai_categorization)', () => {
   it('retorna 402 quando o plano nao tem ai_categorization', async () => {
     const user = makeUser(app);

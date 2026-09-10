@@ -94,6 +94,7 @@ export function proFeatures(): SubscriptionFeatureInfo[] {
     { featureKey: 'ai_categorization', limit: null },
     { featureKey: 'invoice_parsing', limit: null },
     { featureKey: 'advanced_analytics', limit: null },
+    { featureKey: 'accounts_active', limit: null },
   ];
 }
 
@@ -101,11 +102,12 @@ export function proFeatures(): SubscriptionFeatureInfo[] {
  * Conjunto de features de um plano FREE: gates pagos ausentes, limites baixos.
  */
 export function freeFeatures(
-  overrides: Partial<{ transactions: number; budgets: number }> = {},
+  overrides: Partial<{ transactions: number; budgets: number; accounts: number }> = {},
 ): SubscriptionFeatureInfo[] {
   return [
     { featureKey: 'transactions_per_month', limit: overrides.transactions ?? 50 },
     { featureKey: 'budgets_active', limit: overrides.budgets ?? 3 },
+    { featureKey: 'accounts_active', limit: overrides.accounts ?? 2 },
   ];
 }
 

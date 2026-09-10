@@ -5,6 +5,7 @@ describe('FEATURE_KEYS', () => {
     expect(FEATURE_KEYS).toEqual({
       TRANSACTIONS_PER_MONTH: 'transactions_per_month',
       BUDGETS_ACTIVE: 'budgets_active',
+      ACCOUNTS_ACTIVE: 'accounts_active',
       FAMILY_MEMBERS: 'family_members',
       AI_CATEGORIZATION: 'ai_categorization',
       INVOICE_PARSING: 'invoice_parsing',

@@ -53,6 +53,7 @@ function buildFreeFallback(overrides?: Partial<SubscriptionInfo>): SubscriptionI
     features: [
       { featureKey: 'transactions_per_month', limit: 50 },
       { featureKey: 'budgets_active', limit: 3 },
+      { featureKey: 'accounts_active', limit: 2 },
     ],
     hadTrial: false,
     trialEndsAt: null,

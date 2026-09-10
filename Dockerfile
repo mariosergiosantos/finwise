@@ -1,39 +1,37 @@
-FROM node:22-alpine AS builder
+FROM node:22-alpine AS build
 
 WORKDIR /app
-ENV DATABASE_URL=postgresql://postgres:postgres@localhost:5432/build_db
+ENV DATABASE_URL=postgresql://postgres:postgres@localhost:5432/notification_db
 
 COPY package*.json ./
 RUN npm ci --ignore-scripts
 
-COPY prisma ./prisma
-COPY prisma.config.ts ./prisma.config.ts
+COPY . .
 RUN npm run prisma:generate
-
-COPY tsconfig.json ./
-COPY src ./src
 RUN npm run build
 
-FROM node:22-alpine AS runtime
+FROM node:22-alpine AS release
 
 WORKDIR /app
 ENV NODE_ENV=production
-ENV DATABASE_URL=postgresql://postgres:postgres@localhost:5432/build_db
+ENV DATABASE_URL=postgresql://postgres:postgres@localhost:5432/notification_db
 
 COPY package*.json ./
 RUN npm ci --omit=dev --ignore-scripts \
     && npm cache clean --force
 
-COPY --from=builder /app/build ./build
 COPY prisma ./prisma
 COPY prisma.config.ts ./prisma.config.ts
 RUN npm run prisma:generate
 
-EXPOSE 3006
+COPY --from=build /app/build ./build
 
-HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-    CMD wget -qO- http://127.0.0.1:3006/health || exit 1
+EXPOSE 3003
 
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD wget -qO- http://127.0.0.1:3003/health || exit 1
+
+# Roda como usuario nao-root embutido na imagem node (uid 1000).
 USER node
 
 CMD ["node", "build/server.js"]

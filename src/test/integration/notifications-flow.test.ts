@@ -166,4 +166,43 @@ describe('Notification integration flow', () => {
     const streamLength = await redis.xlen(NOTIFICATION_DELIVERY_STREAM);
     expect(streamLength).toBe(1);
   });
+
+  it('renders a registered templateKey into real HTML delivered via SMTP', async () => {
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/internal/notifications',
+      headers: serviceHeader(),
+      payload: {
+        channel: 'EMAIL',
+        recipient: 'welcome@finwise.test',
+        subject: 'Ignored, template subject wins',
+        body: 'Ignored, template text wins',
+        templateKey: 'welcome',
+        templateData: { displayName: 'Maria', email: 'welcome@finwise.test' },
+        idempotencyKey: 'integration-template-welcome',
+      },
+    });
+
+    expect(createResponse.statusCode).toBe(202);
+    const { notificationId } = createResponse.json();
+
+    const [messageId, fields] = await readFirstDeliveryMessage();
+    await createConsumerGroup();
+    await processDeliveryMessage(messageId, fields, {
+      db: prisma as any,
+      redisClient: redis as any,
+    });
+
+    const sentNotification = await prisma.notification.findUnique({ where: { id: notificationId } });
+    expect(sentNotification).toMatchObject({ status: 'SENT' });
+
+    const mailpit = await getMailpitMessages();
+    const delivered = mailpit.messages.find((m) => m.To[0].Address === 'welcome@finwise.test');
+    expect(delivered).toMatchObject({ Subject: 'Bem-vindo(a) ao FinWise!' });
+
+    const messageDetail = await fetch(`${process.env.MAILPIT_API_URL}/api/v1/message/${(delivered as any).ID}`);
+    const detail = await messageDetail.json() as { HTML: string; Text: string };
+    expect(detail.HTML).toContain('Maria');
+    expect(detail.Text).toContain('Maria');
+  });
 });

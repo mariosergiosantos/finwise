@@ -30,6 +30,16 @@ enum TransactionStatus {
   @@map("transaction_status")
 }
 
+enum AccountType {
+  checking
+  savings
+  credit_card
+  cash
+  other
+
+  @@map("account_type")
+}
+
 model Category {
   id              String                 @id @default(uuid()) @db.Uuid
   name            String
@@ -90,6 +100,25 @@ model ImportedFile {
   @@map("imported_files")
 }
 
+model Account {
+  id              String      @id @default(uuid()) @db.Uuid
+  userId          String      @db.Uuid @map("user_id")
+  name            String
+  type            AccountType @default(other)
+  institutionName String?     @map("institution_name")
+  color           String?     @db.VarChar(20)
+  initialBalance  Decimal     @default(0) @db.Decimal(12, 2) @map("initial_balance")
+  archivedAt      DateTime?   @map("archived_at")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  transactions Transaction[]
+
+  @@index([userId])
+  @@index([userId, archivedAt])
+  @@map("accounts")
+}
+
 model Transaction {
   id              String            @id @default(uuid()) @db.Uuid
   userId          String            @db.Uuid @map("user_id")
@@ -98,7 +127,7 @@ model Transaction {
   type            TransactionType
   categoryId      String?           @db.Uuid @map("category_id")
   subCategoryId   String?           @db.Uuid @map("sub_category_id")
-  account         String?
+  accountId       String?           @db.Uuid @map("account_id")
   status          TransactionStatus @default(confirmed)
   transactionDate DateTime          @default(dbgenerated("CURRENT_DATE")) @db.Date @map("transaction_date")
   billingDate     DateTime          @default(dbgenerated("CURRENT_DATE")) @db.Date @map("billing_date")
@@ -109,11 +138,13 @@ model Transaction {
   importedFile ImportedFile? @relation(fields: [importedFileId], references: [id], onDelete: Cascade)
   category     Category?     @relation("TransactionCategory", fields: [categoryId], references: [id], onDelete: SetNull)
   subCategory  Category?     @relation("TransactionSubCategory", fields: [subCategoryId], references: [id], onDelete: SetNull)
+  account      Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
 
   @@index([userId, transactionDate(sort: Desc)])
   @@index([userId, billingDate(sort: Desc)])
   @@index([userId, categoryId])
   @@index([userId, subCategoryId])
+  @@index([userId, accountId])
   @@map("transactions")
 }
 

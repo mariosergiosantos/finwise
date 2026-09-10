@@ -85,7 +85,6 @@ describe('InvoiceService', () => {
         subCategory: 'Restaurantes',
         confidence: 0.9,
         status: 'review',
-        account: 'Importado',
       }],
     });
   });

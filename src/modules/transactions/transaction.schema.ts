@@ -6,7 +6,7 @@ export const listTransactionsSchema = paginationSchema.extend({
   year: z.coerce.number().min(2000).optional().describe('Ano da consulta'),
   category_id: z.string().uuid().optional().describe('Filtrar por UUID da categoria'),
   sub_category_id: z.string().uuid().optional().describe('Filtrar por UUID da subcategoria'),
-  account: z.string().optional().describe('Filtrar por conta'),
+  account_id: z.string().uuid().optional().describe('Filtrar por UUID da conta'),
   status: z.enum(['pending', 'confirmed', 'review']).optional().describe('Filtrar por status da transacao'),
   search: z.string().optional().describe('Busca por descricao'),
   type: z.enum(['income', 'expense']).optional().describe('Filtrar por tipo da transacao'),
@@ -23,7 +23,7 @@ export const transactionSchema = z.object({
   transactionDate: z.string().describe('Data da transacao (YYYY-MM-DD)'),
   billingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Data de competencia na fatura (YYYY-MM-DD). Em parcelas indica o mes de cobranca; nas demais, igual a transactionDate.'),
   status: z.enum(['pending', 'confirmed', 'review']).default('confirmed').describe('Status da transacao'),
-  account: z.string().optional().nullable().describe('Conta vinculada'),
+  accountId: z.string().uuid().optional().nullable().describe('UUID da conta vinculada'),
   importedFileId: z.string().uuid().optional().nullable().describe('ID do arquivo importado vinculado'),
 });
 

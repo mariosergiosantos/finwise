@@ -302,7 +302,7 @@ export class AnalyticsService {
         select: {
           amount: true,
           type: true,
-          account: true,
+          account: { select: { name: true } },
           category: { select: { id: true, name: true, ruleType: true } },
           subCategory: { select: { id: true, name: true, ruleType: true } },
         },
@@ -352,7 +352,7 @@ export class AnalyticsService {
         subcategoryMap[subcategory].amount += amount;
       }
 
-      const institution = transaction.account || 'Nao informado';
+      const institution = transaction.account?.name || 'Nao informado';
       institutionMap[institution] = (institutionMap[institution] || 0) + amount;
     }
 

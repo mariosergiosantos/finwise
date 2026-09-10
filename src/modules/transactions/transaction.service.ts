@@ -134,7 +134,7 @@ export class TransactionService {
   }
 
   async list(userId: string, filters: z.infer<typeof listTransactionsSchema>) {
-    const { page, limit, category_id, sub_category_id, account, status, month, year, search, type } = filters;
+    const { page, limit, category_id, sub_category_id, account_id, status, month, year, search, type } = filters;
     const skip = (page - 1) * limit;
 
     const where: Prisma.TransactionWhereInput = { userId };
@@ -151,7 +151,7 @@ export class TransactionService {
 
     if (category_id) where.categoryId = category_id;
     if (sub_category_id) where.subCategoryId = sub_category_id;
-    if (account) where.account = account;
+    if (account_id) where.accountId = account_id;
     if (status) where.status = status;
     if (type) where.type = type;
     if (search) where.description = { contains: search, mode: 'insensitive' };
@@ -165,6 +165,7 @@ export class TransactionService {
         include: {
           category: { select: { id: true, name: true } },
           subCategory: { select: { id: true, name: true } },
+          account: { select: { id: true, name: true, type: true } },
         },
       }),
       prisma.transaction.count({ where }),
@@ -199,7 +200,6 @@ export class TransactionService {
       subCategory: transaction.subCategory,
       transactionDate: transaction.transactionDate,
       status: transaction.status,
-      account: transaction.account,
     }));
 
     return { data: result };
@@ -234,7 +234,7 @@ export class TransactionService {
   }
 
   async summary(userId: string, filters: z.infer<typeof listTransactionsSchema>) {
-    const { category_id, sub_category_id, account, status, month, year, search, type } = filters;
+    const { category_id, sub_category_id, account_id, status, month, year, search, type } = filters;
 
     const where: Prisma.TransactionWhereInput = { userId };
 
@@ -250,7 +250,7 @@ export class TransactionService {
 
     if (category_id) where.categoryId = category_id;
     if (sub_category_id) where.subCategoryId = sub_category_id;
-    if (account) where.account = account;
+    if (account_id) where.accountId = account_id;
     if (status) where.status = status;
     if (type) where.type = type;
     if (search) where.description = { contains: search, mode: 'insensitive' };
@@ -318,11 +318,12 @@ export class TransactionService {
         transactionDate: new Date(body.transactionDate),
         billingDate: new Date(body.billingDate ?? body.transactionDate),
         status: body.status as TransactionStatus,
-        account: body.account,
+        accountId: body.accountId,
       },
       include: {
         category: { select: { id: true, name: true } },
         subCategory: { select: { id: true, name: true } },
+        account: { select: { id: true, name: true, type: true } },
       },
     });
 
@@ -397,7 +398,7 @@ export class TransactionService {
         transactionDate: new Date(transaction.transactionDate),
         billingDate: new Date(transaction.billingDate ?? transaction.transactionDate),
         status: transaction.status as TransactionStatus,
-        account: transaction.account,
+        accountId: transaction.accountId,
         importedFileId: importedFileId || transaction.importedFileId,
       });
     }
@@ -432,11 +433,12 @@ export class TransactionService {
         transactionDate: body.transactionDate ? new Date(body.transactionDate) : undefined,
         billingDate: body.billingDate !== undefined ? new Date(body.billingDate) : undefined,
         status: body.status as TransactionStatus,
-        account: body.account,
+        accountId: body.accountId,
       },
       include: {
         category: { select: { id: true, name: true } },
         subCategory: { select: { id: true, name: true } },
+        account: { select: { id: true, name: true, type: true } },
       },
     });
 

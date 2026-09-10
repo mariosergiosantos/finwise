@@ -80,7 +80,7 @@ describe('TransactionService.list', () => {
 
     const result = await service.list('user-1', {
       page: 2, limit: 10, year: 2026, month: 5,
-      category_id: 'cat-alim', sub_category_id: 'sub-mercado', account: 'Nubank',
+      category_id: 'cat-alim', sub_category_id: 'sub-mercado', account_id: 'acc-nubank',
       status: 'confirmed', type: 'expense', search: 'mercado',
     } as any);
 
@@ -89,7 +89,7 @@ describe('TransactionService.list', () => {
       userId: 'user-1',
       categoryId: 'cat-alim',
       subCategoryId: 'sub-mercado',
-      account: 'Nubank',
+      accountId: 'acc-nubank',
       status: 'confirmed',
       type: 'expense',
       description: { contains: 'mercado', mode: 'insensitive' },
@@ -117,12 +117,23 @@ describe('TransactionService.list', () => {
     await service.list('user-1', { page: 1, limit: 20 } as any);
     expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where.billingDate).toBeUndefined();
   });
+
+  it('aplica filtro por account_id e inclui account', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+
+    await service.list('user-1', { page: 1, limit: 20, account_id: 'acc-1' } as any);
+
+    const call = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0];
+    expect(call.where.accountId).toBe('acc-1');
+    expect(call.include.account).toEqual({ select: { id: true, name: true, type: true } });
+  });
 });
 
 describe('TransactionService.getAnalytics', () => {
   it('mapeia campos e converte amount', async () => {
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
-      { id: 't1', description: 'X', amount: '12.30', type: 'expense', category: null, subCategory: null, transactionDate: new Date(), status: 'confirmed', account: 'A' },
+      { id: 't1', description: 'X', amount: '12.30', type: 'expense', category: null, subCategory: null, transactionDate: new Date(), status: 'confirmed' },
     ]);
     const result = await service.getAnalytics('user-1');
     expect(result.data[0]).toMatchObject({ id: 't1', amount: 12.3, type: 'expense' });
@@ -170,7 +181,7 @@ describe('TransactionService.summary', () => {
 describe('TransactionService.create', () => {
   const body = {
     description: 'Compra', amount: 50, type: 'expense',
-    transactionDate: '2026-05-10', status: 'confirmed', account: 'Nubank',
+    transactionDate: '2026-05-10', status: 'confirmed',
   };
 
   it('retorna limitReached quando atinge limite do plano', async () => {
@@ -223,12 +234,19 @@ describe('TransactionService.create', () => {
     await service.create('user-1', { ...body, billingDate: '2026-06-01' } as any);
     expect(createArgs().billingDate).toEqual(new Date('2026-06-01'));
   });
+
+  it('grava accountId quando informado', async () => {
+    getFeatureLimit.mockResolvedValue(null);
+    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1', amount: '50', transactionDate: new Date() });
+    await service.create('user-1', { ...body, categoryId: 'cat-alim', subCategoryId: 'sub-mercado', accountId: 'acc-1' } as any);
+    expect(createArgs()).toMatchObject({ accountId: 'acc-1' });
+  });
 });
 
 describe('TransactionService.bulk', () => {
   const tx = {
     description: 'Item', amount: 10, type: 'expense',
-    transactionDate: '2026-05-10', status: 'confirmed', account: 'A',
+    transactionDate: '2026-05-10', status: 'confirmed', accountId: 'acc-1',
     categoryId: 'cat-alim', subCategoryId: 'sub-mercado',
   };
 
@@ -259,7 +277,7 @@ describe('TransactionService.bulk', () => {
     (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 1 });
     const result = await service.bulk('user-1', [tx] as any, 'file-1');
     const rows = (prisma.transaction.createMany as jest.Mock).mock.calls[0][0].data;
-    expect(rows[0]).toMatchObject({ importedFileId: 'file-1', categoryId: 'cat-alim' });
+    expect(rows[0]).toMatchObject({ importedFileId: 'file-1', categoryId: 'cat-alim', accountId: 'acc-1' });
     expect(result).toEqual({ count: 1 });
   });
 });
@@ -277,6 +295,15 @@ describe('TransactionService.update', () => {
     expect(mockFindAll).not.toHaveBeenCalled();
     const data = (prisma.transaction.update as jest.Mock).mock.calls[0][0].data;
     expect(data.categoryId).toBeUndefined();
+  });
+
+  it('grava accountId ao atualizar', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1' });
+    (prisma.transaction.update as jest.Mock).mockResolvedValue({ id: 't1', amount: '20', transactionDate: new Date() });
+    await service.update('t1', 'user-1', { accountId: 'acc-2' } as any);
+    const call = (prisma.transaction.update as jest.Mock).mock.calls[0][0];
+    expect(call.data.accountId).toBe('acc-2');
+    expect(call.include.account).toEqual({ select: { id: true, name: true, type: true } });
   });
 
   it('recalcula categoria quando categoryId enviado e converte datas', async () => {

@@ -14,7 +14,6 @@ export interface ParsedTransaction {
   subCategory: string | null | undefined;
   confidence: number;
   status: 'review';
-  account: 'Importado';
 }
 
 export interface InvoiceParseResult {
@@ -76,7 +75,6 @@ export class InvoiceService {
       subCategory: result.subCategoryName,
       confidence: result.confidence,
       status: 'review',
-      account: 'Importado',
     }));
 
     return { fileName: filename, totalFound: transactions.length, transactions };

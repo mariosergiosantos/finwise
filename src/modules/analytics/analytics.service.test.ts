@@ -31,7 +31,6 @@ describe('AnalyticsService.buildInsightsContext', () => {
         billingDate: now,
         category: { name: 'Alimentação', ruleType: 'ESSENTIAL' },
         subCategory: null,
-        account: 'Nubank',
       },
     ]);
 
@@ -69,7 +68,6 @@ describe('AnalyticsService.buildInsightsContext', () => {
         billingDate: now,
         category: { name: 'Outros' },
         subCategory: null,
-        account: null,
       },
     ]);
 

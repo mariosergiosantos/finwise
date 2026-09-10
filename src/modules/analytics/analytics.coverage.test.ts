@@ -125,10 +125,10 @@ describe('getOverview', () => {
   it('agrega regra financeira, health score, budgets e rankings (dataset saudável)', async () => {
     jest.spyOn(service as any, 'getSaaSHunter').mockResolvedValue([{ name: 'NETFLIX', status: 'active' }]);
     txFindMany.mockResolvedValue([
-      { amount: '5000', type: 'income', account: 'Nubank', category: null, subCategory: null },
-      { amount: '1000', type: 'expense', account: 'Nubank', category: { id: 'c1', name: 'Casa', ruleType: 'ESSENTIAL' }, subCategory: { id: 's1', name: 'Aluguel', ruleType: null } },
+      { amount: '5000', type: 'income', account: { name: 'Nubank' }, category: null, subCategory: null },
+      { amount: '1000', type: 'expense', account: { name: 'Nubank' }, category: { id: 'c1', name: 'Casa', ruleType: 'ESSENTIAL' }, subCategory: { id: 's1', name: 'Aluguel', ruleType: null } },
       { amount: '500', type: 'expense', account: null, category: { id: 'c2', name: 'Lazer', ruleType: null }, subCategory: null },
-      { amount: '1000', type: 'expense', account: 'Itau', category: { id: 'c3', name: 'Invest', ruleType: 'FINANCIAL_GOALS' }, subCategory: null },
+      { amount: '1000', type: 'expense', account: { name: 'Itau' }, category: { id: 'c3', name: 'Invest', ruleType: 'FINANCIAL_GOALS' }, subCategory: null },
     ]);
     budgetFindMany.mockResolvedValue([{ monthlyLimit: '1200', category: { id: 'c1', name: 'Casa' } }]);
 
@@ -161,9 +161,9 @@ describe('getOverview', () => {
   it('health crítico quando gastos excedem muito a renda', async () => {
     jest.spyOn(service as any, 'getSaaSHunter').mockResolvedValue([]);
     txFindMany.mockResolvedValue([
-      { amount: '1000', type: 'income', account: 'A', category: null, subCategory: null },
-      { amount: '5000', type: 'expense', account: 'A', category: { id: 'c1', name: 'Casa', ruleType: 'ESSENTIAL' }, subCategory: null },
-      { amount: '5000', type: 'expense', account: 'A', category: { id: 'c2', name: 'Lazer', ruleType: null }, subCategory: null },
+      { amount: '1000', type: 'income', account: { name: 'A' }, category: null, subCategory: null },
+      { amount: '5000', type: 'expense', account: { name: 'A' }, category: { id: 'c1', name: 'Casa', ruleType: 'ESSENTIAL' }, subCategory: null },
+      { amount: '5000', type: 'expense', account: { name: 'A' }, category: { id: 'c2', name: 'Lazer', ruleType: null }, subCategory: null },
     ]);
     budgetFindMany.mockResolvedValue([]);
     const result = await service.getOverview('user-1', 5, 2026);
@@ -173,9 +173,9 @@ describe('getOverview', () => {
   it('health warning para desvio moderado de estilo de vida', async () => {
     jest.spyOn(service as any, 'getSaaSHunter').mockResolvedValue([]);
     txFindMany.mockResolvedValue([
-      { amount: '1000', type: 'income', account: 'A', category: null, subCategory: null },
-      { amount: '400', type: 'expense', account: 'A', category: { id: 'c1', name: 'Casa', ruleType: 'ESSENTIAL' }, subCategory: null },
-      { amount: '600', type: 'expense', account: 'A', category: { id: 'c2', name: 'Lazer', ruleType: null }, subCategory: null },
+      { amount: '1000', type: 'income', account: { name: 'A' }, category: null, subCategory: null },
+      { amount: '400', type: 'expense', account: { name: 'A' }, category: { id: 'c1', name: 'Casa', ruleType: 'ESSENTIAL' }, subCategory: null },
+      { amount: '600', type: 'expense', account: { name: 'A' }, category: { id: 'c2', name: 'Lazer', ruleType: null }, subCategory: null },
     ]);
     budgetFindMany.mockResolvedValue([]);
     const result = await service.getOverview('user-1', 5, 2026);

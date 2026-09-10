@@ -34,6 +34,7 @@ const INTEGRATION_FEATURE_CATALOG = [
   { key: 'budgets_active', label: 'Orçamentos ativos', type: 'LIMIT' as const, unit: 'orçamentos', sortOrder: 2 },
   { key: 'family_members', label: 'Membros da família', type: 'LIMIT' as const, unit: 'membros', sortOrder: 6 },
   { key: 'accounts_active', label: 'Contas ativas', type: 'LIMIT' as const, unit: 'contas', sortOrder: 7 },
+  { key: 'goals_active', label: 'Metas ativas', type: 'LIMIT' as const, unit: 'metas', sortOrder: 8 },
 ];
 
 /**
@@ -70,6 +71,7 @@ export async function seedPlans(prisma: PrismaClient): Promise<{
           { feature: { connect: { key: 'transactions_per_month' } }, limit: 50 },
           { feature: { connect: { key: 'budgets_active' } }, limit: 3 },
           { feature: { connect: { key: 'accounts_active' } }, limit: 2 },
+          { feature: { connect: { key: 'goals_active' } }, limit: 2 },
         ],
       },
     },
@@ -86,6 +88,7 @@ export async function seedPlans(prisma: PrismaClient): Promise<{
           { feature: { connect: { key: 'transactions_per_month' } }, limit: null },
           { feature: { connect: { key: 'budgets_active' } }, limit: null },
           { feature: { connect: { key: 'accounts_active' } }, limit: null },
+          { feature: { connect: { key: 'goals_active' } }, limit: null },
         ],
       },
     },
@@ -102,6 +105,7 @@ export async function seedPlans(prisma: PrismaClient): Promise<{
           { feature: { connect: { key: 'transactions_per_month' } }, limit: null },
           { feature: { connect: { key: 'budgets_active' } }, limit: null },
           { feature: { connect: { key: 'accounts_active' } }, limit: null },
+          { feature: { connect: { key: 'goals_active' } }, limit: null },
           { feature: { connect: { key: 'family_members' } }, limit: 4 },
         ],
       },

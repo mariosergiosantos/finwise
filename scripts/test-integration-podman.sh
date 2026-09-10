@@ -17,7 +17,6 @@ export INTEGRATION_EXTERNAL_SERVICES=true
 export NODE_ENV=test
 export DATABASE_URL="postgresql://postgres:postgres@localhost:5433/wealth_integration?schema=public"
 export JWT_SECRET="integration-jwt-secret-0123456789abcdef"
-export SERVICE_TOKEN="integration-service-token-0123456789"
 export CORS_ORIGIN="*"
 
 echo "[integration] aplicando migracoes Prisma..."

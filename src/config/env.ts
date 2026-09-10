@@ -8,7 +8,6 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(3005),
   DATABASE_URL: z.url(),
   JWT_SECRET: z.string().min(32),
-  SERVICE_TOKEN: z.string().min(16),
   CORS_ORIGIN: z.string().min(1),
 });
 

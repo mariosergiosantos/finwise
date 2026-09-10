@@ -16,7 +16,6 @@ Caminhos principais:
 - `src/modules/financings/` - CRUD de financiamentos com parcelas e taxa de juros.
 - `src/modules/institutions/` - CRUD de instituicoes financeiras e produtos.
 - `src/middlewares/verify-jwt.ts` - Middleware de verificacao JWT.
-- `src/middlewares/verify-service-token.ts` - Middleware service-to-service.
 - `src/lib/` - Infraestrutura: Prisma, logger, schemas.
 - `src/config/env.ts` - Validacao de variaveis de ambiente na inicializacao.
 - `prisma/schema.prisma` - Schema do banco de dados.
@@ -115,7 +114,8 @@ Convencoes locais:
 - Services contem logica de negocio reutilizavel ou complexa.
 - Todo acesso ao Prisma usa o singleton de `src/lib/prisma.ts`.
 - Dados do usuario devem ser escopados por `userId` em leituras, atualizacoes e exclusoes.
-- Rotas protegidas usam `verifyJWT`; endpoints internos usam `verifyServiceToken`.
+- Rotas protegidas usam `verifyJWT`. Este servico nao expoe endpoints internos service-to-service hoje
+  (o middleware `verify-service-token.ts` que existia foi removido por estar orfao, sem rota real).
 
 ## Regras de Testes
 

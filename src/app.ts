@@ -1,3 +1,4 @@
+/// <reference path="./types/fastify.d.ts" />
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import jwt from '@fastify/jwt';

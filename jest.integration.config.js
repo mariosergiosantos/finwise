@@ -2,12 +2,8 @@ const base = require('./jest.config');
 
 module.exports = {
   ...base,
-  // Integração importa o `app` inteiro (rotas + schemas). Usamos transpile-only
-  // (isolatedModules) para não falhar em divergências de tipo já existentes no
-  // código-fonte que não são exercidas pelos testes unitários.
   transform: {
     '^.+\\.ts$': ['ts-jest', {
-      isolatedModules: true,
       tsconfig: {
         target: 'ES2022',
         module: 'CommonJS',

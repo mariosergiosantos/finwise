@@ -92,14 +92,14 @@ describe("useTransactionsSummary", () => {
     vi.mocked(api.get).mockResolvedValue(response);
 
     const { result } = renderHook(
-      () => useTransactionsSummary("4", "2026", "cat-1", "expense", "merc", "sub-1", "nubank"),
+      () => useTransactionsSummary("4", "2026", "cat-1", "expense", "merc", "sub-1", "acc-1"),
       { wrapper: createWrapper() },
     );
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(response);
     expect(vi.mocked(api.get)).toHaveBeenCalledWith(
-      "/transactions/summary?month=4&year=2026&category_id=cat-1&type=expense&search=merc&sub_category=sub-1&account=nubank"
+      "/transactions/summary?month=4&year=2026&category_id=cat-1&type=expense&search=merc&sub_category=sub-1&account_id=acc-1"
     );
   });
 });

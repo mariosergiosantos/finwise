@@ -14,6 +14,7 @@ import { formatCurrency, formatDate } from "@/lib/utils";
 import { useState, useEffect, useCallback, useRef, type DragEvent, type ChangeEvent } from "react";
 import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
+import { useAccounts } from "@/hooks/useAccounts";
 import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUpload";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
@@ -40,11 +41,13 @@ export default function ImportInbox() {
   const createImportedFile = useCreateImportedFile();
   const { data: files, isLoading: isLoadingHistory } = useImportedFiles();
   const { data: categories = [] } = useFlatCategories();
+  const { data: accounts = [] } = useAccounts();
   const deleteFile = useDeleteImportedFile();
   const { upload, isUploading, parsedTransactions, fileName, error, reset: resetUpload } = useInvoiceUpload();
 
   const [isDragging, setIsDragging] = useState(false);
-  const [selectedBank, setSelectedBank] = useState<string>('');
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('');
+  const selectedAccount = accounts.find(a => a.id === selectedAccountId);
   const [refMonth, setRefMonth] = useState<string>(new Date().getMonth().toString());
   const [refYear, setRefYear] = useState<string>(new Date().getFullYear().toString());
   const [reviewing, setReviewing] = useState<ReviewItem[]>([]);
@@ -128,7 +131,7 @@ export default function ImportInbox() {
         fileType: fileName?.split('.').pop() || 'pdf',
         status: 'completed',
         transactionsCount: validTxs.length,
-        bank: selectedBank,
+        bank: selectedAccount?.name ?? '',
         totalAmount: totalAmount,
         referenceMonth: parseInt(refMonth) + 1,
         referenceYear: parseInt(refYear),
@@ -161,7 +164,7 @@ export default function ImportInbox() {
           subCategoryId,
           transactionDate: tx.date,
           billingDate,
-          account: selectedBank,
+          accountId: selectedAccountId || undefined,
           status: 'confirmed' as const,
         };
       });
@@ -211,19 +214,16 @@ export default function ImportInbox() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="space-y-2">
                 <Label className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-                  <Landmark className="h-3 w-3" /> Instituição
+                  <Landmark className="h-3 w-3" /> Conta
                 </Label>
-                <Select value={selectedBank} onValueChange={setSelectedBank}>
+                <Select value={selectedAccountId} onValueChange={setSelectedAccountId}>
                   <SelectTrigger className="bg-background border-primary/20 hover:border-primary/40 transition-all h-11">
-                    <SelectValue placeholder="Selecione o banco" />
+                    <SelectValue placeholder="Selecione a conta" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="Nubank">Nubank</SelectItem>
-                    <SelectItem value="Itaú">Itaú</SelectItem>
-                    <SelectItem value="Inter">Inter</SelectItem>
-                    <SelectItem value="Bradesco">Bradesco</SelectItem>
-                    <SelectItem value="XP">XP</SelectItem>
-                    <SelectItem value="Outro">Outro</SelectItem>
+                    {accounts.map(a => (
+                      <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -273,7 +273,7 @@ export default function ImportInbox() {
               className="hidden"
               onChange={handleFileInput}
               aria-label="Selecionar arquivo de fatura"
-              disabled={!selectedBank}
+              disabled={!selectedAccountId}
             />
             <div
               role="button"
@@ -281,35 +281,35 @@ export default function ImportInbox() {
               aria-label="Área de upload de fatura"
               className={`
                 relative border-2 border-dashed rounded-2xl transition-all duration-300
-                ${!selectedBank ? 'opacity-50 cursor-not-allowed grayscale bg-secondary/20' : 'cursor-pointer'}
-                ${isDragging && selectedBank
+                ${!selectedAccountId ? 'opacity-50 cursor-not-allowed grayscale bg-secondary/20' : 'cursor-pointer'}
+                ${isDragging && selectedAccountId
                   ? 'border-primary bg-primary/8 scale-[1.01] shadow-lg shadow-primary/20'
                   : 'border-border hover:border-primary/60 hover:bg-primary/3'
                 }
               `}
               onDragOver={e => {
                 e.preventDefault();
-                if (selectedBank) setIsDragging(true);
+                if (selectedAccountId) setIsDragging(true);
               }}
               onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
-              onClick={() => selectedBank ? fileInputRef.current?.click() : toast.warning("Atenção", { description: "Selecione a instituição antes do upload." })}
-              onKeyDown={e => e.key === 'Enter' && selectedBank && fileInputRef.current?.click()}
+              onClick={() => selectedAccountId ? fileInputRef.current?.click() : toast.warning("Atenção", { description: "Selecione a conta antes do upload." })}
+              onKeyDown={e => e.key === 'Enter' && selectedAccountId && fileInputRef.current?.click()}
             >
               <div className="p-16 flex flex-col items-center justify-center text-center gap-4">
                 <div className={`
                   h-20 w-20 rounded-2xl flex items-center justify-center transition-all duration-300
-                  ${!selectedBank ? 'bg-secondary' : isDragging ? 'bg-primary/20 scale-110' : 'bg-primary/10'}
+                  ${!selectedAccountId ? 'bg-secondary' : isDragging ? 'bg-primary/20 scale-110' : 'bg-primary/10'}
                 `}>
-                  <FileUp className={`h-10 w-10 transition-colors ${!selectedBank ? 'text-muted-foreground/40' : isDragging ? 'text-primary' : 'text-primary/70'}`} />
+                  <FileUp className={`h-10 w-10 transition-colors ${!selectedAccountId ? 'text-muted-foreground/40' : isDragging ? 'text-primary' : 'text-primary/70'}`} />
                 </div>
 
                 <div>
                   <h3 className="font-heading text-xl font-semibold text-foreground mb-1">
-                    {!selectedBank ? 'Selecione o banco acima primeiro' : isDragging ? 'Solte o arquivo aqui' : 'Arraste sua fatura aqui'}
+                    {!selectedAccountId ? 'Selecione a conta acima primeiro' : isDragging ? 'Solte o arquivo aqui' : 'Arraste sua fatura aqui'}
                   </h3>
                   <p className="text-sm text-muted-foreground mb-4">
-                    {selectedBank ? 'ou clique para selecionar · Suporte a PDF e CSV' : 'Complete os campos do formulário para habilitar o upload'}
+                    {selectedAccountId ? 'ou clique para selecionar · Suporte a PDF e CSV' : 'Complete os campos do formulário para habilitar o upload'}
                   </p>
                 </div>
               </div>

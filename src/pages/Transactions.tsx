@@ -24,6 +24,7 @@ import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
+import { useAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
 import {
   AlertDialog,
@@ -62,6 +63,7 @@ interface DisplayTransaction {
   type: 'income' | 'expense';
   amount: number;
   account: string;
+  accountId?: string;
   status: 'confirmed' | 'pending' | 'review';
 }
 
@@ -76,7 +78,8 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     subCategoryId: tx.subCategoryId,
     type: tx.type,
     amount: tx.amount,
-    account: tx.account || '',
+    account: tx.account ?? '',
+    accountId: tx.accountId ?? undefined,
     status: tx.status === 'review' ? 'review' : tx.status,
   };
 }
@@ -86,6 +89,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
 }) {
   const updateTx = useUpdateTransaction();
   const { data: cats = [] } = useFlatCategories();
+  const { data: accounts = [] } = useAccounts();
   const { toast } = useToast();
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState('');
@@ -93,7 +97,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
   const [category, setCategory] = useState('');
   const [subCategory, setSubCategory] = useState('');
   const [date, setDate] = useState('');
-  const [account, setAccount] = useState('');
+  const [accountId, setAccountId] = useState('');
   const [status, setStatus] = useState<'confirmed' | 'pending' | 'review'>('confirmed');
 
   useEffect(() => {
@@ -104,7 +108,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
       setCategory(transaction.categoryId || transaction.category);
       setSubCategory(transaction.subCategoryId || transaction.subCategory || '');
       setDate(transaction.date.slice(0, 10));
-      setAccount(transaction.account || '');
+      setAccountId(transaction.accountId || '');
       setStatus(transaction.status === 'review' ? 'review' : transaction.status === 'pending' ? 'pending' : 'confirmed');
     }
   }, [transaction]);
@@ -128,7 +132,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
         subCategory: subCatObj?.name || subCategory || null,
         transactionDate: date,
         billingDate: date,
-        account: account || null,
+        accountId: accountId || null,
         status,
       });
       toast({ title: "Transação atualizada com sucesso!" });
@@ -196,10 +200,10 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
           </div>
           <div>
             <Label>Conta</Label>
-            <Select value={account} onValueChange={setAccount}>
+            <Select value={accountId} onValueChange={setAccountId}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
-                {['Nubank', 'Itaú', 'Inter', 'XP'].map(a => <SelectItem key={a} value={a}>{a}</SelectItem>)}
+                {accounts.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -227,6 +231,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const { user } = useAuth();
   const createTx = useCreateTransaction();
   const { data: cats = [] } = useFlatCategories();
+  const { data: accounts = [] } = useAccounts();
   const { toast } = useToast();
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState('');
@@ -234,7 +239,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const [category, setCategory] = useState('');
   const [subCategory, setSubCategory] = useState('');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [account, setAccount] = useState('');
+  const [accountId, setAccountId] = useState('');
 
   const handleSave = async () => {
     if (!desc || !amount || !category) {
@@ -258,11 +263,11 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
         subCategory: subCatObj?.name || subCategory || null,
         transactionDate: date,
         billingDate: date,
-        account: account || null,
+        accountId: accountId || null,
         status: 'confirmed',
       });
       toast({ title: "Transação salva com sucesso!" });
-      setDesc(''); setAmount(''); setCategory(''); setSubCategory(''); setAccount('');
+      setDesc(''); setAmount(''); setCategory(''); setSubCategory(''); setAccountId('');
       onClose();
     } catch {
       toast({ title: "Erro ao salvar transação", variant: "destructive" });
@@ -325,10 +330,10 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </div>
           <div>
             <Label>Conta</Label>
-            <Select value={account} onValueChange={setAccount}>
+            <Select value={accountId} onValueChange={setAccountId}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
-                {['Nubank', 'Itaú', 'Inter', 'XP'].map(a => <SelectItem key={a} value={a}>{a}</SelectItem>)}
+                {accounts.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -358,6 +363,7 @@ export default function Transactions() {
   const [limit, setLimit] = useState(20);
 
   const { data: backendCategories = [] } = useFlatCategories();
+  const { data: accounts = [] } = useAccounts();
   const { data: dbTransactionsResponse, isLoading } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
   const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
 
@@ -470,8 +476,8 @@ export default function Transactions() {
               <SelectTrigger className="w-[140px]"><SelectValue placeholder="Conta" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todas contas</SelectItem>
-                {['Nubank', 'Itaú', 'Inter', 'XP'].map(a => (
-                  <SelectItem key={a} value={a}>{a}</SelectItem>
+                {accounts.map(a => (
+                  <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>

@@ -9,6 +9,7 @@ import {
   BarChart3,
   Wallet,
   Building2,
+  Landmark,
 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -29,6 +30,7 @@ import {
 const navItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
   { title: "Transações", url: "/transactions", icon: ArrowLeftRight },
+  { title: "Contas", url: "/accounts", icon: Landmark },
   { title: "Análise", url: "/analysis", icon: BarChart3 },
   { title: "Investimentos", url: "/investments", icon: Wallet },
   { title: "Financiamentos", url: "/financings", icon: Building2 },

@@ -9,6 +9,7 @@ import {
   useUpdateTransaction,
   useDeleteTransaction,
 } from "@/hooks/useTransactions";
+import { useAccounts } from "@/hooks/useAccounts";
 import Transactions from "@/pages/Transactions";
 
 vi.mock("@/components/AppLayout", () => ({
@@ -19,6 +20,10 @@ vi.mock("@/hooks/useTransactions");
 vi.mock("@/hooks/useUserCategories", () => ({
   useFlatCategories: () => ({ data: [], isLoading: false }),
 }));
+vi.mock("@/hooks/useAccounts", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
+  return { ...actual, useAccounts: vi.fn() };
+});
 
 const q = (data: unknown) => ({ data, isLoading: false, isError: false, error: null } as any);
 const m = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
@@ -54,6 +59,7 @@ beforeEach(() => {
   vi.mocked(useCreateTransaction).mockReturnValue(m());
   vi.mocked(useUpdateTransaction).mockReturnValue(m());
   vi.mocked(useDeleteTransaction).mockReturnValue(m());
+  vi.mocked(useAccounts).mockReturnValue(q([]));
 });
 
 describe("Transactions page — smoke tests", () => {

@@ -13,7 +13,6 @@ export interface ParsedTransaction {
   subCategory?: string;
   confidence: number;
   status: 'review';
-  account: string;
 }
 
 interface UploadResult {

@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
-import { Wallet, Sparkles, Lightbulb, AlertTriangle, ArrowUpRight, ArrowDownRight, Building2, TrendingUp, RefreshCw } from "lucide-react";
+import { Wallet, Sparkles, Lightbulb, AlertTriangle, ArrowUpRight, ArrowDownRight, Building2, TrendingUp, RefreshCw, Landmark } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { formatCurrency } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +12,7 @@ import { useBudgets, useBudgetSpending } from "@/hooks/useBudgets";
 import { useAIInsights, useGenerateAIInsights } from "@/hooks/useAnalytics";
 import { useInvestmentsSummary } from "@/hooks/useInvestments";
 import { useFinancingsSummary } from "@/hooks/useFinancings";
+import { useAccountsSummary } from "@/hooks/useAccounts";
 
 interface Insight {
   id: string;
@@ -146,8 +147,9 @@ export default function Dashboard() {
   const { data: spending } = useBudgetSpending();
   const { data: investmentsSummary, isLoading: invLoading } = useInvestmentsSummary();
   const { data: financingsSummary, isLoading: finLoading } = useFinancingsSummary();
+  const { data: accountsSummary, isLoading: accountsLoading } = useAccountsSummary();
 
-  const loading = dashLoading || budgetsLoading || invLoading || finLoading;
+  const loading = dashLoading || budgetsLoading || invLoading || finLoading || accountsLoading;
 
   const balance = dashData?.balance ?? 0;
   const investedAmount = investmentsSummary?.totalCurrentValue ?? 0;
@@ -196,13 +198,21 @@ export default function Dashboard() {
               icon={Building2} 
               loading={loading} 
             />
-            <SummaryCard 
-              title="Patrimônio Líquido" 
-              value={formatCurrency(netWorth)} 
-              change="Saldo + Invest - Dívidas" 
-              changeType="positive" 
-              icon={Sparkles} 
-              loading={loading} 
+            <SummaryCard
+              title="Patrimônio Líquido"
+              value={formatCurrency(netWorth)}
+              change="Saldo + Invest - Dívidas"
+              changeType="positive"
+              icon={Sparkles}
+              loading={loading}
+            />
+            <SummaryCard
+              title="Saldo em Contas Bancárias"
+              value={formatCurrency(accountsSummary?.totalBalance ?? 0)}
+              change={`${accountsSummary?.accounts.length ?? 0} conta(s) cadastrada(s)`}
+              changeType="neutral"
+              icon={Landmark}
+              loading={loading}
             />
           </div>
 

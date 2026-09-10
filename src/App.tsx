@@ -16,6 +16,7 @@ const Transactions = lazy(() => import("./pages/Transactions"));
 const ImportInbox = lazy(() => import("./pages/ImportInbox"));
 const Analysis = lazy(() => import("./pages/Analysis"));
 const Budgets = lazy(() => import("./pages/Budgets"));
+const Accounts = lazy(() => import("./pages/Accounts"));
 const Auth = lazy(() => import("./pages/Auth"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const Investments = lazy(() => import("./pages/Investments"));
@@ -102,6 +103,14 @@ const App = () => (
                </ProtectedRoute>
              }
            />
+            <Route
+              path="/accounts"
+              element={
+                <ProtectedRoute>
+                  <Accounts />
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/investments"
               element={

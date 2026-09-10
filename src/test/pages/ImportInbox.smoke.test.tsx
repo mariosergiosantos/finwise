@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import ImportInbox from "@/pages/ImportInbox";
@@ -17,6 +18,7 @@ import {
   useImportedFiles,
 } from "@/hooks/useTransactions";
 import { useInvoiceUpload } from "@/hooks/useInvoiceUpload";
+import { useAccounts } from "@/hooks/useAccounts";
 import { toast } from "sonner";
 
 vi.mock("sonner", () => ({
@@ -50,6 +52,10 @@ vi.mock("@/hooks/useInvoiceUpload");
 vi.mock("@/hooks/useUserCategories", () => ({
   useFlatCategories: () => ({ data: [], isLoading: false }),
 }));
+vi.mock("@/hooks/useAccounts", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
+  return { ...actual, useAccounts: vi.fn() };
+});
 
 const q = (data: unknown, isLoading = false) =>
   ({ data, isLoading, isError: false, error: null } as any);
@@ -86,6 +92,9 @@ describe("ImportInbox page — smoke tests", () => {
       error: null,
       reset: resetUpload,
     });
+    vi.mocked(useAccounts).mockReturnValue(q([
+      { id: "acc-1", userId: "u1", name: "Nubank", type: "checking", institutionName: null, color: null, initialBalance: 0, archivedAt: null, createdAt: "", updatedAt: "" },
+    ]));
   });
 
   it("renders the initial upload state and empty history", () => {
@@ -153,9 +162,29 @@ describe("ImportInbox page — smoke tests", () => {
     expect(resetUpload).toHaveBeenCalled();
   });
 
-  it("reviews parsed transactions and saves them", async () => {
+  it("reviews parsed transactions and saves them with the selected account", async () => {
+    const user = userEvent.setup();
     createImportedFileMutateAsync.mockResolvedValue({ id: "import-1" });
     bulkMutateAsync.mockResolvedValue({ created: 2 });
+
+    // Fluxo real: a conta é escolhida ANTES da fatura ser processada.
+    vi.mocked(useInvoiceUpload).mockReturnValue({
+      upload: vi.fn(),
+      isUploading: false,
+      parsedTransactions: [],
+      fileName: null,
+      error: null,
+      reset: resetUpload,
+    });
+
+    const { rerender } = renderImportInbox();
+
+    const accountTrigger = screen.getByText("Selecione a conta").closest("button");
+    expect(accountTrigger).not.toBeNull();
+    await user.click(accountTrigger as HTMLButtonElement);
+    await user.click(await screen.findByText("Nubank"));
+
+    // Upload processado: passamos a ter transações extraídas para revisão.
     vi.mocked(useInvoiceUpload).mockReturnValue({
       upload: vi.fn(),
       isUploading: false,
@@ -171,7 +200,6 @@ describe("ImportInbox page — smoke tests", () => {
           subCategory: "Supermercado",
           confidence: 0.82,
           status: "review",
-          account: "Nubank",
         },
         {
           description: "Estorno app",
@@ -184,15 +212,17 @@ describe("ImportInbox page — smoke tests", () => {
           subCategory: "Outros/Não Classificado",
           confidence: 0.74,
           status: "review",
-          account: "Nubank",
         },
       ],
       fileName: "fatura-maio.csv",
       error: null,
       reset: resetUpload,
     });
-
-    renderImportInbox();
+    rerender(
+      <MemoryRouter>
+        <ImportInbox />
+      </MemoryRouter>,
+    );
 
     const saveButton = await screen.findByRole("button", { name: /Salvar 2/i });
     fireEvent.click(saveButton);
@@ -206,6 +236,7 @@ describe("ImportInbox page — smoke tests", () => {
         status: "completed",
         transactionsCount: 2,
         totalAmount: 100.5,
+        bank: "Nubank",
       }),
     );
     expect(bulkMutateAsync).toHaveBeenCalledWith(
@@ -214,7 +245,7 @@ describe("ImportInbox page — smoke tests", () => {
         transactions: expect.arrayContaining([
           expect.objectContaining({
             description: "Supermercado",
-            account: "",
+            accountId: "acc-1",
             status: "confirmed",
           }),
         ]),
@@ -222,5 +253,46 @@ describe("ImportInbox page — smoke tests", () => {
     );
     expect(toast.success).toHaveBeenCalled();
     expect(document.getElementById("btn-import-another")).not.toBeNull();
+  });
+
+  it("saves transactions without accountId when no account was selected", async () => {
+    createImportedFileMutateAsync.mockResolvedValue({ id: "import-2" });
+    bulkMutateAsync.mockResolvedValue({ created: 1 });
+    vi.mocked(useInvoiceUpload).mockReturnValue({
+      upload: vi.fn(),
+      isUploading: false,
+      parsedTransactions: [
+        {
+          description: "Assinatura",
+          amount: 39.9,
+          date: "2026-05-04",
+          type: "expense",
+          categoryId: "a1000000-0000-4000-8000-000000000001",
+          subCategoryId: "b1000000-0000-4000-8000-000000000002",
+          category: "Alimentacao",
+          subCategory: "Supermercado",
+          confidence: 0.5,
+          status: "review",
+        },
+      ],
+      fileName: "fatura-junho.csv",
+      error: null,
+      reset: resetUpload,
+    });
+
+    renderImportInbox();
+
+    const saveButton = await screen.findByRole("button", { name: /Salvar 1/i });
+    fireEvent.click(saveButton);
+
+    await waitFor(() => expect(bulkMutateAsync).toHaveBeenCalled());
+
+    expect(bulkMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        transactions: expect.arrayContaining([
+          expect.objectContaining({ description: "Assinatura", accountId: undefined }),
+        ]),
+      }),
+    );
   });
 });

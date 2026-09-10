@@ -7,6 +7,7 @@ import { useBudgets, useBudgetSpending } from "@/hooks/useBudgets";
 import { useAIInsights, useGenerateAIInsights } from "@/hooks/useAnalytics";
 import { useInvestmentsSummary } from "@/hooks/useInvestments";
 import { useFinancingsSummary } from "@/hooks/useFinancings";
+import { useAccountsSummary } from "@/hooks/useAccounts";
 import Dashboard from "@/pages/Dashboard";
 
 vi.mock("@/components/AppLayout", () => ({
@@ -27,6 +28,10 @@ vi.mock("@/hooks/useBudgets");
 vi.mock("@/hooks/useAnalytics");
 vi.mock("@/hooks/useInvestments");
 vi.mock("@/hooks/useFinancings");
+vi.mock("@/hooks/useAccounts", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
+  return { ...actual, useAccountsSummary: vi.fn() };
+});
 
 const q = (data: unknown) => ({ data, isLoading: false, isError: false, error: null, isFetching: false } as any);
 const m = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
@@ -56,6 +61,7 @@ beforeEach(() => {
   vi.mocked(useGenerateAIInsights).mockReturnValue(m());
   vi.mocked(useInvestmentsSummary).mockReturnValue(q({ totalInvested: 10000, currentValue: 11000, returnRate: 10, activeCount: 3 }));
   vi.mocked(useFinancingsSummary).mockReturnValue(q({ totalDebt: 50000, monthlyPayment: 1500, totalPaid: 10000, remainingInstallments: 24 }));
+  vi.mocked(useAccountsSummary).mockReturnValue(q({ totalBalance: 1200, accounts: [] }));
 });
 
 describe("Dashboard page — smoke tests", () => {

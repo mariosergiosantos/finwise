@@ -14,6 +14,8 @@ export interface Transaction {
   subCategory?: string;
   transactionDate: string;
   status: 'pending' | 'confirmed' | 'cancelled' | 'review';
+  accountId?: string | null;
+  /** Nome da conta vinculada (derivado da relação com Account; somente leitura). */
   account?: string;
 }
 
@@ -26,14 +28,16 @@ export interface BulkTransactionInput {
   transactionDate: string;
   billingDate?: string;
   status: 'pending' | 'confirmed' | 'review';
-  account?: string;
+  accountId?: string;
 }
 
 type RawCategoryField = string | { id: string; name: string; [key: string]: unknown };
+type RawAccountField = { id: string; name: string; type: string } | null;
 
-interface RawTransaction extends Omit<Transaction, 'category' | 'subCategory'> {
+interface RawTransaction extends Omit<Transaction, 'category' | 'subCategory' | 'account'> {
   category: RawCategoryField;
   subCategory?: RawCategoryField;
+  account?: RawAccountField;
 }
 
 function normalizeCategoryName(cat: RawCategoryField | undefined): string | undefined {
@@ -49,6 +53,7 @@ function normalizeTransaction(raw: RawTransaction): Transaction {
     ...raw,
     ...(category !== undefined && { category }),
     ...(subCategory !== undefined && { subCategory }),
+    account: raw.account?.name,
   };
 }
 
@@ -61,12 +66,12 @@ export function useTransactions(
   type?: string,
   search?: string,
   subCategory?: string,
-  account?: string,
+  accountId?: string,
 ) {
   const { user } = useAuth();
 
   return useQuery({
-    queryKey: ["transactions", user?.id, month, year, page, limit, category, type, search, subCategory, account],
+    queryKey: ["transactions", user?.id, month, year, page, limit, category, type, search, subCategory, accountId],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (month && month !== 'all') params.append('month', month);
@@ -77,7 +82,7 @@ export function useTransactions(
       if (type && type !== 'all') params.append('type', type);
       if (search) params.append('search', search);
       if (subCategory && subCategory !== 'all') params.append('sub_category', subCategory);
-      if (account && account !== 'all') params.append('account', account);
+      if (accountId && accountId !== 'all') params.append('account_id', accountId);
 
       const response = await api.get<{ data: RawTransaction[], meta: { page: number, limit: number, total: number } }>(`/transactions?${params.toString()}`);
       return { ...response, data: response.data.map(normalizeTransaction) };
@@ -93,12 +98,12 @@ export function useTransactionsSummary(
   type?: string,
   search?: string,
   subCategory?: string,
-  account?: string,
+  accountId?: string,
 ) {
   const { user } = useAuth();
 
   return useQuery({
-    queryKey: ["transactions-summary", user?.id, month, year, category, type, search, subCategory, account],
+    queryKey: ["transactions-summary", user?.id, month, year, category, type, search, subCategory, accountId],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (month && month !== 'all') params.append('month', month);
@@ -107,7 +112,7 @@ export function useTransactionsSummary(
       if (type && type !== 'all') params.append('type', type);
       if (search) params.append('search', search);
       if (subCategory && subCategory !== 'all') params.append('sub_category', subCategory);
-      if (account && account !== 'all') params.append('account', account);
+      if (accountId && accountId !== 'all') params.append('account_id', accountId);
 
       const response = await api.get<{
         totalExpenses: number,

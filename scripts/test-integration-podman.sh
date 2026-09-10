@@ -18,6 +18,8 @@ export NODE_ENV=integration-test
 export DATABASE_URL="postgresql://postgres:postgres@localhost:5433/auth_integration?schema=public"
 export REDIS_URL="redis://localhost:6380"
 export BILLING_SERVICE_URL="http://localhost:8088"
+export CORE_FINANCE_SERVICE_URL="http://localhost:3002"
+export AUTH_SERVICE_URL="http://localhost:3001"
 export JWT_SECRET="integration-jwt-secret-0123456789abcdef"
 export SERVICE_TOKEN="integration-service-token-0123456789"
 export CORS_ORIGIN="*"

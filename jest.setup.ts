@@ -5,6 +5,7 @@ process.env.BILLING_DB_URL ??= 'postgresql://postgres:postgres@localhost:5432/bi
 process.env.BILLING_SERVICE_URL ??= 'http://localhost:3003';
 process.env.CORE_FINANCE_SERVICE_URL ??= 'http://localhost:3002';
 process.env.AUTH_SERVICE_URL ??= 'http://localhost:3001';
+process.env.NOTIFICATION_SERVICE_URL ??= 'http://localhost:3006';
 process.env.JWT_SECRET ??= 'test-jwt-secret-01234567890123456789';
 process.env.SERVICE_TOKEN ??= 'service-token-0123456789';
 process.env.REDIS_URL ??= 'redis://localhost:6379';

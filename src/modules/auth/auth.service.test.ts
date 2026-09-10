@@ -11,9 +11,13 @@ jest.mock('../../lib/prisma', () => ({
 
 jest.mock('bcrypt', () => ({ hash: jest.fn(), compare: jest.fn() }));
 jest.mock('./current-plan', () => ({ getCurrentPlanInfo: jest.fn() }));
+jest.mock('../../lib/notification-service.client', () => ({
+  notificationServiceClient: { sendTransactionalEmail: jest.fn().mockResolvedValue(undefined) },
+}));
 
 import { prisma } from '../../lib/prisma';
 import { getCurrentPlanInfo } from './current-plan';
+import { notificationServiceClient } from '../../lib/notification-service.client';
 import { AuthService } from './auth.service';
 
 describe('AuthService', () => {
@@ -74,6 +78,28 @@ describe('AuthService', () => {
           userId: 'new-user-id',
           email: 'user@example.com',
           refreshToken: expect.any(String),
+        }),
+      );
+    });
+
+    it('sends a welcome e-mail with a per-user idempotency key', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-pw');
+      (prisma.user.create as jest.Mock).mockResolvedValue({ id: 'new-user-id', email: 'user@example.com' });
+      (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
+
+      await service.registerUser({
+        email: 'user@example.com',
+        password: 'password123',
+        currency: 'BRL',
+        termsAcceptedAt: '2026-05-24T00:00:00Z',
+      });
+
+      expect(notificationServiceClient.sendTransactionalEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipient: 'user@example.com',
+          templateKey: 'welcome',
+          idempotencyKey: 'welcome:new-user-id',
         }),
       );
     });

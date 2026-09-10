@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import { prisma } from '../../lib/prisma';
+import { notificationServiceClient } from '../../lib/notification-service.client';
 import { getCurrentPlanInfo, type CurrentPlanInfo } from './current-plan';
 import type { PlanType } from './plan.types';
 
@@ -89,6 +90,16 @@ export class AuthService {
     });
 
     const refreshToken = await this.createRefreshToken(user.id);
+
+    await notificationServiceClient.sendTransactionalEmail({
+      recipient: user.email,
+      templateKey: 'welcome',
+      templateData: { displayName: user.email.split('@')[0], email: user.email },
+      subject: 'Bem-vindo(a) ao FinWise!',
+      fallbackBody: 'Ola! Sua conta FinWise foi criada com sucesso.',
+      idempotencyKey: `welcome:${user.id}`,
+    });
+
     return { userId: user.id, email: user.email, refreshToken };
   }
 

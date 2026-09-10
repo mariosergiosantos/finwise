@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
 import { registerUser, uniqueEmail, authHeader } from './helpers/auth';
+import { findWiremockRequests } from './helpers/wiremock';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -50,6 +51,17 @@ describe('Jornada: cadastro e login', () => {
 
     const dbUser = await prisma.user.findUnique({ where: { email } });
     expect(dbUser).not.toBeNull();
+
+    const notificationCalls = await findWiremockRequests(
+      process.env.NOTIFICATION_SERVICE_URL!,
+      '/internal/notifications',
+    );
+    const welcomeCall = notificationCalls.find((c) => c.request.bodyAsJson?.recipient === email);
+    expect(welcomeCall?.request.bodyAsJson).toMatchObject({
+      channel: 'EMAIL',
+      recipient: email,
+      templateKey: 'welcome',
+    });
   });
 
   it('rejeita cadastro com e-mail duplicado (400)', async () => {

@@ -81,7 +81,7 @@ describe('Jornada: exportação de dados', () => {
 });
 
 describe('Jornada: exclusão de conta (LGPD)', () => {
-  it('faz soft-delete, revoga refresh tokens e bloqueia login posterior', async () => {
+  it('faz soft-delete, revoga refresh tokens e bloqueia login e access token posteriores', async () => {
     const user = await registerUser(app);
 
     const del = await app.inject({ method: 'DELETE', url: '/me', headers: authHeader(user.token) });
@@ -96,5 +96,11 @@ describe('Jornada: exclusão de conta (LGPD)', () => {
       payload: { email: user.email, password: user.password },
     });
     expect(login.statusCode).toBe(400);
+
+    const me = await app.inject({ method: 'GET', url: '/auth/me', headers: authHeader(user.token) });
+    expect(me.statusCode).toBe(401);
+
+    const consents = await app.inject({ method: 'GET', url: '/me/consents', headers: authHeader(user.token) });
+    expect(consents.statusCode).toBe(401);
   });
 });

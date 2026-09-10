@@ -18,6 +18,7 @@ import { pinoConfig } from './config/logger';
 import { setLogger } from './lib/logger-instance';
 import { logContextPlugin } from './middlewares/log-context';
 import { requestLoggerPlugin } from './middlewares/request-logger';
+import { prisma } from './lib/prisma';
 import { redis } from './lib/redis';
 import { authRoutes } from './modules/auth/auth.routes';
 import { internalUsersRoutes } from './modules/internal/internal-users.routes';
@@ -65,13 +66,28 @@ app.decorate('authenticate', async (request: any, reply: any) => {
   try {
     await request.jwtVerify();
     const decoded = request.user as any;
+    const userId = decoded.sub || decoded.id;
+
+    if (!userId) {
+      return reply.status(401).send({ message: 'Unauthorized' });
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, deletedAt: true },
+    });
+
+    if (!user || user.deletedAt) {
+      return reply.status(401).send({ message: 'Unauthorized' });
+    }
+
     request.user = {
-      sub: decoded.sub || decoded.id,
+      sub: user.id,
       email: decoded.email,
       planType: decoded.planType,
     };
   } catch (error) {
-    reply.status(401).send({ message: 'Unauthorized' });
+    return reply.status(401).send({ message: 'Unauthorized' });
   }
 });
 

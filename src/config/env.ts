@@ -9,7 +9,7 @@ export const envSchema = z.object({
   DATABASE_URL: z.url(),
   BILLING_SERVICE_URL: z.url(),
   CORE_FINANCE_SERVICE_URL: z.url(),
-  AUTH_SERVICE_URL: z.url(),
+  NOTIFICATION_SERVICE_URL: z.url(),
   JWT_SECRET: z.string().min(32),
   SERVICE_TOKEN: z.string().min(16),
   REDIS_URL: z.url(),

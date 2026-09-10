@@ -25,6 +25,7 @@ module.exports = {
     '!src/server.ts',
     '!src/config/**',
     '!src/generated/**',
+    '!src/test/**',
     '!src/lib/billing-prisma.ts',
     '!src/lib/logger-instance.ts',
     '!src/lib/prisma.ts',

@@ -10,7 +10,7 @@ services:
       PORT: 3004
       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/ai_db
       JWT_SECRET: ${JWT_SECRET}
-      SERVICE_TOKEN: ${SERVICE_TOKEN}
+      INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
       REDIS_URL: redis://financas-redis:6379
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
       AUTH_SERVICE_URL: http://auth-service:3001

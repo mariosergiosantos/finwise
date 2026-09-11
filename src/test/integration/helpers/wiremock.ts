@@ -230,6 +230,37 @@ export async function stubAuthUserById(baseUrl: string, snapshot: AuthUserSnapsh
   });
 }
 
+// ───────────────────────── auth-service (preferencias de notificacao) ─────────────────────────
+// GET /internal/users/:id/notification-preferences -> { userId, notificationPreferences }
+// core-finance-service consome via getInternalNotificationPreferences (notifyUser decide os canais)
+
+export type NotificationPreferencesSnapshot = {
+  phoneNumber: string | null;
+  emailEnabled: boolean;
+  smsEnabled: boolean;
+  whatsappEnabled: boolean;
+  pushEnabled: boolean;
+};
+
+export async function stubAuthNotificationPreferences(
+  baseUrl: string,
+  userId: string,
+  preferences: NotificationPreferencesSnapshot,
+): Promise<void> {
+  await postMapping(baseUrl, {
+    priority: 1,
+    request: {
+      method: 'GET',
+      urlPath: `/internal/users/${userId}/notification-preferences`,
+    },
+    response: {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+      jsonBody: { userId, notificationPreferences: preferences },
+    },
+  });
+}
+
 // ───────────────────────── notification-service ─────────────────────────
 // POST /internal/notifications -> sempre aceita (202)
 

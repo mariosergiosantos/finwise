@@ -30,19 +30,14 @@ jest.mock('../../lib/billing-service.client', () => ({
   },
 }));
 
-jest.mock('../../lib/auth-service.client', () => ({
-  getInternalUserById: jest.fn(),
-}));
-
-jest.mock('../../lib/notification-service.client', () => ({
-  notificationServiceClient: { sendTransactionalEmail: jest.fn().mockResolvedValue(undefined) },
+jest.mock('../../lib/notify-user', () => ({
+  notifyUser: jest.fn().mockResolvedValue(undefined),
 }));
 
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
-import { getInternalUserById } from '../../lib/auth-service.client';
-import { notificationServiceClient } from '../../lib/notification-service.client';
+import { notifyUser } from '../../lib/notify-user';
 import { GoalService } from './goal.service';
 
 const service = new GoalService();
@@ -78,8 +73,7 @@ describe('GoalService', () => {
     (prisma.goalContribution.groupBy as jest.Mock).mockResolvedValue([]);
     (prisma.account.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
-    (getInternalUserById as jest.Mock).mockResolvedValue({ id: 'user-1', email: 'user@example.com' });
-    (notificationServiceClient.sendTransactionalEmail as jest.Mock).mockResolvedValue(undefined);
+    (notifyUser as jest.Mock).mockResolvedValue(undefined);
   });
 
   describe('list', () => {
@@ -454,9 +448,9 @@ describe('GoalService', () => {
         data: { status: 'completed', completedAt: expect.any(Date) },
       });
       expect(result).toMatchObject({ status: 'completed' });
-      expect(notificationServiceClient.sendTransactionalEmail).toHaveBeenCalledWith(
+      expect(notifyUser).toHaveBeenCalledWith(
+        'user-1',
         expect.objectContaining({
-          recipient: 'user@example.com',
           templateKey: 'goal-reached',
           idempotencyKey: 'goal-reached:user-1:g1',
         }),
@@ -469,7 +463,7 @@ describe('GoalService', () => {
 
       await service.complete('user-1', 'g1');
 
-      expect(notificationServiceClient.sendTransactionalEmail).not.toHaveBeenCalled();
+      expect(notifyUser).not.toHaveBeenCalled();
     });
 
     it('retorna notFound quando a meta nao existe', async () => {
@@ -638,9 +632,9 @@ describe('GoalService', () => {
       });
       if ('notFound' in result || 'conflict' in result) throw new Error('resultado inesperado');
       expect(result.goal.status).toBe('completed');
-      expect(notificationServiceClient.sendTransactionalEmail).toHaveBeenCalledWith(
+      expect(notifyUser).toHaveBeenCalledWith(
+        'user-1',
         expect.objectContaining({
-          recipient: 'user@example.com',
           templateKey: 'goal-reached',
           templateData: expect.objectContaining({ goalName: 'Reserva de emergencia', targetAmount: 1000 }),
           idempotencyKey: 'goal-reached:user-1:g1',
@@ -659,7 +653,7 @@ describe('GoalService', () => {
 
       await service.addContribution('user-1', 'g1', { amount: 3000 });
 
-      expect(notificationServiceClient.sendTransactionalEmail).not.toHaveBeenCalled();
+      expect(notifyUser).not.toHaveBeenCalled();
     });
 
     it('nao reconclui meta ja concluida ao registrar novo aporte, nem envia e-mail de novo', async () => {
@@ -676,7 +670,7 @@ describe('GoalService', () => {
       await service.addContribution('user-1', 'g1', { amount: 200 });
 
       expect(prisma.goal.update).not.toHaveBeenCalled();
-      expect(notificationServiceClient.sendTransactionalEmail).not.toHaveBeenCalled();
+      expect(notifyUser).not.toHaveBeenCalled();
     });
   });
 

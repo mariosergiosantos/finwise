@@ -1,5 +1,4 @@
-import { getInternalUserById } from '../../lib/auth-service.client';
-import { notificationServiceClient } from '../../lib/notification-service.client';
+import { notifyUser } from '../../lib/notify-user';
 
 export type GoalReachedInput = {
   id: string;
@@ -9,13 +8,9 @@ export type GoalReachedInput = {
 
 export class GoalAlertService {
   async notifyGoalReached(userId: string, goal: GoalReachedInput): Promise<void> {
-    const user = await getInternalUserById(userId);
-    if (!user?.email) return;
-
     const targetAmount = Number(goal.targetAmount);
 
-    await notificationServiceClient.sendTransactionalEmail({
-      recipient: user.email,
+    await notifyUser(userId, {
       templateKey: 'goal-reached',
       templateData: { goalName: goal.name, targetAmount },
       subject: `Meta "${goal.name}" atingida!`,

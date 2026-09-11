@@ -1,6 +1,5 @@
 import { prisma } from '../../lib/prisma';
-import { getInternalUserById } from '../../lib/auth-service.client';
-import { notificationServiceClient } from '../../lib/notification-service.client';
+import { notifyUser } from '../../lib/notify-user';
 
 type ExpenseInput = {
   categoryId: string | null | undefined;
@@ -123,14 +122,10 @@ export class BudgetAlertService {
 
     if (!wasWithinBudget || !isNowOverBudget) return;
 
-    const user = await getInternalUserById(userId);
-    if (!user?.email) return;
-
     const categoryName = budget.category?.name ?? 'Outros';
     const actualSpent = Math.round(spentAfter * 100) / 100;
 
-    await notificationServiceClient.sendTransactionalEmail({
-      recipient: user.email,
+    await notifyUser(userId, {
       templateKey: 'budget-exceeded',
       templateData: { categoryName, monthlyLimit: limit, actualSpent, month, year },
       subject: `Orçamento de ${categoryName} estourado`,

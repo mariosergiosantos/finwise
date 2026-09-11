@@ -12,6 +12,7 @@ import {
   freeFeatures,
   proFeatures,
   resetWiremock,
+  stubAuthNotificationPreferences,
   stubAuthUserById,
   stubBillingFeatures,
   stubNotificationServiceAccept,
@@ -277,5 +278,61 @@ describe('Jornada: alerta de orcamento estourado por e-mail', () => {
     });
     expect(bulk.statusCode).toBe(201);
     expect(await countBudgetExceededCalls(email)).toHaveLength(1);
+  });
+
+  it('notifica tambem por SMS quando o usuario tem o canal habilitado com telefone', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const email = `user-${user.userId.slice(0, 8)}@integration.test`;
+    const phoneNumber = '+5511999999999';
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    await stubAuthUserById(WIREMOCK_URL, {
+      id: user.userId,
+      email,
+      deletedAt: null,
+      purgeScheduledAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    await stubAuthNotificationPreferences(WIREMOCK_URL, user.userId, {
+      phoneNumber,
+      emailEnabled: true,
+      smsEnabled: true,
+      whatsappEnabled: false,
+      pushEnabled: false,
+    });
+    await stubNotificationServiceAccept(WIREMOCK_URL);
+
+    await prisma.budget.create({
+      data: { userId: user.userId, categoryId: cats.parentId, monthlyLimit: 100, month: 5, year: 2026 },
+    });
+
+    const first = await app.inject({
+      method: 'POST',
+      url: '/transactions',
+      headers: authHeader(user.token),
+      payload: txPayload(cats.parentId, cats.subId, { amount: 60 }),
+    });
+    expect(first.statusCode).toBe(201);
+
+    const second = await app.inject({
+      method: 'POST',
+      url: '/transactions',
+      headers: authHeader(user.token),
+      payload: txPayload(cats.parentId, cats.subId, { amount: 60 }),
+    });
+    expect(second.statusCode).toBe(201);
+
+    const calls = await findWiremockRequests(process.env.NOTIFICATION_SERVICE_URL!, '/internal/notifications');
+    const smsCalls = calls.filter(
+      (c) => c.request.bodyAsJson?.channel === 'SMS' && c.request.bodyAsJson?.recipient === phoneNumber,
+    );
+    expect(smsCalls).toHaveLength(1);
+    expect(smsCalls[0].request.bodyAsJson?.idempotencyKey).toMatch(/^budget-exceeded:.*:SMS$/);
+
+    const emailCalls = calls.filter(
+      (c) => c.request.bodyAsJson?.channel === 'EMAIL' && c.request.bodyAsJson?.recipient === email,
+    );
+    expect(emailCalls).toHaveLength(1);
   });
 });

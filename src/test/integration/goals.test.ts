@@ -390,7 +390,7 @@ describe('Jornada: alerta de meta atingida por e-mail', () => {
     const callsAfterCompletion = await countGoalReachedCalls(email);
     expect(callsAfterCompletion).toHaveLength(1);
     expect(callsAfterCompletion[0].request.bodyAsJson).toMatchObject({
-      idempotencyKey: `goal-reached:${user.userId}:${goal.id}`,
+      idempotencyKey: `goal-reached:${user.userId}:${goal.id}:EMAIL`,
     });
 
     const extra = await app.inject({

@@ -1,0 +1,164 @@
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { authService } from './auth.service';
+import type {
+  changePasswordSchema,
+  loginSchema,
+  registerSchema,
+  updateMeSchema,
+} from './auth.schema';
+
+const COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'lax' as const,
+  path: '/auth',
+  maxAge: 7 * 24 * 60 * 60, // 7 dias — alinhado ao TTL em auth.service.ts
+};
+
+async function signAccessToken(reply: FastifyReply, userId: string, email: string) {
+  const claims = await authService.buildAccessTokenClaims(userId, email);
+  return reply.jwtSign(claims);
+}
+
+export class AuthController {
+  static async register(
+    request: FastifyRequest<{ Body: typeof registerSchema._output }>,
+    reply: FastifyReply,
+  ) {
+    const data = request.body;
+    request.log.debug({ email: data.email }, 'Registration attempt');
+
+    const result = await authService.registerUser(data);
+
+    if ('alreadyExists' in result) {
+      return reply.status(400).send({ message: 'User already exists.' });
+    }
+
+    const token = await signAccessToken(reply, result.userId, result.email);
+    reply.setCookie('refresh_token', result.refreshToken, COOKIE_OPTIONS);
+    request.log.info({ userId: result.userId, email: data.email }, 'User registered successfully');
+
+    return reply.status(201).send({
+      userId: result.userId,
+      token,
+      message: 'Registration successful',
+    });
+  }
+
+  static async login(
+    request: FastifyRequest<{ Body: typeof loginSchema._output }>,
+    reply: FastifyReply,
+  ) {
+    const { email, password } = request.body;
+    request.log.debug({ email }, 'Login attempt');
+
+    const result = await authService.loginUser(email, password);
+
+    if ('invalidCredentials' in result || 'accountDeleted' in result) {
+      request.log.warn({ email }, 'Login failed');
+      return reply.status(400).send({ message: 'Invalid credentials.' });
+    }
+
+    const token = await signAccessToken(reply, result.userId, result.email);
+    reply.setCookie('refresh_token', result.refreshToken, COOKIE_OPTIONS);
+    request.log.info({ userId: result.userId, email }, 'User authenticated successfully');
+
+    return reply.status(200).send({ token });
+  }
+
+  static async refresh(request: FastifyRequest, reply: FastifyReply) {
+    const refreshToken = request.cookies['refresh_token'];
+    if (!refreshToken) {
+      request.log.warn('Tentativa de refresh sem cookie');
+      return reply.status(401).send({ message: 'Refresh token não encontrado.' });
+    }
+
+    const result = await authService.refreshTokens(refreshToken);
+
+    if ('invalidToken' in result) {
+      request.log.warn('Refresh token invalido, revogado ou expirado');
+      return reply.status(401).send({ message: 'Invalid or expired refresh token.' });
+    }
+
+    if ('userNotFound' in result) {
+      return reply.status(401).send({ message: 'User not found.' });
+    }
+
+    const token = await signAccessToken(reply, result.userId, result.email);
+    reply.setCookie('refresh_token', result.newRefreshToken, COOKIE_OPTIONS);
+    request.log.info({ userId: result.userId }, 'Token renovado com sucesso');
+
+    return reply.status(200).send({ token });
+  }
+
+  static async logout(request: FastifyRequest, reply: FastifyReply) {
+    const refreshToken = request.cookies['refresh_token'];
+    if (refreshToken) {
+      await authService.revokeRefreshToken(refreshToken);
+    }
+    reply.clearCookie('refresh_token', { path: COOKIE_OPTIONS.path });
+    return reply.status(204).send();
+  }
+
+  static async me(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const userResponse = await authService.getMe(userId);
+
+    if (!userResponse) {
+      return reply.status(404).send({ message: 'User not found.' });
+    }
+
+    return reply.send(userResponse);
+  }
+
+  static async updateMe(
+    request: FastifyRequest<{ Body: typeof updateMeSchema._output }>,
+    reply: FastifyReply,
+  ) {
+    const { sub: userId } = request.user as { sub: string };
+    const data = request.body;
+    const user = await authService.updateProfile(userId, data.displayName);
+    return reply.send(user);
+  }
+
+  static async changePassword(
+    request: FastifyRequest<{ Body: typeof changePasswordSchema._output }>,
+    reply: FastifyReply,
+  ) {
+    const { sub: userId } = request.user as { sub: string };
+    const { currentPassword, newPassword } = request.body;
+    const result = await authService.changePassword(userId, currentPassword, newPassword);
+
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'User not found.' });
+    }
+
+    if ('wrongPassword' in result) {
+      return reply.status(400).send({ message: 'Senha atual incorreta.' });
+    }
+
+    return reply.status(204).send();
+  }
+
+  static async uploadAvatar(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const file = await request.file();
+
+    if (!file) {
+      return reply.status(400).send({ message: 'Nenhum arquivo enviado.' });
+    }
+
+    const buffer = await file.toBuffer();
+    const result = await authService.uploadAvatar(userId, file.mimetype, buffer);
+
+    if ('invalidType' in result) {
+      return reply.status(400).send({ message: 'Tipo de arquivo nao suportado. Use JPEG, PNG, GIF ou WebP.' });
+    }
+
+    if ('tooLarge' in result) {
+      return reply.status(400).send({ message: 'Arquivo muito grande. Maximo 2 MB.' });
+    }
+
+    return reply.send({ avatarUrl: result.avatarUrl });
+  }
+}

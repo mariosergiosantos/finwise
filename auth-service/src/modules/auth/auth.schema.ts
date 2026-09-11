@@ -1,0 +1,28 @@
+import { z } from 'zod';
+
+export const registerSchema = z.object({
+  email: z.string().email().describe('Endereco de e-mail valido'),
+  password: z.string().min(6).describe('Senha com no minimo 6 caracteres'),
+  currency: z.string().default('BRL').describe('Moeda padrao do usuario'),
+  termsAcceptedAt: z
+    .string()
+    .refine((value) => !Number.isNaN(new Date(value).getTime()), {
+      message: 'termsAcceptedAt deve ser uma data ISO 8601 valida',
+    })
+    .describe('ISO 8601 datetime do aceite dos termos de uso'),
+  termsVersion: z.string().optional().describe('Versao dos termos aceitos'),
+});
+
+export const loginSchema = z.object({
+  email: z.string().email().describe('E-mail do usuario'),
+  password: z.string().describe('Senha do usuario'),
+});
+
+export const updateMeSchema = z.object({
+  displayName: z.string().min(1).max(100).optional().describe('Nome de exibicao'),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().describe('Senha atual'),
+  newPassword: z.string().min(6).describe('Nova senha com no minimo 6 caracteres'),
+});

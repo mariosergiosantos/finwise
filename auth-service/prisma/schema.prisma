@@ -1,0 +1,122 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id               String    @id @default(uuid()) @db.Uuid
+  email            String    @unique
+  password         String
+  termsAcceptedAt  DateTime? @map("terms_accepted_at")
+  termsVersion     String?   @map("terms_version")
+  deletedAt        DateTime? @map("deleted_at")
+  purgeScheduledAt DateTime? @map("purge_scheduled_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  profile                Profile?
+  refreshTokens          RefreshToken[]
+  consents               UserConsent?
+  consentLogs            ConsentLog[]
+  exportRequests         DataExportRequest[]
+  notificationPreference NotificationPreference?
+
+  @@map("users")
+}
+
+model Profile {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @unique @db.Uuid @map("user_id")
+  displayName String?  @map("display_name")
+  avatarUrl   String?  @map("avatar_url")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Onboarding guiado: passos concluidos pelo usuario no checklist "Primeiros passos".
+  onboardingSteps       String[]  @default([]) @map("onboarding_steps")
+  onboardingCompletedAt DateTime? @map("onboarding_completed_at")
+  onboardingDismissedAt DateTime? @map("onboarding_dismissed_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid @map("user_id")
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model UserConsent {
+  userId            String   @id @db.Uuid @map("user_id")
+  cookiesFunctional Boolean  @default(false) @map("cookies_functional")
+  cookiesAnalytics  Boolean  @default(false) @map("cookies_analytics")
+  marketingEmails   Boolean  @default(false) @map("marketing_emails")
+  aiProcessing      Boolean  @default(false) @map("ai_processing")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_consents")
+}
+
+model ConsentLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid @map("user_id")
+  field     String
+  oldValue  String?  @map("old_value")
+  newValue  String?  @map("new_value")
+  changedAt DateTime @default(now()) @map("changed_at")
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, changedAt(sort: Desc)])
+  @@map("consent_log")
+}
+
+model NotificationPreference {
+  userId          String   @id @db.Uuid @map("user_id")
+  phoneNumber     String?  @map("phone_number")
+  emailEnabled    Boolean  @default(true)  @map("email_enabled")
+  smsEnabled      Boolean  @default(false) @map("sms_enabled")
+  whatsappEnabled Boolean  @default(false) @map("whatsapp_enabled")
+  pushEnabled     Boolean  @default(false) @map("push_enabled")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model DataExportRequest {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid @map("user_id")
+  status      String    @default("pending")
+  filePath    String?   @map("file_path")
+  downloadUrl String?   @map("download_url")
+  expiresAt   DateTime? @map("expires_at")
+  error       String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  completedAt DateTime? @map("completed_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("data_export_requests")
+}

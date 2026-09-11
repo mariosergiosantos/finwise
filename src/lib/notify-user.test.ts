@@ -135,6 +135,16 @@ describe('notifyUser', () => {
     );
   });
 
+  it('skips EMAIL defensively (with a warning) if the resolved recipient is empty', async () => {
+    (getInternalUserById as jest.Mock).mockResolvedValue({ id: 'user-1', email: '' });
+    (getInternalNotificationPreferences as jest.Mock).mockResolvedValue(null);
+
+    await notifyUser('user-1', EVENT);
+
+    expect(notificationServiceClient.sendToChannel).not.toHaveBeenCalled();
+    expect(console.warn).toHaveBeenCalled();
+  });
+
   it('never propagates an unexpected error to the caller (e.g. auth-service failure)', async () => {
     (getInternalUserById as jest.Mock).mockRejectedValue(new Error('auth-service unavailable'));
     (getInternalNotificationPreferences as jest.Mock).mockResolvedValue(null);

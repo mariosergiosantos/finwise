@@ -1,0 +1,35 @@
+services:
+  billing-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: billing-service
+    ports:
+      - '3003:3003'
+    environment:
+      NODE_ENV: production
+      PORT: 3003
+      DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/billing_db
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
+      REDIS_URL: redis://financas-redis:6379
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      AUTH_SERVICE_URL: http://host.docker.internal:3001
+      NOTIFICATION_SERVICE_URL: http://host.docker.internal:3006
+      PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-stripe}
+      PAYMENT_API_BASE_URL: ${PAYMENT_API_BASE_URL:-https://api.stripe.com}
+      PAYMENT_API_KEY: ${PAYMENT_API_KEY:-}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
+      PAYMENT_SUCCESS_URL: ${PAYMENT_SUCCESS_URL:-http://localhost:8080/settings?checkout=success}
+      PAYMENT_CANCEL_URL: ${PAYMENT_CANCEL_URL:-http://localhost:8080/settings?checkout=cancel}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    networks:
+      - finwise_net
+
+networks:
+  finwise_net:
+    external: true
+    # Infra compartilhada vem do docker-compose raiz.

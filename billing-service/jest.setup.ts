@@ -1,0 +1,16 @@
+process.env.NODE_ENV ??= 'test';
+process.env.PORT ??= '3003';
+process.env.DATABASE_URL ??= 'postgresql://postgres:postgres@localhost:5432/billing_test';
+process.env.JWT_SECRET ??= 'test-jwt-secret-01234567890123456789';
+process.env.INTERNAL_JWT_SECRET ??= 'test-internal-jwt-secret-0123456789012345';
+process.env.REDIS_URL ??= 'redis://localhost:6379';
+process.env.CORS_ORIGIN ??= '*';
+process.env.AUTH_SERVICE_URL ??= 'http://localhost:3001';
+process.env.NOTIFICATION_SERVICE_URL ??= 'http://localhost:3006';
+process.env.PAYMENTS_ENABLED ??= 'false';
+process.env.PAYMENT_PROVIDER ??= 'stripe';
+process.env.PAYMENT_API_BASE_URL ??= 'http://localhost:8088';
+process.env.PAYMENT_API_KEY ??= 'test-payment-api-key';
+process.env.PAYMENT_WEBHOOK_SECRET ??= 'test-payment-webhook-secret';
+process.env.PAYMENT_SUCCESS_URL ??= 'http://localhost:8080/settings?checkout=success';
+process.env.PAYMENT_CANCEL_URL ??= 'http://localhost:8080/settings?checkout=cancel';

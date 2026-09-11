@@ -26,6 +26,7 @@ import { useCreateFeature, useDeleteFeature, useFeatures, useUpdateFeature } fro
 import { useApplyCouponToUser, useOverrideSubscription, useUserSubscription } from "./useAdminUsers";
 import { useAdmins, useCreateAdmin, useResetAdminPassword, useUpdateAdmin } from "./useAdmins";
 import { useAuditLog } from "./useAuditLog";
+import { useBillingMetrics } from "./useBillingMetrics";
 import {
   useCreateDefaultCategory,
   useDefaultCategories,
@@ -263,5 +264,30 @@ describe("domain hooks", () => {
     const { result: deleteCategory } = renderHook(() => useDeleteDefaultCategory(), { wrapper });
     await act(() => deleteCategory.current.mutateAsync("cat-1"));
     expect(mockedApi.delete).toHaveBeenCalledWith("/admin/default-categories/cat-1");
+  });
+
+  describe("useBillingMetrics", () => {
+    it("busca métricas com months default de 6 quando não informado", async () => {
+      await expectQueryPath(() => useBillingMetrics(), "get", "/admin/dashboard/metrics?months=6");
+    });
+
+    it("busca métricas com months customizado", async () => {
+      await expectQueryPath(() => useBillingMetrics(3), "get", "/admin/dashboard/metrics?months=3");
+    });
+
+    it("não chama a API sem admin autenticado", async () => {
+      mockedUseAdminAuth.mockReturnValue({
+        admin: null,
+        loading: false,
+        login: vi.fn(),
+        logout: vi.fn(),
+        refetch: vi.fn(),
+      });
+
+      renderHook(() => useBillingMetrics(), { wrapper });
+
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(mockedApi.get).not.toHaveBeenCalled();
+    });
   });
 });

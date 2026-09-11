@@ -7,6 +7,7 @@ import { RoleGate } from "@/components/layout/RoleGate";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
 import { useAdmins, useCreateAdmin, useResetAdminPassword, useUpdateAdmin } from "@/hooks/useAdmins";
 import { useAuditLog } from "@/hooks/useAuditLog";
+import { useBillingMetrics } from "@/hooks/useBillingMetrics";
 import { useApplyCouponToUser, useOverrideSubscription, useUserSubscription } from "@/hooks/useAdminUsers";
 import { useCoupons, useCreateCoupon, useRevokeCoupon } from "@/hooks/useCoupons";
 import {
@@ -92,6 +93,10 @@ vi.mock("@/hooks/useAdmins", () => ({
 
 vi.mock("@/hooks/useAuditLog", () => ({
   useAuditLog: vi.fn(),
+}));
+
+vi.mock("@/hooks/useBillingMetrics", () => ({
+  useBillingMetrics: vi.fn(),
 }));
 
 vi.mock("@/hooks/useDefaultCategories", () => ({
@@ -225,6 +230,22 @@ const auditData = {
   totalPages: 2,
 };
 
+const billingMetrics = {
+  snapshot: {
+    mrr: 4348.1,
+    activeSubscribers: { total: 142, pro: 120, family: 22 },
+    trialSubscribers: { total: 18, pro: 15, family: 3 },
+    churn: { periodDays: 30, canceledCount: 6, scheduledCancellations: 4, ratePercent: 4.23 },
+    arpu: 30.62,
+    ltv: 724.11,
+  },
+  revenueByMonth: [
+    { month: "2026-08", totalPaid: 4290.4, invoiceCount: 135 },
+    { month: "2026-09", totalPaid: 4348.1, invoiceCount: 138 },
+  ],
+  generatedAt: "2026-09-11T14:32:00.000Z",
+};
+
 function mutation(mutateAsync: ReturnType<typeof vi.fn>) {
   return { mutateAsync, isPending: false };
 }
@@ -316,6 +337,7 @@ function resetMocks(admin = superAdmin) {
   vi.mocked(useUpdateAdmin).mockReturnValue(mutation(adminMutations.update) as never);
   vi.mocked(useResetAdminPassword).mockReturnValue(mutation(adminMutations.reset) as never);
   vi.mocked(useAuditLog).mockReturnValue({ data: auditData, isLoading: false } as never);
+  vi.mocked(useBillingMetrics).mockReturnValue({ data: billingMetrics, isLoading: false } as never);
   vi.mocked(useDefaultCategories).mockReturnValue({
     data: [
       {
@@ -409,6 +431,42 @@ describe("admin pages", () => {
     vi.mocked(useAuditLog).mockReturnValue({ data: { ...auditData, data: [], total: 0 }, isLoading: false } as never);
     renderWithProviders(<DashboardPage />);
     expect(screen.getByText(/Nenhuma/i)).toBeInTheDocument();
+  });
+
+  it("renders billing metrics cards with formatted values", () => {
+    renderWithProviders(<DashboardPage />);
+
+    expect(screen.getByText("Métricas de Negócio")).toBeInTheDocument();
+    expect(screen.getByText(/R\$\s*4\.348,10/)).toBeInTheDocument();
+    expect(screen.getByText("142")).toBeInTheDocument();
+    expect(screen.getByText(/PRO: 120.*FAMILY: 22/)).toBeInTheDocument();
+    expect(screen.getByText("18")).toBeInTheDocument();
+    expect(screen.getByText("4.23%")).toBeInTheDocument();
+    expect(screen.getByText(/4 cancelamento\(s\) agendado\(s\)/)).toBeInTheDocument();
+    expect(screen.getByText(/R\$\s*724,11/)).toBeInTheDocument();
+  });
+
+  it("renders N/A for churn rate and LTV when there is no base to compute them", () => {
+    vi.mocked(useBillingMetrics).mockReturnValue({
+      data: {
+        ...billingMetrics,
+        snapshot: { ...billingMetrics.snapshot, churn: { ...billingMetrics.snapshot.churn, ratePercent: null }, ltv: null },
+      },
+      isLoading: false,
+    } as never);
+
+    renderWithProviders(<DashboardPage />);
+
+    expect(screen.getAllByText("N/A")).toHaveLength(2);
+  });
+
+  it("does not break while billing metrics are loading", () => {
+    vi.mocked(useBillingMetrics).mockReturnValue({ data: undefined, isLoading: true } as never);
+
+    renderWithProviders(<DashboardPage />);
+
+    expect(screen.getByText("Dashboard")).toBeInTheDocument();
+    expect(screen.getByText("Métricas de Negócio")).toBeInTheDocument();
   });
 
   it("creates, edits and toggles plans", async () => {

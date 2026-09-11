@@ -1,0 +1,11 @@
+services:
+  admin-hub:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_ADMIN_API_URL: ${VITE_ADMIN_API_URL:-http://localhost:4001}
+    container_name: admin-hub
+    ports:
+      - '8081:8080'
+    restart: unless-stopped

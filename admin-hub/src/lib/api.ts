@@ -1,0 +1,100 @@
+const API_URL = import.meta.env.VITE_ADMIN_API_URL ?? 'http://localhost:4001';
+
+let accessToken: string | null = null;
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+}
+
+let isRefreshing = false;
+let refreshQueue: ((token: string | null) => void)[] = [];
+
+export async function tryRefresh(): Promise<string | null> {
+  try {
+    const res = await fetch(`${API_URL}/admin/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      setAccessToken(null);
+      return null;
+    }
+    const data = await res.json();
+    setAccessToken(data.accessToken as string);
+    return data.accessToken as string;
+  } catch {
+    setAccessToken(null);
+    return null;
+  }
+}
+
+async function request<T>(path: string, options: RequestInit = {}, overrideToken?: string): Promise<T> {
+  const token = overrideToken ?? accessToken;
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...options.headers,
+  };
+
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options,
+    credentials: 'include',
+    headers,
+  });
+
+  if (response.status === 204) {
+    return {} as T;
+  }
+
+  if (response.status === 401) {
+    if (isRefreshing) {
+      return new Promise<T>((resolve, reject) => {
+        refreshQueue.push(async (newToken) => {
+          if (!newToken) {
+            reject(new Error('Sessão expirada. Faça login novamente.'));
+            return;
+          }
+          try {
+            resolve(await request<T>(path, options, newToken));
+          } catch (err) {
+            reject(err);
+          }
+        });
+      });
+    }
+
+    isRefreshing = true;
+    const newToken = await tryRefresh();
+    isRefreshing = false;
+
+    const queue = refreshQueue;
+    refreshQueue = [];
+    queue.forEach(cb => cb(newToken));
+
+    if (newToken) {
+      return request<T>(path, options, newToken);
+    }
+
+    window.dispatchEvent(new Event('admin-auth:logout'));
+    throw new Error('Sessão expirada. Faça login novamente.');
+  }
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.message || 'Algo deu errado');
+  }
+
+  return data as T;
+}
+
+export const api = {
+  get: <T>(path: string, options?: RequestInit) => request<T>(path, { ...options, method: 'GET' }),
+  post: <T>(path: string, body: unknown, options?: RequestInit) =>
+    request<T>(path, { ...options, method: 'POST', body: JSON.stringify(body) }),
+  put: <T>(path: string, body: unknown, options?: RequestInit) =>
+    request<T>(path, { ...options, method: 'PUT', body: JSON.stringify(body) }),
+  patch: <T>(path: string, body: unknown, options?: RequestInit) =>
+    request<T>(path, { ...options, method: 'PATCH', body: JSON.stringify(body) }),
+  delete: <T>(path: string, options?: RequestInit) => request<T>(path, { ...options, method: 'DELETE' }),
+};

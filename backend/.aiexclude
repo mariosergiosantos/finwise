@@ -1,0 +1,8 @@
+# Bloqueia pastas de build e dependências
+node_modules/
+dist/
+build/
+.next/
+
+package-lock.json
+yarn.lock

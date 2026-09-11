@@ -11,7 +11,7 @@ export const envSchema = z.object({
   CORE_FINANCE_SERVICE_URL: z.url(),
   NOTIFICATION_SERVICE_URL: z.url(),
   JWT_SECRET: z.string().min(32),
-  SERVICE_TOKEN: z.string().min(16),
+  INTERNAL_JWT_SECRET: z.string().min(32),
   REDIS_URL: z.url(),
   CORS_ORIGIN: z.string().min(1),
   EXPORT_DIR: z.string().optional(),

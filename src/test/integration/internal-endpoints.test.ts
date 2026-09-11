@@ -1,12 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
-import { registerUser } from './helpers/auth';
+import { internalServiceHeader, registerUser } from './helpers/auth';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
 
-const serviceHeader = { 'x-service-token': process.env.SERVICE_TOKEN ?? 'integration-service-token-0123456789' };
+const serviceHeader = internalServiceHeader('core-finance-service');
 
 beforeAll(async () => {
   ({ app, prisma } = await startIntegrationRuntime());

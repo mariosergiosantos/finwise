@@ -1,5 +1,6 @@
 import { env } from '../config/env';
 import { getLogContext } from './logger-instance';
+import { signInternalToken } from './internal-jwt';
 import { getPlanName, type PlanFeatureInfo, type PlanType, type SubscriptionStatus } from '../modules/auth/plan.types';
 
 type InternalSubscriptionSnapshot = {
@@ -30,7 +31,7 @@ export async function getBillingSnapshot(userId: string): Promise<BillingSnapsho
 
   const response = await fetch(url, {
     headers: {
-      'x-service-token': env.SERVICE_TOKEN,
+      'x-service-token': signInternalToken('billing-service'),
       // Propaga o correlationId para correlacionar a jornada entre serviços.
       'x-correlation-id': getLogContext().correlationId,
     },

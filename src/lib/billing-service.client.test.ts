@@ -1,5 +1,9 @@
 jest.mock('../config/env', () => ({
-  env: { BILLING_SERVICE_URL: 'http://billing.test', SERVICE_TOKEN: 'svc-token' },
+  env: { BILLING_SERVICE_URL: 'http://billing.test' },
+}));
+
+jest.mock('./internal-jwt', () => ({
+  signInternalToken: jest.fn(() => 'signed-internal-token'),
 }));
 
 import { getBillingSnapshot } from './billing-service.client';
@@ -34,7 +38,7 @@ describe('getBillingSnapshot', () => {
     });
     const [url, opts] = (global.fetch as jest.Mock).mock.calls[0];
     expect(String(url)).toContain('/internal/subscriptions/user-1/features');
-    expect(opts.headers['x-service-token']).toBe('svc-token');
+    expect(opts.headers['x-service-token']).toBe('signed-internal-token');
   });
 
   it('lança erro quando a resposta não é ok', async () => {

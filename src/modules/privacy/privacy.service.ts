@@ -160,7 +160,7 @@ export class PrivacyService {
     });
 
     try {
-      const [user, consents, consentLogs, currentPlan] =
+      const [user, consents, consentLogs, notificationPreference, currentPlan] =
         await Promise.all([
           prisma.user.findUnique({
             where: { id: userId },
@@ -178,6 +178,7 @@ export class PrivacyService {
           }),
           prisma.userConsent.findUnique({ where: { userId } }),
           prisma.consentLog.findMany({ where: { userId }, orderBy: { changedAt: 'desc' } }),
+          prisma.notificationPreference.findUnique({ where: { userId } }),
           getCurrentPlanInfo(userId),
         ]);
 
@@ -187,6 +188,7 @@ export class PrivacyService {
           profile: user,
           consents,
           consentLogs,
+          notificationPreference,
         },
         billingSnapshot: {
           currentPlan,

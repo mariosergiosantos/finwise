@@ -6,6 +6,7 @@ jest.mock('../../lib/prisma', () => ({
     consentLog: { findMany: jest.fn() },
     dataExportRequest: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn() },
     user: { findUnique: jest.fn(), update: jest.fn() },
+    notificationPreference: { findUnique: jest.fn() },
     refreshToken: { updateMany: jest.fn() },
     $transaction: jest.fn(),
   },
@@ -56,6 +57,14 @@ describe('PrivacyService', () => {
       });
       (prisma.userConsent.findUnique as jest.Mock).mockResolvedValue(null);
       (prisma.consentLog.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.notificationPreference.findUnique as jest.Mock).mockResolvedValue({
+        userId: mockUserId,
+        phoneNumber: '+5511999999999',
+        emailEnabled: true,
+        smsEnabled: false,
+        whatsappEnabled: false,
+        pushEnabled: false,
+      });
       (getCurrentPlanInfo as jest.Mock).mockResolvedValue({ effectivePlanType: 'FREE' });
       (fs.mkdirSync as jest.Mock).mockReturnValue(undefined);
       (fs.writeFileSync as jest.Mock).mockReturnValue(undefined);
@@ -77,6 +86,19 @@ describe('PrivacyService', () => {
           }),
         }),
       );
+    });
+
+    it('includes notificationPreference in the exported payload', async () => {
+      setupExportMocks();
+
+      await service.runExportJob(mockExportId, mockUserId);
+
+      expect(prisma.notificationPreference.findUnique).toHaveBeenCalledWith({ where: { userId: mockUserId } });
+
+      const zlib = require('zlib');
+      const gzipInput = (zlib.gzip as jest.Mock).mock.calls[0][0].toString('utf-8');
+      const exportData = JSON.parse(gzipInput);
+      expect(exportData.auth.notificationPreference).toMatchObject({ phoneNumber: '+5511999999999' });
     });
   });
 });

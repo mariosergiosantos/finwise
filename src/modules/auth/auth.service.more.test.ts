@@ -8,6 +8,9 @@ jest.mock('../../lib/prisma', () => ({
 
 jest.mock('bcrypt', () => ({ hash: jest.fn(), compare: jest.fn() }));
 jest.mock('./current-plan', () => ({ getCurrentPlanInfo: jest.fn() }));
+jest.mock('../../lib/notify-user', () => ({
+  notifyUser: jest.fn().mockResolvedValue(undefined),
+}));
 
 import bcrypt from 'bcrypt';
 import { prisma } from '../../lib/prisma';

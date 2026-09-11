@@ -1,7 +1,7 @@
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import { prisma } from '../../lib/prisma';
-import { notificationServiceClient } from '../../lib/notification-service.client';
+import { notifyUser } from '../../lib/notify-user';
 import { getCurrentPlanInfo, type CurrentPlanInfo } from './current-plan';
 import type { PlanType } from './plan.types';
 
@@ -38,7 +38,18 @@ export class AuthService {
   private async getAuthenticatedUserResponse(userId: string): Promise<UserResponse | null> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, email: true, createdAt: true, profile: true, deletedAt: true },
+      select: {
+        id: true,
+        email: true,
+        createdAt: true,
+        deletedAt: true,
+        profile: {
+          select: {
+            displayName: true,
+            avatarUrl: true,
+          },
+        },
+      },
     });
 
     if (!user || user.deletedAt) {
@@ -47,7 +58,11 @@ export class AuthService {
 
     const currentPlan = await getCurrentPlanInfo(userId);
     const { deletedAt: _deletedAt, ...userResponse } = user;
-    return { ...userResponse, currentPlan };
+
+    return {
+      ...userResponse,
+      currentPlan,
+    };
   }
 
   async buildAccessTokenClaims(userId: string, email: string): Promise<AccessTokenClaims> {
@@ -91,8 +106,7 @@ export class AuthService {
 
     const refreshToken = await this.createRefreshToken(user.id);
 
-    await notificationServiceClient.sendTransactionalEmail({
-      recipient: user.email,
+    await notifyUser(user.id, {
       templateKey: 'welcome',
       templateData: { displayName: user.email.split('@')[0], email: user.email },
       subject: 'Bem-vindo(a) ao FinWise!',

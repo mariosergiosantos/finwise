@@ -2,6 +2,19 @@ import { env } from '../config/env';
 import { getLogContext } from './logger-instance';
 import { signInternalToken } from './internal-jwt';
 
+export type NotificationChannel = 'EMAIL' | 'SMS' | 'WHATSAPP';
+
+export type SendNotificationInput = {
+  channel: NotificationChannel;
+  recipient: string;
+  templateKey: string;
+  templateData: Record<string, unknown>;
+  subject?: string;
+  fallbackBody: string;
+  idempotencyKey: string;
+  metadata?: Record<string, unknown>;
+};
+
 export type SendTransactionalEmailInput = {
   recipient: string;
   templateKey: string;
@@ -17,7 +30,12 @@ export class NotificationServiceClient {
 
   constructor(private readonly baseUrl: string) {}
 
-  async sendTransactionalEmail(input: SendTransactionalEmailInput): Promise<void> {
+  /**
+   * Envia uma notificacao por um canal especifico (EMAIL, SMS ou WHATSAPP).
+   * Mesmo padrao de resiliencia dos demais metodos deste cliente: uma falha e
+   * apenas logada, nunca propaga excecao para o fluxo principal do chamador.
+   */
+  async sendNotification(input: SendNotificationInput): Promise<void> {
     try {
       const response = await fetch(new URL('/internal/notifications', this.baseUrl), {
         method: 'POST',
@@ -27,7 +45,7 @@ export class NotificationServiceClient {
           'x-correlation-id': getLogContext().correlationId,
         },
         body: JSON.stringify({
-          channel: 'EMAIL',
+          channel: input.channel,
           recipient: input.recipient,
           subject: input.subject,
           body: input.fallbackBody,
@@ -44,10 +62,14 @@ export class NotificationServiceClient {
       }
     } catch (err) {
       console.warn(
-        '[NotificationServiceClient] sendTransactionalEmail falhou — e-mail nao sera entregue, fluxo principal segue:',
+        `[NotificationServiceClient] sendNotification (${input.channel}) falhou — notificacao nao sera entregue, fluxo principal segue:`,
         err instanceof Error ? err.message : String(err),
       );
     }
+  }
+
+  async sendTransactionalEmail(input: SendTransactionalEmailInput): Promise<void> {
+    return this.sendNotification({ ...input, channel: 'EMAIL' });
   }
 }
 

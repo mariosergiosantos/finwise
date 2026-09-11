@@ -6,6 +6,7 @@ jest.mock('../../lib/prisma', () => ({
     consentLog: { findMany: jest.fn(), createMany: jest.fn() },
     dataExportRequest: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn() },
     user: { findUnique: jest.fn(), update: jest.fn() },
+    notificationPreference: { findUnique: jest.fn() },
     refreshToken: { updateMany: jest.fn() },
     $transaction: jest.fn(),
   },

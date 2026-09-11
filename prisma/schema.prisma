@@ -18,11 +18,12 @@ model User {
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  profile        Profile?
-  refreshTokens  RefreshToken[]
-  consents       UserConsent?
-  consentLogs    ConsentLog[]
-  exportRequests DataExportRequest[]
+  profile                Profile?
+  refreshTokens          RefreshToken[]
+  consents               UserConsent?
+  consentLogs            ConsentLog[]
+  exportRequests         DataExportRequest[]
+  notificationPreference NotificationPreference?
 
   @@map("users")
 }
@@ -81,6 +82,21 @@ model ConsentLog {
 
   @@index([userId, changedAt(sort: Desc)])
   @@map("consent_log")
+}
+
+model NotificationPreference {
+  userId          String   @id @db.Uuid @map("user_id")
+  phoneNumber     String?  @map("phone_number")
+  emailEnabled    Boolean  @default(true)  @map("email_enabled")
+  smsEnabled      Boolean  @default(false) @map("sms_enabled")
+  whatsappEnabled Boolean  @default(false) @map("whatsapp_enabled")
+  pushEnabled     Boolean  @default(false) @map("push_enabled")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
 }
 
 model DataExportRequest {

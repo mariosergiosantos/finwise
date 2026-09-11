@@ -39,4 +39,14 @@ export async function internalUsersRoutes(app: FastifyInstance) {
     },
     preHandler: [verifyServiceToken],
   }, InternalUsersController.getConsent);
+
+  typedApp.get('/:id/notification-preferences', {
+    schema: {
+      tags: ['Internal'],
+      summary: 'Obter preferencias de notificacao internas do usuario',
+      description: 'Endpoint interno protegido por X-Service-Token para servicos que disparam notificacoes.',
+      params: internalUserParamsSchema,
+    },
+    preHandler: [verifyServiceToken],
+  }, InternalUsersController.getNotificationPreferences);
 }

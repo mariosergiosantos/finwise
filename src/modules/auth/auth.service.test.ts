@@ -11,13 +11,13 @@ jest.mock('../../lib/prisma', () => ({
 
 jest.mock('bcrypt', () => ({ hash: jest.fn(), compare: jest.fn() }));
 jest.mock('./current-plan', () => ({ getCurrentPlanInfo: jest.fn() }));
-jest.mock('../../lib/notification-service.client', () => ({
-  notificationServiceClient: { sendTransactionalEmail: jest.fn().mockResolvedValue(undefined) },
+jest.mock('../../lib/notify-user', () => ({
+  notifyUser: jest.fn().mockResolvedValue(undefined),
 }));
 
 import { prisma } from '../../lib/prisma';
 import { getCurrentPlanInfo } from './current-plan';
-import { notificationServiceClient } from '../../lib/notification-service.client';
+import { notifyUser } from '../../lib/notify-user';
 import { AuthService } from './auth.service';
 
 describe('AuthService', () => {
@@ -95,9 +95,9 @@ describe('AuthService', () => {
         termsAcceptedAt: '2026-05-24T00:00:00Z',
       });
 
-      expect(notificationServiceClient.sendTransactionalEmail).toHaveBeenCalledWith(
+      expect(notifyUser).toHaveBeenCalledWith(
+        'new-user-id',
         expect.objectContaining({
-          recipient: 'user@example.com',
           templateKey: 'welcome',
           idempotencyKey: 'welcome:new-user-id',
         }),

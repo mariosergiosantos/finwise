@@ -22,6 +22,7 @@ import { prisma } from './lib/prisma';
 import { redis } from './lib/redis';
 import { authRoutes } from './modules/auth/auth.routes';
 import { internalUsersRoutes } from './modules/internal/internal-users.routes';
+import { notificationPreferencesRoutes } from './modules/notification-preferences/notification-preferences.routes';
 import { privacyRoutes } from './modules/privacy/privacy.routes';
 
 export const app = fastify({
@@ -171,6 +172,7 @@ app.get('/health', async () => {
 });
 
 app.register(authRoutes, { prefix: '/auth' });
+app.register(notificationPreferencesRoutes, { prefix: '/auth' });
 app.register(privacyRoutes);
 app.register(internalUsersRoutes, { prefix: '/internal/users' });
 

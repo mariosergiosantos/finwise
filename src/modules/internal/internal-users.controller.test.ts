@@ -11,8 +11,15 @@ jest.mock('../privacy/privacy.service', () => ({
   },
 }));
 
+jest.mock('../notification-preferences/notification-preferences.service', () => ({
+  notificationPreferencesService: {
+    getOrDefault: jest.fn(),
+  },
+}));
+
 import { authService } from '../auth/auth.service';
 import { privacyService } from '../privacy/privacy.service';
+import { notificationPreferencesService } from '../notification-preferences/notification-preferences.service';
 import { InternalUsersController } from './internal-users.controller';
 
 function createReply() {
@@ -79,6 +86,55 @@ describe('InternalUsersController', () => {
     expect(reply.send).toHaveBeenCalledWith({
       userId: '11111111-1111-4111-8111-111111111111',
       consents: { aiProcessing: true },
+    });
+  });
+
+  it('returns 404 for notification preferences lookup when user does not exist', async () => {
+    (authService.getInternalUserById as jest.Mock).mockResolvedValue(null);
+    const reply = createReply();
+
+    await InternalUsersController.getNotificationPreferences(
+      { params: { id: '11111111-1111-4111-8111-111111111111' } } as any,
+      reply as any,
+    );
+
+    expect(reply.status).toHaveBeenCalledWith(404);
+    expect(reply.send).toHaveBeenCalledWith({ message: 'User not found.' });
+    expect(notificationPreferencesService.getOrDefault).not.toHaveBeenCalled();
+  });
+
+  it('returns default notification preferences snapshot for internal lookup', async () => {
+    (authService.getInternalUserById as jest.Mock).mockResolvedValue({
+      id: '11111111-1111-4111-8111-111111111111',
+    });
+    (notificationPreferencesService.getOrDefault as jest.Mock).mockResolvedValue({
+      phoneNumber: null,
+      emailEnabled: true,
+      smsEnabled: false,
+      whatsappEnabled: false,
+      pushEnabled: false,
+      updatedAt: null,
+    });
+    const reply = createReply();
+
+    await InternalUsersController.getNotificationPreferences(
+      { params: { id: '11111111-1111-4111-8111-111111111111' } } as any,
+      reply as any,
+    );
+
+    expect(notificationPreferencesService.getOrDefault).toHaveBeenCalledWith(
+      '11111111-1111-4111-8111-111111111111',
+    );
+    expect(reply.send).toHaveBeenCalledWith({
+      userId: '11111111-1111-4111-8111-111111111111',
+      notificationPreferences: {
+        phoneNumber: null,
+        emailEnabled: true,
+        smsEnabled: false,
+        whatsappEnabled: false,
+        pushEnabled: false,
+        updatedAt: null,
+      },
     });
   });
 });

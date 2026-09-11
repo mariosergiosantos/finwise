@@ -1,0 +1,329 @@
+import { AppLayout } from "@/components/AppLayout";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Landmark, PiggyBank, CreditCard, Banknote, Wallet, Plus, Pencil, Trash2, Archive, ArchiveRestore } from "lucide-react";
+import { useState } from "react";
+import {
+  useAccounts,
+  useAccountsSummary,
+  useCreateAccount,
+  useUpdateAccount,
+  useArchiveAccount,
+  useUnarchiveAccount,
+  useDeleteAccount,
+  ACCOUNT_TYPE_LABELS,
+  type Account,
+  type AccountType,
+} from "@/hooks/useAccounts";
+import { useToast } from "@/hooks/use-toast";
+import { formatCurrency } from "@/lib/utils";
+
+const typeIcons: Record<AccountType, React.ElementType> = {
+  checking: Landmark,
+  savings: PiggyBank,
+  credit_card: CreditCard,
+  cash: Banknote,
+  other: Wallet,
+};
+
+const emptyForm = {
+  name: "",
+  type: "checking" as AccountType,
+  institutionName: "",
+  initialBalance: "",
+};
+
+export default function Accounts() {
+  const [showArchived, setShowArchived] = useState(false);
+  const { data: accounts, isLoading } = useAccounts(showArchived);
+  const { data: summary, isLoading: summaryLoading } = useAccountsSummary();
+  const createAccount = useCreateAccount();
+  const updateAccount = useUpdateAccount();
+  const archiveAccount = useArchiveAccount();
+  const unarchiveAccount = useUnarchiveAccount();
+  const deleteAccount = useDeleteAccount();
+  const { toast } = useToast();
+
+  const [showForm, setShowForm] = useState(false);
+  const [editingAccount, setEditingAccount] = useState<Account | null>(null);
+  const [formData, setFormData] = useState(emptyForm);
+
+  const loading = isLoading || summaryLoading;
+  const balanceByAccountId = new Map((summary?.accounts ?? []).map((a) => [a.id, a.balance]));
+
+  const openCreateForm = () => {
+    setEditingAccount(null);
+    setFormData(emptyForm);
+    setShowForm(true);
+  };
+
+  const openEditForm = (account: Account) => {
+    setEditingAccount(account);
+    setFormData({
+      name: account.name,
+      type: account.type,
+      institutionName: account.institutionName ?? "",
+      initialBalance: String(account.initialBalance).replace(".", ","),
+    });
+    setShowForm(true);
+  };
+
+  const handleSubmit = async () => {
+    if (!formData.name.trim()) {
+      toast({ title: "Informe um nome para a conta", variant: "destructive" });
+      return;
+    }
+
+    const payload = {
+      name: formData.name.trim(),
+      type: formData.type,
+      institutionName: formData.institutionName.trim() || null,
+      initialBalance: formData.initialBalance
+        ? parseFloat(formData.initialBalance.replace(",", "."))
+        : 0,
+    };
+
+    try {
+      if (editingAccount) {
+        await updateAccount.mutateAsync({ id: editingAccount.id, ...payload });
+        toast({ title: "Conta atualizada!" });
+      } else {
+        await createAccount.mutateAsync(payload);
+        toast({ title: "Conta criada!" });
+      }
+      setShowForm(false);
+    } catch (error: unknown) {
+      toast({
+        title: editingAccount ? "Erro ao atualizar conta" : "Erro ao criar conta",
+        description: error instanceof Error ? error.message : "Tente novamente mais tarde.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleArchiveToggle = async (account: Account) => {
+    try {
+      if (account.archivedAt) {
+        await unarchiveAccount.mutateAsync(account.id);
+        toast({ title: "Conta reativada!" });
+      } else {
+        await archiveAccount.mutateAsync(account.id);
+        toast({ title: "Conta arquivada!" });
+      }
+    } catch {
+      toast({ title: "Erro ao atualizar conta", variant: "destructive" });
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteAccount.mutateAsync(id);
+      toast({ title: "Conta excluída!" });
+    } catch (error: unknown) {
+      toast({
+        title: "Erro ao excluir conta",
+        description: error instanceof Error ? error.message : "Tente novamente mais tarde.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  return (
+    <AppLayout title="Contas" subtitle="Suas contas bancárias e cartões em um só lugar">
+      <div className="space-y-6">
+        <Card className="animate-fade-in">
+          <CardHeader className="pb-2">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div>
+                <CardTitle className="text-base font-heading">Saldo em Contas</CardTitle>
+                <p className="text-xs text-muted-foreground">Soma do saldo inicial com as transações confirmadas</p>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <Switch id="show-archived" checked={showArchived} onCheckedChange={setShowArchived} />
+                  <Label htmlFor="show-archived" className="text-xs text-muted-foreground">Mostrar arquivadas</Label>
+                </div>
+                <Button size="sm" onClick={openCreateForm} className="gap-1">
+                  <Plus className="h-3 w-3" /> Nova Conta
+                </Button>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {loading ? (
+              <Skeleton className="h-8 w-40" />
+            ) : (
+              <p className="text-2xl font-heading font-bold text-foreground">
+                {formatCurrency(summary?.totalBalance ?? 0)}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {loading ? (
+            Array.from({ length: 3 }).map((_, i) => (
+              <Card key={i}><CardContent className="p-6"><Skeleton className="h-24 w-full" /></CardContent></Card>
+            ))
+          ) : !accounts || accounts.length === 0 ? (
+            <div className="col-span-full text-center py-8 text-muted-foreground text-sm">
+              Nenhuma conta cadastrada. Clique em "Nova Conta" para começar.
+            </div>
+          ) : (
+            accounts.map((account) => {
+              const Icon = typeIcons[account.type] ?? Wallet;
+              const balance = balanceByAccountId.get(account.id) ?? account.initialBalance;
+
+              return (
+                <Card key={account.id} className={`animate-fade-in ${account.archivedAt ? "opacity-60" : ""}`}>
+                  <CardContent className="p-6">
+                    <div className="flex items-start justify-between mb-4">
+                      <div className="flex items-center gap-3">
+                        <div className="h-10 w-10 rounded-xl flex items-center justify-center bg-primary/10">
+                          <Icon className="h-5 w-5 text-primary" />
+                        </div>
+                        <div>
+                          <h3 className="text-sm font-semibold text-foreground">{account.name}</h3>
+                          <div className="flex items-center gap-1 flex-wrap">
+                            <Badge variant="secondary" className="text-xs">{ACCOUNT_TYPE_LABELS[account.type]}</Badge>
+                            {account.archivedAt && <Badge variant="outline" className="text-xs">Arquivada</Badge>}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex gap-1">
+                        <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => openEditForm(account)}>
+                          <Pencil className="h-3 w-3" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7 text-muted-foreground hover:text-primary"
+                          onClick={() => handleArchiveToggle(account)}
+                        >
+                          {account.archivedAt ? <ArchiveRestore className="h-3 w-3" /> : <Archive className="h-3 w-3" />}
+                        </Button>
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-negative">
+                              <Trash2 className="h-3 w-3" />
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Excluir Conta</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                Tem certeza que deseja excluir <strong>{account.name}</strong>? Contas com
+                                transações vinculadas não podem ser excluídas — use arquivar nesse caso.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                              <AlertDialogAction
+                                className="bg-negative hover:bg-negative/90"
+                                onClick={() => handleDelete(account.id)}
+                              >
+                                Excluir
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      </div>
+                    </div>
+
+                    {account.institutionName && (
+                      <p className="text-xs text-muted-foreground mb-2">{account.institutionName}</p>
+                    )}
+
+                    <p className={`text-2xl font-heading font-bold ${balance < 0 ? "text-negative" : "text-foreground"}`}>
+                      {formatCurrency(balance)}
+                    </p>
+                  </CardContent>
+                </Card>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      <Sheet open={showForm} onOpenChange={setShowForm}>
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle className="font-heading">{editingAccount ? "Editar Conta" : "Nova Conta"}</SheetTitle>
+            <SheetDescription>
+              {editingAccount ? "Atualize os dados da conta" : "Cadastre uma conta bancária ou cartão"}
+            </SheetDescription>
+          </SheetHeader>
+          <div className="mt-6 space-y-4">
+            <div>
+              <Label>Nome</Label>
+              <Input
+                className="mt-1"
+                placeholder="Ex.: Nubank"
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              />
+            </div>
+            <div>
+              <Label>Tipo</Label>
+              <Select value={formData.type} onValueChange={(value: AccountType) => setFormData({ ...formData, type: value })}>
+                <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {Object.entries(ACCOUNT_TYPE_LABELS).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>{label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label>Instituição (opcional)</Label>
+              <Input
+                className="mt-1"
+                placeholder="Ex.: Nu Pagamentos"
+                value={formData.institutionName}
+                onChange={(e) => setFormData({ ...formData, institutionName: e.target.value })}
+              />
+            </div>
+            <div>
+              <Label>Saldo Inicial (R$)</Label>
+              <Input
+                type="text"
+                inputMode="decimal"
+                placeholder="0,00"
+                className="mt-1"
+                value={formData.initialBalance}
+                onChange={(e) => setFormData({ ...formData, initialBalance: e.target.value })}
+              />
+            </div>
+            <Button
+              className="w-full mt-4"
+              onClick={handleSubmit}
+              disabled={createAccount.isPending || updateAccount.isPending}
+            >
+              {createAccount.isPending || updateAccount.isPending
+                ? "Salvando..."
+                : editingAccount ? "Salvar Alterações" : "Criar Conta"}
+            </Button>
+          </div>
+        </SheetContent>
+      </Sheet>
+    </AppLayout>
+  );
+}

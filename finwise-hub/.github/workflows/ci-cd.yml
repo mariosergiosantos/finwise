@@ -1,0 +1,411 @@
+# ════════════════════════════════════════════════════════════════════════════
+# FinWise Hub — Pipeline de CI/CD (Frontend)
+#
+# Repositório: finwise-hub (React + TypeScript + Vite)
+#
+# FLUXO:
+#   Pull Request → ci-frontend
+#   Push release/* → ci-frontend ┬→ release (GitHub Release + tag SemVer)
+#                                └→ deploy-staging (homologação)
+#   Push main      → ci-frontend → deploy (produção com Environment gate)
+# ════════════════════════════════════════════════════════════════════════════
+
+name: 🖥️ FinWise Hub — CI/CD Frontend
+
+# ── GATILHOS ────────────────────────────────────────────────────────────────
+on:
+  pull_request:
+    branches:
+      - 'feature/**'
+      - 'release/**'
+      - main
+    types: [opened, synchronize, reopened]
+
+  push:
+    branches:
+      - 'release/**'
+      - main
+
+# ── PERMISSÕES GLOBAIS (Princípio do Menor Privilégio) ──────────────────────
+#   contents: write        → criar tags e GitHub Releases (job: release)
+#   pull-requests: read    → ler títulos dos PRs para o changelog automático
+#   security-events: write → upload de relatórios SARIF no GitHub Security tab
+#   id-token: write        → necessário para OIDC com AWS (alternativa às chaves de acesso)
+permissions:
+  contents: write
+  pull-requests: read
+  security-events: write
+  packages: write
+  id-token: write
+
+# ── VARIÁVEIS DE AMBIENTE GLOBAIS ───────────────────────────────────────────
+env:
+  NODE_VERSION: '22'
+
+jobs:
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # FASE 1: CI FRONTEND
+  # Lint → SAST → Build → Testes com cobertura
+  # Executa em: todos os PRs e pushes configurados nos triggers
+  # ══════════════════════════════════════════════════════════════════════════
+  ci-frontend:
+    name: '🖥️ CI Frontend'
+    runs-on: ubuntu-latest
+
+    steps:
+      # ── 1. Checkout ──────────────────────────────────────────────
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      # ── 2. Setup Node.js com cache de dependências ───────────────
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      # ── 3. Instalação reproduzível ───────────────────────────────
+      - name: Instalar dependências
+        run: npm ci
+
+      # ── 4. Lint e Code Style ─────────────────────────────────────
+      # ESLint v9 com flat config — falha o job se houver erros
+      - name: Lint & Code Style (ESLint)
+        run: npm run lint
+
+      # ── 5. SAST: Varredura de vulnerabilidades nas dependências ───
+      # Trivy escaneia o diretório raiz do repo (.) contra o banco de CVEs.
+      # severity: CRITICAL,HIGH → falha apenas em vulnerabilidades graves
+      # exit-code: '1' → bloqueia release e deploy se encontrar CVEs
+      - name: Security Scan — Trivy (Dependências)
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-frontend.sarif'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+
+      # # ── 5b. Publicar resultado SARIF no GitHub Security tab ───────
+      # # if: always() → faz o upload mesmo se o scan detectou problemas,
+      # # permitindo visualizá-los no painel de segurança do GitHub
+      # - name: Upload relatório Trivy (SARIF)
+      #   uses: github/codeql-action/upload-sarif@v3
+      #   if: always()
+      #   with:
+      #     sarif_file: 'trivy-frontend.sarif'
+      #     category: 'frontend-trivy'
+
+      # ── 6. Build ──────────────────────────────────────────────────
+      # Compila TypeScript e gera os assets via Vite.
+      # Falha se houver erros de tipo — garante integridade do código.
+      - name: Build (Vite/TypeScript)
+        run: npm run build
+
+      # ── 6b. Budget de bundle (carga inicial gzip) ─────────────────
+      # Mede o JS/CSS do first paint via dist/.vite/manifest.json e falha o job
+      # se ultrapassar o teto (scripts/check-bundle-budget.mjs). Roda após o build
+      # porque depende do manifest gerado em dist/.
+      - name: Budget de bundle (carga inicial gzip)
+        run: npm run budget
+
+      # ── 7. Testes unitários + gate de cobertura mínima ────────────
+      # O vitest.config.ts define thresholds: statements ≥ 90 %, lines ≥ 90 %.
+      # O Vitest sai com código 1 se qualquer threshold não for atingido,
+      # bloqueando CI automaticamente — nenhum script extra necessário.
+      - name: Testes Unitários + Cobertura ≥ 90 % (Vitest)
+        run: npm run test:coverage
+
+      # ── 8. Salvar relatório de cobertura como artefato ────────────
+      - name: Upload relatório de cobertura
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-coverage
+          path: coverage/
+          retention-days: 7
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # FASE 2-A: DEPLOY DE HOMOLOGAÇÃO (Staging)
+  #
+  # Ativado por: push para branches release/*
+  # Bloqueio:    ci-frontend deve passar sem falha
+  # Paralelo com: job release (ambos dependem só de ci-frontend)
+  #
+  # Permite validar a versão candidata em homologação antes do merge para main.
+  # O GitHub Environment "staging" pode ter aprovadores opcionais.
+  # ══════════════════════════════════════════════════════════════════════════
+  deploy-staging:
+    name: '🧪 Deploy Frontend — Homologação'
+    runs-on: ubuntu-latest
+    needs: [ci-frontend]
+
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
+
+    environment:
+      name: staging
+      url: ${{ vars.STAGING_FRONTEND_URL }}
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Resumo do Deploy de Homologação
+        run: |
+          echo "🧪 Iniciando deploy do frontend para homologação"
+          echo "Commit SHA  : ${{ github.sha }}"
+          echo "Branch      : ${{ github.ref_name }}"
+          echo "Acionado por: ${{ github.actor }}"
+          echo "Timestamp   : $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+      - name: Build (homologação)
+        run: npm ci && npm run build
+
+      # ── Credenciais AWS ───────────────────────────────────────────
+      # Opção A (recomendada): OIDC — sem segredos de longa duração.
+      #   Substitua aws-access-key-id/aws-secret-access-key por:
+      #     role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+      # Opção B: chaves de acesso IAM nos GitHub Secrets.
+      - name: Configurar credenciais AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # ── Deploy S3 — Homologação ───────────────────────────────────
+      # Estratégia de cache:
+      #   assets (JS/CSS/imagens) → imutáveis; Vite insere hash no nome do arquivo
+      #   index.html              → sem cache; garante que o cliente busque o manifest atual
+      - name: Deploy para S3 — homologação
+        run: |
+          aws s3 sync dist/ s3://${{ vars.STAGING_S3_BUCKET }} \
+            --delete \
+            --exclude "*.html" \
+            --cache-control "public,max-age=31536000,immutable"
+
+          aws s3 cp dist/index.html s3://${{ vars.STAGING_S3_BUCKET }}/index.html \
+            --cache-control "no-cache,no-store,must-revalidate" \
+            --content-type "text/html; charset=utf-8"
+
+      # ── Invalidação CloudFront (opcional) ────────────────────────
+      # Configure STAGING_CLOUDFRONT_DISTRIBUTION_ID em GitHub Variables
+      # se o bucket de homologação estiver atrás de uma distribuição CloudFront.
+      - name: Invalidar cache CloudFront — homologação
+        if: vars.STAGING_CLOUDFRONT_DISTRIBUTION_ID != ''
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ vars.STAGING_CLOUDFRONT_DISTRIBUTION_ID }} \
+            --paths "/*"
+
+      - name: Notificação de sucesso
+        run: |
+          echo "✅ Deploy de homologação do frontend concluído!"
+          echo "🧪 Disponível em: ${{ vars.STAGING_FRONTEND_URL }}"
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # FASE 2-B: RELEASE AUTOMATIZADO (GitHub Release + Tag SemVer)
+  #
+  # Ativado por: push para branches release/* (ex: release/1.2.0)
+  # Bloqueio:    ci-frontend deve passar sem falha
+  #
+  # Convenção: branch release/X.Y.Z → tag vX.Y.Z + changelog automático dos PRs
+  # ══════════════════════════════════════════════════════════════════════════
+  release:
+    name: '📦 GitHub Release (SemVer)'
+    runs-on: ubuntu-latest
+    needs: [ci-frontend]
+
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
+
+    steps:
+      # fetch-depth: 0 → histórico completo necessário para o changelog
+      - name: Checkout (histórico completo)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # ── Extrair e validar versão SemVer da branch ─────────────────
+      # branch "release/1.2.3" → output version="v1.2.3"
+      # Rejeita branches fora do padrão X.Y.Z para evitar tags malformadas
+      - name: Extrair versão SemVer do nome da branch
+        id: semver
+        run: |
+          BRANCH_NAME="${{ github.ref_name }}"
+          VERSION="${BRANCH_NAME#release/}"
+          if ! echo "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$'; then
+            echo "::error::A branch deve seguir o padrão 'release/X.Y.Z' (SemVer). Exemplo: release/1.2.0"
+            exit 1
+          fi
+          echo "version=v${VERSION}" >> $GITHUB_OUTPUT
+          echo "Versão identificada: v${VERSION}"
+
+      # ── Criar GitHub Release com changelog automático ─────────────
+      # generateReleaseNotes: true → API do GitHub lista os títulos dos PRs
+      # mergeados desde a última tag, sem configuração extra.
+      - name: Criar GitHub Release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ steps.semver.outputs.version }}
+          name: '🚀 Release ${{ steps.semver.outputs.version }}'
+          generateReleaseNotes: true
+          draft: false
+          prerelease: false
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # FASE 3: DEPLOY DO FRONTEND PARA PRODUÇÃO
+  #
+  # Ativado por: push para main (após merge de release/* ou hotfix)
+  # Bloqueio:    ci-frontend deve passar sem falha
+  #
+  # O GitHub Environment "production" oferece:
+  #   - Gate de aprovação manual (Required Reviewers)
+  #   - Secrets isoladas do ambiente
+  #   - URL da aplicação no histórico de deploys
+  # ══════════════════════════════════════════════════════════════════════════
+  deploy:
+    name: '🌐 Deploy Frontend — Produção'
+    runs-on: ubuntu-latest
+    needs: [ci-frontend]
+
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    environment:
+      name: production
+      url: ${{ vars.FRONTEND_URL }}
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      # ── Resumo auditável do deploy ────────────────────────────────
+      - name: Resumo do Deploy
+        run: |
+          echo "🚀 Iniciando deploy do frontend para produção"
+          echo "Commit SHA  : ${{ github.sha }}"
+          echo "Acionado por: ${{ github.actor }}"
+          echo "Timestamp   : $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+      # ── Build de produção ─────────────────────────────────────────
+      - name: Build (produção)
+        run: npm ci && npm run build
+
+      # ── Credenciais AWS ───────────────────────────────────────────
+      # Opção A (recomendada): OIDC — sem segredos de longa duração.
+      #   Substitua aws-access-key-id/aws-secret-access-key por:
+      #     role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+      # Opção B: chaves de acesso IAM nos GitHub Secrets.
+      - name: Configurar credenciais AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # ── Deploy S3 — Produção ──────────────────────────────────────
+      # Estratégia de cache:
+      #   assets (JS/CSS/imagens) → imutáveis; Vite insere hash no nome do arquivo
+      #   index.html              → sem cache; garante que o cliente busque o manifest atual
+      - name: Deploy para S3 — produção
+        run: |
+          aws s3 sync dist/ s3://${{ vars.S3_BUCKET }} \
+            --delete \
+            --exclude "*.html" \
+            --cache-control "public,max-age=31536000,immutable"
+
+          aws s3 cp dist/index.html s3://${{ vars.S3_BUCKET }}/index.html \
+            --cache-control "no-cache,no-store,must-revalidate" \
+            --content-type "text/html; charset=utf-8"
+
+      # ── Invalidação CloudFront (opcional) ────────────────────────
+      # Configure CLOUDFRONT_DISTRIBUTION_ID em GitHub Variables
+      # se o bucket estiver atrás de uma distribuição CloudFront.
+      - name: Invalidar cache CloudFront — produção
+        if: vars.CLOUDFRONT_DISTRIBUTION_ID != ''
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }} \
+            --paths "/*"
+
+      - name: Notificação de sucesso
+        run: |
+          echo "✅ Deploy do frontend concluído!"
+          echo "🌐 Disponível em: ${{ vars.FRONTEND_URL }}"
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # FASE 4: BUILD E PUSH DA IMAGEM DOCKER
+  #
+  # Ativado por: push para main (tag: latest)
+  #              push para release/* (tag: vX.Y.Z extraída do nome da branch)
+  # Bloqueio:    ci-frontend deve passar sem falha
+  #
+  # Registry: GitHub Container Registry (ghcr.io)
+  # Não requer secrets extras — usa o GITHUB_TOKEN já disponível.
+  # Cache de camadas via GitHub Actions Cache (type=gha) para builds mais rápidos.
+  # ══════════════════════════════════════════════════════════════════════════
+  docker:
+    name: '🐳 Build & Push Docker Image'
+    runs-on: ubuntu-latest
+    needs: [ci-frontend]
+
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      # ── Gera tags e labels automaticamente com base no contexto Git ──
+      # main      → ghcr.io/<owner>/<repo>:latest
+      # release/* → ghcr.io/<owner>/<repo>:vX.Y.Z
+      - name: Extrair metadados da imagem Docker
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=match,pattern=release/(\d+\.\d+\.\d+),group=1,prefix=v
+
+      - name: Login no GitHub Container Registry (ghcr.io)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ── Build multi-plataforma com cache de camadas ───────────────────
+      # cache-from/cache-to: reutiliza camadas entre execuções (mais rápido)
+      # push: true → envia a imagem para o registry após build bem-sucedido
+      - name: Build e Push da imagem Docker
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Resumo da imagem publicada
+        run: |
+          echo "🐳 Imagem Docker publicada com sucesso!"
+          echo "Tags: ${{ steps.meta.outputs.tags }}"
+          echo "Registry: ghcr.io/${{ github.repository }}"

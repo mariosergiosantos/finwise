@@ -1,0 +1,71 @@
+import { useState, useCallback } from 'react';
+import { useAuth } from './useAuth';
+import { api } from '@/lib/api';
+
+export interface ParsedTransaction {
+  description: string;
+  amount: number;
+  date: string;
+  type: 'income' | 'expense';
+  categoryId: string;
+  subCategoryId: string;
+  category: string;
+  subCategory?: string;
+  confidence: number;
+  status: 'review';
+}
+
+interface UploadResult {
+  fileName: string;
+  totalFound: number;
+  transactions: ParsedTransaction[];
+}
+
+interface UseInvoiceUploadReturn {
+  upload: (file: File) => Promise<void>;
+  isUploading: boolean;
+  parsedTransactions: ParsedTransaction[];
+  fileName: string | null;
+  error: string | null;
+  reset: () => void;
+}
+
+export function useInvoiceUpload(): UseInvoiceUploadReturn {
+  const { user } = useAuth();
+  const [isUploading, setIsUploading] = useState(false);
+  const [parsedTransactions, setParsedTransactions] = useState<ParsedTransaction[]>([]);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const upload = useCallback(async (file: File) => {
+    if (!user) {
+      setError('Você precisa estar autenticado para fazer upload de faturas.');
+      return;
+    }
+
+    setIsUploading(true);
+    setError(null);
+    setParsedTransactions([]);
+    setFileName(null);
+
+    try {
+      const result = await api.upload<UploadResult>('/invoices/parse', file);
+      setParsedTransactions(result.transactions);
+      setFileName(result.fileName);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Erro desconhecido ao processar o arquivo.';
+      setError(message);
+    } finally {
+      setIsUploading(false);
+    }
+  }, []);
+
+  const reset = useCallback(() => {
+    setParsedTransactions([]);
+    setFileName(null);
+    setError(null);
+    setIsUploading(false);
+  }, []);
+
+  return { upload, isUploading, parsedTransactions, fileName, error, reset };
+}

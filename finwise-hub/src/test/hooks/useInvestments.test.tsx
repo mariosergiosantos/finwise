@@ -1,0 +1,129 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { renderHook, waitFor } from "@testing-library/react";
+import { api } from "@/lib/api";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  useInvestments,
+  useCreateInvestment,
+  useUpdateInvestment,
+  useDeleteInvestment,
+  useInvestmentsSummary,
+} from "@/hooks/useInvestments";
+import { createWrapper } from "@/test/test-utils";
+
+vi.mock("@/lib/api", () => ({
+  api: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn(),
+  },
+}));
+
+vi.mock("@/hooks/useAuth");
+
+const mockUser = { id: "user-1", email: "test@test.com" };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(useAuth).mockReturnValue({
+    user: mockUser,
+    loading: false,
+    signIn: vi.fn(),
+    signUp: vi.fn(),
+    signOut: vi.fn(),
+  });
+});
+
+describe("useInvestments", () => {
+  it("fetches investments and returns the paginated response", async () => {
+    const investments = [{ id: "i1", name: "Tesouro Direto", amount: 5000 }];
+    const response = {
+      data: investments,
+      meta: { page: 1, limit: 20, total: 1 },
+    };
+    vi.mocked(api.get).mockResolvedValue(response);
+
+    const { result } = renderHook(() => useInvestments(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual(response);
+    expect(result.current.data?.data).toEqual(investments);
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/investments?page=1&limit=20");
+  });
+
+  it("is disabled when user is null", () => {
+    vi.mocked(useAuth).mockReturnValue({
+      user: null,
+      loading: false,
+      signIn: vi.fn(),
+      signUp: vi.fn(),
+      signOut: vi.fn(),
+    });
+
+    const { result } = renderHook(() => useInvestments(), { wrapper: createWrapper() });
+    expect(result.current.fetchStatus).toBe("idle");
+  });
+});
+
+describe("useCreateInvestment", () => {
+  it("calls api.post with investment data", async () => {
+    vi.mocked(api.post).mockResolvedValue({ id: "i-new" });
+
+    const { result } = renderHook(() => useCreateInvestment(), { wrapper: createWrapper() });
+    result.current.mutate({ name: "CDB", amount: 1000, type: "Renda Fixa" });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/investments", expect.objectContaining({ name: "CDB" }));
+  });
+});
+
+describe("useUpdateInvestment", () => {
+  it("calls api.put with id and updates", async () => {
+    vi.mocked(api.put).mockResolvedValue({ id: "i1", amount: 6000 });
+
+    const { result } = renderHook(() => useUpdateInvestment(), { wrapper: createWrapper() });
+    result.current.mutate({ id: "i1", amount: 6000 });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.put)).toHaveBeenCalledWith("/investments/i1", { amount: 6000 });
+  });
+});
+
+describe("useDeleteInvestment", () => {
+  it("calls api.delete with investment id", async () => {
+    vi.mocked(api.delete).mockResolvedValue({});
+
+    const { result } = renderHook(() => useDeleteInvestment(), { wrapper: createWrapper() });
+    result.current.mutate("i1");
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.delete)).toHaveBeenCalledWith("/investments/i1");
+  });
+});
+
+describe("useInvestmentsSummary", () => {
+  it("fetches summary when user exists", async () => {
+    const summary = { totalInvested: 50000, currentValue: 55000 };
+    vi.mocked(api.get).mockResolvedValue(summary);
+
+    const { result } = renderHook(() => useInvestmentsSummary(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual(summary);
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/investments/summary");
+  });
+
+  it("is disabled when user is null", () => {
+    vi.mocked(useAuth).mockReturnValue({
+      user: null,
+      loading: false,
+      signIn: vi.fn(),
+      signUp: vi.fn(),
+      signOut: vi.fn(),
+    });
+
+    const { result } = renderHook(() => useInvestmentsSummary(), { wrapper: createWrapper() });
+    expect(result.current.fetchStatus).toBe("idle");
+  });
+});

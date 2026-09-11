@@ -1,0 +1,11 @@
+services:
+  finwise-hub:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:9000}
+    container_name: finwise-hub
+    ports:
+      - '8080:8080'
+    restart: unless-stopped

@@ -1,0 +1,159 @@
+const API_URL = import.meta.env.VITE_API_URL;
+
+/**
+ * Erro de resposta HTTP não-ok. Continua funcionando com o padrão existente de
+ * `catch(error: Error)` (herda `message`), mas expõe `status`/`body` para quem precisar
+ * tratar um código específico — ex.: 402 de limite de plano ou de checkout obrigatório.
+ */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly body: unknown,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+let accessToken: string | null = null;
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+}
+
+let isRefreshing = false;
+let refreshQueue: ((token: string | null) => void)[] = [];
+
+export async function tryRefresh(): Promise<string | null> {
+  try {
+    const res = await fetch(`${API_URL}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      setAccessToken(null);
+      return null;
+    }
+    const data = await res.json();
+    setAccessToken(data.token as string);
+    return data.token as string;
+  } catch {
+    setAccessToken(null);
+    return null;
+  }
+}
+
+async function request<T>(path: string, options: RequestInit = {}, overrideToken?: string, isRetry = false): Promise<T> {
+  const token = overrideToken ?? accessToken;
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...options.headers,
+  };
+
+  // Só as rotas /auth lidam com o cookie de refresh (Path=/auth). As demais usam
+  // apenas o Authorization header; enviar credentials a elas quebraria o CORS,
+  // pois esses serviços não respondem com Access-Control-Allow-Credentials: true.
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options,
+    credentials: path.startsWith('/auth') ? 'include' : 'same-origin',
+    headers,
+  });
+
+  if (response.status === 204) {
+    return {} as T;
+  }
+
+  if (response.status === 401) {
+    // Já retentamos uma vez com um token recém-renovado e ainda recebemos 401:
+    // não dispare outro refresh (evita loop infinito de refresh→401→refresh).
+    if (isRetry) {
+      setAccessToken(null);
+      window.dispatchEvent(new Event('auth:logout'));
+      throw new Error('Sessão expirada. Faça login novamente.');
+    }
+
+    if (isRefreshing) {
+      return new Promise<T>((resolve, reject) => {
+        refreshQueue.push(async (newToken) => {
+          if (!newToken) {
+            reject(new Error('Sessão expirada. Faça login novamente.'));
+            return;
+          }
+          try {
+            resolve(await request<T>(path, options, newToken, true));
+          } catch (err) {
+            reject(err);
+          }
+        });
+      });
+    }
+
+    isRefreshing = true;
+    const newToken = await tryRefresh();
+    isRefreshing = false;
+
+    const queue = refreshQueue;
+    refreshQueue = [];
+    queue.forEach(cb => cb(newToken));
+
+    if (newToken) {
+      return request<T>(path, options, newToken, true);
+    }
+
+    window.dispatchEvent(new Event('auth:logout'));
+    throw new Error('Sessão expirada. Faça login novamente.');
+  }
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new ApiError(data.message || 'Something went wrong', response.status, data);
+  }
+
+  return data as T;
+}
+
+export const api = {
+  get: <T>(path: string, options?: RequestInit) => request<T>(path, { ...options, method: 'GET' }),
+  post: <T>(path: string, body: unknown, options?: RequestInit) =>
+    request<T>(path, { ...options, method: 'POST', body: JSON.stringify(body) }),
+  put: <T>(path: string, body: unknown, options?: RequestInit) =>
+    request<T>(path, { ...options, method: 'PUT', body: JSON.stringify(body) }),
+  patch: <T>(path: string, body: unknown, options?: RequestInit) =>
+    request<T>(path, { ...options, method: 'PATCH', body: JSON.stringify(body) }),
+  delete: <T>(path: string, options?: RequestInit) => request<T>(path, { ...options, method: 'DELETE' }),
+  upload: async <T>(path: string, file: File): Promise<T> => {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const response = await fetch(`${API_URL}${path}`, {
+      method: 'POST',
+      body: formData,
+      headers: {
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
+    });
+
+    if (response.status === 401) {
+      const newToken = await tryRefresh();
+      if (newToken) {
+        const retry = await fetch(`${API_URL}${path}`, {
+          method: 'POST',
+          body: formData,
+          headers: { Authorization: `Bearer ${newToken}` },
+        });
+        const retryData = await retry.json();
+        if (!retry.ok) throw new Error(retryData.message || 'Upload failed');
+        return retryData as T;
+      }
+      window.dispatchEvent(new Event('auth:logout'));
+      throw new Error('Sessão expirada. Faça login novamente.');
+    }
+
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || 'Upload failed');
+    return data as T;
+  },
+};

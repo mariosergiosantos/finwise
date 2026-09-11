@@ -1,0 +1,117 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { useAuth } from "@/hooks/useAuth";
+import { useDashboardData } from "@/hooks/useDashboard";
+import { useBudgets, useBudgetSpending } from "@/hooks/useBudgets";
+import { useAIInsights, useGenerateAIInsights } from "@/hooks/useAnalytics";
+import { useInvestmentsSummary } from "@/hooks/useInvestments";
+import { useFinancingsSummary } from "@/hooks/useFinancings";
+import { useAccountsSummary } from "@/hooks/useAccounts";
+import { useGoalsSummary } from "@/hooks/useGoals";
+import { useTransactions } from "@/hooks/useTransactions";
+import { useCompleteOnboardingStep, useDismissOnboarding } from "@/hooks/useOnboarding";
+import Dashboard from "@/pages/Dashboard";
+
+vi.mock("@/components/AppLayout", () => ({
+  AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
+}));
+vi.mock("recharts", () => ({
+  AreaChart: ({ children }: any) => <div>{children}</div>,
+  Area: () => null,
+  XAxis: () => null,
+  YAxis: () => null,
+  CartesianGrid: () => null,
+  Tooltip: () => null,
+  ResponsiveContainer: ({ children }: any) => <div>{children}</div>,
+}));
+vi.mock("@/hooks/useAuth");
+vi.mock("@/hooks/useDashboard");
+vi.mock("@/hooks/useBudgets");
+vi.mock("@/hooks/useAnalytics");
+vi.mock("@/hooks/useInvestments");
+vi.mock("@/hooks/useFinancings");
+vi.mock("@/hooks/useAccounts", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
+  return { ...actual, useAccountsSummary: vi.fn() };
+});
+vi.mock("@/hooks/useGoals", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/useGoals")>("@/hooks/useGoals");
+  return { ...actual, useGoalsSummary: vi.fn() };
+});
+// Usados pelo checklist de onboarding renderizado no topo do Dashboard.
+vi.mock("@/hooks/useTransactions", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/useTransactions")>("@/hooks/useTransactions");
+  return { ...actual, useTransactions: vi.fn() };
+});
+vi.mock("@/hooks/useOnboarding", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/useOnboarding")>("@/hooks/useOnboarding");
+  return { ...actual, useCompleteOnboardingStep: vi.fn(), useDismissOnboarding: vi.fn() };
+});
+
+const q = (data: unknown) => ({ data, isLoading: false, isError: false, error: null, isFetching: false } as any);
+const m = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
+
+const mockUser = { id: "u1", email: "test@test.com" };
+const mockDashboard = {
+  income: 5000,
+  expenses: 3000,
+  balance: 2000,
+  cashFlow: [
+    { month: "Jan", income: 5000, expenses: 3000 },
+    { month: "Feb", income: 6000, expenses: 3500 },
+  ],
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(useAuth).mockReturnValue({ user: mockUser, loading: false, signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn() });
+  vi.mocked(useDashboardData).mockReturnValue(q(mockDashboard));
+  vi.mocked(useBudgets).mockReturnValue(q([
+    { id: "b1", category: "Alimentação", monthlyLimit: 500 },
+  ]));
+  vi.mocked(useBudgetSpending).mockReturnValue(q({ Alimentação: 350 }));
+  vi.mocked(useAIInsights).mockReturnValue(q([
+    { id: "1", type: "saving", title: "Economize", description: "Reduza gastos", savingsAmount: 200 },
+  ]));
+  vi.mocked(useGenerateAIInsights).mockReturnValue(m());
+  vi.mocked(useInvestmentsSummary).mockReturnValue(q({ totalInvested: 10000, currentValue: 11000, returnRate: 10, activeCount: 3 }));
+  vi.mocked(useFinancingsSummary).mockReturnValue(q({ totalDebt: 50000, monthlyPayment: 1500, totalPaid: 10000, remainingInstallments: 24 }));
+  vi.mocked(useAccountsSummary).mockReturnValue(q({ totalBalance: 1200, accounts: [] }));
+  vi.mocked(useGoalsSummary).mockReturnValue(q({ totalGoals: 2, activeCount: 1, completedCount: 1, totalCurrentAmount: 4000, totalTargetAmount: 10000, goals: [] }));
+  vi.mocked(useTransactions).mockReturnValue(q({ data: [], meta: { page: 1, limit: 1, total: 12 } }));
+  vi.mocked(useCompleteOnboardingStep).mockReturnValue(m());
+  vi.mocked(useDismissOnboarding).mockReturnValue(m());
+});
+
+describe("Dashboard page — smoke tests", () => {
+  it("renders without crashing", () => {
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(screen.getByTestId("layout")).toBeDefined();
+  });
+
+  it("renders when user is logged in with real data", () => {
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(document.body.innerHTML).not.toBe("");
+  });
+
+  it("renders loading skeletons when dashboard data is loading", () => {
+    vi.mocked(useDashboardData).mockReturnValue({ data: undefined, isLoading: true } as any);
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(document.body.innerHTML).not.toBe("");
+  });
+
+  it("renders with empty data gracefully", () => {
+    vi.mocked(useDashboardData).mockReturnValue(q({ income: 0, expenses: 0, balance: 0, cashFlow: [] }));
+    vi.mocked(useBudgets).mockReturnValue(q([]));
+    vi.mocked(useAIInsights).mockReturnValue(q([]));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(document.body.innerHTML).not.toBe("");
+  });
+
+  it("renders when user is null (uses mock data fallback)", () => {
+    vi.mocked(useAuth).mockReturnValue({ user: null, loading: false, signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn() });
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(document.body.innerHTML).not.toBe("");
+  });
+});

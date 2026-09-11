@@ -1,0 +1,96 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { useAuth } from "@/hooks/useAuth";
+
+export interface Financing {
+  id: string;
+  name: string;
+  type: string;
+  institution?: string;
+  total_amount: number;
+  outstanding_amount: number;
+  monthly_payment: number;
+  interest_rate?: number;
+  installments_total: number;
+  installments_paid: number;
+  start_date: string;
+  end_date?: string;
+  status: string;
+}
+
+export function useFinancings(page: number = 1, limit: number = 20) {
+  const { user } = useAuth();
+
+  return useQuery({
+    queryKey: ["financings", user?.id, page, limit],
+    queryFn: async () => {
+      const response = await api.get<{ data: Financing[], meta: { page: number, limit: number, total: number } }>(`/financings?page=${page}&limit=${limit}`);
+      return response;
+    },
+    enabled: !!user,
+  });
+}
+
+export function useCreateFinancing() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (financing: Omit<Financing, 'id'>) => {
+      return api.post("/financings", financing);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["financings"] });
+    },
+  });
+}
+
+export function useUpdateFinancing() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ id, ...updates }: Partial<Financing> & { id: string }) => {
+      return api.put(`/financings/${id}`, updates);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["financings"] });
+    },
+  });
+}
+
+export function useDeleteFinancing() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (id: string) => {
+      return api.delete(`/financings/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["financings"] });
+    },
+  });
+}
+
+export function usePayFinancingInstallment() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (id: string) => {
+      return api.post(`/financings/${id}/pay`, {});
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["financings"] });
+    },
+  });
+}
+
+export function useFinancingsSummary() {
+  const { user } = useAuth();
+
+  return useQuery({
+    queryKey: ["financings-summary", user?.id],
+    queryFn: async () => {
+      return api.get<unknown>("/financings/summary");
+    },
+    enabled: !!user,
+  });
+}

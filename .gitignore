@@ -38,3 +38,7 @@ npm-debug.log*
 Thumbs.db
 .idea/
 *.swp
+
+# ── Claude Code (configuração local do desenvolvedor) ───────────────────────
+.claude/settings.local.json
+.claude/scheduled_tasks.lock

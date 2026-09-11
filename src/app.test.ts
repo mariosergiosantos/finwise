@@ -7,6 +7,9 @@ jest.mock('./modules/notifications/notifications.service', () => ({
 
 import { app } from './app';
 import { notificationService } from './modules/notifications/notifications.service';
+import { signInternalToken } from './lib/internal-jwt';
+
+const validServiceHeader = { 'x-service-token': signInternalToken('notification-service') };
 
 describe('app routes', () => {
   afterAll(async () => {
@@ -36,7 +39,7 @@ describe('app routes', () => {
     const response = await app.inject({
       method: 'POST',
       url: '/internal/notifications',
-      headers: { 'x-service-token': 'service-token-0123456789' },
+      headers: validServiceHeader,
       payload: { channel: 'EMAIL', recipient: 'user@test.com', subject: 'Hi', body: 'Body' },
     });
 
@@ -51,7 +54,7 @@ describe('app routes', () => {
     const response = await app.inject({
       method: 'POST',
       url: '/internal/notifications',
-      headers: { 'x-service-token': 'service-token-0123456789' },
+      headers: validServiceHeader,
       payload: { channel: 'EMAIL', recipient: 'user@test.com', body: 'Body' },
     });
 
@@ -68,7 +71,7 @@ describe('app routes', () => {
     const response = await app.inject({
       method: 'GET',
       url: '/internal/notifications/35c8ac1f-455d-4bf4-8d69-5c0f8cb28484',
-      headers: { 'x-service-token': 'service-token-0123456789' },
+      headers: validServiceHeader,
     });
 
     expect(response.statusCode).toBe(200);
@@ -81,7 +84,7 @@ describe('app routes', () => {
     const response = await app.inject({
       method: 'GET',
       url: '/internal/notifications/35c8ac1f-455d-4bf4-8d69-5c0f8cb28484',
-      headers: { 'x-service-token': 'service-token-0123456789' },
+      headers: validServiceHeader,
     });
 
     expect(response.statusCode).toBe(404);

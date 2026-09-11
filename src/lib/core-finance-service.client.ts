@@ -1,5 +1,6 @@
 import { env } from '../config/env';
 import { getLogContext } from './logger-instance';
+import { signInternalToken } from './internal-jwt';
 
 export interface InsightsContext {
   summary: Record<string, unknown>;
@@ -10,12 +11,10 @@ export interface InsightsContext {
 
 export class CoreFinanceServiceClient {
   private readonly baseUrl: string;
-  private readonly serviceToken: string;
   private readonly timeoutMs = 15_000;
 
-  constructor(baseUrl: string, serviceToken: string) {
+  constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
-    this.serviceToken = serviceToken;
   }
 
   async getAnalyticsContext(userId: string): Promise<InsightsContext> {
@@ -24,7 +23,7 @@ export class CoreFinanceServiceClient {
 
     const response = await fetch(url, {
       headers: {
-        'x-service-token': this.serviceToken,
+        'x-service-token': signInternalToken('core-finance-service'),
         'x-correlation-id': getLogContext().correlationId,
       },
       signal: AbortSignal.timeout(this.timeoutMs),
@@ -38,7 +37,4 @@ export class CoreFinanceServiceClient {
   }
 }
 
-export const coreFinanceServiceClient = new CoreFinanceServiceClient(
-  env.CORE_FINANCE_SERVICE_URL,
-  env.SERVICE_TOKEN,
-);
+export const coreFinanceServiceClient = new CoreFinanceServiceClient(env.CORE_FINANCE_SERVICE_URL);

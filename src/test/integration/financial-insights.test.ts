@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
-import { serviceHeader, bearerHeader, TEST_USER_ID } from './helpers/auth';
+import { internalServiceHeader, bearerHeader, TEST_USER_ID } from './helpers/auth';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -31,7 +31,7 @@ describe('Jornada: insights financeiros internos (service token, IA stubada)', (
     const gen = await app.inject({
       method: 'POST',
       url: '/internal/financial-insights',
-      headers: serviceHeader(),
+      headers: internalServiceHeader(),
       payload: { userId: TEST_USER_ID, context: { summary: { totalIncome: 5000 } } },
     });
     expect(gen.statusCode).toBe(200);
@@ -43,7 +43,7 @@ describe('Jornada: insights financeiros internos (service token, IA stubada)', (
     const list = await app.inject({
       method: 'GET',
       url: `/internal/financial-insights?userId=${TEST_USER_ID}`,
-      headers: serviceHeader(),
+      headers: internalServiceHeader(),
     });
     expect(list.statusCode).toBe(200);
     expect(list.json().insights.length).toBeGreaterThanOrEqual(1);

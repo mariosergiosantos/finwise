@@ -1,8 +1,11 @@
 jest.mock('../config/env', () => ({
   env: {
     BILLING_SERVICE_URL: 'http://billing.test',
-    SERVICE_TOKEN: 'service-token-0123456789',
   },
+}));
+
+jest.mock('./internal-jwt', () => ({
+  signInternalToken: jest.fn(() => 'signed-internal-token'),
 }));
 
 jest.mock('./redis', () => ({
@@ -65,7 +68,7 @@ describe('BillingFeatureGateClient', () => {
       expect.any(URL),
       expect.objectContaining({
         headers: expect.objectContaining({
-          'x-service-token': 'service-token-0123456789',
+          'x-service-token': 'signed-internal-token',
           'x-correlation-id': 'correlation-billing',
         }),
       }),

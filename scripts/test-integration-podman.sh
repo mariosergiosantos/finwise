@@ -25,7 +25,7 @@ export OLLAMA_MODEL="llama3"
 export AI_PROVIDERS="ollama"
 export GEMINI_API_KEY="integration-gemini-placeholder"
 export JWT_SECRET="integration-jwt-secret-0123456789abcdef"
-export SERVICE_TOKEN="integration-service-token-0123456789"
+export INTERNAL_JWT_SECRET="integration-internal-jwt-secret-0123456789ab"
 export CORS_ORIGIN="*"
 
 echo "[integration] aplicando migracoes Prisma..."

@@ -16,7 +16,7 @@ set OLLAMA_MODEL=llama3
 set AI_PROVIDERS=ollama
 set GEMINI_API_KEY=integration-gemini-placeholder
 set JWT_SECRET=integration-jwt-secret-0123456789abcdef
-set SERVICE_TOKEN=integration-service-token-0123456789
+set INTERNAL_JWT_SECRET=integration-internal-jwt-secret-0123456789ab
 set CORS_ORIGIN=*
 
 call npx prisma migrate deploy

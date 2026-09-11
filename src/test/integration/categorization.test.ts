@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
-import { serviceHeader, sampleCategories, TEST_USER_ID } from './helpers/auth';
+import { internalServiceHeader, sampleCategories, TEST_USER_ID } from './helpers/auth';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -23,7 +23,7 @@ describe('Jornada: categorização (service-to-service, IA stubada)', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/internal/categorize',
-      headers: serviceHeader(),
+      headers: internalServiceHeader(),
       payload: {
         userId: TEST_USER_ID,
         transactions: [{ description: 'RESTAURANTE BOM', amount: -5000, type: 'expense' }],
@@ -40,7 +40,7 @@ describe('Jornada: categorização (service-to-service, IA stubada)', () => {
     // O cache é gravado de forma assíncrona (fire-and-forget) — aguarda aparecer.
     let total = 0;
     for (let i = 0; i < 15; i++) {
-      const stats = await app.inject({ method: 'GET', url: '/internal/categorize/stats', headers: serviceHeader() });
+      const stats = await app.inject({ method: 'GET', url: '/internal/categorize/stats', headers: internalServiceHeader() });
       total = stats.json().totalCached;
       if (total >= 1) break;
       await new Promise((r) => setTimeout(r, 200));
@@ -63,7 +63,7 @@ describe('Jornada: extração de transações de texto (IA stubada)', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/internal/extract',
-      headers: serviceHeader(),
+      headers: internalServiceHeader(),
       payload: { text: 'Extrato: PADARIA PAORAO 25,50 em 10/05' },
     });
 

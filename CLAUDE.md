@@ -134,8 +134,9 @@ Convencoes locais:
 
 - Nao registre em log prompts de IA brutos, tokens ou respostas completas de IA.
 - Valide variaveis de ambiente em `src/config/env.ts`.
-- SERVICE_TOKEN para autenticacao entre microservicos.
-- Endpoints publicos (JWT) vs. internos (service token) claramente separados.
+- Autenticacao entre microservicos usa JWT interno de curta duracao (`INTERNAL_JWT_SECRET`) com claims
+  `iss`/`aud`/`exp`, verificado por `verifyServiceToken` — nao mais um token estatico comparado.
+- Endpoints publicos (JWT de usuario) vs. internos (JWT interno service-to-service) claramente separados.
 
 ## Politica de Contexto
 

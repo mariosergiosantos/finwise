@@ -1,8 +1,11 @@
 jest.mock('../config/env', () => ({
   env: {
     AUTH_SERVICE_URL: 'http://auth.test',
-    SERVICE_TOKEN: 'service-token-0123456789',
   },
+}));
+
+jest.mock('./internal-jwt', () => ({
+  signInternalToken: jest.fn(() => 'signed-internal-token'),
 }));
 
 import { getInternalUserConsent } from './auth-service.client';
@@ -42,7 +45,7 @@ describe('getInternalUserConsent', () => {
       expect.any(URL),
       expect.objectContaining({
         headers: expect.objectContaining({
-          'x-service-token': 'service-token-0123456789',
+          'x-service-token': 'signed-internal-token',
           'x-correlation-id': 'correlation-auth',
         }),
       }),

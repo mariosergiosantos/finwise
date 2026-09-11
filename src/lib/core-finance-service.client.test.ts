@@ -1,11 +1,15 @@
 jest.mock('../config/env', () => ({
-  env: { CORE_FINANCE_SERVICE_URL: 'http://core.test', SERVICE_TOKEN: 'svc-token' },
+  env: { CORE_FINANCE_SERVICE_URL: 'http://core.test' },
+}));
+
+jest.mock('./internal-jwt', () => ({
+  signInternalToken: jest.fn(() => 'signed-internal-token'),
 }));
 
 import { CoreFinanceServiceClient } from './core-finance-service.client';
 import { runWithLogContext } from './logger-instance';
 
-const client = new CoreFinanceServiceClient('http://core.test', 'svc-token');
+const client = new CoreFinanceServiceClient('http://core.test');
 
 beforeEach(() => {
   global.fetch = jest.fn();
@@ -22,7 +26,7 @@ describe('CoreFinanceServiceClient.getAnalyticsContext', () => {
     const [url, opts] = (global.fetch as jest.Mock).mock.calls[0];
     expect(String(url)).toContain('/internal/sync/analytics-context');
     expect(String(url)).toContain('userId=user-1');
-    expect(opts.headers['x-service-token']).toBe('svc-token');
+    expect(opts.headers['x-service-token']).toBe('signed-internal-token');
     expect(opts.headers['x-correlation-id']).toBe('correlation-core');
   });
 

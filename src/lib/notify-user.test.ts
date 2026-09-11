@@ -109,6 +109,24 @@ describe('notifyUser', () => {
     expect(notificationServiceClient.sendNotification).not.toHaveBeenCalled();
   });
 
+  it('falls back to EMAIL only and does not throw when reading preferences fails with a real error', async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({ email: 'user@example.com' });
+    (prisma.notificationPreference.findUnique as jest.Mock).mockRejectedValue(
+      new Error('relation "notification_preference" does not exist'),
+    );
+
+    await expect(notifyUser('user-1', baseEvent)).resolves.toBeUndefined();
+
+    expect(notificationServiceClient.sendNotification).toHaveBeenCalledTimes(1);
+    expect(notificationServiceClient.sendNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel: 'EMAIL',
+        recipient: 'user@example.com',
+        idempotencyKey: 'welcome:user-1:EMAIL',
+      }),
+    );
+  });
+
   it('does not let one channel failure prevent the others from being dispatched', async () => {
     (prisma.user.findUnique as jest.Mock).mockResolvedValue({ email: 'user@example.com' });
     (prisma.notificationPreference.findUnique as jest.Mock).mockResolvedValue({

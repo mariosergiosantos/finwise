@@ -1,0 +1,192 @@
+# AGENTS.md
+
+Orientacoes de nivel raiz para agentes de IA ao trabalhar neste monorepo.
+
+Cada subprojeto possui seu proprio `AGENTS.md` e estrutura `.agents/` ou `.claude/` detalhados. Carregue apenas o relevante para a tarefa em andamento.
+
+## Projetos
+
+### Frontends
+
+- `finwise-hub/` - SPA de financas pessoais. React 18 + Vite + TypeScript + TailwindCSS + shadcn/Radix + TanStack Query.
+  Leia `finwise-hub/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
+
+- `admin-hub/` - SPA de administracao. React 19 + Vite + TypeScript + TailwindCSS + shadcn/Radix + TanStack Query.
+  Leia `admin-hub/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
+
+### Backends
+
+- `backend/` - API REST monolito (em transicao para microservicos). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest.
+  Leia `backend/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
+
+- `auth-service/` - Microservico de autenticacao e identidade (PORT 3001). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest.
+  Leia `auth-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
+
+- `billing-service/` - Microservico de billing e planos (PORT 3003). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest.
+  Leia `billing-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
+
+- `core-finance-service/` - Microservico central de financas (PORT 3002). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest + Gemini/Ollama.
+  Leia `core-finance-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
+
+- `wealth-service/` - Microservico de patrimonio (PORT 3005). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Zod + Jest.
+  Leia `wealth-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
+
+- `admin-service/` - Microservico administrativo (PORT 3004). Node.js + TypeScript + Fastify 5 + PostgreSQL (admin_db) + Prisma + Redis + Zod + Jest.
+  Leia `admin-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
+
+- `ai-service/` - Microservico de IA: categorizacao e insights (PORT variavel). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest + Gemini/Ollama.
+  Leia `ai-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
+
+- `notification-service/` - Microservico interno de notificacoes (PORT 3006). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest + SMTP.
+  Leia `notification-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
+
+## Iniciando o Stack Completo
+
+```bash
+# 1. Infraestrutura compartilhada (PostgreSQL + Redis + Nginx gateway)
+podman compose -f docker/docker-compose.yml up -d
+
+# 2. Backend monolito (fallback) - porta :3333
+cd backend && npm run dev
+
+# 3. Frontend usuario - porta :8080
+cd finwise-hub && npm.cmd run dev
+
+# 4. Frontend admin - porta :8081
+cd admin-hub && npm.cmd run dev
+```
+
+Microservicos (quando em execucao):
+
+```bash
+cd auth-service && npm run dev      # :3001
+cd billing-service && npm run dev   # :3003
+cd core-finance-service && npm run dev  # :3002
+cd wealth-service && npm run dev    # :3005
+cd admin-service && npm run dev     # :3004
+cd ai-service && npm run dev        # (porta via PORT env var)
+cd notification-service && npm run dev  # :3006
+```
+
+Apenas na primeira execucao (por servico):
+
+```bash
+npx prisma migrate dev
+```
+
+## Arquitetura do Sistema
+
+```text
+Browser (finwise-hub :8080)
+  -> api.ts (fetch wrapper, injecao JWT, fila de refresh 401)
+       -> Gateway Nginx (:9000) ou monolito direto (:3333)
+            -> Rotas migradas -> microservicos
+               -> auth-service (:3001) - autenticacao, JWT, LGPD
+               -> billing-service (:3003) - planos, assinaturas, cupons
+               -> core-finance-service (:3002) - transacoes, analytics, IA
+               -> wealth-service (:3005) - investimentos, financiamentos
+            -> Fallback -> backend monolito (:3333)
+
+Browser (admin-hub :8081)
+  -> api.ts (admin token, refresh automatico)
+       -> admin-service (:3004) - admins, planos, promocoes, auditoria
+            -> billing-service (:3003) - gestao de planos via HTTP interno
+            -> auth-service (:3001) - gestao de usuarios via HTTP interno
+
+ai-service (background)
+  -> Redis Streams: consome requests de categorizacao e insights
+  -> Gemini API (primario) / Ollama (fallback)
+  -> Publica resultados de volta nas streams
+
+notification-service (background)
+  -> REST interno: /internal/notifications com SERVICE_TOKEN
+  -> Redis Streams: consome notifications.delivery_requests
+  -> SMTP generico (v1) / adapters preparados para SMS, WhatsApp e push
+```
+
+## Comunicacao Entre Servicos
+
+| Direcao | Mecanismo | Uso |
+|---|---|---|
+| HTTP sincrono | REST + SERVICE_TOKEN | auth-service <-> billing-service <-> core-finance-service |
+| Redis Streams | XADD/XREADGROUP | billing -> cache invalidation (todos); ai-service workers |
+| HTTP sincrono | REST + ADMIN_JWT | admin-hub -> admin-service |
+| HTTP interno | SERVICE_TOKEN | admin-service -> billing-service (planos) |
+| HTTP interno + Redis Streams | REST + SERVICE_TOKEN + XADD/XREADGROUP | servicos -> notification-service -> providers de notificacao |
+
+## Configuracao de Ambiente
+
+**Variaveis compartilhadas por todos os servicos backend:**
+
+```env
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/<nome_db>
+JWT_SECRET=<min 32 chars>
+SERVICE_TOKEN=<min 16 chars>
+REDIS_URL=redis://localhost:6379
+```
+
+**admin-service** usa banco e secret separados:
+
+```env
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/admin_db
+ADMIN_JWT_SECRET=<min 32 chars, diferente do JWT_SECRET>
+```
+
+**Servicos com IA** (core-finance-service, ai-service):
+
+```env
+GEMINI_API_KEY=<key>
+OLLAMA_HOST=http://localhost:11434
+OLLAMA_MODEL=llama3
+AI_PROVIDERS=gemini,ollama
+```
+
+**notification-service**:
+
+```env
+SMTP_HOST=<host>
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=<user>
+SMTP_PASS=<pass>
+SMTP_FROM=FinWise <no-reply@finwise.local>
+NOTIFICATION_WORKERS_ENABLED=true
+NOTIFICATION_MAX_ATTEMPTS=3
+```
+
+**Frontends:**
+
+```env
+# finwise-hub
+VITE_API_URL=http://localhost:9000  # ou :3333 para monolito direto
+
+# admin-hub
+VITE_ADMIN_API_URL=http://localhost:3004
+```
+
+## Pontos Chave de Integracao
+
+| Responsabilidade | Localizacao |
+|---|---|
+| URL base da API (usuario) | `finwise-hub/.env` -> `VITE_API_URL` |
+| URL base da API (admin) | `admin-hub/.env` -> `VITE_ADMIN_API_URL` |
+| Gateway hibrido | `docker/docker-compose.yml` + `docker/nginx/nginx.conf` |
+| Chave do access token (usuario) | `finwise-token` no localStorage |
+| Chave do refresh token (usuario) | `finwise-refresh-token` no localStorage |
+| Chave do access token (admin) | `admin-token` no localStorage |
+| Chave do refresh token (admin) | `admin-refresh-token` no localStorage |
+| JWT de usuario (emissao) | `auth-service/src/modules/auth/auth.service.ts` |
+| JWT de admin (emissao) | `admin-service/src/modules/admin-auth/admin-auth.service.ts` |
+| Feature gates | `billing-service/src/lib/feature-keys.ts` |
+| Eventos de plano | Redis Stream `billing.plan_updated` |
+| Pedidos de notificacao | Redis Stream `notifications.delivery_requests` |
+| Cache invalidation | `auth-service/src/workers/billing-events.worker.ts` |
+| Schema do banco (usuario) | `backend/prisma/schema.prisma` (monolito) |
+| Categorias padrao | `admin-service/src/modules/default-categories/` |
+
+## Orientacao para Agentes
+
+Para trabalho entre projetos, leia os AGENTS.md dos subprojetos relevantes.
+Para trabalho em um unico projeto, leia apenas o relevante e sua estrutura `.claude/` ou `.agents/`.
+
+Evite carregar multiplos AGENTS.md sem necessidade — carregue apenas o do projeto onde a tarefa ocorre.

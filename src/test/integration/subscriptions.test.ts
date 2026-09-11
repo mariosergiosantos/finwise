@@ -6,7 +6,7 @@ import {
   stopIntegrationRuntime,
 } from './helpers/runtime';
 import { authHeader, makeUser, seedPlans } from './helpers/auth';
-import { findWiremockRequests, stubAuthUserById } from './helpers/wiremock';
+import { findWiremockRequests, stubAuthNotificationPreferences, stubAuthUserById } from './helpers/wiremock';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -189,6 +189,63 @@ describe('Jornada usuário: trial', () => {
     const sub = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
     expect(sub?.hadTrial).toBe(true);
     expect(sub?.status).toBe('TRIAL');
+  });
+
+  it('notifica tambem por SMS quando o usuario tem o canal habilitado com telefone', async () => {
+    await seedPlans(prisma);
+    const user = makeUser(app);
+    const phoneNumber = '+5511999999999';
+    await stubAuthUserById(process.env.AUTH_SERVICE_URL!, {
+      id: user.userId,
+      email: user.email,
+      deletedAt: null,
+      purgeScheduledAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    await stubAuthNotificationPreferences(process.env.AUTH_SERVICE_URL!, user.userId, {
+      phoneNumber,
+      emailEnabled: true,
+      smsEnabled: true,
+      whatsappEnabled: false,
+      pushEnabled: false,
+    });
+
+    await app.inject({
+      method: 'PUT',
+      url: '/subscriptions/me/plan',
+      headers: authHeader(user.token),
+      payload: { planType: 'FREE' },
+    });
+
+    const activate = await app.inject({
+      method: 'POST',
+      url: '/subscriptions/trial',
+      headers: authHeader(user.token),
+    });
+    expect(activate.statusCode).toBe(201);
+
+    const notificationCalls = await findWiremockRequests(
+      process.env.NOTIFICATION_SERVICE_URL!,
+      '/internal/notifications',
+    );
+    const smsCall = notificationCalls.find(
+      (c) => c.request.bodyAsJson?.channel === 'SMS' && c.request.bodyAsJson?.recipient === phoneNumber,
+    );
+    expect(smsCall?.request.bodyAsJson).toMatchObject({
+      channel: 'SMS',
+      recipient: phoneNumber,
+      templateKey: 'trial-started',
+      idempotencyKey: `trial-started:${user.userId}:SMS`,
+    });
+
+    const emailCall = notificationCalls.find(
+      (c) => c.request.bodyAsJson?.channel === 'EMAIL' && c.request.bodyAsJson?.recipient === user.email,
+    );
+    expect(emailCall?.request.bodyAsJson).toMatchObject({
+      channel: 'EMAIL',
+      templateKey: 'trial-started',
+    });
   });
 });
 

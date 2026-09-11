@@ -5,9 +5,9 @@ import {
   PromotionStatus,
   SubscriptionStatus,
 } from '@prisma/client';
-import { getInternalUserByEmail, getInternalUserById } from '../../lib/auth-service.client';
+import { getInternalUserByEmail } from '../../lib/auth-service.client';
 import { publishPlanUpdated } from '../../lib/events';
-import { notificationServiceClient } from '../../lib/notification-service.client';
+import { notifyUser } from '../../lib/notify-user';
 import type { FeatureKey } from '../../lib/feature-keys';
 import { prisma } from '../../lib/prisma';
 import { redis } from '../../lib/redis';
@@ -192,17 +192,13 @@ export class BillingService {
 
     await this.notifyImpactedUsers(await this.getImpactedUsersForOwner(userId));
 
-    const user = await getInternalUserById(userId);
-    if (user?.email) {
-      await notificationServiceClient.sendTransactionalEmail({
-        recipient: user.email,
-        templateKey: 'trial-started',
-        templateData: { trialEndsAt: trialEndsAt.toISOString() },
-        subject: 'Seu trial Pro de 7 dias começou',
-        fallbackBody: `Seu trial do plano Pro comeca agora e termina em ${trialEndsAt.toISOString()}.`,
-        idempotencyKey: `trial-started:${userId}`,
-      });
-    }
+    await notifyUser(userId, {
+      templateKey: 'trial-started',
+      templateData: { trialEndsAt: trialEndsAt.toISOString() },
+      subject: 'Seu trial Pro de 7 dias começou',
+      fallbackBody: `Seu trial do plano Pro comeca agora e termina em ${trialEndsAt.toISOString()}.`,
+      idempotencyKey: `trial-started:${userId}`,
+    });
 
     return { success: true, trialEndsAt };
   }
@@ -259,22 +255,18 @@ export class BillingService {
     await this.notifyImpactedUsers(impactedUsers);
 
     if (existingSubscription?.plan && existingSubscription.plan.type !== plan.type) {
-      const user = await getInternalUserById(userId);
-      if (user?.email) {
-        await notificationServiceClient.sendTransactionalEmail({
-          recipient: user.email,
-          templateKey: 'plan-changed',
-          templateData: {
-            previousPlanName: existingSubscription.plan.name,
-            newPlanName: plan.name,
-            effectiveDate: new Date().toISOString(),
-            direction: PLAN_RANK[plan.type] >= PLAN_RANK[existingSubscription.plan.type] ? 'upgrade' : 'downgrade',
-          },
-          subject: `Seu plano FinWise foi atualizado para ${plan.name}`,
-          fallbackBody: `Seu plano mudou de ${existingSubscription.plan.name} para ${plan.name}.`,
-          idempotencyKey: `plan-changed:${userId}:${plan.type}:${new Date().toISOString().slice(0, 16)}`,
-        });
-      }
+      await notifyUser(userId, {
+        templateKey: 'plan-changed',
+        templateData: {
+          previousPlanName: existingSubscription.plan.name,
+          newPlanName: plan.name,
+          effectiveDate: new Date().toISOString(),
+          direction: PLAN_RANK[plan.type] >= PLAN_RANK[existingSubscription.plan.type] ? 'upgrade' : 'downgrade',
+        },
+        subject: `Seu plano FinWise foi atualizado para ${plan.name}`,
+        fallbackBody: `Seu plano mudou de ${existingSubscription.plan.name} para ${plan.name}.`,
+        idempotencyKey: `plan-changed:${userId}:${plan.type}:${new Date().toISOString().slice(0, 16)}`,
+      });
     }
 
     return { userResponse: await this.getSubscriptionInfo(userId) };

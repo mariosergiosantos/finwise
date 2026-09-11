@@ -50,16 +50,15 @@ jest.mock('../../lib/events', () => ({
 
 jest.mock('../../lib/auth-service.client', () => ({
   getInternalUserByEmail: jest.fn(),
-  getInternalUserById: jest.fn(),
 }));
 
-jest.mock('../../lib/notification-service.client', () => ({
-  notificationServiceClient: { sendTransactionalEmail: jest.fn().mockResolvedValue(undefined) },
+jest.mock('../../lib/notify-user', () => ({
+  notifyUser: jest.fn().mockResolvedValue(undefined),
 }));
 
 import { DiscountType, FamilyMemberStatus, PlanType, PromotionStatus, SubscriptionStatus } from '@prisma/client';
-import { getInternalUserByEmail, getInternalUserById } from '../../lib/auth-service.client';
-import { notificationServiceClient } from '../../lib/notification-service.client';
+import { getInternalUserByEmail } from '../../lib/auth-service.client';
+import { notifyUser } from '../../lib/notify-user';
 import { publishPlanUpdated } from '../../lib/events';
 import { prisma } from '../../lib/prisma';
 import { redis } from '../../lib/redis';
@@ -156,35 +155,17 @@ describe('BillingService', () => {
     });
     (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-pro', type: PlanType.PRO, isActive: true });
     (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
-    (getInternalUserById as jest.Mock).mockResolvedValue({ id: 'owner-1', email: 'owner@example.com' });
 
     const result = await service.activateTrial('owner-1');
 
     expect(result.success).toBe(true);
-    expect(notificationServiceClient.sendTransactionalEmail).toHaveBeenCalledWith(
+    expect(notifyUser).toHaveBeenCalledWith(
+      'owner-1',
       expect.objectContaining({
-        recipient: 'owner@example.com',
         templateKey: 'trial-started',
         idempotencyKey: 'trial-started:owner-1',
       }),
     );
-  });
-
-  it('does not send a trial-started e-mail when the user has no e-mail on record', async () => {
-    jest.spyOn(service as any, 'getImpactedUsersForOwner').mockResolvedValue(['owner-1']);
-    jest.spyOn(service as any, 'notifyImpactedUsers').mockResolvedValue(undefined);
-    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
-      userId: 'owner-1',
-      hadTrial: false,
-      status: SubscriptionStatus.ACTIVE,
-    });
-    (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-pro', type: PlanType.PRO, isActive: true });
-    (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
-    (getInternalUserById as jest.Mock).mockResolvedValue(null);
-
-    await service.activateTrial('owner-1');
-
-    expect(notificationServiceClient.sendTransactionalEmail).not.toHaveBeenCalled();
   });
 
   it('creates or reuses a removed family membership when inviting by email', async () => {
@@ -352,13 +333,12 @@ describe('BillingService', () => {
       plan: { type: PlanType.FREE, name: 'Gratuito' },
     });
     (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
-    (getInternalUserById as jest.Mock).mockResolvedValue({ id: 'user-1', email: 'user@example.com' });
 
     await service.updateCurrentPlan('user-1', PlanType.PRO);
 
-    expect(notificationServiceClient.sendTransactionalEmail).toHaveBeenCalledWith(
+    expect(notifyUser).toHaveBeenCalledWith(
+      'user-1',
       expect.objectContaining({
-        recipient: 'user@example.com',
         templateKey: 'plan-changed',
         templateData: expect.objectContaining({
           previousPlanName: 'Gratuito',
@@ -385,11 +365,11 @@ describe('BillingService', () => {
       plan: { type: PlanType.PRO, name: 'Pro' },
     });
     (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
-    (getInternalUserById as jest.Mock).mockResolvedValue({ id: 'user-1', email: 'user@example.com' });
 
     await service.updateCurrentPlan('user-1', PlanType.FREE);
 
-    expect(notificationServiceClient.sendTransactionalEmail).toHaveBeenCalledWith(
+    expect(notifyUser).toHaveBeenCalledWith(
+      'user-1',
       expect.objectContaining({
         templateKey: 'plan-changed',
         templateData: expect.objectContaining({ direction: 'downgrade' }),
@@ -416,8 +396,7 @@ describe('BillingService', () => {
 
     await service.updateCurrentPlan('user-1', PlanType.PRO);
 
-    expect(getInternalUserById).not.toHaveBeenCalled();
-    expect(notificationServiceClient.sendTransactionalEmail).not.toHaveBeenCalled();
+    expect(notifyUser).not.toHaveBeenCalled();
   });
 
   it('returns planNotFound when the selected plan is inactive', async () => {

@@ -1,0 +1,41 @@
+services:
+  notification-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: notification-service
+    ports:
+      - '3006:3006'
+    environment:
+      NODE_ENV: production
+      PORT: 3006
+      DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/notification_db
+      INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
+      REDIS_URL: redis://financas-redis:6379
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080,http://localhost:8081}
+      # Default aponta para o Mailpit da infra compartilhada (docker/docker-compose.yml) —
+      # sobrescreva via .env para usar um SMTP real (ex.: SendGrid) em vez do catcher local.
+      SMTP_HOST: ${SMTP_HOST:-financas-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-FinWise <no-reply@finwise.local>}
+      NOTIFICATION_WORKERS_ENABLED: ${NOTIFICATION_WORKERS_ENABLED:-true}
+      NOTIFICATION_MAX_ATTEMPTS: ${NOTIFICATION_MAX_ATTEMPTS:-3}
+      # Twilio (SMS/WhatsApp) — desabilitado por default; habilite via .env com credenciais reais.
+      TWILIO_API_BASE_URL: ${TWILIO_API_BASE_URL:-https://api.twilio.com}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_SMS_FROM: ${TWILIO_SMS_FROM:-}
+      TWILIO_WHATSAPP_FROM: ${TWILIO_WHATSAPP_FROM:-}
+      SMS_ENABLED: ${SMS_ENABLED:-false}
+      WHATSAPP_ENABLED: ${WHATSAPP_ENABLED:-false}
+    restart: unless-stopped
+    networks:
+      - finwise_net
+
+networks:
+  finwise_net:
+    external: true
+    # Infra compartilhada vem do docker-compose raiz.

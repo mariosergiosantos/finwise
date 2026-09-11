@@ -1,0 +1,69 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+  WHATSAPP
+  PUSH
+
+  @@map("notification_channel")
+}
+
+enum NotificationStatus {
+  QUEUED
+  PROCESSING
+  SENT
+  FAILED
+  CANCELLED
+
+  @@map("notification_status")
+}
+
+model Notification {
+  id             String              @id @default(uuid()) @db.Uuid
+  channel        NotificationChannel
+  recipient      String
+  subject        String?
+  body           String
+  templateKey    String?             @map("template_key")
+  templateData   Json?               @map("template_data")
+  metadata       Json?
+  idempotencyKey String?             @unique @map("idempotency_key")
+  status         NotificationStatus  @default(QUEUED)
+  attempts       Int                 @default(0)
+  lastError      String?             @map("last_error")
+  queuedAt       DateTime            @default(now()) @map("queued_at")
+  sentAt         DateTime?           @map("sent_at")
+  failedAt       DateTime?           @map("failed_at")
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+
+  deliveryAttempts NotificationDeliveryAttempt[]
+
+  @@index([status, queuedAt])
+  @@index([channel, status])
+  @@map("notifications")
+}
+
+model NotificationDeliveryAttempt {
+  id             String             @id @default(uuid()) @db.Uuid
+  notificationId String             @db.Uuid @map("notification_id")
+  provider       String
+  status         NotificationStatus
+  attemptNumber  Int                @map("attempt_number")
+  error          String?
+  metadata       Json?
+  createdAt      DateTime           @default(now()) @map("created_at")
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([notificationId, createdAt])
+  @@map("notification_delivery_attempts")
+}

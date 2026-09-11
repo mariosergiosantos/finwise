@@ -1,0 +1,93 @@
+import dotenv from 'dotenv';
+import { z } from 'zod';
+
+dotenv.config({ quiet: true });
+
+const booleanFromEnv = z.preprocess((value) => {
+  if (typeof value === 'string') {
+    return value.toLowerCase() === 'true';
+  }
+
+  return value;
+}, z.boolean());
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
+  PORT: z.coerce.number().default(3006),
+  DATABASE_URL: z.url(),
+  INTERNAL_JWT_SECRET: z.string().min(32),
+  REDIS_URL: z.url().default('redis://localhost:6379'),
+  CORS_ORIGIN: z.string().min(1),
+  SMTP_HOST: z.string().min(1),
+  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  SMTP_SECURE: booleanFromEnv.default(false),
+  SMTP_USER: z.string().optional().default(''),
+  SMTP_PASS: z.string().optional().default(''),
+  SMTP_FROM: z.string().min(1),
+  NOTIFICATION_WORKERS_ENABLED: booleanFromEnv.default(true),
+  NOTIFICATION_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
+  TWILIO_API_BASE_URL: z.url().default('https://api.twilio.com'),
+  TWILIO_ACCOUNT_SID: z.string().default(''),
+  TWILIO_AUTH_TOKEN: z.string().default(''),
+  TWILIO_SMS_FROM: z.string().default(''),
+  TWILIO_WHATSAPP_FROM: z.string().default(''),
+  SMS_ENABLED: booleanFromEnv.default(false),
+  WHATSAPP_ENABLED: booleanFromEnv.default(false),
+}).superRefine((data, ctx) => {
+  if (data.SMS_ENABLED) {
+    if (!data.TWILIO_ACCOUNT_SID) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TWILIO_ACCOUNT_SID'],
+        message: 'TWILIO_ACCOUNT_SID e obrigatorio quando SMS_ENABLED=true.',
+      });
+    }
+    if (!data.TWILIO_AUTH_TOKEN) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TWILIO_AUTH_TOKEN'],
+        message: 'TWILIO_AUTH_TOKEN e obrigatorio quando SMS_ENABLED=true.',
+      });
+    }
+    if (!data.TWILIO_SMS_FROM) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TWILIO_SMS_FROM'],
+        message: 'TWILIO_SMS_FROM e obrigatorio quando SMS_ENABLED=true.',
+      });
+    }
+  }
+
+  if (data.WHATSAPP_ENABLED) {
+    if (!data.TWILIO_ACCOUNT_SID) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TWILIO_ACCOUNT_SID'],
+        message: 'TWILIO_ACCOUNT_SID e obrigatorio quando WHATSAPP_ENABLED=true.',
+      });
+    }
+    if (!data.TWILIO_AUTH_TOKEN) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TWILIO_AUTH_TOKEN'],
+        message: 'TWILIO_AUTH_TOKEN e obrigatorio quando WHATSAPP_ENABLED=true.',
+      });
+    }
+    if (!data.TWILIO_WHATSAPP_FROM) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TWILIO_WHATSAPP_FROM'],
+        message: 'TWILIO_WHATSAPP_FROM e obrigatorio quando WHATSAPP_ENABLED=true.',
+      });
+    }
+  }
+});
+
+const parsedEnv = envSchema.safeParse(process.env);
+
+if (!parsedEnv.success) {
+  console.error('Invalid environment variables', parsedEnv.error.format());
+  throw new Error('Invalid environment variables.');
+}
+
+export const env = parsedEnv.data;

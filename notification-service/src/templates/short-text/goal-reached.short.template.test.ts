@@ -1,0 +1,11 @@
+import { goalReachedShortTemplate } from './goal-reached.short.template';
+
+describe('goalReachedShortTemplate', () => {
+  it('renders a short body with interpolated data', () => {
+    const result = goalReachedShortTemplate({ goalName: 'Viagem', targetAmount: 3000 });
+
+    expect(result.body).toContain('Viagem');
+    expect(result.body).toContain('3000,00');
+    expect(result.body).not.toContain('<');
+  });
+});

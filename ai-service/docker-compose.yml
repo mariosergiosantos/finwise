@@ -1,0 +1,32 @@
+services:
+  ai-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - '3004:3004'
+    environment:
+      NODE_ENV: production
+      PORT: 3004
+      DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/ai_db
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
+      REDIS_URL: redis://financas-redis:6379
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+      AUTH_SERVICE_URL: http://auth-service:3001
+      BILLING_SERVICE_URL: http://billing-service:3003
+      CORE_FINANCE_SERVICE_URL: http://core-finance-service:3002
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      OLLAMA_HOST: http://host.docker.internal:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3}
+      AI_PROVIDERS: ${AI_PROVIDERS:-gemini,ollama}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    networks:
+      - finwise_net
+
+networks:
+  finwise_net:
+    external: true
+    # Infra compartilhada vem do docker-compose raiz.

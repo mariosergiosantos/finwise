@@ -1,0 +1,70 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Cache de categorizações de transações — evita chamadas repetidas à IA
+model TransactionCache {
+  id              String   @id @default(uuid()) @db.Uuid
+  transactionHash String   @unique @map("transaction_hash") @db.VarChar(64)
+  description     String   @db.VarChar(255)
+  category        String   @db.VarChar(100)
+  subCategory     String?  @map("sub_category") @db.VarChar(100)
+  confidence      Decimal  @db.Decimal(5, 4)
+  lastUsedAt      DateTime @default(now()) @map("last_used_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@index([transactionHash])
+  @@index([lastUsedAt])
+  @@map("transaction_cache")
+}
+
+/// Inteligência de empresas — cache de CNAE/categoria por descrição de transação
+model CompanyIntelligence {
+  id             String   @id @default(uuid()) @db.Uuid
+  rawDescription String   @unique @map("raw_description") @db.VarChar(255)
+  companyName    String?  @map("company_name") @db.VarChar(255)
+  cnpj           String?  @db.VarChar(18)
+  cnae           String?  @db.VarChar(100)
+  category       String   @db.VarChar(100)
+  subCategory    String?  @map("sub_category") @db.VarChar(100)
+  confidence     Decimal  @db.Decimal(5, 4)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@index([rawDescription])
+  @@map("company_intelligence")
+}
+
+/// Insights financeiros gerados pela IA para usuários
+model AiInsight {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid @map("user_id")
+  type        String    @db.VarChar(50)
+  // Tipos: "spending_pattern", "budget_alert", "savings_opportunity", "invoice_summary"
+  payload     Json
+  generatedAt DateTime  @default(now()) @map("generated_at")
+  expiresAt   DateTime? @map("expires_at")
+
+  @@index([userId, type])
+  @@index([generatedAt])
+  @@map("ai_insights")
+}
+
+/// Insights financeiros personalizados gerados pelo analytics — armazenados no ai_db
+model FinancialInsight {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid @map("user_id")
+  title         String   @db.VarChar(80)
+  description   String   @db.VarChar(240)
+  savingsAmount Decimal  @default(0) @map("savings_amount") @db.Decimal(12, 2)
+  type          String   @db.VarChar(20)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("financial_insights")
+}

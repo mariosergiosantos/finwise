@@ -1,0 +1,449 @@
+import { Prisma } from '@prisma/client';
+import { billingFeatureGateClient } from '../../lib/billing-service.client';
+import { FEATURE_KEYS } from '../../lib/feature-keys';
+import { prisma } from '../../lib/prisma';
+import { GoalAlertService } from './goal-alert.service';
+
+type GoalRecord = Awaited<ReturnType<typeof prisma.goal.findMany>>[number];
+type ContributionRecord = Awaited<ReturnType<typeof prisma.goalContribution.findMany>>[number];
+
+export interface MappedGoal {
+  id: string;
+  userId: string;
+  name: string;
+  description: string | null;
+  type: string;
+  targetAmount: number;
+  startDate: Date;
+  targetDate: Date | null;
+  accountId: string | null;
+  categoryId: string | null;
+  color: string | null;
+  icon: string | null;
+  status: string;
+  completedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface GoalWithProgress extends MappedGoal {
+  currentAmount: number;
+  percentage: number;
+  remainingAmount: number;
+  daysRemaining: number | null;
+  isOverdue: boolean;
+  linkedAccountBalance?: number;
+}
+
+export interface MappedContribution {
+  id: string;
+  userId: string;
+  goalId: string;
+  amount: number;
+  note: string | null;
+  contributedAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface GoalsSummary {
+  totalGoals: number;
+  activeCount: number;
+  completedCount: number;
+  totalCurrentAmount: number;
+  totalTargetAmount: number;
+  goals: GoalWithProgress[];
+}
+
+export interface LimitReachedResult {
+  limitReached: true;
+  current: number;
+  limit: number;
+  featureKey: string;
+}
+
+export interface CreateGoalInput {
+  name: string;
+  description?: string | null;
+  type?: string;
+  targetAmount: number;
+  startDate?: Date;
+  targetDate?: Date | null;
+  accountId?: string | null;
+  categoryId?: string | null;
+  color?: string | null;
+  icon?: string | null;
+}
+
+export type UpdateGoalInput = Partial<CreateGoalInput>;
+
+export interface CreateGoalContributionInput {
+  amount: number;
+  note?: string | null;
+  contributedAt?: Date;
+}
+
+const MANUAL_TYPES = new Set(['savings', 'debt_payoff']);
+const DERIVED_TYPES = new Set(['spending_limit', 'income']);
+
+function isManualType(type: string): boolean {
+  return MANUAL_TYPES.has(type);
+}
+
+function isDerivedType(type: string): boolean {
+  return DERIVED_TYPES.has(type);
+}
+
+function mapGoal(goal: GoalRecord): MappedGoal {
+  return { ...goal, targetAmount: Number(goal.targetAmount) };
+}
+
+function mapContribution(contribution: ContributionRecord): MappedContribution {
+  return { ...contribution, amount: Number(contribution.amount) };
+}
+
+export class GoalService {
+  private readonly goalAlertService = new GoalAlertService();
+
+  async list(userId: string, status: string | undefined, includeArchived: boolean): Promise<GoalWithProgress[]> {
+    const goals = await prisma.goal.findMany({
+      where: {
+        userId,
+        ...(status ? { status: status as Prisma.GoalWhereInput['status'] } : includeArchived ? {} : { status: { not: 'archived' } }),
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return this.attachProgress(userId, goals);
+  }
+
+  async getSummary(userId: string): Promise<GoalsSummary> {
+    const goals = await prisma.goal.findMany({
+      where: { userId, status: { not: 'archived' } },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const withProgress = await this.attachProgress(userId, goals);
+    const activeGoals = withProgress.filter((goal) => goal.status === 'active');
+    const completedGoals = withProgress.filter((goal) => goal.status === 'completed');
+
+    return {
+      totalGoals: withProgress.length,
+      activeCount: activeGoals.length,
+      completedCount: completedGoals.length,
+      totalCurrentAmount: activeGoals.reduce((sum, goal) => sum + goal.currentAmount, 0),
+      totalTargetAmount: activeGoals.reduce((sum, goal) => sum + goal.targetAmount, 0),
+      goals: withProgress,
+    };
+  }
+
+  async getById(
+    userId: string,
+    id: string,
+  ): Promise<(GoalWithProgress & { contributions: MappedContribution[] }) | { notFound: true }> {
+    const goal = await prisma.goal.findUnique({ where: { id, userId } });
+
+    if (!goal) {
+      return { notFound: true };
+    }
+
+    const [withProgress] = await this.attachProgress(userId, [goal]);
+    const contributions = await prisma.goalContribution.findMany({
+      where: { userId, goalId: id },
+      orderBy: { contributedAt: 'desc' },
+    });
+
+    return { ...withProgress, contributions: contributions.map(mapContribution) };
+  }
+
+  async create(userId: string, data: CreateGoalInput): Promise<GoalWithProgress | LimitReachedResult> {
+    const goalLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.GOALS_ACTIVE);
+
+    if (goalLimit !== undefined && goalLimit !== null) {
+      const currentCount = await prisma.goal.count({ where: { userId, status: 'active' } });
+
+      if (currentCount >= goalLimit) {
+        return {
+          limitReached: true,
+          current: currentCount,
+          limit: goalLimit,
+          featureKey: FEATURE_KEYS.GOALS_ACTIVE,
+        };
+      }
+    }
+
+    const goal = await prisma.goal.create({
+      data: {
+        userId,
+        name: data.name,
+        description: data.description ?? null,
+        type: (data.type ?? 'savings') as Prisma.GoalCreateInput['type'],
+        targetAmount: data.targetAmount,
+        ...(data.startDate !== undefined ? { startDate: data.startDate } : {}),
+        targetDate: data.targetDate ?? null,
+        accountId: data.accountId ?? null,
+        categoryId: data.categoryId ?? null,
+        color: data.color ?? null,
+        icon: data.icon ?? null,
+      },
+    });
+
+    const [withProgress] = await this.attachProgress(userId, [goal]);
+    return withProgress;
+  }
+
+  async update(userId: string, id: string, data: UpdateGoalInput): Promise<GoalWithProgress | { notFound: true }> {
+    try {
+      const goal = await prisma.goal.update({
+        where: { id, userId },
+        data: {
+          ...(data.name !== undefined ? { name: data.name } : {}),
+          ...(data.description !== undefined ? { description: data.description } : {}),
+          ...(data.type !== undefined ? { type: data.type as Prisma.GoalUpdateInput['type'] } : {}),
+          ...(data.targetAmount !== undefined ? { targetAmount: data.targetAmount } : {}),
+          ...(data.startDate !== undefined ? { startDate: data.startDate } : {}),
+          ...(data.targetDate !== undefined ? { targetDate: data.targetDate } : {}),
+          ...(data.accountId !== undefined ? { accountId: data.accountId } : {}),
+          ...(data.categoryId !== undefined ? { categoryId: data.categoryId } : {}),
+          ...(data.color !== undefined ? { color: data.color } : {}),
+          ...(data.icon !== undefined ? { icon: data.icon } : {}),
+        },
+      });
+
+      const [withProgress] = await this.attachProgress(userId, [goal]);
+      return withProgress;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return { notFound: true };
+      }
+      throw error;
+    }
+  }
+
+  async complete(userId: string, id: string): Promise<MappedGoal | { notFound: true }> {
+    try {
+      const existing = await prisma.goal.findUnique({ where: { id, userId } });
+      if (!existing) {
+        return { notFound: true };
+      }
+
+      const goal = await prisma.goal.update({
+        where: { id, userId },
+        data: { status: 'completed', completedAt: new Date() },
+      });
+
+      if (existing.status !== 'completed') {
+        await this.goalAlertService.notifyGoalReached(userId, goal);
+      }
+
+      return mapGoal(goal);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return { notFound: true };
+      }
+      throw error;
+    }
+  }
+
+  async archive(userId: string, id: string): Promise<MappedGoal | { notFound: true }> {
+    try {
+      const goal = await prisma.goal.update({ where: { id, userId }, data: { status: 'archived' } });
+      return mapGoal(goal);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return { notFound: true };
+      }
+      throw error;
+    }
+  }
+
+  async unarchive(userId: string, id: string): Promise<MappedGoal | { notFound: true }> {
+    try {
+      const goal = await prisma.goal.update({ where: { id, userId }, data: { status: 'active' } });
+      return mapGoal(goal);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return { notFound: true };
+      }
+      throw error;
+    }
+  }
+
+  async delete(userId: string, id: string): Promise<{ ok: true } | { notFound: true }> {
+    try {
+      await prisma.goal.delete({ where: { id, userId } });
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return { notFound: true };
+      }
+      throw error;
+    }
+  }
+
+  async addContribution(
+    userId: string,
+    goalId: string,
+    data: CreateGoalContributionInput,
+  ): Promise<{ contribution: MappedContribution; goal: GoalWithProgress } | { notFound: true } | { conflict: true }> {
+    const goal = await prisma.goal.findUnique({ where: { id: goalId, userId } });
+
+    if (!goal) {
+      return { notFound: true };
+    }
+
+    if (isDerivedType(goal.type)) {
+      return { conflict: true };
+    }
+
+    const contribution = await prisma.goalContribution.create({
+      data: {
+        userId,
+        goalId,
+        amount: data.amount,
+        note: data.note ?? null,
+        ...(data.contributedAt !== undefined ? { contributedAt: data.contributedAt } : {}),
+      },
+    });
+
+    const sums = await this.sumContributions(userId, [goalId]);
+    const currentAmount = sums.get(goalId) ?? 0;
+    const targetAmount = Number(goal.targetAmount);
+
+    let updatedGoal = goal;
+    const wasActive = goal.status === 'active';
+    const isNowComplete = currentAmount >= targetAmount;
+
+    if (wasActive && isNowComplete) {
+      updatedGoal = await prisma.goal.update({
+        where: { id: goalId, userId },
+        data: { status: 'completed', completedAt: new Date() },
+      });
+
+      await this.goalAlertService.notifyGoalReached(userId, updatedGoal);
+    }
+
+    const [withProgress] = await this.attachProgress(userId, [updatedGoal]);
+    return { contribution: mapContribution(contribution), goal: withProgress };
+  }
+
+  async deleteContribution(
+    userId: string,
+    goalId: string,
+    contributionId: string,
+  ): Promise<{ ok: true } | { notFound: true }> {
+    const existing = await prisma.goalContribution.findUnique({
+      where: { id: contributionId, userId, goalId },
+    });
+
+    if (!existing) {
+      return { notFound: true };
+    }
+
+    await prisma.goalContribution.delete({ where: { id: contributionId, userId } });
+    return { ok: true };
+  }
+
+  private async attachProgress(userId: string, goals: GoalRecord[]): Promise<GoalWithProgress[]> {
+    const manualGoals = goals.filter((goal) => isManualType(goal.type));
+    const derivedGoals = goals.filter((goal) => isDerivedType(goal.type));
+
+    const manualSums = await this.sumContributions(userId, manualGoals.map((goal) => goal.id));
+
+    const linkedAccountIds = [...new Set(
+      goals.filter((goal) => isManualType(goal.type) && goal.accountId).map((goal) => goal.accountId as string),
+    )];
+    const accountBalances = await this.computeAccountBalances(userId, linkedAccountIds);
+
+    const derivedAmounts = new Map<string, number>();
+    for (const goal of derivedGoals) {
+      derivedAmounts.set(goal.id, await this.computeDerivedAmount(userId, goal));
+    }
+
+    return goals.map((goal) => {
+      const currentAmount = isManualType(goal.type)
+        ? manualSums.get(goal.id) ?? 0
+        : derivedAmounts.get(goal.id) ?? 0;
+      const linkedAccountBalance = goal.accountId ? accountBalances.get(goal.accountId) : undefined;
+
+      return this.buildProgress(goal, currentAmount, linkedAccountBalance);
+    });
+  }
+
+  private buildProgress(goal: GoalRecord, currentAmount: number, linkedAccountBalance?: number): GoalWithProgress {
+    const targetAmount = Number(goal.targetAmount);
+    const percentage = targetAmount > 0 ? Math.round((currentAmount / targetAmount) * 10000) / 100 : 0;
+    const remainingAmount = targetAmount - currentAmount;
+    const now = new Date();
+    const daysRemaining = goal.targetDate ? Math.ceil((goal.targetDate.getTime() - now.getTime()) / 86_400_000) : null;
+    const isOverdue = goal.status === 'active' && !!goal.targetDate && goal.targetDate.getTime() < now.getTime();
+
+    return {
+      ...mapGoal(goal),
+      currentAmount,
+      percentage,
+      remainingAmount,
+      daysRemaining,
+      isOverdue,
+      ...(linkedAccountBalance !== undefined ? { linkedAccountBalance } : {}),
+    };
+  }
+
+  private async sumContributions(userId: string, goalIds: string[]): Promise<Map<string, number>> {
+    if (goalIds.length === 0) return new Map();
+
+    const rows = await prisma.goalContribution.groupBy({
+      by: ['goalId'],
+      where: { userId, goalId: { in: goalIds } },
+      _sum: { amount: true },
+    });
+
+    return new Map(rows.map((row) => [row.goalId, Number(row._sum.amount ?? 0)]));
+  }
+
+  private async computeAccountBalances(userId: string, accountIds: string[]): Promise<Map<string, number>> {
+    if (accountIds.length === 0) return new Map();
+
+    const accounts = await prisma.account.findMany({ where: { userId, id: { in: accountIds } } });
+    const transactions = await prisma.transaction.findMany({
+      where: { userId, status: 'confirmed', accountId: { in: accountIds } },
+      select: { accountId: true, type: true, amount: true },
+    });
+
+    const netByAccount = new Map<string, number>();
+    for (const transaction of transactions) {
+      if (!transaction.accountId) continue;
+      const amount = Number(transaction.amount);
+      const delta = transaction.type === 'income' ? amount : -amount;
+      netByAccount.set(transaction.accountId, (netByAccount.get(transaction.accountId) ?? 0) + delta);
+    }
+
+    const balances = new Map<string, number>();
+    for (const account of accounts) {
+      balances.set(account.id, Number(account.initialBalance) + (netByAccount.get(account.id) ?? 0));
+    }
+
+    return balances;
+  }
+
+  private async computeDerivedAmount(userId: string, goal: GoalRecord): Promise<number> {
+    const transactionType = goal.type === 'income' ? 'income' : 'expense';
+    const endDate = goal.targetDate ?? new Date();
+
+    const rows = await prisma.transaction.findMany({
+      where: {
+        userId,
+        type: transactionType as Prisma.TransactionWhereInput['type'],
+        status: 'confirmed',
+        transactionDate: { gte: goal.startDate, lte: endDate },
+        ...(goal.categoryId ? { categoryId: goal.categoryId } : {}),
+        ...(goal.accountId ? { accountId: goal.accountId } : {}),
+      },
+      select: { amount: true },
+    });
+
+    return rows.reduce((sum, row) => sum + Number(row.amount), 0);
+  }
+}
+
+export const goalService = new GoalService();

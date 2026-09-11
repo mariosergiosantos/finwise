@@ -1,0 +1,15 @@
+process.env.NODE_ENV ??= 'test';
+process.env.PORT ??= '3002';
+process.env.DATABASE_URL ??= 'postgresql://postgres:postgres@localhost:5432/core_test';
+process.env.JWT_SECRET ??= 'test-jwt-secret-01234567890123456789';
+process.env.INTERNAL_JWT_SECRET ??= 'test-internal-jwt-secret-0123456789012345';
+process.env.REDIS_URL ??= 'redis://localhost:6379';
+process.env.CORS_ORIGIN ??= '*';
+process.env.BILLING_SERVICE_URL ??= 'http://localhost:3003';
+process.env.AUTH_SERVICE_URL ??= 'http://localhost:3001';
+process.env.AI_SERVICE_URL ??= 'http://localhost:3004';
+process.env.NOTIFICATION_SERVICE_URL ??= 'http://localhost:3006';
+process.env.GEMINI_API_KEY ??= 'dummykeystring';
+process.env.OLLAMA_HOST ??= 'http://localhost:11434';
+process.env.OLLAMA_MODEL ??= 'llama3';
+process.env.AI_PROVIDERS ??= 'gemini,ollama';

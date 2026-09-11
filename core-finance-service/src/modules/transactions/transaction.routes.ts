@@ -1,0 +1,106 @@
+import { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { FEATURE_KEYS } from '../../lib/feature-keys';
+import { checkFeature } from '../../middlewares/check-feature';
+import { verifyJWT } from '../../middlewares/verify-jwt';
+import { TransactionController } from './transaction.controller';
+import { bulkTransactionSchema, listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
+
+export async function transactionRoutes(app: FastifyInstance) {
+  const typedApp = app.withTypeProvider<ZodTypeProvider>();
+
+  typedApp.addHook('onRequest', verifyJWT);
+
+  typedApp.get('/', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Listar transacoes',
+      description: 'Retorna transacoes do usuario com filtros e paginacao.',
+      security: [{ bearerAuth: [] }],
+      querystring: listTransactionsSchema,
+    },
+  }, TransactionController.list);
+
+  typedApp.post('/upload', {
+    preHandler: [checkFeature(FEATURE_KEYS.AI_CATEGORIZATION)],
+    config: {
+      rateLimit: {
+        max: 10,
+        timeWindow: '1 hour',
+      },
+    },
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Upload de extrato/fatura',
+      description: '**Requer plano Pro ou Familia.** Envia PDF/CSV para extracao e categorizacao via IA. Rate limit: 10 req/hora.',
+      security: [{ bearerAuth: [] }],
+    },
+  }, TransactionController.upload);
+
+  typedApp.get('/summary', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Resumo para listagem de transacoes',
+      description: 'Retorna totais consolidados e categorias de acordo com os filtros informados.',
+      security: [{ bearerAuth: [] }],
+      querystring: listTransactionsSchema,
+    },
+  }, TransactionController.summary);
+
+  typedApp.get('/stats', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Estatisticas do dashboard',
+      description: 'Retorna totais de receitas, despesas e burn rate do mes.',
+      security: [{ bearerAuth: [] }],
+    },
+  }, TransactionController.stats);
+
+  typedApp.get('/analytics', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Transacoes para analise',
+      description: 'Retorna todas as transacoes do usuario para uso em graficos e analises da pagina Analysis.',
+      security: [{ bearerAuth: [] }],
+    },
+  }, TransactionController.getAnalytics);
+
+  typedApp.post('/', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Criar transacao',
+      security: [{ bearerAuth: [] }],
+      body: transactionSchema,
+    },
+  }, TransactionController.create);
+
+  typedApp.post('/bulk', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Criar transacoes em lote',
+      security: [{ bearerAuth: [] }],
+      body: bulkTransactionSchema,
+    },
+  }, TransactionController.bulk);
+
+  typedApp.put('/:id', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Atualizar transacao',
+      security: [{ bearerAuth: [] }],
+      params: z.object({ id: z.string().uuid() }),
+      body: updateTransactionSchema,
+    },
+  }, TransactionController.update);
+
+  typedApp.delete('/:id', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Excluir transacao',
+      security: [{ bearerAuth: [] }],
+      params: z.object({ id: z.string().uuid() }),
+      body: z.any().optional(),
+    },
+  }, TransactionController.delete);
+}

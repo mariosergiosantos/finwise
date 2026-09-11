@@ -1,0 +1,40 @@
+import { z } from 'zod';
+import { paginationSchema } from '../../lib/schemas';
+
+export const listTransactionsSchema = paginationSchema.extend({
+  month: z.coerce.number().min(1).max(12).optional().describe('Mes da consulta (1-12)'),
+  year: z.coerce.number().min(2000).optional().describe('Ano da consulta'),
+  category_id: z.string().uuid().optional().describe('Filtrar por UUID da categoria'),
+  sub_category_id: z.string().uuid().optional().describe('Filtrar por UUID da subcategoria'),
+  account_id: z.string().uuid().optional().describe('Filtrar por UUID da conta'),
+  status: z.enum(['pending', 'confirmed', 'review']).optional().describe('Filtrar por status da transacao'),
+  search: z.string().optional().describe('Busca por descricao'),
+  type: z.enum(['income', 'expense']).optional().describe('Filtrar por tipo da transacao'),
+});
+
+export const uploadTransactionSchema = z.object({});
+
+export const transactionSchema = z.object({
+  description: z.string().min(1).describe('Descricao da transacao'),
+  amount: z.number().describe('Valor da transacao'),
+  type: z.enum(['income', 'expense']).describe('Tipo da transacao'),
+  categoryId: z.string().uuid().describe('UUID da categoria'),
+  subCategoryId: z.string().uuid().nullable().optional().describe('UUID da subcategoria'),
+  transactionDate: z.string().describe('Data da transacao (YYYY-MM-DD)'),
+  billingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Data de competencia na fatura (YYYY-MM-DD). Em parcelas indica o mes de cobranca; nas demais, igual a transactionDate.'),
+  status: z.enum(['pending', 'confirmed', 'review']).default('confirmed').describe('Status da transacao'),
+  accountId: z.string().uuid().optional().nullable().describe('UUID da conta vinculada'),
+  importedFileId: z.string().uuid().optional().nullable().describe('ID do arquivo importado vinculado'),
+});
+
+const bulkTransactionItemSchema = transactionSchema.extend({
+  categoryId: z.string().uuid().describe('UUID da categoria importada'),
+  subCategoryId: z.string().uuid().describe('UUID da subcategoria importada'),
+});
+
+export const bulkTransactionSchema = z.object({
+  transactions: z.array(bulkTransactionItemSchema),
+  importedFileId: z.string().uuid().optional().nullable().describe('ID do arquivo importado (aplica-se a todas do lote)'),
+});
+
+export const updateTransactionSchema = transactionSchema.partial();

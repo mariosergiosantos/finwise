@@ -1,0 +1,213 @@
+import { Prisma } from '@prisma/client';
+import { billingFeatureGateClient } from '../../lib/billing-service.client';
+import { FEATURE_KEYS } from '../../lib/feature-keys';
+import { prisma } from '../../lib/prisma';
+
+type AccountRecord = Awaited<ReturnType<typeof prisma.account.findMany>>[number];
+
+export interface MappedAccount {
+  id: string;
+  userId: string;
+  name: string;
+  type: string;
+  institutionName: string | null;
+  color: string | null;
+  initialBalance: number;
+  archivedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface AccountBalance extends MappedAccount {
+  balance: number;
+}
+
+export interface AccountsSummary {
+  totalBalance: number;
+  accounts: AccountBalance[];
+}
+
+export interface LimitReachedResult {
+  limitReached: true;
+  current: number;
+  limit: number;
+  featureKey: string;
+}
+
+export interface CreateAccountInput {
+  name: string;
+  type?: string;
+  institutionName?: string | null;
+  color?: string | null;
+  initialBalance?: number;
+}
+
+export type UpdateAccountInput = Partial<CreateAccountInput>;
+
+function mapAccount(account: AccountRecord): MappedAccount {
+  return { ...account, initialBalance: Number(account.initialBalance) };
+}
+
+export class AccountService {
+  async list(userId: string, includeArchived: boolean): Promise<MappedAccount[]> {
+    const accounts = await prisma.account.findMany({
+      where: { userId, ...(includeArchived ? {} : { archivedAt: null }) },
+      orderBy: { name: 'asc' },
+    });
+
+    return accounts.map(mapAccount);
+  }
+
+  async create(
+    userId: string,
+    data: CreateAccountInput,
+  ): Promise<MappedAccount | LimitReachedResult> {
+    const accountLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.ACCOUNTS_ACTIVE);
+
+    if (accountLimit !== undefined && accountLimit !== null) {
+      const currentCount = await prisma.account.count({ where: { userId, archivedAt: null } });
+
+      if (currentCount >= accountLimit) {
+        return {
+          limitReached: true,
+          current: currentCount,
+          limit: accountLimit,
+          featureKey: FEATURE_KEYS.ACCOUNTS_ACTIVE,
+        };
+      }
+    }
+
+    const account = await prisma.account.create({
+      data: {
+        userId,
+        name: data.name,
+        type: (data.type ?? 'other') as Prisma.AccountCreateInput['type'],
+        institutionName: data.institutionName ?? null,
+        color: data.color ?? null,
+        initialBalance: data.initialBalance ?? 0,
+      },
+    });
+
+    return mapAccount(account);
+  }
+
+  async update(
+    userId: string,
+    id: string,
+    data: UpdateAccountInput,
+  ): Promise<MappedAccount | { notFound: true }> {
+    try {
+      const account = await prisma.account.update({
+        where: { id, userId },
+        data: {
+          ...(data.name !== undefined ? { name: data.name } : {}),
+          ...(data.type !== undefined ? { type: data.type as Prisma.AccountUpdateInput['type'] } : {}),
+          ...(data.institutionName !== undefined ? { institutionName: data.institutionName } : {}),
+          ...(data.color !== undefined ? { color: data.color } : {}),
+          ...(data.initialBalance !== undefined ? { initialBalance: data.initialBalance } : {}),
+        },
+      });
+
+      return mapAccount(account);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return { notFound: true };
+      }
+      throw error;
+    }
+  }
+
+  async archive(userId: string, id: string): Promise<MappedAccount | { notFound: true }> {
+    try {
+      const account = await prisma.account.update({
+        where: { id, userId },
+        data: { archivedAt: new Date() },
+      });
+
+      return mapAccount(account);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return { notFound: true };
+      }
+      throw error;
+    }
+  }
+
+  async unarchive(userId: string, id: string): Promise<MappedAccount | { notFound: true }> {
+    try {
+      const account = await prisma.account.update({
+        where: { id, userId },
+        data: { archivedAt: null },
+      });
+
+      return mapAccount(account);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return { notFound: true };
+      }
+      throw error;
+    }
+  }
+
+  async delete(userId: string, id: string): Promise<{ ok: true } | { notFound: true } | { conflict: true }> {
+    const account = await prisma.account.findUnique({ where: { id, userId } });
+
+    if (!account) {
+      return { notFound: true };
+    }
+
+    const linkedTransactions = await prisma.transaction.count({ where: { accountId: id, userId } });
+
+    if (linkedTransactions > 0) {
+      return { conflict: true };
+    }
+
+    try {
+      await prisma.account.delete({ where: { id, userId } });
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return { notFound: true };
+      }
+      throw error;
+    }
+  }
+
+  async getSummary(userId: string): Promise<AccountsSummary> {
+    const accounts = await prisma.account.findMany({
+      where: { userId, archivedAt: null },
+      orderBy: { name: 'asc' },
+    });
+
+    const transactions = await prisma.transaction.findMany({
+      where: {
+        userId,
+        status: 'confirmed',
+        accountId: { in: accounts.map((account) => account.id) },
+      },
+      select: { accountId: true, type: true, amount: true },
+    });
+
+    const netByAccount = new Map<string, number>();
+
+    for (const transaction of transactions) {
+      if (!transaction.accountId) continue;
+
+      const amount = Number(transaction.amount);
+      const delta = transaction.type === 'income' ? amount : -amount;
+      netByAccount.set(transaction.accountId, (netByAccount.get(transaction.accountId) ?? 0) + delta);
+    }
+
+    const accountsWithBalance: AccountBalance[] = accounts.map((account) => {
+      const mapped = mapAccount(account);
+      const balance = mapped.initialBalance + (netByAccount.get(account.id) ?? 0);
+      return { ...mapped, balance };
+    });
+
+    const totalBalance = accountsWithBalance.reduce((sum, account) => sum + account.balance, 0);
+
+    return { totalBalance, accounts: accountsWithBalance };
+  }
+}
+
+export const accountService = new AccountService();

@@ -1,0 +1,163 @@
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import jwt from '@fastify/jwt';
+import multipart from '@fastify/multipart';
+import rateLimit from '@fastify/rate-limit';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import fastify from 'fastify';
+import {
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+  ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+import { env } from './config/env';
+import { setLogger } from './lib/logger-instance';
+import { redis } from './lib/redis';
+import { logContextPlugin } from './middlewares/log-context';
+import { requestLoggerPlugin } from './middlewares/request-logger';
+import { analyticsRoutes } from './modules/analytics/analytics.routes';
+import { internalSyncRoutes } from './modules/internal/internal-sync.routes';
+import { internalAdminCategoriesRoutes } from './modules/internal/internal-admin-categories.routes';
+import { budgetRoutes } from './modules/budgets/budget.routes';
+import { accountRoutes } from './modules/accounts/account.routes';
+import { goalRoutes } from './modules/goals/goal.routes';
+import { categoryRoutes } from './modules/categories/category.routes';
+import { importedFileRoutes } from './modules/imported-files/imported-file.routes';
+import { invoiceRoutes } from './modules/invoices/invoice.routes';
+import { transactionRoutes } from './modules/transactions/transaction.routes';
+
+export const app = fastify({
+  logger: env.NODE_ENV !== 'test',
+}).withTypeProvider<ZodTypeProvider>();
+
+app.setValidatorCompiler(validatorCompiler);
+app.setSerializerCompiler(serializerCompiler);
+setLogger(app.log as any);
+
+app.register(logContextPlugin);
+app.register(requestLoggerPlugin);
+
+app.register(helmet);
+
+app.register(jwt, {
+  secret: env.JWT_SECRET,
+  sign: { expiresIn: '15m' },
+});
+
+const corsOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);
+
+app.register(cors, {
+  origin: corsOrigins.includes('*') ? true : corsOrigins,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+});
+
+app.register(multipart, {
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+  },
+});
+
+app.register(rateLimit, {
+  global: false,
+  // Em testes de integracao, desativamos o rate limit para nao bloquear a suite.
+  allowList: env.NODE_ENV === 'integration-test' ? () => true : undefined,
+});
+
+app.register(swagger, {
+  openapi: {
+    openapi: '3.0.3',
+    info: {
+      title: 'FinWise Core Finance Service',
+      description: 'Servico financeiro central: categorias, orcamentos, importacoes e transacoes.',
+      version: '1.0.0',
+    },
+    servers: [
+      { url: 'http://localhost:3002', description: 'Local Development' },
+    ],
+    tags: [
+      { name: 'Transactions', description: 'Gestao de transacoes financeiras' },
+      { name: 'Invoices', description: 'Importacao e parse de faturas' },
+      { name: 'Analytics', description: 'BI, regras financeiras e insights de IA' },
+      { name: 'Categories', description: 'Gestao de categorias' },
+      { name: 'Budgets', description: 'Gestao de orcamentos' },
+      { name: 'Accounts', description: 'Gestao de contas e cartoes' },
+      { name: 'Goals', description: 'Gestao de metas financeiras' },
+      { name: 'Imported Files', description: 'Historico de importacoes financeiras' },
+    ],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+        },
+      },
+    },
+  },
+  transform: jsonSchemaTransform,
+});
+
+app.register(swaggerUi, {
+  routePrefix: '/docs',
+  uiConfig: {
+    docExpansion: 'list',
+    deepLinking: true,
+    persistAuthorization: true,
+  },
+});
+
+app.get('/health', async () => {
+  let redisStatus = 'skipped';
+
+  if (env.NODE_ENV !== 'test') {
+    try {
+      await redis.ping();
+      redisStatus = 'ok';
+    } catch {
+      redisStatus = 'unavailable';
+    }
+  }
+
+  return {
+    status: 'ok',
+    service: 'core-finance-service',
+    timestamp: new Date().toISOString(),
+    redis: redisStatus,
+  };
+});
+
+app.register(categoryRoutes, { prefix: '/categories' });
+app.register(budgetRoutes, { prefix: '/budgets' });
+app.register(accountRoutes, { prefix: '/accounts' });
+app.register(goalRoutes, { prefix: '/goals' });
+app.register(importedFileRoutes, { prefix: '/imported-files' });
+app.register(transactionRoutes, { prefix: '/transactions' });
+app.register(invoiceRoutes, { prefix: '/invoices' });
+app.register(analyticsRoutes, { prefix: '/analytics' });
+app.register(internalSyncRoutes, { prefix: '/internal/sync' });
+app.register(internalAdminCategoriesRoutes, { prefix: '/internal/admin/categories' });
+
+app.setErrorHandler((error, _request, reply) => {
+  const err = error as any;
+
+  if (err.validation) {
+    return reply.status(400).send({ message: 'Validation Error', errors: err.validation });
+  }
+
+  // ZodError thrown inside controllers (outside route schema) — return 400 not 500
+  if (err.name === 'ZodError' || err.issues) {
+    return reply.status(400).send({ message: 'Validation Error', errors: err.issues ?? err.errors });
+  }
+
+  if (err.statusCode) {
+    return reply.status(err.statusCode).send({
+      message: err.message || 'Request Error',
+    });
+  }
+
+  app.log.error(error);
+
+  return reply.status(500).send({ message: 'Internal Server Error' });
+});

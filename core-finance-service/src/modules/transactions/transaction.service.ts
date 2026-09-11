@@ -1,0 +1,605 @@
+import { Prisma, TransactionStatus, TransactionType } from '@prisma/client';
+import { z } from 'zod';
+import { billingFeatureGateClient } from '../../lib/billing-service.client';
+import { FEATURE_KEYS } from '../../lib/feature-keys';
+import { FileParser } from '../../lib/file-parser';
+import { prisma } from '../../lib/prisma';
+import { BudgetAlertService } from '../budgets/budget-alert.service';
+import { CategoryService } from '../categories/category.service';
+import { InvoiceParserService } from '../invoices/invoice.parser.service';
+import type { ExistingCategory, ExtractedTransaction } from '../../lib/ai-service.client';
+import { aiServiceClient } from '../../lib/ai-service.client';
+import type { listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
+
+const ANALYTICS_TRANSACTION_LIMIT = 500;
+
+type CategoryInput = {
+  categoryId?: string | null;
+  subCategoryId?: string | null;
+  category?: string | null;
+  subCategory?: string | null;
+};
+
+export type LimitReachedResult = {
+  limitReached: true;
+  current: number;
+  limit: number;
+  featureKey: string;
+  remaining?: number;
+};
+
+export type ValidationErrorResult = {
+  validationError: true;
+  message: string;
+  index?: number;
+};
+
+export type BulkResult = {
+  count: number;
+};
+
+export type UploadResult = {
+  transactionId: string;
+  description: string;
+  suggestedCategory?: string;
+  suggestedSubCategory?: string;
+  confidence?: number;
+};
+
+export type Log = {
+  info: (data: unknown, message?: string) => void;
+  debug: (data: unknown, message?: string) => void;
+  warn: (data: unknown, message?: string) => void;
+  error: (data: unknown, message?: string) => void;
+};
+
+const NOOP_LOG: Log = { info: () => {}, debug: () => {}, warn: () => {}, error: () => {} };
+
+export class TransactionService {
+  private readonly parserService = new InvoiceParserService();
+  private readonly categoryService = new CategoryService();
+  private readonly budgetAlertService = new BudgetAlertService();
+
+  private normalizeCategoryName(value?: string | null): string | undefined {
+    return value
+      ?.trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+  }
+
+  private resolveCategoryFields(input: CategoryInput, categories: ExistingCategory[]) {
+    const byId = new Map(categories.map((category) => [category.id, category]));
+    const parentByName = new Map(
+      categories
+        .filter((category) => !category.parent_id)
+        .map((category) => [this.normalizeCategoryName(category.name), category]),
+    );
+    const subByParentAndName = new Map(
+      categories
+        .filter((category) => category.parent_id)
+        .map((category) => [`${category.parent_id}:${this.normalizeCategoryName(category.name)}`, category]),
+    );
+    const subByName = new Map(
+      categories
+        .filter((category) => category.parent_id)
+        .map((category) => [this.normalizeCategoryName(category.name), category]),
+    );
+    const fallbackCategory = parentByName.get(this.normalizeCategoryName('Outros'));
+    const fallbackSubCategory = fallbackCategory
+      ? subByParentAndName.get(`${fallbackCategory.id}:${this.normalizeCategoryName('Outros/Não Classificado')}`)
+      : undefined;
+
+    let categoryId = input.categoryId && byId.has(input.categoryId)
+      ? input.categoryId
+      : undefined;
+    let subCategoryId = input.subCategoryId && byId.has(input.subCategoryId)
+      ? input.subCategoryId
+      : undefined;
+
+    if (!categoryId) {
+      const category = parentByName.get(this.normalizeCategoryName(input.category));
+      categoryId = category?.id;
+    }
+
+    if (!categoryId) {
+      const subCategory = subByName.get(this.normalizeCategoryName(input.subCategory));
+      categoryId = subCategory?.parent_id ?? undefined;
+      subCategoryId = subCategory?.id ?? subCategoryId;
+    }
+
+    if (!categoryId && input.category !== undefined) {
+      categoryId = fallbackCategory?.id;
+      subCategoryId = fallbackSubCategory?.id;
+    }
+
+    if (subCategoryId) {
+      const subCategory = byId.get(subCategoryId);
+      if (!subCategory?.parent_id || (categoryId && subCategory.parent_id !== categoryId)) {
+        subCategoryId = undefined;
+      }
+    }
+
+    if (!subCategoryId && categoryId) {
+      const subCategory = subByParentAndName.get(`${categoryId}:${this.normalizeCategoryName(input.subCategory)}`);
+      subCategoryId = subCategory?.id;
+    }
+
+    return {
+      categoryId: categoryId ?? null,
+      subCategoryId: subCategoryId ?? null,
+    };
+  }
+
+  private hasRequiredCategoryPair(fields: { categoryId: string | null; subCategoryId: string | null }): boolean {
+    return Boolean(fields.categoryId && fields.subCategoryId);
+  }
+
+  async list(userId: string, filters: z.infer<typeof listTransactionsSchema>) {
+    const { page, limit, category_id, sub_category_id, account_id, status, month, year, search, type } = filters;
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.TransactionWhereInput = { userId };
+
+    if (year && month) {
+      const startDate = new Date(Date.UTC(year, month - 1, 1));
+      const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+      where.billingDate = { gte: startDate, lte: endDate };
+    } else if (year) {
+      const startDate = new Date(Date.UTC(year, 0, 1));
+      const endDate = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
+      where.billingDate = { gte: startDate, lte: endDate };
+    }
+
+    if (category_id) where.categoryId = category_id;
+    if (sub_category_id) where.subCategoryId = sub_category_id;
+    if (account_id) where.accountId = account_id;
+    if (status) where.status = status;
+    if (type) where.type = type;
+    if (search) where.description = { contains: search, mode: 'insensitive' };
+
+    const [data, count] = await Promise.all([
+      prisma.transaction.findMany({
+        where,
+        orderBy: { billingDate: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          category: { select: { id: true, name: true } },
+          subCategory: { select: { id: true, name: true } }
+        },
+      }),
+      prisma.transaction.count({ where }),
+    ]);
+
+    const result = data.map((transaction) => ({
+      ...transaction,
+      date: transaction.transactionDate,
+      amount: Number(transaction.amount),
+    }));
+
+    return { data: result, meta: { page, limit, total: count } };
+  }
+
+  async getAnalytics(userId: string) {
+    const data = await prisma.transaction.findMany({
+      where: { userId },
+      orderBy: { transactionDate: 'desc' },
+      take: ANALYTICS_TRANSACTION_LIMIT,
+      include: {
+        category: { select: { id: true, name: true } },
+        subCategory: { select: { id: true, name: true } },
+      },
+    });
+
+    const result = data.map((transaction) => ({
+      id: transaction.id,
+      description: transaction.description,
+      amount: Number(transaction.amount),
+      type: transaction.type,
+      category: transaction.category,
+      subCategory: transaction.subCategory,
+      transactionDate: transaction.transactionDate,
+      status: transaction.status,
+    }));
+
+    return { data: result };
+  }
+
+  async stats(userId: string) {
+    const now = new Date();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+
+    const data = await prisma.transaction.findMany({
+      where: { userId, transactionDate: { gte: startOfMonth } },
+      select: { amount: true, type: true, status: true },
+    });
+
+    const income = data.filter((transaction) => transaction.type === 'income').reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+    const expenses = data.filter((transaction) => transaction.type === 'expense').reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+
+    const dayOfMonth = now.getDate();
+    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const dailyBurnRate = expenses / dayOfMonth;
+    const projectedExpenses = dailyBurnRate * daysInMonth;
+
+    return {
+      income_cents: Math.round(income * 100),
+      expenses_cents: Math.round(expenses * 100),
+      balance_cents: Math.round((income - expenses) * 100),
+      burn_rate: {
+        daily_avg_cents: Math.round(dailyBurnRate * 100),
+        projected_month_cents: Math.round(projectedExpenses * 100),
+      },
+    };
+  }
+
+  async summary(userId: string, filters: z.infer<typeof listTransactionsSchema>) {
+    const { category_id, sub_category_id, account_id, status, month, year, search, type } = filters;
+
+    const where: Prisma.TransactionWhereInput = { userId };
+
+    if (year && month) {
+      const startDate = new Date(Date.UTC(year, month - 1, 1));
+      const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+      where.billingDate = { gte: startDate, lte: endDate };
+    } else if (year) {
+      const startDate = new Date(Date.UTC(year, 0, 1));
+      const endDate = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
+      where.billingDate = { gte: startDate, lte: endDate };
+    }
+
+    if (category_id) where.categoryId = category_id;
+    if (sub_category_id) where.subCategoryId = sub_category_id;
+    if (account_id) where.accountId = account_id;
+    if (status) where.status = status;
+    if (type) where.type = type;
+    if (search) where.description = { contains: search, mode: 'insensitive' };
+
+    const data = await prisma.transaction.findMany({
+      where,
+      select: {
+        amount: true,
+        type: true,
+        category: { select: { name: true } },
+      },
+    });
+
+    const totalExpenses = data.filter((transaction) => transaction.type === 'expense').reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+    const totalIncome = data.filter((transaction) => transaction.type === 'income').reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+    const balance = totalIncome - totalExpenses;
+
+    const categoryMap = data
+      .filter((transaction) => transaction.type === 'expense')
+      .reduce((accumulator, transaction) => {
+        const category = transaction.category?.name ?? 'Outros';
+        accumulator[category] = (accumulator[category] || 0) + Number(transaction.amount);
+        return accumulator;
+      }, {} as Record<string, number>);
+
+    const categoryBreakdown = Object.entries(categoryMap)
+      .map(([name, total]) => ({ name, total }))
+      .sort((a, b) => b.total - a.total);
+
+    return { totalExpenses, totalIncome, balance, categoryBreakdown };
+  }
+
+  async create(userId: string, body: z.infer<typeof transactionSchema>): Promise<any | LimitReachedResult> {
+    const transactionLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
+    if (transactionLimit !== undefined && transactionLimit !== null) {
+      const startOfMonth = new Date();
+      startOfMonth.setDate(1);
+      startOfMonth.setHours(0, 0, 0, 0);
+
+      const currentCount = await prisma.transaction.count({
+        where: { userId, createdAt: { gte: startOfMonth } },
+      });
+
+      if (currentCount >= transactionLimit) {
+        return {
+          limitReached: true,
+          current: currentCount,
+          limit: transactionLimit,
+          featureKey: FEATURE_KEYS.TRANSACTIONS_PER_MONTH,
+        };
+      }
+    }
+
+    const categories = await this.categoryService.findAll(userId);
+    const categoryFields = this.resolveCategoryFields(body, categories);
+    const billingDate = new Date(body.billingDate ?? body.transactionDate);
+
+    await this.budgetAlertService.checkCreate(userId, {
+      categoryId: categoryFields.categoryId,
+      billingDate,
+      amount: body.amount,
+      type: body.type,
+    });
+
+    const data = await prisma.transaction.create({
+      data: {
+        userId,
+        description: body.description,
+        amount: body.amount,
+        type: body.type,
+        categoryId: categoryFields.categoryId,
+        subCategoryId: categoryFields.subCategoryId,
+        transactionDate: new Date(body.transactionDate),
+        billingDate,
+        status: body.status as TransactionStatus,
+        accountId: body.accountId,
+      },
+      include: {
+        category: { select: { id: true, name: true } },
+        subCategory: { select: { id: true, name: true } },
+        account: { select: { id: true, name: true, type: true } },
+      },
+    });
+
+    return {
+      ...data,
+      amount: Number(data.amount),
+      date: data.transactionDate,
+    };
+  }
+
+  async bulk(
+    userId: string,
+    transactions: Array<z.infer<typeof import('./transaction.schema').bulkTransactionSchema>['transactions'][number]>,
+    importedFileId?: string | null,
+  ): Promise<BulkResult | LimitReachedResult | ValidationErrorResult> {
+    const transactionLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
+    if (transactionLimit !== undefined && transactionLimit !== null) {
+      const startOfMonth = new Date();
+      startOfMonth.setDate(1);
+      startOfMonth.setHours(0, 0, 0, 0);
+
+      const currentCount = await prisma.transaction.count({
+        where: { userId, createdAt: { gte: startOfMonth } },
+      });
+
+      const remaining = transactionLimit - currentCount;
+      if (remaining <= 0) {
+        return {
+          limitReached: true,
+          current: currentCount,
+          limit: transactionLimit,
+          featureKey: FEATURE_KEYS.TRANSACTIONS_PER_MONTH,
+        };
+      }
+
+      if (transactions.length > remaining) {
+        return {
+          limitReached: true,
+          current: currentCount,
+          limit: transactionLimit,
+          featureKey: FEATURE_KEYS.TRANSACTIONS_PER_MONTH,
+          remaining,
+        };
+      }
+    }
+
+    const categories = await this.categoryService.findAll(userId);
+    type TransactionData = Prisma.TransactionCreateManyInput;
+
+    const validRows: TransactionData[] = [];
+    let validationError: ValidationErrorResult | undefined;
+
+    for (let index = 0; index < transactions.length; index++) {
+      const transaction = transactions[index];
+      const categoryFields = this.resolveCategoryFields(transaction, categories);
+      if (!this.hasRequiredCategoryPair(categoryFields)) {
+        validationError = {
+          validationError: true,
+          message: 'Categoria e subcategoria sao obrigatorias para importar transacoes.',
+          index,
+        };
+        break;
+      }
+
+      validRows.push({
+        userId,
+        description: transaction.description,
+        amount: transaction.amount,
+        type: transaction.type as TransactionType,
+        categoryId: categoryFields.categoryId,
+        subCategoryId: categoryFields.subCategoryId,
+        transactionDate: new Date(transaction.transactionDate),
+        billingDate: new Date(transaction.billingDate ?? transaction.transactionDate),
+        status: transaction.status as TransactionStatus,
+        accountId: transaction.accountId,
+        importedFileId: importedFileId || transaction.importedFileId,
+      });
+    }
+
+    if (validationError) return validationError;
+
+    await this.budgetAlertService.checkBulk(
+      userId,
+      validRows.map((row) => ({
+        categoryId: row.categoryId,
+        billingDate: new Date(row.billingDate as Date | string),
+        amount: Number(row.amount),
+        type: row.type as string,
+      })),
+    );
+
+    const data = await prisma.transaction.createMany({ data: validRows });
+    return { count: data.count };
+  }
+
+  async update(
+    id: string,
+    userId: string,
+    body: z.infer<typeof updateTransactionSchema>,
+  ): Promise<any | { notFound: true }> {
+    const existing = await prisma.transaction.findFirst({ where: { id, userId } });
+    if (!existing) return { notFound: true };
+
+    const shouldUpdateCategory = body.categoryId !== undefined || body.subCategoryId !== undefined;
+    const categoryFields = shouldUpdateCategory
+      ? this.resolveCategoryFields(body, await this.categoryService.findAll(userId))
+      : undefined;
+
+    await this.budgetAlertService.checkUpdate(
+      userId,
+      {
+        categoryId: categoryFields ? categoryFields.categoryId : existing.categoryId,
+        billingDate: body.billingDate !== undefined ? new Date(body.billingDate) : existing.billingDate,
+        amount: body.amount !== undefined ? body.amount : Number(existing.amount),
+        type: body.type ?? existing.type,
+      },
+      existing.id,
+    );
+
+    const data = await prisma.transaction.update({
+      where: { id },
+      data: {
+        description: body.description,
+        amount: body.amount,
+        type: body.type,
+        categoryId: categoryFields?.categoryId,
+        subCategoryId: categoryFields?.subCategoryId,
+        transactionDate: body.transactionDate ? new Date(body.transactionDate) : undefined,
+        billingDate: body.billingDate !== undefined ? new Date(body.billingDate) : undefined,
+        status: body.status as TransactionStatus,
+        accountId: body.accountId,
+      },
+      include: {
+        category: { select: { id: true, name: true } },
+        subCategory: { select: { id: true, name: true } },
+        account: { select: { id: true, name: true, type: true } },
+      },
+    });
+
+    return {
+      ...data,
+      amount: Number(data.amount),
+      date: data.transactionDate,
+    };
+  }
+
+  async delete(id: string, userId: string): Promise<{ ok: true } | { notFound: true }> {
+    const existing = await prisma.transaction.findFirst({ where: { id, userId } });
+    if (!existing) return { notFound: true };
+
+    await prisma.transaction.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  async processUpload(
+    userId: string,
+    buffer: Buffer,
+    mimetype: string,
+    filename: string,
+    log: Log = NOOP_LOG,
+  ): Promise<{ uploaded: UploadResult[] }> {
+    let extractedTransactions: ExtractedTransaction[] = [];
+
+    try {
+      const parsed = await this.parserService.parse(buffer, mimetype, filename);
+      extractedTransactions = parsed.map((transaction) => ({
+        description: transaction.rawDescription,
+        amount: transaction.rawAmount,
+        date: transaction.date,
+      }));
+      log.debug({ count: extractedTransactions.length }, 'Transactions extracted via parser');
+    } catch (error) {
+      log.warn({ error: error instanceof Error ? error.message : String(error) }, 'Parser deterministico falhou, tentando via IA...');
+    }
+
+    if (extractedTransactions.length === 0) {
+      const text = await FileParser.extractTextFromBuffer(buffer, filename);
+      extractedTransactions = await aiServiceClient.extractTransactions(text);
+      extractedTransactions = extractedTransactions.map((transaction) => ({
+        ...transaction,
+        amount: Math.round(transaction.amount * 100),
+      }));
+      log.debug({ count: extractedTransactions.length }, 'Transactions extracted via AI');
+    }
+
+    const categories = await this.categoryService.findAll(userId);
+
+    const categorized = await aiServiceClient.categorize(
+      userId,
+      extractedTransactions,
+      categories,
+    );
+
+    const importedFile = await prisma.importedFile.create({
+      data: {
+        userId,
+        fileName: filename,
+        fileType: mimetype,
+        status: 'processing',
+        transactionsCount: 0,
+        totalAmount: categorized.reduce((sum, transaction) => sum + Math.abs(transaction.amount) / 100, 0),
+      },
+    });
+
+    const results: UploadResult[] = [];
+
+    for (const transaction of categorized) {
+      try {
+        const transactionDate = new Date(transaction.date || new Date().toISOString().split('T')[0]);
+        const categoryFields = this.resolveCategoryFields(
+          {
+            categoryId: transaction.categoryId,
+            subCategoryId: transaction.subCategoryId,
+            category: transaction.categoryName,
+            subCategory: transaction.subCategoryName,
+          },
+          categories,
+        );
+
+        if (!this.hasRequiredCategoryPair(categoryFields)) {
+          throw new Error('Categoria e subcategoria sao obrigatorias na importacao.');
+        }
+
+        const created = await prisma.transaction.create({
+          data: {
+            userId,
+            amount: Math.abs(transaction.amount) / 100,
+            type: transaction.type as TransactionType,
+            transactionDate,
+            billingDate: transactionDate,
+            description: transaction.description,
+            status: 'confirmed',
+            categoryId: categoryFields.categoryId,
+            subCategoryId: categoryFields.subCategoryId,
+            importedFileId: importedFile.id,
+          },
+        });
+
+        results.push({
+          transactionId: created.id,
+          description: transaction.description,
+          suggestedCategory: transaction.categoryName,
+          suggestedSubCategory: transaction.subCategoryName,
+          confidence: transaction.confidence,
+        });
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        log.error({ error: message, description: transaction.description }, 'Error inserting transaction');
+      }
+    }
+
+    const finalStatus = results.length === categorized.length
+      ? 'completed'
+      : results.length > 0
+        ? 'partial'
+        : 'failed';
+
+    await prisma.importedFile.update({
+      where: { id: importedFile.id },
+      data: {
+        status: finalStatus,
+        transactionsCount: results.length,
+      },
+    });
+
+    return { uploaded: results };
+  }
+}
+
+export const transactionService = new TransactionService();

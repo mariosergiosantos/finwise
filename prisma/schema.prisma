@@ -36,6 +36,11 @@ model Profile {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
+  // Onboarding guiado: passos concluidos pelo usuario no checklist "Primeiros passos".
+  onboardingSteps       String[]  @default([]) @map("onboarding_steps")
+  onboardingCompletedAt DateTime? @map("onboarding_completed_at")
+  onboardingDismissedAt DateTime? @map("onboarding_dismissed_at")
+
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("profiles")

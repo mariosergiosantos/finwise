@@ -2,6 +2,7 @@ import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import { prisma } from '../../lib/prisma';
 import { notifyUser } from '../../lib/notify-user';
+import { toOnboardingState, type OnboardingState } from '../onboarding/onboarding.service';
 import { getCurrentPlanInfo, type CurrentPlanInfo } from './current-plan';
 import type { PlanType } from './plan.types';
 
@@ -10,6 +11,7 @@ type UserResponse = {
   email: string;
   createdAt: Date;
   profile: unknown;
+  onboarding: OnboardingState;
   currentPlan: CurrentPlanInfo;
 };
 
@@ -47,6 +49,9 @@ export class AuthService {
           select: {
             displayName: true,
             avatarUrl: true,
+            onboardingSteps: true,
+            onboardingCompletedAt: true,
+            onboardingDismissedAt: true,
           },
         },
       },
@@ -57,10 +62,17 @@ export class AuthService {
     }
 
     const currentPlan = await getCurrentPlanInfo(userId);
-    const { deletedAt: _deletedAt, ...userResponse } = user;
+    const { deletedAt: _deletedAt, profile, ...userResponse } = user;
+
+    // O estado do onboarding mora no Profile, mas e exposto como bloco proprio
+    // para nao acoplar o contrato do frontend ao formato das colunas.
+    const { onboardingSteps: _s, onboardingCompletedAt: _c, onboardingDismissedAt: _d, ...publicProfile } =
+      profile ?? {};
 
     return {
       ...userResponse,
+      profile: profile ? publicProfile : null,
+      onboarding: toOnboardingState(profile),
       currentPlan,
     };
   }

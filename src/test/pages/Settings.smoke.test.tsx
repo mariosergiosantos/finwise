@@ -4,7 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { useChangePassword, useUpdateProfile, useUploadAvatar } from "@/hooks/useProfile";
-import { useBillingPlans, useUpdateCurrentPlan } from "@/hooks/useBillingPlans";
+import {
+  useBillingConfig,
+  useBillingPlans,
+  useCancelSubscription,
+  useCreateCheckout,
+  useInvoices,
+  useUpdateCurrentPlan,
+} from "@/hooks/useBillingPlans";
 import Settings from "@/pages/Settings";
 
 vi.mock("next-themes", () => ({
@@ -20,7 +27,7 @@ vi.mock("@/components/AppLayout", () => ({
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useProfile");
 vi.mock("@/hooks/useBillingPlans");
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 const mutationMock = () =>
   ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }) as any;
@@ -68,6 +75,10 @@ beforeEach(() => {
     isLoading: false,
   } as any);
   vi.mocked(useUpdateCurrentPlan).mockReturnValue(mutationMock());
+  vi.mocked(useBillingConfig).mockReturnValue({ data: { paymentsEnabled: false, provider: "stripe" }, isLoading: false } as any);
+  vi.mocked(useCreateCheckout).mockReturnValue(mutationMock());
+  vi.mocked(useInvoices).mockReturnValue({ data: [], isLoading: false } as any);
+  vi.mocked(useCancelSubscription).mockReturnValue(mutationMock());
 });
 
 describe("Settings page - smoke tests", () => {

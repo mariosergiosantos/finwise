@@ -2,6 +2,14 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { useQueryClient } from "@tanstack/react-query";
 import { api, setAccessToken, tryRefresh } from "@/lib/api";
 
+export type OnboardingStep = "account" | "categories" | "transaction" | "budget";
+
+export interface OnboardingState {
+  completedSteps: OnboardingStep[];
+  completedAt: string | null;
+  dismissedAt: string | null;
+}
+
 export interface User {
   id: string;
   email: string;
@@ -10,6 +18,7 @@ export interface User {
     displayName?: string;
     avatarUrl?: string;
   };
+  onboarding?: OnboardingState;
   currentPlan?: {
     planType: "FREE" | "PRO" | "FAMILY";
     effectivePlanType: "FREE" | "PRO" | "FAMILY";

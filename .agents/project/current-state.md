@@ -13,10 +13,15 @@ Este arquivo resume o estado do projeto para agentes. Verifique contra o código
 - Conjunto de componentes de UI shadcn/Radix com tema Tailwind e **modo escuro totalmente conectado** via `next-themes` + `AppearanceTab` em Settings.
 - **Página de Settings com 3 abas:** Aparência (tema escuro/claro/sistema), Privacidade (LGPD) e Personalização (categorias e instituições).
 - **Pacote LGPD completo:** CookieBanner, CookiePreferencesDialog, PrivacyTab, ConsentManager, DeleteAccountDialog, ExportDataDialog, AppFooter, páginas legais (CookiePolicy, PrivacyPolicy, TermsOfService).
-- Hooks de domínio: `useAuth`, `useTransactions`, `useDashboard`, `useAnalytics`, `useBudgets`, `useInvestments`, `useFinancings`, `useInvoiceUpload`, `useConsent`, `usePrivacy`, `useUserCategories`, `useInstitutions`, `useProfile`.
+- Hooks de domínio: `useAuth`, `useTransactions`, `useDashboard`, `useAnalytics`, `useBudgets`, `useInvestments`, `useFinancings`, `useInvoiceUpload`, `useConsent`, `usePrivacy`, `useUserCategories`, `useInstitutions`, `useProfile`, `useOnboarding`.
 - `useUserCategories` — CRUD completo de categorias, visibilidade de categorias do sistema, via `GET/POST/PUT/DELETE /categories`.
 - `useInstitutions` — listagem e CRUD de produtos por instituição, via `/institutions`.
 - `useProfile` — `useUpdateProfile`, `useChangePassword`, `useUploadAvatar` via `/auth/me`, `/auth/password`, `/auth/avatar`.
+- **Onboarding guiado (2026-09-11):** checklist "Primeiros passos" no topo do Dashboard com 4 passos
+  (conta → categorias, informativo → transação → orçamento). `src/components/onboarding/` +
+  `useOnboarding` (`/auth/onboarding/*`). Estado persiste no `Profile` do auth-service e chega pelo
+  campo `onboarding` de `/auth/me`; um passo também conta como feito quando o dado já existe
+  (contas, transações, orçamentos). Dispensar é definitivo.
 - `CategoryPanel` — exibe categorias do sistema com suas subcategorias e categorias do usuário; expansão de subcategorias de sistema.
 - `InstitutionPanel` — listagem de instituições com produtos associados e CRUD de produtos.
 - `api.ts` com fila de refresh-token (requisições 401 concorrentes aguardam um único refresh).

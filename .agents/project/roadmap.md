@@ -3,6 +3,7 @@
 Gaps conhecidos e trabalhos futuros. Não é uma lista de compromissos.
 
 ## Curto Prazo (Dívida de Qualidade)
+- **Cobertura global abaixo do gate de 90% (2026-09-11):** o report está em ~73.7% statements / ~76.5% lines. Medido com `git stash` das mudanças de onboarding, o número sem elas é ~73.2%/76.1% — ou seja, a queda é anterior e veio junto com a atualização não commitada de `@vitest/coverage-v8` de `^3.2.4` para `^5.0.0`, que conta statements de forma mais rigorosa. Decidir entre voltar a versão ou escrever os testes que faltam nas páginas grandes (`Transactions.tsx` 39%, `Settings.tsx` 38%, `CategoryPanel.tsx` 42%, `InstitutionPanel.tsx` 26%, `Accounts.tsx` 44%).
 - Aumentar cobertura de `Settings.tsx` (branches: 11.11%, functions: 10%) — a aba Personalização precisa de testes de behavior.
 - Aumentar cobertura de `Transactions.tsx` (functions: 12.5%) — filtros e edição inline sem testes.
 - Adicionar cobertura E2E com Playwright para os fluxos críticos de auth e transações.

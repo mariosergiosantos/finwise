@@ -9,6 +9,8 @@ import { useInvestmentsSummary } from "@/hooks/useInvestments";
 import { useFinancingsSummary } from "@/hooks/useFinancings";
 import { useAccountsSummary } from "@/hooks/useAccounts";
 import { useGoalsSummary } from "@/hooks/useGoals";
+import { useTransactions } from "@/hooks/useTransactions";
+import { useCompleteOnboardingStep, useDismissOnboarding } from "@/hooks/useOnboarding";
 import Dashboard from "@/pages/Dashboard";
 
 vi.mock("@/components/AppLayout", () => ({
@@ -36,6 +38,15 @@ vi.mock("@/hooks/useAccounts", async () => {
 vi.mock("@/hooks/useGoals", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useGoals")>("@/hooks/useGoals");
   return { ...actual, useGoalsSummary: vi.fn() };
+});
+// Usados pelo checklist de onboarding renderizado no topo do Dashboard.
+vi.mock("@/hooks/useTransactions", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/useTransactions")>("@/hooks/useTransactions");
+  return { ...actual, useTransactions: vi.fn() };
+});
+vi.mock("@/hooks/useOnboarding", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/useOnboarding")>("@/hooks/useOnboarding");
+  return { ...actual, useCompleteOnboardingStep: vi.fn(), useDismissOnboarding: vi.fn() };
 });
 
 const q = (data: unknown) => ({ data, isLoading: false, isError: false, error: null, isFetching: false } as any);
@@ -68,6 +79,9 @@ beforeEach(() => {
   vi.mocked(useFinancingsSummary).mockReturnValue(q({ totalDebt: 50000, monthlyPayment: 1500, totalPaid: 10000, remainingInstallments: 24 }));
   vi.mocked(useAccountsSummary).mockReturnValue(q({ totalBalance: 1200, accounts: [] }));
   vi.mocked(useGoalsSummary).mockReturnValue(q({ totalGoals: 2, activeCount: 1, completedCount: 1, totalCurrentAmount: 4000, totalTargetAmount: 10000, goals: [] }));
+  vi.mocked(useTransactions).mockReturnValue(q({ data: [], meta: { page: 1, limit: 1, total: 12 } }));
+  vi.mocked(useCompleteOnboardingStep).mockReturnValue(m());
+  vi.mocked(useDismissOnboarding).mockReturnValue(m());
 });
 
 describe("Dashboard page — smoke tests", () => {

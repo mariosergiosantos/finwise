@@ -72,6 +72,19 @@ describe("api.get", () => {
 
     await expect(api.get("/test")).rejects.toThrow("Bad request");
   });
+
+  it("lança ApiError com status e body da resposta para quem precisar tratar um código específico", async () => {
+    const body = { message: "Checkout obrigatório.", checkoutRequired: true };
+    global.fetch = mockFetch(402, body, false);
+
+    const { ApiError } = await import("@/lib/api");
+    await expect(api.get("/test")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 402,
+      body,
+    });
+    expect(ApiError).toBeDefined();
+  });
 });
 
 describe("api.post", () => {

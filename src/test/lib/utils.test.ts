@@ -1,5 +1,27 @@
 import { describe, it, expect } from "vitest";
-import { cn } from "@/lib/utils";
+import { cn, parseCurrencyInput } from "@/lib/utils";
+
+describe("parseCurrencyInput", () => {
+  it("interpreta o formato pt-BR com separador de milhar", () => {
+    expect(parseCurrencyInput("1.250,50")).toBe(1250.5);
+    expect(parseCurrencyInput("1.000.000,00")).toBe(1000000);
+  });
+
+  it("interpreta vírgula como separador decimal", () => {
+    expect(parseCurrencyInput("99,90")).toBe(99.9);
+  });
+
+  it("trata ponto como decimal quando não há vírgula", () => {
+    expect(parseCurrencyInput("1250.50")).toBe(1250.5);
+    expect(parseCurrencyInput("42")).toBe(42);
+  });
+
+  it("devolve NaN para entrada vazia ou inválida", () => {
+    expect(parseCurrencyInput("")).toBeNaN();
+    expect(parseCurrencyInput("   ")).toBeNaN();
+    expect(parseCurrencyInput("abc")).toBeNaN();
+  });
+});
 
 describe("cn", () => {
   it("merges simple classnames", () => {

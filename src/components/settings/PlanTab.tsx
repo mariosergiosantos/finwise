@@ -1,20 +1,68 @@
-import { useState } from "react";
-import { Check, Crown, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
+import { Check, CreditCard, Crown, Sparkles } from "lucide-react";
 import type { User } from "@/hooks/useAuth";
-import { useBillingPlans, useUpdateCurrentPlan, formatPrice } from "@/hooks/useBillingPlans";
+import {
+  formatPrice,
+  useBillingConfig,
+  useBillingPlans,
+  useCancelSubscription,
+  useCreateCheckout,
+  useInvoices,
+  useUpdateCurrentPlan,
+} from "@/hooks/useBillingPlans";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { getAllPlans, getAvailableUpgrades, resolveCurrentPlan, toApiPlanType, type PlanKey } from "@/lib/plans";
+import type { Invoice } from "@/hooks/useBillingPlans";
 
 interface PlanTabProps {
   user: User | null;
 }
 
+const INVOICE_STATUS_LABEL: Record<Invoice["status"], string> = {
+  PAID: "Pago",
+  OPEN: "Em aberto",
+  FAILED: "Falhou",
+  REFUNDED: "Reembolsado",
+};
+
+const INVOICE_STATUS_VARIANT: Record<Invoice["status"], "default" | "outline" | "destructive" | "secondary"> = {
+  PAID: "default",
+  OPEN: "outline",
+  FAILED: "destructive",
+  REFUNDED: "secondary",
+};
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("pt-BR");
+}
+
+function formatInvoiceAmount(amount: number, currency: string): string {
+  return `${currency} ${amount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 export function PlanTab({ user }: PlanTabProps) {
   const staticPlans = getAllPlans();
   const { data: billingPlans, isLoading: plansLoading } = useBillingPlans();
+  const { data: billingConfig } = useBillingConfig();
+  const paymentsEnabled = billingConfig?.paymentsEnabled ?? false;
 
   // Mostra apenas planos ativos na API; todos os dados de apresentação vêm da API quando disponíveis
   const plans = staticPlans
@@ -37,6 +85,8 @@ export function PlanTab({ user }: PlanTabProps) {
     });
   const [targetPlanKey, setTargetPlanKey] = useState<PlanKey | null>(null);
   const updateCurrentPlan = useUpdateCurrentPlan();
+  const createCheckout = useCreateCheckout();
+  const isChangingPlan = updateCurrentPlan.isPending || createCheckout.isPending;
   const currentPlanKey = resolveCurrentPlan(user);
   const currentPlan = plans.find((plan) => plan.key === currentPlanKey) ?? plans[0];
   const upgrades = getAvailableUpgrades(currentPlanKey);
@@ -53,6 +103,23 @@ export function PlanTab({ user }: PlanTabProps) {
       ? "Plano compartilhável com a família"
       : null;
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const checkoutStatus = searchParams.get("checkout");
+    if (!checkoutStatus) return;
+
+    if (checkoutStatus === "success") {
+      toast.success("Pagamento confirmado! Seu plano será atualizado em instantes.");
+    } else if (checkoutStatus === "cancel") {
+      toast.info("Checkout cancelado. Nenhuma cobrança foi feita.");
+    }
+
+    const next = new URLSearchParams(searchParams);
+    next.delete("checkout");
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   if (plansLoading) {
     return <p className="text-sm text-muted-foreground py-8 text-center">Carregando planos...</p>;
   }
@@ -60,6 +127,11 @@ export function PlanTab({ user }: PlanTabProps) {
   async function handlePlanSelection(planKey: PlanKey) {
     setTargetPlanKey(planKey);
     try {
+      if (paymentsEnabled && planKey !== "free") {
+        const result = await createCheckout.mutateAsync({ planType: toApiPlanType(planKey) as "PRO" | "FAMILY" });
+        window.location.assign(result.checkoutUrl);
+        return;
+      }
       await updateCurrentPlan.mutateAsync({ planType: toApiPlanType(planKey) });
     } finally {
       setTargetPlanKey(null);
@@ -139,10 +211,10 @@ export function PlanTab({ user }: PlanTabProps) {
             {nextPlan && (
               <Button
                 className="mt-5 w-full sm:w-auto"
-                disabled={updateCurrentPlan.isPending}
+                disabled={isChangingPlan}
                 onClick={() => handlePlanSelection(nextPlan.key)}
               >
-                {updateCurrentPlan.isPending && targetPlanKey === nextPlan.key
+                {isChangingPlan && targetPlanKey === nextPlan.key
                   ? "Alterando plano..."
                   : `Fazer upgrade para ${nextPlan.name}`}
               </Button>
@@ -237,11 +309,11 @@ export function PlanTab({ user }: PlanTabProps) {
                   ) : (
                     <Button
                       className="w-full"
-                      disabled={updateCurrentPlan.isPending}
+                      disabled={isChangingPlan}
                       onClick={() => handlePlanSelection(plan.key)}
                       variant={isUpgrade ? "default" : "outline"}
                     >
-                      {updateCurrentPlan.isPending && targetPlanKey === plan.key
+                      {isChangingPlan && targetPlanKey === plan.key
                         ? "Alterando plano..."
                         : isUpgrade
                           ? `Fazer upgrade para ${plan.name}`
@@ -254,6 +326,118 @@ export function PlanTab({ user }: PlanTabProps) {
           );
         })}
       </div>
+
+      {paymentsEnabled && currentPlanKey !== "free" && <BillingSection />}
     </div>
+  );
+}
+
+function BillingSection() {
+  const { data: invoices, isLoading: invoicesLoading } = useInvoices();
+  const cancelSubscription = useCancelSubscription();
+  const [cancelOpen, setCancelOpen] = useState(false);
+
+  async function handleCancel(event: React.MouseEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    try {
+      await cancelSubscription.mutateAsync();
+      setCancelOpen(false);
+    } catch {
+      // erro já notificado pelo hook
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between gap-4">
+        <div className="space-y-1">
+          <CardTitle className="flex items-center gap-2 text-lg">
+            <CreditCard className="h-4 w-4 text-primary" />
+            Assinatura e cobrança
+          </CardTitle>
+          <CardDescription>Histórico de faturas da sua assinatura paga.</CardDescription>
+        </div>
+
+        <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
+          <AlertDialogTrigger asChild>
+            <Button variant="outline" size="sm">
+              Cancelar assinatura
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Cancelar assinatura</AlertDialogTitle>
+              <AlertDialogDescription>
+                Sua assinatura será cancelada ao fim do período já pago — você mantém acesso até lá,
+                sem novas cobranças depois disso.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Manter assinatura</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={handleCancel}
+                disabled={cancelSubscription.isPending}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                {cancelSubscription.isPending ? "Cancelando..." : "Confirmar cancelamento"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </CardHeader>
+
+      <CardContent>
+        {invoicesLoading ? (
+          <div className="space-y-2">
+            <Skeleton className="h-8 w-full" />
+            <Skeleton className="h-8 w-full" />
+          </div>
+        ) : !invoices || invoices.length === 0 ? (
+          <p className="text-sm text-muted-foreground py-4 text-center">
+            Nenhuma fatura ainda. Ela aparece aqui assim que o primeiro pagamento for confirmado.
+          </p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Período</TableHead>
+                <TableHead>Valor</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Recibo</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {invoices.map((invoice) => (
+                <TableRow key={invoice.id}>
+                  <TableCell>
+                    {formatDate(invoice.periodStart)} – {formatDate(invoice.periodEnd)}
+                  </TableCell>
+                  <TableCell>{formatInvoiceAmount(invoice.amount, invoice.currency)}</TableCell>
+                  <TableCell>
+                    <Badge variant={INVOICE_STATUS_VARIANT[invoice.status]}>
+                      {INVOICE_STATUS_LABEL[invoice.status]}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {invoice.hostedInvoiceUrl ? (
+                      <a
+                        href={invoice.hostedInvoiceUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sm text-primary underline-offset-4 hover:underline"
+                      >
+                        Ver recibo
+                      </a>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
   );
 }

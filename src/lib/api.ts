@@ -1,5 +1,21 @@
 const API_URL = import.meta.env.VITE_API_URL;
 
+/**
+ * Erro de resposta HTTP não-ok. Continua funcionando com o padrão existente de
+ * `catch(error: Error)` (herda `message`), mas expõe `status`/`body` para quem precisar
+ * tratar um código específico — ex.: 402 de limite de plano ou de checkout obrigatório.
+ */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly body: unknown,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 let accessToken: string | null = null;
 
 export function setAccessToken(token: string | null): void {
@@ -93,7 +109,7 @@ async function request<T>(path: string, options: RequestInit = {}, overrideToken
   const data = await response.json();
 
   if (!response.ok) {
-    throw new Error(data.message || 'Something went wrong');
+    throw new ApiError(data.message || 'Something went wrong', response.status, data);
   }
 
   return data as T;

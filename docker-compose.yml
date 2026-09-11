@@ -21,6 +21,14 @@ services:
       SMTP_FROM: ${SMTP_FROM:-FinWise <no-reply@finwise.local>}
       NOTIFICATION_WORKERS_ENABLED: ${NOTIFICATION_WORKERS_ENABLED:-true}
       NOTIFICATION_MAX_ATTEMPTS: ${NOTIFICATION_MAX_ATTEMPTS:-3}
+      # Twilio (SMS/WhatsApp) — desabilitado por default; habilite via .env com credenciais reais.
+      TWILIO_API_BASE_URL: ${TWILIO_API_BASE_URL:-https://api.twilio.com}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_SMS_FROM: ${TWILIO_SMS_FROM:-}
+      TWILIO_WHATSAPP_FROM: ${TWILIO_WHATSAPP_FROM:-}
+      SMS_ENABLED: ${SMS_ENABLED:-false}
+      WHATSAPP_ENABLED: ${WHATSAPP_ENABLED:-false}
     restart: unless-stopped
     networks:
       - finwise_net

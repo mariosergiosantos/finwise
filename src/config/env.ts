@@ -26,6 +26,61 @@ const envSchema = z.object({
   SMTP_FROM: z.string().min(1),
   NOTIFICATION_WORKERS_ENABLED: booleanFromEnv.default(true),
   NOTIFICATION_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
+  TWILIO_API_BASE_URL: z.url().default('https://api.twilio.com'),
+  TWILIO_ACCOUNT_SID: z.string().default(''),
+  TWILIO_AUTH_TOKEN: z.string().default(''),
+  TWILIO_SMS_FROM: z.string().default(''),
+  TWILIO_WHATSAPP_FROM: z.string().default(''),
+  SMS_ENABLED: booleanFromEnv.default(false),
+  WHATSAPP_ENABLED: booleanFromEnv.default(false),
+}).superRefine((data, ctx) => {
+  if (data.SMS_ENABLED) {
+    if (!data.TWILIO_ACCOUNT_SID) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TWILIO_ACCOUNT_SID'],
+        message: 'TWILIO_ACCOUNT_SID e obrigatorio quando SMS_ENABLED=true.',
+      });
+    }
+    if (!data.TWILIO_AUTH_TOKEN) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TWILIO_AUTH_TOKEN'],
+        message: 'TWILIO_AUTH_TOKEN e obrigatorio quando SMS_ENABLED=true.',
+      });
+    }
+    if (!data.TWILIO_SMS_FROM) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TWILIO_SMS_FROM'],
+        message: 'TWILIO_SMS_FROM e obrigatorio quando SMS_ENABLED=true.',
+      });
+    }
+  }
+
+  if (data.WHATSAPP_ENABLED) {
+    if (!data.TWILIO_ACCOUNT_SID) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TWILIO_ACCOUNT_SID'],
+        message: 'TWILIO_ACCOUNT_SID e obrigatorio quando WHATSAPP_ENABLED=true.',
+      });
+    }
+    if (!data.TWILIO_AUTH_TOKEN) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TWILIO_AUTH_TOKEN'],
+        message: 'TWILIO_AUTH_TOKEN e obrigatorio quando WHATSAPP_ENABLED=true.',
+      });
+    }
+    if (!data.TWILIO_WHATSAPP_FROM) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TWILIO_WHATSAPP_FROM'],
+        message: 'TWILIO_WHATSAPP_FROM e obrigatorio quando WHATSAPP_ENABLED=true.',
+      });
+    }
+  }
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

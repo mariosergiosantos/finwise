@@ -8,6 +8,8 @@ export type NotificationStatus = z.infer<typeof notificationStatusSchema>;
 
 const jsonRecordSchema = z.record(z.string(), z.unknown());
 
+const E164_REGEX = /^\+[1-9]\d{6,14}$/;
+
 export const createNotificationBodySchema = z.object({
   channel: notificationChannelSchema,
   recipient: z.string().min(1),
@@ -23,6 +25,14 @@ export const createNotificationBodySchema = z.object({
       code: 'custom',
       path: ['subject'],
       message: 'subject is required for EMAIL notifications.',
+    });
+  }
+
+  if ((data.channel === 'SMS' || data.channel === 'WHATSAPP') && !E164_REGEX.test(data.recipient)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['recipient'],
+      message: 'recipient must be a valid E.164 phone number for SMS/WHATSAPP notifications.',
     });
   }
 });

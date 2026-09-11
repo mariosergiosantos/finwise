@@ -21,6 +21,13 @@ const integrationEnv = {
   NOTIFICATION_WORKERS_ENABLED: 'false',
   NOTIFICATION_MAX_ATTEMPTS: '3',
   MAILPIT_API_URL: 'http://localhost:8026',
+  TWILIO_API_BASE_URL: 'http://localhost:8088',
+  TWILIO_ACCOUNT_SID: 'ACintegrationtestsid',
+  TWILIO_AUTH_TOKEN: 'integration-test-auth-token',
+  TWILIO_SMS_FROM: '+15550001111',
+  TWILIO_WHATSAPP_FROM: '+15550002222',
+  SMS_ENABLED: 'true',
+  WHATSAPP_ENABLED: 'true',
 };
 
 function run(command, args, options = {}) {

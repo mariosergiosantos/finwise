@@ -145,6 +145,23 @@ describe('notifyUser', () => {
     expect(console.warn).toHaveBeenCalled();
   });
 
+  it('still sends EMAIL (fail-open) when fetching notification preferences rejects', async () => {
+    (getInternalUserById as jest.Mock).mockResolvedValue({ id: 'user-1', email: 'user@example.com' });
+    (getInternalNotificationPreferences as jest.Mock).mockRejectedValue(new Error('auth-service timeout'));
+
+    await expect(notifyUser('user-1', EVENT)).resolves.toBeUndefined();
+
+    expect(notificationServiceClient.sendToChannel).toHaveBeenCalledTimes(1);
+    expect(notificationServiceClient.sendToChannel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel: 'EMAIL',
+        recipient: 'user@example.com',
+        idempotencyKey: 'goal-reached:user-1:g1:EMAIL',
+      }),
+    );
+    expect(console.warn).toHaveBeenCalled();
+  });
+
   it('never propagates an unexpected error to the caller (e.g. auth-service failure)', async () => {
     (getInternalUserById as jest.Mock).mockRejectedValue(new Error('auth-service unavailable'));
     (getInternalNotificationPreferences as jest.Mock).mockResolvedValue(null);

@@ -19,15 +19,20 @@ export type NotifyUserEvent = {
  */
 export async function notifyUser(userId: string, event: NotifyUserEvent): Promise<void> {
   try {
-    const [user, prefs] = await Promise.all([
-      getInternalUserById(userId),
-      getInternalNotificationPreferences(userId),
-    ]);
+    const user = await getInternalUserById(userId);
 
     if (!user) {
       console.warn(`[notifyUser] usuario ${userId} nao encontrado no auth-service — notificacao ignorada.`);
       return;
     }
+
+    const prefs = await getInternalNotificationPreferences(userId).catch((err) => {
+      console.warn(
+        `[notifyUser] falha ao buscar preferencias de notificacao de ${userId} — usando fail-open (apenas EMAIL):`,
+        err instanceof Error ? err.message : String(err),
+      );
+      return null;
+    });
 
     const channels = resolveEnabledChannels(prefs);
 

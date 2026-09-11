@@ -30,6 +30,7 @@ type Mapping = {
     method: string;
     urlPath?: string;
     urlPathPattern?: string;
+    queryParameters?: Record<string, { equalTo: string }>;
   };
   response: {
     status: number;
@@ -40,7 +41,7 @@ type Mapping = {
 export async function stubJson(
   baseUrl: string,
   method: string,
-  pathOrPattern: { urlPath?: string; urlPathPattern?: string },
+  pathOrPattern: { urlPath?: string; urlPathPattern?: string; queryParameters?: Record<string, { equalTo: string }> },
   status: number,
   jsonBody?: unknown,
 ): Promise<void> {
@@ -157,6 +158,25 @@ export function sampleFeature(overrides: Record<string, unknown> = {}): Record<s
     sortOrder: 0,
     createdAt: now,
     updatedAt: now,
+    ...overrides,
+  };
+}
+
+export function sampleBillingMetrics(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    snapshot: {
+      mrr: 4348.1,
+      activeSubscribers: { total: 142, pro: 120, family: 22 },
+      trialSubscribers: { total: 18, pro: 15, family: 3 },
+      churn: { periodDays: 30, canceledCount: 6, scheduledCancellations: 4, ratePercent: 4.23 },
+      arpu: 30.62,
+      ltv: 724.11,
+    },
+    revenueByMonth: [
+      { month: '2026-08', totalPaid: 4290.4, invoiceCount: 135 },
+      { month: '2026-09', totalPaid: 4348.1, invoiceCount: 138 },
+    ],
+    generatedAt: new Date().toISOString(),
     ...overrides,
   };
 }

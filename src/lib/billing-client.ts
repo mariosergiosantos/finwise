@@ -70,6 +70,18 @@ export interface UserSubscription {
   createdAt: string; updatedAt: string;
   plan: Plan;
 }
+export interface SubscriberBreakdown { total: number; pro: number; family: number }
+export interface ChurnMetrics {
+  periodDays: number; canceledCount: number; scheduledCancellations: number; ratePercent: number | null;
+}
+export interface DashboardSnapshot {
+  mrr: number; activeSubscribers: SubscriberBreakdown; trialSubscribers: SubscriberBreakdown;
+  churn: ChurnMetrics; arpu: number | null; ltv: number | null;
+}
+export interface RevenueMonth { month: string; totalPaid: number; invoiceCount: number }
+export interface BillingMetrics {
+  snapshot: DashboardSnapshot; revenueByMonth: RevenueMonth[]; generatedAt: string;
+}
 
 export const billingClient = {
   // Plans
@@ -135,4 +147,10 @@ export const billingClient = {
     call<UserSubscription>('POST', `/users/${userId}/subscription/override`, body, admin.id, admin.role),
   applyCouponToUser: (userId: string, body: unknown, admin: { id: string; role: string }) =>
     call<unknown>('POST', `/users/${userId}/subscription/coupon`, body, admin.id, admin.role),
+
+  // Dashboard de métricas de negócio
+  getBillingMetrics: (params: { months?: number }, admin?: { id: string; role: string }) => {
+    const qs = params.months !== undefined ? `?months=${params.months}` : '';
+    return call<BillingMetrics>('GET', `/metrics${qs}`, undefined, admin?.id, admin?.role);
+  },
 };

@@ -111,4 +111,18 @@ describe('billingClient', () => {
     expect(urls).toContain('POST http://billing.test/internal/admin/users/u1/subscription/override');
     expect(urls).toContain('GET http://billing.test/internal/admin/coupons/CODE/usage');
   });
+
+  it('getBillingMetrics inclui months na query string quando informado', async () => {
+    mockFetch({ status: 200, ok: true, json: async () => ({ snapshot: {}, revenueByMonth: [] }) });
+    await billingClient.getBillingMetrics({ months: 3 }, admin);
+    const [url] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(url).toBe('http://billing.test/internal/admin/metrics?months=3');
+  });
+
+  it('getBillingMetrics sem months não adiciona query string', async () => {
+    mockFetch({ status: 200, ok: true, json: async () => ({ snapshot: {}, revenueByMonth: [] }) });
+    await billingClient.getBillingMetrics({});
+    const [url] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(url).toBe('http://billing.test/internal/admin/metrics');
+  });
 });

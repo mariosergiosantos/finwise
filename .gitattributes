@@ -1,0 +1,20 @@
+# Normaliza finais de linha no repositório: LF no histórico, nativo no checkout.
+* text=auto eol=lf
+
+# Scripts que precisam de LF mesmo no Windows (rodam em container/CI Linux).
+*.sh    text eol=lf
+*.bash  text eol=lf
+
+# Scripts do Windows precisam de CRLF.
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
+
+# Binários: nunca converter.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.woff  binary
+*.woff2 binary
+*.pdf   binary

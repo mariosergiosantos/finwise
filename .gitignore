@@ -1,0 +1,40 @@
+# ── Dependências ────────────────────────────────────────────────────────────
+node_modules/
+.pnpm-store/
+
+# ── Artefatos de build ──────────────────────────────────────────────────────
+dist/
+build/
+*.tsbuildinfo
+
+# ── Testes e cobertura ──────────────────────────────────────────────────────
+coverage/
+.nyc_output/
+
+# ── Ambiente (NUNCA versionar) ──────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# ── Prisma ──────────────────────────────────────────────────────────────────
+**/src/generated/
+**/prisma/generated/
+
+# ── Segurança: relatórios e chaves ──────────────────────────────────────────
+*.sarif
+*.pem
+*.key
+id_rsa*
+
+# ── Temporários ─────────────────────────────────────────────────────────────
+tmp/
+temp/
+*.log
+npm-debug.log*
+
+# ── Editores e SO ───────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+*.swp

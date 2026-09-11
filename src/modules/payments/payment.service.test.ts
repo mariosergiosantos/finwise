@@ -1,0 +1,632 @@
+jest.mock('../../config/env', () => ({
+  env: {
+    PAYMENTS_ENABLED: true,
+    PAYMENT_PROVIDER: 'stripe',
+    PAYMENT_SUCCESS_URL: 'https://app.test/settings?checkout=success',
+    PAYMENT_CANCEL_URL: 'https://app.test/settings?checkout=cancel',
+  },
+}));
+
+jest.mock('../../lib/prisma', () => ({
+  prisma: {
+    plan: { findUnique: jest.fn() },
+    coupon: { findUnique: jest.fn(), update: jest.fn() },
+    couponRedemption: { findUnique: jest.fn(), create: jest.fn() },
+    promotion: { update: jest.fn() },
+    checkoutSession: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+    invoice: { findMany: jest.fn(), create: jest.fn() },
+    paymentEvent: { create: jest.fn(), update: jest.fn() },
+    userSubscription: { findUnique: jest.fn(), upsert: jest.fn(), update: jest.fn() },
+    familyGroup: { upsert: jest.fn() },
+  },
+}));
+
+jest.mock('../../lib/auth-service.client', () => ({ getInternalUserById: jest.fn() }));
+jest.mock('../../lib/events', () => ({ publishPlanUpdated: jest.fn() }));
+jest.mock('../../lib/notify-user', () => ({
+  notifyUser: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('../../lib/payments/provider-factory', () => ({ getPaymentProvider: jest.fn() }));
+jest.mock('../billing/billing.service', () => ({
+  billingService: { invalidateCache: jest.fn(), getSubscriptionInfo: jest.fn() },
+}));
+
+import { PlanType, SubscriptionStatus } from '@prisma/client';
+import { getInternalUserById } from '../../lib/auth-service.client';
+import { publishPlanUpdated } from '../../lib/events';
+import { notifyUser } from '../../lib/notify-user';
+import { getPaymentProvider } from '../../lib/payments/provider-factory';
+import { prisma } from '../../lib/prisma';
+import { billingService } from '../billing/billing.service';
+import { PaymentService } from './payment.service';
+
+describe('PaymentService', () => {
+  const service = new PaymentService();
+  const fakeProvider = {
+    name: 'stripe' as const,
+    createCheckoutSession: jest.fn(),
+    verifyAndParseWebhook: jest.fn(),
+    cancelSubscription: jest.fn(),
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (getPaymentProvider as jest.Mock).mockReturnValue(fakeProvider);
+  });
+
+  describe('getConfig', () => {
+    it('echoes the env flag and provider', () => {
+      expect(service.getConfig()).toEqual({ paymentsEnabled: true, provider: 'stripe' });
+    });
+  });
+
+  describe('createCheckout', () => {
+    it('rejects FREE plan checkout', async () => {
+      await expect(service.createCheckout('user-1', PlanType.FREE)).resolves.toEqual({
+        success: false,
+        statusCode: 400,
+        reason: 'O plano Gratuito não requer checkout.',
+      });
+      expect(prisma.plan.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('returns 404 when the plan does not exist or is inactive', async () => {
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.createCheckout('user-1', PlanType.PRO)).resolves.toEqual({
+        success: false,
+        statusCode: 404,
+        reason: 'Plano não encontrado.',
+      });
+    });
+
+    it('returns 404 when the user has no resolvable email', async () => {
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-pro', isActive: true, name: 'Pro', price: 29.9 });
+      (getInternalUserById as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.createCheckout('user-1', PlanType.PRO)).resolves.toEqual({
+        success: false,
+        statusCode: 404,
+        reason: 'Usuário não encontrado.',
+      });
+    });
+
+    it('creates a checkout session at full price when no coupon is given', async () => {
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-pro', isActive: true, name: 'Pro', price: 29.9 });
+      (getInternalUserById as jest.Mock).mockResolvedValue({ id: 'user-1', email: 'user@example.com' });
+      fakeProvider.createCheckoutSession.mockResolvedValue({ providerSessionId: 'cs_1', checkoutUrl: 'https://checkout.test/cs_1' });
+      (prisma.checkoutSession.create as jest.Mock).mockResolvedValue({});
+
+      await expect(service.createCheckout('user-1', PlanType.PRO)).resolves.toEqual({
+        success: true,
+        checkoutUrl: 'https://checkout.test/cs_1',
+      });
+
+      expect(fakeProvider.createCheckoutSession).toHaveBeenCalledWith(expect.objectContaining({
+        userId: 'user-1',
+        userEmail: 'user@example.com',
+        amount: 29.9,
+        currency: 'BRL',
+        successUrl: 'https://app.test/settings?checkout=success',
+        cancelUrl: 'https://app.test/settings?checkout=cancel',
+      }));
+      expect(prisma.checkoutSession.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: 'user-1',
+          planId: 'plan-pro',
+          provider: 'stripe',
+          providerSessionId: 'cs_1',
+          status: 'PENDING',
+          amount: 29.9,
+          discountAmount: undefined,
+          couponCode: undefined,
+        }),
+      });
+    });
+
+    it('applies an eligible coupon discount to the checkout amount', async () => {
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-pro', isActive: true, name: 'Pro', price: 29.9 });
+      (getInternalUserById as jest.Mock).mockResolvedValue({ id: 'user-1', email: 'user@example.com' });
+      (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+        id: 'coupon-1',
+        code: 'SAVE20',
+        isRevoked: false,
+        maxUses: null,
+        currentUses: 0,
+        restrictedToUserId: null,
+        expiresAt: null,
+        promotionId: 'promotion-1',
+        promotion: {
+          status: 'ACTIVE',
+          startsAt: new Date(Date.now() - 1000),
+          expiresAt: null,
+          applicablePlanId: null,
+          maxRedemptions: null,
+          currentRedemptions: 0,
+          discountType: 'PERCENTAGE',
+          discountValue: 20,
+        },
+      });
+      (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue(null);
+      fakeProvider.createCheckoutSession.mockResolvedValue({ providerSessionId: 'cs_2', checkoutUrl: 'https://checkout.test/cs_2' });
+      (prisma.checkoutSession.create as jest.Mock).mockResolvedValue({});
+
+      await service.createCheckout('user-1', PlanType.PRO, 'save20');
+
+      expect(fakeProvider.createCheckoutSession).toHaveBeenCalledWith(expect.objectContaining({ amount: 23.92 }));
+      expect(prisma.checkoutSession.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ amount: 23.92, discountAmount: 5.98, couponCode: 'SAVE20' }),
+      });
+    });
+
+    it('propagates a coupon rejection without creating a checkout session', async () => {
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-pro', isActive: true, name: 'Pro', price: 29.9 });
+      (getInternalUserById as jest.Mock).mockResolvedValue({ id: 'user-1', email: 'user@example.com' });
+      (prisma.coupon.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.createCheckout('user-1', PlanType.PRO, 'invalid')).resolves.toEqual({
+        success: false,
+        statusCode: 404,
+        reason: 'Cupom inválido ou revogado.',
+      });
+      expect(fakeProvider.createCheckoutSession).not.toHaveBeenCalled();
+      expect(prisma.checkoutSession.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getInvoices', () => {
+    it('maps invoice rows to plain view objects', async () => {
+      const paidAt = new Date('2026-01-10T00:00:00.000Z');
+      const periodStart = new Date('2026-01-01T00:00:00.000Z');
+      const periodEnd = new Date('2026-02-01T00:00:00.000Z');
+      (prisma.invoice.findMany as jest.Mock).mockResolvedValue([{
+        id: 'invoice-1',
+        provider: 'stripe',
+        amount: { valueOf: () => 29.9 },
+        currency: 'BRL',
+        status: 'PAID',
+        paidAt,
+        periodStart,
+        periodEnd,
+        hostedInvoiceUrl: 'https://invoice.test/1',
+      }]);
+
+      await expect(service.getInvoices('user-1')).resolves.toEqual([{
+        id: 'invoice-1',
+        provider: 'stripe',
+        amount: 29.9,
+        currency: 'BRL',
+        status: 'PAID',
+        paidAt: paidAt.toISOString(),
+        periodStart: periodStart.toISOString(),
+        periodEnd: periodEnd.toISOString(),
+        hostedInvoiceUrl: 'https://invoice.test/1',
+      }]);
+    });
+
+    it('falls back to null when the invoice has no paidAt yet', async () => {
+      (prisma.invoice.findMany as jest.Mock).mockResolvedValue([{
+        id: 'invoice-1',
+        provider: 'stripe',
+        amount: { valueOf: () => 29.9 },
+        currency: 'BRL',
+        status: 'OPEN',
+        paidAt: null,
+        periodStart: new Date('2026-01-01T00:00:00.000Z'),
+        periodEnd: new Date('2026-02-01T00:00:00.000Z'),
+        hostedInvoiceUrl: null,
+      }]);
+
+      const [invoice] = await service.getInvoices('user-1');
+      expect(invoice.paidAt).toBeNull();
+      expect(invoice.hostedInvoiceUrl).toBeNull();
+    });
+  });
+
+  describe('cancelSubscription', () => {
+    it('returns 404 when there is no subscription', async () => {
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.cancelSubscription('user-1')).resolves.toEqual({
+        success: false,
+        statusCode: 404,
+        reason: 'Assinatura não encontrada.',
+      });
+    });
+
+    it('returns 409 when the subscription has no provider link', async () => {
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ providerSubscriptionId: null });
+
+      await expect(service.cancelSubscription('user-1')).resolves.toEqual({
+        success: false,
+        statusCode: 409,
+        reason: 'Esta assinatura não está vinculada a um gateway de pagamento.',
+      });
+    });
+
+    it('cancels at period end via the provider and marks the flag locally', async () => {
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ providerSubscriptionId: 'sub_1' });
+      fakeProvider.cancelSubscription.mockResolvedValue(undefined);
+      (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
+
+      await expect(service.cancelSubscription('user-1')).resolves.toEqual({ success: true, cancelAtPeriodEnd: true });
+
+      expect(fakeProvider.cancelSubscription).toHaveBeenCalledWith('sub_1', true);
+      expect(prisma.userSubscription.update).toHaveBeenCalledWith({
+        where: { userId: 'user-1' },
+        data: { cancelAtPeriodEnd: true },
+      });
+      expect(billingService.invalidateCache).toHaveBeenCalledWith('user-1');
+    });
+  });
+
+  describe('handleWebhook', () => {
+    it('returns 401 without persisting anything when the signature is invalid', async () => {
+      fakeProvider.verifyAndParseWebhook.mockResolvedValue(null);
+
+      await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 401 });
+      expect(prisma.paymentEvent.create).not.toHaveBeenCalled();
+    });
+
+    it('is idempotent on a redelivered event (unique constraint on create)', async () => {
+      fakeProvider.verifyAndParseWebhook.mockResolvedValue({ providerEventId: 'evt_1', type: 'unknown' });
+      (prisma.paymentEvent.create as jest.Mock).mockRejectedValue({ code: 'P2002' });
+
+      await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+      expect(prisma.paymentEvent.update).not.toHaveBeenCalled();
+    });
+
+    it('rethrows unexpected errors from persisting the event', async () => {
+      fakeProvider.verifyAndParseWebhook.mockResolvedValue({ providerEventId: 'evt_1', type: 'unknown' });
+      (prisma.paymentEvent.create as jest.Mock).mockRejectedValue(new Error('db down'));
+
+      await expect(service.handleWebhook('{}', {})).rejects.toThrow('db down');
+    });
+
+    it('stores an unparseable raw body as a raw payload wrapper instead of failing', async () => {
+      fakeProvider.verifyAndParseWebhook.mockResolvedValue({ providerEventId: 'evt_1', type: 'unknown' });
+      (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-1' });
+
+      await expect(service.handleWebhook('{not-json', {})).resolves.toEqual({ statusCode: 200 });
+
+      expect(prisma.paymentEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ payload: { raw: '{not-json' } }),
+      });
+    });
+
+    it('marks an unknown event type as ignored', async () => {
+      fakeProvider.verifyAndParseWebhook.mockResolvedValue({ providerEventId: 'evt_1', type: 'unknown' });
+      (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-1' });
+
+      await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+      expect(prisma.paymentEvent.update).toHaveBeenCalledWith({
+        where: { id: 'pe-1' },
+        data: { status: 'IGNORED', processedAt: expect.any(Date) },
+      });
+    });
+
+    it('marks an event without a resolvable userId as ignored', async () => {
+      fakeProvider.verifyAndParseWebhook.mockResolvedValue({ providerEventId: 'evt_1', type: 'invoice.paid' });
+      (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-1' });
+
+      await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+      expect(prisma.paymentEvent.update).toHaveBeenCalledWith({
+        where: { id: 'pe-1' },
+        data: { status: 'IGNORED', processedAt: expect.any(Date) },
+      });
+    });
+
+    describe('checkout.completed', () => {
+      it('activates the plan, links the family group and redeems the coupon', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_1',
+          type: 'checkout.completed',
+          userId: 'user-1',
+          providerSessionId: 'cs_1',
+          providerCustomerId: 'cus_1',
+          providerSubscriptionId: 'sub_1',
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-1' });
+        (prisma.checkoutSession.findUnique as jest.Mock).mockResolvedValue({
+          id: 'checkout-1',
+          planId: 'plan-family',
+          couponCode: 'SAVE20',
+          discountAmount: { valueOf: () => 5.98 },
+          plan: { type: PlanType.FAMILY },
+        });
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+        (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
+        (prisma.familyGroup.upsert as jest.Mock).mockResolvedValue({});
+        (prisma.checkoutSession.update as jest.Mock).mockResolvedValue({});
+        (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({ id: 'coupon-1', promotionId: 'promotion-1' });
+        (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue(null);
+        (prisma.couponRedemption.create as jest.Mock).mockResolvedValue({});
+        (billingService.getSubscriptionInfo as jest.Mock).mockResolvedValue({ effectivePlanType: PlanType.FAMILY });
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.userSubscription.upsert).toHaveBeenCalledWith(expect.objectContaining({
+          where: { userId: 'user-1' },
+          create: expect.objectContaining({ planId: 'plan-family', provider: 'stripe', providerSubscriptionId: 'sub_1' }),
+        }));
+        expect(prisma.familyGroup.upsert).toHaveBeenCalled();
+        expect(prisma.checkoutSession.update).toHaveBeenCalledWith({ where: { id: 'checkout-1' }, data: { status: 'COMPLETED' } });
+        expect(prisma.couponRedemption.create).toHaveBeenCalledWith({
+          data: { couponId: 'coupon-1', userId: 'user-1', subscriptionId: 'checkout-1', discountAmount: 5.98 },
+        });
+        expect(prisma.coupon.update).toHaveBeenCalled();
+        expect(prisma.promotion.update).toHaveBeenCalled();
+        expect(publishPlanUpdated).toHaveBeenCalledWith({ userId: 'user-1', newPlanType: PlanType.FAMILY });
+        expect(prisma.paymentEvent.update).toHaveBeenCalledWith({
+          where: { id: 'pe-1' },
+          data: { status: 'PROCESSED', processedAt: expect.any(Date) },
+        });
+      });
+
+      it('fails the event when the checkout session cannot be found', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_1',
+          type: 'checkout.completed',
+          userId: 'user-1',
+          providerSessionId: 'cs_missing',
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-1' });
+        (prisma.checkoutSession.findUnique as jest.Mock).mockResolvedValue(null);
+
+        await expect(service.handleWebhook('{}', {})).rejects.toThrow(/CheckoutSession não encontrado/);
+
+        expect(prisma.paymentEvent.update).toHaveBeenCalledWith({
+          where: { id: 'pe-1' },
+          data: { status: 'FAILED', processedAt: expect.any(Date), error: expect.any(String) },
+        });
+      });
+
+      it('is a no-op when the normalized event is missing a session id', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_1',
+          type: 'checkout.completed',
+          userId: 'user-1',
+          // providerSessionId ausente — nunca deveria acontecer com um provider real, mas a
+          // interface o declara opcional; o handler deve simplesmente não fazer nada.
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-1' });
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.checkoutSession.findUnique).not.toHaveBeenCalled();
+        expect(prisma.paymentEvent.update).toHaveBeenCalledWith({
+          where: { id: 'pe-1' },
+          data: { status: 'PROCESSED', processedAt: expect.any(Date) },
+        });
+      });
+
+      it('activates a non-family plan without a coupon and without touching family group or redemption', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_2',
+          type: 'checkout.completed',
+          userId: 'user-1',
+          providerSessionId: 'cs_2',
+          periodEnd: new Date('2026-03-01T00:00:00.000Z'),
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-2' });
+        (prisma.checkoutSession.findUnique as jest.Mock).mockResolvedValue({
+          id: 'checkout-2',
+          planId: 'plan-pro',
+          couponCode: null,
+          discountAmount: null,
+          plan: { type: PlanType.PRO },
+        });
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ hadTrial: true, status: 'ACTIVE' });
+        (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
+        (prisma.checkoutSession.update as jest.Mock).mockResolvedValue({});
+        (billingService.getSubscriptionInfo as jest.Mock).mockResolvedValue({ effectivePlanType: PlanType.PRO });
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.familyGroup.upsert).not.toHaveBeenCalled();
+        expect(prisma.coupon.findUnique).not.toHaveBeenCalled();
+        expect(prisma.userSubscription.upsert).toHaveBeenCalledWith(expect.objectContaining({
+          create: expect.objectContaining({ hadTrial: true, currentPeriodEnd: new Date('2026-03-01T00:00:00.000Z') }),
+        }));
+      });
+
+      it('does not redeem a coupon code that no longer resolves to a coupon', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_3',
+          type: 'checkout.completed',
+          userId: 'user-1',
+          providerSessionId: 'cs_3',
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-3' });
+        (prisma.checkoutSession.findUnique as jest.Mock).mockResolvedValue({
+          id: 'checkout-3',
+          planId: 'plan-pro',
+          couponCode: 'GONE',
+          discountAmount: null,
+          plan: { type: PlanType.PRO },
+        });
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+        (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
+        (prisma.checkoutSession.update as jest.Mock).mockResolvedValue({});
+        (prisma.coupon.findUnique as jest.Mock).mockResolvedValue(null);
+        (billingService.getSubscriptionInfo as jest.Mock).mockResolvedValue({ effectivePlanType: PlanType.PRO });
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.couponRedemption.create).not.toHaveBeenCalled();
+      });
+
+      it('does not double-redeem a coupon the user already redeemed', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_4',
+          type: 'checkout.completed',
+          userId: 'user-1',
+          providerSessionId: 'cs_4',
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-4' });
+        (prisma.checkoutSession.findUnique as jest.Mock).mockResolvedValue({
+          id: 'checkout-4',
+          planId: 'plan-pro',
+          couponCode: 'SAVE20',
+          discountAmount: { valueOf: () => 5.98 },
+          plan: { type: PlanType.PRO },
+        });
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+        (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
+        (prisma.checkoutSession.update as jest.Mock).mockResolvedValue({});
+        (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({ id: 'coupon-1', promotionId: 'promotion-1' });
+        (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue({ id: 'already-redeemed' });
+        (billingService.getSubscriptionInfo as jest.Mock).mockResolvedValue({ effectivePlanType: PlanType.PRO });
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.couponRedemption.create).not.toHaveBeenCalled();
+        expect(prisma.coupon.update).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('invoice.paid', () => {
+      it('records the invoice, refreshes the period and emails a receipt', async () => {
+        const periodStart = new Date('2026-01-01T00:00:00.000Z');
+        const periodEnd = new Date('2026-02-01T00:00:00.000Z');
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_2',
+          type: 'invoice.paid',
+          userId: 'user-1',
+          invoice: {
+            providerInvoiceId: 'in_1',
+            amount: 29.9,
+            currency: 'BRL',
+            hostedInvoiceUrl: 'https://invoice.test/in_1',
+            periodStart,
+            periodEnd,
+          },
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-2' });
+        (prisma.invoice.create as jest.Mock).mockResolvedValue({});
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ id: 'sub-1' });
+        (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.invoice.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({ userId: 'user-1', providerInvoiceId: 'in_1', status: 'PAID' }),
+        });
+        expect(prisma.userSubscription.update).toHaveBeenCalledWith({
+          where: { userId: 'user-1' },
+          data: { status: SubscriptionStatus.ACTIVE, currentPeriodEnd: periodEnd },
+        });
+        expect(notifyUser).toHaveBeenCalledWith('user-1', expect.objectContaining({
+          templateKey: 'payment-confirmed',
+          idempotencyKey: 'payment-confirmed:in_1',
+        }));
+      });
+
+      it('records the invoice without touching the subscription when none exists locally yet', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_5',
+          type: 'invoice.paid',
+          userId: 'user-1',
+          invoice: {
+            providerInvoiceId: 'in_2',
+            amount: 29.9,
+            currency: 'BRL',
+            periodStart: new Date('2026-01-01T00:00:00.000Z'),
+            periodEnd: new Date('2026-02-01T00:00:00.000Z'),
+          },
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-5' });
+        (prisma.invoice.create as jest.Mock).mockResolvedValue({});
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.userSubscription.update).not.toHaveBeenCalled();
+        // notifyUser ainda dispara (resolve o usuário/canais sozinho, com fallback silencioso
+        // caso o usuário não exista no auth-service — coberto em notify-user.test.ts).
+        expect(notifyUser).toHaveBeenCalledWith('user-1', expect.objectContaining({
+          templateKey: 'payment-confirmed',
+          idempotencyKey: 'payment-confirmed:in_2',
+        }));
+      });
+    });
+
+    describe('payment.failed', () => {
+      it('marks the subscription PAST_DUE and emails the user', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_3',
+          type: 'payment.failed',
+          userId: 'user-1',
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-3' });
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ id: 'sub-1' });
+        (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.userSubscription.update).toHaveBeenCalledWith({
+          where: { userId: 'user-1' },
+          data: { status: SubscriptionStatus.PAST_DUE },
+        });
+        expect(notifyUser).toHaveBeenCalledWith('user-1', expect.objectContaining({
+          templateKey: 'payment-failed',
+        }));
+      });
+
+      it('is a no-op locally when there is no subscription', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_6',
+          type: 'payment.failed',
+          userId: 'user-1',
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-6' });
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.userSubscription.update).not.toHaveBeenCalled();
+        // notifyUser ainda dispara (resolve o usuário/canais sozinho, com fallback silencioso
+        // caso o usuário não exista no auth-service — coberto em notify-user.test.ts).
+        expect(notifyUser).toHaveBeenCalledWith('user-1', expect.objectContaining({
+          templateKey: 'payment-failed',
+        }));
+      });
+    });
+
+    describe('subscription.canceled', () => {
+      it('downgrades the user to FREE and publishes the plan update', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_4',
+          type: 'subscription.canceled',
+          userId: 'user-1',
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-4' });
+        (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-free', type: PlanType.FREE });
+        (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.userSubscription.update).toHaveBeenCalledWith({
+          where: { userId: 'user-1' },
+          data: expect.objectContaining({ planId: 'plan-free', status: SubscriptionStatus.ACTIVE, providerSubscriptionId: null }),
+        });
+        expect(publishPlanUpdated).toHaveBeenCalledWith({ userId: 'user-1', newPlanType: PlanType.FREE });
+      });
+
+      it('is a no-op when the FREE plan is not seeded (defensive — should not happen)', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_7',
+          type: 'subscription.canceled',
+          userId: 'user-1',
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-7' });
+        (prisma.plan.findUnique as jest.Mock).mockResolvedValue(null);
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.userSubscription.update).not.toHaveBeenCalled();
+        expect(publishPlanUpdated).not.toHaveBeenCalled();
+      });
+    });
+  });
+});

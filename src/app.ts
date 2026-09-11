@@ -20,6 +20,7 @@ import { requestLoggerPlugin } from './middlewares/request-logger';
 import { billingRoutes } from './modules/billing/billing.routes';
 import { internalAdminRoutes } from './modules/internal-admin/internal-admin.routes';
 import { internalSubscriptionsRoutes } from './modules/internal/internal-subscriptions.routes';
+import { paymentsRoutes } from './modules/payments/payments.routes';
 
 export const app = fastify({
   logger: env.NODE_ENV !== 'test',
@@ -125,6 +126,7 @@ app.get('/health', async () => {
 });
 
 app.register(billingRoutes);
+app.register(paymentsRoutes);
 app.register(internalSubscriptionsRoutes, { prefix: '/internal/subscriptions' });
 app.register(internalAdminRoutes, { prefix: '/internal/admin' });
 

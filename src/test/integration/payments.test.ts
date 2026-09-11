@@ -1,0 +1,506 @@
+import { createHmac } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import type { PrismaClient } from '@prisma/client';
+import {
+  resetIntegrationDatabase,
+  startIntegrationRuntime,
+  stopIntegrationRuntime,
+} from './helpers/runtime';
+import { authHeader, makeUser, seedPlans } from './helpers/auth';
+import {
+  findWiremockRequests,
+  resetWiremock,
+  stubAuthUserById,
+  stubPaymentCheckoutSession,
+} from './helpers/wiremock';
+
+// billing-service não tem cadastro próprio: os usuários vêm do auth-service via JWT.
+const WIREMOCK_URL = process.env.AUTH_SERVICE_URL ?? 'http://localhost:8088';
+const PAYMENT_WEBHOOK_SECRET = 'integration-payment-webhook-secret';
+
+let app: FastifyInstance;
+let prisma: PrismaClient;
+// `env` é o mesmo objeto singleton usado por billing.service.ts/payment.service.ts —
+// mutá-lo em runtime liga/desliga a feature flag sem precisar de uma segunda instância
+// de app/PrismaClient (duas instâncias de PrismaClient no mesmo processo colidem no
+// engine WASM do Prisma 7 — "memory access out of bounds" — então uma única instância
+// compartilhada, com o flag alternado nos describes, é o caminho seguro aqui).
+let env: typeof import('../../config/env')['env'];
+
+function signStripeWebhook(rawBody: string, secret = PAYMENT_WEBHOOK_SECRET): string {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
+  return `t=${timestamp},v1=${signature}`;
+}
+
+async function stubCancelSubscription(): Promise<void> {
+  await fetch(`${WIREMOCK_URL}/__admin/mappings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      request: { method: 'POST', urlPathPattern: '/v1/subscriptions/.*' },
+      response: { status: 200, headers: { 'Content-Type': 'application/json' }, jsonBody: {} },
+    }),
+  });
+}
+
+beforeAll(async () => {
+  ({ app, prisma } = await startIntegrationRuntime());
+  ({ env } = await import('../../config/env'));
+});
+
+afterAll(async () => {
+  env.PAYMENTS_ENABLED = false;
+  await stopIntegrationRuntime();
+});
+
+beforeEach(async () => {
+  await resetIntegrationDatabase(prisma);
+  await resetWiremock(WIREMOCK_URL);
+});
+
+describe('Jornada: billing real desligado (comportamento padrão inalterado)', () => {
+  it('reporta paymentsEnabled=false na configuração pública', async () => {
+    const res = await app.inject({ method: 'GET', url: '/billing/config' });
+    expect(res.json()).toEqual({ paymentsEnabled: false, provider: 'stripe' });
+  });
+
+  it('bloqueia o checkout com 409 quando PAYMENTS_ENABLED=false', async () => {
+    await seedPlans(prisma);
+    const user = makeUser(app);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/subscriptions/checkout',
+      headers: authHeader(user.token),
+      payload: { planType: 'PRO' },
+    });
+
+    expect(res.statusCode).toBe(409);
+  });
+
+  it('continua trocando de plano instantaneamente pela rota legada', async () => {
+    await seedPlans(prisma);
+    const user = makeUser(app);
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/subscriptions/me/plan',
+      headers: authHeader(user.token),
+      payload: { planType: 'PRO' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ planType: 'PRO' });
+  });
+});
+
+describe('Jornada: billing real ligado', () => {
+  beforeAll(() => {
+    env.PAYMENTS_ENABLED = true;
+    env.PAYMENT_PROVIDER = 'stripe';
+    env.PAYMENT_API_BASE_URL = WIREMOCK_URL;
+    env.PAYMENT_API_KEY = 'integration-payment-api-key';
+    env.PAYMENT_WEBHOOK_SECRET = PAYMENT_WEBHOOK_SECRET;
+    env.PAYMENT_SUCCESS_URL = 'http://localhost:8080/settings?checkout=success';
+    env.PAYMENT_CANCEL_URL = 'http://localhost:8080/settings?checkout=cancel';
+  });
+
+  afterAll(() => {
+    env.PAYMENTS_ENABLED = false;
+  });
+
+  describe('checkout', () => {
+    it('bloqueia upgrade pago pela rota legada com 402 checkoutRequired', async () => {
+      await seedPlans(prisma);
+      const user = makeUser(app);
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: '/subscriptions/me/plan',
+        headers: authHeader(user.token),
+        payload: { planType: 'PRO' },
+      });
+
+      expect(res.statusCode).toBe(402);
+      expect(res.json()).toMatchObject({ checkoutRequired: true });
+    });
+
+    it('cria a sessão de checkout no gateway e persiste o CheckoutSession pendente', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await stubAuthUserById(WIREMOCK_URL, {
+        id: user.userId,
+        email: user.email,
+        deletedAt: null,
+        purgeScheduledAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      await stubPaymentCheckoutSession(WIREMOCK_URL, { id: 'cs_test_1', url: 'https://checkout.stripe.test/cs_test_1' });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/subscriptions/checkout',
+        headers: authHeader(user.token),
+        payload: { planType: 'PRO' },
+      });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toEqual({ checkoutUrl: 'https://checkout.stripe.test/cs_test_1' });
+
+      const requests = await findWiremockRequests(WIREMOCK_URL, '/v1/checkout/sessions');
+      expect(requests).toHaveLength(1);
+      expect(requests[0].request.body).toContain('client_reference_id=' + user.userId);
+      expect(requests[0].request.body).toContain('unit_amount%5D=1990');
+
+      const session = await prisma.checkoutSession.findUnique({ where: { providerSessionId: 'cs_test_1' } });
+      expect(session).toMatchObject({ userId: user.userId, planId: plans.pro, status: 'PENDING' });
+      expect(Number(session?.amount)).toBe(19.9);
+    });
+
+    it('aplica o desconto do cupom no valor enviado ao gateway', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await stubAuthUserById(WIREMOCK_URL, {
+        id: user.userId,
+        email: user.email,
+        deletedAt: null,
+        purgeScheduledAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      await stubPaymentCheckoutSession(WIREMOCK_URL, { id: 'cs_test_2', url: 'https://checkout.stripe.test/cs_test_2' });
+
+      const promotion = await prisma.promotion.create({
+        data: {
+          name: '20% OFF',
+          discountType: 'PERCENTAGE',
+          discountValue: 20,
+          status: 'ACTIVE',
+          startsAt: new Date(Date.now() - 1000),
+          createdByAdminId: '00000000-0000-4000-8000-000000000000',
+        },
+      });
+      await prisma.coupon.create({ data: { promotionId: promotion.id, code: 'SAVE20' } });
+
+      // Plano PRO = 19.9; 20% de desconto = 3.98; valor final = 15.92 (=1592 centavos).
+      const res = await app.inject({
+        method: 'POST',
+        url: '/subscriptions/checkout',
+        headers: authHeader(user.token),
+        payload: { planType: 'PRO', couponCode: 'save20' },
+      });
+
+      expect(res.statusCode).toBe(201);
+
+      const requests = await findWiremockRequests(WIREMOCK_URL, '/v1/checkout/sessions');
+      expect(requests[0].request.body).toContain('unit_amount%5D=1592');
+
+      const session = await prisma.checkoutSession.findUnique({ where: { providerSessionId: 'cs_test_2' } });
+      expect(session).toMatchObject({ couponCode: 'SAVE20', planId: plans.pro });
+      expect(Number(session?.amount)).toBe(15.92);
+      expect(Number(session?.discountAmount)).toBe(3.98);
+    });
+
+    it('rejeita cupom inválido sem chamar o gateway', async () => {
+      await seedPlans(prisma);
+      const user = makeUser(app);
+      await stubAuthUserById(WIREMOCK_URL, {
+        id: user.userId,
+        email: user.email,
+        deletedAt: null,
+        purgeScheduledAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/subscriptions/checkout',
+        headers: authHeader(user.token),
+        payload: { planType: 'PRO', couponCode: 'NOPE' },
+      });
+
+      expect(res.statusCode).toBe(404);
+      const requests = await findWiremockRequests(WIREMOCK_URL, '/v1/checkout/sessions');
+      expect(requests).toHaveLength(0);
+    });
+  });
+
+  describe('webhook do gateway de pagamento', () => {
+    it('rejeita um webhook com assinatura inválida sem persistir nada', async () => {
+      const rawBody = JSON.stringify({ id: 'evt_bad', type: 'checkout.session.completed', data: { object: {} } });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/webhooks/payments',
+        headers: { 'content-type': 'application/json', 'stripe-signature': 't=1,v1=deadbeef' },
+        payload: rawBody,
+      });
+
+      expect(res.statusCode).toBe(401);
+      expect(await prisma.paymentEvent.count()).toBe(0);
+    });
+
+    it('checkout.completed ativa o plano e sincroniza o entitlement do usuário', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await prisma.checkoutSession.create({
+        data: {
+          userId: user.userId,
+          planId: plans.family,
+          provider: 'stripe',
+          providerSessionId: 'cs_webhook_1',
+          status: 'PENDING',
+          amount: 29.9,
+          checkoutUrl: 'https://checkout.stripe.test/cs_webhook_1',
+          expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+        },
+      });
+
+      const rawBody = JSON.stringify({
+        id: 'evt_checkout_1',
+        type: 'checkout.session.completed',
+        data: {
+          object: {
+            id: 'cs_webhook_1',
+            client_reference_id: user.userId,
+            customer: 'cus_test_1',
+            subscription: 'sub_test_1',
+          },
+        },
+      });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/webhooks/payments',
+        headers: { 'content-type': 'application/json', 'stripe-signature': signStripeWebhook(rawBody) },
+        payload: rawBody,
+      });
+
+      expect(res.statusCode).toBe(200);
+
+      const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+      expect(subscription).toMatchObject({
+        planId: plans.family,
+        status: 'ACTIVE',
+        provider: 'stripe',
+        providerCustomerId: 'cus_test_1',
+        providerSubscriptionId: 'sub_test_1',
+      });
+
+      const checkoutSession = await prisma.checkoutSession.findUnique({ where: { providerSessionId: 'cs_webhook_1' } });
+      expect(checkoutSession?.status).toBe('COMPLETED');
+
+      const familyGroup = await prisma.familyGroup.findUnique({ where: { ownerId: user.userId } });
+      expect(familyGroup).not.toBeNull();
+
+      const me = await app.inject({
+        method: 'GET',
+        url: '/subscriptions/me',
+        headers: authHeader(user.token),
+      });
+      expect(me.json()).toMatchObject({ planType: 'FAMILY', effectivePlanType: 'FAMILY' });
+    });
+
+    it('reentrega do mesmo evento é idempotente (no-op)', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await prisma.checkoutSession.create({
+        data: {
+          userId: user.userId,
+          planId: plans.pro,
+          provider: 'stripe',
+          providerSessionId: 'cs_webhook_2',
+          status: 'PENDING',
+          amount: 19.9,
+          checkoutUrl: 'https://checkout.stripe.test/cs_webhook_2',
+          expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+        },
+      });
+
+      const rawBody = JSON.stringify({
+        id: 'evt_checkout_2',
+        type: 'checkout.session.completed',
+        data: { object: { id: 'cs_webhook_2', client_reference_id: user.userId, subscription: 'sub_test_2' } },
+      });
+      const signature = signStripeWebhook(rawBody);
+
+      const first = await app.inject({
+        method: 'POST',
+        url: '/webhooks/payments',
+        headers: { 'content-type': 'application/json', 'stripe-signature': signature },
+        payload: rawBody,
+      });
+      const second = await app.inject({
+        method: 'POST',
+        url: '/webhooks/payments',
+        headers: { 'content-type': 'application/json', 'stripe-signature': signature },
+        payload: rawBody,
+      });
+
+      expect(first.statusCode).toBe(200);
+      expect(second.statusCode).toBe(200);
+      expect(await prisma.paymentEvent.count({ where: { providerEventId: 'evt_checkout_2' } })).toBe(1);
+    });
+
+    it('invoice.paid registra a fatura, atualiza o período e envia o e-mail de recibo', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await stubAuthUserById(WIREMOCK_URL, {
+        id: user.userId,
+        email: user.email,
+        deletedAt: null,
+        purgeScheduledAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      await prisma.userSubscription.create({
+        data: { userId: user.userId, planId: plans.pro, status: 'ACTIVE', provider: 'stripe', providerSubscriptionId: 'sub_test_3' },
+      });
+
+      const periodStart = Math.floor(Date.now() / 1000);
+      const periodEnd = periodStart + 30 * 24 * 60 * 60;
+      const rawBody = JSON.stringify({
+        id: 'evt_invoice_1',
+        type: 'invoice.paid',
+        data: {
+          object: {
+            id: 'in_test_1',
+            subscription: 'sub_test_3',
+            amount_paid: 1990,
+            currency: 'brl',
+            hosted_invoice_url: 'https://invoice.stripe.test/in_test_1',
+            period_start: periodStart,
+            period_end: periodEnd,
+            metadata: { userId: user.userId },
+          },
+        },
+      });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/webhooks/payments',
+        headers: { 'content-type': 'application/json', 'stripe-signature': signStripeWebhook(rawBody) },
+        payload: rawBody,
+      });
+
+      expect(res.statusCode).toBe(200);
+
+      const invoice = await prisma.invoice.findUnique({ where: { providerInvoiceId: 'in_test_1' } });
+      expect(invoice).toMatchObject({ userId: user.userId, currency: 'BRL', status: 'PAID' });
+      expect(Number(invoice?.amount)).toBe(19.9);
+
+      const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+      expect(subscription?.currentPeriodEnd?.toISOString()).toBe(new Date(periodEnd * 1000).toISOString());
+
+      const notifications = await findWiremockRequests(WIREMOCK_URL, '/internal/notifications');
+      const paymentEmail = notifications.find((r) => r.request.bodyAsJson?.templateKey === 'payment-confirmed');
+      expect(paymentEmail).toBeDefined();
+    });
+
+    it('payment.failed marca a assinatura como PAST_DUE', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await stubAuthUserById(WIREMOCK_URL, {
+        id: user.userId,
+        email: user.email,
+        deletedAt: null,
+        purgeScheduledAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      await prisma.userSubscription.create({
+        data: { userId: user.userId, planId: plans.pro, status: 'ACTIVE', provider: 'stripe', providerSubscriptionId: 'sub_test_4' },
+      });
+
+      const rawBody = JSON.stringify({
+        id: 'evt_failed_1',
+        type: 'invoice.payment_failed',
+        data: { object: { subscription: 'sub_test_4', metadata: { userId: user.userId } } },
+      });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/webhooks/payments',
+        headers: { 'content-type': 'application/json', 'stripe-signature': signStripeWebhook(rawBody) },
+        payload: rawBody,
+      });
+
+      expect(res.statusCode).toBe(200);
+      const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+      expect(subscription?.status).toBe('PAST_DUE');
+    });
+
+    it('subscription.canceled rebaixa o usuário para FREE', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await prisma.userSubscription.create({
+        data: { userId: user.userId, planId: plans.pro, status: 'ACTIVE', provider: 'stripe', providerSubscriptionId: 'sub_test_5' },
+      });
+
+      const rawBody = JSON.stringify({
+        id: 'evt_canceled_1',
+        type: 'customer.subscription.deleted',
+        data: { object: { id: 'sub_test_5', metadata: { userId: user.userId } } },
+      });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/webhooks/payments',
+        headers: { 'content-type': 'application/json', 'stripe-signature': signStripeWebhook(rawBody) },
+        payload: rawBody,
+      });
+
+      expect(res.statusCode).toBe(200);
+
+      const me = await app.inject({ method: 'GET', url: '/subscriptions/me', headers: authHeader(user.token) });
+      expect(me.json()).toMatchObject({ planType: 'FREE', effectivePlanType: 'FREE' });
+    });
+  });
+
+  describe('cancelamento de assinatura pelo usuário', () => {
+    it('agenda o cancelamento para o fim do período vigente', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await prisma.userSubscription.create({
+        data: { userId: user.userId, planId: plans.pro, status: 'ACTIVE', provider: 'stripe', providerSubscriptionId: 'sub_test_6' },
+      });
+      await stubCancelSubscription();
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/subscriptions/me/cancel',
+        headers: authHeader(user.token),
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ cancelAtPeriodEnd: true });
+
+      const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+      expect(subscription?.cancelAtPeriodEnd).toBe(true);
+    });
+
+    it('retorna 409 quando a assinatura não está vinculada a um gateway', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await prisma.userSubscription.create({ data: { userId: user.userId, planId: plans.pro, status: 'ACTIVE' } });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/subscriptions/me/cancel',
+        headers: authHeader(user.token),
+      });
+
+      expect(res.statusCode).toBe(409);
+    });
+  });
+
+  describe('configuração pública de billing', () => {
+    it('reporta paymentsEnabled=true enquanto a flag estiver ligada', async () => {
+      const res = await app.inject({ method: 'GET', url: '/billing/config' });
+      expect(res.json()).toEqual({ paymentsEnabled: true, provider: 'stripe' });
+    });
+  });
+});

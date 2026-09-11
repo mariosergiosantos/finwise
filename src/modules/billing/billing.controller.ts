@@ -50,6 +50,13 @@ export class BillingController {
       return reply.status(404).send({ message: 'Plano não encontrado.' });
     }
 
+    if ('checkoutRequired' in result) {
+      return reply.status(402).send({
+        message: 'Planos pagos exigem checkout. Use POST /subscriptions/checkout.',
+        checkoutRequired: true,
+      });
+    }
+
     return reply.send(result.userResponse);
   }
 

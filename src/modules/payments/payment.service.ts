@@ -1,0 +1,467 @@
+import { PlanType, SubscriptionStatus } from '@prisma/client';
+import { env } from '../../config/env';
+import { getInternalUserById } from '../../lib/auth-service.client';
+import { evaluateCouponEligibility } from '../../lib/coupon-eligibility';
+import { publishPlanUpdated } from '../../lib/events';
+import { notifyUser } from '../../lib/notify-user';
+import { getPaymentProvider } from '../../lib/payments/provider-factory';
+import type { PaymentWebhookEvent } from '../../lib/payments/payment-provider.interface';
+import { prisma } from '../../lib/prisma';
+import { billingService } from '../billing/billing.service';
+
+const CHECKOUT_EXPIRATION_MS = 30 * 60 * 1000;
+// Fallback quando o provider não informa o fim do período de cobrança (não deveria
+// acontecer nos eventos que tratamos, mas evita deixar currentPeriodEnd em branco).
+const DEFAULT_PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
+
+export interface BillingConfig {
+  paymentsEnabled: boolean;
+  provider: 'stripe' | 'mercadopago';
+}
+
+export interface InvoiceView {
+  id: string;
+  provider: string;
+  amount: number;
+  currency: string;
+  status: string;
+  paidAt: string | null;
+  periodStart: string;
+  periodEnd: string;
+  hostedInvoiceUrl: string | null;
+}
+
+export type CreateCheckoutResult =
+  | { success: true; checkoutUrl: string }
+  | { success: false; statusCode: number; reason: string };
+
+export type CancelSubscriptionResult =
+  | { success: true; cancelAtPeriodEnd: boolean }
+  | { success: false; statusCode: number; reason: string };
+
+function isUniqueConstraintError(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && (err as { code?: string }).code === 'P2002');
+}
+
+export class PaymentService {
+  getConfig(): BillingConfig {
+    return { paymentsEnabled: env.PAYMENTS_ENABLED, provider: env.PAYMENT_PROVIDER };
+  }
+
+  async createCheckout(
+    userId: string,
+    planType: PlanType,
+    couponCode?: string,
+  ): Promise<CreateCheckoutResult> {
+    if (!env.PAYMENTS_ENABLED) {
+      return { success: false, statusCode: 409, reason: 'Pagamentos não estão habilitados neste ambiente.' };
+    }
+
+    if (planType === PlanType.FREE) {
+      return { success: false, statusCode: 400, reason: 'O plano Gratuito não requer checkout.' };
+    }
+
+    const plan = await prisma.plan.findUnique({ where: { type: planType } });
+    if (!plan || !plan.isActive) {
+      return { success: false, statusCode: 404, reason: 'Plano não encontrado.' };
+    }
+
+    const user = await getInternalUserById(userId);
+    if (!user?.email) {
+      return { success: false, statusCode: 404, reason: 'Usuário não encontrado.' };
+    }
+
+    let amount = Number(plan.price);
+    let discountAmount: number | undefined;
+    let normalizedCouponCode: string | undefined;
+
+    if (couponCode) {
+      const normalized = couponCode.trim().toUpperCase();
+      const coupon = await prisma.coupon.findUnique({
+        where: { code: normalized },
+        include: { promotion: true },
+      });
+      const alreadyRedeemed = coupon
+        ? await prisma.couponRedemption.findUnique({
+            where: { couponId_userId: { couponId: coupon.id, userId } },
+          })
+        : null;
+
+      const eligibility = evaluateCouponEligibility(coupon, Boolean(alreadyRedeemed), {
+        userId,
+        planId: plan.id,
+        planPrice: amount,
+      });
+
+      if (!eligibility.success) {
+        return { success: false, statusCode: eligibility.statusCode, reason: eligibility.reason };
+      }
+
+      discountAmount = eligibility.discountAmount;
+      amount = Math.max(0, Math.round((amount - discountAmount) * 100) / 100);
+      normalizedCouponCode = normalized;
+    }
+
+    const provider = getPaymentProvider();
+    const { providerSessionId, checkoutUrl } = await provider.createCheckoutSession({
+      userId,
+      userEmail: user.email,
+      planType,
+      planName: plan.name,
+      amount,
+      currency: 'BRL',
+      successUrl: env.PAYMENT_SUCCESS_URL,
+      cancelUrl: env.PAYMENT_CANCEL_URL,
+    });
+
+    await prisma.checkoutSession.create({
+      data: {
+        userId,
+        planId: plan.id,
+        provider: provider.name,
+        providerSessionId,
+        status: 'PENDING',
+        amount,
+        discountAmount,
+        couponCode: normalizedCouponCode,
+        checkoutUrl,
+        expiresAt: new Date(Date.now() + CHECKOUT_EXPIRATION_MS),
+      },
+    });
+
+    return { success: true, checkoutUrl };
+  }
+
+  async getInvoices(userId: string): Promise<InvoiceView[]> {
+    const invoices = await prisma.invoice.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return invoices.map((invoice) => ({
+      id: invoice.id,
+      provider: invoice.provider,
+      amount: Number(invoice.amount),
+      currency: invoice.currency,
+      status: invoice.status,
+      paidAt: invoice.paidAt?.toISOString() ?? null,
+      periodStart: invoice.periodStart.toISOString(),
+      periodEnd: invoice.periodEnd.toISOString(),
+      hostedInvoiceUrl: invoice.hostedInvoiceUrl,
+    }));
+  }
+
+  async cancelSubscription(userId: string): Promise<CancelSubscriptionResult> {
+    const subscription = await prisma.userSubscription.findUnique({ where: { userId } });
+
+    if (!subscription) {
+      return { success: false, statusCode: 404, reason: 'Assinatura não encontrada.' };
+    }
+
+    if (!subscription.providerSubscriptionId) {
+      return {
+        success: false,
+        statusCode: 409,
+        reason: 'Esta assinatura não está vinculada a um gateway de pagamento.',
+      };
+    }
+
+    const provider = getPaymentProvider();
+    await provider.cancelSubscription(subscription.providerSubscriptionId, true);
+
+    await prisma.userSubscription.update({
+      where: { userId },
+      data: { cancelAtPeriodEnd: true },
+    });
+
+    await billingService.invalidateCache(userId);
+
+    return { success: true, cancelAtPeriodEnd: true };
+  }
+
+  /**
+   * Processa um webhook já com assinatura validada pelo provider. Retorna o status HTTP a
+   * responder: 200 mesmo em reentrega (idempotente via `PaymentEvent.providerEventId`
+   * único) ou em evento fora do nosso domínio (`type === 'unknown'`).
+   */
+  async handleWebhook(rawBody: string, headers: Record<string, string | undefined>): Promise<{ statusCode: number }> {
+    const provider = getPaymentProvider();
+    const event = await provider.verifyAndParseWebhook(rawBody, headers);
+
+    if (!event) {
+      return { statusCode: 401 };
+    }
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(rawBody);
+    } catch {
+      payload = { raw: rawBody };
+    }
+
+    let paymentEventId: string;
+    try {
+      const created = await prisma.paymentEvent.create({
+        data: {
+          provider: provider.name,
+          providerEventId: event.providerEventId,
+          type: event.type,
+          payload: payload as any,
+          status: 'RECEIVED',
+        },
+      });
+      paymentEventId = created.id;
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        // Reentrega do mesmo evento — já processado (ou em processamento). No-op idempotente.
+        return { statusCode: 200 };
+      }
+      throw err;
+    }
+
+    if (event.type === 'unknown' || !event.userId) {
+      await prisma.paymentEvent.update({
+        where: { id: paymentEventId },
+        data: { status: 'IGNORED', processedAt: new Date() },
+      });
+      return { statusCode: 200 };
+    }
+
+    try {
+      await this.applyEvent(event, provider.name);
+      await prisma.paymentEvent.update({
+        where: { id: paymentEventId },
+        data: { status: 'PROCESSED', processedAt: new Date() },
+      });
+    } catch (err) {
+      await prisma.paymentEvent.update({
+        where: { id: paymentEventId },
+        data: {
+          status: 'FAILED',
+          processedAt: new Date(),
+          error: err instanceof Error ? err.message : String(err),
+        },
+      });
+      throw err;
+    }
+
+    return { statusCode: 200 };
+  }
+
+  // `handleWebhook` já filtra `type === 'unknown'` antes de chamar este método, mas
+  // `PaymentWebhookEvent` é uma interface única (não uma union discriminada por variante),
+  // então o TypeScript não consegue provar essa exaustividade sozinho — o `default` abaixo
+  // é inalcançável em runtime, mantido só para satisfazer o compilador sem um cast.
+  private async applyEvent(event: PaymentWebhookEvent, providerName: string): Promise<void> {
+    switch (event.type) {
+      case 'checkout.completed':
+        await this.handleCheckoutCompleted(event, providerName);
+        return;
+      case 'invoice.paid':
+        await this.handleInvoicePaid(event, providerName);
+        return;
+      case 'payment.failed':
+        await this.handlePaymentFailed(event);
+        return;
+      case 'subscription.canceled':
+        await this.handleSubscriptionCanceled(event);
+        return;
+      /* istanbul ignore next -- inalcançável: handleWebhook já filtrou 'unknown' antes de chamar applyEvent */
+      default:
+        return;
+    }
+  }
+
+  /**
+   * O checkout concluído ativa o acesso ao plano imediatamente — não espera a primeira
+   * fatura (`invoice.paid`), que normalmente chega logo em seguida e é quem envia o
+   * recibo por e-mail. Redime o cupom aqui (não na criação do checkout): só faz sentido
+   * consumir o cupom quando o pagamento de fato aconteceu.
+   */
+  private async handleCheckoutCompleted(event: PaymentWebhookEvent, providerName: string): Promise<void> {
+    if (!event.userId || !event.providerSessionId) return;
+
+    const checkoutSession = await prisma.checkoutSession.findUnique({
+      where: { providerSessionId: event.providerSessionId },
+      include: { plan: true },
+    });
+
+    if (!checkoutSession) {
+      throw new Error(`CheckoutSession não encontrado para providerSessionId=${event.providerSessionId}`);
+    }
+
+    const existingSubscription = await prisma.userSubscription.findUnique({
+      where: { userId: event.userId },
+      select: { hadTrial: true, status: true },
+    });
+
+    const hadTrial = Boolean(
+      existingSubscription?.hadTrial || existingSubscription?.status === SubscriptionStatus.TRIAL,
+    );
+
+    const currentPeriodEnd = event.periodEnd ?? new Date(Date.now() + DEFAULT_PERIOD_MS);
+
+    await prisma.userSubscription.upsert({
+      where: { userId: event.userId },
+      create: {
+        userId: event.userId,
+        planId: checkoutSession.planId,
+        status: SubscriptionStatus.ACTIVE,
+        trialEndsAt: null,
+        hadTrial,
+        provider: providerName,
+        providerCustomerId: event.providerCustomerId,
+        providerSubscriptionId: event.providerSubscriptionId,
+        currentPeriodEnd,
+        cancelAtPeriodEnd: false,
+      },
+      update: {
+        planId: checkoutSession.planId,
+        status: SubscriptionStatus.ACTIVE,
+        trialEndsAt: null,
+        hadTrial,
+        provider: providerName,
+        providerCustomerId: event.providerCustomerId,
+        providerSubscriptionId: event.providerSubscriptionId,
+        currentPeriodEnd,
+        cancelAtPeriodEnd: false,
+      },
+    });
+
+    if (checkoutSession.plan.type === PlanType.FAMILY) {
+      await prisma.familyGroup.upsert({
+        where: { ownerId: event.userId },
+        create: { ownerId: event.userId, maxMembers: 4 },
+        update: { maxMembers: 4 },
+      });
+    }
+
+    await prisma.checkoutSession.update({
+      where: { id: checkoutSession.id },
+      data: { status: 'COMPLETED' },
+    });
+
+    if (checkoutSession.couponCode) {
+      await this.redeemCoupon(event.userId, checkoutSession.couponCode, checkoutSession.id, Number(checkoutSession.discountAmount ?? 0));
+    }
+
+    await billingService.invalidateCache(event.userId);
+    const info = await billingService.getSubscriptionInfo(event.userId);
+    await publishPlanUpdated({ userId: event.userId, newPlanType: info.effectivePlanType });
+  }
+
+  private async redeemCoupon(
+    userId: string,
+    couponCode: string,
+    subscriptionId: string,
+    discountAmount: number,
+  ): Promise<void> {
+    const coupon = await prisma.coupon.findUnique({ where: { code: couponCode } });
+    if (!coupon) return;
+
+    const alreadyRedeemed = await prisma.couponRedemption.findUnique({
+      where: { couponId_userId: { couponId: coupon.id, userId } },
+    });
+    if (alreadyRedeemed) return;
+
+    await prisma.couponRedemption.create({
+      data: { couponId: coupon.id, userId, subscriptionId, discountAmount },
+    });
+
+    await Promise.all([
+      prisma.coupon.update({ where: { id: coupon.id }, data: { currentUses: { increment: 1 } } }),
+      prisma.promotion.update({
+        where: { id: coupon.promotionId },
+        data: { currentRedemptions: { increment: 1 } },
+      }),
+    ]);
+  }
+
+  /** Fatura paga (primeira ou renovação): registra o recibo e mantém o período em dia. */
+  private async handleInvoicePaid(event: PaymentWebhookEvent, providerName: string): Promise<void> {
+    if (!event.userId || !event.invoice) return;
+
+    await prisma.invoice.create({
+      data: {
+        userId: event.userId,
+        provider: providerName,
+        providerInvoiceId: event.invoice.providerInvoiceId,
+        amount: event.invoice.amount,
+        currency: event.invoice.currency,
+        status: 'PAID',
+        paidAt: new Date(),
+        periodStart: event.invoice.periodStart,
+        periodEnd: event.invoice.periodEnd,
+        hostedInvoiceUrl: event.invoice.hostedInvoiceUrl,
+      },
+    });
+
+    const subscription = await prisma.userSubscription.findUnique({ where: { userId: event.userId } });
+    if (subscription) {
+      await prisma.userSubscription.update({
+        where: { userId: event.userId },
+        data: { status: SubscriptionStatus.ACTIVE, currentPeriodEnd: event.invoice.periodEnd },
+      });
+      await billingService.invalidateCache(event.userId);
+    }
+
+    await notifyUser(event.userId, {
+      templateKey: 'payment-confirmed',
+      templateData: {
+        amount: event.invoice.amount,
+        currency: event.invoice.currency,
+        periodEnd: event.invoice.periodEnd.toISOString(),
+        hostedInvoiceUrl: event.invoice.hostedInvoiceUrl ?? null,
+      },
+      subject: 'Pagamento confirmado — FinWise',
+      fallbackBody: `Recebemos seu pagamento de ${event.invoice.currency} ${event.invoice.amount.toFixed(2)}.`,
+      idempotencyKey: `payment-confirmed:${event.invoice.providerInvoiceId}`,
+    });
+  }
+
+  private async handlePaymentFailed(event: PaymentWebhookEvent): Promise<void> {
+    if (!event.userId) return;
+
+    const subscription = await prisma.userSubscription.findUnique({ where: { userId: event.userId } });
+    if (subscription) {
+      await prisma.userSubscription.update({
+        where: { userId: event.userId },
+        data: { status: SubscriptionStatus.PAST_DUE },
+      });
+      await billingService.invalidateCache(event.userId);
+    }
+
+    await notifyUser(event.userId, {
+      templateKey: 'payment-failed',
+      templateData: { eventId: event.providerEventId },
+      subject: 'Não conseguimos processar seu pagamento — FinWise',
+      fallbackBody: 'Houve uma falha ao cobrar sua assinatura. Atualize seu método de pagamento para evitar interrupção do acesso.',
+      idempotencyKey: `payment-failed:${event.providerEventId}`,
+    });
+  }
+
+  private async handleSubscriptionCanceled(event: PaymentWebhookEvent): Promise<void> {
+    if (!event.userId) return;
+
+    const freePlan = await prisma.plan.findUnique({ where: { type: PlanType.FREE } });
+    if (!freePlan) return;
+
+    await prisma.userSubscription.update({
+      where: { userId: event.userId },
+      data: {
+        planId: freePlan.id,
+        status: SubscriptionStatus.ACTIVE,
+        provider: null,
+        providerCustomerId: null,
+        providerSubscriptionId: null,
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+      },
+    });
+
+    await billingService.invalidateCache(event.userId);
+    await publishPlanUpdated({ userId: event.userId, newPlanType: PlanType.FREE });
+  }
+}
+
+export const paymentService = new PaymentService();

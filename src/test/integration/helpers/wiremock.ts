@@ -23,6 +23,9 @@ async function waitForWiremock(baseUrl: string, attempts = 30): Promise<void> {
 export async function resetWiremock(baseUrl: string): Promise<void> {
   await waitForWiremock(baseUrl);
   await fetch(`${baseUrl}/__admin/mappings`, { method: 'DELETE' });
+  // Limpa também o diário de requisições — sem isso, `findWiremockRequests` acumula
+  // chamadas de testes anteriores e um `toHaveLength(0)` num teste posterior falha.
+  await fetch(`${baseUrl}/__admin/requests`, { method: 'DELETE' });
 }
 
 /**
@@ -188,6 +191,38 @@ export async function stubNotificationServiceAccept(baseUrl: string): Promise<vo
   }
 }
 
+/**
+ * Stub do gateway de pagamento (formato Stripe): POST /v1/checkout/sessions sempre aceita
+ * e devolve uma sessão de checkout fixa — suficiente para testar o fluxo de criação de
+ * checkout do billing-service sem depender de uma conta Stripe real.
+ */
+export async function stubPaymentCheckoutSession(
+  baseUrl: string,
+  session: { id: string; url: string },
+): Promise<void> {
+  await waitForWiremock(baseUrl);
+
+  const response = await fetch(`${baseUrl}/__admin/mappings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      request: {
+        method: 'POST',
+        urlPath: '/v1/checkout/sessions',
+      },
+      response: {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+        jsonBody: session,
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`WireMock mapping falhou: ${response.status} ${await response.text()}`);
+  }
+}
+
 export type WiremockRequest = {
   request: {
     url: string;
@@ -202,11 +237,19 @@ export async function findWiremockRequests(baseUrl: string, urlPath: string): Pr
 
   return requests
     .filter((r) => r.request.url === urlPath)
-    .map((r) => ({
-      ...r,
-      request: {
-        ...r.request,
-        bodyAsJson: r.request.body ? JSON.parse(r.request.body) : undefined,
-      },
-    }));
+    .map((r) => {
+      // Nem todo corpo capturado é JSON (ex.: o gateway de pagamento usa
+      // application/x-www-form-urlencoded) — nesse caso `bodyAsJson` fica undefined e o
+      // chamador usa `request.body` como string crua.
+      let bodyAsJson: Record<string, unknown> | undefined;
+      if (r.request.body) {
+        try {
+          bodyAsJson = JSON.parse(r.request.body);
+        } catch {
+          bodyAsJson = undefined;
+        }
+      }
+
+      return { ...r, request: { ...r.request, bodyAsJson } };
+    });
 }

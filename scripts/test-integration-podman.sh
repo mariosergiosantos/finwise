@@ -22,6 +22,13 @@ export NOTIFICATION_SERVICE_URL="http://localhost:8088"
 export JWT_SECRET="integration-jwt-secret-0123456789abcdef"
 export INTERNAL_JWT_SECRET="integration-internal-jwt-secret-0123456789ab"
 export CORS_ORIGIN="*"
+export PAYMENTS_ENABLED=false
+export PAYMENT_PROVIDER=stripe
+export PAYMENT_API_BASE_URL="http://localhost:8088"
+export PAYMENT_API_KEY="integration-payment-api-key"
+export PAYMENT_WEBHOOK_SECRET="integration-payment-webhook-secret"
+export PAYMENT_SUCCESS_URL="http://localhost:8080/settings?checkout=success"
+export PAYMENT_CANCEL_URL="http://localhost:8080/settings?checkout=cancel"
 
 echo "[integration] aplicando migracoes Prisma..."
 npx prisma migrate deploy

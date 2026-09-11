@@ -16,6 +16,13 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
       AUTH_SERVICE_URL: http://host.docker.internal:3001
       NOTIFICATION_SERVICE_URL: http://host.docker.internal:3006
+      PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-stripe}
+      PAYMENT_API_BASE_URL: ${PAYMENT_API_BASE_URL:-https://api.stripe.com}
+      PAYMENT_API_KEY: ${PAYMENT_API_KEY:-}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
+      PAYMENT_SUCCESS_URL: ${PAYMENT_SUCCESS_URL:-http://localhost:8080/settings?checkout=success}
+      PAYMENT_CANCEL_URL: ${PAYMENT_CANCEL_URL:-http://localhost:8080/settings?checkout=cancel}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

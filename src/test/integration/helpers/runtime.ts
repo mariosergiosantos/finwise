@@ -38,13 +38,16 @@ export async function resetIntegrationDatabase(prisma: PrismaClient): Promise<vo
   // Ordem respeitando FKs:
   //   coupon_redemptions -> coupons -> promotions
   //   family_members -> family_groups
-  //   user_subscriptions -> plan_features -> plans
+  //   payment_events / invoices (sem FK) -> checkout_sessions -> user_subscriptions -> plan_features -> plans
   await prisma.$transaction([
     prisma.couponRedemption.deleteMany(),
     prisma.coupon.deleteMany(),
     prisma.promotion.deleteMany(),
     prisma.familyMember.deleteMany(),
     prisma.familyGroup.deleteMany(),
+    prisma.paymentEvent.deleteMany(),
+    prisma.invoice.deleteMany(),
+    prisma.checkoutSession.deleteMany(),
     prisma.userSubscription.deleteMany(),
     prisma.planFeature.deleteMany(),
     prisma.plan.deleteMany(),

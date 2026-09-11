@@ -29,6 +29,13 @@ jest.mock('../../lib/prisma', () => ({
     userSubscription: {
       findUnique: jest.fn(),
       upsert: jest.fn(),
+      findMany: jest.fn(),
+    },
+    paymentEvent: {
+      count: jest.fn(),
+    },
+    invoice: {
+      findMany: jest.fn(),
     },
     $transaction: jest.fn(),
   },
@@ -48,6 +55,7 @@ import { DiscountType, PlanType, PromotionStatus, SubscriptionStatus } from '@pr
 import { publishPlanUpdated } from '../../lib/events';
 import { prisma } from '../../lib/prisma';
 import { redis } from '../../lib/redis';
+import { InternalAdminMetricsService } from './internal-admin-metrics.service';
 import { InternalAdminPlansService } from './internal-admin-plans.service';
 import { InternalAdminPromotionsService } from './internal-admin-promotions.service';
 import { InternalAdminUsersService } from './internal-admin-users.service';
@@ -811,5 +819,157 @@ describe('InternalAdminUsersService', () => {
       statusCode: 422,
       message: 'Este cupom já foi utilizado por este usuário.',
     });
+  });
+});
+
+describe('InternalAdminMetricsService', () => {
+  const service = new InternalAdminMetricsService();
+
+  const makeSubscription = (overrides: Record<string, unknown> = {}) => ({
+    id: 'sub-1',
+    userId: 'user-1',
+    cancelAtPeriodEnd: false,
+    plan: { type: PlanType.PRO, price: { valueOf: () => 29.9 } },
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    jest.useFakeTimers().setSystemTime(new Date('2026-09-15T12:00:00.000Z'));
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('sums MRR only from active, non-FREE subscriptions and queries with the right filter', async () => {
+    (prisma.userSubscription.findMany as jest.Mock)
+      .mockResolvedValueOnce([
+        makeSubscription({ plan: { type: PlanType.PRO, price: { valueOf: () => 29.9 } } }),
+        makeSubscription({ plan: { type: PlanType.FAMILY, price: { valueOf: () => 49.9 } } }),
+      ])
+      .mockResolvedValueOnce([]);
+    (prisma.paymentEvent.count as jest.Mock).mockResolvedValue(0);
+    (prisma.invoice.findMany as jest.Mock).mockResolvedValue([]);
+
+    const result = await service.getMetrics(1);
+
+    expect(result.snapshot.mrr).toBe(79.8);
+    expect(prisma.userSubscription.findMany).toHaveBeenNthCalledWith(1, {
+      where: { status: SubscriptionStatus.ACTIVE, plan: { type: { not: PlanType.FREE } } },
+      include: { plan: true },
+    });
+    expect(prisma.userSubscription.findMany).toHaveBeenNthCalledWith(2, {
+      where: { status: SubscriptionStatus.TRIAL, plan: { type: { not: PlanType.FREE } } },
+      include: { plan: true },
+    });
+  });
+
+  it('breaks down active and trial subscribers by plan type', async () => {
+    (prisma.userSubscription.findMany as jest.Mock)
+      .mockResolvedValueOnce([
+        makeSubscription({ plan: { type: PlanType.PRO, price: { valueOf: () => 29.9 } } }),
+        makeSubscription({ plan: { type: PlanType.PRO, price: { valueOf: () => 29.9 } } }),
+        makeSubscription({ plan: { type: PlanType.FAMILY, price: { valueOf: () => 49.9 } } }),
+        // Não deveria ocorrer na prática (a query já exclui FREE), mas o helper é genérico —
+        // cobre o caminho em que um plano não é nem PRO nem FAMILY.
+        makeSubscription({ plan: { type: PlanType.FREE, price: { valueOf: () => 0 } } }),
+      ])
+      .mockResolvedValueOnce([
+        makeSubscription({ plan: { type: PlanType.FAMILY, price: { valueOf: () => 49.9 } } }),
+      ]);
+    (prisma.paymentEvent.count as jest.Mock).mockResolvedValue(0);
+    (prisma.invoice.findMany as jest.Mock).mockResolvedValue([]);
+
+    const result = await service.getMetrics(1);
+
+    expect(result.snapshot.activeSubscribers).toEqual({ total: 4, pro: 2, family: 1 });
+    expect(result.snapshot.trialSubscribers).toEqual({ total: 1, pro: 0, family: 1 });
+  });
+
+  it('counts scheduled cancellations only among active subscriptions, independent of realized churn', async () => {
+    (prisma.userSubscription.findMany as jest.Mock)
+      .mockResolvedValueOnce([
+        makeSubscription({ cancelAtPeriodEnd: true }),
+        makeSubscription({ cancelAtPeriodEnd: true }),
+        makeSubscription({ cancelAtPeriodEnd: false }),
+      ])
+      .mockResolvedValueOnce([]);
+    (prisma.paymentEvent.count as jest.Mock).mockResolvedValue(5);
+    (prisma.invoice.findMany as jest.Mock).mockResolvedValue([]);
+
+    const result = await service.getMetrics(1);
+
+    expect(result.snapshot.churn.scheduledCancellations).toBe(2);
+    expect(result.snapshot.churn.canceledCount).toBe(5);
+  });
+
+  it('returns null churn rate and LTV when there are no active subscribers', async () => {
+    (prisma.userSubscription.findMany as jest.Mock)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+    (prisma.paymentEvent.count as jest.Mock).mockResolvedValue(0);
+    (prisma.invoice.findMany as jest.Mock).mockResolvedValue([]);
+
+    const result = await service.getMetrics(1);
+
+    expect(result.snapshot.churn.ratePercent).toBeNull();
+    expect(result.snapshot.arpu).toBeNull();
+    expect(result.snapshot.ltv).toBeNull();
+  });
+
+  it('returns null LTV when there are active subscribers but zero churn in the period', async () => {
+    (prisma.userSubscription.findMany as jest.Mock)
+      .mockResolvedValueOnce([makeSubscription()])
+      .mockResolvedValueOnce([]);
+    (prisma.paymentEvent.count as jest.Mock).mockResolvedValue(0);
+    (prisma.invoice.findMany as jest.Mock).mockResolvedValue([]);
+
+    const result = await service.getMetrics(1);
+
+    expect(result.snapshot.churn.ratePercent).toBe(0);
+    expect(result.snapshot.arpu).toBe(29.9);
+    expect(result.snapshot.ltv).toBeNull();
+  });
+
+  it('computes ARPU, churn rate and LTV when there is realized churn', async () => {
+    (prisma.userSubscription.findMany as jest.Mock)
+      .mockResolvedValueOnce([
+        makeSubscription(),
+        makeSubscription(),
+        makeSubscription(),
+        makeSubscription(),
+      ])
+      .mockResolvedValueOnce([]);
+    (prisma.paymentEvent.count as jest.Mock).mockResolvedValue(1);
+    (prisma.invoice.findMany as jest.Mock).mockResolvedValue([]);
+
+    const result = await service.getMetrics(1);
+
+    expect(result.snapshot.arpu).toBe(29.9);
+    expect(result.snapshot.churn.ratePercent).toBe(25);
+    expect(result.snapshot.ltv).toBe(119.6);
+  });
+
+  it('builds a full monthly revenue series with zeroed buckets for months without paid invoices', async () => {
+    (prisma.userSubscription.findMany as jest.Mock)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+    (prisma.paymentEvent.count as jest.Mock).mockResolvedValue(0);
+    (prisma.invoice.findMany as jest.Mock).mockResolvedValue([
+      { amount: { valueOf: () => 100 }, paidAt: new Date('2026-08-10T00:00:00.000Z') },
+      { amount: { valueOf: () => 50 }, paidAt: new Date('2026-08-20T00:00:00.000Z') },
+      { amount: { valueOf: () => 10 }, paidAt: null },
+      // Fora de qualquer bucket do range solicitado (defensivo — a query já filtra por paidAt no range).
+      { amount: { valueOf: () => 999 }, paidAt: new Date('2026-01-05T00:00:00.000Z') },
+    ]);
+
+    const result = await service.getMetrics(3);
+
+    expect(result.revenueByMonth).toEqual([
+      { month: '2026-07', totalPaid: 0, invoiceCount: 0 },
+      { month: '2026-08', totalPaid: 150, invoiceCount: 2 },
+      { month: '2026-09', totalPaid: 0, invoiceCount: 0 },
+    ]);
   });
 });

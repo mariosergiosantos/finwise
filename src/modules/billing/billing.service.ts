@@ -1,16 +1,16 @@
 import {
-  DiscountType,
   FamilyMemberStatus,
   PlanType,
-  PromotionStatus,
   SubscriptionStatus,
 } from '@prisma/client';
 import { getInternalUserByEmail } from '../../lib/auth-service.client';
 import { publishPlanUpdated } from '../../lib/events';
 import { notifyUser } from '../../lib/notify-user';
+import { evaluateCouponEligibility } from '../../lib/coupon-eligibility';
 import type { FeatureKey } from '../../lib/feature-keys';
 import { prisma } from '../../lib/prisma';
 import { redis } from '../../lib/redis';
+import { env } from '../../config/env';
 
 export interface PlanFeatureInfo {
   featureKey: string;
@@ -71,18 +71,6 @@ function buildFreeFallback(overrides?: Partial<SubscriptionInfo>): SubscriptionI
     isFamilyOwner: false,
     ...overrides,
   };
-}
-
-function calculateDiscountAmount(params: {
-  planPrice: number;
-  discountType: DiscountType;
-  discountValue: number;
-}): number {
-  const rawDiscount = params.discountType === DiscountType.PERCENTAGE
-    ? params.planPrice * (params.discountValue / 100)
-    : params.discountValue;
-
-  return Math.max(0, Math.min(params.planPrice, Math.round(rawDiscount * 100) / 100));
 }
 
 export class BillingService {
@@ -206,7 +194,18 @@ export class BillingService {
   async updateCurrentPlan(
     userId: string,
     planType: PlanType,
-  ): Promise<{ userResponse: SubscriptionInfo } | { planNotFound: true }> {
+  ): Promise<
+    | { userResponse: SubscriptionInfo }
+    | { planNotFound: true }
+    | { checkoutRequired: true }
+  > {
+    // Com billing real ligado, planos pagos só podem ser ativados via checkout no gateway
+    // (POST /subscriptions/checkout) — esta rota legada continua valendo só para downgrade
+    // (inclusive para FREE, o que efetivamente cancela a cobrança).
+    if (env.PAYMENTS_ENABLED && planType !== PlanType.FREE) {
+      return { checkoutRequired: true };
+    }
+
     const [plan, existingSubscription] = await Promise.all([
       prisma.plan.findUnique({
         where: { type: planType },
@@ -425,83 +424,21 @@ export class BillingService {
         return { success: false, reason: 'Cupom inválido ou revogado.', statusCode: 404 } as const;
       }
 
-      const now = new Date();
-
-      if (coupon.promotion.status !== PromotionStatus.ACTIVE) {
-        return {
-          success: false,
-          reason: 'A promoção associada ao cupom não está ativa.',
-          statusCode: 422,
-        } as const;
-      }
-
-      if (coupon.promotion.startsAt > now) {
-        return {
-          success: false,
-          reason: 'A promoção ainda não iniciou.',
-          statusCode: 422,
-        } as const;
-      }
-
-      if (coupon.promotion.expiresAt && coupon.promotion.expiresAt < now) {
-        return {
-          success: false,
-          reason: 'A promoção associada ao cupom expirou.',
-          statusCode: 422,
-        } as const;
-      }
-
-      if (coupon.expiresAt && coupon.expiresAt < now) {
-        return { success: false, reason: 'Cupom expirado.', statusCode: 422 } as const;
-      }
-
-      if (coupon.restrictedToUserId && coupon.restrictedToUserId !== userId) {
-        return { success: false, reason: 'Este cupom é nominal.', statusCode: 403 } as const;
-      }
-
-      if (coupon.maxUses !== null && coupon.currentUses >= coupon.maxUses) {
-        return { success: false, reason: 'Cupom sem usos disponíveis.', statusCode: 422 } as const;
-      }
-
-      if (
-        coupon.promotion.maxRedemptions !== null
-        && coupon.promotion.currentRedemptions >= coupon.promotion.maxRedemptions
-      ) {
-        return {
-          success: false,
-          reason: 'A promoção atingiu o limite máximo de resgates.',
-          statusCode: 422,
-        } as const;
-      }
-
-      if (
-        coupon.promotion.applicablePlanId
-        && coupon.promotion.applicablePlanId !== subscription.planId
-      ) {
-        return {
-          success: false,
-          reason: 'Cupom não aplicável ao plano atual.',
-          statusCode: 422,
-        } as const;
-      }
-
       const alreadyRedeemed = await tx.couponRedemption.findUnique({
         where: { couponId_userId: { couponId: coupon.id, userId } },
       });
 
-      if (alreadyRedeemed) {
-        return {
-          success: false,
-          reason: 'Este cupom já foi utilizado por este usuário.',
-          statusCode: 422,
-        } as const;
+      const eligibility = evaluateCouponEligibility(coupon, Boolean(alreadyRedeemed), {
+        userId,
+        planId: subscription.planId,
+        planPrice: Number(subscription.plan.price),
+      });
+
+      if (!eligibility.success) {
+        return eligibility;
       }
 
-      const discountAmount = calculateDiscountAmount({
-        planPrice: Number(subscription.plan.price),
-        discountType: coupon.promotion.discountType,
-        discountValue: Number(coupon.promotion.discountValue),
-      });
+      const { discountAmount } = eligibility;
 
       await tx.couponRedemption.create({
         data: {

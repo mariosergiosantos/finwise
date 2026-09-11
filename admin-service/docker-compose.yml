@@ -1,0 +1,28 @@
+services:
+  admin-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: admin-service
+    environment:
+      NODE_ENV: production
+      PORT: 4001
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET}
+      DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/admin_db
+      REDIS_URL: redis://financas-redis:6379
+      INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
+      BILLING_SERVICE_URL: http://billing-service:3003
+      CORE_FINANCE_SERVICE_URL: http://core-finance-service:3002
+      AUTH_SERVICE_URL: http://auth-service:3001
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "4001:4001"
+    restart: unless-stopped
+    networks:
+      - finwise_net
+
+networks:
+  finwise_net:
+    external: true
+    # Infra compartilhada vem do docker-compose raiz.

@@ -1,0 +1,261 @@
+import type { FastifyInstance } from 'fastify';
+import type { PrismaClient } from '@prisma/client';
+import {
+  resetIntegrationDatabase,
+  startIntegrationRuntime,
+  stopIntegrationRuntime,
+} from './helpers/runtime';
+import { authHeader, makeUser } from './helpers/auth';
+
+let app: FastifyInstance;
+let prisma: PrismaClient;
+
+beforeAll(async () => {
+  ({ app, prisma } = await startIntegrationRuntime());
+});
+
+afterAll(async () => {
+  await stopIntegrationRuntime();
+});
+
+beforeEach(async () => {
+  await resetIntegrationDatabase(prisma);
+});
+
+function financingPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    name: 'Financiamento Apartamento',
+    type: 'real_estate',
+    institution: 'Caixa',
+    total_amount: 300000,
+    outstanding_amount: 300000,
+    monthly_payment: 2500,
+    interest_rate: 9.5,
+    installments_total: 120,
+    installments_paid: 0,
+    start_date: '2026-01-01',
+    ...overrides,
+  };
+}
+
+describe('Jornada: autenticacao de financiamentos', () => {
+  it('rejeita acesso sem token (401)', async () => {
+    const res = await app.inject({ method: 'GET', url: '/financings' });
+    expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('Jornada: CRUD de financiamento', () => {
+  it('cria, busca, lista, atualiza e exclui', async () => {
+    const user = makeUser(app);
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/financings',
+      headers: authHeader(user.token),
+      payload: financingPayload(),
+    });
+    expect(created.statusCode).toBe(201);
+    const body = created.json();
+    expect(body).toMatchObject({
+      name: 'Financiamento Apartamento',
+      type: 'real_estate',
+      totalAmount: 300000,
+      outstandingAmount: 300000,
+      installmentsTotal: 120,
+      installmentsPaid: 0,
+      status: 'active',
+    });
+    const id = body.id;
+
+    const row = await prisma.financing.findUnique({ where: { id } });
+    expect(row?.userId).toBe(user.userId);
+
+    const fetched = await app.inject({
+      method: 'GET',
+      url: `/financings/${id}`,
+      headers: authHeader(user.token),
+    });
+    expect(fetched.statusCode).toBe(200);
+
+    const listed = await app.inject({
+      method: 'GET',
+      url: '/financings',
+      headers: authHeader(user.token),
+    });
+    expect(listed.json().meta.total).toBe(1);
+
+    const updated = await app.inject({
+      method: 'PUT',
+      url: `/financings/${id}`,
+      headers: authHeader(user.token),
+      payload: { monthly_payment: 2600, status: 'cancelled' },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toMatchObject({ monthlyPayment: 2600, status: 'cancelled' });
+
+    const deleted = await app.inject({
+      method: 'DELETE',
+      url: `/financings/${id}`,
+      headers: authHeader(user.token),
+    });
+    expect(deleted.statusCode).toBe(204);
+    expect(await prisma.financing.count({ where: { id } })).toBe(0);
+  });
+
+  it('rejeita corpo invalido (total_amount ausente) com 400', async () => {
+    const user = makeUser(app);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/financings',
+      headers: authHeader(user.token),
+      payload: { name: 'X', type: 'vehicle', monthly_payment: 100, installments_total: 12, start_date: '2026-01-01' },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+});
+
+describe('Jornada: pagamento de parcela', () => {
+  it('paga parcela, reduz saldo devedor e incrementa parcelas pagas', async () => {
+    const user = makeUser(app);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/financings',
+      headers: authHeader(user.token),
+      payload: financingPayload({
+        total_amount: 10000,
+        outstanding_amount: 10000,
+        monthly_payment: 1000,
+        installments_total: 10,
+      }),
+    });
+    const id = created.json().id;
+
+    const paid = await app.inject({
+      method: 'POST',
+      url: `/financings/${id}/pay`,
+      headers: authHeader(user.token),
+    });
+    expect(paid.statusCode).toBe(200);
+    expect(paid.json()).toMatchObject({
+      installmentsPaid: 1,
+      outstandingAmount: 9000,
+      status: 'active',
+    });
+  });
+
+  it('marca como paid_off ao quitar a ultima parcela', async () => {
+    const user = makeUser(app);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/financings',
+      headers: authHeader(user.token),
+      payload: financingPayload({
+        total_amount: 2000,
+        outstanding_amount: 1000,
+        monthly_payment: 1000,
+        installments_total: 2,
+        installments_paid: 1,
+      }),
+    });
+    const id = created.json().id;
+
+    const paid = await app.inject({
+      method: 'POST',
+      url: `/financings/${id}/pay`,
+      headers: authHeader(user.token),
+    });
+    expect(paid.statusCode).toBe(200);
+    expect(paid.json()).toMatchObject({
+      installmentsPaid: 2,
+      outstandingAmount: 0,
+      status: 'paid_off',
+    });
+
+    // Pagar de novo um financiamento ja quitado: nao esta mais ativo -> 404.
+    const again = await app.inject({
+      method: 'POST',
+      url: `/financings/${id}/pay`,
+      headers: authHeader(user.token),
+    });
+    expect(again.statusCode).toBe(404);
+  });
+
+  it('retorna 404 ao pagar parcela de financiamento de outro usuario', async () => {
+    const owner = makeUser(app);
+    const other = makeUser(app);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/financings',
+      headers: authHeader(owner.token),
+      payload: financingPayload(),
+    });
+    const id = created.json().id;
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/financings/${id}/pay`,
+      headers: authHeader(other.token),
+    });
+    expect(res.statusCode).toBe(404);
+  });
+});
+
+describe('Jornada: filtros e resumo de financiamentos', () => {
+  it('filtra por status e agrega resumo de ativos', async () => {
+    const user = makeUser(app);
+    await app.inject({
+      method: 'POST',
+      url: '/financings',
+      headers: authHeader(user.token),
+      payload: financingPayload({
+        type: 'real_estate',
+        total_amount: 300000,
+        outstanding_amount: 250000,
+        monthly_payment: 2500,
+        installments_total: 120,
+        installments_paid: 20,
+        status: 'active',
+      }),
+    });
+    await app.inject({
+      method: 'POST',
+      url: '/financings',
+      headers: authHeader(user.token),
+      payload: financingPayload({
+        name: 'Carro',
+        type: 'vehicle',
+        total_amount: 50000,
+        monthly_payment: 1000,
+        installments_total: 50,
+        status: 'cancelled',
+      }),
+    });
+
+    const active = await app.inject({
+      method: 'GET',
+      url: '/financings?status=active',
+      headers: authHeader(user.token),
+    });
+    expect(active.json().meta.total).toBe(1);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/financings/summary',
+      headers: authHeader(user.token),
+    });
+    expect(res.statusCode).toBe(200);
+    const summary = res.json();
+    expect(summary.count).toBe(1);
+    expect(summary.totalDebt).toBe(250000);
+    expect(summary.totalOriginalAmount).toBe(300000);
+    expect(summary.totalPaid).toBe(50000);
+    expect(summary.totalMonthlyPayment).toBe(2500);
+    expect(summary.totalInstallmentsRemaining).toBe(100);
+    expect(summary.byType.real_estate).toEqual({
+      total: 300000,
+      outstanding: 250000,
+      monthly: 2500,
+    });
+  });
+});

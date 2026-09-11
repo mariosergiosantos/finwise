@@ -1,0 +1,118 @@
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import jwt from '@fastify/jwt';
+import rateLimit from '@fastify/rate-limit';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import fastify from 'fastify';
+import {
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+  ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+import { env } from './config/env';
+import { setLogger } from './lib/logger-instance';
+import { logContextPlugin } from './middlewares/log-context';
+import { requestLoggerPlugin } from './middlewares/request-logger';
+import { financingRoutes } from './modules/financings/financing.routes';
+import { institutionRoutes } from './modules/institutions/institution.routes';
+import { investmentRoutes } from './modules/investments/investment.routes';
+
+export const app = fastify({
+  logger: env.NODE_ENV !== 'test',
+}).withTypeProvider<ZodTypeProvider>();
+
+app.setValidatorCompiler(validatorCompiler);
+app.setSerializerCompiler(serializerCompiler);
+
+setLogger(app.log as any);
+
+// Contexto de logging (correlationId + userId) e log de requisições.
+// Registrados cedo para que o hook onRoute envolva todas as rotas seguintes.
+app.register(logContextPlugin);
+app.register(requestLoggerPlugin);
+
+app.register(helmet);
+
+app.register(jwt, {
+  secret: env.JWT_SECRET,
+  sign: { expiresIn: '15m' },
+});
+
+const corsOrigins = env.CORS_ORIGIN.split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.register(cors, {
+  origin: corsOrigins.includes('*') ? true : corsOrigins,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+});
+
+app.register(rateLimit, {
+  global: false,
+});
+
+app.register(swagger, {
+  openapi: {
+    openapi: '3.0.3',
+    info: {
+      title: 'FinWise Wealth Service',
+      version: '1.0.0',
+      description: 'Serviço de patrimônio: investimentos, financiamentos e instituições.',
+    },
+    servers: [{ url: 'http://localhost:3005', description: 'Local Development' }],
+    tags: [
+      { name: 'Investments', description: 'Gestão de investimentos' },
+      { name: 'Financings', description: 'Gestão de financiamentos' },
+      { name: 'Institutions', description: 'Gestão de instituições financeiras' },
+    ],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+        },
+      },
+    },
+  },
+  transform: jsonSchemaTransform,
+});
+
+app.register(swaggerUi, {
+  routePrefix: '/docs',
+  uiConfig: {
+    docExpansion: 'list',
+    deepLinking: true,
+    persistAuthorization: true,
+  },
+});
+
+app.get('/health', async () => ({
+  status: 'ok',
+  service: 'wealth-service',
+  timestamp: new Date().toISOString(),
+}));
+
+app.register(investmentRoutes, { prefix: '/investments' });
+app.register(financingRoutes, { prefix: '/financings' });
+app.register(institutionRoutes, { prefix: '/institutions' });
+
+app.setErrorHandler((error, _, reply) => {
+  const err = error as any;
+
+  if (err.validation) {
+    return reply.status(400).send({ message: 'Validation Error', errors: err.validation });
+  }
+
+  if (err.statusCode) {
+    return reply.status(err.statusCode).send({ message: err.message || 'Request Error' });
+  }
+
+  if (env.NODE_ENV !== 'production') {
+    app.log.error(error);
+  }
+
+  return reply.status(500).send({ message: 'Internal Server Error' });
+});

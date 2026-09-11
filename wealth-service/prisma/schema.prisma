@@ -1,0 +1,130 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum InvestmentType {
+  fixed_income
+  variable_income
+  private_pension
+  funds
+  savings
+  crypto
+  others
+
+  @@map("investment_type")
+}
+
+enum InvestmentStatus {
+  active
+  redeemed
+  matured
+
+  @@map("investment_status")
+}
+
+enum RateType {
+  prefixado
+  posfixado
+  hibrido
+
+  @@map("rate_type")
+}
+
+enum FinancingType {
+  real_estate
+  vehicle
+  personal
+  education
+  other
+
+  @@map("financing_type")
+}
+
+enum FinancingStatus {
+  active
+  paid_off
+  cancelled
+
+  @@map("financing_status")
+}
+
+model Institution {
+  id        String               @id @default(uuid()) @db.Uuid
+  userId    String               @db.Uuid @map("user_id")
+  name      String               @db.VarChar(100)
+  sigla     String               @db.VarChar(3)
+  color     String               @db.VarChar(20)
+  createdAt DateTime             @default(now()) @map("created_at")
+  updatedAt DateTime             @updatedAt @map("updated_at")
+
+  products InstitutionProduct[]
+
+  @@unique([name, userId])
+  @@index([userId])
+  @@map("institutions")
+}
+
+model InstitutionProduct {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String      @db.Uuid @map("institution_id")
+  type          String      @db.VarChar(20)
+  nickname      String?     @db.VarChar(100)
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  @@index([institutionId])
+  @@map("institution_products")
+}
+
+model Investment {
+  id           String           @id @default(uuid()) @db.Uuid
+  userId       String           @db.Uuid @map("user_id")
+  name         String
+  type         InvestmentType   @default(fixed_income)
+  institution  String?
+  amount       Decimal          @db.Decimal(14, 2)
+  currentValue Decimal?         @map("current_value") @db.Decimal(14, 2)
+  startDate    DateTime         @default(dbgenerated("CURRENT_DATE")) @db.Date @map("start_date")
+  endDate      DateTime?        @db.Date @map("end_date")
+  rate         Decimal?         @db.Decimal(8, 4)
+  rateType     RateType?        @map("rate_type")
+  status       InvestmentStatus @default(active)
+  description  String?
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  @@index([userId, startDate(sort: Desc)])
+  @@index([userId, status])
+  @@map("investments")
+}
+
+model Financing {
+  id                String          @id @default(uuid()) @db.Uuid
+  userId            String          @db.Uuid @map("user_id")
+  name              String
+  type              FinancingType   @default(personal)
+  institution       String?
+  totalAmount       Decimal         @map("total_amount") @db.Decimal(14, 2)
+  outstandingAmount Decimal         @map("outstanding_amount") @db.Decimal(14, 2)
+  monthlyPayment    Decimal         @map("monthly_payment") @db.Decimal(14, 2)
+  interestRate      Decimal?        @map("interest_rate") @db.Decimal(8, 4)
+  installmentsTotal Int             @map("installments_total")
+  installmentsPaid  Int             @default(0) @map("installments_paid")
+  startDate         DateTime        @default(dbgenerated("CURRENT_DATE")) @db.Date @map("start_date")
+  endDate           DateTime?       @db.Date @map("end_date")
+  status            FinancingStatus @default(active)
+  description       String?
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  @@index([userId, startDate(sort: Desc)])
+  @@index([userId, status])
+  @@map("financings")
+}

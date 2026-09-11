@@ -1,0 +1,274 @@
+import { z } from 'zod';
+import { prisma } from '../../lib/prisma';
+import {
+  financingSchema,
+  listFinancingsSchema,
+  updateFinancingSchema,
+} from './financing.schema';
+
+export type FinancingCreateDto = z.input<typeof financingSchema>;
+export type FinancingUpdateDto = z.input<typeof updateFinancingSchema>;
+export type ListFinancingsFilters = z.infer<typeof listFinancingsSchema>;
+
+export interface MappedFinancing {
+  id: string;
+  userId: string;
+  name: string;
+  type: string;
+  institution: string | null;
+  totalAmount: number;
+  outstandingAmount: number;
+  monthlyPayment: number;
+  interestRate: number | null;
+  installmentsTotal: number;
+  installmentsPaid: number;
+  startDate: Date;
+  endDate: Date | null;
+  status: string;
+  description: string | null;
+  createdAt?: Date;
+  updatedAt?: Date;
+  start_date: Date;
+  end_date: Date | null;
+  total_amount: number;
+  outstanding_amount: number;
+  monthly_payment: number;
+  interest_rate: number | null;
+  installments_total: number;
+  installments_paid: number;
+}
+
+export interface FinancingSummary {
+  totalDebt: number;
+  totalMonthlyPayment: number;
+  totalOriginalAmount: number;
+  totalPaid: number;
+  totalInstallmentsRemaining: number;
+  byType: Record<string, { total: number; outstanding: number; monthly: number }>;
+  count: number;
+}
+
+type SummaryFinancingRow = {
+  totalAmount: unknown;
+  outstandingAmount: unknown;
+  monthlyPayment: unknown;
+  type: string;
+  installmentsTotal: number;
+  installmentsPaid: number;
+};
+
+function mapFinancing(financing: any): MappedFinancing {
+  return {
+    id: financing.id,
+    userId: financing.userId,
+    name: financing.name,
+    type: financing.type,
+    institution: financing.institution ?? null,
+    totalAmount: Number(financing.totalAmount),
+    outstandingAmount: Number(financing.outstandingAmount),
+    monthlyPayment: Number(financing.monthlyPayment),
+    interestRate: financing.interestRate == null ? null : Number(financing.interestRate),
+    installmentsTotal: financing.installmentsTotal,
+    installmentsPaid: financing.installmentsPaid,
+    startDate: financing.startDate,
+    endDate: financing.endDate ?? null,
+    status: financing.status,
+    description: financing.description ?? null,
+    createdAt: financing.createdAt,
+    updatedAt: financing.updatedAt,
+    start_date: financing.startDate,
+    end_date: financing.endDate ?? null,
+    total_amount: Number(financing.totalAmount),
+    outstanding_amount: Number(financing.outstandingAmount),
+    monthly_payment: Number(financing.monthlyPayment),
+    interest_rate: financing.interestRate == null ? null : Number(financing.interestRate),
+    installments_total: financing.installmentsTotal,
+    installments_paid: financing.installmentsPaid,
+  };
+}
+
+export class FinancingService {
+  async list(
+    userId: string,
+    filters: ListFinancingsFilters,
+  ): Promise<{ data: MappedFinancing[]; meta: { page: number; limit: number; total: number } }> {
+    const { page, limit, type, status } = filters;
+    const skip = (page - 1) * limit;
+
+    const where: Record<string, unknown> = { userId };
+    if (type) where.type = type;
+    if (status) where.status = status;
+
+    const [data, total] = await Promise.all([
+      prisma.financing.findMany({
+        where,
+        orderBy: { startDate: 'desc' },
+        skip,
+        take: limit,
+      }),
+      prisma.financing.count({ where }),
+    ]);
+
+    return {
+      data: data.map(mapFinancing),
+      meta: { page, limit, total },
+    };
+  }
+
+  async getById(id: string, userId: string): Promise<MappedFinancing | null> {
+    const financing = await prisma.financing.findFirst({
+      where: { id, userId },
+    });
+
+    return financing ? mapFinancing(financing) : null;
+  }
+
+  async create(userId: string, body: FinancingCreateDto): Promise<MappedFinancing> {
+    const financing = await prisma.financing.create({
+      data: {
+        userId,
+        name: body.name,
+        type: body.type,
+        institution: body.institution ?? null,
+        totalAmount: body.total_amount,
+        outstandingAmount: body.outstanding_amount ?? body.total_amount,
+        monthlyPayment: body.monthly_payment,
+        interestRate: body.interest_rate ?? null,
+        installmentsTotal: body.installments_total,
+        installmentsPaid: body.installments_paid ?? 0,
+        startDate: new Date(body.start_date),
+        endDate: body.end_date ? new Date(body.end_date) : undefined,
+        status: body.status,
+        description: body.description ?? null,
+      },
+    });
+
+    return mapFinancing(financing);
+  }
+
+  async update(
+    id: string,
+    userId: string,
+    body: FinancingUpdateDto,
+  ): Promise<MappedFinancing | { notFound: true }> {
+    const result = await prisma.financing.updateMany({
+      where: { id, userId },
+      data: {
+        name: body.name,
+        type: body.type,
+        institution: body.institution,
+        totalAmount: body.total_amount,
+        outstandingAmount: body.outstanding_amount ?? undefined,
+        monthlyPayment: body.monthly_payment,
+        interestRate: body.interest_rate,
+        installmentsTotal: body.installments_total,
+        installmentsPaid: body.installments_paid,
+        startDate: body.start_date ? new Date(body.start_date) : undefined,
+        endDate: body.end_date ? new Date(body.end_date) : undefined,
+        status: body.status,
+        description: body.description,
+      },
+    });
+
+    if (result.count === 0) {
+      return { notFound: true };
+    }
+
+    const updated = await prisma.financing.findFirst({ where: { id, userId } });
+    return updated ? mapFinancing(updated) : { notFound: true };
+  }
+
+  async delete(id: string, userId: string): Promise<{ ok: true } | { notFound: true }> {
+    const result = await prisma.financing.deleteMany({
+      where: { id, userId },
+    });
+
+    return result.count === 0 ? { notFound: true } : { ok: true };
+  }
+
+  async summary(userId: string): Promise<FinancingSummary> {
+    const financings = (await prisma.financing.findMany({
+      where: { userId, status: 'active' },
+      select: {
+        totalAmount: true,
+        outstandingAmount: true,
+        monthlyPayment: true,
+        type: true,
+        installmentsTotal: true,
+        installmentsPaid: true,
+      },
+    })) as unknown as SummaryFinancingRow[];
+
+    const totalDebt = financings.reduce(
+      (sum: number, item: SummaryFinancingRow) => sum + Number(item.outstandingAmount || 0),
+      0,
+    );
+    const totalMonthlyPayment = financings.reduce(
+      (sum: number, item: SummaryFinancingRow) => sum + Number(item.monthlyPayment || 0),
+      0,
+    );
+    const totalOriginalAmount = financings.reduce(
+      (sum: number, item: SummaryFinancingRow) => sum + Number(item.totalAmount || 0),
+      0,
+    );
+    const totalPaid = totalOriginalAmount - totalDebt;
+    const totalInstallmentsRemaining = financings.reduce(
+      (sum: number, item: SummaryFinancingRow) => sum + (item.installmentsTotal - item.installmentsPaid),
+      0,
+    );
+
+    const byType = financings.reduce<Record<string, { total: number; outstanding: number; monthly: number }>>(
+      (acc: Record<string, { total: number; outstanding: number; monthly: number }>, item: SummaryFinancingRow) => {
+        if (!acc[item.type]) {
+          acc[item.type] = { total: 0, outstanding: 0, monthly: 0 };
+        }
+
+        acc[item.type].total += Number(item.totalAmount || 0);
+        acc[item.type].outstanding += Number(item.outstandingAmount || 0);
+        acc[item.type].monthly += Number(item.monthlyPayment || 0);
+        return acc;
+      },
+      {},
+    );
+
+    return {
+      totalDebt: Number(totalDebt.toFixed(2)),
+      totalMonthlyPayment: Number(totalMonthlyPayment.toFixed(2)),
+      totalOriginalAmount: Number(totalOriginalAmount.toFixed(2)),
+      totalPaid: Number(totalPaid.toFixed(2)),
+      totalInstallmentsRemaining,
+      byType,
+      count: financings.length,
+    };
+  }
+
+  async payInstallment(id: string, userId: string): Promise<MappedFinancing | { notFound: true }> {
+    const financing = await prisma.financing.findFirst({
+      where: { id, userId },
+    });
+
+    if (!financing || financing.status !== 'active') {
+      return { notFound: true };
+    }
+
+    const installmentsPaid = financing.installmentsPaid + 1;
+    const outstandingAmount = Math.max(
+      0,
+      Number(financing.outstandingAmount) - Number(financing.monthlyPayment),
+    );
+    const status = installmentsPaid >= financing.installmentsTotal ? 'paid_off' : financing.status;
+
+    const updated = await prisma.financing.update({
+      where: { id },
+      data: {
+        installmentsPaid,
+        outstandingAmount,
+        status,
+      },
+    });
+
+    return mapFinancing(updated);
+  }
+}
+
+export const financingService = new FinancingService();

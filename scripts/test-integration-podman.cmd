@@ -11,7 +11,7 @@ set REDIS_URL=redis://localhost:6380
 set BILLING_SERVICE_URL=http://localhost:8088
 set CORE_FINANCE_SERVICE_URL=http://localhost:8088
 set ADMIN_JWT_SECRET=integration-admin-jwt-secret-0123456789abcdef
-set SERVICE_TOKEN=integration-service-token-0123456789
+set INTERNAL_JWT_SECRET=integration-internal-jwt-secret-0123456789ab
 set ADMIN_PORTAL_ORIGINS=*
 
 call npx prisma db push

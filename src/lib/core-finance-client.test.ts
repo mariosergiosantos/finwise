@@ -1,5 +1,9 @@
 jest.mock('../config/env', () => ({
-  env: { CORE_FINANCE_SERVICE_URL: 'http://core.test', SERVICE_TOKEN: 'svc-token' },
+  env: { CORE_FINANCE_SERVICE_URL: 'http://core.test' },
+}));
+
+jest.mock('./internal-jwt', () => ({
+  signInternalToken: jest.fn(() => 'signed-internal-token'),
 }));
 
 import { coreFinanceClient } from './core-finance-client';

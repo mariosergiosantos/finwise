@@ -20,7 +20,7 @@ export REDIS_URL="redis://localhost:6380"
 export BILLING_SERVICE_URL="http://localhost:8088"
 export CORE_FINANCE_SERVICE_URL="http://localhost:8088"
 export ADMIN_JWT_SECRET="integration-admin-jwt-secret-0123456789abcdef"
-export SERVICE_TOKEN="integration-service-token-0123456789"
+export INTERNAL_JWT_SECRET="integration-internal-jwt-secret-0123456789ab"
 export ADMIN_PORTAL_ORIGINS="*"
 
 # admin-service NAO possui pasta de migrations Prisma — o schema e criado via db push.

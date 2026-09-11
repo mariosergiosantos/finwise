@@ -1,5 +1,6 @@
 import { env } from '../config/env';
 import { getLogContext } from './logger-instance';
+import { signInternalToken } from './internal-jwt';
 
 class ServiceError extends Error {
   statusCode: number;
@@ -11,7 +12,7 @@ class ServiceError extends Error {
 
 async function call<T>(method: string, path: string, body?: unknown, actingAdminId?: string, actingAdminRole?: string): Promise<T> {
   const headers: Record<string, string> = {
-    'X-Service-Token': env.SERVICE_TOKEN,
+    'x-service-token': signInternalToken('billing-service'),
     'x-correlation-id': getLogContext().correlationId,
   };
   if (body !== undefined) headers['Content-Type'] = 'application/json';

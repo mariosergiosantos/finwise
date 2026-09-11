@@ -8,7 +8,7 @@ const envSchema = z.object({
   BILLING_SERVICE_URL: z.string().url('BILLING_SERVICE_URL inválida').default('http://localhost:3003'),
   CORE_FINANCE_SERVICE_URL: z.string().url('CORE_FINANCE_SERVICE_URL inválida').default('http://localhost:3333'),
   AUTH_SERVICE_URL: z.string().url('AUTH_SERVICE_URL inválida').default('http://localhost:3001'),
-  SERVICE_TOKEN: z.string().min(16, 'SERVICE_TOKEN deve ter ao menos 16 caracteres'),
+  INTERNAL_JWT_SECRET: z.string().min(32, 'INTERNAL_JWT_SECRET deve ter ao menos 32 caracteres'),
   ADMIN_PORTAL_ORIGINS: z.string().default('http://localhost:8081'),
   ADMIN_REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
   REDIS_URL: z.string().url('REDIS_URL inválida').default('redis://localhost:6379'),

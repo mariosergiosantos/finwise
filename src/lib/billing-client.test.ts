@@ -1,5 +1,9 @@
 jest.mock('../config/env', () => ({
-  env: { BILLING_SERVICE_URL: 'http://billing.test', SERVICE_TOKEN: 'svc-token' },
+  env: { BILLING_SERVICE_URL: 'http://billing.test' },
+}));
+
+jest.mock('./internal-jwt', () => ({
+  signInternalToken: jest.fn(() => 'signed-internal-token'),
 }));
 
 import { billingClient } from './billing-client';
@@ -21,7 +25,7 @@ describe('billingClient', () => {
     expect(result).toEqual([{ id: 'p1' }]);
     const [url, opts] = (global.fetch as jest.Mock).mock.calls[0];
     expect(url).toBe('http://billing.test/internal/admin/plans');
-    expect(opts.headers['X-Service-Token']).toBe('svc-token');
+    expect(opts.headers['x-service-token']).toBe('signed-internal-token');
     expect(opts.headers['X-Acting-Admin-Id']).toBeUndefined();
     expect(opts.body).toBeUndefined();
   });

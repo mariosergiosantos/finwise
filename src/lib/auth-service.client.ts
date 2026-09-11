@@ -1,5 +1,6 @@
 import { env } from '../config/env';
 import { getLogContext } from './logger-instance';
+import { signInternalToken } from './internal-jwt';
 
 interface InternalUser {
   id: string;
@@ -13,7 +14,7 @@ export async function resolveUserIdFromEmail(email: string): Promise<string | nu
 
   const res = await fetch(url, {
     headers: {
-      'x-service-token': env.SERVICE_TOKEN,
+      'x-service-token': signInternalToken('auth-service'),
       'x-correlation-id': getLogContext().correlationId,
     },
     signal: AbortSignal.timeout(5000),

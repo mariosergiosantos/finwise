@@ -1,0 +1,31 @@
+# ════════════════════════════════════════════════════════════════════════════
+# Donos do código — revisores exigidos automaticamente em cada PR.
+#
+# Com um único mantenedor hoje, o valor está em garantir que nada entre sem
+# revisão e em deixar a estrutura pronta para quando houver mais gente:
+# basta trocar o handle por time nas linhas específicas.
+# ════════════════════════════════════════════════════════════════════════════
+
+# Padrão para tudo que não casar com regra mais específica abaixo.
+*                           @mariosergiosantos
+
+# ── Pipeline e infraestrutura ───────────────────────────────────────────────
+# Mudança aqui afeta os 9 projetos de uma vez e tem acesso a segredos de
+# deploy — o trecho que mais merece um segundo par de olhos.
+/.github/                   @mariosergiosantos
+/docker/                    @mariosergiosantos
+/scripts/                   @mariosergiosantos
+/eslint.config.mjs          @mariosergiosantos
+/package.json               @mariosergiosantos
+
+# ── Superfícies sensíveis ───────────────────────────────────────────────────
+# Autenticação, cobrança e o portal admin: erro aqui é incidente de segurança
+# ou de dinheiro, não bug comum.
+/auth-service/              @mariosergiosantos
+/billing-service/           @mariosergiosantos
+/admin-service/             @mariosergiosantos
+
+# ── Migrations ──────────────────────────────────────────────────────────────
+# O rollback do CD reverte a imagem, nunca o banco. Toda migration precisa ser
+# aditiva (expand/contract) para que a versão anterior continue funcionando.
+**/prisma/migrations/       @mariosergiosantos

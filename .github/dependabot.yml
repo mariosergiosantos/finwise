@@ -1,0 +1,110 @@
+# ════════════════════════════════════════════════════════════════════════════
+# Dependabot — atualização automática de dependências.
+#
+# São 10 projetos npm mais actions e Dockerfiles. Sem agrupamento isso geraria
+# dezenas de PRs por semana, e um fluxo que ninguém consegue revisar acaba
+# ignorado — que é o mesmo que não ter. Por isso: patch e minor viajam juntos
+# num PR por projeto; major vem separado, porque é o que costuma quebrar e
+# merece revisão própria.
+# ════════════════════════════════════════════════════════════════════════════
+version: 2
+
+updates:
+  # ── Microsserviços ────────────────────────────────────────────────────────
+  - package-ecosystem: npm
+    directories:
+      - '/auth-service'
+      - '/core-finance-service'
+      - '/billing-service'
+      - '/admin-service'
+      - '/ai-service'
+      - '/wealth-service'
+      - '/notification-service'
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 5
+    groups:
+      backend-patch-minor:
+        patterns: ['*']
+        update-types: [patch, minor]
+    labels: [dependencies, backend]
+    commit-message:
+      prefix: 'chore(deps)'
+
+  # ── Frontends ─────────────────────────────────────────────────────────────
+  - package-ecosystem: npm
+    directories:
+      - '/finwise-hub'
+      - '/admin-hub'
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 5
+    groups:
+      # React, Radix e Vite sobem em conjunto: atualizá-los separadamente
+      # costuma gerar incompatibilidade de peer dependency no meio do caminho.
+      react-ecosystem:
+        patterns: ['react', 'react-dom', '@types/react*', '@radix-ui/*']
+      build-tooling:
+        patterns: ['vite', '@vitejs/*', 'vitest', '@vitest/*', 'typescript', 'eslint*']
+      frontend-patch-minor:
+        patterns: ['*']
+        update-types: [patch, minor]
+    labels: [dependencies, frontend]
+    commit-message:
+      prefix: 'chore(deps)'
+
+  # ── Ferramental da raiz (ESLint compartilhado) ────────────────────────────
+  - package-ecosystem: npm
+    directory: '/'
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    labels: [dependencies, tooling]
+    commit-message:
+      prefix: 'chore(deps)'
+
+  # ── GitHub Actions ────────────────────────────────────────────────────────
+  # Mantém os SHAs pinados em dia. Sem isso, pinar por SHA congelaria as
+  # actions em versões cada vez mais antigas — inclusive correções de
+  # segurança delas próprias.
+  - package-ecosystem: github-actions
+    directory: '/'
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ['*']
+    labels: [dependencies, ci]
+    commit-message:
+      prefix: 'chore(ci)'
+
+  # ── Imagens base dos Dockerfiles ──────────────────────────────────────────
+  - package-ecosystem: docker
+    directories:
+      - '/auth-service'
+      - '/core-finance-service'
+      - '/billing-service'
+      - '/admin-service'
+      - '/ai-service'
+      - '/wealth-service'
+      - '/notification-service'
+      - '/finwise-hub'
+      - '/admin-hub'
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    groups:
+      base-images:
+        patterns: ['*']
+    labels: [dependencies, docker]
+    commit-message:
+      prefix: 'chore(docker)'

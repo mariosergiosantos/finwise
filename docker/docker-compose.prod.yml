@@ -1,0 +1,279 @@
+# ════════════════════════════════════════════════════════════════════════════
+# Stack de produção — imagens do ghcr.io, promovidas pelo CD.
+#
+# Nada aqui constrói: todo serviço referencia uma imagem já publicada e
+# escaneada, identificada por ${IMAGE_TAG}. Trocar a versão da stack inteira é
+# trocar essa variável, e é exatamente isso que o rollback faz.
+#
+# Variáveis lidas do .env que vive NO HOST (nunca versionado):
+#   IMAGE_TAG       tag imutável da release (ex.: sha-a1b2c3d)
+#   GHCR_OWNER      owner/repo em minúsculas (ex.: mariosergiosantos/financas)
+#   POSTGRES_*      credenciais do banco
+#   JWT_SECRET, SERVICE_TOKEN, ADMIN_JWT_SECRET, SMTP_*, PAYMENT_*  etc.
+#
+# Uso:
+#   docker compose -f docker-compose.prod.yml pull
+#   docker compose -f docker-compose.prod.yml up -d --wait
+# ════════════════════════════════════════════════════════════════════════════
+name: financas
+
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  networks: [finwise_net]
+  # Um serviço que morre em laço não pode consumir o host inteiro nem encher o
+  # disco de log enquanto ninguém está olhando.
+  logging:
+    driver: json-file
+    options:
+      max-size: '10m'
+      max-file: '3'
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  REDIS_URL: redis://redis:6379
+  JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env do host}
+  SERVICE_TOKEN: ${SERVICE_TOKEN:?defina SERVICE_TOKEN no .env do host}
+  INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET:?defina INTERNAL_JWT_SECRET no .env do host}
+  CORS_ORIGIN: ${CORS_ORIGIN:-https://localhost}
+  # URLs internas: os serviços se resolvem pelo DNS da rede do compose.
+  AUTH_SERVICE_URL: http://auth-service:3001
+  CORE_FINANCE_SERVICE_URL: http://core-finance-service:3002
+  BILLING_SERVICE_URL: http://billing-service:3003
+  NOTIFICATION_SERVICE_URL: http://notification-service:3006
+
+services:
+  # ══════════════════════════════════════════════════════════════════════════
+  # Infraestrutura
+  # ══════════════════════════════════════════════════════════════════════════
+  postgres:
+    <<: *service-defaults
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?defina POSTGRES_USER no .env do host}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env do host}
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init-multiple-dbs.sh:/docker-entrypoint-initdb.d/init-multiple-dbs.sh:ro
+    # Sem `ports`: o banco só é alcançável de dentro da rede do compose.
+    # Expor 5432 no host seria oferecê-lo à internet.
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  redis:
+    <<: *service-defaults
+    image: redis:7-alpine
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # Gateway — única porta exposta ao mundo.
+  # ══════════════════════════════════════════════════════════════════════════
+  nginx:
+    <<: *service-defaults
+    image: nginx:1.27-alpine
+    ports:
+      - '${HTTP_PORT:-80}:80'
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/local-templates/default.conf.template:ro
+    command: >
+      /bin/sh -c
+      "export NGINX_LOCAL_RESOLVERS=$$(awk '/^nameserver / {print $$2; exit}' /etc/resolv.conf)
+      && envsubst '$$NGINX_LOCAL_RESOLVERS' < /etc/nginx/local-templates/default.conf.template > /etc/nginx/conf.d/default.conf
+      && exec nginx -g 'daemon off;'"
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      auth-service: { condition: service_healthy }
+      core-finance-service: { condition: service_healthy }
+      billing-service: { condition: service_healthy }
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # Microsserviços
+  # ══════════════════════════════════════════════════════════════════════════
+  auth-service:
+    <<: *service-defaults
+    image: ghcr.io/${GHCR_OWNER}/auth-service:${IMAGE_TAG:?defina IMAGE_TAG}
+    environment:
+      <<: *backend-env
+      PORT: 3001
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/auth_db?schema=public
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3001/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  core-finance-service:
+    <<: *service-defaults
+    image: ghcr.io/${GHCR_OWNER}/core-finance-service:${IMAGE_TAG:?defina IMAGE_TAG}
+    environment:
+      <<: *backend-env
+      PORT: 3002
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/core_db?schema=public
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AI_PROVIDERS: ${AI_PROVIDERS:-gemini}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3002/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  billing-service:
+    <<: *service-defaults
+    image: ghcr.io/${GHCR_OWNER}/billing-service:${IMAGE_TAG:?defina IMAGE_TAG}
+    environment:
+      <<: *backend-env
+      PORT: 3003
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/billing_db?schema=public
+      # Gateway de pagamento atrás de flag: desligado por padrão, ligar só
+      # quando as credenciais do provedor estiverem no .env do host.
+      PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-stripe}
+      PAYMENT_API_KEY: ${PAYMENT_API_KEY:-}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
+      PAYMENT_SUCCESS_URL: ${PAYMENT_SUCCESS_URL:-}
+      PAYMENT_CANCEL_URL: ${PAYMENT_CANCEL_URL:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3003/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  admin-service:
+    <<: *service-defaults
+    image: ghcr.io/${GHCR_OWNER}/admin-service:${IMAGE_TAG:?defina IMAGE_TAG}
+    environment:
+      <<: *backend-env
+      PORT: 3004
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/admin_db?schema=public
+      # Secret próprio: um token de usuário final não pode valer no portal admin.
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?defina ADMIN_JWT_SECRET no .env do host}
+      ADMIN_PORTAL_ORIGINS: ${ADMIN_PORTAL_ORIGINS:-https://localhost}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3004/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  wealth-service:
+    <<: *service-defaults
+    image: ghcr.io/${GHCR_OWNER}/wealth-service:${IMAGE_TAG:?defina IMAGE_TAG}
+    environment:
+      <<: *backend-env
+      PORT: 3005
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/wealth_db?schema=public
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3005/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  notification-service:
+    <<: *service-defaults
+    image: ghcr.io/${GHCR_OWNER}/notification-service:${IMAGE_TAG:?defina IMAGE_TAG}
+    environment:
+      <<: *backend-env
+      PORT: 3006
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/notification_db?schema=public
+      SMTP_HOST: ${SMTP_HOST:?defina SMTP_HOST no .env do host}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-FinWise <no-reply@finwise.local>}
+      NOTIFICATION_WORKERS_ENABLED: 'true'
+      NOTIFICATION_MAX_ATTEMPTS: ${NOTIFICATION_MAX_ATTEMPTS:-3}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3006/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  ai-service:
+    <<: *service-defaults
+    image: ghcr.io/${GHCR_OWNER}/ai-service:${IMAGE_TAG:?defina IMAGE_TAG}
+    environment:
+      <<: *backend-env
+      PORT: 3007
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/ai_db?schema=public
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OLLAMA_HOST: ${OLLAMA_HOST:-}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3}
+      AI_PROVIDERS: ${AI_PROVIDERS:-gemini}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3007/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # Frontends — nginx-unprivileged servindo estáticos na 8080.
+  # ══════════════════════════════════════════════════════════════════════════
+  finwise-hub:
+    <<: *service-defaults
+    image: ghcr.io/${GHCR_OWNER}/finwise-hub:${IMAGE_TAG:?defina IMAGE_TAG}
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  admin-hub:
+    <<: *service-defaults
+    image: ghcr.io/${GHCR_OWNER}/admin-hub:${IMAGE_TAG:?defina IMAGE_TAG}
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  finwise_net:
+    name: finwise_net

@@ -1,0 +1,43 @@
+# ════════════════════════════════════════════════════════════════════════════
+# Prepara um projeto do monorepo para build/test.
+#
+# Existe para que os ~10 jobs do pipeline não repitam o mesmo bloco de
+# checkout + setup-node + cache + npm ci. Alterar a versão de Node ou a
+# estratégia de cache passa a ser uma edição em um único lugar.
+# ════════════════════════════════════════════════════════════════════════════
+name: 'Setup projeto Node'
+description: 'Checkout, Node com cache de npm apontado para o lockfile do projeto, e npm ci.'
+
+inputs:
+  project:
+    description: 'Diretório do projeto no monorepo (ex.: auth-service). Vazio = raiz.'
+    required: false
+    default: '.'
+  node-version:
+    description: 'Versão do Node. O padrão acompanha o .nvmrc e o node:22-alpine das imagens.'
+    required: false
+    default: '22'
+  install:
+    description: 'Rodar npm ci. Use "false" para jobs que só precisam do código.'
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js ${{ inputs.node-version }}
+      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: 'npm'
+        # Sem esta linha o cache do npm seria compartilhado entre projetos com
+        # árvores de dependência diferentes, gerando restauração inútil.
+        cache-dependency-path: ${{ inputs.project }}/package-lock.json
+
+    - name: Instalar dependências (npm ci)
+      if: inputs.install == 'true'
+      shell: bash
+      working-directory: ${{ inputs.project }}
+      # `npm ci` falha se o lockfile divergir do package.json — é justamente o
+      # que queremos no CI: instalação reproduzível ou erro.
+      run: npm ci --no-audit --no-fund

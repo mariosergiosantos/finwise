@@ -1,0 +1,166 @@
+# ════════════════════════════════════════════════════════════════════════════
+# Constrói e publica a imagem de um projeto — uma vez, com tag imutável.
+#
+# O eixo do CD é a tag `sha-<short>`: a imagem que passa por staging é
+# exatamente a que vai para produção, byte por byte. Nenhum estágio reconstrói
+# a partir do código; todos promovem a mesma tag.
+#
+# Além do build, este passo produz o que o mercado espera hoje de uma imagem
+# publicada: varredura de CVE, SBOM e atestado de proveniência (SLSA).
+# ════════════════════════════════════════════════════════════════════════════
+name: 'Build e push de imagem'
+description: 'Build multi-stage, scan Trivy, SBOM e attestation, com push para o ghcr.io.'
+
+inputs:
+  project:
+    description: 'Diretório/nome do projeto (ex.: auth-service). Vira o nome da imagem.'
+    required: true
+  image-tag:
+    description: 'Tag imutável desta build (ex.: sha-a1b2c3d).'
+    required: true
+  extra-tags:
+    description: 'Tags adicionais, uma por linha (ex.: latest, v1.2.0).'
+    required: false
+    default: ''
+  registry:
+    description: 'Registry de destino.'
+    required: false
+    default: 'ghcr.io'
+  push:
+    description: 'Publicar a imagem. "false" só constrói e escaneia (usado em PR).'
+    required: false
+    default: 'true'
+  build-args:
+    description: 'Build args do Docker, uma por linha.'
+    required: false
+    default: ''
+  github-token:
+    description: 'Token para autenticar no registry.'
+    required: true
+
+outputs:
+  image:
+    description: 'Referência completa da imagem publicada.'
+    value: ${{ steps.meta.outputs.image }}
+  digest:
+    description: 'Digest da imagem — identidade imutável, usada no attestation.'
+    value: ${{ steps.build.outputs.digest }}
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Buildx
+      uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
+
+    - name: Login no registry
+      if: inputs.push == 'true'
+      uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      with:
+        registry: ${{ inputs.registry }}
+        username: ${{ github.actor }}
+        password: ${{ inputs.github-token }}
+
+    - name: Montar nome e tags da imagem
+      id: meta
+      shell: bash
+      env:
+        REGISTRY: ${{ inputs.registry }}
+        PROJECT: ${{ inputs.project }}
+        IMAGE_TAG: ${{ inputs.image-tag }}
+        EXTRA_TAGS: ${{ inputs.extra-tags }}
+      run: |
+        set -euo pipefail
+        # O nome do repositório vem do owner/repo do GitHub, em minúsculas:
+        # o ghcr.io rejeita maiúsculas no caminho da imagem.
+        owner_repo=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+        base="${REGISTRY}/${owner_repo}/${PROJECT}"
+
+        # As tags saem direto para o output multilinha: acumular numa variável
+        # com quebras de linha embutidas tornaria este bloco YAML inválido.
+        {
+          echo "image=${base}:${IMAGE_TAG}"
+          echo "base=${base}"
+          echo "tags<<__TAGS__"
+          echo "${base}:${IMAGE_TAG}"
+          while IFS= read -r extra; do
+            extra="${extra// /}"
+            [ -z "$extra" ] && continue
+            echo "${base}:${extra}"
+          done <<< "${EXTRA_TAGS}"
+          echo "__TAGS__"
+        } >> "$GITHUB_OUTPUT"
+
+    # ── Build local primeiro ──────────────────────────────────────────────
+    # A imagem é carregada no daemon (load) antes de qualquer push, para que o
+    # Trivy possa escaneá-la. Publicar e só então descobrir uma CVE crítica
+    # significaria uma imagem vulnerável já disponível no registry.
+    - name: Build da imagem (sem publicar)
+      id: build-local
+      uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+      with:
+        context: ${{ inputs.project }}
+        push: false
+        load: true
+        tags: ${{ steps.meta.outputs.image }}
+        build-args: ${{ inputs.build-args }}
+        cache-from: type=gha,scope=${{ inputs.project }}
+        cache-to: type=gha,mode=max,scope=${{ inputs.project }}
+
+    - name: Scan da imagem — Trivy
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      with:
+        scan-type: 'image'
+        image-ref: ${{ steps.meta.outputs.image }}
+        format: 'sarif'
+        output: 'trivy-image-${{ inputs.project }}.sarif'
+        severity: 'CRITICAL,HIGH'
+        # Não bloqueia: a imagem base (node:22-alpine, nginx) traz CVEs que não
+        # dependem deste repositório e travariam todo deploy. O resultado vai
+        # para o Security tab, onde é triado. O gate bloqueante é o scan de
+        # dependências do CI, essas sim sob nosso controle.
+        exit-code: '0'
+
+    - name: Publicar scan da imagem no Security tab
+      uses: github/codeql-action/upload-sarif@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
+      if: always()
+      with:
+        sarif_file: 'trivy-image-${{ inputs.project }}.sarif'
+        # Categoria distinta por projeto: sem isso, o relatório de um serviço
+        # sobrescreve o do anterior e só o último fica visível.
+        category: 'trivy-image-${{ inputs.project }}'
+
+    # ── Push ──────────────────────────────────────────────────────────────
+    # Reaproveita o cache do build anterior, então não recompila: apenas envia
+    # as camadas já construídas e escaneadas.
+    - name: Publicar imagem
+      id: build
+      if: inputs.push == 'true'
+      uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+      with:
+        context: ${{ inputs.project }}
+        push: true
+        tags: ${{ steps.meta.outputs.tags }}
+        build-args: ${{ inputs.build-args }}
+        cache-from: type=gha,scope=${{ inputs.project }}
+        labels: |
+          org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          org.opencontainers.image.revision=${{ github.sha }}
+          org.opencontainers.image.title=${{ inputs.project }}
+
+    - name: Gerar SBOM (CycloneDX)
+      if: inputs.push == 'true'
+      uses: anchore/sbom-action@3ad7283483fc7af8ff2b4ea19663c2d5ca935e26 # v0.24.2
+      with:
+        image: ${{ steps.meta.outputs.image }}
+        format: cyclonedx-json
+        artifact-name: sbom-${{ inputs.project }}.cyclonedx.json
+
+    # Prova verificável de que esta imagem saiu deste repositório, neste commit,
+    # por este workflow — o padrão SLSA de proveniência.
+    - name: Atestar proveniência da imagem
+      if: inputs.push == 'true'
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-name: ${{ steps.meta.outputs.base }}
+        subject-digest: ${{ steps.build.outputs.digest }}
+        push-to-registry: true

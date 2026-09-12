@@ -1,0 +1,51 @@
+# ════════════════════════════════════════════════════════════════════════════
+# CodeQL — análise estática de segurança no código próprio.
+#
+# Complementa o Trivy, que olha dependências de terceiros. O CodeQL procura o
+# defeito escrito aqui: injeção, path traversal, dado não sanitizado chegando
+# a uma query. Roda em PR (feedback junto da revisão) e semanalmente, porque
+# regras novas do CodeQL encontram problemas em código que não mudou.
+# ════════════════════════════════════════════════════════════════════════════
+name: CodeQL
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    # Segunda-feira, 06:00 UTC (03:00 em Brasília) — resultado pronto antes do
+    # início do expediente.
+    - cron: '0 6 * * 1'
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analisar (javascript-typescript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Inicializar CodeQL
+        uses: github/codeql-action/init@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
+        with:
+          languages: javascript-typescript
+          # `security-and-quality` acrescenta regras de qualidade ao conjunto
+          # padrão de segurança — útil num código que até agora não tinha lint.
+          queries: security-and-quality
+
+      - name: Analisar
+        uses: github/codeql-action/analyze@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
+        with:
+          category: '/language:javascript-typescript'

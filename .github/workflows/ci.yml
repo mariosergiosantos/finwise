@@ -1,0 +1,438 @@
+# ════════════════════════════════════════════════════════════════════════════
+# CI — valida apenas o que mudou.
+#
+# São 9 projetos ativos no monorepo. Rodar os 9 a cada PR desperdiçaria minutos
+# e tornaria o feedback lento o bastante para as pessoas pararem de esperar por
+# ele. O job `changes` descobre o que foi tocado e monta a matrix a partir daí.
+#
+# O check exigido na branch protection é `ci-gate`, nunca os jobs da matrix:
+# uma matrix vazia produz jobs "skipped", e um required check que não roda
+# trava o merge para sempre.
+# ════════════════════════════════════════════════════════════════════════════
+name: CI
+
+on:
+  pull_request:
+    branches: [main, 'release/**']
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main, 'release/**']
+
+# Um PR com vários pushes seguidos cancela as execuções anteriores — só o
+# último commit interessa. (No CD isso é desligado: ver cd.yml.)
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Mínimo necessário no nível do workflow; cada job eleva o que precisar.
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  # ══════════════════════════════════════════════════════════════════════════
+  # O que mudou?
+  # ══════════════════════════════════════════════════════════════════════════
+  changes:
+    name: Detectar projetos afetados
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      services: ${{ steps.set.outputs.services }}
+      frontends: ${{ steps.set.outputs.frontends }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # O grupo `shared` entra em todos os filtros: mexer no pipeline, na infra
+      # docker ou na config de lint precisa revalidar tudo, senão uma quebra
+      # introduzida no próprio CI passaria despercebida.
+      - name: Filtrar por caminho
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            shared: &shared
+              - '.github/**'
+              - 'eslint.config.mjs'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.nvmrc'
+              - 'docker/**'
+            auth-service:
+              - *shared
+              - 'auth-service/**'
+            core-finance-service:
+              - *shared
+              - 'core-finance-service/**'
+            billing-service:
+              - *shared
+              - 'billing-service/**'
+            admin-service:
+              - *shared
+              - 'admin-service/**'
+            ai-service:
+              - *shared
+              - 'ai-service/**'
+            wealth-service:
+              - *shared
+              - 'wealth-service/**'
+            notification-service:
+              - *shared
+              - 'notification-service/**'
+            finwise-hub:
+              - *shared
+              - 'finwise-hub/**'
+            admin-hub:
+              - *shared
+              - 'admin-hub/**'
+
+      # Converte os booleanos do filtro em arrays JSON para alimentar as matrix.
+      # `backend/` fica de fora de propósito: é o monolito legado, fora do CD.
+      - name: Montar as matrizes
+        id: set
+        env:
+          FILTERS: ${{ toJSON(steps.filter.outputs) }}
+        run: |
+          set -euo pipefail
+          services=$(echo "$FILTERS" | jq -c '[ to_entries[]
+            | select(.key | endswith("-service"))
+            | select(.value == "true") | .key ]')
+          frontends=$(echo "$FILTERS" | jq -c '[ to_entries[]
+            | select(.key == "finwise-hub" or .key == "admin-hub")
+            | select(.value == "true") | .key ]')
+
+          {
+            echo "services=$services"
+            echo "frontends=$frontends"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Projetos afetados"
+            echo "- Serviços: \`$services\`"
+            echo "- Frontends: \`$frontends\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # Lint — ferramenta única da raiz, cobre os 7 serviços de uma vez.
+  # ══════════════════════════════════════════════════════════════════════════
+  lint:
+    name: Lint (backends)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [changes]
+    if: needs.changes.outputs.services != '[]'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-node-project
+        with:
+          project: '.'
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm run lint
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # CI de cada microsserviço afetado.
+  # ══════════════════════════════════════════════════════════════════════════
+  ci-service:
+    name: 'CI ${{ matrix.service }}'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [changes]
+    if: needs.changes.outputs.services != '[]'
+    permissions:
+      contents: read
+      security-events: write   # upload do SARIF
+    strategy:
+      fail-fast: false   # um serviço quebrado não esconde o estado dos outros
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-node-project
+        with:
+          project: ${{ matrix.service }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      # O Prisma Client é gerado, não versionado: sem ele o tsc não encontra os
+      # tipos do banco e tudo abaixo falha.
+      - name: Gerar Prisma Client
+        run: npx prisma generate
+
+      - name: Typecheck (tsc --noEmit)
+        run: npm run typecheck
+
+      # Gate bloqueante: CVEs em dependências que este repositório controla e
+      # pode corrigir subindo a versão.
+      - name: Scan de dependências — Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: ${{ matrix.service }}
+          format: 'sarif'
+          output: 'trivy-${{ matrix.service }}.sarif'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+          ignore-unfixed: true   # CVE sem correção publicada não é acionável
+
+      - name: Publicar scan no Security tab
+        uses: github/codeql-action/upload-sarif@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
+        if: always()
+        with:
+          sarif_file: 'trivy-${{ matrix.service }}.sarif'
+          # Categoria distinta por projeto: sem isso o relatório de um serviço
+          # sobrescreve o do anterior e só o último fica visível.
+          category: 'trivy-fs-${{ matrix.service }}'
+
+      # O gate de 90% vem do coverageThreshold do próprio jest.config.js — o
+      # Jest sai com código 1 sozinho, sem script extra no workflow.
+      - name: Testes unitários + cobertura
+        run: npm run test:coverage
+
+      - name: Build (TypeScript)
+        run: npm run build
+
+      - name: Guardar relatório de cobertura
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: coverage-${{ matrix.service }}
+          path: ${{ matrix.service }}/coverage/
+          retention-days: 7
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # Testes de integração — o que antes só rodava com Podman na máquina.
+  #
+  # Postgres, Redis, WireMock e Mailpit sobem nas MESMAS portas do
+  # podman-compose.integration.yml de cada serviço. As variáveis vêm do
+  # .env.integration, o mesmo arquivo que o script local lê: uma fonte só,
+  # sem divergência entre a máquina e o pipeline.
+  #
+  # Sobem por `docker run` e não por `services:` porque a porta do host varia
+  # por serviço, e `services:` não aceita expressão de matrix em `ports`.
+  # ══════════════════════════════════════════════════════════════════════════
+  integration:
+    name: 'Integração ${{ matrix.service }}'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [changes, ci-service]
+    if: needs.changes.outputs.services != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+        include:
+          - service: auth-service
+            pg_port: '5433'
+            pg_db: auth_integration
+            redis_port: '6380'
+          - service: core-finance-service
+            pg_port: '5433'
+            pg_db: core_finance_integration
+            redis_port: '6380'
+          - service: billing-service
+            pg_port: '5433'
+            pg_db: billing_integration
+            redis_port: '6380'
+          - service: admin-service
+            pg_port: '5433'
+            pg_db: admin_integration
+            redis_port: '6380'
+          - service: ai-service
+            pg_port: '5433'
+            pg_db: ai_integration
+            redis_port: '6380'
+          - service: wealth-service
+            pg_port: '5433'
+            pg_db: wealth_integration
+            redis_port: ''          # wealth-service não usa Redis
+          - service: notification-service
+            pg_port: '5434'
+            pg_db: notification_integration
+            redis_port: '6381'
+    defaults:
+      run:
+        working-directory: ${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-node-project
+        with:
+          project: ${{ matrix.service }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Gerar Prisma Client
+        run: npx prisma generate
+
+      - name: Subir dependências de infraestrutura
+        working-directory: .
+        env:
+          PG_PORT: ${{ matrix.pg_port }}
+          PG_DB: ${{ matrix.pg_db }}
+          REDIS_PORT: ${{ matrix.redis_port }}
+          SERVICE: ${{ matrix.service }}
+        run: |
+          set -euo pipefail
+
+          docker run -d --name pg \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
+            -e POSTGRES_DB="$PG_DB" \
+            -p "${PG_PORT}:5432" \
+            postgres:16-alpine
+
+          if [ -n "$REDIS_PORT" ]; then
+            docker run -d --name redis -p "${REDIS_PORT}:6379" redis:7-alpine
+          fi
+
+          # WireMock simula os serviços vizinhos nos testes de jornada.
+          docker run -d --name wiremock -p 8088:8080 \
+            wiremock/wiremock:3.9.2 --port 8080
+
+          if [ "$SERVICE" = "notification-service" ]; then
+            docker run -d --name mailpit -p 1026:1025 -p 8026:8025 \
+              axllent/mailpit:v1.21
+          fi
+
+          # O Postgres é o mais lento a aceitar conexão; os demais já estarão
+          # prontos quando ele estiver.
+          for i in $(seq 1 40); do
+            if docker exec pg pg_isready -U postgres >/dev/null 2>&1; then
+              echo "Postgres pronto após ${i} tentativa(s)."
+              break
+            fi
+            if [ "$i" = "40" ]; then
+              echo "::error::Postgres não ficou pronto a tempo."
+              docker logs pg
+              exit 1
+            fi
+            sleep 2
+          done
+
+      # O mesmo arquivo que scripts/test-integration-podman.sh carrega.
+      - name: Carregar variáveis de integração
+        run: grep -vE '^[[:space:]]*(#|$)' .env.integration >> "$GITHUB_ENV"
+
+      - name: Aplicar migrations
+        run: npx prisma migrate deploy
+
+      - name: Testes de integração
+        run: npm run test:integration:ci
+
+      - name: Logs dos containers (em caso de falha)
+        if: failure()
+        working-directory: .
+        run: |
+          for c in pg redis wiremock mailpit; do
+            if docker ps -a --format '{{.Names}}' | grep -qx "$c"; then
+              echo "── logs: $c ──"
+              docker logs --tail 80 "$c" 2>&1 || true
+            fi
+          done
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # CI dos frontends.
+  # ══════════════════════════════════════════════════════════════════════════
+  ci-frontend:
+    name: 'CI ${{ matrix.app }}'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [changes]
+    if: needs.changes.outputs.frontends != '[]'
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.changes.outputs.frontends) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-node-project
+        with:
+          project: ${{ matrix.app }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Scan de dependências — Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: ${{ matrix.app }}
+          format: 'sarif'
+          output: 'trivy-${{ matrix.app }}.sarif'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+          ignore-unfixed: true
+
+      - name: Publicar scan no Security tab
+        uses: github/codeql-action/upload-sarif@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
+        if: always()
+        with:
+          sarif_file: 'trivy-${{ matrix.app }}.sarif'
+          category: 'trivy-fs-${{ matrix.app }}'
+
+      - name: Build (Vite/TypeScript)
+        run: npm run build
+
+      # Falha se a carga inicial gzip passar do teto definido no script.
+      # Roda depois do build porque depende do dist/.vite/manifest.json.
+      - name: Budget de bundle
+        run: npm run budget
+
+      - name: Testes + cobertura
+        run: npm run test:coverage
+
+      - name: Guardar relatório de cobertura
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: coverage-${{ matrix.app }}
+          path: ${{ matrix.app }}/coverage/
+          retention-days: 7
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # Gate — o único check exigido na branch protection.
+  #
+  # `if: always()` é o que faz isso funcionar: o job roda mesmo quando toda a
+  # matrix foi pulada, e decide o veredito olhando os resultados. Um required
+  # check apontado direto para um job da matrix ficaria pendente para sempre
+  # num PR que não tocasse aquele projeto.
+  # ══════════════════════════════════════════════════════════════════════════
+  ci-gate:
+    name: CI Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: always()
+    needs: [changes, lint, ci-service, integration, ci-frontend]
+    steps:
+      - name: Consolidar resultados
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Resultado do CI"
+            echo "| job | resultado |"
+            echo "|---|---|"
+            echo "$RESULTS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # `skipped` é resultado legítimo: significa que nada naquele projeto
+          # mudou. Só failure e cancelled reprovam.
+          if echo "$RESULTS" | jq -e '
+            to_entries[] | select(.value.result == "failure" or .value.result == "cancelled")
+          ' >/dev/null; then
+            echo "::error::Um ou mais jobs do CI falharam."
+            exit 1
+          fi
+          echo "CI aprovado."

@@ -1,0 +1,301 @@
+# ════════════════════════════════════════════════════════════════════════════
+# CD — constrói uma vez, promove a mesma imagem.
+#
+# O defeito estrutural do pipeline anterior era o deploy rodar `npm ci &&
+# npm run build` de novo: publicava um artefato que nunca tinha passado pelos
+# testes. Aqui cada projeto vira uma imagem com tag `sha-<short>`, e staging e
+# produção recebem exatamente essa tag — byte por byte a mesma coisa que o CI
+# aprovou.
+#
+#   push release/*  → build → deploy staging → smoke → GitHub Release (RC)
+#   push main       → build → [aprovação manual] → deploy produção → smoke
+#                                                  └→ rollback se o smoke falhar
+# ════════════════════════════════════════════════════════════════════════════
+name: CD
+
+on:
+  push:
+    branches: [main, 'release/**']
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Ambiente de destino'
+        required: true
+        type: choice
+        options: [staging, production]
+      image_tag:
+        description: 'Tag já publicada a promover (ex.: sha-a1b2c3d). Vazio = constrói do commit atual.'
+        required: false
+        type: string
+
+# Sem `cancel-in-progress`: cancelar um deploy pela metade deixa metade dos
+# containers na versão nova e metade na antiga. Deploys enfileiram, nunca se
+# atropelam.
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  # ══════════════════════════════════════════════════════════════════════════
+  # Contexto: que tag esta execução usa e para onde vai.
+  # ══════════════════════════════════════════════════════════════════════════
+  setup:
+    name: Definir tag e destino
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      image_tag: ${{ steps.ctx.outputs.image_tag }}
+      environment: ${{ steps.ctx.outputs.environment }}
+      version: ${{ steps.ctx.outputs.version }}
+      extra_tags: ${{ steps.ctx.outputs.extra_tags }}
+      should_build: ${{ steps.ctx.outputs.should_build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # o changelog do release precisa do histórico
+
+      - name: Resolver contexto
+        id: ctx
+        env:
+          DISPATCH_ENV: ${{ inputs.environment }}
+          DISPATCH_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          short_sha=$(git rev-parse --short=7 HEAD)
+
+          if [ -n "${DISPATCH_TAG:-}" ]; then
+            # Promoção de uma imagem já publicada: nada é reconstruído.
+            image_tag="$DISPATCH_TAG"
+            should_build=false
+          else
+            image_tag="sha-${short_sha}"
+            should_build=true
+          fi
+
+          version=""
+          extra_tags=""
+          if [ -n "${DISPATCH_ENV:-}" ]; then
+            environment="$DISPATCH_ENV"
+          elif [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            environment="production"
+            extra_tags="latest"
+          else
+            environment="staging"
+            # Branch release/X.Y.Z vira a tag vX.Y.Z. O formato é validado aqui
+            # para não gerar tag malformada no registry nem no GitHub Release.
+            version="${GITHUB_REF_NAME#release/}"
+            if ! echo "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$'; then
+              echo "::error::A branch deve seguir 'release/X.Y.Z' (SemVer). Recebido: ${GITHUB_REF_NAME}"
+              exit 1
+            fi
+            extra_tags="v${version}-rc"
+          fi
+
+          {
+            echo "image_tag=$image_tag"
+            echo "environment=$environment"
+            echo "version=$version"
+            echo "extra_tags=$extra_tags"
+            echo "should_build=$should_build"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Contexto do deploy"
+            echo "- Imagem: \`$image_tag\`"
+            echo "- Ambiente: \`$environment\`"
+            echo "- Construir: \`$should_build\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # Build das 9 imagens.
+  #
+  # Aqui não há filtro por mudança: o deploy sobe a stack inteira com uma tag
+  # coerente. Uma tag em que só alguns serviços existem tornaria o rollback
+  # ambíguo — não daria para dizer "volte tudo para sha-X".
+  # ══════════════════════════════════════════════════════════════════════════
+  build:
+    name: 'Imagem ${{ matrix.project }}'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [setup]
+    if: needs.setup.outputs.should_build == 'true'
+    permissions:
+      contents: read
+      packages: write          # push no ghcr.io
+      security-events: write   # SARIF do scan da imagem
+      id-token: write          # assinatura do attestation de proveniência
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: auth-service
+          - project: core-finance-service
+          - project: billing-service
+          - project: admin-service
+          - project: ai-service
+          - project: wealth-service
+          - project: notification-service
+          # Nos frontends a URL da API entra no bundle em tempo de build, não
+          # em runtime: cada ambiente exigiria uma imagem própria. Ambos apontam
+          # para o gateway nginx, que é quem roteia por ambiente.
+          - project: finwise-hub
+            build_args: VITE_API_URL=/
+          - project: admin-hub
+            build_args: VITE_ADMIN_API_URL=/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/docker-build-push
+        with:
+          project: ${{ matrix.project }}
+          image-tag: ${{ needs.setup.outputs.image_tag }}
+          extra-tags: ${{ needs.setup.outputs.extra_tags }}
+          build-args: ${{ matrix.build_args }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # Deploy.
+  #
+  # O GitHub Environment é o portão: `production` com required reviewer segura
+  # a execução aqui até alguém aprovar. Os segredos de cada ambiente também
+  # ficam isolados por ele.
+  # ══════════════════════════════════════════════════════════════════════════
+  deploy:
+    name: 'Deploy — ${{ needs.setup.outputs.environment }}'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [setup, build]
+    # `always()` + checagem explícita: o build é pulado numa promoção de tag já
+    # existente, e sem isso o deploy seria pulado junto.
+    if: |
+      always() &&
+      needs.setup.result == 'success' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped')
+    environment:
+      name: ${{ needs.setup.outputs.environment }}
+      url: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Registro auditável do deploy
+        env:
+          IMAGE_TAG: ${{ needs.setup.outputs.image_tag }}
+          TARGET_ENV: ${{ needs.setup.outputs.environment }}
+        run: |
+          {
+            echo "### Deploy"
+            echo "| campo | valor |"
+            echo "|---|---|"
+            echo "| ambiente | $TARGET_ENV |"
+            echo "| imagem | \`$IMAGE_TAG\` |"
+            echo "| commit | ${GITHUB_SHA} |"
+            echo "| acionado por | ${GITHUB_ACTOR} |"
+            echo "| horário (UTC) | $(date -u '+%Y-%m-%d %H:%M:%S') |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # `known_hosts` fixado em vez de StrictHostKeyChecking=no: sem isso o
+      # runner aceitaria qualquer host que respondesse no endereço, abrindo
+      # espaço para redirecionar o deploy.
+      - name: Configurar acesso SSH ao host
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SSH_KEY:-}" ] || [ -z "${KNOWN_HOSTS:-}" ]; then
+            echo "::error::Faltam DEPLOY_SSH_KEY (secret) ou DEPLOY_KNOWN_HOSTS (variable)."
+            echo "::error::Gere com: ssh-keyscan -H <host> para o known_hosts."
+            exit 1
+          fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      # Envia compose e scripts antes de executar: o host roda sempre a versão
+      # que acompanha este commit, não uma cópia envelhecida.
+      - name: Enviar compose e scripts de deploy
+        env:
+          SSH_USER: ${{ vars.DEPLOY_USER }}
+          SSH_HOST: ${{ vars.DEPLOY_HOST }}
+          REMOTE_DIR: ${{ vars.DEPLOY_DIR }}
+        run: |
+          set -euo pipefail
+          ssh "${SSH_USER}@${SSH_HOST}" "mkdir -p '${REMOTE_DIR}/docker' '${REMOTE_DIR}/scripts'"
+          scp docker/docker-compose.prod.yml "${SSH_USER}@${SSH_HOST}:${REMOTE_DIR}/docker/"
+          scp -r docker/nginx "${SSH_USER}@${SSH_HOST}:${REMOTE_DIR}/docker/"
+          scp scripts/deploy-remote.sh scripts/smoke-test.sh "${SSH_USER}@${SSH_HOST}:${REMOTE_DIR}/scripts/"
+          ssh "${SSH_USER}@${SSH_HOST}" "chmod +x '${REMOTE_DIR}/scripts/'*.sh"
+
+      # O script remoto guarda a tag anterior, aplica as migrations, sobe a
+      # stack esperando healthcheck, roda o smoke test e reverte sozinho se
+      # algo falhar. O detalhe está em scripts/deploy-remote.sh.
+      - name: Executar deploy no host
+        env:
+          SSH_USER: ${{ vars.DEPLOY_USER }}
+          SSH_HOST: ${{ vars.DEPLOY_HOST }}
+          REMOTE_DIR: ${{ vars.DEPLOY_DIR }}
+          IMAGE_TAG: ${{ needs.setup.outputs.image_tag }}
+          GHCR_OWNER: ${{ github.repository }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GATEWAY_URL: ${{ vars.GATEWAY_INTERNAL_URL }}
+        run: |
+          set -euo pipefail
+          ssh "${SSH_USER}@${SSH_HOST}" \
+            "IMAGE_TAG='${IMAGE_TAG}' \
+             GHCR_OWNER='${GHCR_OWNER}' \
+             REGISTRY_TOKEN='${REGISTRY_TOKEN}' \
+             REGISTRY_USER='${GITHUB_ACTOR}' \
+             GATEWAY_URL='${GATEWAY_URL}' \
+             bash '${REMOTE_DIR}/scripts/deploy-remote.sh'"
+
+      - name: Resultado
+        if: always()
+        env:
+          IMAGE_TAG: ${{ needs.setup.outputs.image_tag }}
+        run: |
+          if [ "${{ job.status }}" = "success" ]; then
+            echo "Deploy de \`$IMAGE_TAG\` concluído." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Deploy de \`$IMAGE_TAG\` falhou — o host foi revertido para a tag anterior pelo script remoto." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # Release — só depois que a versão candidata provou funcionar em staging.
+  # ══════════════════════════════════════════════════════════════════════════
+  release:
+    name: GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [setup, deploy]
+    if: needs.setup.outputs.version != '' && needs.deploy.result == 'success'
+    permissions:
+      contents: write   # criar tag e release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Criar release (pré-lançamento)
+        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
+        with:
+          tag: v${{ needs.setup.outputs.version }}
+          name: v${{ needs.setup.outputs.version }}
+          generateReleaseNotes: true
+          # Pré-lançamento enquanto está só em staging; o merge para main é que
+          # marca a promoção a produção.
+          prerelease: true
+          body: |
+            Imagem validada em homologação: `${{ needs.setup.outputs.image_tag }}`
+
+            Promova para produção fazendo merge desta branch em `main` — a mesma
+            imagem é reutilizada, sem novo build.
+          token: ${{ secrets.GITHUB_TOKEN }}

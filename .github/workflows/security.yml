@@ -1,0 +1,129 @@
+# ════════════════════════════════════════════════════════════════════════════
+# Varredura de segurança periódica.
+#
+# O scan do CI olha o que mudou naquele PR. Este olha o repositório inteiro,
+# todo dia: uma CVE publicada hoje afeta uma dependência que ninguém tocou há
+# meses, e o pipeline por diff nunca a encontraria.
+#
+# Inclui o Gitleaks, que estava comentado no pipeline antigo — rodando pelo
+# binário e não pela action oficial, que exige licença paga em organizações.
+# ════════════════════════════════════════════════════════════════════════════
+name: Segurança (agendada)
+
+on:
+  schedule:
+    # Diariamente às 05:00 UTC (02:00 em Brasília).
+    - cron: '0 5 * * *'
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # ══════════════════════════════════════════════════════════════════════════
+  # Segredos vazados no código ou no histórico.
+  # ══════════════════════════════════════════════════════════════════════════
+  secrets:
+    name: Segredos (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # o histórico inteiro: um segredo removido continua lá
+
+      - name: Instalar Gitleaks
+        env:
+          GITLEAKS_VERSION: '8.30.0'
+        run: |
+          set -euo pipefail
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C /usr/local/bin gitleaks
+          gitleaks version
+
+      # `--redact` para o segredo encontrado não ser reimpresso no log do
+      # Actions, que é justamente onde ele ficaria exposto de novo.
+      - name: Varrer repositório e histórico
+        run: gitleaks detect --source . --redact --verbose --exit-code 1
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # CVEs em todas as dependências do monorepo.
+  # ══════════════════════════════════════════════════════════════════════════
+  dependencies:
+    name: 'CVEs — ${{ matrix.project }}'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - auth-service
+          - core-finance-service
+          - billing-service
+          - admin-service
+          - ai-service
+          - wealth-service
+          - notification-service
+          - finwise-hub
+          - admin-hub
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Trivy (filesystem)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: ${{ matrix.project }}
+          format: 'sarif'
+          output: 'trivy-${{ matrix.project }}.sarif'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+          # Relatório, não portão: este workflow existe para dar visibilidade
+          # do estoque de vulnerabilidades. O gate bloqueante é o do CI.
+          exit-code: '0'
+
+      - name: Publicar no Security tab
+        uses: github/codeql-action/upload-sarif@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
+        if: always()
+        with:
+          sarif_file: 'trivy-${{ matrix.project }}.sarif'
+          category: 'scheduled-${{ matrix.project }}'
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # Configuração do próprio pipeline.
+  # ══════════════════════════════════════════════════════════════════════════
+  workflows:
+    name: Workflows (actionlint + pinning)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: actionlint
+        run: |
+          set -euo pipefail
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+          ./actionlint -color
+
+      # Uma action referenciada por tag ou branch pode ser reescrita por quem a
+      # publica, e passaria a rodar código diferente com nosso token. SHA é
+      # imutável — daí a exigência.
+      - name: Exigir actions pinadas por SHA
+        run: |
+          set -euo pipefail
+          if grep -rnE 'uses:[[:space:]]*[^./].*@(main|master|v[0-9.]+)[[:space:]]*$' \
+               .github/workflows .github/actions; then
+            echo "::error::Toda action de terceiro deve ser pinada por SHA completo."
+            exit 1
+          fi
+          echo "Todas as actions externas estão pinadas por SHA."

@@ -74,6 +74,22 @@ Apenas na primeira execucao (por servico):
 npx prisma migrate dev
 ```
 
+## CI/CD
+
+Pipeline unico para os 9 projetos ativos em `.github/workflows/`. O CI roda
+apenas os projetos afetados por cada PR; o CD constroi cada imagem uma vez e
+promove a mesma tag por staging e producao.
+
+Leia `docs/ci-cd.md` para configuracao inicial, operacao e diagnostico.
+
+Duas regras que valem para qualquer mudanca:
+
+- **Migrations sao aditivas (expand/contract).** O rollback do CD reverte a
+  imagem, nunca o banco. Uma migration destrutiva deixa a versao anterior sem
+  conseguir ler o esquema, e ai nao ha rollback possivel.
+- **Actions sao pinadas por SHA.** O proprio pipeline recusa merge de workflow
+  que referencie action de terceiro por tag ou branch.
+
 ## Arquitetura do Sistema
 
 ```text

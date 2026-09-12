@@ -1,0 +1,235 @@
+# CI/CD — como funciona e como operar
+
+Este documento cobre o que o pipeline faz, o que precisa ser configurado uma
+vez no GitHub e no host, e o que fazer quando algo dá errado.
+
+## Visão geral
+
+```
+PR para main/release  →  CI (só os projetos que mudaram)
+push release/X.Y.Z    →  CI → build das 9 imagens → deploy STAGING → smoke → Release (RC)
+push main             →  CI → build das 9 imagens → aprovação manual → deploy PRODUÇÃO → smoke
+                                                                        └→ rollback automático se o smoke reprovar
+```
+
+O eixo é a tag `sha-<short>`. Cada imagem é construída **uma única vez** e
+promovida; nenhum estágio reconstrói a partir do código. Produção recebe
+exatamente os bytes que passaram por staging.
+
+## Os workflows
+
+| Arquivo | Quando roda | O que faz |
+|---|---|---|
+| `ci.yml` | PR e push em `main`/`release/**` | Lint, typecheck, testes, integração, build, Trivy |
+| `cd.yml` | push em `main`/`release/**`, ou manual | Build das imagens, deploy, release |
+| `codeql.yml` | PR, push em `main`, semanal | Análise estática de segurança do código próprio |
+| `security.yml` | diário, PR, push em `main` | Gitleaks, Trivy em tudo, actionlint, checagem de pinning |
+
+### Por que o required check é `ci-gate` e não os jobs de teste
+
+O CI só roda os projetos afetados. Num PR que toca apenas `finwise-hub`, o job
+`ci-service` nem é criado — a matrix fica vazia e o resultado é `skipped`.
+
+Se a branch protection exigisse `CI auth-service`, esse PR ficaria travado para
+sempre esperando um check que nunca vai rodar. O `ci-gate` roda com
+`if: always()`, lê o resultado de todos os jobs e trata `skipped` como
+aprovação legítima. **Configure apenas `CI Gate` como required check.**
+
+## Configuração inicial
+
+### 1. GitHub — Environments
+
+Em *Settings → Environments*, crie dois:
+
+**`staging`** — sem proteção, deploy automático.
+
+**`production`** — marque *Required reviewers* e adicione a si mesmo. É este
+gate que segura o deploy até alguém aprovar.
+
+### 2. GitHub — Secrets e Variables
+
+Em cada environment (*Settings → Environments → \<nome\> → Secrets/Variables*):
+
+| Nome | Tipo | Exemplo | Para quê |
+|---|---|---|---|
+| `DEPLOY_SSH_KEY` | secret | chave privada ED25519 | acesso SSH ao host |
+| `DEPLOY_KNOWN_HOSTS` | variable | saída de `ssh-keyscan -H <host>` | fixa a identidade do host |
+| `DEPLOY_HOST` | variable | `203.0.113.10` | endereço do VPS |
+| `DEPLOY_USER` | variable | `deploy` | usuário do deploy |
+| `DEPLOY_DIR` | variable | `/opt/financas` | diretório da stack no host |
+| `GATEWAY_INTERNAL_URL` | variable | `http://127.0.0.1` | alvo do smoke test |
+| `APP_URL` | variable | `https://app.exemplo.com` | link no histórico de deploys |
+
+Gere a chave assim:
+
+```bash
+ssh-keygen -t ed25519 -C 'github-actions-deploy' -f deploy_key -N ''
+ssh-copy-id -i deploy_key.pub deploy@<host>     # chave pública no host
+cat deploy_key                                   # conteúdo → DEPLOY_SSH_KEY
+ssh-keyscan -H <host>                            # saída    → DEPLOY_KNOWN_HOSTS
+rm deploy_key deploy_key.pub                     # não deixe cópia na máquina
+```
+
+`DEPLOY_KNOWN_HOSTS` não é burocracia: sem ele, o runner aceitaria qualquer
+servidor que respondesse naquele endereço, e um deploy poderia ser redirecionado
+para uma máquina que não é a sua.
+
+### 3. Host — preparação
+
+```bash
+sudo mkdir -p /opt/financas && sudo chown deploy:deploy /opt/financas
+```
+
+Crie `/opt/financas/.env` com os segredos de produção. **Este arquivo nunca
+entra no repositório** — o CD só reescreve a linha `IMAGE_TAG`.
+
+```env
+IMAGE_TAG=sha-placeholder
+GHCR_OWNER=<owner>/financas
+
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=<senha forte>
+
+JWT_SECRET=<mínimo 32 caracteres>
+SERVICE_TOKEN=<mínimo 16 caracteres>
+INTERNAL_JWT_SECRET=<mínimo 32 caracteres>
+ADMIN_JWT_SECRET=<mínimo 32, DIFERENTE do JWT_SECRET>
+
+CORS_ORIGIN=https://app.exemplo.com
+ADMIN_PORTAL_ORIGINS=https://admin.exemplo.com
+
+SMTP_HOST=<host>
+SMTP_PORT=587
+SMTP_USER=<usuário>
+SMTP_PASS=<senha>
+SMTP_FROM=FinWise <no-reply@exemplo.com>
+
+PAYMENTS_ENABLED=false
+GEMINI_API_KEY=<opcional>
+```
+
+`ADMIN_JWT_SECRET` precisa ser diferente do `JWT_SECRET`: é o que impede um
+token de usuário final valer no portal administrativo.
+
+Permissões: `chmod 600 /opt/financas/.env`.
+
+### 4. Branch protection em `main`
+
+```bash
+gh api -X PUT repos/<owner>/financas/branches/main/protection \
+  --input - <<'JSON'
+{
+  "required_status_checks": { "strict": true, "contexts": ["CI Gate"] },
+  "enforce_admins": false,
+  "required_pull_request_reviews": { "required_approving_review_count": 1 },
+  "restrictions": null,
+  "allow_force_pushes": false,
+  "allow_deletions": false,
+  "required_linear_history": true
+}
+JSON
+```
+
+## Operação
+
+### Publicar uma release
+
+```bash
+git checkout -b release/1.2.0
+git push -u origin release/1.2.0
+```
+
+Isso dispara CI → build → deploy em staging → smoke → GitHub Release como
+pré-lançamento. Validado em staging, faça merge em `main`: o CD reconstrói as
+imagens com a mesma revisão e, após aprovação manual, publica em produção.
+
+### Promover uma imagem já existente
+
+*Actions → CD → Run workflow*, informando `image_tag` (ex.: `sha-a1b2c3d`) e o
+ambiente. Nada é reconstruído — a tag existente é promovida.
+
+### Reverter para uma versão anterior
+
+O rollback automático já cobre falha durante o deploy. Para voltar depois que o
+deploy terminou bem:
+
+*Actions → CD → Run workflow* com a `image_tag` anterior e `environment:
+production`. Ou, direto no host:
+
+```bash
+cd /opt/financas
+sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=sha-anterior/' .env
+docker compose -f docker/docker-compose.prod.yml up -d --wait
+```
+
+### Migrations: por que precisam ser aditivas
+
+**O rollback reverte a imagem, nunca o banco.**
+
+Se a versão 2 roda `DROP COLUMN email_antigo` e precisa ser revertida, a versão
+1 volta a rodar procurando uma coluna que não existe mais — e aí não há
+rollback possível, só restauração de backup com perda de dados.
+
+Por isso toda migration segue *expand/contract*:
+
+1. **Expand** — adicione o novo (coluna nova, nullable ou com default). O código
+   passa a escrever nos dois lugares e ler do novo com fallback para o antigo.
+   As versões anterior e nova convivem no mesmo banco.
+2. **Contract** — só numa release **posterior**, quando não houver mais chance
+   de voltar para a versão antiga, remova o que sobrou.
+
+Migrations seguras: `ADD COLUMN` nullable ou com default, `CREATE TABLE`,
+`CREATE INDEX CONCURRENTLY`, adicionar valor a enum.
+
+Migrations que quebram o rollback: `DROP COLUMN`, `DROP TABLE`, `RENAME`,
+`ALTER COLUMN ... NOT NULL` sem default, estreitar tipo.
+
+## Diagnóstico
+
+### O CI falhou no Trivy
+
+Uma CVE crítica ou alta apareceu numa dependência. Atualize o pacote:
+
+```bash
+cd <serviço> && npm audit fix
+```
+
+Se não houver correção publicada, o `ignore-unfixed: true` já teria filtrado —
+então existe versão corrigida disponível. Detalhes no Security tab.
+
+### O teste de integração passa local e falha no CI
+
+Compare o `.env.integration` do serviço com o que o job carregou (aparece no log
+do passo *Carregar variáveis de integração*). Como ambos leem o mesmo arquivo,
+divergência aí normalmente significa porta conflitando com outro container do
+runner, ou o `docker run` daquele serviço não subiu — o passo *Logs dos
+containers* imprime a saída de cada um em caso de falha.
+
+### O deploy falhou e o rollback também
+
+Cenário raro: a versão anterior já não subia (imagem removida do registry,
+migration incompatível aplicada antes). No host:
+
+```bash
+cd /opt/financas
+docker compose -f docker/docker-compose.prod.yml ps
+docker compose -f docker/docker-compose.prod.yml logs --tail 100 <serviço>
+```
+
+O `.env.previous` guarda a configuração anterior exata. Se uma migration já
+correu, restaure o backup do banco antes de voltar a imagem.
+
+### O deploy trava esperando aprovação
+
+Comportamento esperado em produção: o environment tem *Required reviewers*.
+Aprove em *Actions → a execução → Review deployments*.
+
+## Dívidas conhecidas
+
+| Item | Situação |
+|---|---|
+| Cobertura do `finwise-hub` | Piso em 74/76%, meta 90%. Suba o threshold junto com a cobertura — nunca desça. |
+| 241 avisos de lint nos backends | `no-explicit-any` e `no-console`, não bloqueantes. Visíveis de propósito. |
+| Validação em `/categorize` (ai-service) | `categorizeSyncRequestSchema` não está ligado à rota; o corpo chega sem validação em runtime. Ligar muda comportamento e merece decisão própria. |
+| `backend/` (monolito legado) | Fora do CI e do CD, por decisão. Continua no repositório como referência. |
+| Frontends em ESLint v9 | Os backends usam v10. Unificar quando os plugins de React suportarem. |

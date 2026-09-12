@@ -1,3 +1,6 @@
+// A augmentation de tipos do Fastify precisa ser carregada por referencia:
+// um `import` do .d.ts seria removido pelo compilador por nao ter valor.
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference
 /// <reference path="./types/fastify.d.ts" />
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';

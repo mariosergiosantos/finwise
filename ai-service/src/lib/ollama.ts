@@ -8,7 +8,7 @@ export const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'llama3';
 
 export const ollamaClient = {
   async generate(options: any) {
-    const { model = OLLAMA_MODEL, prompt } = options;
+    const { model = OLLAMA_MODEL } = options;
 
     try {
       const startTime = performance.now();

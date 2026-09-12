@@ -13,11 +13,12 @@ trap cleanup EXIT
 echo "[integration] subindo Postgres via Podman..."
 podman compose -f "$COMPOSE_FILE" up -d --wait
 
-export INTEGRATION_EXTERNAL_SERVICES=true
-export NODE_ENV=test
-export DATABASE_URL="postgresql://postgres:postgres@localhost:5433/wealth_integration?schema=public"
-export JWT_SECRET="integration-jwt-secret-0123456789abcdef"
-export CORS_ORIGIN="*"
+# Carrega as variaveis de integracao do .env.integration (fonte unica,
+# compartilhada com o CI para evitar divergencia entre local e pipeline).
+set -a
+# shellcheck disable=SC1091
+source .env.integration
+set +a
 
 echo "[integration] aplicando migracoes Prisma..."
 npx prisma migrate deploy

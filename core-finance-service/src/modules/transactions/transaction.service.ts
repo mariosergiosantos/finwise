@@ -166,7 +166,8 @@ export class TransactionService {
         take: limit,
         include: {
           category: { select: { id: true, name: true } },
-          subCategory: { select: { id: true, name: true } }
+          subCategory: { select: { id: true, name: true } },
+          account: { select: { id: true, name: true, type: true } },
         },
       }),
       prisma.transaction.count({ where }),

@@ -88,7 +88,7 @@ app.decorate('authenticate', async (request: any, reply: any) => {
       email: decoded.email,
       planType: decoded.planType,
     };
-  } catch (error) {
+  } catch {
     return reply.status(401).send({ message: 'Unauthorized' });
   }
 });

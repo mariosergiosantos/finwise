@@ -13,17 +13,12 @@ trap cleanup EXIT
 echo "[integration] subindo Postgres/Redis/WireMock via Podman..."
 podman compose -f "$COMPOSE_FILE" up -d --wait
 
-export INTEGRATION_EXTERNAL_SERVICES=true
-export NODE_ENV=integration-test
-export DATABASE_URL="postgresql://postgres:postgres@localhost:5433/core_finance_integration?schema=public"
-export REDIS_URL="redis://localhost:6380"
-export BILLING_SERVICE_URL="http://localhost:8088"
-export AUTH_SERVICE_URL="http://localhost:8088"
-export IA_SERVICE_URL="http://localhost:8088"
-export NOTIFICATION_SERVICE_URL="http://localhost:8088"
-export JWT_SECRET="integration-jwt-secret-0123456789abcdef"
-export INTERNAL_JWT_SECRET="integration-internal-jwt-secret-0123456789ab"
-export CORS_ORIGIN="*"
+# Carrega as variaveis de integracao do .env.integration (fonte unica,
+# compartilhada com o CI para evitar divergencia entre local e pipeline).
+set -a
+# shellcheck disable=SC1091
+source .env.integration
+set +a
 
 echo "[integration] aplicando migracoes Prisma..."
 npx prisma migrate deploy

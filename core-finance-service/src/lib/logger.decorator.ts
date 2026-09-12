@@ -1,7 +1,7 @@
 import { createServiceLogger } from './logger-instance';
 
 export function Logged(moduleName: string) {
-  return function <T extends { new(...args: any[]): {} }>(constructor: T) {
+  return function <T extends { new (...args: any[]): object }>(constructor: T) {
     const originalConstructor = constructor;
 
     const newConstructor: any = function (...args: any[]) {

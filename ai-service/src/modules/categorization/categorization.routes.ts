@@ -1,9 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { verifyServiceToken } from '../../middlewares/verify-service-token';
-import { categorizeSyncRequestSchema } from './categorization.schema';
 import { categorizeSyncHandler, categorizationStatsHandler, extractTransactionsHandler } from './categorization.controller';
 
 export async function categorizationRoutes(app: FastifyInstance) {
+  // TODO(validacao): `categorizeSyncRequestSchema` existe em categorization.schema.ts
+  // mas nao esta ligado a esta rota — o corpo chega ao handler sem validacao em
+  // runtime, apenas tipado. Ligar exige decidir o comportamento para payload
+  // invalido (hoje seguiria adiante), por isso nao foi alterado junto do CI.
   app.post('/categorize', {
     preHandler: [verifyServiceToken],
     schema: {

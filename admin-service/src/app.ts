@@ -64,6 +64,8 @@ app.register(cookie);
  * ADMIN_JWT_SECRET — completamente separado do JWT_SECRET do portal de usuários.
  * Um token de usuário final NÃO é aceito neste serviço.
  */
+// @fastify/jwt e CommonJS; o require preserva o formato que o register espera.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 app.register(require('@fastify/jwt'), {
   secret: env.ADMIN_JWT_SECRET,
   sign: { expiresIn: '8h' },

@@ -14,7 +14,8 @@
     "test": "jest",
     "test:integration": "bash scripts/test-integration-podman.sh",
     "test:integration:ci": "jest --config jest.integration.config.js --runInBand",
-    "seed": "tsx prisma/seed.ts"
+    "seed": "tsx prisma/seed.ts",
+    "typecheck": "tsc --noEmit"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -49,5 +50,8 @@
     "mysql2": "^3.24.0",
     "deepmerge-ts": "^8.0.0"
   },
-  "type": "commonjs"
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22.13.0"
+  }
 }

@@ -1,9 +1,13 @@
+// pdf-parse so publica build CommonJS.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const pdf = require('pdf-parse');
 let logger: any = null;
 
 function getLogger() {
   if (!logger) {
     try {
+      // require tardio para evitar ciclo com logger-instance no bootstrap.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { createServiceLogger } = require('./logger-instance');
       logger = createServiceLogger('FileParser');
     } catch {

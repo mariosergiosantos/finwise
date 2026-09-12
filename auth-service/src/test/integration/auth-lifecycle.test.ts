@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
-import { registerUser, uniqueEmail, authHeader } from './helpers/auth';
+import { registerUser, uniqueEmail } from './helpers/auth';
 import { findWiremockRequests } from './helpers/wiremock';
 
 let app: FastifyInstance;

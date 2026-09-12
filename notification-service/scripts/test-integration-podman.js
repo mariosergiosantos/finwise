@@ -1,34 +1,26 @@
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
+const fs = require('node:fs');
 
 const root = path.resolve(__dirname, '..');
 const composeFile = 'podman-compose.integration.yml';
 
-const integrationEnv = {
-  ...process.env,
-  INTEGRATION_EXTERNAL_SERVICES: 'true',
-  NODE_ENV: 'integration-test',
-  DATABASE_URL: 'postgresql://postgres:postgres@localhost:5434/notification_integration?schema=public',
-  REDIS_URL: 'redis://localhost:6381',
-  INTERNAL_JWT_SECRET: 'integration-internal-jwt-secret-0123456789ab',
-  CORS_ORIGIN: '*',
-  SMTP_HOST: 'localhost',
-  SMTP_PORT: '1026',
-  SMTP_SECURE: 'false',
-  SMTP_USER: '',
-  SMTP_PASS: '',
-  SMTP_FROM: 'FinWise <no-reply@finwise.local>',
-  NOTIFICATION_WORKERS_ENABLED: 'false',
-  NOTIFICATION_MAX_ATTEMPTS: '3',
-  MAILPIT_API_URL: 'http://localhost:8026',
-  TWILIO_API_BASE_URL: 'http://localhost:8088',
-  TWILIO_ACCOUNT_SID: 'ACintegrationtestsid',
-  TWILIO_AUTH_TOKEN: 'integration-test-auth-token',
-  TWILIO_SMS_FROM: '+15550001111',
-  TWILIO_WHATSAPP_FROM: '+15550002222',
-  SMS_ENABLED: 'true',
-  WHATSAPP_ENABLED: 'true',
-};
+// Carrega as variaveis de integracao do .env.integration (fonte unica,
+// compartilhada com o CI para evitar divergencia entre local e pipeline).
+function loadIntegrationEnv() {
+  const file = path.join(root, '.env.integration');
+  const parsed = {};
+  for (const rawLine of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq === -1) continue;
+    parsed[line.slice(0, eq).trim()] = line.slice(eq + 1);
+  }
+  return parsed;
+}
+
+const integrationEnv = { ...process.env, ...loadIntegrationEnv() };
 
 function run(command, args, options = {}) {
   const executable = process.platform === 'win32' && command === 'npx' ? 'npm.cmd' : command;

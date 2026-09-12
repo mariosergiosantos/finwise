@@ -135,7 +135,7 @@ describe('Jornada admin: gestão de assinatura de usuário', () => {
 
 describe('Jornada usuário: grupo familiar (toca auth-service via WireMock)', () => {
   it('dono FAMILY convida membro, membro aceita e herda o plano', async () => {
-    const plans = await seedPlans(prisma);
+    await seedPlans(prisma);
     const owner = makeUser(app);
     const inviteeId = randomUUID();
     const inviteeEmail = 'invitee@integration.test';

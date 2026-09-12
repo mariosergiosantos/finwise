@@ -1,3 +1,5 @@
+// pdf-parse so publica build CommonJS.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const pdfParse = require('pdf-parse') as (buffer: Buffer) => Promise<{ text: string; numpages: number }>;
 import { Logged } from '../../lib/logger.decorator';
 import type { ContextualLogger } from '../../lib/logger';
@@ -88,8 +90,8 @@ export class InvoiceParserService {
     const results: ExtractedTransaction[] = [];
     const lines = text.split('\n').map((line) => line.trim()).filter((line) => line.length > 4);
 
-    const pattern1 = /(\d{2}\/\d{2}\/\d{4}|\d{2}\/\d{2})\s+(.+?)\s+([\-\+]?\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2}))/;
-    const pattern2 = /(.+?)\s+(\d{2}\/\d{2}(?:\/\d{2,4})?)\s+([\-\+]?\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2}))/;
+    const pattern1 = /(\d{2}\/\d{2}\/\d{4}|\d{2}\/\d{2})\s+(.+?)\s+([-+]?\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2}))/;
+    const pattern2 = /(.+?)\s+(\d{2}\/\d{2}(?:\/\d{2,4})?)\s+([-+]?\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2}))/;
 
     for (const line of lines) {
       if (/total|vencimento|pagamento|limite|saldo|fatura|cartao|cartão|nº|numero|agência/i.test(line)) continue;
@@ -163,11 +165,11 @@ export class InvoiceParserService {
     if (!clean || clean === '-' || clean === '+') return null;
 
     let normalized: string;
-    if (/^\-?\d{1,3}(\.\d{3})*,\d{2}$/.test(clean)) {
+    if (/^-?\d{1,3}(\.\d{3})*,\d{2}$/.test(clean)) {
       normalized = clean.replace(/\./g, '').replace(',', '.');
-    } else if (/^\-?\d{1,3}(,\d{3})*\.\d{2}$/.test(clean)) {
+    } else if (/^-?\d{1,3}(,\d{3})*\.\d{2}$/.test(clean)) {
       normalized = clean.replace(/,/g, '');
-    } else if (/^\-?\d+,\d{1,2}$/.test(clean)) {
+    } else if (/^-?\d+,\d{1,2}$/.test(clean)) {
       normalized = clean.replace(',', '.');
     } else {
       normalized = clean.replace(',', '.');
@@ -189,7 +191,7 @@ export class InvoiceParserService {
       return raw;
     }
 
-    const fullMatch = raw.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})$/);
+    const fullMatch = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
     if (fullMatch) {
       const day = fullMatch[1].padStart(2, '0');
       const month = fullMatch[2].padStart(2, '0');
@@ -198,7 +200,7 @@ export class InvoiceParserService {
       return `${year}-${month}-${day}`;
     }
 
-    const shortMatch = raw.match(/^(\d{1,2})[\/-](\d{1,2})$/);
+    const shortMatch = raw.match(/^(\d{1,2})[/-](\d{1,2})$/);
     if (shortMatch) {
       const day = shortMatch[1].padStart(2, '0');
       const month = shortMatch[2].padStart(2, '0');

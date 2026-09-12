@@ -5,14 +5,14 @@ import { env } from '../../config/env';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
 import { TEST_USER_ID, sampleCategories } from './helpers/auth';
 
-let app: FastifyInstance;
+let _app: FastifyInstance;
 let prisma: PrismaClient;
 let testRedis: Redis;
 let startCategorizationWorker: typeof import('../../workers/categorization.worker').startCategorizationWorker;
 let stopCategorizationWorker: typeof import('../../workers/categorization.worker').stopCategorizationWorker;
 
 beforeAll(async () => {
-  ({ app, prisma } = await startIntegrationRuntime());
+  ({ app: _app, prisma } = await startIntegrationRuntime());
   testRedis = new Redis(env.REDIS_URL);
   // Importado dinamicamente APOS startIntegrationRuntime(): esse helper roda jest.resetModules()
   // internamente antes de importar `app`/`prisma`. Um `import` estatico do worker no topo do

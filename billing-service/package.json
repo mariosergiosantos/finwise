@@ -15,7 +15,8 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "seed": "tsx prisma/seed.ts",
-    "postinstall": "npm run prisma:generate"
+    "postinstall": "npm run prisma:generate",
+    "typecheck": "tsc --noEmit"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -49,5 +50,8 @@
   "overrides": {
     "mysql2": "^3.24.0",
     "deepmerge-ts": "^8.0.0"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }

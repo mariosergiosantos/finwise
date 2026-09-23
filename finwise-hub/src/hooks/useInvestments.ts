@@ -43,6 +43,7 @@ export function useCreateInvestment() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["investments"] });
+      queryClient.invalidateQueries({ queryKey: ["investments-summary"] });
     },
   });
 }
@@ -56,6 +57,7 @@ export function useUpdateInvestment() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["investments"] });
+      queryClient.invalidateQueries({ queryKey: ["investments-summary"] });
     },
   });
 }
@@ -69,6 +71,7 @@ export function useDeleteInvestment() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["investments"] });
+      queryClient.invalidateQueries({ queryKey: ["investments-summary"] });
     },
   });
 }

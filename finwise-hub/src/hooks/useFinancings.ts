@@ -44,6 +44,7 @@ export function useCreateFinancing() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["financings"] });
+      queryClient.invalidateQueries({ queryKey: ["financings-summary"] });
     },
   });
 }
@@ -57,6 +58,7 @@ export function useUpdateFinancing() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["financings"] });
+      queryClient.invalidateQueries({ queryKey: ["financings-summary"] });
     },
   });
 }
@@ -70,6 +72,7 @@ export function useDeleteFinancing() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["financings"] });
+      queryClient.invalidateQueries({ queryKey: ["financings-summary"] });
     },
   });
 }
@@ -83,6 +86,7 @@ export function usePayFinancingInstallment() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["financings"] });
+      queryClient.invalidateQueries({ queryKey: ["financings-summary"] });
     },
   });
 }

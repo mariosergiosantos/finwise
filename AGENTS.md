@@ -16,9 +16,6 @@ Cada subprojeto possui seu proprio `AGENTS.md` e estrutura `.agents/` ou `.claud
 
 ### Backends
 
-- `backend/` - API REST monolito (em transicao para microservicos). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest.
-  Leia `backend/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
-
 - `auth-service/` - Microservico de autenticacao e identidade (PORT 3001). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest.
   Leia `auth-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
 
@@ -46,13 +43,10 @@ Cada subprojeto possui seu proprio `AGENTS.md` e estrutura `.agents/` ou `.claud
 # 1. Infraestrutura compartilhada (PostgreSQL + Redis + Nginx gateway)
 podman compose -f docker/docker-compose.yml up -d
 
-# 2. Backend monolito (fallback) - porta :3333
-cd backend && npm run dev
-
-# 3. Frontend usuario - porta :8080
+# 2. Frontend usuario - porta :8080
 cd finwise-hub && npm.cmd run dev
 
-# 4. Frontend admin - porta :8081
+# 3. Frontend admin - porta :8081
 cd admin-hub && npm.cmd run dev
 ```
 
@@ -95,13 +89,14 @@ Duas regras que valem para qualquer mudanca:
 ```text
 Browser (finwise-hub :8080)
   -> api.ts (fetch wrapper, injecao JWT, fila de refresh 401)
-       -> Gateway Nginx (:9000) ou monolito direto (:3333)
-            -> Rotas migradas -> microservicos
+       -> Gateway Nginx (:9000)
+            -> Rotas -> microservicos
                -> auth-service (:3001) - autenticacao, JWT, LGPD
                -> billing-service (:3003) - planos, assinaturas, cupons
                -> core-finance-service (:3002) - transacoes, analytics, IA
                -> wealth-service (:3005) - investimentos, financiamentos
-            -> Fallback -> backend monolito (:3333)
+               -> ai-service (:3004) - insights de IA (/ai-insights)
+            -> Rota sem dono -> 404 JSON no proprio gateway
 
 Browser (admin-hub :8081)
   -> api.ts (admin token, refresh automatico)
@@ -174,7 +169,7 @@ NOTIFICATION_MAX_ATTEMPTS=3
 
 ```env
 # finwise-hub
-VITE_API_URL=http://localhost:9000  # ou :3333 para monolito direto
+VITE_API_URL=http://localhost:9000
 
 # admin-hub
 VITE_ADMIN_API_URL=http://localhost:3004
@@ -186,7 +181,7 @@ VITE_ADMIN_API_URL=http://localhost:3004
 |---|---|
 | URL base da API (usuario) | `finwise-hub/.env` -> `VITE_API_URL` |
 | URL base da API (admin) | `admin-hub/.env` -> `VITE_ADMIN_API_URL` |
-| Gateway hibrido | `docker/docker-compose.yml` + `docker/nginx/nginx.conf` |
+| Gateway | `docker/docker-compose.yml` + `docker/nginx/nginx.conf` |
 | Chave do access token (usuario) | `finwise-token` no localStorage |
 | Chave do refresh token (usuario) | `finwise-refresh-token` no localStorage |
 | Chave do access token (admin) | `admin-token` no localStorage |
@@ -197,7 +192,7 @@ VITE_ADMIN_API_URL=http://localhost:3004
 | Eventos de plano | Redis Stream `billing.plan_updated` |
 | Pedidos de notificacao | Redis Stream `notifications.delivery_requests` |
 | Cache invalidation | `auth-service/src/workers/billing-events.worker.ts` |
-| Schema do banco (usuario) | `backend/prisma/schema.prisma` (monolito) |
+| Schema do banco (usuario) | `auth-service/prisma/schema.prisma` |
 | Categorias padrao | `admin-service/src/modules/default-categories/` |
 
 ## Orientacao para Agentes

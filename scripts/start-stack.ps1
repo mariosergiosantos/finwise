@@ -29,12 +29,13 @@ $Infra = 'docker/docker-compose.yml'
 $Services = @(
     'auth-service',
     'billing-service',
+    'notification-service',
     'ai-service',
     'core-finance-service',
     'wealth-service',
     'admin-service',
-    'backend',
-    'finwise-hub'
+    'finwise-hub',
+    'admin-hub'
 )
 
 function Wait-Healthy {

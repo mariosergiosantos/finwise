@@ -16,18 +16,6 @@ export function useMonthlyStats() {
   });
 }
 
-export function useCategoryStats() {
-  const { user } = useAuth();
-
-  return useQuery({
-    queryKey: ["category-stats", user?.id],
-    queryFn: async () => {
-      return api.get<unknown>("/analytics/categories").catch(() => ({}));
-    },
-    enabled: !!user,
-  });
-}
-
 export function useAIInsights() {
   const { user } = useAuth();
 

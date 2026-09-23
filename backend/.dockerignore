@@ -1,6 +1,0 @@
-node_modules
-build
-coverage
-.git
-.env
-npm-debug.log

@@ -4,6 +4,9 @@ Data: 2026-05-30
 Atualizacao: 2026-06-03
 Revisao: 2026-09-10 (auditoria de itens ja resolvidos + achado novo de vulnerabilidades — ver notas
 inline marcadas com essa data em cada secao afetada)
+Revisao: 2026-09-23 (analise de paridade monolito x microsservicos antes da remocao do `backend/` —
+ver secoes "P1 - LGPD: exportacao e exclusao de conta nao federadas" e "RESOLVIDO - Remocao do
+`backend` legado")
 
 Escopo analisado: `backend`, `finwise-hub`, `admin-hub`, `auth-service`, `billing-service`, `core-finance-service`, `wealth-service`, `admin-service`, `ai-service`, `notification-service`, `docker/` e `AGENTS.md` raiz.
 
@@ -270,7 +273,71 @@ Recomendacao residual (nao endereçada nesta correcao):
   compartilhados nao governados").
 - Investigar a falha de encerramento do libuv no `notification-service` separadamente.
 
+### P1 - LGPD: exportacao e exclusao de conta nao federadas (aberto em 2026-09-23)
+
+Achado da analise de paridade feita antes de remover o `backend/`. Comparando endpoint por endpoint e
+modelo Prisma por modelo, **todas as rotas e todos os modelos do monolito existem nos microsservicos**
+(`PUT /auth/me/plan` virou `PUT /subscriptions/me/plan` no billing-service; `/analytics/ai-insights`
+virou `/ai-insights` no ai-service). A unica funcionalidade que **regrediu na migracao** foi a
+portabilidade de dados:
+
+- **Exportacao (`POST /me/export`)**: no monolito, o job juntava do banco unico perfil, consentimentos,
+  transacoes, orcamentos, financiamentos, investimentos e arquivos importados. No `auth-service`
+  (`src/modules/privacy/privacy.service.ts`, `runExportJob`) so entram perfil, consentimentos, logs de
+  consentimento, preferencias de notificacao e o plano atual. O proprio payload declara o gap:
+  `pendingFederatedDomains: ['core-finance-service', 'wealth-service', 'ai-service']`. Hoje o usuario
+  que pede portabilidade nao recebe os dados financeiros (e, com as features novas, tambem ficariam de
+  fora contas e metas).
+- **Exclusao de conta (`DELETE /me`)**: faz so soft-delete no `auth_db` (`deletedAt` +
+  `purgeScheduledAt` em 30 dias + revogacao de refresh tokens). **Nao existe job de purge** em nenhum
+  servico. Isso ja era assim no monolito (nao e regressao), mas no desenho distribuido o impacto e
+  maior: os dados em `core_db`, `wealth_db`, `ai_db` e `billing_db` nunca seriam apagados, nem ha
+  evento de "usuario excluido" para os outros servicos reagirem.
+
+Recomendacao (a fazer posteriormente):
+
+- Cada servico com dados de usuario expoe `GET /internal/users/:id/export` (JWT interno, mesmo padrao
+  de `requireInternalIssuer`) e o `auth-service` agrega as respostas no job de export, removendo
+  `pendingFederatedDomains`.
+- Job de purge no `auth-service` que, vencido `purgeScheduledAt`, publica um evento (ex.:
+  `auth.user_purged` via Redis Streams, ADR-005) consumido por core-finance/wealth/ai/billing/
+  notification para apagar os dados do usuario, e so entao remove o registro no `auth_db`.
+- Testes de integracao por jornada cobrindo export completo e purge ponta a ponta.
+
 ## Riscos medios
+
+### RESOLVIDO - Remocao do `backend` legado (2026-09-23)
+
+Decisao do dono do projeto (2026-09-23): o `backend/` foi excluido do monorepo. A analise de paridade
+(ver secao P1 LGPD acima) confirmou antes que nenhuma rota usada pelos frontends dependia do monolito.
+Referencias limpas na mesma sessao:
+
+- `scripts/start-stack.ps1`: `'backend'` saiu da lista `$Services`, que foi alinhada com a do
+  `start-stack.sh` (entraram `notification-service` e `admin-hub`, que faltavam).
+- Gateway: o `location /` do `docker/nginx/nginx.conf` (usado tambem pelo `docker-compose.prod.yml`)
+  deixou de fazer `proxy_pass` para `host.docker.internal:3333` e agora responde 404 JSON; o
+  `nginx.local.conf` foi alinhado (antes respondia 502). O `extra_hosts` do nginx em
+  `docker/docker-compose.yml` e o `docker/nginx/root.conf` (proxy puro para o monolito, sem nenhuma
+  referencia) foram removidos. Ambos os `.conf` validados com `nginx -t`.
+- `admin-service`: default de `CORE_FINANCE_SERVICE_URL` corrigido de `:3333` para `:3002` em
+  `src/config/env.ts` e `src/test/setup-env.ts`.
+- Documentacao: `AGENTS.md` raiz, `docs/stack-runtime.md`, `docs/ci-cd.md`, `finwise-hub/AGENTS.md`,
+  `finwise-hub/CLAUDE.md`, a referencia de API da skill `react-query-hooks`, `finwise-hub/.env.example`
+  e a descricao do `package.json` raiz. Documentos historicos (`docs/superpowers/**`,
+  `docs/documentacao-agentes-skills.md`, relatorios de git) ficaram como estavam, porque descrevem o
+  que foi feito na epoca.
+- Lint/CI: ignore de `backend/**` no `eslint.config.mjs` e comentario no `.github/workflows/ci.yml`.
+- Chamada morta no frontend: o hook `useCategoryStats` (chamava `/analytics/categories`, rota que
+  nunca existiu) nao era usado por nenhum componente e foi removido com seus testes.
+
+Continuam em aberto, fora do escopo da remocao:
+
+- **Dados**: os endpoints `/internal/sync/*` que o dual-write do monolito chamava nao existem mais
+  nos servicos. Se o banco do monolito tiver dados reais que precisem ir para os bancos por servico, e
+  preciso um script de migracao antes de descartar esse banco; se nunca houve dados de producao nele,
+  nada a fazer.
+- O historico da migracao (`backend/MIGRATION.md`) continua recuperavel pelo git
+  (`git show d87aad1:backend/MIGRATION.md`).
 
 ### RESOLVIDO - Frontends com bundles grandes (2026-06-03)
 
@@ -398,3 +465,5 @@ Recomendacao:
 3. Criar readiness checks reais. Ainda aberto, sem mudanca (ver secao P2 "Observabilidade parcial").
 4. ~~Adicionar budgets de bundle nos frontends.~~ Concluido em 2026-06-03 (code splitting por rota + vendor chunks + budget gate no CI; ver secao P2 resolvida. CI do `admin-hub` criado no processo).
 5. Centralizar contratos compartilhados. Ainda aberto, sem mudanca (ver secao P2 correspondente — `feature-keys.ts`/`notification-service.client.ts` seguem duplicados).
+6. Federar exportacao LGPD e implementar o job de purge de contas excluidas. **Aberto em 2026-09-23** (ver secao P1 "LGPD: exportacao e exclusao de conta nao federadas").
+7. ~~Remover o `backend/` legado e as referencias a ele.~~ Concluido em 2026-09-23 (ver secao "RESOLVIDO - Remocao do `backend` legado").

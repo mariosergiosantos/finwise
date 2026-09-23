@@ -119,6 +119,7 @@ para medir, mas o dashboard de MRR/churn em si ainda não foi construído (item 
 | 8 | Recorrência automática de transação | Hoje só há *detecção* de assinaturas recorrentes, não lançamento automático de transações fixas. |
 | 9 | Dashboard de métricas de negócio no admin-hub | Agora viável — billing real (item 1) já existe e gera dados de fatura para medir MRR/churn. |
 | 10 | Central de notificação in-app / suporte ao cliente no admin | Nice-to-have, sem urgência imediata. |
+| 11 | Completar direitos LGPD (export federado + purge de conta) | **Aberto em 2026-09-23.** A exportação de dados (`POST /me/export`) regrediu na migração do monolito: hoje só traz dados do `auth-service` (perfil, consentimentos, preferências, plano) e deixa de fora transações, orçamentos, contas, metas, investimentos e financiamentos. A exclusão de conta só faz soft-delete no `auth_db` e nenhum job efetiva o purge de 30 dias nos demais bancos. Bloqueador de lançamento público, junto com o item 6. Detalhes técnicos em `RELATORIO_ARQUITETURA_SISTEMA.md` (seção P1 LGPD). |
 
 ## Histórico de features implementadas
 
@@ -510,6 +511,9 @@ os testes unitários novos do `goal-alert.service.ts` e dos pontos de disparo em
 2. ~~Metas financeiras (goals) como novo módulo, complementar a orçamentos, com e-mail de meta
    atingida.~~ Concluído em 2026-09-10 — ver histórico de features.
 3. Fechar textos legais (`TermsOfService.tsx`) com jurídico antes de qualquer lançamento público.
+4. Completar os direitos LGPD antes de qualquer lançamento público: exportação de dados agregando
+   todos os serviços e job de purge que apague de fato os dados de contas excluídas (gap 11, aberto em
+   2026-09-23).
 
 ### Ciclo seguinte: diferenciação competitiva
 

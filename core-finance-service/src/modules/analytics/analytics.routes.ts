@@ -1,5 +1,6 @@
 import { FastifyInstance } from 'fastify';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { scopeQuerySchema } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { checkFeature } from '../../middlewares/check-feature';
 import { verifyJWT } from '../../middlewares/verify-jwt';
@@ -28,6 +29,7 @@ export async function analyticsRoutes(app: FastifyInstance) {
       summary: 'SaaS Hunter',
       description: 'Detecta assinaturas e cobrancas recorrentes nos ultimos 90 dias.',
       security: [{ bearerAuth: [] }],
+      querystring: scopeQuerySchema,
     },
   }, AnalyticsController.getSubscriptions);
 
@@ -57,6 +59,7 @@ export async function analyticsRoutes(app: FastifyInstance) {
       summary: 'Resumo de Fluxo de Caixa',
       description: 'Retorna dados de receitas e despesas dos ultimos 6 meses.',
       security: [{ bearerAuth: [] }],
+      querystring: scopeQuerySchema,
     },
   }, AnalyticsController.getSummary);
 

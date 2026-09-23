@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
 import {
   createGoalContributionSchema,
   createGoalSchema,
@@ -12,23 +13,25 @@ import { goalService } from './goal.service';
 export class GoalController {
   static async list(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-    const { status, includeArchived } = listGoalsQuerySchema.parse(request.query);
+    const { status, includeArchived, scope } = listGoalsQuerySchema.parse(request.query);
 
-    const result = await goalService.list(userId, status, includeArchived);
+    const result = await goalService.list(await resolveDataScope(userId, scope), status, includeArchived);
     return reply.send(result);
   }
 
   static async summary(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-    const result = await goalService.getSummary(userId);
+    const { scope } = scopeQuerySchema.parse(request.query ?? {});
+    const result = await goalService.getSummary(await resolveDataScope(userId, scope));
     return reply.send(result);
   }
 
   static async getById(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
     const { id } = goalParamsSchema.parse(request.params);
+    const { scope } = scopeQuerySchema.parse(request.query ?? {});
 
-    const result = await goalService.getById(userId, id);
+    const result = await goalService.getById(await resolveDataScope(userId, scope), id);
 
     if ('notFound' in result) {
       return reply.status(404).send({ message: 'Meta nao encontrada.' });

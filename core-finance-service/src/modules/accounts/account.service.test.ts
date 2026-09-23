@@ -254,7 +254,7 @@ describe('AccountService', () => {
       expect(result.accounts.find((a) => a.id === 'a2')?.balance).toBe(200);
       expect(result.totalBalance).toBe(650);
       expect(prisma.transaction.findMany).toHaveBeenCalledWith({
-        where: { userId: 'user-1', status: 'confirmed', accountId: { in: ['a1', 'a2'] } },
+        where: { userId: { in: ['user-1'] }, status: 'confirmed', accountId: { in: ['a1', 'a2'] } },
         select: { accountId: true, type: true, amount: true },
       });
     });

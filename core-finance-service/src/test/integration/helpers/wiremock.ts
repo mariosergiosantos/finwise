@@ -84,6 +84,29 @@ export async function stubBillingFeatures(
   });
 }
 
+// GET /internal/subscriptions/:userId/family -> integrantes ativos do grupo familiar
+
+/**
+ * Programa o grupo familiar ativo visto por cada integrante (o billing responde o
+ * mesmo `memberIds` para todos os membros do grupo).
+ */
+export async function stubBillingFamily(baseUrl: string, memberIds: string[]): Promise<void> {
+  for (const userId of memberIds) {
+    await postMapping(baseUrl, {
+      priority: 1,
+      request: {
+        method: 'GET',
+        urlPath: `/internal/subscriptions/${userId}/family`,
+      },
+      response: {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+        jsonBody: { userId, familyGroupId: memberIds.length > 1 ? 'family-group-1' : null, memberIds },
+      },
+    });
+  }
+}
+
 /**
  * Conjunto de features de um plano PRO (todos os gates liberados, sem limites).
  */

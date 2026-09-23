@@ -84,10 +84,38 @@ describe('BillingFeatureGateClient', () => {
     });
   });
 
+  describe('getFamilyMembership', () => {
+    const membership = { userId: 'user-1', familyGroupId: 'group-1', memberIds: ['user-1', 'user-2'] };
+
+    it('retorna do cache sem chamar fetch', async () => {
+      (redis.get as jest.Mock).mockResolvedValue(JSON.stringify(membership));
+      expect(await client.getFamilyMembership('user-1')).toEqual(membership);
+      expect(redis.get).toHaveBeenCalledWith('billing:family:user-1');
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('busca no billing e grava no cache quando não cacheado', async () => {
+      (redis.get as jest.Mock).mockResolvedValue(null);
+      (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => membership });
+      expect(await client.getFamilyMembership('user-1')).toEqual(membership);
+      expect(global.fetch).toHaveBeenCalledWith(
+        new URL('/internal/subscriptions/user-1/family', 'http://billing.test'),
+        expect.objectContaining({ headers: expect.objectContaining({ 'x-service-token': 'signed-internal-token' }) }),
+      );
+      expect(redis.set).toHaveBeenCalledWith('billing:family:user-1', JSON.stringify(membership), 'EX', 300);
+    });
+
+    it('lança erro quando resposta não ok', async () => {
+      (redis.get as jest.Mock).mockResolvedValue(null);
+      (global.fetch as jest.Mock).mockResolvedValue({ ok: false, status: 500 });
+      await expect(client.getFamilyMembership('user-1')).rejects.toThrow('family lookup failed with status 500');
+    });
+  });
+
   describe('invalidateCache', () => {
-    it('remove a chave do cache', async () => {
+    it('remove as chaves de features e de família do cache', async () => {
       await client.invalidateCache('user-1');
-      expect(redis.del).toHaveBeenCalledWith('billing:subscription:user-1');
+      expect(redis.del).toHaveBeenCalledWith('billing:subscription:user-1', 'billing:family:user-1');
     });
   });
 });

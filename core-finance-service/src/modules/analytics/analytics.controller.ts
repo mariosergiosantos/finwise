@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { resolveDataScope, scopeQuerySchema, type DataScope } from '../../lib/data-scope';
 import { AnalyticsService } from './analytics.service';
 import { analyticsQuerySchema } from './analytics.schema';
 
@@ -13,15 +14,21 @@ function getAnalyticsService() {
   return analyticsService;
 }
 
+/** Resolvido fora do try dos handlers para que 403/503 de escopo nao virem 500. */
+async function scopeFor(request: FastifyRequest): Promise<DataScope> {
+  const { scope } = scopeQuerySchema.parse(request.query ?? {});
+  return resolveDataScope((request.user as { sub: string }).sub, scope);
+}
+
 export class AnalyticsController {
   static async getFinancialRule(
     request: FastifyRequest<{ Querystring: z.infer<typeof analyticsQuerySchema> }>,
     reply: FastifyReply,
   ) {
+    const scope = await scopeFor(request);
     try {
       const { month, year } = analyticsQuerySchema.parse(request.query);
-      const user = request.user as { sub: string };
-      const result = await getAnalyticsService().getRule503020(user.sub, month, year);
+      const result = await getAnalyticsService().getRule503020(scope, month, year);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);
@@ -30,9 +37,9 @@ export class AnalyticsController {
   }
 
   static async getSubscriptions(request: FastifyRequest, reply: FastifyReply) {
+    const scope = await scopeFor(request);
     try {
-      const user = request.user as { sub: string };
-      const result = await getAnalyticsService().getSaaSHunter(user.sub);
+      const result = await getAnalyticsService().getSaaSHunter(scope);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);
@@ -44,10 +51,10 @@ export class AnalyticsController {
     request: FastifyRequest<{ Querystring: z.infer<typeof analyticsQuerySchema> }>,
     reply: FastifyReply,
   ) {
+    const scope = await scopeFor(request);
     try {
       const { month, year } = analyticsQuerySchema.parse(request.query);
-      const user = request.user as { sub: string };
-      const result = await getAnalyticsService().getBudgetVariance(user.sub, month, year);
+      const result = await getAnalyticsService().getBudgetVariance(scope, month, year);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);
@@ -59,10 +66,10 @@ export class AnalyticsController {
     request: FastifyRequest<{ Querystring: z.infer<typeof analyticsQuerySchema> }>,
     reply: FastifyReply,
   ) {
+    const scope = await scopeFor(request);
     try {
       const { month, year } = analyticsQuerySchema.parse(request.query);
-      const user = request.user as { sub: string };
-      const result = await getAnalyticsService().getBudgetSpending(user.sub, month, year);
+      const result = await getAnalyticsService().getBudgetSpending(scope, month, year);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);
@@ -71,9 +78,9 @@ export class AnalyticsController {
   }
 
   static async getSummary(request: FastifyRequest, reply: FastifyReply) {
+    const scope = await scopeFor(request);
     try {
-      const user = request.user as { sub: string };
-      const result = await getAnalyticsService().getSummary(user.sub);
+      const result = await getAnalyticsService().getSummary(scope);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);
@@ -85,10 +92,10 @@ export class AnalyticsController {
     request: FastifyRequest<{ Querystring: z.infer<typeof analyticsQuerySchema> }>,
     reply: FastifyReply,
   ) {
+    const scope = await scopeFor(request);
     try {
       const { month, year } = analyticsQuerySchema.parse(request.query);
-      const user = request.user as { sub: string };
-      const result = await getAnalyticsService().getOverview(user.sub, month, year);
+      const result = await getAnalyticsService().getOverview(scope, month, year);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);

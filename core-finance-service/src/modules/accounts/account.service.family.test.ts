@@ -1,0 +1,87 @@
+jest.mock('../../lib/prisma', () => ({
+  prisma: {
+    account: { findMany: jest.fn(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
+    transaction: { findMany: jest.fn() },
+  },
+}));
+
+jest.mock('../../lib/billing-service.client', () => ({
+  billingFeatureGateClient: { getFeatureLimit: jest.fn() },
+}));
+
+import type { DataScope } from '../../lib/data-scope';
+import { billingFeatureGateClient } from '../../lib/billing-service.client';
+import { prisma } from '../../lib/prisma';
+import { AccountService } from './account.service';
+
+const service = new AccountService();
+const family: DataScope = { requesterId: 'me', mode: 'family', sharedOwnerIds: ['partner'], includeOwn: true };
+const member: DataScope = { requesterId: 'me', mode: 'member', sharedOwnerIds: ['partner'], includeOwn: false };
+
+function account(overrides: Record<string, unknown>) {
+  return {
+    id: 'a1',
+    userId: 'me',
+    name: 'Conta',
+    type: 'checking',
+    institutionName: null,
+    color: null,
+    initialBalance: '0',
+    sharedWithFamily: false,
+    archivedAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...overrides,
+  };
+}
+
+beforeEach(() => jest.resetAllMocks());
+
+describe('AccountService (visão familiar)', () => {
+  it('lista contas proprias e as compartilhadas dos outros membros', async () => {
+    (prisma.account.findMany as jest.Mock).mockResolvedValue([]);
+
+    await service.list(family, false);
+
+    expect(prisma.account.findMany).toHaveBeenCalledWith({
+      where: {
+        OR: [{ userId: 'me' }, { userId: { in: ['partner'] }, sharedWithFamily: true }],
+        archivedAt: null,
+      },
+      orderBy: { name: 'asc' },
+    });
+  });
+
+  it('consolida o saldo das contas visiveis do membro selecionado', async () => {
+    (prisma.account.findMany as jest.Mock).mockResolvedValue([
+      account({ id: 'shared', userId: 'partner', initialBalance: '100', sharedWithFamily: true }),
+    ]);
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+      { accountId: 'shared', type: 'expense', amount: '40' },
+    ]);
+
+    const summary = await service.getSummary(member);
+
+    expect(prisma.account.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: { in: ['partner'] }, sharedWithFamily: true, archivedAt: null },
+    }));
+    expect(prisma.transaction.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: { in: ['partner'] }, status: 'confirmed', accountId: { in: ['shared'] } },
+    }));
+    expect(summary.totalBalance).toBe(60);
+  });
+
+  it('persiste a flag de compartilhamento ao criar e atualizar', async () => {
+    (billingFeatureGateClient.getFeatureLimit as jest.Mock).mockResolvedValue(null);
+    (prisma.account.create as jest.Mock).mockResolvedValue(account({ sharedWithFamily: true }));
+    (prisma.account.update as jest.Mock).mockResolvedValue(account({ sharedWithFamily: false }));
+
+    await service.create('me', { name: 'Casa', sharedWithFamily: true });
+    await service.update('me', 'a1', { sharedWithFamily: false });
+
+    expect(prisma.account.create).toHaveBeenCalledWith({ data: expect.objectContaining({ sharedWithFamily: true }) });
+    expect(prisma.account.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: { sharedWithFamily: false },
+    }));
+  });
+});

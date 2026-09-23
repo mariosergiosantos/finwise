@@ -1,4 +1,5 @@
 import { FastifyInstance } from 'fastify';
+import { scopeQuerySchema } from '../../lib/data-scope';
 import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { verifyJWT } from '../../middlewares/verify-jwt';
@@ -15,6 +16,7 @@ export async function budgetRoutes(app: FastifyInstance) {
       tags: ['Budgets'],
       summary: 'Listar orcamentos',
       security: [{ bearerAuth: [] }],
+      querystring: scopeQuerySchema,
     },
   }, BudgetController.list);
 

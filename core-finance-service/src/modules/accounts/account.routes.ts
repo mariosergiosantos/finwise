@@ -1,4 +1,5 @@
 import { FastifyInstance } from 'fastify';
+import { scopeQuerySchema } from '../../lib/data-scope';
 import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { verifyJWT } from '../../middlewares/verify-jwt';
@@ -24,6 +25,7 @@ export async function accountRoutes(app: FastifyInstance) {
       tags: ['Accounts'],
       summary: 'Saldo total e por conta',
       security: [{ bearerAuth: [] }],
+      querystring: scopeQuerySchema,
     },
   }, AccountController.summary);
 

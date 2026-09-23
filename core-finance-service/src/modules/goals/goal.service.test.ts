@@ -3,6 +3,7 @@ jest.mock('../../lib/prisma', () => ({
     goal: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
       count: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
@@ -22,6 +23,10 @@ jest.mock('../../lib/prisma', () => ({
       findMany: jest.fn(),
     },
   },
+}));
+
+jest.mock('../../lib/account-ownership', () => ({
+  assertAccountsOwnedBy: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../../lib/billing-service.client', () => ({
@@ -282,7 +287,7 @@ describe('GoalService', () => {
 
   describe('getById', () => {
     it('retorna notFound quando meta nao existe', async () => {
-      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.goal.findFirst as jest.Mock).mockResolvedValue(null);
 
       const result = await service.getById('user-1', 'g1');
 
@@ -290,7 +295,7 @@ describe('GoalService', () => {
     });
 
     it('retorna meta com progresso e contribuicoes ordenadas', async () => {
-      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal());
+      (prisma.goal.findFirst as jest.Mock).mockResolvedValue(baseGoal());
       (prisma.goalContribution.groupBy as jest.Mock).mockResolvedValue([
         { goalId: 'g1', _sum: { amount: '1000' } },
       ]);
@@ -300,7 +305,7 @@ describe('GoalService', () => {
 
       const result = await service.getById('user-1', 'g1');
 
-      expect(prisma.goal.findUnique).toHaveBeenCalledWith({ where: { id: 'g1', userId: 'user-1' } });
+      expect(prisma.goal.findFirst).toHaveBeenCalledWith({ where: { id: 'g1', userId: 'user-1' } });
       expect(prisma.goalContribution.findMany).toHaveBeenCalledWith({
         where: { userId: 'user-1', goalId: 'g1' },
         orderBy: { contributedAt: 'desc' },
@@ -324,6 +329,7 @@ describe('GoalService', () => {
         data: {
           userId: 'user-1',
           name: 'Reserva de emergencia',
+          sharedWithFamily: false,
           description: null,
           type: 'savings',
           targetAmount: 10000,

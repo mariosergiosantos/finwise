@@ -122,6 +122,58 @@ para medir, mas o dashboard de MRR/churn em si ainda não foi construído (item 
 
 ## Histórico de features implementadas
 
+### 2026-09-22 — Visão familiar (dados em conjunto ou isolados)
+
+**Motivação**: o plano Família só compartilhava o *plano* (features herdadas). Os dados financeiros
+seguiam isolados por usuário, e o fluxo de convite estava quebrado: o convidado não era avisado,
+não tinha como descobrir o convite, não havia listagem de membros nem como sair do grupo, e
+nenhuma tela de família existia no frontend.
+
+**Decisões de design**:
+- **Privacidade por item**: `sharedWithFamily` (default `false`) em contas, orçamentos, metas
+  (core-finance) e investimentos/financiamentos (wealth). Transação de outro membro só aparece se
+  estiver numa conta compartilhada; transação sem conta é sempre privada. O saldo de uma conta
+  vinculada a uma meta compartilhada só aparece se a conta também for compartilhada.
+- **Somente leitura**: as escritas continuam escopadas por `{ id, userId }` — editar dado de outro
+  membro retorna 404; o frontend esconde editar/excluir desses itens.
+- **Parâmetro `scope`** nas leituras: `self` (padrão, comportamento antigo), `family` (tudo do
+  usuário + compartilhados dos demais) ou o id de um membro (só o que ele compartilhou; 403 fora do
+  grupo). Resolvido em `src/lib/data-scope.ts` de cada serviço a partir de
+  `GET /internal/subscriptions/:userId/family` do billing (fonte da verdade: dono + membros `ACTIVE`,
+  só enquanto o dono estiver no plano FAMILY). Billing fora do ar: `family` degrada para `self`.
+- Na visão conjunta, orçamentos da mesma categoria de membros diferentes somam os limites.
+- Categorias personalizadas, importações e AI insights continuam individuais.
+
+**Arquivos principais**: billing `family.service.ts` (+ rotas `GET /subscriptions/family`,
+`GET /subscriptions/family/invites`, `POST .../invites/:id/decline`, `POST .../leave`), auth
+`POST /internal/users/batch` (nomes dos membros), notification template `family-invite`,
+`core-finance-service/src/lib/data-scope.ts`, `wealth-service/src/lib/{data-scope,billing-service.client,internal-jwt}.ts`
+(wealth passa a exigir `BILLING_SERVICE_URL` e `INTERNAL_JWT_SECRET`), finwise-hub `useFamily.ts`,
+`useDataScope.tsx`, `DataScopeSelector.tsx` (seletor no cabeçalho), `OwnerBadge.tsx`,
+`settings/FamilyTab.tsx` (aba "Família", aceita `?tab=family`).
+
+**Bug corrigido junto**: cancelamento via webhook de pagamento e override de plano pelo admin só
+invalidavam o cache do dono — os membros seguiam com FAMILY em cache. Agora toda mudança de plano do
+dono e de composição do grupo republica `billing.plan_updated` para o grupo inteiro (o que também
+invalida o cache de composição familiar no core-finance).
+
+**Migrations** (aditivas): `20260922120000_add_shared_with_family` no core-finance e no wealth.
+
+**Ajustes pós code review (2026-09-23)**:
+- Transações (create/update/bulk) e metas agora validam no servidor que a conta pertence ao
+  usuário (`src/lib/account-ownership.ts`, 400 caso contrário); os seletores de conta dos
+  formulários usam `useOwnAccounts()` (sempre visão individual).
+- Orçamentos na visão conjunta são agrupados pelo **nome** da categoria (mesmo critério do gasto),
+  evitando gasto duplicado quando membros têm categorias personalizadas homônimas.
+- Um usuário não participa de dois grupos: dono com membros não pode aceitar convite de outro
+  grupo nem ser convidado, e membro ativo não pode convidar.
+- Propagação de mudanças de plano/grupo centralizada em `billingService.notifyOwnerAndFamily`
+  (inclui fim de trial, cancelamento, override do admin e remoção de membro).
+- wealth-service não mantém mais cache local da composição familiar (sem acesso residual após saída).
+- Busca de nomes de membros no auth-service dividida em lotes de 10.
+- Regra explícita: compartilhar uma meta compartilha o progresso dela; o saldo completo da conta
+  vinculada só aparece se a conta também for compartilhada.
+
 ### 2026-09-11 — Billing real (gateway de pagamento) com feature flag
 
 **Motivação**: gap #1 do diagnóstico — o maior bloqueador de monetização. `updateCurrentPlan` só

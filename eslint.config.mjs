@@ -6,7 +6,7 @@
 // ou `npx eslint auth-service` para um serviço específico.
 //
 // Fora de escopo aqui: `finwise-hub` e `admin-hub` têm ESLint v9 próprio com
-// plugins de React, e `backend/` é o monolito legado, fora do CD.
+// plugins de React.
 //
 // Escopo deliberado: regras que pegam defeito real (variável não usada que
 // esconde código morto, `any` implícito, promise não aguardada). Formatação
@@ -30,10 +30,9 @@ export default tseslint.config(
       '**/*.js',
       '**/*.mjs',
       '**/*.cjs',
-      // Projetos com lint próprio ou fora do escopo do CD.
+      // Projetos com lint próprio.
       'finwise-hub/**',
       'admin-hub/**',
-      'backend/**',
     ],
   },
 

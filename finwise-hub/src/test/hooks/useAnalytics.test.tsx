@@ -4,7 +4,6 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import {
   useMonthlyStats,
-  useCategoryStats,
   useAIInsights,
   useGenerateAIInsights,
   useFinancialRule,
@@ -51,26 +50,6 @@ describe("useMonthlyStats", () => {
     vi.mocked(useAuth).mockReturnValue({ user: null, loading: false, signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn() });
     const { result } = renderHook(() => useMonthlyStats(), { wrapper: createWrapper() });
     expect(result.current.fetchStatus).toBe("idle");
-  });
-});
-
-describe("useCategoryStats", () => {
-  it("fetches category stats", async () => {
-    vi.mocked(api.get).mockResolvedValue({ Alimentação: 500, Transporte: 200 });
-
-    const { result } = renderHook(() => useCategoryStats(), { wrapper: createWrapper() });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/analytics/categories");
-  });
-
-  it("returns empty object when API fails (graceful fallback)", async () => {
-    vi.mocked(api.get).mockRejectedValue(new Error("Not found"));
-
-    const { result } = renderHook(() => useCategoryStats(), { wrapper: createWrapper() });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual({});
   });
 });
 

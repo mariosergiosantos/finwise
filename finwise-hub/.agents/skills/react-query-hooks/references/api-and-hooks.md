@@ -3,7 +3,7 @@
 ## Fronteira de Dados Atual
 
 - `src/lib/api.ts` possui as chamadas HTTP do frontend.
-- `VITE_API_URL` é a URL base da API do frontend; o código usa `http://localhost:3333` como fallback.
+- `VITE_API_URL` é a URL base da API do frontend (gateway Nginx, local `http://localhost:9000`); o código não tem fallback, a variável é obrigatória.
 - Tokens ficam no `localStorage` como `finwise-token` e `finwise-refresh-token`.
 - Fluxo de refresh chama `POST /auth/refresh`; falha no refresh remove ambos os tokens e dispara `auth:logout`.
 

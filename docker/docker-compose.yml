@@ -62,9 +62,6 @@ services:
     volumes:
       # Template renderizado no startup para usar o nameserver real do runtime.
       - ./nginx/nginx.conf:/etc/nginx/local-templates/default.conf.template:ro
-    extra_hosts:
-      # Fallback das rotas nao migradas para o monolito local em :3333.
-      - "host.docker.internal:host-gateway"
     command: >
       /bin/sh -c
       "export NGINX_LOCAL_RESOLVERS=$$(awk '/^nameserver / {print $$2; exit}' /etc/resolv.conf)

@@ -6,7 +6,7 @@ Mantenha este arquivo pequeno. Carregue contexto específico da tarefa em `.agen
 
 ## Visão Geral do Projeto
 
-FinWise Hub é um SPA de finanças pessoais com React 18, TypeScript, Vite, Tailwind, shadcn/Radix, React Router e TanStack Query. Consome um backend REST Fastify em `VITE_API_URL` (padrão `http://localhost:3333`).
+FinWise Hub é um SPA de finanças pessoais com React 18, TypeScript, Vite, Tailwind, shadcn/Radix, React Router e TanStack Query. Consome os microsserviços REST Fastify via gateway Nginx em `VITE_API_URL` (local: `http://localhost:9000`).
 
 Caminhos principais:
 

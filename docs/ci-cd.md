@@ -231,5 +231,4 @@ Aprove em *Actions → a execução → Review deployments*.
 | Cobertura do `finwise-hub` | Piso em 74/76%, meta 90%. Suba o threshold junto com a cobertura — nunca desça. |
 | 241 avisos de lint nos backends | `no-explicit-any` e `no-console`, não bloqueantes. Visíveis de propósito. |
 | Validação em `/categorize` (ai-service) | `categorizeSyncRequestSchema` não está ligado à rota; o corpo chega sem validação em runtime. Ligar muda comportamento e merece decisão própria. |
-| `backend/` (monolito legado) | Fora do CI e do CD, por decisão. Continua no repositório como referência. |
 | Frontends em ESLint v9 | Os backends usam v10. Unificar quando os plugins de React suportarem. |

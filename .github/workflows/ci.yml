@@ -89,7 +89,6 @@ jobs:
               - 'admin-hub/**'
 
       # Converte os booleanos do filtro em arrays JSON para alimentar as matrix.
-      # `backend/` fica de fora de propósito: é o monolito legado, fora do CD.
       - name: Montar as matrizes
         id: set
         env:

@@ -2,7 +2,7 @@
   "name": "financas-monorepo",
   "version": "0.1.0",
   "private": true,
-  "description": "Monorepo FinWise: 7 microsservicos backend, 2 SPAs e o monolito legado.",
+  "description": "Monorepo FinWise: 7 microsservicos backend e 2 SPAs.",
   "engines": {
     "node": ">=22.13.0"
   },

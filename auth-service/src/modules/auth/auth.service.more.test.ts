@@ -1,6 +1,6 @@
 jest.mock('../../lib/prisma', () => ({
   prisma: {
-    user: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
+    user: { findUnique: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
     profile: { upsert: jest.fn() },
     refreshToken: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
   },
@@ -182,5 +182,22 @@ describe('getInternalUserById / getInternalUserByEmail', () => {
     (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', email: 'a@x.com' });
     expect(await service.getInternalUserByEmail('a@x.com')).toMatchObject({ email: 'a@x.com' });
     expect(prisma.user.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { email: 'a@x.com' } }));
+  });
+});
+
+describe('getInternalUsersByIds', () => {
+  it('retorna id, email e displayName apenas de usuarios ativos', async () => {
+    (prisma.user.findMany as jest.Mock).mockResolvedValue([
+      { id: 'u1', email: 'a@x.com', profile: { displayName: 'Ana' } },
+      { id: 'u2', email: 'b@x.com', profile: null },
+    ]);
+
+    expect(await service.getInternalUsersByIds(['u1', 'u2'])).toEqual([
+      { id: 'u1', email: 'a@x.com', displayName: 'Ana' },
+      { id: 'u2', email: 'b@x.com', displayName: null },
+    ]);
+    expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: { in: ['u1', 'u2'] }, deletedAt: null },
+    }));
   });
 });

@@ -2,6 +2,7 @@ jest.mock('../auth/auth.service', () => ({
   authService: {
     getInternalUserById: jest.fn(),
     getInternalUserByEmail: jest.fn(),
+    getInternalUsersByIds: jest.fn(),
   },
 }));
 
@@ -34,6 +35,18 @@ function createReply() {
 describe('InternalUsersController', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('returns users snapshots for a deduplicated batch of ids', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const users = [{ id, email: 'user@example.com', displayName: 'User' }];
+    (authService.getInternalUsersByIds as jest.Mock).mockResolvedValue(users);
+    const reply = createReply();
+
+    await InternalUsersController.getBatch({ body: { ids: [id, id] } } as any, reply as any);
+
+    expect(authService.getInternalUsersByIds).toHaveBeenCalledWith([id]);
+    expect(reply.send).toHaveBeenCalledWith({ users });
   });
 
   it('returns 404 when lookup by email does not find an active user', async () => {

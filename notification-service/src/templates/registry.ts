@@ -1,4 +1,5 @@
 import { budgetExceededTemplate } from './budget-exceeded.template';
+import { familyInviteTemplate } from './family-invite.template';
 import { goalReachedTemplate } from './goal-reached.template';
 import { paymentConfirmedTemplate } from './payment-confirmed.template';
 import { paymentFailedTemplate } from './payment-failed.template';
@@ -15,6 +16,7 @@ export const EMAIL_TEMPLATE_REGISTRY: Record<string, EmailTemplate<any>> = {
   'goal-reached': goalReachedTemplate,
   'payment-confirmed': paymentConfirmedTemplate,
   'payment-failed': paymentFailedTemplate,
+  'family-invite': familyInviteTemplate,
 };
 
 export function resolveEmailTemplate(templateKey: string): EmailTemplate<any> | undefined {

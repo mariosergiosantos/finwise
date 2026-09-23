@@ -1,4 +1,5 @@
 import { budgetExceededShortTemplate } from './budget-exceeded.short.template';
+import { familyInviteShortTemplate } from './family-invite.short.template';
 import { goalReachedShortTemplate } from './goal-reached.short.template';
 import { paymentConfirmedShortTemplate } from './payment-confirmed.short.template';
 import { paymentFailedShortTemplate } from './payment-failed.short.template';
@@ -16,6 +17,7 @@ export const SHORT_TEXT_TEMPLATE_REGISTRY: Record<string, ShortTextTemplate> = {
   'goal-reached': goalReachedShortTemplate,
   'payment-confirmed': paymentConfirmedShortTemplate,
   'payment-failed': paymentFailedShortTemplate,
+  'family-invite': familyInviteShortTemplate,
 };
 
 export function resolveShortTextTemplate(key: string, data: unknown): { body: string } | null {

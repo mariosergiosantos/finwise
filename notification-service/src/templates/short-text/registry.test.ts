@@ -1,7 +1,7 @@
 import { resolveShortTextTemplate } from './registry';
 
 describe('resolveShortTextTemplate', () => {
-  it.each(['welcome', 'plan-changed', 'trial-started', 'budget-exceeded', 'goal-reached', 'payment-confirmed', 'payment-failed'])(
+  it.each(['welcome', 'plan-changed', 'trial-started', 'budget-exceeded', 'goal-reached', 'payment-confirmed', 'payment-failed', 'family-invite'])(
     'resolves a body for known key %s',
     (key) => {
       const result = resolveShortTextTemplate(key, {
@@ -24,6 +24,7 @@ describe('resolveShortTextTemplate', () => {
         periodEnd: '2026-10-11',
         hostedInvoiceUrl: null,
         eventId: 'evt_123',
+        ownerName: 'Ana',
       });
 
       expect(result).not.toBeNull();

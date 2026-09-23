@@ -97,6 +97,8 @@ model Investment {
   rateType     RateType?        @map("rate_type")
   status       InvestmentStatus @default(active)
   description  String?
+  // Visao familiar: visivel (somente leitura) para os membros do grupo.
+  sharedWithFamily Boolean       @default(false) @map("shared_with_family")
   createdAt    DateTime         @default(now()) @map("created_at")
   updatedAt    DateTime         @updatedAt @map("updated_at")
 
@@ -121,6 +123,8 @@ model Financing {
   endDate           DateTime?       @db.Date @map("end_date")
   status            FinancingStatus @default(active)
   description       String?
+  // Visao familiar: visivel (somente leitura) para os membros do grupo.
+  sharedWithFamily  Boolean         @default(false) @map("shared_with_family")
   createdAt         DateTime        @default(now()) @map("created_at")
   updatedAt         DateTime        @updatedAt @map("updated_at")
 

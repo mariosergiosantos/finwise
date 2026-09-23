@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
 import { prisma } from '../../lib/prisma';
 import {
   investmentSchema,
@@ -28,6 +29,7 @@ export interface MappedInvestment {
   rate_type: string | null;
   status: string;
   description: string | null;
+  sharedWithFamily: boolean;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -63,18 +65,19 @@ function mapInvestment(investment: any): MappedInvestment {
     currentValue: Number(investment.currentValue ?? investment.amount),
     endDate: investment.endDate ?? null,
     description: investment.description ?? null,
+    sharedWithFamily: investment.sharedWithFamily ?? false,
   };
 }
 
 export class InvestmentService {
   async list(
-    userId: string,
+    userIdOrScope: string | DataScope,
     filters: ListInvestmentsFilters,
   ): Promise<{ data: MappedInvestment[]; meta: { page: number; limit: number; total: number } }> {
     const { page, limit, type, status } = filters;
     const skip = (page - 1) * limit;
 
-    const where: Record<string, unknown> = { userId };
+    const where: Record<string, unknown> = { ...ownedScopeWhere(asScope(userIdOrScope)) };
     if (type) where.type = type;
     if (status) where.status = status;
 
@@ -117,6 +120,7 @@ export class InvestmentService {
         rateType: body.rate_type ?? null,
         status: body.status,
         description: body.description ?? null,
+        sharedWithFamily: body.shared_with_family ?? false,
       },
     });
 
@@ -142,6 +146,7 @@ export class InvestmentService {
         rateType: body.rate_type,
         status: body.status,
         description: body.description,
+        sharedWithFamily: body.shared_with_family,
       },
     });
 
@@ -161,9 +166,9 @@ export class InvestmentService {
     return result.count === 0 ? { notFound: true } : { ok: true };
   }
 
-  async summary(userId: string): Promise<InvestmentSummary> {
+  async summary(userIdOrScope: string | DataScope): Promise<InvestmentSummary> {
     const investments = (await prisma.investment.findMany({
-      where: { userId, status: 'active' },
+      where: { ...ownedScopeWhere(asScope(userIdOrScope)), status: 'active' },
       select: {
         amount: true,
         currentValue: true,

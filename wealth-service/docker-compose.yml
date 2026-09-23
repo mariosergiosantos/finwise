@@ -12,6 +12,8 @@ services:
       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/wealth_db
       JWT_SECRET: ${JWT_SECRET}
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
+      BILLING_SERVICE_URL: http://host.docker.internal:3003
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

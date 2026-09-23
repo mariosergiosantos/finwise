@@ -9,6 +9,9 @@ const envSchema = z.object({
   DATABASE_URL: z.url(),
   JWT_SECRET: z.string().min(32),
   CORS_ORIGIN: z.string().min(1),
+  // Visao familiar: consulta os integrantes do grupo no billing-service.
+  BILLING_SERVICE_URL: z.url(),
+  INTERNAL_JWT_SECRET: z.string().min(32),
 });
 
 const parsed = envSchema.safeParse(process.env);

@@ -16,7 +16,7 @@ Caminhos principais:
 - `src/modules/financings/` - CRUD de financiamentos com parcelas e taxa de juros.
 - `src/modules/institutions/` - CRUD de instituicoes financeiras e produtos.
 - `src/middlewares/verify-jwt.ts` - Middleware de verificacao JWT.
-- `src/lib/` - Infraestrutura: Prisma, logger, schemas.
+- `src/lib/` - Infraestrutura: Prisma, logger, schemas, `data-scope.ts` (visao familiar) e cliente do billing-service (JWT interno).
 - `src/config/env.ts` - Validacao de variaveis de ambiente na inicializacao.
 - `prisma/schema.prisma` - Schema do banco de dados.
 

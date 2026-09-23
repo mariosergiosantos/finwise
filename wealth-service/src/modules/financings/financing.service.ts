@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
 import { prisma } from '../../lib/prisma';
 import {
   financingSchema,
@@ -26,6 +27,7 @@ export interface MappedFinancing {
   endDate: Date | null;
   status: string;
   description: string | null;
+  sharedWithFamily: boolean;
   createdAt?: Date;
   updatedAt?: Date;
   start_date: Date;
@@ -74,6 +76,7 @@ function mapFinancing(financing: any): MappedFinancing {
     endDate: financing.endDate ?? null,
     status: financing.status,
     description: financing.description ?? null,
+    sharedWithFamily: financing.sharedWithFamily ?? false,
     createdAt: financing.createdAt,
     updatedAt: financing.updatedAt,
     start_date: financing.startDate,
@@ -89,13 +92,13 @@ function mapFinancing(financing: any): MappedFinancing {
 
 export class FinancingService {
   async list(
-    userId: string,
+    userIdOrScope: string | DataScope,
     filters: ListFinancingsFilters,
   ): Promise<{ data: MappedFinancing[]; meta: { page: number; limit: number; total: number } }> {
     const { page, limit, type, status } = filters;
     const skip = (page - 1) * limit;
 
-    const where: Record<string, unknown> = { userId };
+    const where: Record<string, unknown> = { ...ownedScopeWhere(asScope(userIdOrScope)) };
     if (type) where.type = type;
     if (status) where.status = status;
 
@@ -140,6 +143,7 @@ export class FinancingService {
         endDate: body.end_date ? new Date(body.end_date) : undefined,
         status: body.status,
         description: body.description ?? null,
+        sharedWithFamily: body.shared_with_family ?? false,
       },
     });
 
@@ -167,6 +171,7 @@ export class FinancingService {
         endDate: body.end_date ? new Date(body.end_date) : undefined,
         status: body.status,
         description: body.description,
+        sharedWithFamily: body.shared_with_family,
       },
     });
 
@@ -186,9 +191,9 @@ export class FinancingService {
     return result.count === 0 ? { notFound: true } : { ok: true };
   }
 
-  async summary(userId: string): Promise<FinancingSummary> {
+  async summary(userIdOrScope: string | DataScope): Promise<FinancingSummary> {
     const financings = (await prisma.financing.findMany({
-      where: { userId, status: 'active' },
+      where: { ...ownedScopeWhere(asScope(userIdOrScope)), status: 'active' },
       select: {
         totalAmount: true,
         outstandingAmount: true,

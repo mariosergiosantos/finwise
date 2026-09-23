@@ -1,4 +1,5 @@
 import { FastifyInstance } from 'fastify';
+import { scopeQuerySchema } from '../../lib/data-scope';
 import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { verifyJWT } from '../../middlewares/verify-jwt';
@@ -29,6 +30,7 @@ export async function goalRoutes(app: FastifyInstance) {
       tags: ['Goals'],
       summary: 'Resumo consolidado das metas',
       security: [{ bearerAuth: [] }],
+      querystring: scopeQuerySchema,
     },
   }, GoalController.summary);
 
@@ -38,6 +40,7 @@ export async function goalRoutes(app: FastifyInstance) {
       summary: 'Detalhar meta e seus aportes',
       security: [{ bearerAuth: [] }],
       params: z.object({ id: z.string().uuid() }),
+      querystring: scopeQuerySchema,
     },
   }, GoalController.getById);
 

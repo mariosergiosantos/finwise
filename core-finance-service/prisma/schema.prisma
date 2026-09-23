@@ -126,6 +126,8 @@ model Account {
   institutionName String?     @map("institution_name")
   color           String?     @db.VarChar(20)
   initialBalance  Decimal     @default(0) @db.Decimal(12, 2) @map("initial_balance")
+  // Visao familiar: transacoes desta conta ficam visiveis (somente leitura) para o grupo.
+  sharedWithFamily Boolean    @default(false) @map("shared_with_family")
   archivedAt      DateTime?   @map("archived_at")
   createdAt       DateTime    @default(now()) @map("created_at")
   updatedAt       DateTime    @updatedAt @map("updated_at")
@@ -135,6 +137,7 @@ model Account {
 
   @@index([userId])
   @@index([userId, archivedAt])
+  @@index([userId, sharedWithFamily])
   @@map("accounts")
 }
 
@@ -174,6 +177,7 @@ model Budget {
   monthlyLimit Decimal  @map("monthly_limit") @db.Decimal(12, 2)
   month        Int
   year         Int
+  sharedWithFamily Boolean @default(false) @map("shared_with_family")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
@@ -198,6 +202,7 @@ model Goal {
   color         String?    @db.VarChar(20)
   icon          String?    @db.VarChar(10)
   status        GoalStatus @default(active)
+  sharedWithFamily Boolean @default(false) @map("shared_with_family")
   completedAt   DateTime?  @map("completed_at")
   createdAt     DateTime   @default(now()) @map("created_at")
   updatedAt     DateTime   @updatedAt @map("updated_at")

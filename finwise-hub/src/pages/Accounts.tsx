@@ -1,4 +1,6 @@
 import { AppLayout } from "@/components/AppLayout";
+import { OwnerBadge } from "@/components/OwnerBadge";
+import { useDataScope } from "@/hooks/useDataScope";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,6 +51,7 @@ const emptyForm = {
   type: "checking" as AccountType,
   institutionName: "",
   initialBalance: "",
+  sharedWithFamily: false,
 };
 
 export default function Accounts() {
@@ -61,6 +64,7 @@ export default function Accounts() {
   const unarchiveAccount = useUnarchiveAccount();
   const deleteAccount = useDeleteAccount();
   const { toast } = useToast();
+  const { isReadOnly, canShare } = useDataScope();
 
   const [showForm, setShowForm] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
@@ -82,6 +86,7 @@ export default function Accounts() {
       type: account.type,
       institutionName: account.institutionName ?? "",
       initialBalance: String(account.initialBalance).replace(".", ","),
+      sharedWithFamily: account.sharedWithFamily ?? false,
     });
     setShowForm(true);
   };
@@ -99,6 +104,7 @@ export default function Accounts() {
       initialBalance: formData.initialBalance
         ? parseFloat(formData.initialBalance.replace(",", "."))
         : 0,
+      ...(canShare ? { sharedWithFamily: formData.sharedWithFamily } : {}),
     };
 
     try {
@@ -191,6 +197,7 @@ export default function Accounts() {
             accounts.map((account) => {
               const Icon = typeIcons[account.type] ?? Wallet;
               const balance = balanceByAccountId.get(account.id) ?? account.initialBalance;
+              const readOnly = isReadOnly(account.userId);
 
               return (
                 <Card key={account.id} className={`animate-fade-in ${account.archivedAt ? "opacity-60" : ""}`}>
@@ -205,10 +212,14 @@ export default function Accounts() {
                           <div className="flex items-center gap-1 flex-wrap">
                             <Badge variant="secondary" className="text-xs">{ACCOUNT_TYPE_LABELS[account.type]}</Badge>
                             {account.archivedAt && <Badge variant="outline" className="text-xs">Arquivada</Badge>}
+                            {canShare && !readOnly && account.sharedWithFamily && (
+                              <Badge variant="outline" className="text-xs">Compartilhada</Badge>
+                            )}
+                            <OwnerBadge userId={account.userId} />
                           </div>
                         </div>
                       </div>
-                      <div className="flex gap-1">
+                      {!readOnly && <div className="flex gap-1">
                         <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => openEditForm(account)}>
                           <Pencil className="h-3 w-3" />
                         </Button>
@@ -245,7 +256,7 @@ export default function Accounts() {
                             </AlertDialogFooter>
                           </AlertDialogContent>
                         </AlertDialog>
-                      </div>
+                      </div>}
                     </div>
 
                     {account.institutionName && (
@@ -312,6 +323,21 @@ export default function Accounts() {
                 onChange={(e) => setFormData({ ...formData, initialBalance: e.target.value })}
               />
             </div>
+            {canShare && (
+              <div className="flex items-start gap-3 rounded-lg border p-3">
+                <Switch
+                  id="account-shared"
+                  checked={formData.sharedWithFamily}
+                  onCheckedChange={(checked) => setFormData({ ...formData, sharedWithFamily: checked })}
+                />
+                <div>
+                  <Label htmlFor="account-shared">Compartilhar com a família</Label>
+                  <p className="text-xs text-muted-foreground">
+                    O grupo passa a ver esta conta e as transações dela (somente leitura).
+                  </p>
+                </div>
+              </div>
+            )}
             <Button
               className="w-full mt-4"
               onClick={handleSubmit}

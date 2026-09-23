@@ -5,6 +5,7 @@ import { InternalUsersController } from './internal-users.controller';
 import {
   internalUserByEmailQuerySchema,
   internalUserParamsSchema,
+  internalUsersBatchBodySchema,
 } from './internal-users.schema';
 
 export async function internalUsersRoutes(app: FastifyInstance) {
@@ -19,6 +20,16 @@ export async function internalUsersRoutes(app: FastifyInstance) {
     },
     preHandler: [verifyServiceToken],
   }, InternalUsersController.getByEmail);
+
+  typedApp.post('/batch', {
+    schema: {
+      tags: ['Internal'],
+      summary: 'Obter snapshots publicos de varios usuarios',
+      description: 'Endpoint interno protegido por X-Service-Token. Retorna id, e-mail e nome de exibicao de ate 10 usuarios ativos (ex.: rotular membros de grupo familiar).',
+      body: internalUsersBatchBodySchema,
+    },
+    preHandler: [verifyServiceToken],
+  }, InternalUsersController.getBatch);
 
   typedApp.get('/:id', {
     schema: {

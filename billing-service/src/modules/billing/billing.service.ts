@@ -3,7 +3,7 @@ import {
   PlanType,
   SubscriptionStatus,
 } from '@prisma/client';
-import { getInternalUserByEmail } from '../../lib/auth-service.client';
+import { getInternalUserByEmail, getInternalUsersByIds } from '../../lib/auth-service.client';
 import { publishPlanUpdated } from '../../lib/events';
 import { notifyUser } from '../../lib/notify-user';
 import { evaluateCouponEligibility } from '../../lib/coupon-eligibility';
@@ -178,7 +178,7 @@ export class BillingService {
       },
     });
 
-    await this.notifyImpactedUsers(await this.getImpactedUsersForOwner(userId));
+    await this.notifyOwnerAndFamily(userId);
 
     await notifyUser(userId, {
       templateKey: 'trial-started',
@@ -250,8 +250,7 @@ export class BillingService {
       });
     }
 
-    const impactedUsers = await this.getImpactedUsersForOwner(userId);
-    await this.notifyImpactedUsers(impactedUsers);
+    await this.notifyOwnerAndFamily(userId);
 
     if (existingSubscription?.plan && existingSubscription.plan.type !== plan.type) {
       await notifyUser(userId, {
@@ -289,6 +288,16 @@ export class BillingService {
 
     if (invitee.id === ownerId) {
       return { success: false, reason: 'Você não pode se convidar.' };
+    }
+
+    const inviterMembership = await prisma.familyMember.findUnique({ where: { userId: ownerId } });
+
+    if (inviterMembership?.status === FamilyMemberStatus.ACTIVE) {
+      return { success: false, reason: 'Saia do grupo familiar do qual você participa antes de convidar pessoas.' };
+    }
+
+    if (await this.ownsFamilyGroupWithMembers(invitee.id)) {
+      return { success: false, reason: 'Esta pessoa já é dona de outro grupo familiar.' };
     }
 
     let familyGroup = await prisma.familyGroup.findUnique({ where: { ownerId } });
@@ -341,7 +350,27 @@ export class BillingService {
           },
         });
 
+    await this.notifyFamilyInvite(ownerId, invitee.id, member.id, member.invitedAt);
+
     return { success: true, memberId: member.id };
+  }
+
+  private async notifyFamilyInvite(
+    ownerId: string,
+    inviteeId: string,
+    memberId: string,
+    invitedAt: Date,
+  ): Promise<void> {
+    const [owner] = await getInternalUsersByIds([ownerId]).catch(() => []);
+    const ownerName = owner?.displayName ?? owner?.email ?? 'Um usuário do FinWise';
+
+    await notifyUser(inviteeId, {
+      templateKey: 'family-invite',
+      templateData: { ownerName },
+      subject: 'Você foi convidado para um grupo familiar no FinWise',
+      fallbackBody: `${ownerName} convidou você para o grupo familiar no FinWise. Acesse Configurações > Família para responder.`,
+      idempotencyKey: `family-invite:${memberId}:${invitedAt.toISOString()}`,
+    });
   }
 
   async acceptFamilyInvite(
@@ -356,6 +385,13 @@ export class BillingService {
       return { success: false, reason: 'Convite não encontrado ou já processado.' };
     }
 
+    if (await this.ownsFamilyGroupWithMembers(userId)) {
+      return {
+        success: false,
+        reason: 'Você é dono de um grupo familiar com membros. Remova-os antes de entrar em outro grupo.',
+      };
+    }
+
     await prisma.familyMember.update({
       where: { id: memberId },
       data: {
@@ -364,7 +400,7 @@ export class BillingService {
       },
     });
 
-    await this.notifyImpactedUsers([userId]);
+    await this.notifyFamilyGroup(member.familyGroupId, [userId]);
     return { success: true };
   }
 
@@ -391,7 +427,7 @@ export class BillingService {
       data: { status: FamilyMemberStatus.REMOVED },
     });
 
-    await this.notifyImpactedUsers([member.userId]);
+    await this.notifyOwnerAndFamily(ownerId, { extraUserIds: [member.userId] });
     return { success: true };
   }
 
@@ -502,7 +538,7 @@ export class BillingService {
         });
       }
 
-      return this.cacheAndReturn(
+      const downgraded = await this.cacheAndReturn(
         userId,
         await this.applyFamilyAccess(
           userId,
@@ -511,6 +547,12 @@ export class BillingService {
           }),
         ),
       );
+
+      if (freePlan) {
+        await this.propagateTrialExpiration(userId);
+      }
+
+      return downgraded;
     }
 
     const baseInfo: SubscriptionInfo = {
@@ -589,12 +631,55 @@ export class BillingService {
     };
   }
 
+  /**
+   * O downgrade por fim de trial acontece "preguicosamente" na leitura: avisa os demais
+   * servicos (features em cache) e os membros do grupo do usuario. O proprio dono recebe
+   * so o evento — recalcular a assinatura dele aqui reentraria nesta mesma leitura.
+   */
+  private async propagateTrialExpiration(userId: string): Promise<void> {
+    await publishPlanUpdated({ userId, newPlanType: PlanType.FREE });
+    const members = (await this.getImpactedUsersForOwner(userId)).filter((memberId) => memberId !== userId);
+    await this.notifyImpactedUsers(members);
+  }
+
   private async cacheAndReturn(userId: string, info: SubscriptionInfo): Promise<SubscriptionInfo> {
     await redis.set(cacheKey(userId), JSON.stringify(info), 'EX', CACHE_TTL_SECONDS);
     return info;
   }
 
-  private async getImpactedUsersForOwner(ownerId: string): Promise<string[]> {
+  /**
+   * Invalida o cache e republica o plano de todos os integrantes ativos de um grupo
+   * (dono + membros ACTIVE) mais os usuarios extras informados. Os consumidores do
+   * evento `billing.plan_updated` tambem invalidam o cache de composicao familiar,
+   * entao toda mudanca de membership precisa passar por aqui.
+   */
+  async notifyFamilyGroup(familyGroupId: string, extraUserIds: string[] = []): Promise<void> {
+    const group = await prisma.familyGroup.findUnique({
+      where: { id: familyGroupId },
+      select: { ownerId: true },
+    });
+
+    if (group) {
+      await this.notifyOwnerAndFamily(group.ownerId, { extraUserIds });
+      return;
+    }
+
+    await this.notifyImpactedUsers(extraUserIds);
+  }
+
+  /** Dono de um grupo com membros ativos ou convites pendentes: nao pode entrar em outro grupo. */
+  private async ownsFamilyGroupWithMembers(userId: string): Promise<boolean> {
+    const count = await prisma.familyMember.count({
+      where: {
+        familyGroup: { ownerId: userId },
+        status: { in: [FamilyMemberStatus.PENDING, FamilyMemberStatus.ACTIVE] },
+      },
+    });
+
+    return count > 0;
+  }
+
+  async getImpactedUsersForOwner(ownerId: string): Promise<string[]> {
     const group = await prisma.familyGroup.findUnique({
       where: { ownerId },
       include: {
@@ -612,15 +697,29 @@ export class BillingService {
     return [ownerId, ...group.members.map((member) => member.userId)];
   }
 
-  private async notifyImpactedUsers(userIds: string[]): Promise<void> {
+  async notifyImpactedUsers(userIds: string[], source?: string): Promise<void> {
     for (const userId of [...new Set(userIds)]) {
       await this.invalidateCache(userId);
       const info = await this.getSubscriptionInfo(userId);
       await publishPlanUpdated({
         userId,
         newPlanType: info.effectivePlanType,
+        ...(source ? { source } : {}),
       });
     }
+  }
+
+  /**
+   * Regra unica de propagacao: toda mudanca no plano do dono ou na composicao do grupo
+   * republica `billing.plan_updated` para o dono, os membros ativos e os usuarios extras
+   * (ex.: quem acabou de sair). Os consumidores invalidam features e composicao familiar.
+   */
+  async notifyOwnerAndFamily(
+    ownerId: string,
+    options: { extraUserIds?: string[]; source?: string } = {},
+  ): Promise<void> {
+    const groupUsers = await this.getImpactedUsersForOwner(ownerId);
+    await this.notifyImpactedUsers([...(options.extraUserIds ?? []), ...groupUsers], options.source);
   }
 }
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { scopeParamSchema } from '../../lib/data-scope';
 
 export const goalTypeSchema = z.enum(['savings', 'debt_payoff', 'spending_limit', 'income']);
 
@@ -15,6 +16,7 @@ export const createGoalSchema = z.object({
   categoryId: z.string().uuid().optional().nullable(),
   color: z.string().optional().nullable(),
   icon: z.string().optional().nullable(),
+  sharedWithFamily: z.boolean().optional(),
 });
 
 export const updateGoalSchema = createGoalSchema.partial();
@@ -29,6 +31,7 @@ export const goalContributionParamsSchema = z.object({
 export const listGoalsQuerySchema = z.object({
   status: goalStatusSchema.optional(),
   includeArchived: z.coerce.boolean().optional().default(false),
+  scope: scopeParamSchema,
 });
 
 export const createGoalContributionSchema = z.object({

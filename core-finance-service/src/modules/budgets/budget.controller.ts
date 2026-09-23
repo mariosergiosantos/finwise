@@ -1,19 +1,21 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
 import { budgetParamsSchema, upsertBudgetSchema } from './budget.schema';
 import { budgetService } from './budget.service';
 
 export class BudgetController {
   static async list(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-    const result = await budgetService.list(userId);
+    const { scope } = scopeQuerySchema.parse(request.query ?? {});
+    const result = await budgetService.list(await resolveDataScope(userId, scope));
     return reply.send(result);
   }
 
   static async upsert(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-    const { categoryId, monthlyLimit, month, year } = upsertBudgetSchema.parse(request.body);
+    const { categoryId, monthlyLimit, month, year, sharedWithFamily } = upsertBudgetSchema.parse(request.body);
 
-    const result = await budgetService.upsert(userId, { categoryId, monthlyLimit, month, year });
+    const result = await budgetService.upsert(userId, { categoryId, monthlyLimit, month, year, sharedWithFamily });
 
     if ('limitReached' in result) {
       return reply.status(402).send({

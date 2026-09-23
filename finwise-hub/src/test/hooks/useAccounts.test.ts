@@ -10,6 +10,7 @@ import {
   useArchiveAccount,
   useUnarchiveAccount,
   useDeleteAccount,
+  useOwnAccounts,
 } from "@/hooks/useAccounts";
 import { createWrapper } from "@/test/test-utils";
 
@@ -138,5 +139,17 @@ describe("useDeleteAccount", () => {
     const { result } = renderHook(() => useDeleteAccount(), { wrapper: createWrapper() });
     result.current.mutate("a-1");
     await waitFor(() => expect(result.current.isError).toBe(true));
+  });
+});
+
+describe("useOwnAccounts", () => {
+  it("busca sempre as contas próprias, sem o parâmetro de escopo familiar", async () => {
+    vi.mocked(api.get).mockResolvedValue([mockAccount]);
+
+    const { result } = renderHook(() => useOwnAccounts(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.get).toHaveBeenCalledWith("/accounts?includeArchived=false");
+    expect(result.current.data).toEqual([mockAccount]);
   });
 });

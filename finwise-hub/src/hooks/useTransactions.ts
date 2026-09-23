@@ -1,10 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 
 export interface Transaction {
   id: string;
+  /** Dono da transação; na visão familiar pode ser outro membro (somente leitura). */
+  userId?: string;
   description: string;
   amount: number;
   type: 'income' | 'expense';
@@ -69,9 +72,10 @@ export function useTransactions(
   accountId?: string,
 ) {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["transactions", user?.id, month, year, page, limit, category, type, search, subCategory, accountId],
+    queryKey: ["transactions", user?.id, scope, month, year, page, limit, category, type, search, subCategory, accountId],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (month && month !== 'all') params.append('month', month);
@@ -84,7 +88,7 @@ export function useTransactions(
       if (subCategory && subCategory !== 'all') params.append('sub_category', subCategory);
       if (accountId && accountId !== 'all') params.append('account_id', accountId);
 
-      const response = await api.get<{ data: RawTransaction[], meta: { page: number, limit: number, total: number } }>(`/transactions?${params.toString()}`);
+      const response = await api.get<{ data: RawTransaction[], meta: { page: number, limit: number, total: number } }>(withScope(`/transactions?${params.toString()}`, scope));
       return { ...response, data: response.data.map(normalizeTransaction) };
     },
     enabled: !!user,
@@ -101,9 +105,10 @@ export function useTransactionsSummary(
   accountId?: string,
 ) {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["transactions-summary", user?.id, month, year, category, type, search, subCategory, accountId],
+    queryKey: ["transactions-summary", user?.id, scope, month, year, category, type, search, subCategory, accountId],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (month && month !== 'all') params.append('month', month);
@@ -119,7 +124,7 @@ export function useTransactionsSummary(
         totalIncome: number,
         balance: number,
         categoryBreakdown: { name: string, total: number }[]
-      }>(`/transactions/summary?${params.toString()}`);
+      }>(withScope(`/transactions/summary?${params.toString()}`, scope));
       return response;
     },
     enabled: !!user,
@@ -128,11 +133,12 @@ export function useTransactionsSummary(
 
 export function useAnalyticsTransactions() {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["transactions", user?.id],
+    queryKey: ["transactions", user?.id, scope],
     queryFn: async () => {
-      const response = await api.get<{ data: RawTransaction[] }>("/transactions/analytics");
+      const response = await api.get<{ data: RawTransaction[] }>(withScope("/transactions/analytics", scope));
       return response.data.map(normalizeTransaction);
     },
     enabled: !!user,

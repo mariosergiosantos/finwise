@@ -38,10 +38,13 @@ Cada arquivo de hook pertence a um único domínio. Um hook **não pode** chamar
 | Perfil | `useProfile.ts` | `/auth/me`, `/auth/password`, `/auth/avatar` |
 | Onboarding | `useOnboarding.ts` | `/auth/onboarding/*` |
 | Instituições | `useInstitutions.ts` | `/institutions/*` |
+| Família | `useFamily.ts` | `/subscriptions/family*` |
 
 **Regra de ouro:** se o hook chama `/categories`, ele pertence a `useUserCategories.ts` — não a `useTransactions.ts` nem a qualquer outro arquivo. Use `useFlatCategories()` de `useUserCategories.ts` em qualquer página que precise de uma lista plana de categorias para dropdowns.
 
 O Dashboard é a única exceção aceita: por ser agregador de múltiplos domínios, pode importar hooks de diferentes arquivos. O mesmo vale para `OnboardingChecklist`/`OnboardingWizard`, que existem justamente para conduzir o usuário por vários domínios — eles compõem os hooks de criação já existentes (`useCreateAccount`, `useCreateTransaction`, `useUpsertBudget`) em vez de falar com esses endpoints por conta própria.
+
+**Visão familiar:** hooks de dados em escopo (transações, contas, orçamentos, metas, analytics, investimentos, financiamentos, dashboard) leem `scope` de `useDataScope()`, incluem-no na query key logo após `user?.id` e montam a URL com `withScope(path, scope)` — em `self` a URL fica inalterada. Itens de outros membros são somente leitura: use `isReadOnly(item.userId)` nas páginas.
 
 `useOnboarding.ts` não tem query: o estado do onboarding chega dentro de `/auth/me` (campo `onboarding`) e é lido de `useAuth`. Por isso suas mutations chamam `refreshUser()` no sucesso, em vez de invalidar uma query key.
 

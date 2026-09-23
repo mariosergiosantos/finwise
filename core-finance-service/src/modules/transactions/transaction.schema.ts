@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { scopeParamSchema } from '../../lib/data-scope';
 import { paginationSchema } from '../../lib/schemas';
 
 export const listTransactionsSchema = paginationSchema.extend({
+  scope: scopeParamSchema,
   month: z.coerce.number().min(1).max(12).optional().describe('Mes da consulta (1-12)'),
   year: z.coerce.number().min(2000).optional().describe('Ano da consulta'),
   category_id: z.string().uuid().optional().describe('Filtrar por UUID da categoria'),

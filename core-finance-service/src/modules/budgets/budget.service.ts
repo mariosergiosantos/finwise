@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
+import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { prisma } from '../../lib/prisma';
 
@@ -14,6 +15,7 @@ export interface MappedBudget {
   monthlyLimit: number;
   month: number;
   year: number;
+  sharedWithFamily: boolean;
   category: { id: string; name: string } | null;
 }
 
@@ -29,9 +31,9 @@ function mapBudget(budget: BudgetWithCategory): MappedBudget {
 }
 
 export class BudgetService {
-  async list(userId: string): Promise<MappedBudget[]> {
+  async list(userIdOrScope: string | DataScope): Promise<MappedBudget[]> {
     const budgets = await prisma.budget.findMany({
-      where: { userId },
+      where: ownedScopeWhere(asScope(userIdOrScope)),
       orderBy: { category: { name: 'asc' } },
       include: { category: true },
     });
@@ -46,6 +48,7 @@ export class BudgetService {
       monthlyLimit: number;
       month?: number | null;
       year?: number | null;
+      sharedWithFamily?: boolean;
     },
   ): Promise<MappedBudget | LimitReachedResult> {
     const now = new Date();
@@ -89,13 +92,17 @@ export class BudgetService {
           year: budgetYear,
         },
       },
-      update: { monthlyLimit: data.monthlyLimit },
+      update: {
+        monthlyLimit: data.monthlyLimit,
+        ...(data.sharedWithFamily !== undefined ? { sharedWithFamily: data.sharedWithFamily } : {}),
+      },
       create: {
         userId,
         categoryId: data.categoryId,
         monthlyLimit: data.monthlyLimit,
         month: budgetMonth,
         year: budgetYear,
+        sharedWithFamily: data.sharedWithFamily ?? false,
       },
       include: { category: true },
     });

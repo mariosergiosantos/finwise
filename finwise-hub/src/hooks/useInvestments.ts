@@ -1,9 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
 export interface Investment {
   id: string;
+  userId?: string;
+  sharedWithFamily?: boolean;
+  description?: string | null;
   name: string;
   type: string;
   institution?: string;
@@ -18,11 +22,12 @@ export interface Investment {
 
 export function useInvestments(page: number = 1, limit: number = 20) {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["investments", user?.id, page, limit],
+    queryKey: ["investments", user?.id, scope, page, limit],
     queryFn: async () => {
-      const response = await api.get<{ data: Investment[], meta: { page: number, limit: number, total: number } }>(`/investments?page=${page}&limit=${limit}`);
+      const response = await api.get<{ data: Investment[], meta: { page: number, limit: number, total: number } }>(withScope(`/investments?page=${page}&limit=${limit}`, scope));
       return response;
     },
     enabled: !!user,
@@ -80,11 +85,12 @@ export interface InvestmentSummary {
 
 export function useInvestmentsSummary() {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["investments-summary", user?.id],
+    queryKey: ["investments-summary", user?.id, scope],
     queryFn: async () => {
-      return api.get<InvestmentSummary>("/investments/summary");
+      return api.get<InvestmentSummary>(withScope("/investments/summary", scope));
     },
     enabled: !!user,
   });

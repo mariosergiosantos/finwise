@@ -1,19 +1,21 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
 import { accountParamsSchema, createAccountSchema, listAccountsQuerySchema, updateAccountSchema } from './account.schema';
 import { accountService } from './account.service';
 
 export class AccountController {
   static async list(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-    const { includeArchived } = listAccountsQuerySchema.parse(request.query);
+    const { includeArchived, scope } = listAccountsQuerySchema.parse(request.query);
 
-    const result = await accountService.list(userId, includeArchived);
+    const result = await accountService.list(await resolveDataScope(userId, scope), includeArchived);
     return reply.send(result);
   }
 
   static async summary(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-    const result = await accountService.getSummary(userId);
+    const { scope } = scopeQuerySchema.parse(request.query ?? {});
+    const result = await accountService.getSummary(await resolveDataScope(userId, scope));
     return reply.send(result);
   }
 

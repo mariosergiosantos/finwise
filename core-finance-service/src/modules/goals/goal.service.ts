@@ -1,5 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
+import { assertAccountsOwnedBy } from '../../lib/account-ownership';
+import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { prisma } from '../../lib/prisma';
 import { GoalAlertService } from './goal-alert.service';
@@ -21,6 +23,7 @@ export interface MappedGoal {
   color: string | null;
   icon: string | null;
   status: string;
+  sharedWithFamily: boolean;
   completedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -73,6 +76,7 @@ export interface CreateGoalInput {
   categoryId?: string | null;
   color?: string | null;
   icon?: string | null;
+  sharedWithFamily?: boolean;
 }
 
 export type UpdateGoalInput = Partial<CreateGoalInput>;
@@ -105,25 +109,27 @@ function mapContribution(contribution: ContributionRecord): MappedContribution {
 export class GoalService {
   private readonly goalAlertService = new GoalAlertService();
 
-  async list(userId: string, status: string | undefined, includeArchived: boolean): Promise<GoalWithProgress[]> {
+  async list(userIdOrScope: string | DataScope, status: string | undefined, includeArchived: boolean): Promise<GoalWithProgress[]> {
+    const scope = asScope(userIdOrScope);
     const goals = await prisma.goal.findMany({
       where: {
-        userId,
+        ...ownedScopeWhere(scope),
         ...(status ? { status: status as Prisma.GoalWhereInput['status'] } : includeArchived ? {} : { status: { not: 'archived' } }),
       },
       orderBy: { createdAt: 'desc' },
     });
 
-    return this.attachProgress(userId, goals);
+    return this.attachProgressByOwner(scope, goals);
   }
 
-  async getSummary(userId: string): Promise<GoalsSummary> {
+  async getSummary(userIdOrScope: string | DataScope): Promise<GoalsSummary> {
+    const scope = asScope(userIdOrScope);
     const goals = await prisma.goal.findMany({
-      where: { userId, status: { not: 'archived' } },
+      where: { ...ownedScopeWhere(scope), status: { not: 'archived' } },
       orderBy: { createdAt: 'desc' },
     });
 
-    const withProgress = await this.attachProgress(userId, goals);
+    const withProgress = await this.attachProgressByOwner(scope, goals);
     const activeGoals = withProgress.filter((goal) => goal.status === 'active');
     const completedGoals = withProgress.filter((goal) => goal.status === 'completed');
 
@@ -138,18 +144,19 @@ export class GoalService {
   }
 
   async getById(
-    userId: string,
+    userIdOrScope: string | DataScope,
     id: string,
   ): Promise<(GoalWithProgress & { contributions: MappedContribution[] }) | { notFound: true }> {
-    const goal = await prisma.goal.findUnique({ where: { id, userId } });
+    const scope = asScope(userIdOrScope);
+    const goal = await prisma.goal.findFirst({ where: { id, ...ownedScopeWhere(scope) } });
 
     if (!goal) {
       return { notFound: true };
     }
 
-    const [withProgress] = await this.attachProgress(userId, [goal]);
+    const [withProgress] = await this.attachProgressByOwner(scope, [goal]);
     const contributions = await prisma.goalContribution.findMany({
-      where: { userId, goalId: id },
+      where: { userId: goal.userId, goalId: id },
       orderBy: { contributedAt: 'desc' },
     });
 
@@ -157,6 +164,8 @@ export class GoalService {
   }
 
   async create(userId: string, data: CreateGoalInput): Promise<GoalWithProgress | LimitReachedResult> {
+    await assertAccountsOwnedBy(userId, [data.accountId]);
+
     const goalLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.GOALS_ACTIVE);
 
     if (goalLimit !== undefined && goalLimit !== null) {
@@ -185,6 +194,7 @@ export class GoalService {
         categoryId: data.categoryId ?? null,
         color: data.color ?? null,
         icon: data.icon ?? null,
+        sharedWithFamily: data.sharedWithFamily ?? false,
       },
     });
 
@@ -193,6 +203,8 @@ export class GoalService {
   }
 
   async update(userId: string, id: string, data: UpdateGoalInput): Promise<GoalWithProgress | { notFound: true }> {
+    await assertAccountsOwnedBy(userId, [data.accountId]);
+
     try {
       const goal = await prisma.goal.update({
         where: { id, userId },
@@ -207,6 +219,7 @@ export class GoalService {
           ...(data.categoryId !== undefined ? { categoryId: data.categoryId } : {}),
           ...(data.color !== undefined ? { color: data.color } : {}),
           ...(data.icon !== undefined ? { icon: data.icon } : {}),
+          ...(data.sharedWithFamily !== undefined ? { sharedWithFamily: data.sharedWithFamily } : {}),
         },
       });
 
@@ -342,6 +355,48 @@ export class GoalService {
 
     await prisma.goalContribution.delete({ where: { id: contributionId, userId } });
     return { ok: true };
+  }
+
+  /**
+   * Na visao familiar as metas podem ser de varios donos: o progresso de cada uma e
+   * calculado com os dados do proprio dono. Compartilhar a meta compartilha o progresso
+   * dela (inclusive o derivado de uma conta privada vinculada) — e essa a informacao que
+   * o dono escolheu expor. O saldo completo da conta vinculada, porem, so aparece para
+   * outros membros quando a conta tambem esta compartilhada com a familia.
+   */
+  private async attachProgressByOwner(scope: DataScope, goals: GoalRecord[]): Promise<GoalWithProgress[]> {
+    if (scope.mode === 'self') {
+      return this.attachProgress(scope.requesterId, goals);
+    }
+
+    const byOwner = new Map<string, GoalRecord[]>();
+    for (const goal of goals) {
+      byOwner.set(goal.userId, [...(byOwner.get(goal.userId) ?? []), goal]);
+    }
+
+    const foreignAccountIds = goals
+      .filter((goal) => goal.userId !== scope.requesterId && goal.accountId)
+      .map((goal) => goal.accountId as string);
+    const sharedAccounts = foreignAccountIds.length === 0
+      ? []
+      : await prisma.account.findMany({
+          where: { id: { in: foreignAccountIds }, sharedWithFamily: true },
+          select: { id: true },
+        });
+    const sharedAccountIds = new Set(sharedAccounts.map((account) => account.id));
+
+    const progressById = new Map<string, GoalWithProgress>();
+    for (const [ownerId, ownerGoals] of byOwner) {
+      for (const goal of await this.attachProgress(ownerId, ownerGoals)) {
+        const hideBalance = ownerId !== scope.requesterId && goal.accountId && !sharedAccountIds.has(goal.accountId);
+        if (hideBalance) {
+          delete goal.linkedAccountBalance;
+        }
+        progressById.set(goal.id, goal);
+      }
+    }
+
+    return goals.map((goal) => progressById.get(goal.id) as GoalWithProgress);
   }
 
   private async attachProgress(userId: string, goals: GoalRecord[]): Promise<GoalWithProgress[]> {

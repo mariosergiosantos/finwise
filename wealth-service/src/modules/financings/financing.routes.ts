@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { scopeQuerySchema } from '../../lib/data-scope';
 import { idParamSchema } from '../../lib/schemas';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { FinancingController } from './financing.controller';
@@ -35,6 +36,7 @@ export async function financingRoutes(app: FastifyInstance) {
         tags: ['Financings'],
         summary: 'Resumo de financiamentos',
         security: [{ bearerAuth: [] }],
+        querystring: scopeQuerySchema,
       },
     },
     FinancingController.summary,

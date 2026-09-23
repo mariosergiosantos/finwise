@@ -1,6 +1,7 @@
 import { differenceInDays } from 'date-fns';
 import { Logged } from '../../lib/logger.decorator';
 import type { ContextualLogger } from '../../lib/logger';
+import { asScope, ownedScopeWhere, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
 import { prisma } from '../../lib/prisma';
 
 const SAAS_HUNTER_TRANSACTION_LIMIT = 1000;
@@ -18,20 +19,41 @@ export class AnalyticsService {
       .trim();
   }
 
+  /**
+   * Na visao familiar varios membros podem orcar a mesma categoria: soma os limites.
+   * Agrupa pelo NOME, o mesmo criterio do gasto realizado — categorias personalizadas sao
+   * por usuario, entao dois membros com "Mercado" tem ids diferentes mas o gasto e um so.
+   */
+  private mergeBudgetsByCategory<T extends { monthlyLimit: unknown; category: { id: string; name: string } | null }>(budgets: T[]) {
+    const merged = new Map<string, { monthlyLimit: number; category: { id: string; name: string } | null }>();
+
+    for (const budget of budgets ?? []) {
+      const key = budget.category?.name ?? 'Outros';
+      const current = merged.get(key);
+      merged.set(key, {
+        monthlyLimit: (current?.monthlyLimit ?? 0) + Number(budget.monthlyLimit),
+        category: budget.category,
+      });
+    }
+
+    return [...merged.values()];
+  }
+
   private monthRange(year: number, month: number) {
     const startDate = new Date(Date.UTC(year, month - 1, 1));
     const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
     return { startDate, endDate };
   }
 
-  async getRule503020(userId: string, month: number, year: number) {
+  async getRule503020(userIdOrScope: string | DataScope, month: number, year: number) {
+    const scope = asScope(userIdOrScope);
     const { startDate, endDate } = this.monthRange(year, month);
 
-    this.logger?.debug({ userId, startDate, endDate }, 'Querying 50-30-20 rule data');
+    this.logger?.debug({ userId: scope.requesterId, scopeMode: scope.mode, startDate, endDate }, 'Querying 50-30-20 rule data');
 
     const transactions = await prisma.transaction.findMany({
       where: {
-        userId,
+        ...transactionScopeWhere(scope),
         billingDate: { gte: startDate, lte: endDate },
       },
       select: {
@@ -77,13 +99,13 @@ export class AnalyticsService {
     };
   }
 
-  async getSaaSHunter(userId: string) {
+  async getSaaSHunter(userIdOrScope: string | DataScope) {
     const ninetyDaysAgo = new Date();
     ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
 
     const transactions = await prisma.transaction.findMany({
       where: {
-        userId,
+        ...transactionScopeWhere(asScope(userIdOrScope)),
         type: 'expense',
         transactionDate: {
           gte: ninetyDaysAgo,
@@ -157,17 +179,18 @@ export class AnalyticsService {
     return result;
   }
 
-  async getBudgetVariance(userId: string, month: number, year: number) {
+  async getBudgetVariance(userIdOrScope: string | DataScope, month: number, year: number) {
+    const scope = asScope(userIdOrScope);
     const { startDate, endDate } = this.monthRange(year, month);
 
-    const budgets = await prisma.budget.findMany({
-      where: { userId, month, year },
+    const budgets = this.mergeBudgetsByCategory(await prisma.budget.findMany({
+      where: { ...ownedScopeWhere(scope), month, year },
       select: { monthlyLimit: true, category: { select: { id: true, name: true } } },
-    });
+    }));
 
     const expenses = await prisma.transaction.findMany({
       where: {
-        userId,
+        ...transactionScopeWhere(scope),
         type: 'expense',
         billingDate: { gte: startDate, lte: endDate },
       },
@@ -197,12 +220,12 @@ export class AnalyticsService {
     });
   }
 
-  async getBudgetSpending(userId: string, month: number, year: number) {
+  async getBudgetSpending(userIdOrScope: string | DataScope, month: number, year: number) {
     const { startDate, endDate } = this.monthRange(year, month);
 
     const expenses = await prisma.transaction.findMany({
       where: {
-        userId,
+        ...transactionScopeWhere(asScope(userIdOrScope)),
         type: 'expense',
         billingDate: { gte: startDate, lte: endDate },
       },
@@ -217,7 +240,8 @@ export class AnalyticsService {
     return spending;
   }
 
-  async getSummary(userId: string) {
+  async getSummary(userIdOrScope: string | DataScope) {
+    const scopeWhere = transactionScopeWhere(asScope(userIdOrScope));
     const results = [];
     const now = new Date();
 
@@ -231,7 +255,7 @@ export class AnalyticsService {
 
       const transactions = await prisma.transaction.findMany({
         where: {
-          userId,
+          ...scopeWhere,
           billingDate: { gte: startDate, lte: endDate },
         },
         select: { amount: true, type: true },
@@ -293,12 +317,13 @@ export class AnalyticsService {
     };
   }
 
-  async getOverview(userId: string, month: number, year: number) {
+  async getOverview(userIdOrScope: string | DataScope, month: number, year: number) {
+    const scope = asScope(userIdOrScope);
     const { startDate, endDate } = this.monthRange(year, month);
 
-    const [periodTransactions, budgets, saasAnalysis] = await Promise.all([
+    const [periodTransactions, rawBudgets, saasAnalysis] = await Promise.all([
       prisma.transaction.findMany({
-        where: { userId, billingDate: { gte: startDate, lte: endDate } },
+        where: { ...transactionScopeWhere(scope), billingDate: { gte: startDate, lte: endDate } },
         select: {
           amount: true,
           type: true,
@@ -308,11 +333,12 @@ export class AnalyticsService {
         },
       }),
       prisma.budget.findMany({
-        where: { userId, month, year },
+        where: { ...ownedScopeWhere(scope), month, year },
         select: { monthlyLimit: true, category: { select: { id: true, name: true } } },
       }),
-      this.getSaaSHunter(userId),
+      this.getSaaSHunter(scope),
     ]);
+    const budgets = this.mergeBudgetsByCategory(rawBudgets);
 
     let totalSpent = 0;
     let totalIncome = 0;

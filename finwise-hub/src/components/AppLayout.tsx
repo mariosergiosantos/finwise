@@ -1,6 +1,7 @@
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { AppFooter } from "@/components/AppFooter";
+import { DataScopeSelector } from "@/components/DataScopeSelector";
 import { Bell, Search, Settings, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,6 +43,7 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              <DataScopeSelector />
               <Button variant="ghost" size="icon" className="text-muted-foreground">
                 <Search className="h-4 w-4" />
               </Button>

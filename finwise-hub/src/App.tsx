@@ -6,6 +6,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/hooks/useAuth";
+import { DataScopeProvider } from "@/hooks/useDataScope";
 import { CookieBanner } from "./components/consent/CookieBanner";
 
 // Páginas carregadas sob demanda (code splitting por rota): cada uma vira um
@@ -52,6 +53,7 @@ const App = () => (
   <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
+        <DataScopeProvider>
         <TooltipProvider>
           <Toaster />
           <Sonner />
@@ -149,6 +151,7 @@ const App = () => (
             </Suspense>
           </BrowserRouter>
         </TooltipProvider>
+        </DataScopeProvider>
       </AuthProvider>
     </QueryClientProvider>
   </ThemeProvider>

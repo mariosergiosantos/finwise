@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
 import { idParamSchema } from '../../lib/schemas';
 import {
   investmentSchema,
@@ -16,7 +17,7 @@ export class InvestmentController {
     const filters = listInvestmentsSchema.parse(request.query);
     const userId = request.user.sub;
 
-    const result = await investmentService.list(userId, filters);
+    const result = await investmentService.list(await resolveDataScope(userId, filters.scope), filters);
     return reply.send(result);
   }
 
@@ -76,7 +77,8 @@ export class InvestmentController {
   }
 
   static async summary(request: FastifyRequest, reply: FastifyReply) {
-    const result = await investmentService.summary(request.user.sub);
+    const { scope } = scopeQuerySchema.parse(request.query ?? {});
+    const result = await investmentService.summary(await resolveDataScope(request.user.sub, scope));
     return reply.send(result);
   }
 }

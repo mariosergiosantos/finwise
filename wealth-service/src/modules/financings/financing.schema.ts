@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { scopeParamSchema } from '../../lib/data-scope';
 import { paginationSchema } from '../../lib/schemas';
 
 const financingTypeSchema = z.enum([
@@ -14,6 +15,7 @@ const financingStatusSchema = z.enum(['active', 'paid_off', 'cancelled']);
 export const listFinancingsSchema = paginationSchema.extend({
   type: financingTypeSchema.optional(),
   status: financingStatusSchema.optional(),
+  scope: scopeParamSchema,
 });
 
 export const financingSchema = z.object({
@@ -30,6 +32,7 @@ export const financingSchema = z.object({
   end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   status: financingStatusSchema.default('active'),
   description: z.string().optional().nullable(),
+  shared_with_family: z.boolean().optional(),
 });
 
 export const updateFinancingSchema = financingSchema.partial();

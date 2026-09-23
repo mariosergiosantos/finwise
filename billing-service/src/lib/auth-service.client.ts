@@ -92,3 +92,46 @@ export async function getInternalUserById(userId: string): Promise<InternalUserS
 
   return response.json() as Promise<InternalUserSnapshot>;
 }
+
+export type InternalUserLabel = {
+  id: string;
+  email: string;
+  displayName: string | null;
+};
+
+// Limite do endpoint POST /internal/users/batch do auth-service.
+const USERS_BATCH_LIMIT = 10;
+
+export async function getInternalUsersByIds(userIds: string[]): Promise<InternalUserLabel[]> {
+  const uniqueIds = [...new Set(userIds)];
+  const chunks: string[][] = [];
+
+  for (let index = 0; index < uniqueIds.length; index += USERS_BATCH_LIMIT) {
+    chunks.push(uniqueIds.slice(index, index + USERS_BATCH_LIMIT));
+  }
+
+  const results = await Promise.all(chunks.map(fetchUsersBatch));
+  return results.flat();
+}
+
+async function fetchUsersBatch(userIds: string[]): Promise<InternalUserLabel[]> {
+  const url = new URL('/internal/users/batch', env.AUTH_SERVICE_URL);
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-service-token': signInternalToken('auth-service'),
+      'x-correlation-id': getLogContext().correlationId,
+    },
+    body: JSON.stringify({ ids: userIds }),
+    signal: AbortSignal.timeout(5000),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Auth service batch lookup failed with status ${response.status}`);
+  }
+
+  const payload = await response.json() as { users: InternalUserLabel[] };
+  return payload.users;
+}

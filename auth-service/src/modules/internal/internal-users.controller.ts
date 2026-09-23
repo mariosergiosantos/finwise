@@ -5,6 +5,7 @@ import { privacyService } from '../privacy/privacy.service';
 import {
   internalUserByEmailQuerySchema,
   internalUserParamsSchema,
+  internalUsersBatchBodySchema,
 } from './internal-users.schema';
 
 export class InternalUsersController {
@@ -20,6 +21,15 @@ export class InternalUsersController {
     }
 
     return reply.send(user);
+  }
+
+  static async getBatch(
+    request: FastifyRequest<{ Body: { ids: string[] } }>,
+    reply: FastifyReply,
+  ) {
+    const { ids } = internalUsersBatchBodySchema.parse(request.body);
+    const users = await authService.getInternalUsersByIds([...new Set(ids)]);
+    return reply.send({ users });
   }
 
   static async getByEmail(

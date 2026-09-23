@@ -288,6 +288,23 @@ export class AuthService {
     return user;
   }
 
+  async getInternalUsersByIds(userIds: string[]) {
+    const users = await prisma.user.findMany({
+      where: { id: { in: userIds }, deletedAt: null },
+      select: {
+        id: true,
+        email: true,
+        profile: { select: { displayName: true } },
+      },
+    });
+
+    return users.map((user) => ({
+      id: user.id,
+      email: user.email,
+      displayName: user.profile?.displayName ?? null,
+    }));
+  }
+
   async getInternalUserByEmail(email: string) {
     const user = await prisma.user.findUnique({
       where: { email },

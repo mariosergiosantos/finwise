@@ -14,7 +14,7 @@ import { formatCurrency, formatDate } from "@/lib/utils";
 import { useState, useEffect, useCallback, useRef, type DragEvent, type ChangeEvent } from "react";
 import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
-import { useAccounts } from "@/hooks/useAccounts";
+import { useOwnAccounts } from "@/hooks/useAccounts";
 import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUpload";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
@@ -41,7 +41,7 @@ export default function ImportInbox() {
   const createImportedFile = useCreateImportedFile();
   const { data: files, isLoading: isLoadingHistory } = useImportedFiles();
   const { data: categories = [] } = useFlatCategories();
-  const { data: accounts = [] } = useAccounts();
+  const { data: accounts = [] } = useOwnAccounts();
   const deleteFile = useDeleteImportedFile();
   const { upload, isUploading, parsedTransactions, fileName, error, reset: resetUpload } = useInvoiceUpload();
 

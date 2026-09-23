@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
 import { bulkTransactionSchema, listTransactionsSchema } from './transaction.schema';
 import { transactionService } from './transaction.service';
 
@@ -6,7 +7,8 @@ export class TransactionController {
   static async list(request: FastifyRequest, reply: FastifyReply) {
     const filters = listTransactionsSchema.parse(request.query);
     const { sub: userId } = request.user as { sub: string };
-    return reply.send(await transactionService.list(userId, filters));
+    const scope = await resolveDataScope(userId, filters.scope);
+    return reply.send(await transactionService.list(scope, filters));
   }
 
   static async upload(request: FastifyRequest, reply: FastifyReply) {
@@ -21,18 +23,21 @@ export class TransactionController {
 
   static async getAnalytics(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-    return reply.send(await transactionService.getAnalytics(userId));
+    const { scope } = scopeQuerySchema.parse(request.query ?? {});
+    return reply.send(await transactionService.getAnalytics(await resolveDataScope(userId, scope)));
   }
 
   static async stats(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-    return reply.send(await transactionService.stats(userId));
+    const { scope } = scopeQuerySchema.parse(request.query ?? {});
+    return reply.send(await transactionService.stats(await resolveDataScope(userId, scope)));
   }
 
   static async summary(request: FastifyRequest, reply: FastifyReply) {
     const filters = listTransactionsSchema.parse(request.query);
     const { sub: userId } = request.user as { sub: string };
-    return reply.send(await transactionService.summary(userId, filters));
+    const scope = await resolveDataScope(userId, filters.scope);
+    return reply.send(await transactionService.summary(scope, filters));
   }
 
   static async create(request: FastifyRequest, reply: FastifyReply) {
@@ -85,6 +90,9 @@ export class TransactionController {
 
       return reply.status(201).send(result);
     } catch (error: any) {
+      if (error.statusCode) {
+        return reply.status(error.statusCode).send({ message: error.message });
+      }
       request.log.error({ error: error.message, stack: error.stack }, 'Error in bulk transaction creation');
       return reply.status(500).send({ message: 'Erro ao salvar transacoes em lote' });
     }

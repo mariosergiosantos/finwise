@@ -22,7 +22,7 @@ vi.mock("@/hooks/useUserCategories", () => ({
 }));
 vi.mock("@/hooks/useAccounts", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
-  return { ...actual, useAccounts: vi.fn() };
+  return { ...actual, useAccounts: vi.fn(), useOwnAccounts: vi.fn(() => ({ data: [] })) };
 });
 
 const q = (data: unknown) => ({ data, isLoading: false, isError: false, error: null } as any);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { scopeParamSchema } from '../../lib/data-scope';
 import { paginationSchema } from '../../lib/schemas';
 
 const investmentTypeSchema = z.enum([
@@ -17,6 +18,7 @@ const rateTypeSchema = z.enum(['prefixado', 'posfixado', 'hibrido']);
 export const listInvestmentsSchema = paginationSchema.extend({
   type: investmentTypeSchema.optional(),
   status: investmentStatusSchema.optional(),
+  scope: scopeParamSchema,
 });
 
 export const investmentSchema = z.object({
@@ -31,6 +33,7 @@ export const investmentSchema = z.object({
   rate_type: rateTypeSchema.optional().nullable(),
   status: investmentStatusSchema.default('active'),
   description: z.string().optional().nullable(),
+  shared_with_family: z.boolean().optional(),
 });
 
 export const updateInvestmentSchema = investmentSchema.partial();

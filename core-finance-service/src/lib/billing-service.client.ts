@@ -17,10 +17,20 @@ export interface SubscriptionSnapshot {
   generatedAt: string;
 }
 
+export interface FamilyMembershipSnapshot {
+  userId: string;
+  familyGroupId: string | null;
+  memberIds: string[];
+}
+
 const CACHE_TTL_SECONDS = 300;
 
 function cacheKey(userId: string): string {
   return `billing:subscription:${userId}`;
+}
+
+function familyCacheKey(userId: string): string {
+  return `billing:family:${userId}`;
 }
 
 export class BillingFeatureGateClient {
@@ -61,8 +71,40 @@ export class BillingFeatureGateClient {
     return info.features.find((feature) => feature.featureKey === featureKey)?.limit;
   }
 
+  /**
+   * Integrantes ativos do grupo familiar do usuario (inclui o proprio usuario). O billing
+   * republica `billing.plan_updated` para todo o grupo a cada mudanca de membership, e o
+   * worker chama `invalidateCache`, que limpa esta chave junto com a de features.
+   */
+  async getFamilyMembership(userId: string): Promise<FamilyMembershipSnapshot> {
+    const key = familyCacheKey(userId);
+    const cached = await redis.get(key);
+
+    if (cached) {
+      return JSON.parse(cached) as FamilyMembershipSnapshot;
+    }
+
+    const url = new URL(`/internal/subscriptions/${userId}/family`, env.BILLING_SERVICE_URL);
+
+    const response = await fetch(url, {
+      headers: {
+        'x-service-token': signInternalToken('billing-service'),
+        'x-correlation-id': getLogContext().correlationId,
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Billing service family lookup failed with status ${response.status}`);
+    }
+
+    const payload = await response.json() as FamilyMembershipSnapshot;
+    await redis.set(key, JSON.stringify(payload), 'EX', CACHE_TTL_SECONDS);
+    return payload;
+  }
+
   async invalidateCache(userId: string): Promise<void> {
-    await redis.del(cacheKey(userId));
+    await redis.del(cacheKey(userId), familyCacheKey(userId));
   }
 }
 

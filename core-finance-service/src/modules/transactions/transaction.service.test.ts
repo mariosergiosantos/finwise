@@ -16,6 +16,10 @@ jest.mock('../../lib/prisma', () => ({
   },
 }));
 
+jest.mock('../../lib/account-ownership', () => ({
+  assertAccountsOwnedBy: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock('../../lib/billing-service.client', () => ({
   billingFeatureGateClient: { getFeatureLimit: jest.fn() },
 }));

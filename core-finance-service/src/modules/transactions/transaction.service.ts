@@ -1,6 +1,8 @@
 import { Prisma, TransactionStatus, TransactionType } from '@prisma/client';
 import { z } from 'zod';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
+import { assertAccountsOwnedBy } from '../../lib/account-ownership';
+import { asScope, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { FileParser } from '../../lib/file-parser';
 import { prisma } from '../../lib/prisma';
@@ -135,11 +137,11 @@ export class TransactionService {
     return Boolean(fields.categoryId && fields.subCategoryId);
   }
 
-  async list(userId: string, filters: z.infer<typeof listTransactionsSchema>) {
+  async list(userIdOrScope: string | DataScope, filters: z.infer<typeof listTransactionsSchema>) {
     const { page, limit, category_id, sub_category_id, account_id, status, month, year, search, type } = filters;
     const skip = (page - 1) * limit;
 
-    const where: Prisma.TransactionWhereInput = { userId };
+    const where: Prisma.TransactionWhereInput = transactionScopeWhere(asScope(userIdOrScope));
 
     if (year && month) {
       const startDate = new Date(Date.UTC(year, month - 1, 1));
@@ -182,9 +184,9 @@ export class TransactionService {
     return { data: result, meta: { page, limit, total: count } };
   }
 
-  async getAnalytics(userId: string) {
+  async getAnalytics(userIdOrScope: string | DataScope) {
     const data = await prisma.transaction.findMany({
-      where: { userId },
+      where: transactionScopeWhere(asScope(userIdOrScope)),
       orderBy: { transactionDate: 'desc' },
       take: ANALYTICS_TRANSACTION_LIMIT,
       include: {
@@ -195,6 +197,7 @@ export class TransactionService {
 
     const result = data.map((transaction) => ({
       id: transaction.id,
+      userId: transaction.userId,
       description: transaction.description,
       amount: Number(transaction.amount),
       type: transaction.type,
@@ -207,12 +210,12 @@ export class TransactionService {
     return { data: result };
   }
 
-  async stats(userId: string) {
+  async stats(userIdOrScope: string | DataScope) {
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
     const data = await prisma.transaction.findMany({
-      where: { userId, transactionDate: { gte: startOfMonth } },
+      where: { ...transactionScopeWhere(asScope(userIdOrScope)), transactionDate: { gte: startOfMonth } },
       select: { amount: true, type: true, status: true },
     });
 
@@ -235,10 +238,10 @@ export class TransactionService {
     };
   }
 
-  async summary(userId: string, filters: z.infer<typeof listTransactionsSchema>) {
+  async summary(userIdOrScope: string | DataScope, filters: z.infer<typeof listTransactionsSchema>) {
     const { category_id, sub_category_id, account_id, status, month, year, search, type } = filters;
 
-    const where: Prisma.TransactionWhereInput = { userId };
+    const where: Prisma.TransactionWhereInput = transactionScopeWhere(asScope(userIdOrScope));
 
     if (year && month) {
       const startDate = new Date(Date.UTC(year, month - 1, 1));
@@ -305,6 +308,8 @@ export class TransactionService {
         };
       }
     }
+
+    await assertAccountsOwnedBy(userId, [body.accountId]);
 
     const categories = await this.categoryService.findAll(userId);
     const categoryFields = this.resolveCategoryFields(body, categories);
@@ -380,6 +385,8 @@ export class TransactionService {
       }
     }
 
+    await assertAccountsOwnedBy(userId, transactions.map((transaction) => transaction.accountId));
+
     const categories = await this.categoryService.findAll(userId);
     type TransactionData = Prisma.TransactionCreateManyInput;
 
@@ -436,6 +443,8 @@ export class TransactionService {
   ): Promise<any | { notFound: true }> {
     const existing = await prisma.transaction.findFirst({ where: { id, userId } });
     if (!existing) return { notFound: true };
+
+    await assertAccountsOwnedBy(userId, [body.accountId]);
 
     const shouldUpdateCategory = body.categoryId !== undefined || body.subCategoryId !== undefined;
     const categoryFields = shouldUpdateCategory

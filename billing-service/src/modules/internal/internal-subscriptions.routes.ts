@@ -30,4 +30,21 @@ export async function internalSubscriptionsRoutes(app: FastifyInstance) {
     },
     preHandler: [verifyServiceToken],
   }, InternalSubscriptionsController.getFeatures);
+
+  typedApp.get('/:userId/family', {
+    schema: {
+      tags: ['Internal'],
+      summary: 'Obter integrantes ativos do grupo familiar',
+      description: 'Endpoint interno protegido por X-Service-Token. Retorna o dono e os membros ativos do grupo do usuário enquanto o dono estiver no plano Família; caso contrário, apenas o próprio usuário.',
+      params: internalSubscriptionParamsSchema,
+      response: {
+        200: z.object({
+          userId: z.string().uuid(),
+          familyGroupId: z.string().uuid().nullable(),
+          memberIds: z.array(z.string().uuid()),
+        }),
+      },
+    },
+    preHandler: [verifyServiceToken],
+  }, InternalSubscriptionsController.getFamily);
 }

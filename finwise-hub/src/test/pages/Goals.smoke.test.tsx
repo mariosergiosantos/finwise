@@ -36,7 +36,7 @@ vi.mock("@/hooks/useGoals", async () => {
 });
 vi.mock("@/hooks/useAccounts", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
-  return { ...actual, useAccounts: vi.fn() };
+  return { ...actual, useAccounts: vi.fn(), useOwnAccounts: vi.fn(() => ({ data: [] })) };
 });
 vi.mock("@/hooks/useUserCategories", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useUserCategories")>("@/hooks/useUserCategories");

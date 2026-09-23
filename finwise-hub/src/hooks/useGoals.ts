@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -26,6 +27,7 @@ export interface Goal {
   color?: string | null;
   icon?: string | null;
   status: GoalStatus;
+  sharedWithFamily?: boolean;
   completedAt?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -72,6 +74,7 @@ export interface CreateGoalInput {
   categoryId?: string | null;
   color?: string | null;
   icon?: string | null;
+  sharedWithFamily?: boolean;
 }
 
 export type UpdateGoalInput = Partial<CreateGoalInput> & { id: string };
@@ -85,14 +88,15 @@ export interface CreateGoalContributionInput {
 
 export function useGoals(status?: GoalStatus, includeArchived: boolean = false) {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["goals", user?.id, status, includeArchived],
+    queryKey: ["goals", user?.id, scope, status, includeArchived],
     queryFn: () => {
       const params = new URLSearchParams();
       if (status) params.set("status", status);
       params.set("includeArchived", String(includeArchived));
-      return api.get<Goal[]>(`/goals?${params.toString()}`);
+      return api.get<Goal[]>(withScope(`/goals?${params.toString()}`, scope));
     },
     enabled: !!user,
   });
@@ -100,20 +104,22 @@ export function useGoals(status?: GoalStatus, includeArchived: boolean = false) 
 
 export function useGoalsSummary() {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["goals-summary", user?.id],
-    queryFn: () => api.get<GoalsSummary>("/goals/summary"),
+    queryKey: ["goals-summary", user?.id, scope],
+    queryFn: () => api.get<GoalsSummary>(withScope("/goals/summary", scope)),
     enabled: !!user,
   });
 }
 
 export function useGoal(id: string | undefined) {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["goal", user?.id, id],
-    queryFn: () => api.get<GoalDetail>(`/goals/${id}`),
+    queryKey: ["goal", user?.id, scope, id],
+    queryFn: () => api.get<GoalDetail>(withScope(`/goals/${id}`, scope)),
     enabled: !!user && !!id,
   });
 }

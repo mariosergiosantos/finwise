@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -20,6 +21,7 @@ export interface Account {
   institutionName?: string | null;
   color?: string | null;
   initialBalance: number;
+  sharedWithFamily?: boolean;
   archivedAt?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -40,26 +42,44 @@ export interface CreateAccountInput {
   institutionName?: string | null;
   color?: string | null;
   initialBalance?: number;
+  sharedWithFamily?: boolean;
 }
 
 export type UpdateAccountInput = Partial<CreateAccountInput> & { id: string };
 
 export function useAccounts(includeArchived: boolean = false) {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["accounts", user?.id, includeArchived],
-    queryFn: () => api.get<Account[]>(`/accounts?includeArchived=${includeArchived}`),
+    queryKey: ["accounts", user?.id, scope, includeArchived],
+    queryFn: () => api.get<Account[]>(withScope(`/accounts?includeArchived=${includeArchived}`, scope)),
+    enabled: !!user,
+  });
+}
+
+/**
+ * Contas do próprio usuário, sempre na visão individual. Use em seletores de conta de
+ * formulários (lançar transação, importar, vincular meta): contas compartilhadas por
+ * outros membros aparecem na visão familiar, mas são somente leitura.
+ */
+export function useOwnAccounts() {
+  const { user } = useAuth();
+
+  return useQuery({
+    queryKey: ["accounts", user?.id, "self", false],
+    queryFn: () => api.get<Account[]>("/accounts?includeArchived=false"),
     enabled: !!user,
   });
 }
 
 export function useAccountsSummary() {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["accounts-summary", user?.id],
-    queryFn: () => api.get<AccountsSummary>("/accounts/summary"),
+    queryKey: ["accounts-summary", user?.id, scope],
+    queryFn: () => api.get<AccountsSummary>(withScope("/accounts/summary", scope)),
     enabled: !!user,
   });
 }

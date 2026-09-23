@@ -1,4 +1,4 @@
-import { getInternalUserByEmail, getInternalUserById, getInternalNotificationPreferences } from './auth-service.client';
+import { getInternalUserByEmail, getInternalUserById, getInternalNotificationPreferences, getInternalUsersByIds } from './auth-service.client';
 import { runWithLogContext } from './logger-instance';
 
 describe('getInternalUserByEmail', () => {
@@ -131,5 +131,58 @@ describe('getInternalNotificationPreferences', () => {
     await expect(getInternalNotificationPreferences('user-1')).rejects.toThrow(
       'Auth service lookup failed with status 503',
     );
+  });
+});
+
+describe('getInternalUsersByIds', () => {
+  const fetchMock = jest.fn();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    global.fetch = fetchMock as any;
+  });
+
+  it('returns an empty list without calling auth-service when no ids are given', async () => {
+    await expect(getInternalUsersByIds([])).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('posts the ids and returns the user labels', async () => {
+    const users = [{ id: 'user-1', email: 'user@example.com', displayName: 'User' }];
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ users }) });
+
+    await expect(getInternalUsersByIds(['user-1'])).resolves.toEqual(users);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toContain('/internal/users/batch');
+    expect(init).toMatchObject({ method: 'POST', body: JSON.stringify({ ids: ['user-1'] }) });
+  });
+
+  it('throws when auth-service fails', async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 500 });
+    await expect(getInternalUsersByIds(['user-1'])).rejects.toThrow('Auth service batch lookup failed with status 500');
+  });
+});
+
+describe('getInternalUsersByIds em lotes', () => {
+  const fetchMock = jest.fn();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    global.fetch = fetchMock as any;
+  });
+
+  it('remove repetidos e divide em lotes de ate 10 ids', async () => {
+    fetchMock.mockImplementation(async (_url: URL, init: RequestInit) => {
+      const { ids } = JSON.parse(String(init.body)) as { ids: string[] };
+      return { ok: true, status: 200, json: async () => ({ users: ids.map((id) => ({ id, email: `${id}@x.com`, displayName: null })) }) };
+    });
+    const ids = Array.from({ length: 12 }, (_, index) => `user-${index}`);
+
+    const users = await getInternalUsersByIds([...ids, 'user-0']);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).ids).toHaveLength(10);
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1].body)).ids).toHaveLength(2);
+    expect(users.map((user) => user.id)).toEqual(ids);
   });
 });

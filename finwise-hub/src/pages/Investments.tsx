@@ -1,4 +1,7 @@
 import { AppLayout } from "@/components/AppLayout";
+import { OwnerBadge } from "@/components/OwnerBadge";
+import { useDataScope } from "@/hooks/useDataScope";
+import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -85,7 +88,9 @@ export default function Investments() {
     rateType: 'prefixado' as const,
     status: 'active' as const,
     description: '',
+    sharedWithFamily: false,
   });
+  const { isReadOnly, canShare } = useDataScope();
 
   const loading = isLoading || summaryLoading;
 
@@ -106,6 +111,7 @@ export default function Investments() {
       rateType: 'prefixado',
       status: 'active',
       description: '',
+      sharedWithFamily: false,
     });
   };
 
@@ -127,6 +133,7 @@ export default function Investments() {
       rate_type: formData.rateType || null,
       status: formData.status,
       description: formData.description || null,
+      ...(canShare ? { shared_with_family: formData.sharedWithFamily } : {}),
     };
 
     try {
@@ -158,6 +165,7 @@ export default function Investments() {
       rateType: inv.rateType || 'prefixado',
       status: inv.status,
       description: inv.description || '',
+      sharedWithFamily: inv.sharedWithFamily ?? false,
     });
     setShowNew(true);
   };
@@ -344,9 +352,13 @@ export default function Investments() {
                               <Badge variant="outline" className={`text-xs ${getStatusColor(inv.status)}`}>
                                 {getStatusLabel(inv.status)}
                               </Badge>
+                              {canShare && !isReadOnly(inv.userId) && inv.sharedWithFamily && (
+                                <Badge variant="outline" className="text-xs">Compartilhado</Badge>
+                              )}
+                              <OwnerBadge userId={inv.userId} />
                             </div>
                           </div>
-                          <div className="flex items-center gap-1">
+                          {!isReadOnly(inv.userId) && <div className="flex items-center gap-1">
                             <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-primary" onClick={() => handleEdit(inv)}>
                               <Pencil className="h-4 w-4" />
                             </Button>
@@ -374,7 +386,7 @@ export default function Investments() {
                                 </AlertDialogFooter>
                               </AlertDialogContent>
                             </AlertDialog>
-                          </div>
+                          </div>}
                         </div>
 
                         <div className="grid grid-cols-3 gap-4 mt-4">
@@ -549,6 +561,19 @@ export default function Investments() {
               <Label>Descrição</Label>
               <Input placeholder="Observações" className="mt-1" value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })} />
             </div>
+            {canShare && (
+              <div className="flex items-start gap-3 rounded-lg border p-3">
+                <Switch
+                  id="investment-shared"
+                  checked={formData.sharedWithFamily}
+                  onCheckedChange={(checked) => setFormData({ ...formData, sharedWithFamily: checked })}
+                />
+                <div>
+                  <Label htmlFor="investment-shared">Compartilhar com a família</Label>
+                  <p className="text-xs text-muted-foreground">O grupo passa a ver este investimento (somente leitura).</p>
+                </div>
+              </div>
+            )}
             <Button className="w-full mt-4" onClick={handleSave} disabled={createInvestment.isPending || updateInvestment.isPending}>
               {createInvestment.isPending || updateInvestment.isPending ? 'Salvando...' : editingId ? 'Salvar Alterações' : 'Criar Investimento'}
             </Button>

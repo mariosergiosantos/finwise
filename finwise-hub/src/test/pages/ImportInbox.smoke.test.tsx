@@ -18,7 +18,7 @@ import {
   useImportedFiles,
 } from "@/hooks/useTransactions";
 import { useInvoiceUpload } from "@/hooks/useInvoiceUpload";
-import { useAccounts } from "@/hooks/useAccounts";
+import { useOwnAccounts } from "@/hooks/useAccounts";
 import { toast } from "sonner";
 
 vi.mock("sonner", () => ({
@@ -54,7 +54,7 @@ vi.mock("@/hooks/useUserCategories", () => ({
 }));
 vi.mock("@/hooks/useAccounts", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
-  return { ...actual, useAccounts: vi.fn() };
+  return { ...actual, useOwnAccounts: vi.fn() };
 });
 
 const q = (data: unknown, isLoading = false) =>
@@ -92,7 +92,7 @@ describe("ImportInbox page — smoke tests", () => {
       error: null,
       reset: resetUpload,
     });
-    vi.mocked(useAccounts).mockReturnValue(q([
+    vi.mocked(useOwnAccounts).mockReturnValue(q([
       { id: "acc-1", userId: "u1", name: "Nubank", type: "checking", institutionName: null, color: null, initialBalance: 0, archivedAt: null, createdAt: "", updatedAt: "" },
     ]));
   });

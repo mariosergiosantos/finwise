@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { scopeQuerySchema } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { checkFeature } from '../../middlewares/check-feature';
 import { verifyJWT } from '../../middlewares/verify-jwt';
@@ -54,6 +55,7 @@ export async function transactionRoutes(app: FastifyInstance) {
       summary: 'Estatisticas do dashboard',
       description: 'Retorna totais de receitas, despesas e burn rate do mes.',
       security: [{ bearerAuth: [] }],
+      querystring: scopeQuerySchema,
     },
   }, TransactionController.stats);
 
@@ -63,6 +65,7 @@ export async function transactionRoutes(app: FastifyInstance) {
       summary: 'Transacoes para analise',
       description: 'Retorna todas as transacoes do usuario para uso em graficos e analises da pagina Analysis.',
       security: [{ bearerAuth: [] }],
+      querystring: scopeQuerySchema,
     },
   }, TransactionController.getAnalytics);
 

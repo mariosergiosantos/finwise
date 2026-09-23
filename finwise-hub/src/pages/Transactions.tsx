@@ -1,4 +1,6 @@
 import { AppLayout } from "@/components/AppLayout";
+import { OwnerBadge } from "@/components/OwnerBadge";
+import { useDataScope } from "@/hooks/useDataScope";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +26,7 @@ import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
-import { useAccounts } from "@/hooks/useAccounts";
+import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
 import {
   AlertDialog,
@@ -54,6 +56,7 @@ const CATEGORY_COLORS = [
 // Unified shape used by UI
 interface DisplayTransaction {
   id: string;
+  userId?: string;
   date: string;
   description: string;
   category: string;
@@ -70,6 +73,7 @@ interface DisplayTransaction {
 function toDisplay(tx: DbTransaction): DisplayTransaction {
   return {
     id: tx.id,
+    userId: tx.userId,
     date: tx.transactionDate,
     description: tx.description,
     category: tx.category,
@@ -89,7 +93,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
 }) {
   const updateTx = useUpdateTransaction();
   const { data: cats = [] } = useFlatCategories();
-  const { data: accounts = [] } = useAccounts();
+  const { data: accounts = [] } = useOwnAccounts();
   const { toast } = useToast();
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState('');
@@ -231,7 +235,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const { user } = useAuth();
   const createTx = useCreateTransaction();
   const { data: cats = [] } = useFlatCategories();
-  const { data: accounts = [] } = useAccounts();
+  const { data: accounts = [] } = useOwnAccounts();
   const { toast } = useToast();
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState('');
@@ -364,6 +368,7 @@ export default function Transactions() {
 
   const { data: backendCategories = [] } = useFlatCategories();
   const { data: accounts = [] } = useAccounts();
+  const { isReadOnly } = useDataScope();
   const { data: dbTransactionsResponse, isLoading } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
   const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
 
@@ -604,8 +609,8 @@ export default function Transactions() {
                     filtered.map(tx => (
                       <tr
                         key={tx.id}
-                        className="border-b hover:bg-secondary/20 cursor-pointer transition-colors group"
-                        onClick={() => setSelectedTx(tx)}
+                        className={`border-b hover:bg-secondary/20 transition-colors group ${isReadOnly(tx.userId) ? '' : 'cursor-pointer'}`}
+                        onClick={() => { if (!isReadOnly(tx.userId)) setSelectedTx(tx); }}
                       >
                         <td className="p-4 text-sm text-muted-foreground">{formatDate(tx.date)}</td>
                         <td className="p-4">
@@ -614,6 +619,7 @@ export default function Transactions() {
                               {tx.type === 'income' ? <ArrowUpRight className="h-3 w-3 text-positive" /> : <ArrowDownRight className="h-3 w-3 text-negative" />}
                             </div>
                             <span className="text-sm font-medium text-foreground">{tx.description}</span>
+                            <OwnerBadge userId={tx.userId} />
                           </div>
                         </td>
                         <td className="p-4">
@@ -634,7 +640,7 @@ export default function Transactions() {
                           </Badge>
                         </td>
                         <td className="p-4 text-right">
-                          <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          {!isReadOnly(tx.userId) && <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                             <Button
                               variant="ghost"
                               size="icon"
@@ -672,7 +678,7 @@ export default function Transactions() {
                                 </AlertDialogFooter>
                               </AlertDialogContent>
                             </AlertDialog>
-                          </div>
+                          </div>}
                         </td>
                       </tr>
                     ))

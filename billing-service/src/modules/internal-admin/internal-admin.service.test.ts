@@ -51,10 +51,17 @@ jest.mock('../../lib/events', () => ({
   publishPlanUpdated: jest.fn(),
 }));
 
+jest.mock('../billing/billing.service', () => ({
+  billingService: {
+    notifyOwnerAndFamily: jest.fn(),
+  },
+}));
+
 import { DiscountType, PlanType, PromotionStatus, SubscriptionStatus } from '@prisma/client';
 import { publishPlanUpdated } from '../../lib/events';
 import { prisma } from '../../lib/prisma';
 import { redis } from '../../lib/redis';
+import { billingService } from '../billing/billing.service';
 import { InternalAdminMetricsService } from './internal-admin-metrics.service';
 import { InternalAdminPlansService } from './internal-admin-plans.service';
 import { InternalAdminPromotionsService } from './internal-admin-promotions.service';
@@ -518,12 +525,26 @@ describe('InternalAdminUsersService', () => {
     });
 
     expect(result.planId).toBe('plan-pro');
-    expect(redis.del).toHaveBeenCalledWith('subscription:user-1');
-    expect(publishPlanUpdated).toHaveBeenCalledWith({
+    expect(billingService.notifyOwnerAndFamily).toHaveBeenCalledWith('user-1', { source: 'internal-admin' });
+  });
+
+  it('propagates the override to active family members of the user', async () => {
+    (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-free', type: PlanType.FREE, isActive: true });
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({
+      id: 'sub-1',
       userId: 'user-1',
-      newPlanType: PlanType.PRO,
-      source: 'internal-admin',
+      planId: 'plan-free',
+      status: SubscriptionStatus.ACTIVE,
+      hadTrial: false,
+      trialEndsAt: null,
+      createdAt: new Date('2024-01-01'),
+      updatedAt: new Date('2024-01-01'),
     });
+
+    await service.overrideSubscription('user-1', { planId: 'plan-free', reason: 'Downgrade' });
+
+    expect(billingService.notifyOwnerAndFamily).toHaveBeenCalledWith('user-1', { source: 'internal-admin' });
   });
 
   it('overrides subscription with expiration and preserves false trial state when none exists', async () => {

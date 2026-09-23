@@ -1,9 +1,11 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { billingService } from './billing.service';
+import { familyService } from './family.service';
 import {
   acceptInviteParamsSchema,
   applyCouponSchema,
+  declineInviteParamsSchema,
   inviteMemberBodySchema,
   removeMemberParamsSchema,
   updateCurrentPlanSchema,
@@ -106,6 +108,44 @@ export class BillingController {
     }
 
     return reply.status(204).send();
+  }
+
+  static async getMyFamily(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const group = await familyService.getGroupForUser(userId);
+    return reply.send({ group });
+  }
+
+  static async listMyFamilyInvites(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const invites = await familyService.listPendingInvites(userId);
+    return reply.send({ invites });
+  }
+
+  static async declineFamilyInvite(
+    request: FastifyRequest<{ Params: z.infer<typeof declineInviteParamsSchema> }>,
+    reply: FastifyReply,
+  ) {
+    const { sub: userId } = request.user as { sub: string };
+    const { memberId } = declineInviteParamsSchema.parse(request.params);
+    const result = await familyService.declineInvite(userId, memberId);
+
+    if (!result.success) {
+      return reply.status(404).send({ message: result.reason });
+    }
+
+    return reply.send({ message: 'Convite recusado.' });
+  }
+
+  static async leaveFamily(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const result = await familyService.leaveGroup(userId);
+
+    if (!result.success) {
+      return reply.status(404).send({ message: result.reason });
+    }
+
+    return reply.send({ message: 'Você saiu do grupo familiar.' });
   }
 
   static async applyCoupon(

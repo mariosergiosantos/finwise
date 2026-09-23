@@ -139,6 +139,28 @@ Consequências práticas:
 - **`/internal/*`** nunca é roteado. Esse tráfego existe só entre serviços, na
   rede `backend` do compose.
 
+#### IP do cliente e rate limit
+
+Os limites por IP dos serviços (ex.: 5 logins a cada 10 min) dependem de o
+serviço enxergar o cliente real. A cadeia é esta:
+
+1. Os serviços confiam em um único salto (`trustProxy` no `app.ts`). O
+   `req.ip` é o último elemento do `X-Forwarded-For`, que é o que o gateway
+   anexou.
+2. O gateway anexa o seu `$remote_addr`. Se o nginx recebe a conexão direto
+   do navegador, isso já é o cliente, e nada mais precisa ser configurado.
+3. Se há um proxy na frente (TLS no host, load balancer, CDN), o
+   `$remote_addr` é o proxy. Nesse caso, informe no `.env` do host os CIDRs
+   dele, para o nginx extrair o cliente do `X-Forwarded-For` (`docker/nginx/realip.conf`):
+
+   ```env
+   # Ex.: proxy TLS rodando no próprio host, alcançando o container pela bridge.
+   GATEWAY_TRUSTED_PROXIES=172.16.0.0/12
+   ```
+
+   Sem isso, todos os clientes dividem o mesmo limite. Por exemplo: 3
+   cadastros por hora no sistema inteiro.
+
 ### 4. Branch protection em `main`
 
 ```bash
@@ -258,4 +280,3 @@ Aprove em *Actions → a execução → Review deployments*.
 | 241 avisos de lint nos backends | `no-explicit-any` e `no-console`, não bloqueantes. Visíveis de propósito. |
 | Validação em `/categorize` (ai-service) | `categorizeSyncRequestSchema` não está ligado à rota; o corpo chega sem validação em runtime. Ligar muda comportamento e merece decisão própria. |
 | Frontends em ESLint v9 | Os backends usam v10. Unificar quando os plugins de React suportarem. |
-| Rate limit atrás do gateway | Nenhum serviço liga `trustProxy`. O `@fastify/rate-limit` usa `req.ip`, que é o IP do nginx, então todos os clientes dividem o mesmo limite por rota. O gateway já repassa `X-Real-IP`/`X-Forwarded-For`; falta confiar nele. |

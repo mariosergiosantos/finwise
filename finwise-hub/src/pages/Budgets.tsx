@@ -1,4 +1,7 @@
 import { AppLayout } from "@/components/AppLayout";
+import { OwnerBadge } from "@/components/OwnerBadge";
+import { Switch } from "@/components/ui/switch";
+import { useDataScope } from "@/hooks/useDataScope";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,9 +48,12 @@ export default function Budgets() {
   const deleteBudget = useDeleteBudget();
   const { data: categories = [] } = useFlatCategories();
   const { toast } = useToast();
+  const { scope, isReadOnly, canShare } = useDataScope();
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editLimit, setEditLimit] = useState('');
+  const [editShared, setEditShared] = useState(false);
+  const [newShared, setNewShared] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [newCategoryId, setNewCategoryId] = useState('');
   const [newLimit, setNewLimit] = useState('');
@@ -64,15 +70,34 @@ export default function Budgets() {
     category: string;
     limit: number;
     spent: number;
+    ownerIds: string[];
+    sharedWithFamily: boolean;
+    readOnly: boolean;
   }
 
-  const budgetItems: BudgetDisplay[] = (dbBudgets || []).map(b => ({
-    id: b.id,
-    categoryId: b.categoryId,
-    category: b.category,
-    limit: Number(b.monthlyLimit),
-    spent: spending?.[b.category] ?? 0,
-  }));
+  // Na visão conjunta o gasto por categoria já soma a família: orçamentos da mesma
+  // categoria (de membros diferentes) viram um card só, com os limites somados. Agrupa
+  // pelo nome — o gasto vem por nome e categorias personalizadas têm ids por usuário.
+  const budgetItems: BudgetDisplay[] = [];
+  for (const b of dbBudgets || []) {
+    const existing = scope !== 'self' ? budgetItems.find(item => item.category === b.category) : undefined;
+    if (existing) {
+      existing.limit += Number(b.monthlyLimit);
+      existing.ownerIds.push(b.userId ?? '');
+      existing.readOnly = true;
+      continue;
+    }
+    budgetItems.push({
+      id: b.id,
+      categoryId: b.categoryId,
+      category: b.category,
+      limit: Number(b.monthlyLimit),
+      spent: spending?.[b.category] ?? 0,
+      ownerIds: [b.userId ?? ''],
+      sharedWithFamily: b.sharedWithFamily ?? false,
+      readOnly: isReadOnly(b.userId),
+    });
+  }
 
   const totalBudgeted = budgetItems.reduce((s, b) => s + b.limit, 0);
   const totalSpent = budgetItems.reduce((s, b) => s + b.spent, 0);
@@ -85,6 +110,7 @@ export default function Budgets() {
         monthlyLimit: parseFloat(editLimit.replace(',', '.')),
         month: null,
         year: null,
+        ...(canShare ? { sharedWithFamily: editShared } : {}),
       });
       toast({ title: "Orçamento atualizado!" });
     } catch {
@@ -104,9 +130,10 @@ export default function Budgets() {
         monthlyLimit: parseFloat(newLimit.replace(',', '.')),
         month: null,
         year: null,
+        ...(canShare ? { sharedWithFamily: newShared } : {}),
       });
       toast({ title: "Orçamento criado!" });
-      setNewCategoryId(''); setNewLimit('');
+      setNewCategoryId(''); setNewLimit(''); setNewShared(false);
       setShowNew(false);
     } catch {
       toast({ title: "Erro ao criar orçamento", variant: "destructive" });
@@ -193,16 +220,21 @@ export default function Budgets() {
                         </div>
                         <div>
                           <h3 className="text-sm font-semibold text-foreground">{budget.category}</h3>
-                          <Badge variant="secondary" className={`text-xs ${status.text}`}>{status.label}</Badge>
+                          <div className="flex items-center gap-1 flex-wrap">
+                            <Badge variant="secondary" className={`text-xs ${status.text}`}>{status.label}</Badge>
+                            {budget.ownerIds.length > 1
+                              ? <Badge variant="secondary" className="text-[10px] font-normal">Família</Badge>
+                              : <OwnerBadge userId={budget.ownerIds[0]} />}
+                          </div>
                         </div>
                       </div>
-                      {editingId === budget.id ? (
+                      {budget.readOnly ? null : editingId === budget.id ? (
                         <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleSaveEdit(budget.id, budget.categoryId)}>
                           <Check className="h-3 w-3 text-positive" />
                         </Button>
                       ) : (
                         <div className="flex gap-1">
-                          <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => { setEditingId(budget.id); setEditLimit(String(budget.limit).replace('.', ',')); }}>
+                          <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => { setEditingId(budget.id); setEditLimit(String(budget.limit).replace('.', ',')); setEditShared(budget.sharedWithFamily); }}>
                             <Pencil className="h-3 w-3" />
                           </Button>
                           <AlertDialog>
@@ -237,6 +269,12 @@ export default function Budgets() {
                       <div className="space-y-2">
                         <Label className="text-xs">Limite Mensal (R$)</Label>
                         <Input type="text" inputMode="decimal" value={editLimit} onChange={e => setEditLimit(e.target.value)} className="h-8 text-sm" />
+                        {canShare && (
+                          <div className="flex items-center gap-2 pt-1">
+                            <Switch id={`budget-shared-${budget.id}`} checked={editShared} onCheckedChange={setEditShared} />
+                            <Label htmlFor={`budget-shared-${budget.id}`} className="text-xs">Compartilhar com a família</Label>
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <>
@@ -282,6 +320,15 @@ export default function Budgets() {
               <Label>Limite Mensal (R$)</Label>
               <Input type="text" inputMode="decimal" placeholder="0,00" className="mt-1" value={newLimit} onChange={e => setNewLimit(e.target.value)} />
             </div>
+            {canShare && (
+              <div className="flex items-start gap-3 rounded-lg border p-3">
+                <Switch id="budget-shared-new" checked={newShared} onCheckedChange={setNewShared} />
+                <div>
+                  <Label htmlFor="budget-shared-new">Compartilhar com a família</Label>
+                  <p className="text-xs text-muted-foreground">O grupo passa a ver este orçamento (somente leitura).</p>
+                </div>
+              </div>
+            )}
             <Button className="w-full mt-4" onClick={handleCreateBudget} disabled={upsertBudget.isPending}>
               {upsertBudget.isPending ? 'Salvando...' : 'Criar Orçamento'}
             </Button>

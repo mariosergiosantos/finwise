@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { AppLayout } from "@/components/AppLayout";
 import { useAuth } from "@/hooks/useAuth";
 import { useUpdateProfile, useChangePassword, useUploadAvatar } from "@/hooks/useProfile";
@@ -7,15 +8,21 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Camera, User, Lock, Shield, Paintbrush, SlidersHorizontal, CreditCard, Bell } from "lucide-react";
+import { Camera, User, Lock, Shield, Paintbrush, SlidersHorizontal, CreditCard, Bell, Users } from "lucide-react";
 import { PrivacyTab } from "@/components/settings/PrivacyTab";
 import { NotificationsTab } from "@/components/settings/NotificationsTab";
 import { AppearanceTab } from "@/components/settings/AppearanceTab";
 import { PersonalizacaoTab } from "@/components/settings/PersonalizacaoTab";
 import { PlanTab } from "@/components/settings/PlanTab";
+import { FamilyTab } from "@/components/settings/FamilyTab";
+
+const SETTINGS_TABS = ["profile", "security", "plan", "family", "privacy", "notifications", "appearance", "personalization"];
 
 export default function Settings() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const initialTab = requestedTab && SETTINGS_TABS.includes(requestedTab) ? requestedTab : "profile";
 
   const initials = user?.email
     ? user.email.split("@")[0].substring(0, 2).toUpperCase()
@@ -79,7 +86,7 @@ export default function Settings() {
   return (
     <AppLayout title="Configurações" subtitle="Gerencie seus dados pessoais">
       <div className="max-w-4xl mx-auto">
-        <Tabs defaultValue="profile">
+        <Tabs defaultValue={initialTab}>
           <TabsList className="mb-6">
             <TabsTrigger value="profile" className="flex items-center gap-2">
               <User className="h-4 w-4" />
@@ -92,6 +99,10 @@ export default function Settings() {
             <TabsTrigger value="plan" className="flex items-center gap-2">
               <CreditCard className="h-4 w-4" />
               Plano
+            </TabsTrigger>
+            <TabsTrigger value="family" className="flex items-center gap-2">
+              <Users className="h-4 w-4" />
+              Família
             </TabsTrigger>
             <TabsTrigger value="privacy" className="flex items-center gap-2">
               <Shield className="h-4 w-4" />
@@ -260,6 +271,10 @@ export default function Settings() {
 
           <TabsContent value="plan">
             <PlanTab user={user} />
+          </TabsContent>
+
+          <TabsContent value="family">
+            <FamilyTab user={user} />
           </TabsContent>
 
           {/* Aba Privacidade e Dados */}

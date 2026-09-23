@@ -1,15 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
+import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
 export function useDashboardData() {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["dashboard", user?.id],
+    queryKey: ["dashboard", user?.id, scope],
     queryFn: async () => {
-      const stats = await api.get<{ income_cents: number; expenses_cents: number; balance_cents: number }>("/transactions/stats");
-      const cashFlow = await api.get<{ month: string; income: number; expenses: number }[]>("/analytics/summary").catch(() => []);
+      const stats = await api.get<{ income_cents: number; expenses_cents: number; balance_cents: number }>(withScope("/transactions/stats", scope));
+      const cashFlow = await api.get<{ month: string; income: number; expenses: number }[]>(withScope("/analytics/summary", scope)).catch(() => []);
 
       return { 
         income: stats.income_cents / 100, 

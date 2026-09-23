@@ -1,4 +1,7 @@
 import { AppLayout } from "@/components/AppLayout";
+import { OwnerBadge } from "@/components/OwnerBadge";
+import { useDataScope } from "@/hooks/useDataScope";
+import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,7 +51,7 @@ import {
   type Goal,
   type GoalType,
 } from "@/hooks/useGoals";
-import { useAccounts } from "@/hooks/useAccounts";
+import { useOwnAccounts } from "@/hooks/useAccounts";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { useToast } from "@/hooks/use-toast";
 import { formatCurrency } from "@/lib/utils";
@@ -75,6 +78,7 @@ const emptyForm = {
   targetDate: "",
   accountId: "",
   categoryId: "",
+  sharedWithFamily: false,
 };
 
 const emptyContributionForm = {
@@ -99,7 +103,7 @@ function getStatusColor(goal: Goal) {
 export default function Goals() {
   const { data: goals, isLoading } = useGoals();
   const { data: summary, isLoading: summaryLoading } = useGoalsSummary();
-  const { data: accounts = [] } = useAccounts();
+  const { data: accounts = [] } = useOwnAccounts();
   const { data: categories = [] } = useFlatCategories();
   const createGoal = useCreateGoal();
   const updateGoal = useUpdateGoal();
@@ -108,6 +112,7 @@ export default function Goals() {
   const deleteGoal = useDeleteGoal();
   const addContribution = useAddContribution();
   const { toast } = useToast();
+  const { isReadOnly, canShare } = useDataScope();
 
   const [showForm, setShowForm] = useState(false);
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
@@ -134,6 +139,7 @@ export default function Goals() {
       targetDate: goal.targetDate ?? "",
       accountId: goal.accountId ?? "",
       categoryId: goal.categoryId ?? "",
+      sharedWithFamily: goal.sharedWithFamily ?? false,
     });
     setShowForm(true);
   };
@@ -152,6 +158,7 @@ export default function Goals() {
       targetDate: formData.targetDate || null,
       accountId: isManualType(formData.type) ? formData.accountId || null : null,
       categoryId: !isManualType(formData.type) ? formData.categoryId || null : null,
+      ...(canShare ? { sharedWithFamily: formData.sharedWithFamily } : {}),
     };
 
     try {
@@ -273,6 +280,7 @@ export default function Goals() {
               const Icon = typeIcons[goal.type] ?? Target;
               const status = getStatusColor(goal);
               const manual = isManualType(goal.type);
+              const readOnly = isReadOnly(goal.userId);
 
               return (
                 <Card key={goal.id} className={`animate-fade-in ${goal.status === "archived" ? "opacity-60" : ""}`}>
@@ -288,10 +296,14 @@ export default function Goals() {
                             <Badge variant="secondary" className="text-xs">{GOAL_TYPE_LABELS[goal.type]}</Badge>
                             <Badge variant="secondary" className={`text-xs ${status.text}`}>{status.label}</Badge>
                             {goal.status === "archived" && <Badge variant="outline" className="text-xs">Arquivada</Badge>}
+                            {canShare && !readOnly && goal.sharedWithFamily && (
+                              <Badge variant="outline" className="text-xs">Compartilhada</Badge>
+                            )}
+                            <OwnerBadge userId={goal.userId} />
                           </div>
                         </div>
                       </div>
-                      <div className="flex gap-1">
+                      {!readOnly && <div className="flex gap-1">
                         {manual && goal.status === "active" && (
                           <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => openContributionForm(goal)}>
                             <Coins className="h-3 w-3" />
@@ -333,7 +345,7 @@ export default function Goals() {
                             </AlertDialogFooter>
                           </AlertDialogContent>
                         </AlertDialog>
-                      </div>
+                      </div>}
                     </div>
 
                     <div className="flex justify-between items-baseline mb-2">
@@ -446,6 +458,22 @@ export default function Goals() {
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
               />
             </div>
+            {canShare && (
+              <div className="flex items-start gap-3 rounded-lg border p-3">
+                <Switch
+                  id="goal-shared"
+                  checked={formData.sharedWithFamily}
+                  onCheckedChange={(checked) => setFormData({ ...formData, sharedWithFamily: checked })}
+                />
+                <div>
+                  <Label htmlFor="goal-shared">Compartilhar com a família</Label>
+                  <p className="text-xs text-muted-foreground">
+                    O grupo passa a acompanhar o progresso desta meta (somente leitura). O saldo da conta
+                    vinculada só aparece se a conta também for compartilhada.
+                  </p>
+                </div>
+              </div>
+            )}
             <Button
               className="w-full mt-4"
               onClick={handleSubmit}

@@ -1,9 +1,12 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
 export interface Budget {
   id: string;
+  userId?: string;
+  sharedWithFamily?: boolean;
   categoryId: string;
   category: string;
   monthlyLimit: number;
@@ -16,12 +19,15 @@ export interface BudgetInput {
   monthlyLimit: number;
   month?: number | null;
   year?: number | null;
+  sharedWithFamily?: boolean;
 }
 
 type RawCategoryField = string | { id: string; name: string; [key: string]: unknown };
 
 interface RawBudget {
   id: string;
+  userId?: string;
+  sharedWithFamily?: boolean;
   categoryId: string;
   category: RawCategoryField;
   monthlyLimit: number;
@@ -41,11 +47,12 @@ function normalizeCategoryId(raw: RawBudget): string {
 
 export function useBudgets() {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["budgets", user?.id],
+    queryKey: ["budgets", user?.id, scope],
     queryFn: async (): Promise<Budget[]> => {
-      const raw = await api.get<RawBudget[]>("/budgets").catch(() => [] as RawBudget[]);
+      const raw = await api.get<RawBudget[]>(withScope("/budgets", scope)).catch(() => [] as RawBudget[]);
       return raw.map(b => ({
         ...b,
         categoryId: normalizeCategoryId(b),
@@ -86,15 +93,16 @@ export function useDeleteBudget() {
 
 export function useBudgetSpending(month?: number, year?: number) {
   const { user } = useAuth();
+  const { scope } = useDataScope();
   const now = new Date();
   const m = month ?? now.getMonth() + 1;
   const y = year ?? now.getFullYear();
 
   return useQuery({
-    queryKey: ["budget-spending", user?.id, m, y],
+    queryKey: ["budget-spending", user?.id, scope, m, y],
     queryFn: async () => {
       // We can get this from an analytics endpoint
-      return api.get<Record<string, number>>(`/analytics/budget-spending?month=${m}&year=${y}`).catch(() => ({}));
+      return api.get<Record<string, number>>(withScope(`/analytics/budget-spending?month=${m}&year=${y}`, scope)).catch(() => ({}));
     },
     enabled: !!user,
   });

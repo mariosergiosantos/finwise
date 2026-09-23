@@ -6,14 +6,14 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { parseCurrencyInput } from "@/lib/utils";
-import { useAccounts } from "@/hooks/useAccounts";
+import { useOwnAccounts } from "@/hooks/useAccounts";
 import { useCreateTransaction } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 
 export function TransactionStep({ onDone }: { onDone: () => void }) {
   const createTransaction = useCreateTransaction();
   const { data: categories = [] } = useFlatCategories();
-  const { data: accounts = [] } = useAccounts();
+  const { data: accounts = [] } = useOwnAccounts();
   const { toast } = useToast();
 
   const [description, setDescription] = useState("");

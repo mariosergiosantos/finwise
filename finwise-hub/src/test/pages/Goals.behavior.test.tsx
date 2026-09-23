@@ -66,6 +66,7 @@ vi.mock("@/hooks/useGoals", async () => {
 });
 vi.mock("@/hooks/useAccounts", () => ({
   useAccounts: () => ({ data: [], isLoading: false }),
+  useOwnAccounts: () => ({ data: [], isLoading: false }),
 }));
 vi.mock("@/hooks/useUserCategories", () => ({
   useFlatCategories: () => ({ data: [], isLoading: false }),

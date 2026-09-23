@@ -17,7 +17,7 @@ vi.mock("@/components/ui/sheet", () => ({
 
 vi.mock("@/hooks/useAccounts", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
-  return { ...actual, useCreateAccount: vi.fn(), useAccounts: vi.fn(() => ({ data: [] })) };
+  return { ...actual, useCreateAccount: vi.fn(), useAccounts: vi.fn(() => ({ data: [] })), useOwnAccounts: vi.fn(() => ({ data: [] })) };
 });
 vi.mock("@/hooks/useTransactions", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useTransactions")>("@/hooks/useTransactions");

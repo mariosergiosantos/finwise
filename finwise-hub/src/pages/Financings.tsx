@@ -1,4 +1,7 @@
 import { AppLayout } from "@/components/AppLayout";
+import { OwnerBadge } from "@/components/OwnerBadge";
+import { useDataScope } from "@/hooks/useDataScope";
+import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -99,7 +102,9 @@ export default function Financings() {
     endDate: '',
     status: 'active' as const,
     description: '',
+    sharedWithFamily: false,
   });
+  const { isReadOnly, canShare } = useDataScope();
 
   const loading = isLoading || summaryLoading;
 
@@ -121,6 +126,7 @@ export default function Financings() {
       endDate: '',
       status: 'active',
       description: '',
+      sharedWithFamily: false,
     });
   };
 
@@ -145,6 +151,7 @@ export default function Financings() {
         end_date: formData.endDate || null,
         status: formData.status,
         description: formData.description || null,
+        ...(canShare ? { shared_with_family: formData.sharedWithFamily } : {}),
       });
       toast({ title: "Financiamento criado!" });
       resetForm();
@@ -268,10 +275,14 @@ export default function Financings() {
                                 <Badge variant="outline" className={`text-xs ${getStatusColor(fin.status)}`}>
                                   {getStatusLabel(fin.status)}
                                 </Badge>
+                                {canShare && !isReadOnly(fin.userId) && fin.sharedWithFamily && (
+                                  <Badge variant="outline" className="text-xs">Compartilhado</Badge>
+                                )}
+                                <OwnerBadge userId={fin.userId} />
                               </div>
                             </div>
                           </div>
-                          <div className="flex items-center gap-2">
+                          {!isReadOnly(fin.userId) && <div className="flex items-center gap-2">
                             {fin.status === 'active' && (
                               <Button
                                 size="sm"
@@ -306,7 +317,7 @@ export default function Financings() {
                                 </AlertDialogFooter>
                               </AlertDialogContent>
                             </AlertDialog>
-                          </div>
+                          </div>}
                         </div>
 
                         <div className="mt-4 mb-3">
@@ -488,6 +499,19 @@ export default function Financings() {
               <Label>Descrição</Label>
               <Input placeholder="Observações" className="mt-1" value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })} />
             </div>
+            {canShare && (
+              <div className="flex items-start gap-3 rounded-lg border p-3">
+                <Switch
+                  id="financing-shared"
+                  checked={formData.sharedWithFamily}
+                  onCheckedChange={(checked) => setFormData({ ...formData, sharedWithFamily: checked })}
+                />
+                <div>
+                  <Label htmlFor="financing-shared">Compartilhar com a família</Label>
+                  <p className="text-xs text-muted-foreground">O grupo passa a ver este financiamento (somente leitura).</p>
+                </div>
+              </div>
+            )}
             <Button className="w-full mt-4" onClick={handleCreate} disabled={createFinancing.isPending}>
               {createFinancing.isPending ? 'Salvando...' : 'Criar Financiamento'}
             </Button>

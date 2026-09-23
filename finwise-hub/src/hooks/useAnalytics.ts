@@ -1,14 +1,16 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
 export function useMonthlyStats() {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["monthly-stats", user?.id],
+    queryKey: ["monthly-stats", user?.id, scope],
     queryFn: async () => {
-      return api.get<unknown>("/transactions/stats");
+      return api.get<unknown>(withScope("/transactions/stats", scope));
     },
     enabled: !!user,
   });
@@ -85,21 +87,23 @@ export interface AnalyticsOverview {
 
 export function useAnalyticsOverview(month: number, year: number) {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["analytics-overview", user?.id, month, year],
-    queryFn: () => api.get<AnalyticsOverview>(`/analytics/overview?month=${month}&year=${year}`),
+    queryKey: ["analytics-overview", user?.id, scope, month, year],
+    queryFn: () => api.get<AnalyticsOverview>(withScope(`/analytics/overview?month=${month}&year=${year}`, scope)),
     enabled: !!user,
   });
 }
 
 export function useFinancialRule(month: number, year: number) {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["financial-rule", user?.id, month, year],
+    queryKey: ["financial-rule", user?.id, scope, month, year],
     queryFn: async () => {
-      return api.get<unknown>(`/analytics/financial-rule?month=${month}&year=${year}`);
+      return api.get<unknown>(withScope(`/analytics/financial-rule?month=${month}&year=${year}`, scope));
     },
     enabled: !!user,
   });
@@ -107,11 +111,12 @@ export function useFinancialRule(month: number, year: number) {
 
 export function useSaaSHunter() {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["saas-hunter", user?.id],
+    queryKey: ["saas-hunter", user?.id, scope],
     queryFn: async () => {
-      return api.get<unknown[]>("/analytics/subscriptions");
+      return api.get<unknown[]>(withScope("/analytics/subscriptions", scope));
     },
     enabled: !!user,
   });
@@ -119,11 +124,12 @@ export function useSaaSHunter() {
 
 export function useBudgetVariance(month: number, year: number) {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["budget-variance", user?.id, month, year],
+    queryKey: ["budget-variance", user?.id, scope, month, year],
     queryFn: async () => {
-      return api.get<unknown[]>(`/analytics/budget-variance?month=${month}&year=${year}`);
+      return api.get<unknown[]>(withScope(`/analytics/budget-variance?month=${month}&year=${year}`, scope));
     },
     enabled: !!user,
   });

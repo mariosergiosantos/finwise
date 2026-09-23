@@ -1,9 +1,12 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
 export interface Financing {
   id: string;
+  userId?: string;
+  sharedWithFamily?: boolean;
   name: string;
   type: string;
   institution?: string;
@@ -20,11 +23,12 @@ export interface Financing {
 
 export function useFinancings(page: number = 1, limit: number = 20) {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["financings", user?.id, page, limit],
+    queryKey: ["financings", user?.id, scope, page, limit],
     queryFn: async () => {
-      const response = await api.get<{ data: Financing[], meta: { page: number, limit: number, total: number } }>(`/financings?page=${page}&limit=${limit}`);
+      const response = await api.get<{ data: Financing[], meta: { page: number, limit: number, total: number } }>(withScope(`/financings?page=${page}&limit=${limit}`, scope));
       return response;
     },
     enabled: !!user,
@@ -85,11 +89,12 @@ export function usePayFinancingInstallment() {
 
 export function useFinancingsSummary() {
   const { user } = useAuth();
+  const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["financings-summary", user?.id],
+    queryKey: ["financings-summary", user?.id, scope],
     queryFn: async () => {
-      return api.get<unknown>("/financings/summary");
+      return api.get<unknown>(withScope("/financings/summary", scope));
     },
     enabled: !!user,
   });

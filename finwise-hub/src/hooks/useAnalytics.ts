@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useDataScope, withScope } from "@/hooks/useDataScope";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
 export function useMonthlyStats() {
@@ -81,6 +81,11 @@ export function useAnalyticsOverview(month: number, year: number) {
     queryKey: ["analytics-overview", user?.id, scope, month, year],
     queryFn: () => api.get<AnalyticsOverview>(withScope(`/analytics/overview?month=${month}&year=${year}`, scope)),
     enabled: !!user,
+    // Um 402 (sem a feature paga) é permanente até o usuário trocar de plano — tentar de
+    // novo não muda o resultado. Sem isto, o retry padrão do TanStack Query mantém a query
+    // presa fora de `isError` por vários segundos, e Analysis.tsx nunca chega a mostrar o
+    // convite de upgrade (fica preso no estado de "carregando").
+    retry: (_failureCount, error) => !(error instanceof ApiError && error.status === 402),
   });
 }
 

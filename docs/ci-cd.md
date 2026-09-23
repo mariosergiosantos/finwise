@@ -113,6 +113,32 @@ token de usuário final valer no portal administrativo.
 
 Permissões: `chmod 600 /opt/financas/.env`.
 
+### 3.1 Host — domínios e roteamento
+
+O gateway (`docker/nginx/nginx.prod.conf`) escuta HTTP na porta 80 e escolhe o
+site pelo `Host`. TLS termina antes dele (proxy do host, load balancer ou CDN).
+Aponte os dois domínios para o host:
+
+| Host | Path | Destino |
+|---|---|---|
+| `app.<domínio>` (e qualquer Host não reconhecido) | `/api/*` | API, com o `/api` removido. Mesma tabela de rotas do dev, em `docker/nginx/api-routes.conf` |
+| | `/*` | `finwise-hub` |
+| `admin.<domínio>` | `/admin/*` | `admin-service` |
+| | `/*` | `admin-hub` |
+
+Os frontends chamam a API na própria origem (`VITE_API_URL=/api` e
+`VITE_ADMIN_API_URL=/`, definidos no `cd.yml`). É isso que permite promover
+a mesma imagem de staging para produção. O `/api` separa as rotas do SPA
+(`/transactions`, `/auth`...) dos prefixos da API, que têm os mesmos nomes.
+
+Consequências práticas:
+
+- **Webhook do gateway de pagamento:** cadastre `https://app.<domínio>/api/webhooks/...`.
+- **Cookie de refresh:** o nginx reescreve `Path=/auth` para `Path=/api/auth`.
+  Os serviços não sabem do prefixo.
+- **`/internal/*`** nunca é roteado. Esse tráfego existe só entre serviços, na
+  rede `backend` do compose.
+
 ### 4. Branch protection em `main`
 
 ```bash
@@ -232,3 +258,4 @@ Aprove em *Actions → a execução → Review deployments*.
 | 241 avisos de lint nos backends | `no-explicit-any` e `no-console`, não bloqueantes. Visíveis de propósito. |
 | Validação em `/categorize` (ai-service) | `categorizeSyncRequestSchema` não está ligado à rota; o corpo chega sem validação em runtime. Ligar muda comportamento e merece decisão própria. |
 | Frontends em ESLint v9 | Os backends usam v10. Unificar quando os plugins de React suportarem. |
+| Rate limit atrás do gateway | Nenhum serviço liga `trustProxy`. O `@fastify/rate-limit` usa `req.ip`, que é o IP do nginx, então todos os clientes dividem o mesmo limite por rota. O gateway já repassa `X-Real-IP`/`X-Forwarded-For`; falta confiar nele. |

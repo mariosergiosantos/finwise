@@ -143,10 +143,11 @@ jobs:
           - project: wealth-service
           - project: notification-service
           # Nos frontends a URL da API entra no bundle em tempo de build, não
-          # em runtime: cada ambiente exigiria uma imagem própria. Ambos apontam
-          # para o gateway nginx, que é quem roteia por ambiente.
+          # em runtime: cada ambiente exigiria uma imagem própria. Por isso
+          # ambos usam a própria origem, e o gateway (nginx.prod.conf) roteia:
+          # app.<domínio>/api/* e admin.<domínio>/admin/*.
           - project: finwise-hub
-            build_args: VITE_API_URL=/
+            build_args: VITE_API_URL=/api
           - project: admin-hub
             build_args: VITE_ADMIN_API_URL=/
     steps:

@@ -1,15 +1,15 @@
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import zlib from 'zlib';
 import { env } from '../../config/env';
 import { prisma } from '../../lib/prisma';
 import { getCurrentPlanInfo } from '../auth/current-plan';
+import { resolveExportDir } from './resolve-export-dir';
 
 const gzip = promisify(zlib.gzip);
 
-const exportDir = env.EXPORT_DIR ?? path.join(os.tmpdir(), 'finwise-auth-exports');
+const exportDir = resolveExportDir(env.EXPORT_DIR);
 const exportRateLimitMs = 24 * 60 * 60 * 1000;
 const exportExpiresMs = 7 * 24 * 60 * 60 * 1000;
 

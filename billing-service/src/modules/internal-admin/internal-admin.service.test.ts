@@ -58,7 +58,6 @@ jest.mock('../billing/billing.service', () => ({
 }));
 
 import { DiscountType, PlanType, PromotionStatus, SubscriptionStatus } from '@prisma/client';
-import { publishPlanUpdated } from '../../lib/events';
 import { prisma } from '../../lib/prisma';
 import { redis } from '../../lib/redis';
 import { billingService } from '../billing/billing.service';

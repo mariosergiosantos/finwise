@@ -2,7 +2,6 @@ import { PlanType, SubscriptionStatus } from '@prisma/client';
 import { env } from '../../config/env';
 import { getInternalUserById } from '../../lib/auth-service.client';
 import { evaluateCouponEligibility } from '../../lib/coupon-eligibility';
-import { publishPlanUpdated } from '../../lib/events';
 import { notifyUser } from '../../lib/notify-user';
 import { getPaymentProvider } from '../../lib/payments/provider-factory';
 import type { PaymentWebhookEvent } from '../../lib/payments/payment-provider.interface';
@@ -345,9 +344,7 @@ export class PaymentService {
       await this.redeemCoupon(event.userId, checkoutSession.couponCode, checkoutSession.id, Number(checkoutSession.discountAmount ?? 0));
     }
 
-    await billingService.invalidateCache(event.userId);
-    const info = await billingService.getSubscriptionInfo(event.userId);
-    await publishPlanUpdated({ userId: event.userId, newPlanType: info.effectivePlanType });
+    await billingService.notifyOwnerAndFamily(event.userId);
   }
 
   private async redeemCoupon(
@@ -459,8 +456,8 @@ export class PaymentService {
       },
     });
 
-    await billingService.invalidateCache(event.userId);
-    await publishPlanUpdated({ userId: event.userId, newPlanType: PlanType.FREE });
+    // Membros do grupo familiar perdem o plano herdado junto com o dono.
+    await billingService.notifyOwnerAndFamily(event.userId);
   }
 }
 

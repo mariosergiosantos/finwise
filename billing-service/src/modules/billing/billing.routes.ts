@@ -6,6 +6,9 @@ import {
   acceptInviteParamsSchema,
   applyCouponSchema,
   couponAppliedResponseSchema,
+  declineInviteParamsSchema,
+  familyGroupResponseSchema,
+  familyInvitesResponseSchema,
   inviteMemberBodySchema,
   plansListResponseSchema,
   removeMemberParamsSchema,
@@ -71,6 +74,57 @@ export async function billingRoutes(app: FastifyInstance) {
       },
       preHandler: [app.authenticate],
     }, BillingController.updateCurrentPlan);
+
+    protectedTyped.get('/subscriptions/family', {
+      schema: {
+        tags: ['Billing'],
+        summary: 'Obter grupo familiar',
+        description: 'Retorna o grupo familiar do usuário (dono ou membro ativo) com seus integrantes. Convites pendentes só aparecem para o dono.',
+        security: [{ bearerAuth: [] }],
+        response: { 200: familyGroupResponseSchema },
+      },
+      preHandler: [app.authenticate],
+    }, BillingController.getMyFamily);
+
+    protectedTyped.get('/subscriptions/family/invites', {
+      schema: {
+        tags: ['Billing'],
+        summary: 'Listar convites familiares pendentes',
+        description: 'Convites de grupo familiar endereçados ao usuário autenticado e ainda não respondidos.',
+        security: [{ bearerAuth: [] }],
+        response: { 200: familyInvitesResponseSchema },
+      },
+      preHandler: [app.authenticate],
+    }, BillingController.listMyFamilyInvites);
+
+    protectedTyped.post('/subscriptions/family/invites/:memberId/decline', {
+      schema: {
+        tags: ['Billing'],
+        summary: 'Recusar convite de grupo familiar',
+        description: 'O usuário convidado recusa um convite pendente.',
+        security: [{ bearerAuth: [] }],
+        params: declineInviteParamsSchema,
+        response: {
+          200: z.object({ message: z.string() }),
+          404: z.object({ message: z.string() }),
+        },
+      },
+      preHandler: [app.authenticate],
+    }, BillingController.declineFamilyInvite);
+
+    protectedTyped.post('/subscriptions/family/leave', {
+      schema: {
+        tags: ['Billing'],
+        summary: 'Sair do grupo familiar',
+        description: 'Membro ativo deixa o grupo e perde o acesso herdado do plano Família.',
+        security: [{ bearerAuth: [] }],
+        response: {
+          200: z.object({ message: z.string() }),
+          404: z.object({ message: z.string() }),
+        },
+      },
+      preHandler: [app.authenticate],
+    }, BillingController.leaveFamily);
 
     protectedTyped.post('/subscriptions/family/invite', {
       config: { rateLimit: { max: 20, timeWindow: '1 hour' } },

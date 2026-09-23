@@ -50,6 +50,7 @@ jest.mock('../../lib/events', () => ({
 
 jest.mock('../../lib/auth-service.client', () => ({
   getInternalUserByEmail: jest.fn(),
+  getInternalUsersByIds: jest.fn().mockResolvedValue([]),
 }));
 
 jest.mock('../../lib/notify-user', () => ({
@@ -57,12 +58,27 @@ jest.mock('../../lib/notify-user', () => ({
 }));
 
 import { DiscountType, FamilyMemberStatus, PlanType, PromotionStatus, SubscriptionStatus } from '@prisma/client';
-import { getInternalUserByEmail } from '../../lib/auth-service.client';
+import { getInternalUserByEmail, getInternalUsersByIds } from '../../lib/auth-service.client';
 import { notifyUser } from '../../lib/notify-user';
 import { publishPlanUpdated } from '../../lib/events';
 import { prisma } from '../../lib/prisma';
 import { redis } from '../../lib/redis';
 import { BillingService } from './billing.service';
+
+/** count() responde o tamanho do grupo do dono e, para a checagem de "dono de outro grupo", 0 por padrao. */
+function mockFamilyCounts(groupSize: number, ownedGroupMembers = 0) {
+  (prisma.familyMember.count as jest.Mock).mockImplementation(async ({ where }) => (
+    where.familyGroup ? ownedGroupMembers : groupSize
+  ));
+}
+
+/** findUnique({ userId }): o convidante ('owner-1') e o convidado tem respostas separadas. */
+function mockMemberships(inviteeMemberships: unknown[], inviterMembership: unknown = null) {
+  const queue = [...inviteeMemberships];
+  (prisma.familyMember.findUnique as jest.Mock).mockImplementation(async ({ where }) => (
+    where.userId === 'owner-1' ? inviterMembership : queue.shift() ?? null
+  ));
+}
 
 describe('BillingService', () => {
   const service = new BillingService();
@@ -192,24 +208,34 @@ describe('BillingService', () => {
       ownerId: 'owner-1',
       maxMembers: 4,
     });
-    (prisma.familyMember.count as jest.Mock).mockResolvedValue(1);
-    (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue({
+    mockFamilyCounts(1);
+    mockMemberships([{
       id: 'member-1',
       familyGroupId: 'group-old',
       userId: 'user-2',
       status: FamilyMemberStatus.REMOVED,
-    });
+    }]);
     (prisma.familyMember.update as jest.Mock).mockResolvedValue({
       id: 'member-1',
       familyGroupId: 'group-1',
       userId: 'user-2',
       status: FamilyMemberStatus.PENDING,
+      invitedAt: new Date('2026-09-22T10:00:00.000Z'),
     });
+    (getInternalUsersByIds as jest.Mock).mockResolvedValueOnce([
+      { id: 'owner-1', email: 'owner@example.com', displayName: 'Dona' },
+    ]);
 
     await expect(service.inviteFamilyMember('owner-1', 'guest@example.com')).resolves.toEqual({
       success: true,
       memberId: 'member-1',
     });
+
+    expect(notifyUser).toHaveBeenCalledWith('user-2', expect.objectContaining({
+      templateKey: 'family-invite',
+      templateData: { ownerName: 'Dona' },
+      idempotencyKey: 'family-invite:member-1:2026-09-22T10:00:00.000Z',
+    }));
 
     expect(prisma.familyMember.update).toHaveBeenCalledWith({
       where: { id: 'member-1' },
@@ -447,6 +473,29 @@ describe('BillingService', () => {
       data: expect.objectContaining({ status: FamilyMemberStatus.ACTIVE }),
     });
     expect(publishPlanUpdated).toHaveBeenCalled();
+  });
+
+  it('notifies the owner, the active members and extra users of a family group', async () => {
+    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue({ ownerId: 'owner-1' });
+    const impacted = jest.spyOn(service, 'getImpactedUsersForOwner').mockResolvedValue(['owner-1', 'member-a']);
+    const notify = jest.spyOn(service, 'notifyImpactedUsers').mockResolvedValue();
+
+    await service.notifyFamilyGroup('group-1', ['member-b']);
+
+    expect(impacted).toHaveBeenCalledWith('owner-1');
+    expect(notify).toHaveBeenCalledWith(['member-b', 'owner-1', 'member-a'], undefined);
+    impacted.mockRestore();
+    notify.mockRestore();
+  });
+
+  it('notifies only the extra users when the family group no longer exists', async () => {
+    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null);
+    const notify = jest.spyOn(service, 'notifyImpactedUsers').mockResolvedValue();
+
+    await service.notifyFamilyGroup('group-1', ['member-b']);
+
+    expect(notify).toHaveBeenCalledWith(['member-b']);
+    notify.mockRestore();
   });
 
   it('removes a family member and publishes the fallback plan', async () => {
@@ -717,7 +766,7 @@ describe('BillingService', () => {
       ownerId: 'owner-1',
       maxMembers: 4,
     });
-    (prisma.familyMember.count as jest.Mock).mockResolvedValue(3);
+    mockFamilyCounts(3);
 
     await expect(service.inviteFamilyMember('owner-1', 'guest@example.com')).resolves.toEqual({
       success: false,
@@ -759,20 +808,21 @@ describe('BillingService', () => {
       ownerId: 'owner-1',
       maxMembers: 4,
     });
-    (prisma.familyMember.count as jest.Mock).mockResolvedValue(1);
-    (prisma.familyMember.findUnique as jest.Mock)
-      .mockResolvedValueOnce({
+    mockFamilyCounts(1);
+    mockMemberships([
+      {
         id: 'member-1',
         familyGroupId: 'group-1',
         userId: 'user-2',
         status: FamilyMemberStatus.ACTIVE,
-      })
-      .mockResolvedValueOnce({
+      },
+      {
         id: 'member-2',
         familyGroupId: 'group-2',
         userId: 'user-2',
         status: FamilyMemberStatus.PENDING,
-      });
+      },
+    ]);
 
     await expect(service.inviteFamilyMember('owner-1', 'guest@example.com')).resolves.toEqual({
       success: false,
@@ -783,6 +833,62 @@ describe('BillingService', () => {
       success: false,
       reason: 'Usuário já pertence a outro grupo familiar.',
     });
+  });
+
+  it('blocks joining two family groups at once', async () => {
+    jest.spyOn(service, 'getSubscriptionInfo').mockResolvedValue({
+      planType: PlanType.FAMILY,
+      effectivePlanType: PlanType.FAMILY,
+      planName: 'Família',
+      status: SubscriptionStatus.ACTIVE,
+      features: [],
+      hadTrial: true,
+      trialEndsAt: null,
+      daysLeftInTrial: null,
+      isFamilyMember: false,
+      familyGroupId: null,
+      isFamilyOwner: true,
+    });
+    (getInternalUserByEmail as jest.Mock).mockResolvedValue({ id: 'user-2', email: 'guest@example.com', deletedAt: null });
+
+    // Convidante e membro ativo de outro grupo.
+    mockMemberships([], { id: 'm-x', status: FamilyMemberStatus.ACTIVE });
+    await expect(service.inviteFamilyMember('owner-1', 'guest@example.com')).resolves.toEqual({
+      success: false,
+      reason: 'Saia do grupo familiar do qual você participa antes de convidar pessoas.',
+    });
+
+    // Convidado e dono de um grupo com membros.
+    mockMemberships([]);
+    mockFamilyCounts(1, 2);
+    await expect(service.inviteFamilyMember('owner-1', 'guest@example.com')).resolves.toEqual({
+      success: false,
+      reason: 'Esta pessoa já é dona de outro grupo familiar.',
+    });
+
+    // Quem aceita tambem nao pode ser dono de um grupo com membros.
+    (prisma.familyMember.findFirst as jest.Mock).mockResolvedValue({ id: 'member-1', familyGroupId: 'group-1' });
+    await expect(service.acceptFamilyInvite('user-2', 'member-1')).resolves.toMatchObject({ success: false });
+    expect(prisma.familyMember.update).not.toHaveBeenCalled();
+  });
+
+  it('notifies owner, active members and extra users through a single propagation rule', async () => {
+    const impacted = jest.spyOn(service, 'getImpactedUsersForOwner').mockResolvedValue(['owner-1', 'member-a']);
+    const notify = jest.spyOn(service, 'notifyImpactedUsers').mockResolvedValue();
+
+    await service.notifyOwnerAndFamily('owner-1', { extraUserIds: ['member-b'], source: 'internal-admin' });
+
+    expect(impacted).toHaveBeenCalledWith('owner-1');
+    expect(notify).toHaveBeenCalledWith(['member-b', 'owner-1', 'member-a'], 'internal-admin');
+  });
+
+  it('publishes plan updates with the given source', async () => {
+    jest.spyOn(service, 'getSubscriptionInfo').mockResolvedValue({ effectivePlanType: PlanType.FREE } as never);
+
+    await service.notifyImpactedUsers(['user-1', 'user-1'], 'internal-admin');
+
+    expect(publishPlanUpdated).toHaveBeenCalledTimes(1);
+    expect(publishPlanUpdated).toHaveBeenCalledWith({ userId: 'user-1', newPlanType: PlanType.FREE, source: 'internal-admin' });
   });
 
   it('rejects accepting an unknown family invite', async () => {
@@ -977,5 +1083,27 @@ describe('BillingService', () => {
     });
     expect(result.effectivePlanType).toBe(PlanType.FREE);
     expect(result.hadTrial).toBe(true);
+    expect(publishPlanUpdated).toHaveBeenCalledWith({ userId: 'user-1', newPlanType: PlanType.FREE });
+  });
+
+  it('propagates an expired trial to the members of the owner group', async () => {
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      userId: 'owner-1',
+      hadTrial: true,
+      status: SubscriptionStatus.TRIAL,
+      trialEndsAt: new Date(Date.now() - 1_000),
+      plan: { type: PlanType.PRO, name: 'Pro', features: [] },
+    });
+    (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-free', type: PlanType.FREE, isActive: true });
+    (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
+    (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null);
+    jest.spyOn(service, 'getImpactedUsersForOwner').mockResolvedValue(['owner-1', 'member-a']);
+    const notify = jest.spyOn(service, 'notifyImpactedUsers').mockResolvedValue();
+
+    await service.getSubscriptionInfo('owner-1');
+
+    expect(publishPlanUpdated).toHaveBeenCalledWith({ userId: 'owner-1', newPlanType: PlanType.FREE });
+    expect(notify).toHaveBeenCalledWith(['member-a']);
   });
 });

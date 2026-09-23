@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { billingService } from '../billing/billing.service';
+import { familyService } from '../billing/family.service';
 import { internalSubscriptionParamsSchema } from './internal-subscriptions.schema';
 
 export class InternalSubscriptionsController {
@@ -17,5 +18,14 @@ export class InternalSubscriptionsController {
       features: info.features,
       generatedAt: new Date().toISOString(),
     });
+  }
+
+  static async getFamily(
+    request: FastifyRequest<{ Params: { userId: string } }>,
+    reply: FastifyReply,
+  ) {
+    const { userId } = internalSubscriptionParamsSchema.parse(request.params);
+    const membership = await familyService.getActiveMembership(userId);
+    return reply.send({ userId, ...membership });
   }
 }

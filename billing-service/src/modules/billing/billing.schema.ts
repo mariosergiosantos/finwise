@@ -74,3 +74,38 @@ export const couponAppliedResponseSchema = z.object({
   promotionName: z.string(),
   discountAmount: z.number(),
 });
+
+export const familyMemberSchema = z.object({
+  memberId: z.string().uuid().nullable(),
+  userId: z.string().uuid(),
+  email: z.string().nullable(),
+  displayName: z.string().nullable(),
+  role: z.enum(['OWNER', 'MEMBER']),
+  status: z.enum(['PENDING', 'ACTIVE', 'REMOVED']),
+  joinedAt: z.string().nullable(),
+});
+
+export const familyGroupResponseSchema = z.object({
+  group: z.object({
+    groupId: z.string().uuid(),
+    ownerId: z.string().uuid(),
+    maxMembers: z.number(),
+    isOwner: z.boolean(),
+    isActive: z.boolean(),
+    members: z.array(familyMemberSchema),
+  }).nullable(),
+});
+
+export const familyInvitesResponseSchema = z.object({
+  invites: z.array(z.object({
+    memberId: z.string().uuid(),
+    ownerId: z.string().uuid(),
+    ownerName: z.string().nullable(),
+    ownerEmail: z.string().nullable(),
+    invitedAt: z.string(),
+  })),
+});
+
+export const declineInviteParamsSchema = z.object({
+  memberId: z.string().uuid().describe('ID do convite de membership'),
+});

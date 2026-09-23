@@ -28,12 +28,15 @@ jest.mock('../../lib/notify-user', () => ({
 }));
 jest.mock('../../lib/payments/provider-factory', () => ({ getPaymentProvider: jest.fn() }));
 jest.mock('../billing/billing.service', () => ({
-  billingService: { invalidateCache: jest.fn(), getSubscriptionInfo: jest.fn() },
+  billingService: {
+    invalidateCache: jest.fn(),
+    getSubscriptionInfo: jest.fn(),
+    notifyOwnerAndFamily: jest.fn(),
+  },
 }));
 
 import { PlanType, SubscriptionStatus } from '@prisma/client';
 import { getInternalUserById } from '../../lib/auth-service.client';
-import { publishPlanUpdated } from '../../lib/events';
 import { notifyUser } from '../../lib/notify-user';
 import { getPaymentProvider } from '../../lib/payments/provider-factory';
 import { prisma } from '../../lib/prisma';
@@ -356,7 +359,7 @@ describe('PaymentService', () => {
         });
         expect(prisma.coupon.update).toHaveBeenCalled();
         expect(prisma.promotion.update).toHaveBeenCalled();
-        expect(publishPlanUpdated).toHaveBeenCalledWith({ userId: 'user-1', newPlanType: PlanType.FAMILY });
+        expect(billingService.notifyOwnerAndFamily).toHaveBeenCalledWith('user-1');
         expect(prisma.paymentEvent.update).toHaveBeenCalledWith({
           where: { id: 'pe-1' },
           data: { status: 'PROCESSED', processedAt: expect.any(Date) },
@@ -594,7 +597,7 @@ describe('PaymentService', () => {
     });
 
     describe('subscription.canceled', () => {
-      it('downgrades the user to FREE and publishes the plan update', async () => {
+      it('downgrades the user to FREE and propagates the plan update to the family group', async () => {
         fakeProvider.verifyAndParseWebhook.mockResolvedValue({
           providerEventId: 'evt_4',
           type: 'subscription.canceled',
@@ -610,7 +613,7 @@ describe('PaymentService', () => {
           where: { userId: 'user-1' },
           data: expect.objectContaining({ planId: 'plan-free', status: SubscriptionStatus.ACTIVE, providerSubscriptionId: null }),
         });
-        expect(publishPlanUpdated).toHaveBeenCalledWith({ userId: 'user-1', newPlanType: PlanType.FREE });
+        expect(billingService.notifyOwnerAndFamily).toHaveBeenCalledWith('user-1');
       });
 
       it('is a no-op when the FREE plan is not seeded (defensive — should not happen)', async () => {
@@ -625,7 +628,7 @@ describe('PaymentService', () => {
         await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
 
         expect(prisma.userSubscription.update).not.toHaveBeenCalled();
-        expect(publishPlanUpdated).not.toHaveBeenCalled();
+        expect(billingService.notifyOwnerAndFamily).not.toHaveBeenCalled();
       });
     });
   });

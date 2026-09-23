@@ -1,11 +1,6 @@
 import { DiscountType, PromotionStatus, SubscriptionStatus } from '@prisma/client';
-import { publishPlanUpdated } from '../../lib/events';
 import { prisma } from '../../lib/prisma';
-import { redis } from '../../lib/redis';
-
-function cacheKey(userId: string): string {
-  return `subscription:${userId}`;
-}
+import { billingService } from '../billing/billing.service';
 
 export class InternalAdminUsersService {
   async getUserSubscription(userId: string) {
@@ -59,13 +54,8 @@ export class InternalAdminUsersService {
       },
     });
 
-    await redis.del(cacheKey(userId));
-
-    await publishPlanUpdated({
-      userId,
-      newPlanType: plan.type,
-      source: 'internal-admin',
-    });
+    // Membros do grupo familiar herdam o plano do dono: propaga para o grupo inteiro.
+    await billingService.notifyOwnerAndFamily(userId, { source: 'internal-admin' });
 
     return {
       id: subscription.id,

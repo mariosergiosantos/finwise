@@ -165,6 +165,38 @@ export async function stubAuthNotificationPreferences(
 }
 
 /**
+ * Stub do auth-service: POST /internal/users/batch.
+ * billing-service consome esse endpoint via getInternalUsersByIds (rotulos de membros da familia).
+ */
+export async function stubAuthUsersBatch(
+  baseUrl: string,
+  users: Array<{ id: string; email: string; displayName: string | null }>,
+): Promise<void> {
+  await waitForWiremock(baseUrl);
+
+  const response = await fetch(`${baseUrl}/__admin/mappings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      priority: 1,
+      request: {
+        method: 'POST',
+        urlPath: '/internal/users/batch',
+      },
+      response: {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+        jsonBody: { users },
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`WireMock mapping falhou: ${response.status} ${await response.text()}`);
+  }
+}
+
+/**
  * Stub do notification-service: POST /internal/notifications sempre aceita (202).
  */
 export async function stubNotificationServiceAccept(baseUrl: string): Promise<void> {

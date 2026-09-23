@@ -22,6 +22,11 @@ import { financialInsightsPublicRoutes } from './modules/financial-insights/fina
 import { insightsRoutes } from './modules/insights/insights.routes';
 
 export const app = fastify({
+  // Atrás do gateway nginx o socket é sempre o IP do gateway. Confiar só no salto
+  // 0 (o próprio gateway) faz o req.ip, e com ele o rate limit por IP, usar o
+  // último elemento do X-Forwarded-For, que o gateway anexa: o cliente não
+  // consegue forjá-lo. (Equivale a `trustProxy: 1`, que a tipagem não aceita.)
+  trustProxy: (_address: string, hop: number) => hop === 0,
   logger: env.NODE_ENV !== 'test',
 }).withTypeProvider<ZodTypeProvider>();
 

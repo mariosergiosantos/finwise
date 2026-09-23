@@ -60,12 +60,13 @@ services:
     ports:
       - "9000:80"
     volumes:
-      # Template renderizado no startup para usar o nameserver real do runtime.
-      - ./nginx/nginx.conf:/etc/nginx/local-templates/default.conf.template:ro
+      # Pasta inteira: nginx.conf é renderizado no startup (nameserver real do
+      # runtime) e inclui api-routes.conf e proxy-headers.conf da mesma pasta.
+      - ./nginx:/etc/nginx/financas:ro
     command: >
       /bin/sh -c
       "export NGINX_LOCAL_RESOLVERS=$$(awk '/^nameserver / {print $$2; exit}' /etc/resolv.conf)
-      && envsubst '$$NGINX_LOCAL_RESOLVERS' < /etc/nginx/local-templates/default.conf.template > /etc/nginx/conf.d/default.conf
+      && envsubst '$$NGINX_LOCAL_RESOLVERS' < /etc/nginx/financas/nginx.conf > /etc/nginx/conf.d/default.conf
       && exec nginx -g 'daemon off;'"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1/health"]

@@ -1,4 +1,6 @@
-const API_URL = import.meta.env.VITE_API_URL;
+// Barra final removida: em produção a base é a própria origem (`/api` ou `/`), e
+// `/` + `/auth/...` viraria `//auth/...` — URL de protocolo relativo para o host "auth".
+const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
 
 /**
  * Erro de resposta HTTP não-ok. Continua funcionando com o padrão existente de

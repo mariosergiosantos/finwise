@@ -27,15 +27,20 @@ fail() { printf '[smoke] FALHOU: %s\n' "$*" >&2; FAILURES=$((FAILURES + 1)); }
 # Aceita qualquer código esperado da lista: o /health do gateway devolve 200,
 # mas uma rota protegida devolver 401 também é sinal de saúde — significa que
 # o serviço está no ar e a autenticação funciona. Um 502 aí seria a falha real.
+#
+# O 4º argumento opcional é o Host enviado: o gateway escolhe o site por ele
+# (admin.* vai para o portal admin; qualquer outro, para o app).
 check() {
-  local description="$1" path="$2" expected="$3"
+  local description="$1" path="$2" expected="$3" host="${4:-}"
   local url="${GATEWAY_URL}${path}"
   local status
+  local host_args=()
+  [ -n "$host" ] && host_args=(-H "Host: ${host}")
 
   for attempt in $(seq 1 "$RETRIES"); do
     # Na falha de conexão o próprio -w já escreve 000; um `|| echo 000` extra
     # duplicaria o código e tornaria a mensagem de erro confusa.
-    status=$(curl -s -o /dev/null -w '%{http_code}' \
+    status=$(curl -s -o /dev/null -w '%{http_code}' ${host_args[@]+"${host_args[@]}"} \
                --max-time "$TIMEOUT" "$url" 2>/dev/null) || true
     status="${status:-000}"
 
@@ -61,13 +66,23 @@ check 'gateway responde' '/health' '200'
 
 # ── Serviços atrás do gateway ───────────────────────────────────────────────
 # 401/403 são respostas legítimas: provam que a rota chegou ao serviço e que a
-# checagem de credencial rodou. 502/504 significam upstream fora do ar.
-check 'auth-service roteado'     '/me'            '200 401 403'
-check 'billing-service roteado'  '/plans'         '200 401 403'
-check 'core-finance roteado'     '/transactions'  '200 401 403'
+# checagem de credencial rodou. 502/504 significam upstream fora do ar. No app,
+# a API vive sob /api (veja docker/nginx/nginx.prod.conf).
+check 'auth-service roteado'     '/api/me/consents'    '200 401 403'
+check 'billing-service roteado'  '/api/plans'          '200 401 403'
+check 'core-finance roteado'     '/api/transactions'   '200 401 403'
+check 'wealth-service roteado'   '/api/investments'    '200 401 403'
+check 'ai-service roteado'       '/api/ai-insights'    '200 401 403'
+check '/internal bloqueado'      '/api/internal/users' '404'
 
 # ── Frontends ───────────────────────────────────────────────────────────────
-check 'finwise-hub servindo' '/' '200 304'
+check 'finwise-hub servindo'  '/'             '200 304'
+# Rota do SPA com o mesmo nome de um prefixo da API: tem que vir a página.
+check 'finwise-hub deep link' '/transactions' '200 304'
+
+# ── Portal admin ────────────────────────────────────────────────────────────
+check 'admin-hub servindo'    '/'                        '200 304'     'admin.smoke'
+check 'admin-service roteado' '/admin/dashboard/metrics' '200 401 403' 'admin.smoke'
 
 # ── Veredito ────────────────────────────────────────────────────────────────
 if [ "$FAILURES" -gt 0 ]; then

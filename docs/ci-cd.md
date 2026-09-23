@@ -113,6 +113,54 @@ token de usuário final valer no portal administrativo.
 
 Permissões: `chmod 600 /opt/financas/.env`.
 
+### 3.1 Host — domínios e roteamento
+
+O gateway (`docker/nginx/nginx.prod.conf`) escuta HTTP na porta 80 e escolhe o
+site pelo `Host`. TLS termina antes dele (proxy do host, load balancer ou CDN).
+Aponte os dois domínios para o host:
+
+| Host | Path | Destino |
+|---|---|---|
+| `app.<domínio>` (e qualquer Host não reconhecido) | `/api/*` | API, com o `/api` removido. Mesma tabela de rotas do dev, em `docker/nginx/api-routes.conf` |
+| | `/*` | `finwise-hub` |
+| `admin.<domínio>` | `/admin/*` | `admin-service` |
+| | `/*` | `admin-hub` |
+
+Os frontends chamam a API na própria origem (`VITE_API_URL=/api` e
+`VITE_ADMIN_API_URL=/`, definidos no `cd.yml`). É isso que permite promover
+a mesma imagem de staging para produção. O `/api` separa as rotas do SPA
+(`/transactions`, `/auth`...) dos prefixos da API, que têm os mesmos nomes.
+
+Consequências práticas:
+
+- **Webhook do gateway de pagamento:** cadastre `https://app.<domínio>/api/webhooks/...`.
+- **Cookie de refresh:** o nginx reescreve `Path=/auth` para `Path=/api/auth`.
+  Os serviços não sabem do prefixo.
+- **`/internal/*`** nunca é roteado. Esse tráfego existe só entre serviços, na
+  rede `backend` do compose.
+
+#### IP do cliente e rate limit
+
+Os limites por IP dos serviços (ex.: 5 logins a cada 10 min) dependem de o
+serviço enxergar o cliente real. A cadeia é esta:
+
+1. Os serviços confiam em um único salto (`trustProxy` no `app.ts`). O
+   `req.ip` é o último elemento do `X-Forwarded-For`, que é o que o gateway
+   anexou.
+2. O gateway anexa o seu `$remote_addr`. Se o nginx recebe a conexão direto
+   do navegador, isso já é o cliente, e nada mais precisa ser configurado.
+3. Se há um proxy na frente (TLS no host, load balancer, CDN), o
+   `$remote_addr` é o proxy. Nesse caso, informe no `.env` do host os CIDRs
+   dele, para o nginx extrair o cliente do `X-Forwarded-For` (`docker/nginx/realip.conf`):
+
+   ```env
+   # Ex.: proxy TLS rodando no próprio host, alcançando o container pela bridge.
+   GATEWAY_TRUSTED_PROXIES=172.16.0.0/12
+   ```
+
+   Sem isso, todos os clientes dividem o mesmo limite. Por exemplo: 3
+   cadastros por hora no sistema inteiro.
+
 ### 4. Branch protection em `main`
 
 ```bash

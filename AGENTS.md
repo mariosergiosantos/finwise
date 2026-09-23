@@ -181,7 +181,8 @@ VITE_ADMIN_API_URL=http://localhost:3004
 |---|---|
 | URL base da API (usuario) | `finwise-hub/.env` -> `VITE_API_URL` |
 | URL base da API (admin) | `admin-hub/.env` -> `VITE_ADMIN_API_URL` |
-| Gateway | `docker/docker-compose.yml` + `docker/nginx/nginx.conf` |
+| Gateway (rotas da API, dev e prod) | `docker/nginx/api-routes.conf` |
+| Gateway dev / prod | `docker/nginx/nginx.conf` / `docker/nginx/nginx.prod.conf` (prod: `app.*` com API em `/api`, `admin.*`) |
 | Chave do access token (usuario) | `finwise-token` no localStorage |
 | Chave do refresh token (usuario) | `finwise-refresh-token` no localStorage |
 | Chave do access token (admin) | `admin-token` no localStorage |

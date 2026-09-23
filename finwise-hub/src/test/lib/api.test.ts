@@ -273,3 +273,28 @@ describe("api.upload", () => {
     window.removeEventListener("auth:logout", logoutSpy);
   });
 });
+
+describe("api — URL base", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  // Em produção o bundle é compilado com a API na mesma origem (VITE_API_URL=/api
+  // ou /). Uma barra final concatenada ao path geraria `//auth/...`, que o
+  // navegador lê como URL de protocolo relativo apontando para o host "auth".
+  it.each([
+    ["/api/", "/api/transactions"],
+    ["/api", "/api/transactions"],
+    ["/", "/transactions"],
+    ["http://localhost:9000/", "http://localhost:9000/transactions"],
+  ])("VITE_API_URL=%s monta %s", async (base, expected) => {
+    vi.stubEnv("VITE_API_URL", base);
+    vi.resetModules();
+    const mod = await import("@/lib/api");
+    global.fetch = mockFetch(200, {});
+
+    await mod.api.get("/transactions");
+
+    expect(global.fetch).toHaveBeenCalledWith(expected, expect.anything());
+  });
+});

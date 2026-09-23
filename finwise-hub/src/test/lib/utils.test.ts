@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { cn, parseCurrencyInput } from "@/lib/utils";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { cn, formatDate, parseCurrencyInput } from "@/lib/utils";
 
 describe("parseCurrencyInput", () => {
   it("interpreta o formato pt-BR com separador de milhar", () => {
@@ -20,6 +20,43 @@ describe("parseCurrencyInput", () => {
     expect(parseCurrencyInput("")).toBeNaN();
     expect(parseCurrencyInput("   ")).toBeNaN();
     expect(parseCurrencyInput("abc")).toBeNaN();
+  });
+});
+
+describe("formatDate", () => {
+  // A API devolve datas de "só o dia" (transactionDate, startDate...) como datetime ISO de
+  // meia-noite UTC. Num fuso negativo (Brasil, UTC-3), `new Date(iso).toLocaleDateString()`
+  // converte pra hora local e volta um dia — 23/09 vira 22/09. O fuso do processo de teste
+  // é controlado aqui pra reproduzir isso de forma determinística, sem depender de onde o
+  // CI está rodando.
+  const originalTZ = process.env.TZ;
+
+  beforeAll(() => {
+    process.env.TZ = "America/Sao_Paulo";
+  });
+
+  afterAll(() => {
+    process.env.TZ = originalTZ;
+  });
+
+  it("nao perde um dia num datetime ISO de meia-noite UTC (fuso negativo)", () => {
+    expect(formatDate("2026-09-23T00:00:00.000Z")).toBe("23/09/2026");
+  });
+
+  it("mantem a data com um datetime ISO que ja carrega hora do meio-dia", () => {
+    expect(formatDate("2026-09-23T12:00:00.000Z")).toBe("23/09/2026");
+  });
+
+  it("interpreta uma data pura (sem horário) corretamente", () => {
+    expect(formatDate("2026-09-23")).toBe("23/09/2026");
+  });
+
+  it("devolve '-' para entrada vazia", () => {
+    expect(formatDate("")).toBe("-");
+  });
+
+  it("devolve 'Data Inválida' para uma string que não é uma data", () => {
+    expect(formatDate("não é uma data")).toBe("Data Inválida");
   });
 });
 

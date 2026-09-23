@@ -11,38 +11,12 @@ export async function analyticsRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
 
   typedApp.addHook('onRequest', verifyJWT);
-  typedApp.addHook('preHandler', checkFeature(FEATURE_KEYS.ADVANCED_ANALYTICS));
 
-  typedApp.get('/financial-rule', {
-    schema: {
-      tags: ['Analytics'],
-      summary: 'Regra 50-30-20',
-      description: 'Analisa distribuicao de gastos fixos, variaveis e investimentos.',
-      security: [{ bearerAuth: [] }],
-      querystring: analyticsQuerySchema,
-    },
-  }, AnalyticsController.getFinancialRule);
-
-  typedApp.get('/subscriptions', {
-    schema: {
-      tags: ['Analytics'],
-      summary: 'SaaS Hunter',
-      description: 'Detecta assinaturas e cobrancas recorrentes nos ultimos 90 dias.',
-      security: [{ bearerAuth: [] }],
-      querystring: scopeQuerySchema,
-    },
-  }, AnalyticsController.getSubscriptions);
-
-  typedApp.get('/budget-variance', {
-    schema: {
-      tags: ['Analytics'],
-      summary: 'Orcado vs. Realizado',
-      description: 'Compara orcamento planejado com gastos reais por categoria.',
-      security: [{ bearerAuth: [] }],
-      querystring: analyticsQuerySchema,
-    },
-  }, AnalyticsController.getBudgetVariance);
-
+  // Dado real de orcamento e fluxo de caixa: "Orcamentos ativos" e feature do plano Gratuito
+  // (nao de Analises Avancadas), e o card de "Fluxo de Caixa" aparece no Dashboard pra
+  // qualquer usuario. Ficam FORA do gate abaixo — se entrassem no mesmo contexto que
+  // /overview e as demais, herdariam o checkFeature e quebrariam silenciosamente pra quem
+  // esta no plano gratuito (a UI trata 402 como "sem dados", nao mostra aviso de upgrade).
   typedApp.get('/budget-spending', {
     schema: {
       tags: ['Analytics'],
@@ -63,15 +37,49 @@ export async function analyticsRoutes(app: FastifyInstance) {
     },
   }, AnalyticsController.getSummary);
 
-  typedApp.get('/overview', {
-    schema: {
-      tags: ['Analytics'],
-      summary: 'Overview Consolidado',
-      description: 'Retorna todos os dados da tela de analise em uma unica chamada.',
-      security: [{ bearerAuth: [] }],
-      querystring: analyticsQuerySchema,
-    },
-  }, AnalyticsController.getOverview);
+  // Tela de Analise: essas sim sao a feature paga (Analises Avancadas).
+  typedApp.register(async (advancedApp) => {
+    const typedAdvancedApp = advancedApp.withTypeProvider<ZodTypeProvider>();
+    typedAdvancedApp.addHook('preHandler', checkFeature(FEATURE_KEYS.ADVANCED_ANALYTICS));
 
+    typedAdvancedApp.get('/financial-rule', {
+      schema: {
+        tags: ['Analytics'],
+        summary: 'Regra 50-30-20',
+        description: 'Analisa distribuicao de gastos fixos, variaveis e investimentos.',
+        security: [{ bearerAuth: [] }],
+        querystring: analyticsQuerySchema,
+      },
+    }, AnalyticsController.getFinancialRule);
 
+    typedAdvancedApp.get('/subscriptions', {
+      schema: {
+        tags: ['Analytics'],
+        summary: 'SaaS Hunter',
+        description: 'Detecta assinaturas e cobrancas recorrentes nos ultimos 90 dias.',
+        security: [{ bearerAuth: [] }],
+        querystring: scopeQuerySchema,
+      },
+    }, AnalyticsController.getSubscriptions);
+
+    typedAdvancedApp.get('/budget-variance', {
+      schema: {
+        tags: ['Analytics'],
+        summary: 'Orcado vs. Realizado',
+        description: 'Compara orcamento planejado com gastos reais por categoria.',
+        security: [{ bearerAuth: [] }],
+        querystring: analyticsQuerySchema,
+      },
+    }, AnalyticsController.getBudgetVariance);
+
+    typedAdvancedApp.get('/overview', {
+      schema: {
+        tags: ['Analytics'],
+        summary: 'Overview Consolidado',
+        description: 'Retorna todos os dados da tela de analise em uma unica chamada.',
+        security: [{ bearerAuth: [] }],
+        querystring: analyticsQuerySchema,
+      },
+    }, AnalyticsController.getOverview);
+  });
 }

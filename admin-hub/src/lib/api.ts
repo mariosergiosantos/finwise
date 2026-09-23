@@ -1,4 +1,6 @@
-const API_URL = import.meta.env.VITE_ADMIN_API_URL ?? 'http://localhost:4001';
+// Barra final removida: em produção a base é a própria origem (`/`), e
+// `/` + `/admin/...` viraria `//admin/...` — URL de protocolo relativo para o host "admin".
+const API_URL = (import.meta.env.VITE_ADMIN_API_URL ?? 'http://localhost:4001').replace(/\/+$/, '');
 
 let accessToken: string | null = null;
 

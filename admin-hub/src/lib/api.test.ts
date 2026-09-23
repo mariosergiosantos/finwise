@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchMock = vi.fn();
 const dispatchEventSpy = vi.spyOn(window, "dispatchEvent");
@@ -146,5 +146,32 @@ describe("api", () => {
     await expect(api.get("/plans")).rejects.toThrow(/expirada/i);
 
     expect(dispatchEventSpy).toHaveBeenCalledWith(expect.objectContaining({ type: "admin-auth:logout" }));
+  });
+});
+
+describe("api — URL base", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  // Em produção o bundle é compilado com VITE_ADMIN_API_URL=/ (mesma origem).
+  // Uma barra final concatenada ao path geraria `//admin/...`, que o navegador
+  // lê como URL de protocolo relativo apontando para o host "admin".
+  it.each([
+    ["/", "/admin/plans"],
+    ["http://localhost:4001/", "http://localhost:4001/admin/plans"],
+  ])("VITE_ADMIN_API_URL=%s monta %s", async (base, expected) => {
+    vi.stubEnv("VITE_ADMIN_API_URL", base);
+    vi.resetModules();
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({}),
+    });
+    const { api } = await import("./api");
+
+    await api.get("/admin/plans");
+
+    expect(fetchMock).toHaveBeenCalledWith(expected, expect.anything());
   });
 });

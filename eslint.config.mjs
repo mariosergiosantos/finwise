@@ -33,6 +33,7 @@ export default tseslint.config(
       // Projetos com lint próprio.
       'finwise-hub/**',
       'admin-hub/**',
+      'e2e/**',
     ],
   },
 

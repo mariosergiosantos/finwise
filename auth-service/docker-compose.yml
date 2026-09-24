@@ -7,7 +7,7 @@ services:
     ports:
       - '3001:3001'
     environment:
-      NODE_ENV: production
+      NODE_ENV: ${E2E_NODE_ENV:-production}
       PORT: 3001
       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/auth_db
       BILLING_SERVICE_URL: http://host.docker.internal:3003

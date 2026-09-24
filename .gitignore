@@ -42,3 +42,11 @@ Thumbs.db
 # ── Claude Code (configuração local do desenvolvedor) ───────────────────────
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
+
+# ── Superpowers (workspace local de execução de planos) ─────────────────────
+.superpowers/
+
+# ── Playwright (e2e/) ───────────────────────────────────────────────────────
+e2e/test-results/
+e2e/playwright-report/
+e2e/blob-report/

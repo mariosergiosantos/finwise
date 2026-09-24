@@ -6,7 +6,7 @@ services:
     ports:
       - '3004:3004'
     environment:
-      NODE_ENV: production
+      NODE_ENV: ${E2E_NODE_ENV:-production}
       PORT: 3004
       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/ai_db
       JWT_SECRET: ${JWT_SECRET}

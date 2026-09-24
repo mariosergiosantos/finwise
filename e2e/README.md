@@ -82,6 +82,22 @@ npm run test:headed               # ver o Checkout do Stripe
 npm run report                    # relatório HTML com trace das falhas
 ```
 
+### Sem Stripe
+
+Com `PAYMENTS_ENABLED=false` no billing, dá para rodar as jornadas que não passam
+pelo checkout. `E2E_SEM_PAGAMENTO=1` faz a checagem prévia aceitar o pagamento
+desligado:
+
+```powershell
+$env:E2E_SEM_PAGAMENTO='1'
+npx playwright test conta lgpd limites-free importacao-ia patrimonio familia
+npx playwright test billing-variacoes -g "trial de 7 dias"
+```
+
+Com `E2E_SEM_PAGAMENTO=1`, a jornada `familia` assina o plano Família pela troca
+direta de plano (`PUT /subscriptions/me/plan`) em vez do Checkout. `pagamento` e
+os demais testes de `billing-variacoes` precisam do Stripe.
+
 ## Testes que nascem vermelhos
 
 Cada teste abaixo tem a tag `@bug` e uma annotation `{ type: 'bug', description }`
@@ -97,6 +113,7 @@ apontando o bug suspeito.
 | importacao-ia: insights sem renovar token | 7 — plano lido do JWT | `POST /ai-insights/generate` responde 402 |
 | patrimonio: FREE não acessa | 6 — wealth sem gate de plano | soft `toBe(402)` recebe 201/200 |
 | lgpd: exportação inclui dados financeiros | 8 — exportação só com dados do auth | `toContain('Conta LGPD E2E')` |
+| familia: trial do plano Família | 10 — trial só existe para o PRO | `effectivePlanType` vem `PRO` em vez de `FAMILY` |
 
 Se um desses falhar em outro ponto (ex.: 500, timeout, IA fora do ar), não é o
 bug — investigue. Para rodar só o que precisa estar verde:
@@ -108,6 +125,11 @@ npx playwright test --grep-invert @bug
 Bug 9 (sem teste ainda): `/transactions/upload` e `/ai-insights/generate`
 mandam dados para a IA sem checar o consentimento `aiProcessing` (só
 `/invoices/parse` checa).
+
+Bug 11 (intermitente, derruba "insights de IA"): quando o Gemini devolve um
+insight com `type` fora de `saving|alert|tip`, a validação rejeita a resposta
+inteira e `POST /ai-insights/generate` responde 500. O serviço deveria descartar
+ou normalizar o item inválido. Visto na primeira rodada ao vivo (2026-09-24).
 
 ## Troubleshooting
 

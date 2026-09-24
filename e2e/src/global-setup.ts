@@ -24,6 +24,8 @@ async function verificarBilling(): Promise<void> {
     );
   }
   const corpo = (await resposta.json()) as { paymentsEnabled?: boolean; provider?: string };
+  // Rodada sem Stripe: so as jornadas que nao passam pelo checkout (ver README).
+  if (process.env.E2E_SEM_PAGAMENTO === '1') return;
   if (corpo.paymentsEnabled !== true || corpo.provider !== 'stripe') {
     throw new Error(
       `GET ${url} respondeu ${JSON.stringify(corpo)}, esperado { paymentsEnabled: true, provider: 'stripe' }. ` +

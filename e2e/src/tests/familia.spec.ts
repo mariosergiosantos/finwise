@@ -23,13 +23,18 @@ test('plano Familia: convite, dados compartilhados e remocao', async ({ novaSess
     expect(await resposta.json()).toEqual({ message: 'É necessário o plano Família para convidar membros.' });
   });
 
-  await test.step('dono paga o plano Familia', async () => {
-    const { checkoutUrl } = await lerJson<{ checkoutUrl: string }>(
-      await api.post(dono, '/subscriptions/checkout', { planType: 'FAMILY' }),
-      201,
-    );
-    expect(checkoutUrl).toContain('cs_test_');
-    await pagarCheckout(page, checkoutUrl, dono.email);
+  await test.step('dono assina o plano Familia', async () => {
+    if (process.env.E2E_SEM_PAGAMENTO === '1') {
+      // Sem Stripe (PAYMENTS_ENABLED=false) o billing aceita a troca direta de plano.
+      await esperarStatus(await api.put(dono, '/subscriptions/me/plan', { planType: 'FAMILY' }), 200);
+    } else {
+      const { checkoutUrl } = await lerJson<{ checkoutUrl: string }>(
+        await api.post(dono, '/subscriptions/checkout', { planType: 'FAMILY' }),
+        201,
+      );
+      expect(checkoutUrl).toContain('cs_test_');
+      await pagarCheckout(page, checkoutUrl, dono.email);
+    }
     await esperarPlano(dono, 'FAMILY');
   });
 
@@ -101,3 +106,19 @@ test('plano Familia: convite, dados compartilhados e remocao', async ({ novaSess
     await expect.poll(() => nomesDasContasDaFamilia(membro), { timeout: 30_000 }).not.toContain('Conta Casa E2E');
   });
 });
+
+test(
+  'trial de 7 dias do plano Familia (bug 10)',
+  { tag: '@bug', annotation: { type: 'bug', description: '10: trial so existe para o PRO' } },
+  async ({ novaSessao }) => {
+    const s = await novaSessao();
+    // CONTORNO DO BUG 2: o cadastro nao cria a assinatura no billing.
+    await esperarStatus(await api.put(s, '/subscriptions/me/plan', { planType: 'FREE' }), 200);
+
+    await esperarStatus(await api.post(s, '/subscriptions/trial', { planType: 'FAMILY' }), 201);
+
+    const assinatura = await lerAssinatura(s);
+    expect(assinatura.status).toBe('TRIAL');
+    expect(assinatura.effectivePlanType, 'bug 10: o trial ignorou o plano pedido e ativou outro').toBe('FAMILY');
+  },
+);

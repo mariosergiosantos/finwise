@@ -330,12 +330,11 @@ Referencias limpas na mesma sessao:
 - Chamada morta no frontend: o hook `useCategoryStats` (chamava `/analytics/categories`, rota que
   nunca existiu) nao era usado por nenhum componente e foi removido com seus testes.
 
-Continuam em aberto, fora do escopo da remocao:
+Observacoes:
 
-- **Dados**: os endpoints `/internal/sync/*` que o dual-write do monolito chamava nao existem mais
-  nos servicos. Se o banco do monolito tiver dados reais que precisem ir para os bancos por servico, e
-  preciso um script de migracao antes de descartar esse banco; se nunca houve dados de producao nele,
-  nada a fazer.
+- **Dados**: nao ha migracao de dados pendente. O dono do projeto confirmou (2026-09-23) que o banco do
+  monolito nunca teve dados reais, entao ele pode ser descartado sem script de migracao para os bancos
+  por servico. O dual-write `/internal/sync/*` do monolito ja nao existia nos servicos.
 - O historico da migracao (`backend/MIGRATION.md`) continua recuperavel pelo git
   (`git show d87aad1:backend/MIGRATION.md`).
 

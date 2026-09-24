@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
-import { lerJson } from './http';
-import { api, Sessao } from './sessao';
+import { esperarStatus, lerJson } from './http';
+import { api, renovarToken, Sessao } from './sessao';
 
 export type Plano = 'FREE' | 'PRO' | 'FAMILY';
 
@@ -25,4 +25,13 @@ export async function esperarPlano(s: Sessao, plano: Plano): Promise<void> {
       message: `plano de ${s.email} nao virou ${plano}. O 'stripe listen' esta rodando?`,
     })
     .toBe(plano);
+}
+
+export async function ativarTrialPro(s: Sessao, opcoes: { renovarToken?: boolean } = {}): Promise<void> {
+  // CONTORNO DO BUG 2: o cadastro nao cria a assinatura no billing e o trial
+  // responde 409 sem ela. Remover o PUT quando o bug for corrigido.
+  await esperarStatus(await api.put(s, '/subscriptions/me/plan', { planType: 'FREE' }), 200);
+  await esperarStatus(await api.post(s, '/subscriptions/trial'), 201);
+  // O ai-service le o plano do JWT (bug 7); sem renovar, o token ainda diz FREE.
+  if (opcoes.renovarToken ?? true) await renovarToken(s);
 }

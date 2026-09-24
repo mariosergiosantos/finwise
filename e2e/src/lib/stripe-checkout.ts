@@ -8,7 +8,7 @@ export const CARTOES = { aprovado: '4242424242424242', recusado: '40000000000000
 export async function preencherCheckout(page: Page, checkoutUrl: string, email: string, cartao: string): Promise<void> {
   await page.goto(checkoutUrl);
   const campoEmail = page.locator('#email');
-  if (await campoEmail.isEditable().catch(() => false)) await campoEmail.fill(email);
+  if (await campoEmail.isEditable({ timeout: 3_000 }).catch(() => false)) await campoEmail.fill(email);
   await page.locator('#cardNumber').fill(cartao);
   await page.locator('#cardExpiry').fill('12/34');
   await page.locator('#cardCvc').fill('123');

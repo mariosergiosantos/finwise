@@ -44,14 +44,18 @@ test('exportacao de dados pessoais', async ({ novaSessao }) => {
   });
 });
 
-test('exportacao inclui dados financeiros (bug 8: lacuna LGPD)', async ({ novaSessao }) => {
-  const s = await novaSessao();
-  await esperarStatus(await api.post(s, '/accounts', { name: 'Conta LGPD E2E' }), 201);
+test(
+  'exportacao inclui dados financeiros (bug 8: lacuna LGPD)',
+  { tag: '@bug', annotation: { type: 'bug', description: '8: exportacao so com dados do auth, nao inclui o core-finance' } },
+  async ({ novaSessao }) => {
+    const s = await novaSessao();
+    await esperarStatus(await api.post(s, '/accounts', { name: 'Conta LGPD E2E' }), 201);
 
-  const dados = await exportarEBaixar(s);
+    const dados = await exportarEBaixar(s);
 
-  expect(JSON.stringify(dados), 'exportacao LGPD precisa trazer os dados do core-finance').toContain('Conta LGPD E2E');
-});
+    expect(JSON.stringify(dados), 'exportacao LGPD precisa trazer os dados do core-finance').toContain('Conta LGPD E2E');
+  },
+);
 
 test('exclusao de conta', async ({ novaSessao }) => {
   const s = await novaSessao();

@@ -3,6 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './src/tests',
+  globalSetup: require.resolve('./src/global-setup'),
   timeout: 180_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,

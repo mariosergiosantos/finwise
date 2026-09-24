@@ -28,6 +28,7 @@ test('plano Familia: convite, dados compartilhados e remocao', async ({ novaSess
       await api.post(dono, '/subscriptions/checkout', { planType: 'FAMILY' }),
       201,
     );
+    expect(checkoutUrl).toContain('cs_test_');
     await pagarCheckout(page, checkoutUrl, dono.email);
     await esperarPlano(dono, 'FAMILY');
   });
@@ -87,12 +88,16 @@ test('plano Familia: convite, dados compartilhados e remocao', async ({ novaSess
     expect(descricoes).toContain('Aluguel E2E');
     expect(descricoes).not.toContain('Presente E2E');
 
+    await esperarStatus(await api.get(membro, '/accounts', { scope: dono.userId }), 200);
     await esperarStatus(await api.get(membro, '/accounts', { scope: randomUUID() }), 403);
   });
 
   await test.step('removido do grupo, membro volta ao FREE e perde a visao', async () => {
     await esperarStatus(await api.delete(dono, `/subscriptions/family/members/${memberId}`), 204);
     await esperarPlano(membro, 'FREE');
+    await expect
+      .poll(async () => (await api.get(membro, '/accounts', { scope: dono.userId })).status(), { timeout: 30_000 })
+      .toBe(403);
     await expect.poll(() => nomesDasContasDaFamilia(membro), { timeout: 30_000 }).not.toContain('Conta Casa E2E');
   });
 });

@@ -7,7 +7,7 @@ services:
     ports:
       - '3003:3003'
     environment:
-      NODE_ENV: production
+      NODE_ENV: ${E2E_NODE_ENV:-production}
       PORT: 3003
       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/billing_db
       JWT_SECRET: ${JWT_SECRET}

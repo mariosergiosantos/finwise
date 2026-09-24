@@ -13,27 +13,32 @@ async function assinarPro(s: Sessao, page: Page, couponCode?: string): Promise<v
     await api.post(s, '/subscriptions/checkout', { planType: 'PRO', couponCode }),
     201,
   );
+  expect(checkoutUrl).toContain('cs_test_');
   await pagarCheckout(page, checkoutUrl, s.email);
   await esperarPlano(s, 'PRO');
 }
 
-test('trial de 7 dias direto para usuario novo (bug 2)', async ({ novaSessao }) => {
-  const s = await novaSessao();
+test(
+  'trial de 7 dias direto para usuario novo (bug 2)',
+  { tag: '@bug', annotation: { type: 'bug', description: '2: cadastro nao cria assinatura no billing' } },
+  async ({ novaSessao }) => {
+    const s = await novaSessao();
 
-  const ativado = await lerJson<{ daysLeft: number }>(await api.post(s, '/subscriptions/trial'), 201);
-  expect(ativado.daysLeft).toBe(7);
-  expect(await lerAssinatura(s)).toMatchObject({
-    effectivePlanType: 'PRO',
-    status: 'TRIAL',
-    hadTrial: true,
-    daysLeftInTrial: 7,
-  });
-  await expect.poll(() => assuntosRecebidos(s.email), { timeout: 20_000 }).toContain('Seu trial Pro de 7 dias comecou');
+    const ativado = await lerJson<{ daysLeft: number }>(await api.post(s, '/subscriptions/trial'), 201);
+    expect(ativado.daysLeft).toBe(7);
+    expect(await lerAssinatura(s)).toMatchObject({
+      effectivePlanType: 'PRO',
+      status: 'TRIAL',
+      hadTrial: true,
+      daysLeftInTrial: 7,
+    });
+    await expect.poll(() => assuntosRecebidos(s.email), { timeout: 20_000 }).toContain('Seu trial Pro de 7 dias comecou');
 
-  const segundo = await api.post(s, '/subscriptions/trial');
-  expect(segundo.status()).toBe(409);
-  expect(await segundo.json()).toEqual({ message: 'O período de trial já foi utilizado.' });
-});
+    const segundo = await api.post(s, '/subscriptions/trial');
+    expect(segundo.status()).toBe(409);
+    expect(await segundo.json()).toEqual({ message: 'O período de trial já foi utilizado.' });
+  },
+);
 
 test('cupom de 50% reduz o preco cobrado no Stripe', async ({ novaSessao, page }) => {
   const s = await novaSessao();
@@ -78,33 +83,51 @@ test('cartao recusado no Checkout mantem o usuario no FREE', async ({ novaSessao
   expect((await lerAssinatura(s)).effectivePlanType).toBe('FREE');
 });
 
-test('cobranca recorrente recusada: e-mail de falha e assinatura em atraso (bugs 1 e 3)', async ({ novaSessao, page }) => {
-  const s = await novaSessao();
-  await assinarPro(s, page);
+test(
+  'cobranca recorrente recusada: e-mail de falha e assinatura em atraso (bugs 1 e 3)',
+  {
+    tag: '@bug',
+    annotation: {
+      type: 'bug',
+      description:
+        '1 e 3: invoice.payment_failed ignorado (bug 1); GET /subscriptions/me quebra com PAST_DUE (bug 3) so aparece depois do bug 1 corrigido',
+    },
+  },
+  async ({ novaSessao, page }) => {
+    const s = await novaSessao();
+    await assinarPro(s, page);
 
-  await forcarCobrancaRecusada(await assinaturaDoCliente(s.email));
+    await forcarCobrancaRecusada(await assinaturaDoCliente(s.email));
 
-  await expect
-    .poll(() => assuntosRecebidos(s.email), { timeout: 60_000 })
-    .toContain('Não conseguimos processar seu pagamento — FinWise');
-  const resposta = await api.get(s, '/subscriptions/me');
-  expect(resposta.status(), 'GET /subscriptions/me nao pode quebrar com assinatura em atraso').toBe(200);
-  expect((await resposta.json()).status).toBe('PAST_DUE');
-});
+    await expect
+      .poll(() => assuntosRecebidos(s.email), {
+        timeout: 60_000,
+        message: 'bug 1: invoice.payment_failed ignorado (o bug 3 so aparece depois que o bug 1 for corrigido)',
+      })
+      .toContain('Não conseguimos processar seu pagamento — FinWise');
+    const resposta = await api.get(s, '/subscriptions/me');
+    expect(resposta.status(), 'GET /subscriptions/me nao pode quebrar com assinatura em atraso').toBe(200);
+    expect((await resposta.json()).status).toBe('PAST_DUE');
+  },
+);
 
-test('voltar para FREE encerra a cobranca no Stripe (bug 4)', async ({ novaSessao, page }) => {
-  const s = await novaSessao();
-  await assinarPro(s, page);
+test(
+  'voltar para FREE encerra a cobranca no Stripe (bug 4)',
+  { tag: '@bug', annotation: { type: 'bug', description: '4: downgrade nao cancela no Stripe' } },
+  async ({ novaSessao, page }) => {
+    const s = await novaSessao();
+    await assinarPro(s, page);
 
-  await lerJson(await api.put(s, '/subscriptions/me/plan', { planType: 'FREE' }), 200);
+    await lerJson(await api.put(s, '/subscriptions/me/plan', { planType: 'FREE' }), 200);
 
-  await expect
-    .poll(
-      async () => {
-        const assinatura = await assinaturaDoCliente(s.email);
-        return assinatura.status === 'canceled' || assinatura.cancel_at_period_end;
-      },
-      { timeout: 15_000, message: 'assinatura no Stripe continua cobrando depois do downgrade' },
-    )
-    .toBe(true);
-});
+    await expect
+      .poll(
+        async () => {
+          const assinatura = await assinaturaDoCliente(s.email);
+          return assinatura.status === 'canceled' || assinatura.cancel_at_period_end;
+        },
+        { timeout: 15_000, message: 'assinatura no Stripe continua cobrando depois do downgrade' },
+      )
+      .toBe(true);
+  },
+);

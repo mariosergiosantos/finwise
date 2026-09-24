@@ -18,5 +18,11 @@ export async function categoriaComSubcategoria(s: Sessao): Promise<{ categoryId:
 }
 
 export function hoje(): string {
-  return new Date().toISOString().slice(0, 10);
+  // Data local, nao UTC: toISOString() pode virar o dia (ou o mes) seguinte
+  // depois das 21h no Brasil, divergindo do mes/ano locais usados nos orcamentos.
+  const data = new Date();
+  const ano = data.getFullYear();
+  const mes = String(data.getMonth() + 1).padStart(2, '0');
+  const dia = String(data.getDate()).padStart(2, '0');
+  return `${ano}-${mes}-${dia}`;
 }

@@ -90,17 +90,21 @@ test('importacao de extrato pelo fluxo do app', async ({ novaSessao }) => {
   });
 });
 
-test('upload direto grava despesas como despesa (bug 5)', async ({ novaSessao }) => {
-  const s = await novaSessao();
-  await ativarTrialPro(s);
-  await consentirIa(s);
+test(
+  'upload direto grava despesas como despesa (bug 5)',
+  { tag: '@bug', annotation: { type: 'bug', description: '5: upload grava tudo como receita (income) em vez de despesa' } },
+  async ({ novaSessao }) => {
+    const s = await novaSessao();
+    await ativarTrialPro(s);
+    await consentirIa(s);
 
-  const corpo = await lerJson<{ uploaded: unknown[] }>(await api.upload(s, '/transactions/upload', CSV_EXTRATO), 200);
-  expect(corpo.uploaded).toHaveLength(2);
+    const corpo = await lerJson<{ uploaded: unknown[] }>(await api.upload(s, '/transactions/upload', CSV_EXTRATO), 200);
+    expect(corpo.uploaded).toHaveLength(2);
 
-  const lista = await lerJson<{ data: { type: string }[] }>(await api.get(s, '/transactions'), 200);
-  expect(lista.data.map((t) => t.type)).toEqual(['expense', 'expense']);
-});
+    const lista = await lerJson<{ data: { type: string }[] }>(await api.get(s, '/transactions'), 200);
+    expect(lista.data.map((t) => t.type)).toEqual(['expense', 'expense']);
+  },
+);
 
 test('insights de IA', async ({ novaSessao }) => {
   const s = await novaSessao();
@@ -122,13 +126,17 @@ test('insights de IA', async ({ novaSessao }) => {
   expect(lidos).toHaveLength(gerados.length);
 });
 
-test('insights logo apos o upgrade, sem renovar o token (bug 7)', async ({ novaSessao }) => {
-  const s = await novaSessao();
-  await ativarTrialPro(s, { renovarToken: false });
-  await criarTransacao(s);
+test(
+  'insights logo apos o upgrade, sem renovar o token (bug 7)',
+  { tag: '@bug', annotation: { type: 'bug', description: '7: plano lido do JWT, POST /ai-insights/generate responde 402 sem renovar o token' } },
+  async ({ novaSessao }) => {
+    const s = await novaSessao();
+    await ativarTrialPro(s, { renovarToken: false });
+    await criarTransacao(s);
 
-  await esperarStatus(await api.post(s, '/ai-insights/generate'), 200);
-});
+    await esperarStatus(await api.post(s, '/ai-insights/generate'), 200);
+  },
+);
 
 test('analytics avancado com PRO', async ({ novaSessao }) => {
   const s = await novaSessao();

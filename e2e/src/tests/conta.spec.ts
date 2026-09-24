@@ -40,13 +40,31 @@ test('login, renovacao de sessao e logout', async ({ novaSessao, playwright }) =
       baseURL: config.gatewayUrl,
       extraHTTPHeaders: { Cookie: `refresh_token=${refreshAntigo}` },
     });
-    await esperarStatus(await outro.post('/auth/refresh'), 401);
-    await outro.dispose();
+    try {
+      await esperarStatus(await outro.post('/auth/refresh'), 401);
+    } finally {
+      await outro.dispose();
+    }
   });
 
   await test.step('logout impede nova renovacao', async () => {
+    const refreshAntesDoLogout = await refreshTokenAtual(s);
+
     await esperarStatus(await s.request.post('/auth/logout'), 204);
     await esperarStatus(await s.request.post('/auth/refresh'), 401);
+
+    // O logout faz clearCookie no contexto original, entao o proximo /auth/refresh
+    // dele ja vai sem cookie. Para testar a revogacao de verdade, reenvia o refresh
+    // token capturado antes do logout a partir de um contexto novo.
+    const outro = await playwright.request.newContext({
+      baseURL: config.gatewayUrl,
+      extraHTTPHeaders: { Cookie: `refresh_token=${refreshAntesDoLogout}` },
+    });
+    try {
+      await esperarStatus(await outro.post('/auth/refresh'), 401);
+    } finally {
+      await outro.dispose();
+    }
   });
 });
 

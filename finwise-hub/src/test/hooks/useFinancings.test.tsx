@@ -143,3 +143,72 @@ describe("useFinancingsSummary", () => {
     expect(result.current.fetchStatus).toBe("idle");
   });
 });
+
+// O card "Dívida Total/Parcela Mensal" usa a query separada "financings-summary". Sem
+// invalidá-la junto de "financings", ele fica com o valor antigo até o próximo refetch em
+// segundo plano ou até a página recarregar.
+describe("invalidação do resumo (financings-summary) após mutações", () => {
+  it("useCreateFinancing invalida e refaz a busca do resumo", async () => {
+    vi.mocked(api.get).mockResolvedValue({ totalDebt: 0, monthlyPayment: 0 });
+    vi.mocked(api.post).mockResolvedValue({ id: "f-new" });
+
+    const wrapper = createWrapper();
+    const summary = renderHook(() => useFinancingsSummary(), { wrapper });
+    await waitFor(() => expect(summary.result.current.isSuccess).toBe(true));
+    const callsBeforeMutation = vi.mocked(api.get).mock.calls.length;
+
+    const create = renderHook(() => useCreateFinancing(), { wrapper });
+    create.result.current.mutate({ name: "Financiamento Imóvel", total_amount: 300000 });
+    await waitFor(() => expect(create.result.current.isSuccess).toBe(true));
+
+    await waitFor(() => expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThan(callsBeforeMutation));
+  });
+
+  it("useUpdateFinancing invalida e refaz a busca do resumo", async () => {
+    vi.mocked(api.get).mockResolvedValue({ totalDebt: 0, monthlyPayment: 0 });
+    vi.mocked(api.put).mockResolvedValue({ id: "f1" });
+
+    const wrapper = createWrapper();
+    const summary = renderHook(() => useFinancingsSummary(), { wrapper });
+    await waitFor(() => expect(summary.result.current.isSuccess).toBe(true));
+    const callsBeforeMutation = vi.mocked(api.get).mock.calls.length;
+
+    const update = renderHook(() => useUpdateFinancing(), { wrapper });
+    update.result.current.mutate({ id: "f1", name: "Updated" });
+    await waitFor(() => expect(update.result.current.isSuccess).toBe(true));
+
+    await waitFor(() => expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThan(callsBeforeMutation));
+  });
+
+  it("useDeleteFinancing invalida e refaz a busca do resumo", async () => {
+    vi.mocked(api.get).mockResolvedValue({ totalDebt: 0, monthlyPayment: 0 });
+    vi.mocked(api.delete).mockResolvedValue({});
+
+    const wrapper = createWrapper();
+    const summary = renderHook(() => useFinancingsSummary(), { wrapper });
+    await waitFor(() => expect(summary.result.current.isSuccess).toBe(true));
+    const callsBeforeMutation = vi.mocked(api.get).mock.calls.length;
+
+    const del = renderHook(() => useDeleteFinancing(), { wrapper });
+    del.result.current.mutate("f1");
+    await waitFor(() => expect(del.result.current.isSuccess).toBe(true));
+
+    await waitFor(() => expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThan(callsBeforeMutation));
+  });
+
+  it("usePayFinancingInstallment invalida e refaz a busca do resumo", async () => {
+    vi.mocked(api.get).mockResolvedValue({ totalDebt: 0, monthlyPayment: 0 });
+    vi.mocked(api.post).mockResolvedValue({ paid: true });
+
+    const wrapper = createWrapper();
+    const summary = renderHook(() => useFinancingsSummary(), { wrapper });
+    await waitFor(() => expect(summary.result.current.isSuccess).toBe(true));
+    const callsBeforeMutation = vi.mocked(api.get).mock.calls.length;
+
+    const pay = renderHook(() => usePayFinancingInstallment(), { wrapper });
+    pay.result.current.mutate("f1");
+    await waitFor(() => expect(pay.result.current.isSuccess).toBe(true));
+
+    await waitFor(() => expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThan(callsBeforeMutation));
+  });
+});

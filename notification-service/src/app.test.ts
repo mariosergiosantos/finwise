@@ -11,6 +11,15 @@ import { signInternalToken } from './lib/internal-jwt';
 
 const validServiceHeader = { 'x-service-token': signInternalToken('notification-service') };
 
+// Nenhuma rota atual do servico aceita corpo opcional (o unico POST exige schema com campos
+// obrigatorios), mas o parser e uma configuracao da app inteira: uma rota de teste basta pra
+// provar que ele nao rejeita corpo vazio antes mesmo de chegar no handler. Registrada aqui, no
+// escopo do modulo — antes de qualquer `app.inject` (que deixa a instancia pronta e trava
+// novas rotas) e antes do `app.close()` no `afterAll` de baixo.
+app.post('/__test-empty-body', async (request, reply) => {
+  reply.send({ receivedBody: request.body });
+});
+
 describe('app routes', () => {
   afterAll(async () => {
     await app.close();
@@ -88,5 +97,16 @@ describe('app routes', () => {
     });
 
     expect(response.statusCode).toBe(404);
+  });
+
+  it('trata POST sem corpo com Content-Type: application/json como {}', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/__test-empty-body',
+      headers: { 'content-type': 'application/json' },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ receivedBody: {} });
   });
 });

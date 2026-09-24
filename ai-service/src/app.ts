@@ -33,6 +33,22 @@ export const app = fastify({
 app.setValidatorCompiler(validatorCompiler);
 app.setSerializerCompiler(serializerCompiler);
 
+// O client sempre manda Content-Type: application/json, mesmo em requisicoes sem corpo
+// (DELETE, POST de acao sem payload). O parser default do Fastify rejeita corpo vazio
+// com 400 antes de chegar na rota; tratamos como {} nesse caso, igual auth-service/admin-service.
+app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+  if (!body || body === '') {
+    return done(null, {});
+  }
+
+  try {
+    done(null, JSON.parse(body as string));
+  } catch (error: any) {
+    error.statusCode = 400;
+    done(error);
+  }
+});
+
 setLogger(app.log);
 app.register(logContextPlugin);
 app.register(requestLoggerPlugin);

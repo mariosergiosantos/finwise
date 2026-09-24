@@ -127,3 +127,56 @@ describe("useInvestmentsSummary", () => {
     expect(result.current.fetchStatus).toBe("idle");
   });
 });
+
+// O card "Total Investido/Rendimento" usa a query separada "investments-summary". Sem
+// invalidá-la junto de "investments", ele fica com o valor antigo até o próximo refetch em
+// segundo plano ou até a página recarregar.
+describe("invalidação do resumo (investments-summary) após mutações", () => {
+  it("useCreateInvestment invalida e refaz a busca do resumo", async () => {
+    vi.mocked(api.get).mockResolvedValue({ totalInvested: 0, totalCurrentValue: 0 });
+    vi.mocked(api.post).mockResolvedValue({ id: "i-new" });
+
+    const wrapper = createWrapper();
+    const summary = renderHook(() => useInvestmentsSummary(), { wrapper });
+    await waitFor(() => expect(summary.result.current.isSuccess).toBe(true));
+    const callsBeforeMutation = vi.mocked(api.get).mock.calls.length;
+
+    const create = renderHook(() => useCreateInvestment(), { wrapper });
+    create.result.current.mutate({ name: "CDB", amount: 1000, type: "Renda Fixa" });
+    await waitFor(() => expect(create.result.current.isSuccess).toBe(true));
+
+    await waitFor(() => expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThan(callsBeforeMutation));
+  });
+
+  it("useUpdateInvestment invalida e refaz a busca do resumo", async () => {
+    vi.mocked(api.get).mockResolvedValue({ totalInvested: 0, totalCurrentValue: 0 });
+    vi.mocked(api.put).mockResolvedValue({ id: "i1" });
+
+    const wrapper = createWrapper();
+    const summary = renderHook(() => useInvestmentsSummary(), { wrapper });
+    await waitFor(() => expect(summary.result.current.isSuccess).toBe(true));
+    const callsBeforeMutation = vi.mocked(api.get).mock.calls.length;
+
+    const update = renderHook(() => useUpdateInvestment(), { wrapper });
+    update.result.current.mutate({ id: "i1", amount: 6000 });
+    await waitFor(() => expect(update.result.current.isSuccess).toBe(true));
+
+    await waitFor(() => expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThan(callsBeforeMutation));
+  });
+
+  it("useDeleteInvestment invalida e refaz a busca do resumo", async () => {
+    vi.mocked(api.get).mockResolvedValue({ totalInvested: 0, totalCurrentValue: 0 });
+    vi.mocked(api.delete).mockResolvedValue({});
+
+    const wrapper = createWrapper();
+    const summary = renderHook(() => useInvestmentsSummary(), { wrapper });
+    await waitFor(() => expect(summary.result.current.isSuccess).toBe(true));
+    const callsBeforeMutation = vi.mocked(api.get).mock.calls.length;
+
+    const del = renderHook(() => useDeleteInvestment(), { wrapper });
+    del.result.current.mutate("i1");
+    await waitFor(() => expect(del.result.current.isSuccess).toBe(true));
+
+    await waitFor(() => expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThan(callsBeforeMutation));
+  });
+});

@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import Analysis from "@/pages/Analysis";
 import { useAnalyticsOverview } from "@/hooks/useAnalytics";
+import { ApiError } from "@/lib/api";
 
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({
@@ -93,7 +95,7 @@ describe("Analysis page — smoke tests", () => {
   });
 
   it("renders the overview with analytics data", () => {
-    render(<Analysis />);
+    render(<MemoryRouter><Analysis /></MemoryRouter>);
 
     expect(screen.getByTestId("layout")).toBeInTheDocument();
     expect(screen.getByText("Netflix")).toBeInTheDocument();
@@ -103,7 +105,7 @@ describe("Analysis page — smoke tests", () => {
   it("renders loading placeholders", () => {
     vi.mocked(useAnalyticsOverview).mockReturnValue(q(undefined, true));
 
-    render(<Analysis />);
+    render(<MemoryRouter><Analysis /></MemoryRouter>);
 
     expect(screen.getByTestId("layout")).toBeInTheDocument();
     expect(document.body.innerHTML).not.toBe("");
@@ -119,7 +121,7 @@ describe("Analysis page — smoke tests", () => {
       }),
     );
 
-    render(<Analysis />);
+    render(<MemoryRouter><Analysis /></MemoryRouter>);
 
     expect(screen.getByText(/Nenhuma receita registrada/i)).toBeInTheDocument();
     expect(screen.getByText(/Registre receitas/i)).toBeInTheDocument();
@@ -137,11 +139,50 @@ describe("Analysis page — smoke tests", () => {
       }),
     );
 
-    render(<Analysis />);
+    render(<MemoryRouter><Analysis /></MemoryRouter>);
 
     expect(screen.getByText("Nenhuma assinatura recorrente identificada.")).toBeInTheDocument();
     expect(screen.getByText(/Nenhum gasto encontrado/i)).toBeInTheDocument();
     expect(screen.getByText(/Nenhuma subcategoria identificada/i)).toBeInTheDocument();
     expect(screen.getByText(/Dados de institui/i)).toBeInTheDocument();
+  });
+
+  // /analytics/overview é feature paga (Análises Avançadas), de propósito. Antes desta
+  // correção, a página não tratava o erro: `data` ficava undefined e todo card renderizava
+  // como se o usuário simplesmente não tivesse gastos ou receitas — para alguém com
+  // transações reais no período, isso é enganoso. Deve mostrar um convite pra upgrade.
+  it("mostra convite para upgrade quando a API recusa por falta do plano (402)", () => {
+    vi.mocked(useAnalyticsOverview).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new ApiError("Esta funcionalidade requer um plano superior.", 402, {
+        featureKey: "advanced_analytics",
+      }),
+    } as any);
+
+    render(<MemoryRouter><Analysis /></MemoryRouter>);
+
+    expect(screen.getByText(/disponível nos planos pagos/i)).toBeInTheDocument();
+    expect(screen.getByText(/requer um plano superior/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /upgrade|planos/i })).toHaveAttribute(
+      "href",
+      "/settings?tab=plan",
+    );
+    // Nao deve fingir que ha dados: os cards de metricas nao aparecem.
+    expect(screen.queryByText("Netflix")).not.toBeInTheDocument();
+  });
+
+  it("não mostra o convite de upgrade para outros tipos de erro", () => {
+    vi.mocked(useAnalyticsOverview).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new ApiError("Erro interno", 500, null),
+    } as any);
+
+    render(<MemoryRouter><Analysis /></MemoryRouter>);
+
+    expect(screen.queryByRole("link", { name: /upgrade|planos/i })).not.toBeInTheDocument();
   });
 });

@@ -30,7 +30,13 @@ export function parseCurrencyInput(value: string): number {
 
 export function formatDate(dateStr: string) {
   if (!dateStr) return "-";
-  const date = dateStr.includes("T") ? new Date(dateStr) : new Date(dateStr + "T12:00:00");
+  // A API devolve campos de "só o dia" (transactionDate, startDate...) como datetime ISO —
+  // em geral meia-noite UTC. `new Date(isoCompleto)` guarda o instante exato e, ao formatar
+  // em fuso negativo (Brasil, UTC-3), a conversão pra hora local volta um dia. Como aqui só
+  // importa o dia calendário, pegamos só o prefixo AAAA-MM-DD (com ou sem horário) e
+  // montamos meio-dia SEM fuso (sem "Z"): o Date resultante já nasce no horário local, então
+  // não há conversão de fuso na hora de formatar.
+  const date = new Date(`${dateStr.slice(0, 10)}T12:00:00`);
   if (isNaN(date.getTime())) return "Data Inválida";
   return date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
 }

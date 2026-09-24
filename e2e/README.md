@@ -62,6 +62,11 @@ tudo. Suba cada serviço com `podman compose` (nunca `docker-compose`).
    ```powershell
    podman exec auth-service printenv NODE_ENV   # deve imprimir integration-test
    ```
+
+   Se o `--build` falhar em `npm ci` com `EAI_AGAIN registry.npmjs.org`, é
+   oscilação do DNS da máquina WSL do Podman (`nameserver 10.255.255.254`, com
+   busca do Tailscale): o container anterior continua no ar e basta repetir o
+   comando. Para só recriar sem rebuild, troque `--build` por `--no-build`.
 6. admin-service expõe `4001:4001` no host e não passa pelo gateway. Aplique o
    seed com `podman exec admin-service npm run seed` — o script `seed` do
    `package.json` (`tsx prisma/seed.ts`) não carrega `.env` (só `npm run dev`

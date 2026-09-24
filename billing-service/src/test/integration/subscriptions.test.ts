@@ -151,14 +151,6 @@ describe('Jornada usuário: trial', () => {
       updatedAt: new Date().toISOString(),
     });
 
-    // precisa existir uma assinatura para ativar trial
-    await app.inject({
-      method: 'PUT',
-      url: '/subscriptions/me/plan',
-      headers: authHeader(user.token),
-      payload: { planType: 'FREE' },
-    });
-
     const first = await app.inject({
       method: 'POST',
       url: '/subscriptions/trial',
@@ -211,13 +203,6 @@ describe('Jornada usuário: trial', () => {
       pushEnabled: false,
     });
 
-    await app.inject({
-      method: 'PUT',
-      url: '/subscriptions/me/plan',
-      headers: authHeader(user.token),
-      payload: { planType: 'FREE' },
-    });
-
     const activate = await app.inject({
       method: 'POST',
       url: '/subscriptions/trial',
@@ -246,6 +231,20 @@ describe('Jornada usuário: trial', () => {
       channel: 'EMAIL',
       templateKey: 'trial-started',
     });
+  });
+
+  it('dois pedidos simultâneos de trial de um usuário novo não quebram e criam uma linha só', async () => {
+    await seedPlans(prisma);
+    const user = makeUser(app);
+
+    const [a, b] = await Promise.all([
+      app.inject({ method: 'POST', url: '/subscriptions/trial', headers: authHeader(user.token) }),
+      app.inject({ method: 'POST', url: '/subscriptions/trial', headers: authHeader(user.token) }),
+    ]);
+
+    expect([a.statusCode, b.statusCode]).toContain(201);
+    expect([201, 409]).toEqual(expect.arrayContaining([a.statusCode, b.statusCode]));
+    expect(await prisma.userSubscription.count({ where: { userId: user.userId } })).toBe(1);
   });
 });
 
@@ -333,5 +332,21 @@ describe('Jornada usuário: aplicar cupom', () => {
       payload: { couponCode: 'DOESNOTEXIST' },
     });
     expect(res.statusCode).toBe(404);
+  });
+
+  it('aplica cupom para usuário novo sem assinatura prévia e cria a linha FREE', async () => {
+    const plans = await setupActiveCoupon({ code: 'NOVO50' });
+    const user = makeUser(app);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/subscriptions/coupon/apply',
+      headers: authHeader(user.token),
+      payload: { couponCode: 'novo50' },
+    });
+
+    expect(res.statusCode).toBe(201);
+    const sub = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+    expect(sub).toMatchObject({ planId: plans.free, status: 'ACTIVE', hadTrial: false });
   });
 });

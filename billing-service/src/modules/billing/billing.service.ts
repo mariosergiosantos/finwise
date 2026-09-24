@@ -9,6 +9,7 @@ import { notifyUser } from '../../lib/notify-user';
 import { evaluateCouponEligibility } from '../../lib/coupon-eligibility';
 import type { FeatureKey } from '../../lib/feature-keys';
 import { prisma } from '../../lib/prisma';
+import { isUniqueConstraintError } from '../../lib/prisma-errors';
 import { redis } from '../../lib/redis';
 import { env } from '../../config/env';
 
@@ -147,9 +148,48 @@ export class BillingService {
     return feature?.limit;
   }
 
+  /**
+   * O cadastro (auth-service) não cria a assinatura no billing: a linha nasce aqui, no
+   * plano FREE, na primeira ação que precisa dela (trial, cupom). `update: {}` preserva uma
+   * linha que já exista. Sem o plano FREE semeado não há o que criar, e o chamador segue
+   * para o próprio 404.
+   */
+  async ensureSubscription(userId: string): Promise<void> {
+    const freePlan = await prisma.plan.findUnique({
+      where: { type: PlanType.FREE },
+      select: { id: true },
+    });
+
+    if (!freePlan) {
+      return;
+    }
+
+    try {
+      await prisma.userSubscription.upsert({
+        where: { userId },
+        create: {
+          userId,
+          planId: freePlan.id,
+          status: SubscriptionStatus.ACTIVE,
+          trialEndsAt: null,
+          hadTrial: false,
+        },
+        update: {},
+      });
+    } catch (err) {
+      // Dois pedidos do mesmo usuário novo podem disputar a criação: quem perde encontra a
+      // linha criada pelo outro, que é justamente o que precisava.
+      if (!isUniqueConstraintError(err)) {
+        throw err;
+      }
+    }
+  }
+
   async activateTrial(
     userId: string,
   ): Promise<{ success: true; trialEndsAt: Date } | { success: false; reason: string }> {
+    await this.ensureSubscription(userId);
+
     const subscription = await prisma.userSubscription.findUnique({ where: { userId } });
 
     if (!subscription) {
@@ -439,6 +479,8 @@ export class BillingService {
     | { success: false; reason: string; statusCode: number }
   > {
     const normalizedCode = couponCode.trim().toUpperCase();
+
+    await this.ensureSubscription(userId);
 
     return prisma.$transaction(async (tx) => {
       const [subscription, coupon] = await Promise.all([

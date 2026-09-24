@@ -1106,4 +1106,130 @@ describe('BillingService', () => {
     expect(publishPlanUpdated).toHaveBeenCalledWith({ userId: 'owner-1', newPlanType: PlanType.FREE });
     expect(notify).toHaveBeenCalledWith(['member-a']);
   });
+
+  describe('ensureSubscription (bug 2)', () => {
+    it('creates the FREE subscription when the user has none, keeping an existing row untouched', async () => {
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-free' });
+      (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
+
+      await service.ensureSubscription('new-user');
+
+      expect(prisma.plan.findUnique).toHaveBeenCalledWith({
+        where: { type: PlanType.FREE },
+        select: { id: true },
+      });
+      expect(prisma.userSubscription.upsert).toHaveBeenCalledWith({
+        where: { userId: 'new-user' },
+        create: {
+          userId: 'new-user',
+          planId: 'plan-free',
+          status: SubscriptionStatus.ACTIVE,
+          trialEndsAt: null,
+          hadTrial: false,
+        },
+        update: {},
+      });
+    });
+
+    it('skips the creation when the FREE plan is not seeded', async () => {
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await service.ensureSubscription('new-user');
+
+      expect(prisma.userSubscription.upsert).not.toHaveBeenCalled();
+    });
+
+    it('ignores a concurrent creation of the same subscription (unique constraint)', async () => {
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-free' });
+      (prisma.userSubscription.upsert as jest.Mock).mockRejectedValue({ code: 'P2002' });
+
+      await expect(service.ensureSubscription('new-user')).resolves.toBeUndefined();
+    });
+
+    it('rethrows unexpected errors while creating the subscription', async () => {
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-free' });
+      (prisma.userSubscription.upsert as jest.Mock).mockRejectedValue(new Error('db down'));
+
+      await expect(service.ensureSubscription('new-user')).rejects.toThrow('db down');
+    });
+
+    it('creates the FREE subscription on demand before activating the trial of a brand-new user', async () => {
+      let created = false;
+      jest.spyOn(service, 'notifyOwnerAndFamily').mockResolvedValue();
+      (prisma.plan.findUnique as jest.Mock).mockImplementation(async ({ where }) => (
+        where.type === PlanType.FREE
+          ? { id: 'plan-free' }
+          : { id: 'plan-pro', type: PlanType.PRO, name: 'Pro', isActive: true }
+      ));
+      (prisma.userSubscription.upsert as jest.Mock).mockImplementation(async () => {
+        created = true;
+        return {};
+      });
+      (prisma.userSubscription.findUnique as jest.Mock).mockImplementation(async () => (
+        created ? { userId: 'new-user', hadTrial: false, status: SubscriptionStatus.ACTIVE } : null
+      ));
+      (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
+
+      const result = await service.activateTrial('new-user');
+
+      expect(result.success).toBe(true);
+      expect(prisma.userSubscription.update).toHaveBeenCalledWith({
+        where: { userId: 'new-user' },
+        data: expect.objectContaining({ planId: 'plan-pro', status: SubscriptionStatus.TRIAL, hadTrial: true }),
+      });
+    });
+
+    it('creates the FREE subscription on demand before applying a coupon for a brand-new user', async () => {
+      let created = false;
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-free' });
+      (prisma.userSubscription.upsert as jest.Mock).mockImplementation(async () => {
+        created = true;
+        return {};
+      });
+      (prisma.$transaction as jest.Mock).mockImplementation(async (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma as typeof prisma));
+      (prisma.userSubscription.findUnique as jest.Mock).mockImplementation(async () => (created
+        ? {
+            id: 'subscription-new',
+            userId: 'new-user',
+            planId: 'plan-free',
+            plan: { id: 'plan-free', price: { valueOf: () => 0 } },
+          }
+        : null));
+      (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+        id: 'coupon-1',
+        code: 'WELCOME',
+        isRevoked: false,
+        maxUses: null,
+        currentUses: 0,
+        restrictedToUserId: null,
+        expiresAt: null,
+        promotionId: 'promotion-1',
+        promotion: {
+          id: 'promotion-1',
+          name: 'Boas-vindas',
+          status: PromotionStatus.ACTIVE,
+          startsAt: new Date(Date.now() - 1_000),
+          expiresAt: null,
+          applicablePlanId: null,
+          maxRedemptions: null,
+          currentRedemptions: 0,
+          discountType: DiscountType.FIXED_AMOUNT,
+          discountValue: { valueOf: () => 10 },
+        },
+      });
+      (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.couponRedemption.create as jest.Mock).mockResolvedValue({});
+      (prisma.coupon.update as jest.Mock).mockResolvedValue({});
+      (prisma.promotion.update as jest.Mock).mockResolvedValue({});
+
+      await expect(service.applyCoupon('new-user', 'welcome')).resolves.toMatchObject({
+        success: true,
+        couponCode: 'WELCOME',
+      });
+
+      expect(prisma.couponRedemption.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ userId: 'new-user', subscriptionId: 'subscription-new' }),
+      });
+    });
+  });
 });

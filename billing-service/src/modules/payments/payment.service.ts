@@ -6,6 +6,7 @@ import { notifyUser } from '../../lib/notify-user';
 import { getPaymentProvider } from '../../lib/payments/provider-factory';
 import type { PaymentWebhookEvent } from '../../lib/payments/payment-provider.interface';
 import { prisma } from '../../lib/prisma';
+import { isUniqueConstraintError } from '../../lib/prisma-errors';
 import { billingService } from '../billing/billing.service';
 
 const CHECKOUT_EXPIRATION_MS = 30 * 60 * 1000;
@@ -37,10 +38,6 @@ export type CreateCheckoutResult =
 export type CancelSubscriptionResult =
   | { success: true; cancelAtPeriodEnd: boolean }
   | { success: false; statusCode: number; reason: string };
-
-function isUniqueConstraintError(err: unknown): boolean {
-  return Boolean(err && typeof err === 'object' && (err as { code?: string }).code === 'P2002');
-}
 
 export class PaymentService {
   getConfig(): BillingConfig {

@@ -42,3 +42,6 @@ Thumbs.db
 # ── Claude Code (configuração local do desenvolvedor) ───────────────────────
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
+
+# ── Superpowers (workspace local de execução de planos) ─────────────────────
+.superpowers/

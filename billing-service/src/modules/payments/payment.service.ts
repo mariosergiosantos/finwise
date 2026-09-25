@@ -388,6 +388,21 @@ export class PaymentService {
     ]);
   }
 
+  /**
+   * O Stripe não garante ordem de entrega: um `invoice.paid`/`payment.failed`/
+   * `subscription.canceled` tardio pode chegar para uma assinatura (`sub_old`) que já não é
+   * mais a vinculada ao usuário (ele trocou de assinatura no gateway nesse meio tempo). Sem
+   * essa checagem, o evento tardio mudaria o status e dispararia e-mail sobre a assinatura
+   * errada (M2 / C6.1).
+   */
+  private isStaleSubscriptionEvent(
+    event: PaymentWebhookEvent,
+    subscription: { providerSubscriptionId: string | null },
+  ): boolean {
+    return Boolean(event.providerSubscriptionId)
+      && subscription.providerSubscriptionId !== event.providerSubscriptionId;
+  }
+
   /** Fatura paga (primeira ou renovação): registra o recibo e mantém o período em dia. */
   private async handleInvoicePaid(event: PaymentWebhookEvent, providerName: string): Promise<void> {
     if (!event.userId || !event.invoice) return;
@@ -409,6 +424,18 @@ export class PaymentService {
 
     const subscription = await prisma.userSubscription.findUnique({ where: { userId: event.userId } });
     if (subscription) {
+      if (this.isStaleSubscriptionEvent(event, subscription)) {
+        createServiceLogger('PaymentService').info(
+          {
+            userId: event.userId,
+            eventProviderSubscriptionId: event.providerSubscriptionId,
+            currentProviderSubscriptionId: subscription.providerSubscriptionId,
+          },
+          `invoice.paid ignorado: assinatura ${event.providerSubscriptionId} não é a atual`,
+        );
+        return;
+      }
+
       await prisma.userSubscription.update({
         where: { userId: event.userId },
         data: { status: SubscriptionStatus.ACTIVE, currentPeriodEnd: event.invoice.periodEnd },
@@ -435,6 +462,18 @@ export class PaymentService {
 
     const subscription = await prisma.userSubscription.findUnique({ where: { userId: event.userId } });
     if (subscription) {
+      if (this.isStaleSubscriptionEvent(event, subscription)) {
+        createServiceLogger('PaymentService').info(
+          {
+            userId: event.userId,
+            eventProviderSubscriptionId: event.providerSubscriptionId,
+            currentProviderSubscriptionId: subscription.providerSubscriptionId,
+          },
+          `payment.failed ignorado: assinatura ${event.providerSubscriptionId} não é a atual`,
+        );
+        return;
+      }
+
       await prisma.userSubscription.update({
         where: { userId: event.userId },
         data: { status: SubscriptionStatus.PAST_DUE },
@@ -464,7 +503,7 @@ export class PaymentService {
     const subscription = await prisma.userSubscription.findUnique({ where: { userId: event.userId } });
     if (!subscription) return;
 
-    if (event.providerSubscriptionId && subscription.providerSubscriptionId !== event.providerSubscriptionId) {
+    if (this.isStaleSubscriptionEvent(event, subscription)) {
       createServiceLogger('PaymentService').info(
         {
           userId: event.userId,

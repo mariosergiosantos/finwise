@@ -332,7 +332,7 @@ describe('PaymentService', () => {
       (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-20' });
       (prisma.userSubscription.findUnique as jest.Mock)
         .mockResolvedValueOnce({ userId: 'user-20' })
-        .mockResolvedValueOnce({ id: 'sub-row-20' });
+        .mockResolvedValueOnce({ id: 'sub-row-20', providerSubscriptionId: 'sub_20' });
       (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
 
       await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
@@ -618,6 +618,39 @@ describe('PaymentService', () => {
           idempotencyKey: 'payment-confirmed:in_2',
         }));
       });
+
+      it('records the invoice but does not touch the row or e-mail when it is for an old, already-replaced subscription (M2)', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_11',
+          type: 'invoice.paid',
+          userId: 'user-1',
+          providerSubscriptionId: 'sub_old',
+          invoice: {
+            providerInvoiceId: 'in_3',
+            amount: 29.9,
+            currency: 'BRL',
+            periodStart: new Date('2026-01-01T00:00:00.000Z'),
+            periodEnd: new Date('2026-02-01T00:00:00.000Z'),
+          },
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-11' });
+        (prisma.invoice.create as jest.Mock).mockResolvedValue({});
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ providerSubscriptionId: 'sub_new' });
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.invoice.create).toHaveBeenCalled();
+        expect(prisma.userSubscription.update).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalled();
+        expect(fakeLogger.info).toHaveBeenCalledWith(
+          {
+            userId: 'user-1',
+            eventProviderSubscriptionId: 'sub_old',
+            currentProviderSubscriptionId: 'sub_new',
+          },
+          'invoice.paid ignorado: assinatura sub_old não é a atual',
+        );
+      });
     });
 
     describe('payment.failed', () => {
@@ -659,6 +692,30 @@ describe('PaymentService', () => {
         expect(notifyUser).toHaveBeenCalledWith('user-1', expect.objectContaining({
           templateKey: 'payment-failed',
         }));
+      });
+
+      it('does not touch the row or e-mail when the failed payment is for an old, already-replaced subscription (M2)', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_12',
+          type: 'payment.failed',
+          userId: 'user-1',
+          providerSubscriptionId: 'sub_old',
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-12' });
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ providerSubscriptionId: 'sub_new' });
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.userSubscription.update).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalled();
+        expect(fakeLogger.info).toHaveBeenCalledWith(
+          {
+            userId: 'user-1',
+            eventProviderSubscriptionId: 'sub_old',
+            currentProviderSubscriptionId: 'sub_new',
+          },
+          'payment.failed ignorado: assinatura sub_old não é a atual',
+        );
       });
     });
 

@@ -574,6 +574,49 @@ describe('Jornada: billing real ligado', () => {
       const event = await prisma.paymentEvent.findFirst({ where: { providerEventId: 'evt_failed_basil_1' } });
       expect(event?.status).toBe('PROCESSED');
     });
+
+    it('invoice.payment_failed tardio de uma assinatura antiga (já trocada) não derruba a assinatura atual (M2)', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      // O usuário já trocou sub_old por sub_new antes deste invoice.payment_failed tardio
+      // (reentrega fora de ordem, o mesmo cenário de C6.1) chegar.
+      await prisma.userSubscription.create({
+        data: { userId: user.userId, planId: plans.pro, status: 'ACTIVE', provider: 'stripe', providerSubscriptionId: 'sub_new' },
+      });
+
+      const rawBody = JSON.stringify({
+        id: 'evt_failed_old_1',
+        type: 'invoice.payment_failed',
+        data: {
+          object: {
+            id: 'in_old_1',
+            metadata: {},
+            parent: {
+              type: 'subscription_details',
+              subscription_details: { subscription: 'sub_old', metadata: { userId: user.userId } },
+            },
+          },
+        },
+      });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/webhooks/payments',
+        headers: { 'content-type': 'application/json', 'stripe-signature': signStripeWebhook(rawBody) },
+        payload: rawBody,
+      });
+
+      expect(res.statusCode).toBe(200);
+
+      const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+      expect(subscription).toMatchObject({ planId: plans.pro, status: 'ACTIVE', providerSubscriptionId: 'sub_new' });
+
+      const me = await app.inject({ method: 'GET', url: '/subscriptions/me', headers: authHeader(user.token) });
+      expect(me.json()).toMatchObject({ planType: 'PRO', status: 'ACTIVE' });
+
+      const event = await prisma.paymentEvent.findFirst({ where: { providerEventId: 'evt_failed_old_1' } });
+      expect(event?.status).toBe('PROCESSED');
+    });
   });
 
   describe('cancelamento de assinatura pelo usuário', () => {

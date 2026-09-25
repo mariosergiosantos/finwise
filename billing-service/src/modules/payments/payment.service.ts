@@ -215,7 +215,9 @@ export class PaymentService {
       throw err;
     }
 
-    if (event.type === 'unknown' || !event.userId) {
+    const resolvedEvent = await this.resolveEventUser(event);
+
+    if (resolvedEvent.type === 'unknown' || !resolvedEvent.userId) {
       await prisma.paymentEvent.update({
         where: { id: paymentEventId },
         data: { status: 'IGNORED', processedAt: new Date() },
@@ -224,7 +226,7 @@ export class PaymentService {
     }
 
     try {
-      await this.applyEvent(event, provider.name);
+      await this.applyEvent(resolvedEvent, provider.name);
       await prisma.paymentEvent.update({
         where: { id: paymentEventId },
         data: { status: 'PROCESSED', processedAt: new Date() },
@@ -242,6 +244,24 @@ export class PaymentService {
     }
 
     return { statusCode: 200 };
+  }
+
+  /**
+   * Faturas do Stripe nas versões recentes da API podem chegar sem o userId que o provider
+   * sabe ler. Com o id da assinatura, o dono sai do banco (`providerSubscriptionId` é
+   * único), e o evento continua valendo mesmo que o formato do gateway mude de novo.
+   */
+  private async resolveEventUser(event: PaymentWebhookEvent): Promise<PaymentWebhookEvent> {
+    if (event.type === 'unknown' || event.userId || !event.providerSubscriptionId) {
+      return event;
+    }
+
+    const subscription = await prisma.userSubscription.findUnique({
+      where: { providerSubscriptionId: event.providerSubscriptionId },
+      select: { userId: true },
+    });
+
+    return subscription ? { ...event, userId: subscription.userId } : event;
   }
 
   // `handleWebhook` já filtra `type === 'unknown'` antes de chamar este método, mas

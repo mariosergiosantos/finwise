@@ -314,6 +314,37 @@ describe('StripeProvider', () => {
       });
     });
 
+    it('keeps invoice.paid without userId when the subscription id is present', async () => {
+      const periodStart = 1_700_000_000;
+      const periodEnd = 1_702_592_000;
+      const rawBody = JSON.stringify({
+        id: 'evt_orphan_paid_1',
+        type: 'invoice.paid',
+        data: {
+          object: {
+            id: 'in_orphan_paid_1',
+            amount_paid: 990,
+            currency: 'brl',
+            period_start: periodStart,
+            period_end: periodEnd,
+            metadata: {},
+            parent: {
+              type: 'subscription_details',
+              subscription_details: { subscription: 'sub_orphan_paid_1', metadata: {} },
+            },
+          },
+        },
+      });
+      const headers = { 'stripe-signature': signPayload(rawBody, Math.floor(Date.now() / 1000)) };
+
+      await expect(provider.verifyAndParseWebhook(rawBody, headers)).resolves.toMatchObject({
+        providerEventId: 'evt_orphan_paid_1',
+        type: 'invoice.paid',
+        userId: undefined,
+        providerSubscriptionId: 'sub_orphan_paid_1',
+      });
+    });
+
     it('keeps an invoice event without userId when the subscription id is present', async () => {
       const rawBody = JSON.stringify({
         id: 'evt_orphan_1',

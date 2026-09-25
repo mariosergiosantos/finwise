@@ -44,7 +44,11 @@ export interface PaymentWebhookInvoiceData {
 export interface PaymentWebhookEvent {
   providerEventId: string;
   type: PaymentWebhookEventType;
-  /** Ausente apenas quando `type === 'unknown'` — evento que não pertence ao nosso fluxo. */
+  /**
+   * Dono do evento. Ausente em `type === 'unknown'` e, nos eventos de fatura e assinatura,
+   * quando o provider não consegue lê-lo do payload. Nesse caso o `payment.service` resolve
+   * o usuário pelo `providerSubscriptionId`.
+   */
   userId?: string;
   /** Presente em `checkout.completed` — usado para localizar o `CheckoutSession` pendente. */
   providerSessionId?: string;

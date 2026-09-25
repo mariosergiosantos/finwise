@@ -464,6 +464,81 @@ describe('Jornada: billing real ligado', () => {
       const me = await app.inject({ method: 'GET', url: '/subscriptions/me', headers: authHeader(user.token) });
       expect(me.json()).toMatchObject({ planType: 'FREE', effectivePlanType: 'FREE' });
     });
+
+    it('invoice.paid no formato atual do Stripe (metadata em parent.subscription_details) registra a fatura', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await prisma.userSubscription.create({
+        data: { userId: user.userId, planId: plans.pro, status: 'ACTIVE', provider: 'stripe', providerSubscriptionId: 'sub_test_basil_1' },
+      });
+
+      const periodStart = Math.floor(Date.now() / 1000);
+      const periodEnd = periodStart + 30 * 24 * 60 * 60;
+      const rawBody = JSON.stringify({
+        id: 'evt_invoice_basil_1',
+        type: 'invoice.paid',
+        data: {
+          object: {
+            id: 'in_test_basil_1',
+            amount_paid: 1990,
+            currency: 'brl',
+            period_start: periodStart,
+            period_end: periodEnd,
+            metadata: {},
+            parent: {
+              type: 'subscription_details',
+              subscription_details: { subscription: 'sub_test_basil_1', metadata: { userId: user.userId, planType: 'PRO' } },
+            },
+          },
+        },
+      });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/webhooks/payments',
+        headers: { 'content-type': 'application/json', 'stripe-signature': signStripeWebhook(rawBody) },
+        payload: rawBody,
+      });
+
+      expect(res.statusCode).toBe(200);
+      const invoice = await prisma.invoice.findUnique({ where: { providerInvoiceId: 'in_test_basil_1' } });
+      expect(invoice).toMatchObject({ userId: user.userId, status: 'PAID' });
+      const event = await prisma.paymentEvent.findFirst({ where: { providerEventId: 'evt_invoice_basil_1' } });
+      expect(event?.status).toBe('PROCESSED');
+    });
+
+    it('invoice.payment_failed sem userId resolve o dono pela assinatura no banco e marca PAST_DUE', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await prisma.userSubscription.create({
+        data: { userId: user.userId, planId: plans.pro, status: 'ACTIVE', provider: 'stripe', providerSubscriptionId: 'sub_test_basil_2' },
+      });
+
+      const rawBody = JSON.stringify({
+        id: 'evt_failed_basil_1',
+        type: 'invoice.payment_failed',
+        data: {
+          object: {
+            id: 'in_test_basil_2',
+            metadata: {},
+            parent: { type: 'subscription_details', subscription_details: { subscription: 'sub_test_basil_2', metadata: {} } },
+          },
+        },
+      });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/webhooks/payments',
+        headers: { 'content-type': 'application/json', 'stripe-signature': signStripeWebhook(rawBody) },
+        payload: rawBody,
+      });
+
+      expect(res.statusCode).toBe(200);
+      const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+      expect(subscription?.status).toBe('PAST_DUE');
+      const event = await prisma.paymentEvent.findFirst({ where: { providerEventId: 'evt_failed_basil_1' } });
+      expect(event?.status).toBe('PROCESSED');
+    });
   });
 
   describe('cancelamento de assinatura pelo usuário', () => {

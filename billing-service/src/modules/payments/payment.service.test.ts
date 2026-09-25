@@ -319,6 +319,52 @@ describe('PaymentService', () => {
       });
     });
 
+    it('resolves the user by providerSubscriptionId when the provider event has no userId', async () => {
+      fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+        providerEventId: 'evt_20',
+        type: 'payment.failed',
+        providerSubscriptionId: 'sub_20',
+      });
+      (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-20' });
+      (prisma.userSubscription.findUnique as jest.Mock)
+        .mockResolvedValueOnce({ userId: 'user-20' })
+        .mockResolvedValueOnce({ id: 'sub-row-20' });
+      (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
+
+      await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+      expect(prisma.userSubscription.findUnique).toHaveBeenNthCalledWith(1, {
+        where: { providerSubscriptionId: 'sub_20' },
+        select: { userId: true },
+      });
+      expect(prisma.userSubscription.update).toHaveBeenCalledWith({
+        where: { userId: 'user-20' },
+        data: { status: SubscriptionStatus.PAST_DUE },
+      });
+      expect(prisma.paymentEvent.update).toHaveBeenCalledWith({
+        where: { id: 'pe-20' },
+        data: { status: 'PROCESSED', processedAt: expect.any(Date) },
+      });
+    });
+
+    it('ignores the event when the providerSubscriptionId matches no local subscription', async () => {
+      fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+        providerEventId: 'evt_21',
+        type: 'invoice.paid',
+        providerSubscriptionId: 'sub_unknown',
+      });
+      (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-21' });
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValueOnce(null);
+
+      await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+      expect(prisma.invoice.create).not.toHaveBeenCalled();
+      expect(prisma.paymentEvent.update).toHaveBeenCalledWith({
+        where: { id: 'pe-21' },
+        data: { status: 'IGNORED', processedAt: expect.any(Date) },
+      });
+    });
+
     describe('checkout.completed', () => {
       it('activates the plan, links the family group and redeems the coupon', async () => {
         fakeProvider.verifyAndParseWebhook.mockResolvedValue({

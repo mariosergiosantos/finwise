@@ -531,4 +531,30 @@ describe('TransactionService.processUpload', () => {
     );
     expect(createdTypes()).toEqual(['expense', 'income']);
   });
+
+  it('no fallback por IA deriva o type do sinal e envia o valor absoluto em centavos (bug 5)', async () => {
+    mockParse.mockResolvedValue([]);
+    extractText.mockResolvedValue('texto extraido');
+    aiExtract.mockResolvedValue([
+      { description: 'Loja', amount: -30.5, date: '2026-05-10' },
+      { description: 'Pix recebido', amount: 100, date: '2026-05-11' },
+    ]);
+    categorizeLikeAiService();
+    (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-1' });
+    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1' });
+    (prisma.importedFile.update as jest.Mock).mockResolvedValue({});
+
+    await service.processUpload('user-1', buffer, 'application/pdf', 'a.pdf', log);
+
+    expect(aiExtract).toHaveBeenCalledWith('texto extraido');
+    expect(aiCategorize).toHaveBeenCalledWith(
+      'user-1',
+      [
+        { description: 'Loja', amount: 3050, date: '2026-05-10', type: 'expense' },
+        { description: 'Pix recebido', amount: 10000, date: '2026-05-11', type: 'income' },
+      ],
+      CATEGORIES,
+    );
+    expect(createdTypes()).toEqual(['expense', 'income']);
+  });
 });

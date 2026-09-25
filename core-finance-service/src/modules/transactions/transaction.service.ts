@@ -523,10 +523,14 @@ export class TransactionService {
 
     if (extractedTransactions.length === 0) {
       const text = await FileParser.extractTextFromBuffer(buffer, filename);
-      extractedTransactions = await aiServiceClient.extractTransactions(text);
-      extractedTransactions = extractedTransactions.map((transaction) => ({
-        ...transaction,
-        amount: Math.round(transaction.amount * 100),
+      // O prompt de extracao do ai-service devolve gastos negativos e ganhos
+      // positivos, em reais: o sinal vira o `type` e o valor segue em modulo.
+      const aiExtracted = await aiServiceClient.extractTransactions(text);
+      extractedTransactions = aiExtracted.map((transaction): AiTransaction => ({
+        description: transaction.description,
+        amount: Math.round(Math.abs(transaction.amount) * 100),
+        date: transaction.date,
+        type: transaction.amount < 0 ? 'expense' : 'income',
       }));
       log.debug({ count: extractedTransactions.length }, 'Transactions extracted via AI');
     }

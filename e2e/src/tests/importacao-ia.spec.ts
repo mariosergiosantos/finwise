@@ -109,6 +109,7 @@ test(
 test('insights de IA', async ({ novaSessao }) => {
   const s = await novaSessao();
   await ativarTrialPro(s);
+  await consentirIa(s);
   await criarTransacao(s);
 
   const gerados = await lerJson<{ title: string; description: string; type: string }[]>(
@@ -132,6 +133,7 @@ test(
   async ({ novaSessao }) => {
     const s = await novaSessao();
     await ativarTrialPro(s, { renovarToken: false });
+    await consentirIa(s);
     await criarTransacao(s);
 
     await esperarStatus(await api.post(s, '/ai-insights/generate'), 200);

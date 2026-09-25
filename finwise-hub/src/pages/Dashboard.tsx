@@ -26,7 +26,7 @@ interface Insight {
   savingsAmount: number;
 }
 
-const WEALTH_LOCKED_TEXT = "Disponível no plano Pro";
+const WEALTH_LOCKED_TEXT = "Disponível nos planos pagos";
 
 function SummaryCard({ title, value, change, changeType, icon: Icon, loading }: {
   title: string; value: string; change: string; changeType: 'positive' | 'negative' | 'neutral';

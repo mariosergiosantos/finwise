@@ -116,7 +116,7 @@ describe("Dashboard page — smoke tests", () => {
     expect(document.body.innerHTML).not.toBe("");
   });
 
-  it("mostra 'Disponível no plano Pro' nos cards de patrimônio quando o plano não inclui (402)", () => {
+  it("mostra 'Disponível nos planos pagos' nos cards de patrimônio quando o plano não inclui (402)", () => {
     const locked = {
       data: undefined,
       isLoading: false,
@@ -128,7 +128,7 @@ describe("Dashboard page — smoke tests", () => {
 
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
 
-    expect(screen.getAllByText("Disponível no plano Pro")).toHaveLength(3);
+    expect(screen.getAllByText("Disponível nos planos pagos")).toHaveLength(3);
     const links = screen.getAllByRole("link", { name: "Ver planos" });
     expect(links).toHaveLength(3);
     links.forEach((link) => expect(link).toHaveAttribute("href", "/settings?tab=plan"));
@@ -139,7 +139,7 @@ describe("Dashboard page — smoke tests", () => {
   it("mantém os valores de patrimônio quando o plano inclui a feature", () => {
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
 
-    expect(screen.queryByText("Disponível no plano Pro")).not.toBeInTheDocument();
+    expect(screen.queryByText("Disponível nos planos pagos")).not.toBeInTheDocument();
     expect(screen.getByText("Saldo + Invest - Dívidas")).toBeInTheDocument();
   });
 });

@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { PersonalizacaoTab } from "@/components/settings/PersonalizacaoTab";
+import { ApiError } from "@/lib/api";
 
 const m = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
 
@@ -144,5 +146,21 @@ describe("PersonalizacaoTab", () => {
     vi.mocked(useUserCategories).mockReturnValue({ data: [], isLoading: true } as any);
     render(<PersonalizacaoTab />);
     expect(screen.getAllByText(/Carregando/i).length).toBeGreaterThan(0);
+  });
+
+  it("mostra o convite de upgrade no lugar das instituições quando o plano não inclui patrimônio (402)", () => {
+    vi.mocked(useInstitutions).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new ApiError("Esta funcionalidade requer um plano superior.", 402, { featureKey: "wealth_management" }),
+    } as any);
+
+    render(<MemoryRouter><PersonalizacaoTab /></MemoryRouter>);
+
+    expect(screen.getByText(/instituições disponíveis nos planos pagos/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /ver planos e fazer upgrade/i })).toHaveAttribute("href", "/settings?tab=plan");
+    expect(screen.queryByRole("button", { name: /Nova instituição/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Nova categoria/i })).toBeInTheDocument();
   });
 });

@@ -20,6 +20,8 @@ import {
   type InstitutionType,
 } from "@/hooks/useInstitutions";
 import { cn } from "@/lib/utils";
+import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
+import { isUpgradeRequiredError } from "@/lib/plan-gate";
 
 const COLOR_PALETTE = [
   '#6366f1', '#f59e0b', '#10b981', '#ef4444',
@@ -41,7 +43,7 @@ type Selection =
 
 export function InstitutionPanel() {
   const { toast } = useToast();
-  const { data: institutions = [], isLoading } = useInstitutions();
+  const { data: institutions = [], isLoading, error } = useInstitutions();
   const createInstitution = useCreateInstitution();
   const updateInstitution = useUpdateInstitution();
   const deleteInstitution = useDeleteInstitution();
@@ -134,6 +136,17 @@ export function InstitutionPanel() {
     } catch {
       toast({ title: 'Erro ao remover produto', variant: 'destructive' });
     }
+  }
+
+  // Instituições só servem a investimentos e financiamentos, do plano pago. Com o 402 do
+  // wealth-service a lista ficaria vazia como se nada tivesse sido cadastrado.
+  if (isUpgradeRequiredError(error)) {
+    return (
+      <UpgradeRequiredCard
+        title="Instituições disponíveis nos planos pagos"
+        description="As instituições organizam seus investimentos e financiamentos, que fazem parte dos planos pagos. Faça upgrade para cadastrá-las."
+      />
+    );
   }
 
   const isInstPending = createInstitution.isPending || updateInstitution.isPending;

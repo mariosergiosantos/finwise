@@ -10,6 +10,7 @@ import {
   useInvestmentsSummary,
 } from "@/hooks/useInvestments";
 import Investments from "@/pages/Investments";
+import { ApiError } from "@/lib/api";
 
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
@@ -81,5 +82,35 @@ describe("Investments page — smoke tests", () => {
     vi.mocked(useInvestmentsSummary).mockReturnValue(q({}));
     render(<MemoryRouter><Investments /></MemoryRouter>);
     expect(document.body.innerHTML).not.toBe("");
+  });
+
+  it("mostra o convite de upgrade quando o plano não inclui patrimônio (402)", () => {
+    const upgrade = {
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new ApiError("Esta funcionalidade requer um plano superior.", 402, { featureKey: "wealth_management" }),
+    } as any;
+    vi.mocked(useInvestments).mockReturnValue(upgrade);
+    vi.mocked(useInvestmentsSummary).mockReturnValue(upgrade);
+
+    render(<MemoryRouter><Investments /></MemoryRouter>);
+
+    expect(screen.getByText(/investimentos disponíveis nos planos pagos/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /ver planos e fazer upgrade/i })).toHaveAttribute("href", "/settings?tab=plan");
+    expect(screen.queryByText("Tesouro Direto")).not.toBeInTheDocument();
+  });
+
+  it("não mostra o convite de upgrade para outros erros", () => {
+    vi.mocked(useInvestments).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new ApiError("Erro interno", 500, null),
+    } as any);
+
+    render(<MemoryRouter><Investments /></MemoryRouter>);
+
+    expect(screen.queryByText(/disponíveis nos planos pagos/i)).not.toBeInTheDocument();
   });
 });

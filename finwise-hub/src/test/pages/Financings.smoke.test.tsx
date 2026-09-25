@@ -11,6 +11,7 @@ import {
   useFinancingsSummary,
 } from "@/hooks/useFinancings";
 import Financings from "@/pages/Financings";
+import { ApiError } from "@/lib/api";
 
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
@@ -65,5 +66,35 @@ describe("Financings page — smoke tests", () => {
     vi.mocked(useFinancingsSummary).mockReturnValue(q({}));
     render(<MemoryRouter><Financings /></MemoryRouter>);
     expect(document.body.innerHTML).not.toBe("");
+  });
+
+  it("mostra o convite de upgrade quando o plano não inclui patrimônio (402)", () => {
+    const upgrade = {
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new ApiError("Esta funcionalidade requer um plano superior.", 402, { featureKey: "wealth_management" }),
+    } as any;
+    vi.mocked(useFinancings).mockReturnValue(upgrade);
+    vi.mocked(useFinancingsSummary).mockReturnValue(upgrade);
+
+    render(<MemoryRouter><Financings /></MemoryRouter>);
+
+    expect(screen.getByText(/financiamentos disponíveis nos planos pagos/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /ver planos e fazer upgrade/i })).toHaveAttribute("href", "/settings?tab=plan");
+    expect(screen.queryByText("Financiamento Carro")).not.toBeInTheDocument();
+  });
+
+  it("não mostra o convite de upgrade para outros erros", () => {
+    vi.mocked(useFinancingsSummary).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new ApiError("Erro interno", 500, null),
+    } as any);
+
+    render(<MemoryRouter><Financings /></MemoryRouter>);
+
+    expect(screen.queryByText(/disponíveis nos planos pagos/i)).not.toBeInTheDocument();
   });
 });

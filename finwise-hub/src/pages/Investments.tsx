@@ -38,6 +38,8 @@ import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInve
 import { useToast } from "@/hooks/use-toast";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from "recharts";
 import { formatCurrency } from "@/lib/utils";
+import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
+import { isUpgradeRequiredError } from "@/lib/plan-gate";
 
 const investmentTypes = [
   { value: 'fixed_income', label: 'Renda Fixa' },
@@ -66,8 +68,8 @@ export default function Investments() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
 
-  const { data: investmentsResponse, isLoading } = useInvestments(page, limit);
-  const { data: summary, isLoading: summaryLoading } = useInvestmentsSummary();
+  const { data: investmentsResponse, isLoading, error: investmentsError } = useInvestments(page, limit);
+  const { data: summary, isLoading: summaryLoading, error: summaryError } = useInvestmentsSummary();
   const createInvestment = useCreateInvestment();
   const updateInvestment = useUpdateInvestment();
   const deleteInvestment = useDeleteInvestment();
@@ -207,6 +209,21 @@ export default function Investments() {
   };
 
   const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316', '#64748b'];
+
+  // Patrimônio é do plano pago: o wealth-service responde 402 para o FREE. Sem isto a
+  // tela mostrava a carteira zerada como se o usuário não tivesse investimentos.
+  const requiresUpgrade = isUpgradeRequiredError(investmentsError) || isUpgradeRequiredError(summaryError);
+
+  if (requiresUpgrade) {
+    return (
+      <AppLayout title="Investimentos" subtitle="Gerencie seus investimentos e acompanhe a evolução">
+        <UpgradeRequiredCard
+          title="Investimentos disponíveis nos planos pagos"
+          description="Esta funcionalidade requer um plano superior. Faça upgrade para cadastrar investimentos, acompanhar a rentabilidade e ver a distribuição da sua carteira."
+        />
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout title="Investimentos" subtitle="Gerencie seus investimentos e acompanhe a evolução">

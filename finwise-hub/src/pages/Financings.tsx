@@ -38,6 +38,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { useFinancings, useCreateFinancing, useDeleteFinancing, useFinancingsSummary, usePayFinancingInstallment } from "@/hooks/useFinancings";
 import { useToast } from "@/hooks/use-toast";
 import { formatCurrency } from "@/lib/utils";
+import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
+import { isUpgradeRequiredError } from "@/lib/plan-gate";
 
 const financingTypes = [
   { value: 'real_estate', label: 'Imobiliário', icon: Home },
@@ -80,8 +82,8 @@ export default function Financings() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
 
-  const { data: financingsResponse, isLoading } = useFinancings(page, limit);
-  const { data: summary, isLoading: summaryLoading } = useFinancingsSummary();
+  const { data: financingsResponse, isLoading, error: financingsError } = useFinancings(page, limit);
+  const { data: summary, isLoading: summaryLoading, error: summaryError } = useFinancingsSummary();
   const createFinancing = useCreateFinancing();
   const deleteFinancing = useDeleteFinancing();
   const payInstallment = usePayFinancingInstallment();
@@ -178,6 +180,21 @@ export default function Financings() {
       toast({ title: "Erro ao excluir", variant: "destructive" });
     }
   };
+
+  // Patrimônio é do plano pago: o wealth-service responde 402 para o FREE. Sem isto a
+  // tela mostrava a lista vazia como se o usuário não tivesse financiamentos.
+  const requiresUpgrade = isUpgradeRequiredError(financingsError) || isUpgradeRequiredError(summaryError);
+
+  if (requiresUpgrade) {
+    return (
+      <AppLayout title="Financiamentos" subtitle="Gerencie suas dívidas e acompanhe o progresso">
+        <UpgradeRequiredCard
+          title="Financiamentos disponíveis nos planos pagos"
+          description="Esta funcionalidade requer um plano superior. Faça upgrade para cadastrar financiamentos, registrar o pagamento das parcelas e acompanhar o saldo devedor."
+        />
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout title="Financiamentos" subtitle="Gerencie suas dívidas e acompanhe o progresso">

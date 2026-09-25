@@ -10,8 +10,6 @@ import { prisma } from '../../lib/prisma';
 import { isUniqueConstraintError } from '../../lib/prisma-errors';
 import { billingService } from '../billing/billing.service';
 
-const logger = createServiceLogger('PaymentService');
-
 const CHECKOUT_EXPIRATION_MS = 30 * 60 * 1000;
 // Fallback quando o provider não informa o fim do período de cobrança (não deveria
 // acontecer nos eventos que tratamos, mas evita deixar currentPeriodEnd em branco).
@@ -467,7 +465,7 @@ export class PaymentService {
     if (!subscription) return;
 
     if (event.providerSubscriptionId && subscription.providerSubscriptionId !== event.providerSubscriptionId) {
-      logger.info(
+      createServiceLogger('PaymentService').info(
         {
           userId: event.userId,
           canceledProviderSubscriptionId: event.providerSubscriptionId,

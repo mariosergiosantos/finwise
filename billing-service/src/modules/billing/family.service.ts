@@ -40,12 +40,10 @@ export interface FamilyMembership {
 
 type ActionResult = { success: true } | { success: false; reason: string };
 
-const logger = createServiceLogger('FamilyService');
-
 async function loadLabels(userIds: string[]): Promise<Map<string, InternalUserLabel>> {
   // Nomes sao apenas rotulos de exibicao: se o auth-service falhar, a resposta segue sem eles.
   const users = await getInternalUsersByIds(userIds).catch((err) => {
-    logger.warn({ err, count: userIds.length }, 'Family member labels lookup failed');
+    createServiceLogger('FamilyService').warn({ err, count: userIds.length }, 'Family member labels lookup failed');
     return [] as InternalUserLabel[];
   });
   return new Map(users.map((user) => [user.id, user]));

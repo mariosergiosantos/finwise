@@ -26,6 +26,7 @@ jest.mock('../../lib/notify-user', () => ({
   notifyUser: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock('../../lib/payments/provider-factory', () => ({ getPaymentProvider: jest.fn() }));
+jest.mock('../../lib/logger-instance', () => ({ createServiceLogger: jest.fn() }));
 jest.mock('../billing/billing.service', () => ({
   billingService: {
     invalidateCache: jest.fn(),
@@ -37,6 +38,7 @@ jest.mock('../billing/billing.service', () => ({
 
 import { PlanType, SubscriptionStatus } from '@prisma/client';
 import { getInternalUserById } from '../../lib/auth-service.client';
+import { createServiceLogger } from '../../lib/logger-instance';
 import { notifyUser } from '../../lib/notify-user';
 import { getPaymentProvider } from '../../lib/payments/provider-factory';
 import { prisma } from '../../lib/prisma';
@@ -51,10 +53,12 @@ describe('PaymentService', () => {
     verifyAndParseWebhook: jest.fn(),
     cancelSubscription: jest.fn(),
   };
+  const fakeLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
 
   beforeEach(() => {
     jest.clearAllMocks();
     (getPaymentProvider as jest.Mock).mockReturnValue(fakeProvider);
+    (createServiceLogger as jest.Mock).mockReturnValue(fakeLogger);
   });
 
   describe('getConfig', () => {
@@ -719,6 +723,15 @@ describe('PaymentService', () => {
           where: { id: 'pe-9' },
           data: { status: 'PROCESSED', processedAt: expect.any(Date) },
         });
+        expect(createServiceLogger).toHaveBeenCalledWith('PaymentService');
+        expect(fakeLogger.info).toHaveBeenCalledWith(
+          {
+            userId: 'user-1',
+            canceledProviderSubscriptionId: 'sub_old',
+            currentProviderSubscriptionId: 'sub_new',
+          },
+          'subscription.canceled ignorado: assinatura sub_old não é a atual',
+        );
       });
 
       it('is a no-op when the local subscription row does not exist', async () => {

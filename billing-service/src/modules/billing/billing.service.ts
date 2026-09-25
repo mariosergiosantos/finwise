@@ -70,8 +70,6 @@ const TRIAL_PLAN_LABEL: Record<TrialPlanType, string> = {
 const CACHE_TTL_SECONDS = 300;
 const FAMILY_MAX_MEMBERS = 4;
 
-const logger = createServiceLogger('BillingService');
-
 const PLAN_RANK: Record<PlanType, number> = {
   [PlanType.FREE]: 0,
   [PlanType.PRO]: 1,
@@ -348,7 +346,7 @@ export class BillingService {
         await getPaymentProvider().cancelSubscription(providerSubscriptionId, false);
       } catch (err) {
         if (!(err instanceof SubscriptionNotFoundError)) {
-          logger.error({ err }, 'Cancelamento no gateway falhou; downgrade para FREE abortado');
+          createServiceLogger('BillingService').error({ err }, 'Cancelamento no gateway falhou; downgrade para FREE abortado');
           return { providerCancelFailed: true };
         }
       }

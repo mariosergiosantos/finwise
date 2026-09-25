@@ -54,6 +54,7 @@ jest.mock('../../lib/events', () => ({
 jest.mock('../billing/billing.service', () => ({
   billingService: {
     notifyOwnerAndFamily: jest.fn(),
+    ensureSubscription: jest.fn(),
   },
 }));
 
@@ -659,6 +660,45 @@ describe('InternalAdminUsersService', () => {
     const result = await service.applyCouponByAdmin('user-1', 'save10');
 
     expect(result.discountAmount).toBe(10);
+  });
+
+  it('creates the FREE subscription on demand before an admin applies a coupon to a brand-new user', async () => {
+    let created = false;
+    (billingService.ensureSubscription as jest.Mock).mockImplementation(async () => {
+      created = true;
+    });
+    (prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: typeof prisma) => Promise<unknown>) => cb(prisma as typeof prisma));
+    (prisma.userSubscription.findUnique as jest.Mock).mockImplementation(async () => (created
+      ? { id: 'sub-new', userId: 'new-user', planId: 'plan-free', plan: { id: 'plan-free', price: { valueOf: () => 0 } } }
+      : null));
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+      id: 'coupon-1',
+      code: 'SAVE10',
+      isRevoked: false,
+      maxUses: null,
+      currentUses: 0,
+      expiresAt: null,
+      promotionId: 'promo-1',
+      promotion: {
+        id: 'promo-1',
+        name: '10 OFF',
+        status: PromotionStatus.ACTIVE,
+        discountType: DiscountType.FIXED_AMOUNT,
+        discountValue: { valueOf: () => 10 },
+      },
+    });
+    (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.couponRedemption.create as jest.Mock).mockResolvedValue({});
+    (prisma.coupon.update as jest.Mock).mockResolvedValue({});
+    (prisma.promotion.update as jest.Mock).mockResolvedValue({});
+
+    const result = await service.applyCouponByAdmin('new-user', 'save10');
+
+    expect(billingService.ensureSubscription).toHaveBeenCalledWith('new-user');
+    expect(result.couponCode).toBe('SAVE10');
+    expect(prisma.couponRedemption.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ userId: 'new-user', subscriptionId: 'sub-new' }),
+    });
   });
 
   it('throws 404 when applying coupon for non-existent subscription', async () => {

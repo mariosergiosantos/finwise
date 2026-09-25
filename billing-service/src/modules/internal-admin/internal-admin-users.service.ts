@@ -72,6 +72,9 @@ export class InternalAdminUsersService {
   async applyCouponByAdmin(userId: string, couponCode: string) {
     const normalizedCode = couponCode.trim().toUpperCase();
 
+    // Usuário recém-cadastrado ainda não tem a linha no billing (bug 2).
+    await billingService.ensureSubscription(userId);
+
     return prisma.$transaction(async (tx) => {
       const [subscription, coupon] = await Promise.all([
         tx.userSubscription.findUnique({

@@ -131,6 +131,34 @@ describe('Jornada admin: gestão de assinatura de usuário', () => {
     expect(res.statusCode).toBe(201);
     expect(res.json()).toMatchObject({ couponCode: 'ADMIN5', discountAmount: 5 });
   });
+
+  it('aplica cupom por admin em usuário sem assinatura prévia e cria a linha FREE', async () => {
+    const plans = await seedPlans(prisma);
+    const userId = randomUUID();
+    const promotion = await prisma.promotion.create({
+      data: {
+        name: 'AdminPromoNovo',
+        discountType: 'FIXED_AMOUNT',
+        discountValue: 5,
+        startsAt: new Date(Date.now() - 60_000),
+        status: 'ACTIVE',
+        isPublic: false,
+        createdByAdminId: '00000000-0000-0000-0000-000000000000',
+      },
+    });
+    await prisma.coupon.create({ data: { promotionId: promotion.id, code: 'ADMINNOVO' } });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/internal/admin/users/${userId}/subscription/coupon`,
+      headers: internalServiceHeader('admin-service'),
+      payload: { couponCode: 'ADMINNOVO' },
+    });
+
+    expect(res.statusCode).toBe(201);
+    const sub = await prisma.userSubscription.findUnique({ where: { userId } });
+    expect(sub).toMatchObject({ planId: plans.free, status: 'ACTIVE' });
+  });
 });
 
 describe('Jornada usuário: grupo familiar (toca auth-service via WireMock)', () => {

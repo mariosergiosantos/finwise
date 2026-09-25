@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { SubscriptionStatus } from '@prisma/client';
 import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { verifyServiceToken } from '../../middlewares/verify-service-token';
@@ -19,7 +20,7 @@ export async function internalSubscriptionsRoutes(app: FastifyInstance) {
           userId: z.string().uuid(),
           planType: z.enum(['FREE', 'PRO', 'FAMILY']),
           effectivePlanType: z.enum(['FREE', 'PRO', 'FAMILY']),
-          status: z.enum(['ACTIVE', 'TRIAL']),
+          status: z.nativeEnum(SubscriptionStatus),
           features: z.array(z.object({
             featureKey: z.string(),
             limit: z.number().nullable(),

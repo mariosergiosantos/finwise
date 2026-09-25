@@ -67,6 +67,24 @@ describe('Jornada interna: snapshot de features (consumido por outros serviços)
     });
     expect(res.statusCode).toBe(401);
   });
+
+  it('retorna snapshot PAST_DUE mantendo as features do plano (carência)', async () => {
+    const plans = await seedPlans(prisma);
+    const userId = randomUUID();
+    await prisma.userSubscription.create({
+      data: { userId, planId: plans.pro, status: 'PAST_DUE' },
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/internal/subscriptions/${userId}/features`,
+      headers: internalServiceHeader('core-finance-service'),
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ userId, planType: 'PRO', effectivePlanType: 'PRO', status: 'PAST_DUE' });
+    expect(res.json().features.length).toBeGreaterThan(0);
+  });
 });
 
 describe('Jornada admin: gestão de assinatura de usuário', () => {

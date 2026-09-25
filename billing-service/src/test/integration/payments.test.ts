@@ -431,6 +431,12 @@ describe('Jornada: billing real ligado', () => {
       expect(res.statusCode).toBe(200);
       const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
       expect(subscription?.status).toBe('PAST_DUE');
+
+      const me = await app.inject({ method: 'GET', url: '/subscriptions/me', headers: authHeader(user.token) });
+      expect(me.statusCode).toBe(200);
+      expect(me.json()).toMatchObject({ planType: 'PRO', effectivePlanType: 'PRO', status: 'PAST_DUE' });
+      // Carência: PAST_DUE mantém as features do plano.
+      expect(me.json().features.length).toBeGreaterThan(0);
     });
 
     it('subscription.canceled rebaixa o usuário para FREE', async () => {

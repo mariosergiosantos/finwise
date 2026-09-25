@@ -1,4 +1,4 @@
-import { PlanType } from '@prisma/client';
+import { PlanType, SubscriptionStatus } from '@prisma/client';
 import { z } from 'zod';
 
 const planFeatureInfoSchema = z.object({
@@ -32,7 +32,8 @@ export const subscriptionInfoSchema = z.object({
   planType: z.nativeEnum(PlanType),
   effectivePlanType: z.nativeEnum(PlanType),
   planName: z.string(),
-  status: z.enum(['ACTIVE', 'TRIAL']),
+  // Todos os status do Prisma: PAST_DUE (carência), CANCELED e INCOMPLETE também chegam aqui.
+  status: z.nativeEnum(SubscriptionStatus),
   features: z.array(planFeatureInfoSchema),
   hadTrial: z.boolean(),
   trialEndsAt: z.string().nullable(),

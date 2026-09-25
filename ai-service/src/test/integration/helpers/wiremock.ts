@@ -180,3 +180,37 @@ export async function stubBillingFailureForUser(baseUrl: string, userId: string)
 export async function stubAiInsightsResponse(baseUrl: string, marker: string, items: unknown): Promise<void> {
   await postMapping(baseUrl, aiGenerateMapping(marker, JSON.stringify(items)));
 }
+
+/** Consentimento só para `userId`; prioridade 1 vence o stub genérico (aiProcessing=true). */
+export async function stubConsentForUser(baseUrl: string, userId: string, aiProcessing: boolean): Promise<void> {
+  await postMapping(baseUrl, {
+    priority: 1,
+    request: { method: 'GET', urlPath: `/internal/users/${userId}/consent` },
+    response: {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+      jsonBody: {
+        userId,
+        consents: {
+          cookiesFunctional: true,
+          cookiesAnalytics: false,
+          marketingEmails: false,
+          aiProcessing,
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    },
+  });
+}
+
+export async function stubConsentFailureForUser(baseUrl: string, userId: string): Promise<void> {
+  await postMapping(baseUrl, {
+    priority: 1,
+    request: { method: 'GET', urlPath: `/internal/users/${userId}/consent` },
+    response: {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' },
+      jsonBody: { message: 'Service Unavailable' },
+    },
+  });
+}

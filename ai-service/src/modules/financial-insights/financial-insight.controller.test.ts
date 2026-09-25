@@ -91,6 +91,53 @@ describe('generateInsightsForUserHandler (POST /ai-insights/generate)', () => {
     });
   });
 
+  describe('consentimento de IA (bug 9)', () => {
+    beforeEach(() => hasFeatureAccess.mockResolvedValue(true));
+
+    it('responde 403 AI_PROCESSING_DISABLED quando aiProcessing é false', async () => {
+      getConsent.mockResolvedValue({ aiProcessing: false });
+      const reply = makeReply();
+
+      await generateInsightsForUserHandler(makePublicRequest(), reply);
+
+      expect(getConsent).toHaveBeenCalledWith(USER_ID);
+      expect(reply.status).toHaveBeenCalledWith(403);
+      expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({ code: 'AI_PROCESSING_DISABLED' }));
+      expect(getContext).not.toHaveBeenCalled();
+      expect(generate).not.toHaveBeenCalled();
+    });
+
+    it('responde 503 quando o auth-service falha', async () => {
+      getConsent.mockRejectedValue(new Error('auth down'));
+      const reply = makeReply();
+
+      await generateInsightsForUserHandler(makePublicRequest(), reply);
+
+      expect(reply.status).toHaveBeenCalledWith(503);
+      expect(generate).not.toHaveBeenCalled();
+    });
+
+    it('segue quando o usuário não tem registro de consentimento (null)', async () => {
+      getConsent.mockResolvedValue(null);
+      const reply = makeReply();
+
+      await generateInsightsForUserHandler(makePublicRequest(), reply);
+
+      expect(reply.status).toHaveBeenCalledWith(200);
+    });
+
+    it('checa o plano antes do consentimento (FREE sem consentimento recebe 402)', async () => {
+      hasFeatureAccess.mockResolvedValue(false);
+      getConsent.mockResolvedValue({ aiProcessing: false });
+      const reply = makeReply();
+
+      await generateInsightsForUserHandler(makePublicRequest(), reply);
+
+      expect(reply.status).toHaveBeenCalledWith(402);
+      expect(getConsent).not.toHaveBeenCalled();
+    });
+  });
+
   describe('resposta inválida da IA (bug 11)', () => {
     beforeEach(() => hasFeatureAccess.mockResolvedValue(true));
 

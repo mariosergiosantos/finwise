@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { enforceAiConsent } from '../../lib/ai-consent';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { coreFinanceServiceClient } from '../../lib/core-finance-service.client';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
@@ -50,6 +51,11 @@ export async function generateInsightsForUserHandler(request: FastifyRequest, re
 
   if (!hasAccess) {
     return reply.status(402).send({ message: 'Insights de IA disponíveis apenas nos planos Pro e Família.' });
+  }
+
+  // LGPD: sem consentimento aiProcessing nenhum dado do usuário vai para a IA (bug 9).
+  if (!(await enforceAiConsent(request, reply, userId))) {
+    return reply;
   }
 
   try {

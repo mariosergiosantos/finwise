@@ -3,11 +3,18 @@ import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
 import { internalServiceHeader, bearerHeader, TEST_USER_ID } from './helpers/auth';
-import { stubAiInsightsResponse, stubBillingFailureForUser, stubBillingFeaturesForUser } from './helpers/wiremock';
+import {
+  stubAiInsightsResponse,
+  stubBillingFailureForUser,
+  stubBillingFeaturesForUser,
+  stubConsentFailureForUser,
+  stubConsentForUser,
+} from './helpers/wiremock';
 
 // Todos os serviços externos apontam para o mesmo WireMock (.env.integration).
 const BILLING = process.env.BILLING_SERVICE_URL!;
 const AI = process.env.OLLAMA_HOST!;
+const AUTH = process.env.AUTH_SERVICE_URL!;
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -155,5 +162,37 @@ describe('Jornada: resposta da IA fora do contrato (bug 11)', () => {
     expect(res.statusCode).toBe(502);
     expect(res.json()).toEqual({ message: 'A IA devolveu uma resposta inválida. Tente novamente.' });
     expect(await prisma.financialInsight.count({ where: { userId: TEST_USER_ID } })).toBe(0);
+  });
+});
+
+describe('Jornada: consentimento de IA nos insights públicos (bug 9)', () => {
+  it('responde 403 AI_PROCESSING_DISABLED quando o usuário não consentiu', async () => {
+    const userId = randomUUID();
+    await stubConsentForUser(AUTH, userId, false);
+
+    const res = await app.inject({ method: 'POST', url: '/ai-insights/generate', headers: bearerHeader(app, userId) });
+
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toMatchObject({ code: 'AI_PROCESSING_DISABLED' });
+    expect(await prisma.financialInsight.count({ where: { userId } })).toBe(0);
+  });
+
+  it('responde 503 quando o auth-service falha', async () => {
+    const userId = randomUUID();
+    await stubConsentFailureForUser(AUTH, userId);
+
+    const res = await app.inject({ method: 'POST', url: '/ai-insights/generate', headers: bearerHeader(app, userId) });
+
+    expect(res.statusCode).toBe(503);
+  });
+
+  it('plano sem a feature responde 402 antes de olhar o consentimento', async () => {
+    const userId = randomUUID();
+    await stubBillingFeaturesForUser(BILLING, userId, []);
+    await stubConsentForUser(AUTH, userId, false);
+
+    const res = await app.inject({ method: 'POST', url: '/ai-insights/generate', headers: bearerHeader(app, userId) });
+
+    expect(res.statusCode).toBe(402);
   });
 });

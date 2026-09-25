@@ -17,6 +17,7 @@ const FEATURE_CATALOG = [
   { id: 'f0000000-0000-4000-8000-000000000006', key: 'family_members', label: 'Membros da família', type: 'LIMIT' as const, unit: 'membros', sortOrder: 6 },
   { id: 'f0000000-0000-4000-8000-000000000007', key: 'accounts_active', label: 'Contas ativas', type: 'LIMIT' as const, unit: 'contas', sortOrder: 7 },
   { id: 'f0000000-0000-4000-8000-000000000008', key: 'goals_active', label: 'Metas ativas', type: 'LIMIT' as const, unit: 'metas', sortOrder: 8 },
+  { id: 'f0000000-0000-4000-8000-000000000009', key: 'wealth_management', label: 'Investimentos e financiamentos', type: 'BOOLEAN' as const, unit: null, sortOrder: 9 },
 ];
 
 async function seedFeatureCatalog() {
@@ -149,6 +150,7 @@ async function main() {
       { key: 'advanced_analytics', limit: null },
       { key: 'accounts_active', limit: null },
       { key: 'goals_active', limit: null },
+      { key: 'wealth_management', limit: null },
     ],
   });
 
@@ -183,6 +185,7 @@ async function main() {
       { key: 'advanced_analytics', limit: null },
       { key: 'accounts_active', limit: null },
       { key: 'goals_active', limit: null },
+      { key: 'wealth_management', limit: null },
       { key: 'family_members', limit: 4 },
     ],
   });

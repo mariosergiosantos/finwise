@@ -3,10 +3,11 @@ import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
 import { internalServiceHeader, bearerHeader, TEST_USER_ID } from './helpers/auth';
-import { stubBillingFailureForUser, stubBillingFeaturesForUser } from './helpers/wiremock';
+import { stubAiInsightsResponse, stubBillingFailureForUser, stubBillingFeaturesForUser } from './helpers/wiremock';
 
 // Todos os serviços externos apontam para o mesmo WireMock (.env.integration).
 const BILLING = process.env.BILLING_SERVICE_URL!;
+const AI = process.env.OLLAMA_HOST!;
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -119,5 +120,40 @@ describe('Jornada: gate de plano dos insights pelo billing (bug 7)', () => {
     const res = await app.inject({ method: 'POST', url: '/ai-insights/generate', headers: bearerHeader(app, userId) });
 
     expect(res.statusCode).toBe(503);
+  });
+});
+
+describe('Jornada: resposta da IA fora do contrato (bug 11)', () => {
+  it('normaliza type desconhecido para tip e responde 200', async () => {
+    const marker = `bug11-normaliza-${randomUUID()}`;
+    await stubAiInsightsResponse(AI, marker, [
+      { title: 'Atencao', description: 'Gasto alto no mes.', savingsAmount: 0, type: 'warning' },
+    ]);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/internal/financial-insights',
+      headers: internalServiceHeader(),
+      payload: { userId: TEST_USER_ID, context: { marker } },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().insights).toEqual([expect.objectContaining({ title: 'Atencao', type: 'tip' })]);
+  });
+
+  it('responde 502 quando nenhum item da IA é válido, sem gravar nada', async () => {
+    const marker = `bug11-invalido-${randomUUID()}`;
+    await stubAiInsightsResponse(AI, marker, [{ title: '', description: '' }, { foo: 'bar' }]);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/internal/financial-insights',
+      headers: internalServiceHeader(),
+      payload: { userId: TEST_USER_ID, context: { marker } },
+    });
+
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toEqual({ message: 'A IA devolveu uma resposta inválida. Tente novamente.' });
+    expect(await prisma.financialInsight.count({ where: { userId: TEST_USER_ID } })).toBe(0);
   });
 });

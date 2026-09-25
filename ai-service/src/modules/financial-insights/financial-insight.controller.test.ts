@@ -18,6 +18,7 @@ import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { coreFinanceServiceClient } from '../../lib/core-finance-service.client';
 import { generateInsightsForUserHandler } from './financial-insight.controller';
+import { InvalidAiResponseError } from './financial-insight.errors';
 import { financialInsightsService } from './financial-insight.service';
 
 const hasFeatureAccess = billingFeatureGateClient.hasFeatureAccess as jest.Mock;
@@ -87,6 +88,30 @@ describe('generateInsightsForUserHandler (POST /ai-insights/generate)', () => {
       expect(reply.send).toHaveBeenCalledWith({ message: 'Não foi possível verificar o seu plano. Tente novamente.' });
       expect(request.log.error).toHaveBeenCalled();
       expect(generate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resposta inválida da IA (bug 11)', () => {
+    beforeEach(() => hasFeatureAccess.mockResolvedValue(true));
+
+    it('responde 502 com mensagem própria quando a IA devolve resposta fora do contrato', async () => {
+      generate.mockRejectedValue(new InvalidAiResponseError('nenhum item válido'));
+      const reply = makeReply();
+
+      await generateInsightsForUserHandler(makePublicRequest(), reply);
+
+      expect(reply.status).toHaveBeenCalledWith(502);
+      expect(reply.send).toHaveBeenCalledWith({ message: 'A IA devolveu uma resposta inválida. Tente novamente.' });
+    });
+
+    it('mantém 500 para outras falhas', async () => {
+      generate.mockRejectedValue(new Error('Gemini e Ollama indisponíveis'));
+      const reply = makeReply();
+
+      await generateInsightsForUserHandler(makePublicRequest(), reply);
+
+      expect(reply.status).toHaveBeenCalledWith(500);
+      expect(reply.send).toHaveBeenCalledWith({ message: 'Erro ao gerar insights financeiros.' });
     });
   });
 });

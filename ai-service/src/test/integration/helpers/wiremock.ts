@@ -171,3 +171,12 @@ export async function stubBillingFailureForUser(baseUrl: string, userId: string)
     },
   });
 }
+
+/**
+ * Resposta da IA (ollama /api/generate) para prompts que contenham `marker`.
+ * Mesma prioridade do stub padrão de insights; o WireMock desempata pelo mapping
+ * mais recente, e o marcador único no `context` garante que só o teste dono o use.
+ */
+export async function stubAiInsightsResponse(baseUrl: string, marker: string, items: unknown): Promise<void> {
+  await postMapping(baseUrl, aiGenerateMapping(marker, JSON.stringify(items)));
+}

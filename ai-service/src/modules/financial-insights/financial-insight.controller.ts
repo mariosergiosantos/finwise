@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { coreFinanceServiceClient } from '../../lib/core-finance-service.client';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
+import { InvalidAiResponseError } from './financial-insight.errors';
 import type { GenerateFinancialInsightsRequest } from './financial-insight.schema';
 import { financialInsightsService } from './financial-insight.service';
 
@@ -56,6 +57,10 @@ export async function generateInsightsForUserHandler(request: FastifyRequest, re
     const insights = await financialInsightsService.generate(userId, context as unknown as Record<string, unknown>);
     return reply.status(200).send(insights);
   } catch (err) {
+    if (err instanceof InvalidAiResponseError) {
+      request.log.warn({ err, userId }, 'AI returned an invalid insights response');
+      return reply.status(502).send({ message: err.message });
+    }
     request.log.error({ err, userId }, 'Failed to generate AI insights');
     return reply.status(500).send({ message: 'Erro ao gerar insights financeiros.' });
   }

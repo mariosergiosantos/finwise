@@ -8,11 +8,14 @@ export interface SubscriptionFeatureInfo {
   limit: number | null;
 }
 
+/** Espelha o enum SubscriptionStatus do billing-service. PAST_DUE é carência: mantém as features. */
+export type SubscriptionStatus = 'ACTIVE' | 'TRIAL' | 'PAST_DUE' | 'CANCELED' | 'INCOMPLETE';
+
 export interface SubscriptionSnapshot {
   userId: string;
   planType: 'FREE' | 'PRO' | 'FAMILY';
   effectivePlanType: 'FREE' | 'PRO' | 'FAMILY';
-  status: 'ACTIVE' | 'TRIAL';
+  status: SubscriptionStatus;
   features: SubscriptionFeatureInfo[];
   generatedAt: string;
 }

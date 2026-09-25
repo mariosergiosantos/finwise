@@ -17,7 +17,7 @@ jest.mock('./internal-jwt', () => ({
 import { redis } from './redis';
 import { getLogContext } from './logger-instance';
 import { signInternalToken } from './internal-jwt';
-import { BillingFeatureGateClient } from './billing-service.client';
+import { BillingFeatureGateClient, type SubscriptionSnapshot } from './billing-service.client';
 
 const client = new BillingFeatureGateClient();
 const snapshot = {
@@ -109,6 +109,23 @@ describe('BillingFeatureGateClient', () => {
       (redis.get as jest.Mock).mockResolvedValue(null);
       (global.fetch as jest.Mock).mockResolvedValue({ ok: false, status: 500 });
       await expect(client.getFamilyMembership('user-1')).rejects.toThrow('family lookup failed with status 500');
+    });
+  });
+
+  describe('status da assinatura', () => {
+    it('mantém as features de uma assinatura em atraso (PAST_DUE é carência)', async () => {
+      const pastDue: SubscriptionSnapshot = {
+        userId: 'user-1',
+        planType: 'PRO',
+        effectivePlanType: 'PRO',
+        status: 'PAST_DUE',
+        features: [{ featureKey: 'ai_categorization', limit: null }],
+        generatedAt: '2026-09-24T00:00:00.000Z',
+      };
+      (redis.get as jest.Mock).mockResolvedValue(null);
+      (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => pastDue });
+
+      await expect(client.hasFeatureAccess('user-1', 'ai_categorization')).resolves.toBe(true);
     });
   });
 

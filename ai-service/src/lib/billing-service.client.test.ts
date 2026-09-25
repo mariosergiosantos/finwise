@@ -16,7 +16,7 @@ jest.mock('./redis', () => ({
 }));
 
 import { redis } from './redis';
-import { BillingFeatureGateClient } from './billing-service.client';
+import { BillingFeatureGateClient, type SubscriptionSnapshot } from './billing-service.client';
 import { runWithLogContext } from './logger-instance';
 
 describe('BillingFeatureGateClient', () => {
@@ -79,6 +79,20 @@ describe('BillingFeatureGateClient', () => {
       'EX',
       300,
     );
+  });
+
+  it('keeps feature access for a PAST_DUE subscription (grace period)', async () => {
+    const pastDue: SubscriptionSnapshot = {
+      userId: 'user-1',
+      planType: 'PRO',
+      effectivePlanType: 'PRO',
+      status: 'PAST_DUE',
+      features: [{ featureKey: 'ai_categorization', limit: null }],
+      generatedAt: '2026-09-24T00:00:00.000Z',
+    };
+    fetchMock.mockResolvedValue({ ok: true, json: async () => pastDue });
+
+    await expect(client.hasFeatureAccess('user-1', 'ai_categorization')).resolves.toBe(true);
   });
 
   it('throws when billing-service returns an error', async () => {

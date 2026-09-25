@@ -1,7 +1,9 @@
+import type { SubscriptionStatus } from '../../../modules/auth/plan.types';
+
 export type BillingSnapshotStub = {
   planType: 'FREE' | 'PRO' | 'FAMILY';
   effectivePlanType: 'FREE' | 'PRO' | 'FAMILY';
-  status: 'ACTIVE' | 'TRIAL';
+  status: SubscriptionStatus;
   features: Array<{ featureKey: string; limit: number | null }>;
 };
 

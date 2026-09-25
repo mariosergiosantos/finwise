@@ -1,3 +1,5 @@
+import type { SubscriptionStatus } from '../../../lib/billing-service.client';
+
 /**
  * Helpers para programar o WireMock que faz o papel dos tres vizinhos HTTP do
  * core-finance-service (billing, auth e ai). Todos apontam para a mesma base URL.
@@ -12,7 +14,7 @@ export type SubscriptionSnapshot = {
   userId: string;
   planType: 'FREE' | 'PRO' | 'FAMILY';
   effectivePlanType: 'FREE' | 'PRO' | 'FAMILY';
-  status: 'ACTIVE' | 'TRIAL';
+  status: SubscriptionStatus;
   features: SubscriptionFeatureInfo[];
   generatedAt: string;
 };

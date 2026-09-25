@@ -1,7 +1,8 @@
 export const planTypes = ['FREE', 'PRO', 'FAMILY'] as const;
 export type PlanType = (typeof planTypes)[number];
 
-export const subscriptionStatuses = ['ACTIVE', 'TRIAL'] as const;
+// Espelha o enum SubscriptionStatus do billing-service. PAST_DUE é carência: mantém o plano.
+export const subscriptionStatuses = ['ACTIVE', 'TRIAL', 'PAST_DUE', 'CANCELED', 'INCOMPLETE'] as const;
 export type SubscriptionStatus = (typeof subscriptionStatuses)[number];
 
 export type PlanFeatureInfo = {

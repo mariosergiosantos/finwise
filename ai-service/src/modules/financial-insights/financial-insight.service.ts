@@ -1,9 +1,14 @@
-import { z } from 'zod';
 import { aiAdapter } from '../../lib/ai-adapter';
 import { prisma } from '../../lib/prisma';
-import { financialInsightItemSchema } from './financial-insight.schema';
+import { InvalidAiResponseError } from './financial-insight.errors';
+import {
+  FINANCIAL_INSIGHT_TYPES,
+  financialInsightItemSchema,
+  type FinancialInsightItem,
+} from './financial-insight.schema';
 
-const aiInsightArraySchema = z.array(financialInsightItemSchema).min(1).max(4);
+const MAX_INSIGHTS = 4;
+const ALLOWED_TYPES = FINANCIAL_INSIGHT_TYPES.map((type) => `"${type}"`).join(', ');
 
 export class FinancialInsightsService {
   async generate(userId: string, context: Record<string, unknown>) {
@@ -14,27 +19,27 @@ export class FinancialInsightsService {
       Com base nesses dados, gere de 2 a 4 insights financeiros curtos e impactantes para ajudar o usuario a melhorar sua vida financeira.
       O seu objetivo e ser didatico e pratico.
 
+      Regras de cada item:
+      - "title": texto curto, maximo 40 caracteres.
+      - "description": explicacao do insight e dica pratica, maximo 140 caracteres.
+      - "savingsAmount": numero maior ou igual a 0 (economia estimada em reais; use 0 se nao houver).
+      - "type": exatamente um destes valores: ${ALLOWED_TYPES}.
+        Use "saving" para economia possivel, "alert" para risco ou gasto fora do padrao e "tip" para dica geral.
+
       Retorne APENAS um JSON no formato de lista abaixo, sem texto adicional:
       [{
-        "title": "Titulo curto (maximo 40 caracteres)",
-        "description": "Explicacao do insight e dica pratica (maximo 140 caracteres)",
+        "title": "Titulo curto",
+        "description": "Explicacao do insight e dica pratica",
         "savingsAmount": 0,
-        "type": "saving"
+        "type": "tip"
       }]
     `;
 
     const { text: responseText, provider, durationMs } = await aiAdapter.generate(prompt, { format: 'json' });
-    console.info(`[FinancialInsights] Gerado | provider=${provider} durationMs=${durationMs} userId=${userId}`);
-
-    const jsonContent = responseText.replace(/```json|```/g, '').trim();
-    const jsonStart = jsonContent.indexOf('[');
-    const jsonEnd = jsonContent.lastIndexOf(']');
-
-    if (jsonStart === -1 || jsonEnd === -1) {
-      throw new Error('IA não retornou array JSON válido para insights financeiros');
-    }
-
-    const insights = aiInsightArraySchema.parse(JSON.parse(jsonContent.substring(jsonStart, jsonEnd + 1)));
+    const { insights, discarded } = parseAiInsights(responseText);
+    console.info(
+      `[FinancialInsights] Gerado | provider=${provider} durationMs=${durationMs} userId=${userId} itens=${insights.length} descartados=${discarded}`,
+    );
 
     await prisma.financialInsight.deleteMany({ where: { userId } });
 
@@ -60,6 +65,42 @@ export class FinancialInsightsService {
       orderBy: { createdAt: 'desc' },
     });
   }
+}
+
+/**
+ * JSON de IA não é confiável: extrai o array, valida item a item e descarta o que
+ * não cumpre o contrato. Só falha (InvalidAiResponseError) se não sobrar nenhum item.
+ */
+function parseAiInsights(responseText: string): { insights: FinancialInsightItem[]; discarded: number } {
+  const jsonContent = responseText.replace(/```json|```/g, '').trim();
+  const jsonStart = jsonContent.indexOf('[');
+  const jsonEnd = jsonContent.lastIndexOf(']');
+
+  if (jsonStart === -1 || jsonEnd === -1) {
+    throw new InvalidAiResponseError('resposta sem array JSON');
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonContent.substring(jsonStart, jsonEnd + 1));
+  } catch {
+    throw new InvalidAiResponseError('array JSON malformado');
+  }
+
+  if (!Array.isArray(parsed)) {
+    throw new InvalidAiResponseError('resposta não é um array');
+  }
+
+  const valid = parsed.flatMap((item) => {
+    const result = financialInsightItemSchema.safeParse(item);
+    return result.success ? [result.data] : [];
+  });
+
+  if (valid.length === 0) {
+    throw new InvalidAiResponseError('nenhum item válido');
+  }
+
+  return { insights: valid.slice(0, MAX_INSIGHTS), discarded: parsed.length - valid.length };
 }
 
 export const financialInsightsService = new FinancialInsightsService();

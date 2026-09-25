@@ -465,6 +465,41 @@ describe('Jornada: billing real ligado', () => {
       expect(me.json()).toMatchObject({ planType: 'FREE', effectivePlanType: 'FREE' });
     });
 
+    it('subscription.canceled de uma assinatura antiga (reentrega fora de ordem) não derruba a assinatura atual (C6.1)', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      // O usuário já trocou sub_old por sub_new (voltou para FREE e assinou de novo) antes do
+      // customer.subscription.deleted de sub_old chegar — o Stripe não garante ordem e reenvia
+      // por até 3 dias.
+      await prisma.userSubscription.create({
+        data: { userId: user.userId, planId: plans.pro, status: 'ACTIVE', provider: 'stripe', providerSubscriptionId: 'sub_new' },
+      });
+
+      const rawBody = JSON.stringify({
+        id: 'evt_canceled_old_1',
+        type: 'customer.subscription.deleted',
+        data: { object: { id: 'sub_old', metadata: { userId: user.userId } } },
+      });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/webhooks/payments',
+        headers: { 'content-type': 'application/json', 'stripe-signature': signStripeWebhook(rawBody) },
+        payload: rawBody,
+      });
+
+      expect(res.statusCode).toBe(200);
+
+      const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+      expect(subscription).toMatchObject({ planId: plans.pro, providerSubscriptionId: 'sub_new' });
+
+      const me = await app.inject({ method: 'GET', url: '/subscriptions/me', headers: authHeader(user.token) });
+      expect(me.json()).toMatchObject({ planType: 'PRO', effectivePlanType: 'PRO' });
+
+      const event = await prisma.paymentEvent.findFirst({ where: { providerEventId: 'evt_canceled_old_1' } });
+      expect(event?.status).toBe('PROCESSED');
+    });
+
     it('invoice.paid no formato atual do Stripe (metadata em parent.subscription_details) registra a fatura', async () => {
       const plans = await seedPlans(prisma);
       const user = makeUser(app);

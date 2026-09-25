@@ -2,6 +2,7 @@ import Redis from 'ioredis';
 import { randomUUID } from 'crypto';
 import { getInternalUserConsent } from '../lib/auth-service.client';
 import { billingFeatureGateClient } from '../lib/billing-service.client';
+import { FEATURE_KEYS } from '../lib/feature-keys';
 import { createServiceLogger, getLogContext, runWithLogContextAsync } from '../lib/logger-instance';
 import { categorizationService } from '../modules/categorization/categorization.service';
 import { env } from '../config/env';
@@ -123,7 +124,7 @@ async function processCategorizationMessageInContext(
     }
 
     try {
-      const hasAccess = await billingFeatureGateClient.hasFeatureAccess(userId, 'ai_categorization');
+      const hasAccess = await billingFeatureGateClient.hasFeatureAccess(userId, FEATURE_KEYS.AI_CATEGORIZATION);
       if (!hasAccess) {
         await publishResult(requestId, userId, [], 'AI categorization not available on current plan.');
         await redis.xack(STREAM_IN, CONSUMER_GROUP, messageId);

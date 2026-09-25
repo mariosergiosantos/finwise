@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
+import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { categorizationService } from './categorization.service';
 import type { CategorizeSyncRequest, ExtractRequest } from './categorization.schema';
 
@@ -17,7 +18,7 @@ export async function categorizeSyncHandler(
 
   // 1. Verificar feature gate AI_CATEGORIZATION
   try {
-    const hasAccess = await billingFeatureGateClient.hasFeatureAccess(userId, 'ai_categorization');
+    const hasAccess = await billingFeatureGateClient.hasFeatureAccess(userId, FEATURE_KEYS.AI_CATEGORIZATION);
     if (!hasAccess) {
       return reply.status(402).send({ message: 'AI categorization not available on current plan.' });
     }

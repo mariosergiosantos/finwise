@@ -1330,5 +1330,23 @@ describe('BillingService', () => {
         reason: 'Plano Família não disponível.',
       });
     });
+
+    it('rejects a FAMILY trial for a user who is already an active member of another family group', async () => {
+      const ensureGroup = jest.spyOn(service, 'ensureFamilyGroup').mockResolvedValue({} as never);
+      (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue({
+        userId: 'owner-1',
+        familyGroupId: 'group-other',
+        status: FamilyMemberStatus.ACTIVE,
+      });
+      mockPlans({ id: 'plan-family', type: PlanType.FAMILY, name: 'Família', isActive: true });
+
+      await expect(service.activateTrial('owner-1', PlanType.FAMILY)).resolves.toEqual({
+        success: false,
+        reason: 'Saia do grupo familiar do qual você participa antes de ativar o trial Família.',
+      });
+      expect(prisma.userSubscription.update).not.toHaveBeenCalled();
+      expect(ensureGroup).not.toHaveBeenCalled();
+      expect(prisma.familyGroup.upsert).not.toHaveBeenCalled();
+    });
   });
 });

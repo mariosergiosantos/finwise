@@ -214,6 +214,31 @@ describe('Jornada usuário: ciclo completo do grupo familiar', () => {
     expect(ownerView.json().group).toMatchObject({ isActive: false });
   });
 
+  it('membro ativo de outro grupo nao ativa trial Familia (bug 10)', async () => {
+    const setup = await setupFamilyOwnerAndInvitee();
+    const memberId = await invite(setup);
+    const accept = await app.inject({
+      method: 'POST',
+      url: `/subscriptions/family/accept/${memberId}`,
+      headers: authHeader(setup.invitee.token),
+    });
+    expect(accept.statusCode).toBe(200);
+
+    const trial = await app.inject({
+      method: 'POST',
+      url: '/subscriptions/trial',
+      headers: authHeader(setup.invitee.token),
+      payload: { planType: 'FAMILY' },
+    });
+    expect(trial.statusCode).toBe(409);
+    expect(trial.json()).toEqual({
+      message: 'Saia do grupo familiar do qual você participa antes de ativar o trial Família.',
+    });
+
+    const sub = await prisma.userSubscription.findUnique({ where: { userId: setup.invitee.userId } });
+    expect(sub?.hadTrial).toBe(false);
+  });
+
   it('sem grupo: sair retorna 404, grupo é null e o endpoint interno exige service token', async () => {
     await seedPlans(prisma);
     const user = makeUser(app);

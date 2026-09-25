@@ -232,6 +232,20 @@ export class BillingService {
       return { success: false, reason: 'O período de trial já foi utilizado.' };
     }
 
+    // Membro ativo de outro grupo não pode virar dono de um grupo Família pelo trial: ele
+    // não consegue convidar ninguém para o grupo novo enquanto estiver preso no outro (mesma
+    // regra de `inviteFamilyMember`), então o trial ficaria consumido à toa.
+    if (planType === PlanType.FAMILY) {
+      const membership = await prisma.familyMember.findUnique({ where: { userId } });
+
+      if (membership?.status === FamilyMemberStatus.ACTIVE) {
+        return {
+          success: false,
+          reason: 'Saia do grupo familiar do qual você participa antes de ativar o trial Família.',
+        };
+      }
+    }
+
     const planLabel = TRIAL_PLAN_LABEL[planType];
     const plan = await prisma.plan.findUnique({ where: { type: planType } });
 

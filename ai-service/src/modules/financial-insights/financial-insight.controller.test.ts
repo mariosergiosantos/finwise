@@ -17,7 +17,11 @@ jest.mock('./financial-insight.service', () => ({
 import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { coreFinanceServiceClient } from '../../lib/core-finance-service.client';
-import { generateFinancialInsightsHandler, generateInsightsForUserHandler } from './financial-insight.controller';
+import {
+  generateFinancialInsightsHandler,
+  generateInsightsForUserHandler,
+  getFinancialInsightsHandler,
+} from './financial-insight.controller';
 import { InvalidAiResponseError } from './financial-insight.errors';
 import { financialInsightsService } from './financial-insight.service';
 
@@ -25,6 +29,7 @@ const hasFeatureAccess = billingFeatureGateClient.hasFeatureAccess as jest.Mock;
 const getConsent = getInternalUserConsent as jest.Mock;
 const getContext = coreFinanceServiceClient.getAnalyticsContext as jest.Mock;
 const generate = financialInsightsService.generate as jest.Mock;
+const getRecent = financialInsightsService.getRecent as jest.Mock;
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const CONTEXT = { summary: {}, subscriptions: [], budgets_variance: [], recent_transactions: [] };
@@ -216,6 +221,47 @@ describe('generateFinancialInsightsHandler (POST /internal/financial-insights)',
 
     expect(getConsent).toHaveBeenCalledWith(USER_ID);
     expect(generate).toHaveBeenCalledWith(USER_ID, { summary: { totalIncome: 5000 } });
+    expect(reply.status).toHaveBeenCalledWith(200);
+    expect(reply.send).toHaveBeenCalledWith({ insights: GENERATED });
+  });
+});
+
+function makeInternalQueryRequest(query: unknown) {
+  return { query, log: { error: jest.fn(), warn: jest.fn(), info: jest.fn() } } as any;
+}
+
+describe('getFinancialInsightsHandler (GET /internal/financial-insights) — bug 15', () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+  });
+
+  it('responde 400 sem userId e não chama o service', async () => {
+    const reply = makeReply();
+
+    await getFinancialInsightsHandler(makeInternalQueryRequest({}), reply);
+
+    expect(reply.status).toHaveBeenCalledWith(400);
+    expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({ message: 'Validation Error' }));
+    expect(getRecent).not.toHaveBeenCalled();
+  });
+
+  it('responde 400 quando userId não é UUID', async () => {
+    const reply = makeReply();
+
+    await getFinancialInsightsHandler(makeInternalQueryRequest({ userId: 'not-a-uuid' }), reply);
+
+    expect(reply.status).toHaveBeenCalledWith(400);
+    expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({ message: 'Validation Error' }));
+    expect(getRecent).not.toHaveBeenCalled();
+  });
+
+  it('devolve os insights do usuário quando userId é um UUID válido', async () => {
+    const reply = makeReply();
+    getRecent.mockResolvedValue(GENERATED);
+
+    await getFinancialInsightsHandler(makeInternalQueryRequest({ userId: USER_ID }), reply);
+
+    expect(getRecent).toHaveBeenCalledWith(USER_ID);
     expect(reply.status).toHaveBeenCalledWith(200);
     expect(reply.send).toHaveBeenCalledWith({ insights: GENERATED });
   });

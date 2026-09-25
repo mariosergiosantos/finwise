@@ -225,3 +225,60 @@ describe('Jornada: insights internos exigem userId e consentimento (bug 9)', () 
     expect(await prisma.financialInsight.count({ where: { userId } })).toBe(0);
   });
 });
+
+describe('Jornada: GET /internal/financial-insights exige userId válido (bug 15)', () => {
+  it('responde 400 sem userId, sem vazar insights de outros usuários', async () => {
+    const userA = randomUUID();
+    const userB = randomUUID();
+
+    await app.inject({
+      method: 'POST',
+      url: '/internal/financial-insights',
+      headers: internalServiceHeader(),
+      payload: { userId: userA, context: { marker: `bug15-a-${userA}` } },
+    });
+    await app.inject({
+      method: 'POST',
+      url: '/internal/financial-insights',
+      headers: internalServiceHeader(),
+      payload: { userId: userB, context: { marker: `bug15-b-${userB}` } },
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/internal/financial-insights',
+      headers: internalServiceHeader(),
+    });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('com userId de A, devolve só os insights de A, nunca os de B', async () => {
+    const userA = randomUUID();
+    const userB = randomUUID();
+
+    await app.inject({
+      method: 'POST',
+      url: '/internal/financial-insights',
+      headers: internalServiceHeader(),
+      payload: { userId: userA, context: { marker: `bug15-a-${userA}` } },
+    });
+    await app.inject({
+      method: 'POST',
+      url: '/internal/financial-insights',
+      headers: internalServiceHeader(),
+      payload: { userId: userB, context: { marker: `bug15-b-${userB}` } },
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/internal/financial-insights?userId=${userA}`,
+      headers: internalServiceHeader(),
+    });
+
+    expect(res.statusCode).toBe(200);
+    const insights = res.json().insights;
+    expect(insights.length).toBeGreaterThanOrEqual(1);
+    expect(insights.every((i: { userId: string }) => i.userId === userA)).toBe(true);
+  });
+});

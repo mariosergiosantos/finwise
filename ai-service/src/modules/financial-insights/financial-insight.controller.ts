@@ -6,6 +6,7 @@ import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { InvalidAiResponseError } from './financial-insight.errors';
 import {
   generateFinancialInsightsRequestSchema,
+  getFinancialInsightsQuerySchema,
   type GenerateFinancialInsightsRequest,
 } from './financial-insight.schema';
 import { financialInsightsService } from './financial-insight.service';
@@ -32,10 +33,17 @@ export async function generateFinancialInsightsHandler(
 }
 
 export async function getFinancialInsightsHandler(
-  request: FastifyRequest<{ Querystring: { userId: string } }>,
+  request: FastifyRequest<{ Querystring: { userId?: string } }>,
   reply: FastifyReply,
 ) {
-  const { userId } = request.query;
+  // Sem validação aqui, request.query.userId chegaria undefined e o Prisma ignoraria
+  // o filtro `where: { userId }`, devolvendo os insights de todos os usuários (bug 15).
+  const parsed = getFinancialInsightsQuerySchema.safeParse(request.query);
+  if (!parsed.success) {
+    return reply.status(400).send({ message: 'Validation Error', errors: parsed.error.issues });
+  }
+
+  const { userId } = parsed.data;
   const insights = await financialInsightsService.getRecent(userId);
   return reply.status(200).send({ insights });
 }

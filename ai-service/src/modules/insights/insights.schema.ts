@@ -16,5 +16,12 @@ export const insightResponseSchema = z.object({
   expiresAt: z.string().nullable().optional(),
 });
 
+export const getInsightsQuerySchema = z.object({
+  userId: z.string().uuid(),
+  type: z.string().optional(),
+  limit: z.coerce.number().int().positive().optional(),
+});
+
 export type InsightRequest = z.infer<typeof insightRequestSchema>;
 export type InsightResponse = z.infer<typeof insightResponseSchema>;
+export type GetInsightsQuery = z.infer<typeof getInsightsQuerySchema>;

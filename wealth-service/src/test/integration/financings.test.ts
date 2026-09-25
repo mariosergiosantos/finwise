@@ -4,8 +4,10 @@ import {
   resetIntegrationDatabase,
   startIntegrationRuntime,
   stopIntegrationRuntime,
+  WIREMOCK_URL,
 } from './helpers/runtime';
-import { authHeader, makeUser } from './helpers/auth';
+import { authHeader, makeProUser } from './helpers/auth';
+import { resetWiremock } from './helpers/wiremock';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -20,6 +22,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetIntegrationDatabase(prisma);
+  await resetWiremock(WIREMOCK_URL);
 });
 
 function financingPayload(overrides: Record<string, unknown> = {}) {
@@ -47,7 +50,7 @@ describe('Jornada: autenticacao de financiamentos', () => {
 
 describe('Jornada: CRUD de financiamento', () => {
   it('cria, busca, lista, atualiza e exclui', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
 
     const created = await app.inject({
       method: 'POST',
@@ -104,7 +107,7 @@ describe('Jornada: CRUD de financiamento', () => {
   });
 
   it('rejeita corpo invalido (total_amount ausente) com 400', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     const res = await app.inject({
       method: 'POST',
       url: '/financings',
@@ -117,7 +120,7 @@ describe('Jornada: CRUD de financiamento', () => {
 
 describe('Jornada: pagamento de parcela', () => {
   it('paga parcela, reduz saldo devedor e incrementa parcelas pagas', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     const created = await app.inject({
       method: 'POST',
       url: '/financings',
@@ -145,7 +148,7 @@ describe('Jornada: pagamento de parcela', () => {
   });
 
   it('marca como paid_off ao quitar a ultima parcela', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     const created = await app.inject({
       method: 'POST',
       url: '/financings',
@@ -182,8 +185,8 @@ describe('Jornada: pagamento de parcela', () => {
   });
 
   it('retorna 404 ao pagar parcela de financiamento de outro usuario', async () => {
-    const owner = makeUser(app);
-    const other = makeUser(app);
+    const owner = await makeProUser(app);
+    const other = await makeProUser(app);
     const created = await app.inject({
       method: 'POST',
       url: '/financings',
@@ -203,7 +206,7 @@ describe('Jornada: pagamento de parcela', () => {
 
 describe('Jornada: filtros e resumo de financiamentos', () => {
   it('filtra por status e agrega resumo de ativos', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     await app.inject({
       method: 'POST',
       url: '/financings',

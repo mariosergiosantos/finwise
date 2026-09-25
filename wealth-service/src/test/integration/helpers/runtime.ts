@@ -8,6 +8,9 @@ type IntegrationRuntime = {
 
 let runtime: IntegrationRuntime | null = null;
 
+/** WireMock que faz o papel do billing-service (mesma base do BILLING_SERVICE_URL). */
+export const WIREMOCK_URL = process.env.BILLING_SERVICE_URL ?? 'http://localhost:8088';
+
 export async function startIntegrationRuntime(): Promise<IntegrationRuntime> {
   if (runtime) return runtime;
 

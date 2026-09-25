@@ -9,6 +9,8 @@ set NODE_ENV=test
 set DATABASE_URL=postgresql://postgres:postgres@localhost:5433/wealth_integration?schema=public
 set JWT_SECRET=integration-jwt-secret-0123456789abcdef
 set CORS_ORIGIN=*
+set BILLING_SERVICE_URL=http://localhost:8088
+set INTERNAL_JWT_SECRET=integration-internal-jwt-secret-0123456789ab
 
 call npx prisma migrate deploy
 call npx jest --config jest.integration.config.js --runInBand %*

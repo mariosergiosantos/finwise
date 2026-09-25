@@ -4,8 +4,10 @@ import {
   resetIntegrationDatabase,
   startIntegrationRuntime,
   stopIntegrationRuntime,
+  WIREMOCK_URL,
 } from './helpers/runtime';
-import { authHeader, makeUser } from './helpers/auth';
+import { authHeader, makeProUser } from './helpers/auth';
+import { resetWiremock } from './helpers/wiremock';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -20,6 +22,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetIntegrationDatabase(prisma);
+  await resetWiremock(WIREMOCK_URL);
 });
 
 async function createInstitution(token: string, overrides: Record<string, unknown> = {}) {
@@ -40,7 +43,7 @@ describe('Jornada: autenticacao de instituicoes', () => {
 
 describe('Jornada: CRUD de instituicao', () => {
   it('cria, lista, atualiza e exclui', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
 
     const created = await createInstitution(user.token);
     expect(created.statusCode).toBe(201);
@@ -79,7 +82,7 @@ describe('Jornada: CRUD de instituicao', () => {
   });
 
   it('rejeita instituicao duplicada para o mesmo usuario (409)', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     const first = await createInstitution(user.token);
     expect(first.statusCode).toBe(201);
 
@@ -88,14 +91,14 @@ describe('Jornada: CRUD de instituicao', () => {
   });
 
   it('rejeita corpo invalido (sigla longa demais) com 400', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     const res = await createInstitution(user.token, { sigla: 'TOOLONG' });
     expect(res.statusCode).toBe(400);
   });
 
   it('nao permite atualizar/excluir instituicao de outro usuario (404)', async () => {
-    const owner = makeUser(app);
-    const other = makeUser(app);
+    const owner = await makeProUser(app);
+    const other = await makeProUser(app);
     const created = await createInstitution(owner.token);
     const id = created.json().id;
 
@@ -118,7 +121,7 @@ describe('Jornada: CRUD de instituicao', () => {
 
 describe('Jornada: produtos da instituicao', () => {
   it('adiciona, atualiza e remove produto; lista reflete o vinculo', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     const created = await createInstitution(user.token);
     const instId = created.json().id;
 
@@ -159,7 +162,7 @@ describe('Jornada: produtos da instituicao', () => {
   });
 
   it('retorna 404 ao adicionar produto em instituicao inexistente', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     const res = await app.inject({
       method: 'POST',
       url: '/institutions/00000000-0000-0000-0000-000000000000/products',
@@ -170,7 +173,7 @@ describe('Jornada: produtos da instituicao', () => {
   });
 
   it('rejeita produto com type invalido (400)', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     const created = await createInstitution(user.token);
     const instId = created.json().id;
 
@@ -184,7 +187,7 @@ describe('Jornada: produtos da instituicao', () => {
   });
 
   it('exclui produtos em cascata ao excluir a instituicao', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     const created = await createInstitution(user.token);
     const instId = created.json().id;
     await app.inject({

@@ -10,7 +10,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "[integration] subindo Postgres via Podman..."
+echo "[integration] subindo Postgres/WireMock via Podman..."
 podman compose -f "$COMPOSE_FILE" up -d --wait
 
 # Carrega as variaveis de integracao do .env.integration (fonte unica,

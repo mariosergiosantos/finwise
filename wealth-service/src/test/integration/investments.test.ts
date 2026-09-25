@@ -4,8 +4,10 @@ import {
   resetIntegrationDatabase,
   startIntegrationRuntime,
   stopIntegrationRuntime,
+  WIREMOCK_URL,
 } from './helpers/runtime';
-import { authHeader, makeUser } from './helpers/auth';
+import { authHeader, makeProUser } from './helpers/auth';
+import { resetWiremock } from './helpers/wiremock';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -20,6 +22,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetIntegrationDatabase(prisma);
+  await resetWiremock(WIREMOCK_URL);
 });
 
 describe('Jornada: autenticacao de investimentos', () => {
@@ -40,7 +43,7 @@ describe('Jornada: autenticacao de investimentos', () => {
 
 describe('Jornada: CRUD de investimento', () => {
   it('cria, busca, lista, atualiza e exclui um investimento', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
 
     const created = await app.inject({
       method: 'POST',
@@ -108,7 +111,7 @@ describe('Jornada: CRUD de investimento', () => {
   });
 
   it('aplica default type fixed_income e current_value = amount quando omitidos', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     const created = await app.inject({
       method: 'POST',
       url: '/investments',
@@ -124,7 +127,7 @@ describe('Jornada: CRUD de investimento', () => {
   });
 
   it('rejeita corpo invalido (amount negativo) com 400', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     const res = await app.inject({
       method: 'POST',
       url: '/investments',
@@ -137,8 +140,8 @@ describe('Jornada: CRUD de investimento', () => {
 
 describe('Jornada: isolamento por usuario e 404', () => {
   it('nao expoe investimento de outro usuario (404)', async () => {
-    const owner = makeUser(app);
-    const other = makeUser(app);
+    const owner = await makeProUser(app);
+    const other = await makeProUser(app);
 
     const created = await app.inject({
       method: 'POST',
@@ -172,7 +175,7 @@ describe('Jornada: isolamento por usuario e 404', () => {
   });
 
   it('retorna 404 para id inexistente', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     const res = await app.inject({
       method: 'GET',
       url: '/investments/00000000-0000-0000-0000-000000000000',
@@ -184,7 +187,7 @@ describe('Jornada: isolamento por usuario e 404', () => {
 
 describe('Jornada: filtros de listagem e resumo', () => {
   it('filtra por type e status', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     await app.inject({
       method: 'POST',
       url: '/investments',
@@ -216,7 +219,7 @@ describe('Jornada: filtros de listagem e resumo', () => {
   });
 
   it('agrega resumo apenas de investimentos ativos', async () => {
-    const user = makeUser(app);
+    const user = await makeProUser(app);
     await app.inject({
       method: 'POST',
       url: '/investments',

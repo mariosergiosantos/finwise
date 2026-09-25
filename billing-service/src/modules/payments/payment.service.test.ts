@@ -17,7 +17,6 @@ jest.mock('../../lib/prisma', () => ({
     invoice: { findMany: jest.fn(), create: jest.fn() },
     paymentEvent: { create: jest.fn(), update: jest.fn() },
     userSubscription: { findUnique: jest.fn(), upsert: jest.fn(), update: jest.fn() },
-    familyGroup: { upsert: jest.fn() },
   },
 }));
 
@@ -32,6 +31,7 @@ jest.mock('../billing/billing.service', () => ({
     invalidateCache: jest.fn(),
     getSubscriptionInfo: jest.fn(),
     notifyOwnerAndFamily: jest.fn(),
+    ensureFamilyGroup: jest.fn(),
   },
 }));
 
@@ -339,7 +339,6 @@ describe('PaymentService', () => {
         });
         (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
         (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
-        (prisma.familyGroup.upsert as jest.Mock).mockResolvedValue({});
         (prisma.checkoutSession.update as jest.Mock).mockResolvedValue({});
         (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({ id: 'coupon-1', promotionId: 'promotion-1' });
         (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue(null);
@@ -352,7 +351,7 @@ describe('PaymentService', () => {
           where: { userId: 'user-1' },
           create: expect.objectContaining({ planId: 'plan-family', provider: 'stripe', providerSubscriptionId: 'sub_1' }),
         }));
-        expect(prisma.familyGroup.upsert).toHaveBeenCalled();
+        expect(billingService.ensureFamilyGroup).toHaveBeenCalledWith('user-1');
         expect(prisma.checkoutSession.update).toHaveBeenCalledWith({ where: { id: 'checkout-1' }, data: { status: 'COMPLETED' } });
         expect(prisma.couponRedemption.create).toHaveBeenCalledWith({
           data: { couponId: 'coupon-1', userId: 'user-1', subscriptionId: 'checkout-1', discountAmount: 5.98 },
@@ -426,7 +425,7 @@ describe('PaymentService', () => {
 
         await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
 
-        expect(prisma.familyGroup.upsert).not.toHaveBeenCalled();
+        expect(billingService.ensureFamilyGroup).not.toHaveBeenCalled();
         expect(prisma.coupon.findUnique).not.toHaveBeenCalled();
         expect(prisma.userSubscription.upsert).toHaveBeenCalledWith(expect.objectContaining({
           create: expect.objectContaining({ hadTrial: true, currentPeriodEnd: new Date('2026-03-01T00:00:00.000Z') }),

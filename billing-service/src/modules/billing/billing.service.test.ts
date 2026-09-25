@@ -203,7 +203,7 @@ describe('BillingService', () => {
       email: 'guest@example.com',
       deletedAt: null,
     });
-    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue({
+    (prisma.familyGroup.upsert as jest.Mock).mockResolvedValue({
       id: 'group-1',
       ownerId: 'owner-1',
       maxMembers: 4,
@@ -243,6 +243,11 @@ describe('BillingService', () => {
         familyGroupId: 'group-1',
         status: FamilyMemberStatus.PENDING,
       }),
+    });
+    expect(prisma.familyGroup.upsert).toHaveBeenCalledWith({
+      where: { ownerId: 'owner-1' },
+      create: { ownerId: 'owner-1', maxMembers: 4 },
+      update: { maxMembers: 4 },
     });
   });
 
@@ -761,7 +766,7 @@ describe('BillingService', () => {
     (getInternalUserByEmail as jest.Mock)
       .mockResolvedValueOnce({ id: 'owner-1', email: 'owner@example.com', deletedAt: null })
       .mockResolvedValueOnce({ id: 'user-2', email: 'guest@example.com', deletedAt: null });
-    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue({
+    (prisma.familyGroup.upsert as jest.Mock).mockResolvedValue({
       id: 'group-1',
       ownerId: 'owner-1',
       maxMembers: 4,
@@ -803,7 +808,7 @@ describe('BillingService', () => {
       email: 'guest@example.com',
       deletedAt: null,
     });
-    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue({
+    (prisma.familyGroup.upsert as jest.Mock).mockResolvedValue({
       id: 'group-1',
       ownerId: 'owner-1',
       maxMembers: 4,
@@ -1230,6 +1235,21 @@ describe('BillingService', () => {
       expect(prisma.couponRedemption.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ userId: 'new-user', subscriptionId: 'subscription-new' }),
       });
+    });
+  });
+
+  it('ensures the owner family group with the fixed member limit', async () => {
+    (prisma.familyGroup.upsert as jest.Mock).mockResolvedValue({ id: 'group-1', ownerId: 'owner-1', maxMembers: 4 });
+
+    await expect(service.ensureFamilyGroup('owner-1')).resolves.toEqual({
+      id: 'group-1',
+      ownerId: 'owner-1',
+      maxMembers: 4,
+    });
+    expect(prisma.familyGroup.upsert).toHaveBeenCalledWith({
+      where: { ownerId: 'owner-1' },
+      create: { ownerId: 'owner-1', maxMembers: 4 },
+      update: { maxMembers: 4 },
     });
   });
 });

@@ -325,11 +325,7 @@ export class PaymentService {
     });
 
     if (checkoutSession.plan.type === PlanType.FAMILY) {
-      await prisma.familyGroup.upsert({
-        where: { ownerId: event.userId },
-        create: { ownerId: event.userId, maxMembers: 4 },
-        update: { maxMembers: 4 },
-      });
+      await billingService.ensureFamilyGroup(event.userId);
     }
 
     await prisma.checkoutSession.update({

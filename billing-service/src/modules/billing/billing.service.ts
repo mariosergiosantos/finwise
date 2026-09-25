@@ -2,6 +2,7 @@ import {
   FamilyMemberStatus,
   PlanType,
   SubscriptionStatus,
+  type FamilyGroup,
 } from '@prisma/client';
 import { getInternalUserByEmail, getInternalUsersByIds } from '../../lib/auth-service.client';
 import { publishPlanUpdated } from '../../lib/events';
@@ -33,6 +34,7 @@ export interface SubscriptionInfo {
 }
 
 const CACHE_TTL_SECONDS = 300;
+const FAMILY_MAX_MEMBERS = 4;
 
 const PLAN_RANK: Record<PlanType, number> = {
   [PlanType.FREE]: 0,
@@ -185,6 +187,18 @@ export class BillingService {
     }
   }
 
+  /**
+   * Grupo familiar do dono, criado na primeira vez que o plano FAMILY precisa dele (troca
+   * de plano, checkout pago, trial ou convite). Regra única para os três caminhos.
+   */
+  async ensureFamilyGroup(ownerId: string): Promise<FamilyGroup> {
+    return prisma.familyGroup.upsert({
+      where: { ownerId },
+      create: { ownerId, maxMembers: FAMILY_MAX_MEMBERS },
+      update: { maxMembers: FAMILY_MAX_MEMBERS },
+    });
+  }
+
   async activateTrial(
     userId: string,
   ): Promise<{ success: true; trialEndsAt: Date } | { success: false; reason: string }> {
@@ -283,11 +297,7 @@ export class BillingService {
     });
 
     if (plan.type === PlanType.FAMILY) {
-      await prisma.familyGroup.upsert({
-        where: { ownerId: userId },
-        create: { ownerId: userId, maxMembers: 4 },
-        update: { maxMembers: 4 },
-      });
+      await this.ensureFamilyGroup(userId);
     }
 
     await this.notifyOwnerAndFamily(userId);
@@ -340,13 +350,7 @@ export class BillingService {
       return { success: false, reason: 'Esta pessoa já é dona de outro grupo familiar.' };
     }
 
-    let familyGroup = await prisma.familyGroup.findUnique({ where: { ownerId } });
-
-    if (!familyGroup) {
-      familyGroup = await prisma.familyGroup.create({
-        data: { ownerId, maxMembers: 4 },
-      });
-    }
+    const familyGroup = await this.ensureFamilyGroup(ownerId);
 
     const activeOrPending = await prisma.familyMember.count({
       where: {

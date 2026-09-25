@@ -48,6 +48,13 @@ export const trialActivatedSchema = z.object({
   daysLeft: z.number(),
 });
 
+export const activateTrialBodySchema = z.object({
+  planType: z.enum(['PRO', 'FAMILY']).default('PRO').describe('Plano do trial (padrão: PRO)'),
+  // `.nullish()` (não só `.optional()`): sem payload, o Fastify entrega `request.body` como
+  // `null`, não `undefined` — o próprio `light-my-request` dos testes de integração reproduz
+  // isso.
+}).nullish();
+
 export const inviteMemberBodySchema = z.object({
   email: z.string().email().describe('E-mail do usuário a ser convidado'),
 });

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { BillingController } from './billing.controller';
 import {
+  activateTrialBodySchema,
   acceptInviteParamsSchema,
   applyCouponSchema,
   couponAppliedResponseSchema,
@@ -48,8 +49,9 @@ export async function billingRoutes(app: FastifyInstance) {
       schema: {
         tags: ['Billing'],
         summary: 'Ativar trial de 7 dias',
-        description: 'Ativa o período de avaliação do plano Pro uma única vez.',
+        description: 'Ativa o período de avaliação do plano Pro (padrão) ou Família. Um único trial por usuário, de qualquer plano.',
         security: [{ bearerAuth: [] }],
+        body: activateTrialBodySchema,
         response: {
           201: trialActivatedSchema,
           409: z.object({ message: z.string() }),

@@ -1,9 +1,11 @@
+import { PlanType } from '@prisma/client';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { billingService } from './billing.service';
 import { familyService } from './family.service';
 import {
   acceptInviteParamsSchema,
+  activateTrialBodySchema,
   applyCouponSchema,
   declineInviteParamsSchema,
   inviteMemberBodySchema,
@@ -23,9 +25,13 @@ export class BillingController {
     return reply.send(info);
   }
 
-  static async activateTrial(request: FastifyRequest, reply: FastifyReply) {
+  static async activateTrial(
+    request: FastifyRequest<{ Body: z.infer<typeof activateTrialBodySchema> }>,
+    reply: FastifyReply,
+  ) {
     const { sub: userId } = request.user as { sub: string };
-    const result = await billingService.activateTrial(userId);
+    const planType = activateTrialBodySchema.parse(request.body)?.planType ?? PlanType.PRO;
+    const result = await billingService.activateTrial(userId, planType);
 
     if (!result.success) {
       return reply.status(409).send({ message: result.reason });
@@ -34,7 +40,7 @@ export class BillingController {
     const daysLeft = Math.ceil((result.trialEndsAt.getTime() - Date.now()) / 86_400_000);
 
     return reply.status(201).send({
-      message: 'Trial de 7 dias do plano Pro ativado com sucesso!',
+      message: `Trial de 7 dias do plano ${result.planName} ativado com sucesso!`,
       trialEndsAt: result.trialEndsAt.toISOString(),
       daysLeft,
     });

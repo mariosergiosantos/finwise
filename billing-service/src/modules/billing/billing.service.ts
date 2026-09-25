@@ -33,6 +33,22 @@ export interface SubscriptionInfo {
   isFamilyOwner: boolean;
 }
 
+export type TrialPlanType = Extract<PlanType, 'PRO' | 'FAMILY'>;
+
+export type ActivateTrialResult =
+  | { success: true; trialEndsAt: Date; planName: string }
+  | { success: false; reason: string };
+
+/**
+ * Rótulo fixo do plano no e-mail e nas mensagens de erro do trial. O `name` do plano é
+ * editável no admin e pode ter decoração (o seed usa "Pro ✦"), o que quebraria o assunto
+ * do e-mail.
+ */
+const TRIAL_PLAN_LABEL: Record<TrialPlanType, string> = {
+  [PlanType.PRO]: 'Pro',
+  [PlanType.FAMILY]: 'Família',
+};
+
 const CACHE_TTL_SECONDS = 300;
 const FAMILY_MAX_MEMBERS = 4;
 
@@ -201,7 +217,8 @@ export class BillingService {
 
   async activateTrial(
     userId: string,
-  ): Promise<{ success: true; trialEndsAt: Date } | { success: false; reason: string }> {
+    planType: TrialPlanType = PlanType.PRO,
+  ): Promise<ActivateTrialResult> {
     await this.ensureSubscription(userId);
 
     const subscription = await prisma.userSubscription.findUnique({ where: { userId } });
@@ -210,14 +227,16 @@ export class BillingService {
       return { success: false, reason: 'Assinatura não encontrada.' };
     }
 
+    // Um único trial por usuário, de qualquer plano.
     if (subscription.hadTrial) {
       return { success: false, reason: 'O período de trial já foi utilizado.' };
     }
 
-    const proPlan = await prisma.plan.findUnique({ where: { type: PlanType.PRO } });
+    const planLabel = TRIAL_PLAN_LABEL[planType];
+    const plan = await prisma.plan.findUnique({ where: { type: planType } });
 
-    if (!proPlan?.isActive) {
-      return { success: false, reason: 'Plano Pro não disponível.' };
+    if (!plan?.isActive) {
+      return { success: false, reason: `Plano ${planLabel} não disponível.` };
     }
 
     const trialEndsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -225,24 +244,28 @@ export class BillingService {
     await prisma.userSubscription.update({
       where: { userId },
       data: {
-        planId: proPlan.id,
+        planId: plan.id,
         status: SubscriptionStatus.TRIAL,
         trialEndsAt,
         hadTrial: true,
       },
     });
 
+    if (planType === PlanType.FAMILY) {
+      await this.ensureFamilyGroup(userId);
+    }
+
     await this.notifyOwnerAndFamily(userId);
 
     await notifyUser(userId, {
       templateKey: 'trial-started',
-      templateData: { trialEndsAt: trialEndsAt.toISOString() },
-      subject: 'Seu trial Pro de 7 dias começou',
-      fallbackBody: `Seu trial do plano Pro comeca agora e termina em ${trialEndsAt.toISOString()}.`,
+      templateData: { trialEndsAt: trialEndsAt.toISOString(), planName: planLabel },
+      subject: `Seu trial ${planLabel} de 7 dias começou`,
+      fallbackBody: `Seu trial do plano ${planLabel} comeca agora e termina em ${trialEndsAt.toISOString()}.`,
       idempotencyKey: `trial-started:${userId}`,
     });
 
-    return { success: true, trialEndsAt };
+    return { success: true, trialEndsAt, planName: plan.name };
   }
 
   async updateCurrentPlan(

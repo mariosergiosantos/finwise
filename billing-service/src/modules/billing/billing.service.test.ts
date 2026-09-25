@@ -1252,4 +1252,83 @@ describe('BillingService', () => {
       update: { maxMembers: 4 },
     });
   });
+
+  describe('activateTrial por plano (bug 10)', () => {
+    function mockPlans(requested: { id: string; type: PlanType; name?: string; isActive: boolean } | null) {
+      (prisma.plan.findUnique as jest.Mock).mockImplementation(async ({ where }) => (
+        where.type === PlanType.FREE ? { id: 'plan-free' } : requested
+      ));
+    }
+
+    beforeEach(() => {
+      jest.spyOn(service, 'notifyOwnerAndFamily').mockResolvedValue();
+      (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
+      (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+        userId: 'owner-1',
+        hadTrial: false,
+        status: SubscriptionStatus.ACTIVE,
+      });
+    });
+
+    it('activates a FAMILY trial, ensures the family group and e-mails the plan label', async () => {
+      const ensureGroup = jest.spyOn(service, 'ensureFamilyGroup').mockResolvedValue({} as never);
+      mockPlans({ id: 'plan-family', type: PlanType.FAMILY, name: 'Família', isActive: true });
+
+      const result = await service.activateTrial('owner-1', PlanType.FAMILY);
+
+      expect(result).toMatchObject({ success: true, planName: 'Família' });
+      expect(prisma.plan.findUnique).toHaveBeenCalledWith({ where: { type: PlanType.FAMILY } });
+      expect(prisma.userSubscription.update).toHaveBeenCalledWith({
+        where: { userId: 'owner-1' },
+        data: expect.objectContaining({ planId: 'plan-family', status: SubscriptionStatus.TRIAL, hadTrial: true }),
+      });
+      expect(ensureGroup).toHaveBeenCalledWith('owner-1');
+      expect(notifyUser).toHaveBeenCalledWith('owner-1', expect.objectContaining({
+        templateKey: 'trial-started',
+        templateData: expect.objectContaining({ planName: 'Família' }),
+        subject: 'Seu trial Família de 7 dias começou',
+        idempotencyKey: 'trial-started:owner-1',
+      }));
+    });
+
+    it('defaults to PRO, keeps the plan name for the API and uses the fixed label in the e-mail', async () => {
+      const ensureGroup = jest.spyOn(service, 'ensureFamilyGroup').mockResolvedValue({} as never);
+      mockPlans({ id: 'plan-pro', type: PlanType.PRO, name: 'Pro ✦', isActive: true });
+
+      const result = await service.activateTrial('owner-1');
+
+      expect(result).toMatchObject({ success: true, planName: 'Pro ✦' });
+      expect(prisma.plan.findUnique).toHaveBeenCalledWith({ where: { type: PlanType.PRO } });
+      expect(ensureGroup).not.toHaveBeenCalled();
+      expect(notifyUser).toHaveBeenCalledWith('owner-1', expect.objectContaining({
+        templateData: expect.objectContaining({ planName: 'Pro' }),
+        subject: 'Seu trial Pro de 7 dias começou',
+      }));
+    });
+
+    it('blocks a FAMILY trial after any previous trial (single hadTrial)', async () => {
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+        userId: 'owner-1',
+        hadTrial: true,
+        status: SubscriptionStatus.ACTIVE,
+      });
+      mockPlans({ id: 'plan-family', type: PlanType.FAMILY, name: 'Família', isActive: true });
+
+      await expect(service.activateTrial('owner-1', PlanType.FAMILY)).resolves.toEqual({
+        success: false,
+        reason: 'O período de trial já foi utilizado.',
+      });
+      expect(prisma.userSubscription.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects a FAMILY trial when the Família plan is inactive', async () => {
+      mockPlans({ id: 'plan-family', type: PlanType.FAMILY, name: 'Família', isActive: false });
+
+      await expect(service.activateTrial('owner-1', PlanType.FAMILY)).resolves.toEqual({
+        success: false,
+        reason: 'Plano Família não disponível.',
+      });
+    });
+  });
 });

@@ -157,7 +157,10 @@ describe('Jornada usuário: trial', () => {
       headers: authHeader(user.token),
     });
     expect(first.statusCode).toBe(201);
-    expect(first.json()).toMatchObject({ daysLeft: expect.any(Number) });
+    expect(first.json()).toMatchObject({
+      daysLeft: expect.any(Number),
+      message: 'Trial de 7 dias do plano Pro ativado com sucesso!',
+    });
 
     const notificationCalls = await findWiremockRequests(
       process.env.NOTIFICATION_SERVICE_URL!,
@@ -245,6 +248,104 @@ describe('Jornada usuário: trial', () => {
     expect([a.statusCode, b.statusCode]).toContain(201);
     expect([201, 409]).toEqual(expect.arrayContaining([a.statusCode, b.statusCode]));
     expect(await prisma.userSubscription.count({ where: { userId: user.userId } })).toBe(1);
+  });
+
+  it('ativa o trial do plano Família: TRIAL, efetivo FAMILY, grupo criado e e-mail com o nome do plano', async () => {
+    const plans = await seedPlans(prisma);
+    const user = makeUser(app);
+    await stubAuthUserById(process.env.AUTH_SERVICE_URL!, {
+      id: user.userId,
+      email: user.email,
+      deletedAt: null,
+      purgeScheduledAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/subscriptions/trial',
+      headers: authHeader(user.token),
+      payload: { planType: 'FAMILY' },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().message).toBe('Trial de 7 dias do plano Família ativado com sucesso!');
+
+    const me = await app.inject({ method: 'GET', url: '/subscriptions/me', headers: authHeader(user.token) });
+    expect(me.json()).toMatchObject({
+      planType: 'FAMILY',
+      effectivePlanType: 'FAMILY',
+      status: 'TRIAL',
+      hadTrial: true,
+      isFamilyOwner: true,
+    });
+
+    const sub = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+    expect(sub?.planId).toBe(plans.family);
+    expect(await prisma.familyGroup.findUnique({ where: { ownerId: user.userId } })).not.toBeNull();
+
+    const notificationCalls = await findWiremockRequests(process.env.NOTIFICATION_SERVICE_URL!, '/internal/notifications');
+    const trialCall = notificationCalls.find(
+      (c) => c.request.bodyAsJson?.recipient === user.email && c.request.bodyAsJson?.templateKey === 'trial-started',
+    );
+    expect(trialCall?.request.bodyAsJson).toMatchObject({
+      subject: 'Seu trial Família de 7 dias começou',
+      templateData: expect.objectContaining({ planName: 'Família' }),
+    });
+  });
+
+  it('body vazio ({}) continua ativando o trial do Pro', async () => {
+    const plans = await seedPlans(prisma);
+    const user = makeUser(app);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/subscriptions/trial',
+      headers: authHeader(user.token),
+      payload: {},
+    });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.json().message).toBe('Trial de 7 dias do plano Pro ativado com sucesso!');
+    const sub = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+    expect(sub?.planId).toBe(plans.pro);
+  });
+
+  it('planType inválido no trial responde 400 sem criar assinatura', async () => {
+    await seedPlans(prisma);
+    const user = makeUser(app);
+
+    for (const planType of ['FREE', 'GOLD']) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/subscriptions/trial',
+        headers: authHeader(user.token),
+        payload: { planType },
+      });
+      expect(res.statusCode).toBe(400);
+    }
+
+    expect(await prisma.userSubscription.count({ where: { userId: user.userId } })).toBe(0);
+  });
+
+  it('quem já teve o trial Pro não ganha o trial Família (409)', async () => {
+    const plans = await seedPlans(prisma);
+    const user = makeUser(app);
+
+    const pro = await app.inject({ method: 'POST', url: '/subscriptions/trial', headers: authHeader(user.token) });
+    expect(pro.statusCode).toBe(201);
+
+    const family = await app.inject({
+      method: 'POST',
+      url: '/subscriptions/trial',
+      headers: authHeader(user.token),
+      payload: { planType: 'FAMILY' },
+    });
+    expect(family.statusCode).toBe(409);
+    expect(family.json()).toEqual({ message: 'O período de trial já foi utilizado.' });
+
+    const sub = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+    expect(sub?.planId).toBe(plans.pro);
   });
 });
 

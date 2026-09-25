@@ -70,6 +70,12 @@ function getDaysLeftInTrial(trialEndsAt: Date | null): number | null {
   return Math.max(0, Math.ceil((trialEndsAt.getTime() - Date.now()) / 86_400_000));
 }
 
+function isExpiredTrial(subscription: { status: SubscriptionStatus; trialEndsAt: Date | null }): boolean {
+  return subscription.status === SubscriptionStatus.TRIAL
+    && subscription.trialEndsAt !== null
+    && subscription.trialEndsAt < new Date();
+}
+
 function buildFreeFallback(overrides?: Partial<SubscriptionInfo>): SubscriptionInfo {
   return {
     planType: PlanType.FREE,
@@ -604,11 +610,7 @@ export class BillingService {
       return this.cacheAndReturn(userId, await this.applyFamilyAccess(userId, buildFreeFallback()));
     }
 
-    const expiredTrial = subscription.status === SubscriptionStatus.TRIAL
-      && subscription.trialEndsAt
-      && subscription.trialEndsAt < new Date();
-
-    if (expiredTrial) {
+    if (isExpiredTrial(subscription)) {
       const freePlan = await prisma.plan.findUnique({ where: { type: PlanType.FREE } });
 
       if (freePlan) {
@@ -689,8 +691,11 @@ export class BillingService {
         })
       : null;
 
+    // Dono em trial Família vencido ainda tem o plano FAMILY no banco até alguém ler a
+    // assinatura dele (o downgrade é preguiçoso); os membros não podem herdar nesse meio tempo.
     const inheritedFamilyPlan = membership?.status === FamilyMemberStatus.ACTIVE
-      && ownerSubscription?.plan.type === PlanType.FAMILY;
+      && ownerSubscription?.plan.type === PlanType.FAMILY
+      && !isExpiredTrial(ownerSubscription);
 
     if (!inheritedFamilyPlan || !membership || !ownerSubscription) {
       return {

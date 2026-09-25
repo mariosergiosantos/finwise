@@ -35,7 +35,7 @@ beforeEach(async () => {
 
 type FamilySetup = { owner: FakeUser; invitee: FakeUser };
 
-async function setupFamilyOwnerAndInvitee(): Promise<FamilySetup> {
+async function setupFamilyOwnerAndInvitee(options: { viaTrial?: boolean } = {}): Promise<FamilySetup> {
   await seedPlans(prisma);
   const owner = makeUser(app);
   const inviteeId = randomUUID();
@@ -58,12 +58,22 @@ async function setupFamilyOwnerAndInvitee(): Promise<FamilySetup> {
   ]);
   await stubNotificationServiceAccept(WIREMOCK_URL);
 
-  await app.inject({
-    method: 'PUT',
-    url: '/subscriptions/me/plan',
-    headers: authHeader(owner.token),
-    payload: { planType: 'FAMILY' },
-  });
+  if (options.viaTrial) {
+    const trial = await app.inject({
+      method: 'POST',
+      url: '/subscriptions/trial',
+      headers: authHeader(owner.token),
+      payload: { planType: 'FAMILY' },
+    });
+    expect(trial.statusCode).toBe(201);
+  } else {
+    await app.inject({
+      method: 'PUT',
+      url: '/subscriptions/me/plan',
+      headers: authHeader(owner.token),
+      payload: { planType: 'FAMILY' },
+    });
+  }
 
   return { owner, invitee };
 }
@@ -262,5 +272,29 @@ describe('Jornada usuário: ciclo completo do grupo familiar', () => {
       url: `/internal/subscriptions/${user.userId}/family`,
     });
     expect(internal.statusCode).toBe(401);
+  });
+
+  it('membro deixa de herdar FAMILY quando o trial Família do dono vence', async () => {
+    const setup = await setupFamilyOwnerAndInvitee({ viaTrial: true });
+    const memberId = await invite(setup);
+    const accept = await app.inject({
+      method: 'POST',
+      url: `/subscriptions/family/accept/${memberId}`,
+      headers: authHeader(setup.invitee.token),
+    });
+    expect(accept.statusCode).toBe(200);
+
+    const during = await app.inject({ method: 'GET', url: '/subscriptions/me', headers: authHeader(setup.invitee.token) });
+    expect(during.json()).toMatchObject({ effectivePlanType: 'FAMILY', isFamilyMember: true });
+
+    await prisma.userSubscription.update({
+      where: { userId: setup.owner.userId },
+      data: { trialEndsAt: new Date(Date.now() - 60_000) },
+    });
+    const { redis } = await import('../../lib/redis');
+    await redis.del(`subscription:${setup.invitee.userId}`);
+
+    const after = await app.inject({ method: 'GET', url: '/subscriptions/me', headers: authHeader(setup.invitee.token) });
+    expect(after.json()).toMatchObject({ effectivePlanType: 'FREE', isFamilyMember: false });
   });
 });

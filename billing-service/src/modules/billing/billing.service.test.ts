@@ -1349,4 +1349,67 @@ describe('BillingService', () => {
       expect(prisma.familyGroup.upsert).not.toHaveBeenCalled();
     });
   });
+
+  describe('herança do plano Família com dono em trial', () => {
+    function mockOwnerOnFamilyTrial(trialEndsAt: Date) {
+      (prisma.userSubscription.findUnique as jest.Mock).mockImplementation(async ({ where }) => (
+        where.userId === 'member-1'
+          ? {
+              userId: 'member-1',
+              hadTrial: false,
+              status: SubscriptionStatus.ACTIVE,
+              trialEndsAt: null,
+              plan: {
+                type: PlanType.FREE,
+                name: 'Gratuito',
+                features: [{ feature: { key: 'transactions_per_month' }, limit: 50 }],
+              },
+            }
+          : {
+              userId: 'owner-1',
+              hadTrial: true,
+              status: SubscriptionStatus.TRIAL,
+              trialEndsAt,
+              plan: {
+                type: PlanType.FAMILY,
+                name: 'Família',
+                features: [{ feature: { key: 'ai_categorization' }, limit: null }],
+              },
+            }
+      ));
+      (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue({
+        userId: 'member-1',
+        status: FamilyMemberStatus.ACTIVE,
+        familyGroupId: 'group-1',
+        familyGroup: { ownerId: 'owner-1' },
+      });
+      (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null);
+    }
+
+    it('does not pass FAMILY to members once the owner FAMILY trial has expired', async () => {
+      mockOwnerOnFamilyTrial(new Date(Date.now() - 1_000));
+
+      const info = await service.getSubscriptionInfo('member-1');
+
+      expect(info).toMatchObject({
+        effectivePlanType: PlanType.FREE,
+        isFamilyMember: false,
+        familyGroupId: null,
+        features: [{ featureKey: 'transactions_per_month', limit: 50 }],
+      });
+    });
+
+    it('keeps passing FAMILY to members while the owner FAMILY trial is running', async () => {
+      mockOwnerOnFamilyTrial(new Date(Date.now() + 86_400_000));
+
+      const info = await service.getSubscriptionInfo('member-1');
+
+      expect(info).toMatchObject({
+        effectivePlanType: PlanType.FAMILY,
+        isFamilyMember: true,
+        familyGroupId: 'group-1',
+        features: [{ featureKey: 'ai_categorization', limit: null }],
+      });
+    });
+  });
 });

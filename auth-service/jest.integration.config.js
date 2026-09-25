@@ -2,8 +2,9 @@ const base = require('./jest.config');
 
 module.exports = {
   ...base,
-  testMatch: ['<rootDir>/src/test/integration/**/*.test.ts'],
-  testPathIgnorePatterns: ['/node_modules/'],
+  roots: ['<rootDir>/src/test/integration'],
+  testMatch: ['**/*.test.ts'],
+  testPathIgnorePatterns: ['[\\\\/]node_modules[\\\\/]'],
   testTimeout: 180000,
   maxWorkers: 1,
   forceExit: true,

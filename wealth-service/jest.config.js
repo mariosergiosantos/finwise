@@ -16,5 +16,5 @@ module.exports = {
     },
   },
   clearMocks: true,
-  testPathIgnorePatterns: ['/node_modules/', '<rootDir>/src/test/integration/'],
+  testPathIgnorePatterns: ['[\\\\/]node_modules[\\\\/]', '[\\\\/]src[\\\\/]test[\\\\/]integration[\\\\/]'],
 };

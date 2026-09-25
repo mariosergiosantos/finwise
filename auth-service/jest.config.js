@@ -49,6 +49,6 @@ module.exports = {
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
   },
-  testPathIgnorePatterns: ['/node_modules/', '<rootDir>/src/test/integration/'],
+  testPathIgnorePatterns: ['[\\\\/]node_modules[\\\\/]', '[\\\\/]src[\\\\/]test[\\\\/]integration[\\\\/]'],
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
 };

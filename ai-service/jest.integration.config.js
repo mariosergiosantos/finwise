@@ -20,8 +20,9 @@ module.exports = {
   },
   // Nao reaproveita o setup unitario: o script de integracao injeta as env vars reais.
   setupFilesAfterEnv: [],
-  testMatch: ['<rootDir>/src/test/integration/**/*.test.ts'],
-  testPathIgnorePatterns: ['/node_modules/'],
+  roots: ['<rootDir>/src/test/integration'],
+  testMatch: ['**/*.test.ts'],
+  testPathIgnorePatterns: ['[\\\\/]node_modules[\\\\/]'],
   testTimeout: 180000,
   maxWorkers: 1,
   forceExit: true,

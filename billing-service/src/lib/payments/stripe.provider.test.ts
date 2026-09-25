@@ -259,6 +259,110 @@ describe('StripeProvider', () => {
         .resolves.toEqual({ providerEventId: 'evt_10', type: 'subscription.canceled', userId: 'user-1', providerSubscriptionId: undefined });
     });
 
+    it('normalizes invoice.paid in the current Stripe API shape (parent.subscription_details)', async () => {
+      const rawBody = JSON.stringify({
+        id: 'evt_basil_1',
+        type: 'invoice.paid',
+        data: {
+          object: {
+            id: 'in_basil_1',
+            customer: 'cus_1',
+            amount_paid: 2990,
+            currency: 'brl',
+            hosted_invoice_url: 'https://invoice.stripe.test/in_basil_1',
+            period_start: 1_700_000_000,
+            period_end: 1_702_592_000,
+            metadata: {},
+            parent: {
+              type: 'subscription_details',
+              subscription_details: { subscription: 'sub_basil_1', metadata: { userId: 'user-1', planType: 'PRO' } },
+            },
+          },
+        },
+      });
+      const headers = { 'stripe-signature': signPayload(rawBody, Math.floor(Date.now() / 1000)) };
+
+      await expect(provider.verifyAndParseWebhook(rawBody, headers)).resolves.toMatchObject({
+        providerEventId: 'evt_basil_1',
+        type: 'invoice.paid',
+        userId: 'user-1',
+        providerCustomerId: 'cus_1',
+        providerSubscriptionId: 'sub_basil_1',
+        invoice: { providerInvoiceId: 'in_basil_1', amount: 29.9, currency: 'BRL' },
+      });
+    });
+
+    it('reads the userId from the legacy top-level subscription_details of an invoice', async () => {
+      const rawBody = JSON.stringify({
+        id: 'evt_legacy_1',
+        type: 'invoice.payment_failed',
+        data: {
+          object: {
+            subscription: 'sub_legacy_1',
+            metadata: {},
+            subscription_details: { metadata: { userId: 'user-1' } },
+          },
+        },
+      });
+      const headers = { 'stripe-signature': signPayload(rawBody, Math.floor(Date.now() / 1000)) };
+
+      await expect(provider.verifyAndParseWebhook(rawBody, headers)).resolves.toEqual({
+        providerEventId: 'evt_legacy_1',
+        type: 'payment.failed',
+        userId: 'user-1',
+        providerSubscriptionId: 'sub_legacy_1',
+      });
+    });
+
+    it('keeps an invoice event without userId when the subscription id is present', async () => {
+      const rawBody = JSON.stringify({
+        id: 'evt_orphan_1',
+        type: 'invoice.payment_failed',
+        data: {
+          object: {
+            metadata: {},
+            parent: { type: 'subscription_details', subscription_details: { subscription: 'sub_orphan_1', metadata: {} } },
+          },
+        },
+      });
+      const headers = { 'stripe-signature': signPayload(rawBody, Math.floor(Date.now() / 1000)) };
+
+      await expect(provider.verifyAndParseWebhook(rawBody, headers)).resolves.toEqual({
+        providerEventId: 'evt_orphan_1',
+        type: 'payment.failed',
+        userId: undefined,
+        providerSubscriptionId: 'sub_orphan_1',
+      });
+    });
+
+    it('keeps customer.subscription.deleted without userId when the subscription id is present', async () => {
+      const rawBody = JSON.stringify({
+        id: 'evt_orphan_2',
+        type: 'customer.subscription.deleted',
+        data: { object: { id: 'sub_orphan_2', metadata: {} } },
+      });
+      const headers = { 'stripe-signature': signPayload(rawBody, Math.floor(Date.now() / 1000)) };
+
+      await expect(provider.verifyAndParseWebhook(rawBody, headers)).resolves.toEqual({
+        providerEventId: 'evt_orphan_2',
+        type: 'subscription.canceled',
+        userId: undefined,
+        providerSubscriptionId: 'sub_orphan_2',
+      });
+    });
+
+    it('treats invoice and subscription events with neither userId nor subscription id as unknown', async () => {
+      for (const [id, type] of [['evt_none_1', 'invoice.payment_failed'], ['evt_none_2', 'customer.subscription.deleted']]) {
+        const rawBody = JSON.stringify({ id, type, data: { object: { metadata: {} } } });
+        const headers = { 'stripe-signature': signPayload(rawBody, Math.floor(Date.now() / 1000)) };
+
+        await expect(provider.verifyAndParseWebhook(rawBody, headers)).resolves.toEqual({
+          providerEventId: id,
+          type: 'unknown',
+        });
+      }
+    });
+
     it('treats an unmapped event type as unknown but still signature-valid', async () => {
       const rawBody = JSON.stringify({ id: 'evt_6', type: 'customer.created', data: { object: {} } });
       const timestamp = Math.floor(Date.now() / 1000);

@@ -21,17 +21,46 @@ function safeEqualHex(expectedHex: string, providedHex: string): boolean {
   return expected.length === provided.length && timingSafeEqual(expected, provided);
 }
 
+type StripeObject = Record<string, unknown>;
+
+type StripeSubscriptionDetails = {
+  subscription?: unknown;
+  metadata?: { userId?: unknown } | null;
+} | null;
+
+function stringOrUndefined(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+/** `parent.subscription_details` das faturas na API do Stripe a partir de 2025-03-31 (basil). */
+function parentSubscriptionDetails(object: StripeObject): StripeSubscriptionDetails | undefined {
+  return (object.parent as { subscription_details?: StripeSubscriptionDetails } | null | undefined)
+    ?.subscription_details;
+}
+
 /**
- * Extrai o userId de um evento Stripe. Prioriza `client_reference_id` (setado no checkout,
- * disponível em `checkout.session.completed`); para eventos de fatura/assinatura
- * subsequentes, usa `metadata.userId` — copiado automaticamente pelo Stripe do
- * `subscription_data.metadata` enviado na criação do checkout.
+ * Extrai o userId de um evento Stripe, na ordem:
+ * - `client_reference_id`: setado no checkout (`checkout.session.completed`);
+ * - `metadata.userId`: assinatura (`customer.subscription.*`), copiado do
+ *   `subscription_data.metadata` enviado na criação do checkout;
+ * - `parent.subscription_details.metadata.userId`: faturas na API 2025-03-31 (basil) em
+ *   diante, que não trazem mais a metadata da assinatura no topo;
+ * - `subscription_details.metadata.userId`: faturas nas versões da API entre 2022 e 2025.
+ * Sem nenhum deles, o `payment.service` ainda resolve o usuário pelo `providerSubscriptionId`.
  */
-function extractUserId(object: Record<string, unknown>): string | undefined {
-  if (typeof object.client_reference_id === 'string') return object.client_reference_id;
-  const metadata = object.metadata as Record<string, unknown> | undefined;
-  if (metadata && typeof metadata.userId === 'string') return metadata.userId;
-  return undefined;
+function extractUserId(object: StripeObject): string | undefined {
+  const metadata = object.metadata as { userId?: unknown } | null | undefined;
+  const legacyDetails = object.subscription_details as StripeSubscriptionDetails | undefined;
+  return stringOrUndefined(object.client_reference_id)
+    ?? stringOrUndefined(metadata?.userId)
+    ?? stringOrUndefined(parentSubscriptionDetails(object)?.metadata?.userId)
+    ?? stringOrUndefined(legacyDetails?.metadata?.userId);
+}
+
+/** Id da assinatura de uma fatura: `subscription` (API antiga) ou `parent.subscription_details.subscription` (basil). */
+function extractInvoiceSubscriptionId(object: StripeObject): string | undefined {
+  return stringOrUndefined(object.subscription)
+    ?? stringOrUndefined(parentSubscriptionDetails(object)?.subscription);
 }
 
 export class StripeProvider implements PaymentProvider {
@@ -109,6 +138,7 @@ export class StripeProvider implements PaymentProvider {
 
     const object = event.data.object;
     const userId = extractUserId(object);
+    const unknownEvent: PaymentWebhookEvent = { providerEventId: event.id, type: 'unknown' };
 
     switch (event.type) {
       case 'checkout.session.completed':
@@ -121,8 +151,11 @@ export class StripeProvider implements PaymentProvider {
           providerSubscriptionId: typeof object.subscription === 'string' ? object.subscription : undefined,
         };
 
+      // Faturas e assinaturas: sem userId, o id da assinatura basta, e o payment.service
+      // resolve o dono pelo banco. Só vira `unknown` quando faltam os dois.
       case 'invoice.paid': {
-        if (!userId) return { providerEventId: event.id, type: 'unknown' };
+        const providerSubscriptionId = extractInvoiceSubscriptionId(object);
+        if (!userId && !providerSubscriptionId) return unknownEvent;
         const periodStart = new Date(Number(object.period_start) * 1000);
         const periodEnd = new Date(Number(object.period_end) * 1000);
         return {
@@ -130,7 +163,7 @@ export class StripeProvider implements PaymentProvider {
           type: 'invoice.paid',
           userId,
           providerCustomerId: typeof object.customer === 'string' ? object.customer : undefined,
-          providerSubscriptionId: typeof object.subscription === 'string' ? object.subscription : undefined,
+          providerSubscriptionId,
           periodEnd,
           invoice: {
             providerInvoiceId: String(object.id),
@@ -143,26 +176,30 @@ export class StripeProvider implements PaymentProvider {
         };
       }
 
-      case 'invoice.payment_failed':
-        if (!userId) return { providerEventId: event.id, type: 'unknown' };
+      case 'invoice.payment_failed': {
+        const providerSubscriptionId = extractInvoiceSubscriptionId(object);
+        if (!userId && !providerSubscriptionId) return unknownEvent;
         return {
           providerEventId: event.id,
           type: 'payment.failed',
           userId,
-          providerSubscriptionId: typeof object.subscription === 'string' ? object.subscription : undefined,
+          providerSubscriptionId,
         };
+      }
 
-      case 'customer.subscription.deleted':
-        if (!userId) return { providerEventId: event.id, type: 'unknown' };
+      case 'customer.subscription.deleted': {
+        const providerSubscriptionId = stringOrUndefined(object.id);
+        if (!userId && !providerSubscriptionId) return unknownEvent;
         return {
           providerEventId: event.id,
           type: 'subscription.canceled',
           userId,
-          providerSubscriptionId: typeof object.id === 'string' ? object.id : undefined,
+          providerSubscriptionId,
         };
+      }
 
       default:
-        return { providerEventId: event.id, type: 'unknown' };
+        return unknownEvent;
     }
   }
 

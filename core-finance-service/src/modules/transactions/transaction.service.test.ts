@@ -486,4 +486,49 @@ describe('TransactionService.processUpload', () => {
     expect(result.uploaded).toHaveLength(1);
     expect((prisma.importedFile.update as jest.Mock).mock.calls[0][0].data.status).toBe('partial');
   });
+
+  // Emula a regra do ai-service (categorization.service.ts:556): sem `type`,
+  // valor >= 0 vira income. E essa regra que transforma despesa em receita no bug 5.
+  function categorizeLikeAiService() {
+    aiCategorize.mockImplementation(
+      async (
+        _userId: string,
+        transactions: Array<{ description: string; amount: number; date?: string | null; type?: 'income' | 'expense' }>,
+      ) =>
+        transactions.map((transaction) => ({
+          ...transaction,
+          type: transaction.type ?? (transaction.amount >= 0 ? 'income' : 'expense'),
+          categoryName: 'Alimentação',
+          subCategoryName: 'Mercado',
+          confidence: 0.9,
+        })),
+    );
+  }
+
+  function createdTypes(): string[] {
+    return (prisma.transaction.create as jest.Mock).mock.calls.map(([args]) => args.data.type);
+  }
+
+  it('repassa o type do parser ao ai-service e grava despesa como expense (bug 5)', async () => {
+    mockParse.mockResolvedValue([
+      { rawDescription: 'Posto Shell', rawAmount: 15000, date: '2026-09-11', type: 'expense' },
+      { rawDescription: 'Estorno', rawAmount: 2000, date: '2026-09-12', type: 'income' },
+    ]);
+    categorizeLikeAiService();
+    (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-1' });
+    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1' });
+    (prisma.importedFile.update as jest.Mock).mockResolvedValue({});
+
+    await service.processUpload('user-1', buffer, 'text/csv', 'a.csv', log);
+
+    expect(aiCategorize).toHaveBeenCalledWith(
+      'user-1',
+      [
+        { description: 'Posto Shell', amount: 15000, date: '2026-09-11', type: 'expense' },
+        { description: 'Estorno', amount: 2000, date: '2026-09-12', type: 'income' },
+      ],
+      CATEGORIES,
+    );
+    expect(createdTypes()).toEqual(['expense', 'income']);
+  });
 });

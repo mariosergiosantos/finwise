@@ -7,7 +7,15 @@ import {
   WIREMOCK_URL,
 } from './helpers/runtime';
 import { authHeader, makeUser, seedSystemCategories } from './helpers/auth';
-import { freeFeatures, proFeatures, resetWiremock, stubBillingFeatures } from './helpers/wiremock';
+import {
+  findWiremockRequests,
+  freeFeatures,
+  proFeatures,
+  resetWiremock,
+  stubAiCategorize,
+  stubAuthConsent,
+  stubBillingFeatures,
+} from './helpers/wiremock';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -460,5 +468,63 @@ describe('Jornada: feature-gate de upload (ai_categorization)', () => {
     });
     expect(res.statusCode).toBe(402);
     expect(res.json()).toMatchObject({ featureKey: 'ai_categorization' });
+  });
+});
+
+function multipartCsv(boundary: string, filename: string, csv: string): string {
+  return [
+    `--${boundary}`,
+    `Content-Disposition: form-data; name="file"; filename="${filename}"`,
+    'Content-Type: text/csv',
+    '',
+    csv,
+    `--${boundary}--`,
+    '',
+  ].join('\r\n');
+}
+
+describe('Jornada: upload direto de extrato (bugs 5 e 9)', () => {
+  it('envia o type do parser ao ai-service e grava a despesa como expense (bug 5)', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    await stubAuthConsent(WIREMOCK_URL, user.userId, true);
+    await stubAiCategorize(WIREMOCK_URL, [
+      {
+        description: 'Padaria Integracao',
+        amount: 1250,
+        date: '2026-09-10',
+        type: 'expense',
+        categoryId: cats.parentId,
+        categoryName: 'Alimentacao',
+        subCategoryId: cats.subId,
+        subCategoryName: 'Restaurantes',
+        confidence: 0.9,
+      },
+    ]);
+
+    const boundary = 'upload-boundary-bug5';
+    const res = await app.inject({
+      method: 'POST',
+      url: '/transactions/upload',
+      headers: {
+        ...authHeader(user.token),
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: multipartCsv(boundary, 'extrato.csv', 'data;descricao;valor\n10/09/2026;Padaria Integracao;12,50\n'),
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().uploaded).toHaveLength(1);
+
+    const calls = (await findWiremockRequests(WIREMOCK_URL, '/internal/categorize'))
+      .filter((call) => call.request.bodyAsJson?.userId === user.userId);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].request.bodyAsJson?.transactions).toEqual([
+      { description: 'Padaria Integracao', amount: 1250, date: '2026-09-10', type: 'expense' },
+    ]);
+
+    const rows = await prisma.transaction.findMany({ where: { userId: user.userId } });
+    expect(rows.map((row) => row.type)).toEqual(['expense']);
   });
 });

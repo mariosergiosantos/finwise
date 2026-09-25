@@ -9,7 +9,7 @@ import { prisma } from '../../lib/prisma';
 import { BudgetAlertService } from '../budgets/budget-alert.service';
 import { CategoryService } from '../categories/category.service';
 import { InvoiceParserService } from '../invoices/invoice.parser.service';
-import type { ExistingCategory, ExtractedTransaction } from '../../lib/ai-service.client';
+import type { AiTransaction, ExistingCategory } from '../../lib/ai-service.client';
 import { aiServiceClient } from '../../lib/ai-service.client';
 import type { listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
 
@@ -504,14 +504,17 @@ export class TransactionService {
     filename: string,
     log: Log = NOOP_LOG,
   ): Promise<{ uploaded: UploadResult[] }> {
-    let extractedTransactions: ExtractedTransaction[] = [];
+    let extractedTransactions: AiTransaction[] = [];
 
     try {
       const parsed = await this.parserService.parse(buffer, mimetype, filename);
+      // O parser ja sabe se e despesa ou receita; sem o `type`, o ai-service
+      // deduz income de todo valor positivo (bug 5).
       extractedTransactions = parsed.map((transaction) => ({
         description: transaction.rawDescription,
         amount: transaction.rawAmount,
         date: transaction.date,
+        type: transaction.type,
       }));
       log.debug({ count: extractedTransactions.length }, 'Transactions extracted via parser');
     } catch (error) {

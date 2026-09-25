@@ -1,21 +1,20 @@
 import { AppLayout } from "@/components/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import { ApiError } from "@/lib/api";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend
 } from "recharts";
 import { useState, useMemo } from "react";
-import { Link } from "react-router-dom";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
-import { PieChart as PieChartIcon, Landmark, Layers, Target, Repeat, ShieldCheck, AlertCircle, CheckCircle2, XCircle, Lock } from "lucide-react";
+import { PieChart as PieChartIcon, Landmark, Layers, Target, Repeat, ShieldCheck, AlertCircle, CheckCircle2, XCircle } from "lucide-react";
 import { useAnalyticsOverview } from "@/hooks/useAnalytics";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
+import { isUpgradeRequiredError } from "@/lib/plan-gate";
 
 const COLORS = [
   'hsl(217, 71%, 25%)',
@@ -48,7 +47,7 @@ export default function Analysis() {
   // ficava undefined no 402 e todo card renderizava o mesmo "vazio" de quem nao tem gasto
   // ou receita nenhuma — enganoso pra quem tem transacoes reais no periodo. Mostra um
   // convite pra upgrade em vez de fingir que nao ha dados.
-  const requiresUpgrade = error instanceof ApiError && error.status === 402;
+  const requiresUpgrade = isUpgradeRequiredError(error);
 
   // Map backend arrays to { name, value } for Recharts
   const categoryData = useMemo(
@@ -71,23 +70,10 @@ export default function Analysis() {
   if (requiresUpgrade) {
     return (
       <AppLayout title="Análise Financeira" subtitle="Insights detalhados dos seus gastos e instituições">
-        <Card className="border-primary/20">
-          <CardContent className="flex flex-col items-center gap-4 py-16 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
-              <Lock className="h-6 w-6 text-primary" />
-            </div>
-            <div className="space-y-1.5">
-              <h2 className="text-lg font-heading font-bold">Análise disponível nos planos pagos</h2>
-              <p className="max-w-md text-sm text-muted-foreground">
-                Esta funcionalidade requer um plano superior. Faça upgrade para desbloquear a
-                Regra 50-30-20, SaaS Hunter, acurácia de orçamento e os gráficos de gastos.
-              </p>
-            </div>
-            <Button asChild>
-              <Link to="/settings?tab=plan">Ver planos e fazer upgrade</Link>
-            </Button>
-          </CardContent>
-        </Card>
+        <UpgradeRequiredCard
+          title="Análise disponível nos planos pagos"
+          description="Esta funcionalidade requer um plano superior. Faça upgrade para desbloquear a Regra 50-30-20, SaaS Hunter, acurácia de orçamento e os gráficos de gastos."
+        />
       </AppLayout>
     );
   }

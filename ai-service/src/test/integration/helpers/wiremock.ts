@@ -131,3 +131,43 @@ export async function registerAiServiceStubs(baseUrl: string): Promise<void> {
     ),
   );
 }
+
+/**
+ * Snapshot de features do billing só para `userId`. Prioridade 1 vence o stub
+ * genérico (`urlPathPattern`, prioridade padrão 5) registrado em registerAiServiceStubs.
+ */
+export async function stubBillingFeaturesForUser(
+  baseUrl: string,
+  userId: string,
+  featureKeys: string[],
+): Promise<void> {
+  const planType = featureKeys.length > 0 ? 'PRO' : 'FREE';
+  await postMapping(baseUrl, {
+    priority: 1,
+    request: { method: 'GET', urlPath: `/internal/subscriptions/${userId}/features` },
+    response: {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+      jsonBody: {
+        userId,
+        planType,
+        effectivePlanType: planType,
+        status: 'ACTIVE',
+        features: featureKeys.map((featureKey) => ({ featureKey, limit: null })),
+        generatedAt: new Date().toISOString(),
+      },
+    },
+  });
+}
+
+export async function stubBillingFailureForUser(baseUrl: string, userId: string): Promise<void> {
+  await postMapping(baseUrl, {
+    priority: 1,
+    request: { method: 'GET', urlPath: `/internal/subscriptions/${userId}/features` },
+    response: {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' },
+      jsonBody: { message: 'Service Unavailable' },
+    },
+  });
+}

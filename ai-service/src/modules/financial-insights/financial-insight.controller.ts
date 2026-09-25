@@ -1,5 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { coreFinanceServiceClient } from '../../lib/core-finance-service.client';
+import { FEATURE_KEYS } from '../../lib/feature-keys';
 import type { GenerateFinancialInsightsRequest } from './financial-insight.schema';
 import { financialInsightsService } from './financial-insight.service';
 
@@ -32,18 +34,29 @@ export async function listInsightsForUserHandler(request: FastifyRequest, reply:
 }
 
 export async function generateInsightsForUserHandler(request: FastifyRequest, reply: FastifyReply) {
-  const user = request.user as unknown as { sub: string; planType: string };
+  const { sub: userId } = request.user as { sub: string };
 
-  if (user.planType === 'FREE') {
+  // O plano vem do billing, não do JWT: o token só é renovado a cada 15 min e
+  // continuaria dizendo FREE logo depois do upgrade (bug 7). Fail-closed: sem o
+  // billing não há como saber se o usuário pode gastar IA.
+  let hasAccess: boolean;
+  try {
+    hasAccess = await billingFeatureGateClient.hasFeatureAccess(userId, FEATURE_KEYS.AI_CATEGORIZATION);
+  } catch (err) {
+    request.log.error({ err, userId }, 'Billing service unavailable — blocking AI insights');
+    return reply.status(503).send({ message: 'Não foi possível verificar o seu plano. Tente novamente.' });
+  }
+
+  if (!hasAccess) {
     return reply.status(402).send({ message: 'Insights de IA disponíveis apenas nos planos Pro e Família.' });
   }
 
   try {
-    const context = await coreFinanceServiceClient.getAnalyticsContext(user.sub);
-    const insights = await financialInsightsService.generate(user.sub, context as unknown as Record<string, unknown>);
+    const context = await coreFinanceServiceClient.getAnalyticsContext(userId);
+    const insights = await financialInsightsService.generate(userId, context as unknown as Record<string, unknown>);
     return reply.status(200).send(insights);
   } catch (err) {
-    request.log.error({ err, userId: user.sub }, 'Failed to generate AI insights');
+    request.log.error({ err, userId }, 'Failed to generate AI insights');
     return reply.status(500).send({ message: 'Erro ao gerar insights financeiros.' });
   }
 }

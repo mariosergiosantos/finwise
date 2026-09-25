@@ -1,0 +1,92 @@
+jest.mock('../../lib/billing-service.client', () => ({
+  billingFeatureGateClient: { hasFeatureAccess: jest.fn() },
+}));
+
+jest.mock('../../lib/auth-service.client', () => ({
+  getInternalUserConsent: jest.fn(),
+}));
+
+jest.mock('../../lib/core-finance-service.client', () => ({
+  coreFinanceServiceClient: { getAnalyticsContext: jest.fn() },
+}));
+
+jest.mock('./financial-insight.service', () => ({
+  financialInsightsService: { generate: jest.fn(), getRecent: jest.fn() },
+}));
+
+import { getInternalUserConsent } from '../../lib/auth-service.client';
+import { billingFeatureGateClient } from '../../lib/billing-service.client';
+import { coreFinanceServiceClient } from '../../lib/core-finance-service.client';
+import { generateInsightsForUserHandler } from './financial-insight.controller';
+import { financialInsightsService } from './financial-insight.service';
+
+const hasFeatureAccess = billingFeatureGateClient.hasFeatureAccess as jest.Mock;
+const getConsent = getInternalUserConsent as jest.Mock;
+const getContext = coreFinanceServiceClient.getAnalyticsContext as jest.Mock;
+const generate = financialInsightsService.generate as jest.Mock;
+
+const USER_ID = '11111111-1111-4111-8111-111111111111';
+const CONTEXT = { summary: {}, subscriptions: [], budgets_variance: [], recent_transactions: [] };
+const GENERATED = [{ id: 'i1', userId: USER_ID, title: 'Dica', description: 'Revise', savingsAmount: 0, type: 'tip' }];
+
+function makeReply() {
+  const reply: any = {};
+  reply.status = jest.fn(() => reply);
+  reply.send = jest.fn(() => reply);
+  return reply;
+}
+
+function makePublicRequest(planType?: string) {
+  return {
+    user: { sub: USER_ID, token: 'jwt', planType },
+    log: { error: jest.fn(), warn: jest.fn(), info: jest.fn() },
+  } as any;
+}
+
+describe('generateInsightsForUserHandler (POST /ai-insights/generate)', () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+    getConsent.mockResolvedValue({ aiProcessing: true });
+    getContext.mockResolvedValue(CONTEXT);
+    generate.mockResolvedValue(GENERATED);
+  });
+
+  describe('gate de plano pelo billing (bug 7)', () => {
+    it('responde 402 quando o billing nega ai_categorization, mesmo com planType PRO no token', async () => {
+      hasFeatureAccess.mockResolvedValue(false);
+      const reply = makeReply();
+
+      await generateInsightsForUserHandler(makePublicRequest('PRO'), reply);
+
+      expect(hasFeatureAccess).toHaveBeenCalledWith(USER_ID, 'ai_categorization');
+      expect(reply.status).toHaveBeenCalledWith(402);
+      expect(reply.send).toHaveBeenCalledWith({ message: 'Insights de IA disponíveis apenas nos planos Pro e Família.' });
+      expect(generate).not.toHaveBeenCalled();
+    });
+
+    it('gera insights quando o billing libera, mesmo com planType FREE no token (upgrade sem renovar o JWT)', async () => {
+      hasFeatureAccess.mockResolvedValue(true);
+      const reply = makeReply();
+
+      await generateInsightsForUserHandler(makePublicRequest('FREE'), reply);
+
+      expect(getContext).toHaveBeenCalledWith(USER_ID);
+      expect(generate).toHaveBeenCalledWith(USER_ID, CONTEXT);
+      expect(reply.status).toHaveBeenCalledWith(200);
+      expect(reply.send).toHaveBeenCalledWith(GENERATED);
+    });
+
+    it('responde 503 quando o billing falha (fail-closed)', async () => {
+      hasFeatureAccess.mockRejectedValue(new Error('Billing service feature lookup failed with status 503'));
+      const request = makePublicRequest();
+      const reply = makeReply();
+
+      await generateInsightsForUserHandler(request, reply);
+
+      expect(reply.status).toHaveBeenCalledWith(503);
+      expect(reply.send).toHaveBeenCalledWith({ message: 'Não foi possível verificar o seu plano. Tente novamente.' });
+      expect(request.log.error).toHaveBeenCalled();
+      expect(generate).not.toHaveBeenCalled();
+    });
+  });
+});

@@ -1,7 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
 import { internalServiceHeader, bearerHeader, TEST_USER_ID } from './helpers/auth';
+import { stubBillingFailureForUser, stubBillingFeaturesForUser } from './helpers/wiremock';
+
+// Todos os serviços externos apontam para o mesmo WireMock (.env.integration).
+const BILLING = process.env.BILLING_SERVICE_URL!;
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -83,5 +88,36 @@ describe('Jornada: insights públicos do usuário (JWT)', () => {
   it('bloqueia listagem pública sem JWT (401)', async () => {
     const res = await app.inject({ method: 'GET', url: '/ai-insights/' });
     expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('Jornada: gate de plano dos insights pelo billing (bug 7)', () => {
+  it('responde 402 quando o billing não libera ai_categorization', async () => {
+    const userId = randomUUID();
+    await stubBillingFeaturesForUser(BILLING, userId, []);
+
+    const res = await app.inject({ method: 'POST', url: '/ai-insights/generate', headers: bearerHeader(app, userId) });
+
+    expect(res.statusCode).toBe(402);
+    expect(await prisma.financialInsight.count({ where: { userId } })).toBe(0);
+  });
+
+  it('gera insights quando o billing libera ai_categorization (o JWT não carrega planType)', async () => {
+    const userId = randomUUID();
+    await stubBillingFeaturesForUser(BILLING, userId, ['ai_categorization']);
+
+    const res = await app.inject({ method: 'POST', url: '/ai-insights/generate', headers: bearerHeader(app, userId) });
+
+    expect(res.statusCode).toBe(200);
+    expect(await prisma.financialInsight.count({ where: { userId } })).toBeGreaterThanOrEqual(1);
+  });
+
+  it('responde 503 quando o billing está fora do ar', async () => {
+    const userId = randomUUID();
+    await stubBillingFailureForUser(BILLING, userId);
+
+    const res = await app.inject({ method: 'POST', url: '/ai-insights/generate', headers: bearerHeader(app, userId) });
+
+    expect(res.statusCode).toBe(503);
   });
 });

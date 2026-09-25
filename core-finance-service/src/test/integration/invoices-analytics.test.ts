@@ -51,11 +51,30 @@ describe('Jornada: feature-gate de analytics (advanced_analytics)', () => {
 
     const res = await app.inject({
       method: 'GET',
-      url: '/analytics/summary',
+      url: '/analytics/overview',
       headers: authHeader(user.token),
     });
     expect(res.statusCode).toBe(402);
     expect(res.json()).toMatchObject({ featureKey: 'advanced_analytics' });
+  });
+
+  it('permite acesso a /analytics/summary e /analytics/budget-spending no plano FREE', async () => {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures(), 'FREE');
+
+    const resSummary = await app.inject({
+      method: 'GET',
+      url: '/analytics/summary',
+      headers: authHeader(user.token),
+    });
+    expect(resSummary.statusCode).toBe(200);
+
+    const resBudgetSpending = await app.inject({
+      method: 'GET',
+      url: '/analytics/budget-spending',
+      headers: authHeader(user.token),
+    });
+    expect(resBudgetSpending.statusCode).toBe(200);
   });
 
   it('permite acesso a /analytics/summary quando o plano e PRO', async () => {

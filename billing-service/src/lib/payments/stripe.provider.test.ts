@@ -9,6 +9,7 @@ jest.mock('../../config/env', () => ({
 }));
 
 import { StripeProvider } from './stripe.provider';
+import { SubscriptionNotFoundError } from './payment-provider.interface';
 
 function signPayload(rawBody: string, timestamp: number, secret = 'whsec_test_secret'): string {
   const signature = createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
@@ -428,10 +429,18 @@ describe('StripeProvider', () => {
     });
 
     it('throws when Stripe rejects the cancellation', async () => {
+      fetchMock.mockResolvedValue({ ok: false, status: 500 });
+
+      await expect(provider.cancelSubscription('sub_missing', false)).rejects.toThrow(
+        'Stripe subscription cancellation failed with status 500',
+      );
+    });
+
+    it('throws SubscriptionNotFoundError when Stripe reports the subscription no longer exists', async () => {
       fetchMock.mockResolvedValue({ ok: false, status: 404 });
 
       await expect(provider.cancelSubscription('sub_missing', false)).rejects.toThrow(
-        'Stripe subscription cancellation failed with status 404',
+        SubscriptionNotFoundError,
       );
     });
   });

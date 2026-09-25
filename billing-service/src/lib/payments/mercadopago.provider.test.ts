@@ -9,6 +9,7 @@ jest.mock('../../config/env', () => ({
 }));
 
 import { MercadoPagoProvider } from './mercadopago.provider';
+import { SubscriptionNotFoundError } from './payment-provider.interface';
 
 function signNotification(dataId: string, requestId: string, ts: number, secret = 'mp-webhook-secret'): string {
   const manifest = `id:${dataId};request-id:${requestId};ts:${ts};`;
@@ -271,10 +272,18 @@ describe('MercadoPagoProvider', () => {
     });
 
     it('throws when Mercado Pago rejects the cancellation', async () => {
+      fetchMock.mockResolvedValue({ ok: false, status: 500 });
+
+      await expect(provider.cancelSubscription('missing', false)).rejects.toThrow(
+        'Mercado Pago subscription cancellation failed with status 500',
+      );
+    });
+
+    it('throws SubscriptionNotFoundError when Mercado Pago reports the subscription no longer exists', async () => {
       fetchMock.mockResolvedValue({ ok: false, status: 404 });
 
       await expect(provider.cancelSubscription('missing', false)).rejects.toThrow(
-        'Mercado Pago subscription cancellation failed with status 404',
+        SubscriptionNotFoundError,
       );
     });
   });

@@ -1,10 +1,11 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { env } from '../../config/env';
-import type {
-  CreateCheckoutInput,
-  CreateCheckoutResult,
-  PaymentProvider,
-  PaymentWebhookEvent,
+import {
+  SubscriptionNotFoundError,
+  type CreateCheckoutInput,
+  type CreateCheckoutResult,
+  type PaymentProvider,
+  type PaymentWebhookEvent,
 } from './payment-provider.interface';
 
 function safeEqualHex(expectedHex: string, providedHex: string): boolean {
@@ -112,6 +113,9 @@ export class MercadoPagoProvider implements PaymentProvider {
     });
 
     if (!response.ok) {
+      if (response.status === 404) {
+        throw new SubscriptionNotFoundError(providerSubscriptionId);
+      }
       throw new Error(`Mercado Pago subscription cancellation failed with status ${response.status}`);
     }
   }

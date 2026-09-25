@@ -74,5 +74,22 @@ export interface PaymentProvider {
     headers: Record<string, string | undefined>,
   ): Promise<PaymentWebhookEvent | null>;
 
+  /**
+   * Cancela a assinatura no gateway. Lança `SubscriptionNotFoundError` quando o gateway
+   * responde que a assinatura não existe mais (ex.: 404 do Stripe — já cancelada fora do
+   * app); qualquer outro erro (rede, timeout, 5xx) lança um `Error` genérico.
+   */
   cancelSubscription(providerSubscriptionId: string, atPeriodEnd: boolean): Promise<void>;
+}
+
+/**
+ * Assinatura já não existe no gateway (ex.: Stripe 404 / `resource_missing` no
+ * `DELETE /v1/subscriptions/:id`). O chamador (`BillingService.updateCurrentPlan`) trata
+ * isso como "já cancelada" e segue com o downgrade local, em vez de responder 502.
+ */
+export class SubscriptionNotFoundError extends Error {
+  constructor(providerSubscriptionId: string) {
+    super(`Subscription ${providerSubscriptionId} not found at the payment provider`);
+    this.name = 'SubscriptionNotFoundError';
+  }
 }

@@ -13,6 +13,9 @@ import { prisma } from '../../lib/prisma';
 import { isUniqueConstraintError } from '../../lib/prisma-errors';
 import { redis } from '../../lib/redis';
 import { env } from '../../config/env';
+import { createServiceLogger } from '../../lib/logger-instance';
+import { getPaymentProvider } from '../../lib/payments/provider-factory';
+import { SubscriptionNotFoundError } from '../../lib/payments/payment-provider.interface';
 
 export interface PlanFeatureInfo {
   featureKey: string;
@@ -39,6 +42,21 @@ export type ActivateTrialResult =
   | { success: true; trialEndsAt: Date; planName: string }
   | { success: false; reason: string };
 
+export type UpdateCurrentPlanResult =
+  | { userResponse: SubscriptionInfo }
+  | { planNotFound: true }
+  | { checkoutRequired: true }
+  | { providerCancelFailed: true };
+
+/** Campos de vínculo com o gateway, limpos quando a assinatura deixa de ser cobrada. */
+const PROVIDER_UNLINK = {
+  provider: null,
+  providerCustomerId: null,
+  providerSubscriptionId: null,
+  currentPeriodEnd: null,
+  cancelAtPeriodEnd: false,
+} as const;
+
 /**
  * Rótulo fixo do plano no e-mail e nas mensagens de erro do trial. O `name` do plano é
  * editável no admin e pode ter decoração (o seed usa "Pro ✦"), o que quebraria o assunto
@@ -51,6 +69,8 @@ const TRIAL_PLAN_LABEL: Record<TrialPlanType, string> = {
 
 const CACHE_TTL_SECONDS = 300;
 const FAMILY_MAX_MEMBERS = 4;
+
+const logger = createServiceLogger('BillingService');
 
 const PLAN_RANK: Record<PlanType, number> = {
   [PlanType.FREE]: 0,
@@ -288,17 +308,13 @@ export class BillingService {
     return { success: true, trialEndsAt, planName: plan.name };
   }
 
-  async updateCurrentPlan(
-    userId: string,
-    planType: PlanType,
-  ): Promise<
-    | { userResponse: SubscriptionInfo }
-    | { planNotFound: true }
-    | { checkoutRequired: true }
-  > {
+  async updateCurrentPlan(userId: string, planType: PlanType): Promise<UpdateCurrentPlanResult> {
     // Com billing real ligado, planos pagos só podem ser ativados via checkout no gateway
-    // (POST /subscriptions/checkout) — esta rota legada continua valendo só para downgrade
-    // (inclusive para FREE, o que efetivamente cancela a cobrança).
+    // (POST /subscriptions/checkout). Esta rota legada continua valendo para voltar ao FREE:
+    // se a assinatura estiver ligada ao gateway, ela é cancelada lá na hora (o acesso também
+    // cai na hora) antes do downgrade local. Se o gateway falhar (rede, timeout, 5xx), nada
+    // muda aqui, para não deixar o usuário cobrado e sem acesso. Um 404 do gateway (já
+    // cancelada fora do app) é tratado como já cancelada e o downgrade segue normalmente.
     if (env.PAYMENTS_ENABLED && planType !== PlanType.FREE) {
       return { checkoutRequired: true };
     }
@@ -310,12 +326,32 @@ export class BillingService {
       }),
       prisma.userSubscription.findUnique({
         where: { userId },
-        select: { hadTrial: true, status: true, plan: { select: { type: true, name: true } } },
+        select: {
+          hadTrial: true,
+          status: true,
+          providerSubscriptionId: true,
+          plan: { select: { type: true, name: true } },
+        },
       }),
     ]);
 
     if (!plan || !plan.isActive) {
       return { planNotFound: true };
+    }
+
+    const providerSubscriptionId = plan.type === PlanType.FREE
+      ? existingSubscription?.providerSubscriptionId ?? null
+      : null;
+
+    if (providerSubscriptionId) {
+      try {
+        await getPaymentProvider().cancelSubscription(providerSubscriptionId, false);
+      } catch (err) {
+        if (!(err instanceof SubscriptionNotFoundError)) {
+          logger.error({ err }, 'Cancelamento no gateway falhou; downgrade para FREE abortado');
+          return { providerCancelFailed: true };
+        }
+      }
     }
 
     const hadTrial = Boolean(
@@ -336,6 +372,7 @@ export class BillingService {
         status: SubscriptionStatus.ACTIVE,
         trialEndsAt: null,
         hadTrial,
+        ...(providerSubscriptionId ? PROVIDER_UNLINK : {}),
       },
     });
 

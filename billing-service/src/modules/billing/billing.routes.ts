@@ -72,6 +72,7 @@ export async function billingRoutes(app: FastifyInstance) {
           200: subscriptionInfoSchema,
           402: z.object({ message: z.string(), checkoutRequired: z.literal(true) }),
           404: z.object({ message: z.string() }),
+          502: z.object({ message: z.string() }),
         },
       },
       preHandler: [app.authenticate],

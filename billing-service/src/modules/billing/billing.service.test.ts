@@ -57,12 +57,18 @@ jest.mock('../../lib/notify-user', () => ({
   notifyUser: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock('../../lib/payments/provider-factory', () => ({
+  getPaymentProvider: jest.fn(),
+}));
+
 import { DiscountType, FamilyMemberStatus, PlanType, PromotionStatus, SubscriptionStatus } from '@prisma/client';
 import { getInternalUserByEmail, getInternalUsersByIds } from '../../lib/auth-service.client';
 import { notifyUser } from '../../lib/notify-user';
 import { publishPlanUpdated } from '../../lib/events';
 import { prisma } from '../../lib/prisma';
 import { redis } from '../../lib/redis';
+import { getPaymentProvider } from '../../lib/payments/provider-factory';
+import { SubscriptionNotFoundError } from '../../lib/payments/payment-provider.interface';
 import { BillingService } from './billing.service';
 
 /** count() responde o tamanho do grupo do dono e, para a checagem de "dono de outro grupo", 0 por padrao. */
@@ -1410,6 +1416,122 @@ describe('BillingService', () => {
         familyGroupId: 'group-1',
         features: [{ featureKey: 'ai_categorization', limit: null }],
       });
+    });
+  });
+
+  describe('updateCurrentPlan para FREE com assinatura no gateway (bug 4)', () => {
+    const fakeProvider = {
+      name: 'stripe' as const,
+      createCheckoutSession: jest.fn(),
+      verifyAndParseWebhook: jest.fn(),
+      cancelSubscription: jest.fn(),
+    };
+
+    beforeEach(() => {
+      (getPaymentProvider as jest.Mock).mockReturnValue(fakeProvider);
+      jest.spyOn(service, 'notifyOwnerAndFamily').mockResolvedValue();
+      jest.spyOn(service, 'getSubscriptionInfo').mockResolvedValue({ planType: PlanType.FREE } as never);
+      (prisma.plan.findUnique as jest.Mock).mockImplementation(async ({ where }) => ({
+        id: where.type === PlanType.FREE ? 'plan-free' : 'plan-pro',
+        type: where.type,
+        isActive: true,
+        name: where.type === PlanType.FREE ? 'Gratuito' : 'Pro',
+      }));
+      (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
+    });
+
+    function mockLinkedSubscription(providerSubscriptionId: string | null) {
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+        hadTrial: true,
+        status: SubscriptionStatus.ACTIVE,
+        providerSubscriptionId,
+        plan: { type: PlanType.PRO, name: 'Pro' },
+      });
+    }
+
+    it('cancels the gateway subscription immediately and unlinks it in the same upsert', async () => {
+      mockLinkedSubscription('sub_1');
+      fakeProvider.cancelSubscription.mockResolvedValue(undefined);
+
+      await expect(service.updateCurrentPlan('user-1', PlanType.FREE)).resolves.toEqual({
+        userResponse: { planType: PlanType.FREE },
+      });
+
+      expect(fakeProvider.cancelSubscription).toHaveBeenCalledWith('sub_1', false);
+      expect(prisma.userSubscription.findUnique).toHaveBeenCalledWith({
+        where: { userId: 'user-1' },
+        select: {
+          hadTrial: true,
+          status: true,
+          providerSubscriptionId: true,
+          plan: { select: { type: true, name: true } },
+        },
+      });
+      expect(prisma.userSubscription.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        update: {
+          planId: 'plan-free',
+          status: SubscriptionStatus.ACTIVE,
+          trialEndsAt: null,
+          hadTrial: true,
+          provider: null,
+          providerCustomerId: null,
+          providerSubscriptionId: null,
+          currentPeriodEnd: null,
+          cancelAtPeriodEnd: false,
+        },
+      }));
+      expect(fakeProvider.cancelSubscription.mock.invocationCallOrder[0])
+        .toBeLessThan((prisma.userSubscription.upsert as jest.Mock).mock.invocationCallOrder[0]);
+    });
+
+    it('keeps the paid plan and reports providerCancelFailed when the gateway fails', async () => {
+      mockLinkedSubscription('sub_1');
+      fakeProvider.cancelSubscription.mockRejectedValue(new Error('Stripe subscription cancellation failed with status 500'));
+
+      await expect(service.updateCurrentPlan('user-1', PlanType.FREE)).resolves.toEqual({
+        providerCancelFailed: true,
+      });
+
+      expect(prisma.userSubscription.upsert).not.toHaveBeenCalled();
+      expect(service.notifyOwnerAndFamily).not.toHaveBeenCalled();
+      expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('treats a provider 404 (already canceled outside the app) as canceled and proceeds with the downgrade', async () => {
+      mockLinkedSubscription('sub_1');
+      fakeProvider.cancelSubscription.mockRejectedValue(new SubscriptionNotFoundError('sub_1'));
+
+      await expect(service.updateCurrentPlan('user-1', PlanType.FREE)).resolves.toEqual({
+        userResponse: { planType: PlanType.FREE },
+      });
+
+      expect(prisma.userSubscription.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        update: expect.objectContaining({
+          providerSubscriptionId: null,
+        }),
+      }));
+    });
+
+    it('downgrades without calling the gateway when the subscription is not linked to one', async () => {
+      mockLinkedSubscription(null);
+
+      await expect(service.updateCurrentPlan('user-1', PlanType.FREE)).resolves.toEqual({
+        userResponse: { planType: PlanType.FREE },
+      });
+
+      expect(getPaymentProvider).not.toHaveBeenCalled();
+      expect(prisma.userSubscription.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        update: { planId: 'plan-free', status: SubscriptionStatus.ACTIVE, trialEndsAt: null, hadTrial: true },
+      }));
+    });
+
+    it('does not touch the gateway when the target plan is not FREE', async () => {
+      mockLinkedSubscription('sub_1');
+
+      await service.updateCurrentPlan('user-1', PlanType.PRO);
+
+      expect(getPaymentProvider).not.toHaveBeenCalled();
+      expect(fakeProvider.cancelSubscription).not.toHaveBeenCalled();
     });
   });
 });

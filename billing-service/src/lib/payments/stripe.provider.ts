@@ -1,10 +1,11 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { env } from '../../config/env';
-import type {
-  CreateCheckoutInput,
-  CreateCheckoutResult,
-  PaymentProvider,
-  PaymentWebhookEvent,
+import {
+  SubscriptionNotFoundError,
+  type CreateCheckoutInput,
+  type CreateCheckoutResult,
+  type PaymentProvider,
+  type PaymentWebhookEvent,
 } from './payment-provider.interface';
 
 const SIGNATURE_TOLERANCE_SECONDS = 5 * 60;
@@ -223,6 +224,9 @@ export class StripeProvider implements PaymentProvider {
     });
 
     if (!response.ok) {
+      if (response.status === 404) {
+        throw new SubscriptionNotFoundError(providerSubscriptionId);
+      }
       throw new Error(`Stripe subscription cancellation failed with status ${response.status}`);
     }
   }

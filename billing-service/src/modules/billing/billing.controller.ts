@@ -65,6 +65,12 @@ export class BillingController {
       });
     }
 
+    if ('providerCancelFailed' in result) {
+      return reply.status(502).send({
+        message: 'Não foi possível cancelar a cobrança no gateway de pagamento. Seu plano não foi alterado; tente novamente.',
+      });
+    }
+
     return reply.send(result.userResponse);
   }
 

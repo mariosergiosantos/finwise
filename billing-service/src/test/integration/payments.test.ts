@@ -578,6 +578,144 @@ describe('Jornada: billing real ligado', () => {
     });
   });
 
+  describe('downgrade para FREE pela rota legada (bug 4)', () => {
+    async function stubStripeImmediateCancel(subscriptionId: string, status: number): Promise<void> {
+      const response = await fetch(`${WIREMOCK_URL}/__admin/mappings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          request: { method: 'DELETE', urlPath: `/v1/subscriptions/${subscriptionId}` },
+          response: {
+            status,
+            headers: { 'Content-Type': 'application/json' },
+            jsonBody: status < 400 ? { id: subscriptionId, status: 'canceled' } : { error: { message: 'gateway fora do ar' } },
+          },
+        }),
+      });
+      if (!response.ok) {
+        throw new Error(`WireMock mapping falhou: ${response.status} ${await response.text()}`);
+      }
+    }
+
+    async function createLinkedProSubscription(userId: string, proPlanId: string, subscriptionId: string) {
+      await prisma.userSubscription.create({
+        data: {
+          userId,
+          planId: proPlanId,
+          status: 'ACTIVE',
+          provider: 'stripe',
+          providerCustomerId: `cus_${subscriptionId}`,
+          providerSubscriptionId: subscriptionId,
+          currentPeriodEnd: new Date(Date.now() + 86_400_000),
+        },
+      });
+    }
+
+    it('cancela a assinatura no gateway na hora e desvincula a assinatura local', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await createLinkedProSubscription(user.userId, plans.pro, 'sub_test_7');
+      await stubStripeImmediateCancel('sub_test_7', 200);
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: '/subscriptions/me/plan',
+        headers: authHeader(user.token),
+        payload: { planType: 'FREE' },
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ planType: 'FREE' });
+      expect(await findWiremockRequests(WIREMOCK_URL, '/v1/subscriptions/sub_test_7')).toHaveLength(1);
+
+      const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+      expect(subscription).toMatchObject({
+        planId: plans.free,
+        provider: null,
+        providerCustomerId: null,
+        providerSubscriptionId: null,
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+      });
+    });
+
+    it('responde 502 e mantém o plano pago quando o gateway falha', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await createLinkedProSubscription(user.userId, plans.pro, 'sub_test_8');
+      await stubStripeImmediateCancel('sub_test_8', 500);
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: '/subscriptions/me/plan',
+        headers: authHeader(user.token),
+        payload: { planType: 'FREE' },
+      });
+
+      expect(res.statusCode).toBe(502);
+      expect(res.json()).toEqual({
+        message: 'Não foi possível cancelar a cobrança no gateway de pagamento. Seu plano não foi alterado; tente novamente.',
+      });
+      const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+      expect(subscription).toMatchObject({ planId: plans.pro, providerSubscriptionId: 'sub_test_8' });
+    });
+
+    it('trata 404 do gateway (assinatura já cancelada fora do app) como cancelada e segue com o downgrade', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await createLinkedProSubscription(user.userId, plans.pro, 'sub_test_404');
+      await stubStripeImmediateCancel('sub_test_404', 404);
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: '/subscriptions/me/plan',
+        headers: authHeader(user.token),
+        payload: { planType: 'FREE' },
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ planType: 'FREE' });
+
+      const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+      expect(subscription).toMatchObject({
+        planId: plans.free,
+        providerSubscriptionId: null,
+      });
+    });
+
+    it('webhook customer.subscription.deleted que chega depois do cancelamento imediato é aceito sem efeito', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await createLinkedProSubscription(user.userId, plans.pro, 'sub_test_9');
+      await stubStripeImmediateCancel('sub_test_9', 200);
+
+      const downgrade = await app.inject({
+        method: 'PUT',
+        url: '/subscriptions/me/plan',
+        headers: authHeader(user.token),
+        payload: { planType: 'FREE' },
+      });
+      expect(downgrade.statusCode).toBe(200);
+      expect(await findWiremockRequests(WIREMOCK_URL, '/v1/subscriptions/sub_test_9')).toHaveLength(1);
+
+      const rawBody = JSON.stringify({
+        id: 'evt_canceled_after_downgrade',
+        type: 'customer.subscription.deleted',
+        data: { object: { id: 'sub_test_9', metadata: { userId: user.userId } } },
+      });
+      const res = await app.inject({
+        method: 'POST',
+        url: '/webhooks/payments',
+        headers: { 'content-type': 'application/json', 'stripe-signature': signStripeWebhook(rawBody) },
+        payload: rawBody,
+      });
+
+      expect(res.statusCode).toBe(200);
+      const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+      expect(subscription).toMatchObject({ planId: plans.free, providerSubscriptionId: null });
+    });
+  });
+
   describe('configuração pública de billing', () => {
     it('reporta paymentsEnabled=true enquanto a flag estiver ligada', async () => {
       const res = await app.inject({ method: 'GET', url: '/billing/config' });

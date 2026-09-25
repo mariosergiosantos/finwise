@@ -218,17 +218,17 @@ export class PaymentService {
       throw err;
     }
 
-    const resolvedEvent = await this.resolveEventUser(event);
-
-    if (resolvedEvent.type === 'unknown' || !resolvedEvent.userId) {
-      await prisma.paymentEvent.update({
-        where: { id: paymentEventId },
-        data: { status: 'IGNORED', processedAt: new Date() },
-      });
-      return { statusCode: 200 };
-    }
-
     try {
+      const resolvedEvent = await this.resolveEventUser(event);
+
+      if (resolvedEvent.type === 'unknown' || !resolvedEvent.userId) {
+        await prisma.paymentEvent.update({
+          where: { id: paymentEventId },
+          data: { status: 'IGNORED', processedAt: new Date() },
+        });
+        return { statusCode: 200 };
+      }
+
       await this.applyEvent(resolvedEvent, provider.name);
       await prisma.paymentEvent.update({
         where: { id: paymentEventId },

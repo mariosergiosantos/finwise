@@ -365,6 +365,23 @@ describe('PaymentService', () => {
       });
     });
 
+    it('marks the event FAILED and rethrows when resolving the user by providerSubscriptionId fails (C6.3)', async () => {
+      fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+        providerEventId: 'evt_30',
+        type: 'payment.failed',
+        providerSubscriptionId: 'sub_30',
+      });
+      (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-30' });
+      (prisma.userSubscription.findUnique as jest.Mock).mockRejectedValueOnce(new Error('db down'));
+
+      await expect(service.handleWebhook('{}', {})).rejects.toThrow('db down');
+
+      expect(prisma.paymentEvent.update).toHaveBeenCalledWith({
+        where: { id: 'pe-30' },
+        data: { status: 'FAILED', processedAt: expect.any(Date), error: 'db down' },
+      });
+    });
+
     describe('checkout.completed', () => {
       it('activates the plan, links the family group and redeems the coupon', async () => {
         fakeProvider.verifyAndParseWebhook.mockResolvedValue({

@@ -642,13 +642,14 @@ describe('PaymentService', () => {
     });
 
     describe('subscription.canceled', () => {
-      it('downgrades the user to FREE and propagates the plan update to the family group', async () => {
+      it('downgrades the user to FREE and propagates the plan update to the family group (sem providerSubscriptionId no evento)', async () => {
         fakeProvider.verifyAndParseWebhook.mockResolvedValue({
           providerEventId: 'evt_4',
           type: 'subscription.canceled',
           userId: 'user-1',
         });
         (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-4' });
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ providerSubscriptionId: 'sub_current' });
         (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-free', type: PlanType.FREE });
         (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
 
@@ -661,6 +662,65 @@ describe('PaymentService', () => {
         expect(billingService.notifyOwnerAndFamily).toHaveBeenCalledWith('user-1');
       });
 
+      it('downgrades the user when the event providerSubscriptionId matches the current subscription', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_8',
+          type: 'subscription.canceled',
+          userId: 'user-1',
+          providerSubscriptionId: 'sub_new',
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-8' });
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ providerSubscriptionId: 'sub_new' });
+        (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-free', type: PlanType.FREE });
+        (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.userSubscription.update).toHaveBeenCalledWith({
+          where: { userId: 'user-1' },
+          data: expect.objectContaining({ planId: 'plan-free', status: SubscriptionStatus.ACTIVE, providerSubscriptionId: null }),
+        });
+        expect(billingService.notifyOwnerAndFamily).toHaveBeenCalledWith('user-1');
+      });
+
+      it('does not downgrade when the canceled subscription is an old one the user already replaced (C6.1)', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_9',
+          type: 'subscription.canceled',
+          userId: 'user-1',
+          providerSubscriptionId: 'sub_old',
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-9' });
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ providerSubscriptionId: 'sub_new' });
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.plan.findUnique).not.toHaveBeenCalled();
+        expect(prisma.userSubscription.update).not.toHaveBeenCalled();
+        expect(billingService.notifyOwnerAndFamily).not.toHaveBeenCalled();
+        expect(prisma.paymentEvent.update).toHaveBeenCalledWith({
+          where: { id: 'pe-9' },
+          data: { status: 'PROCESSED', processedAt: expect.any(Date) },
+        });
+      });
+
+      it('is a no-op when the local subscription row does not exist', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_10',
+          type: 'subscription.canceled',
+          userId: 'user-1',
+          providerSubscriptionId: 'sub_old',
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-10' });
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.plan.findUnique).not.toHaveBeenCalled();
+        expect(prisma.userSubscription.update).not.toHaveBeenCalled();
+        expect(billingService.notifyOwnerAndFamily).not.toHaveBeenCalled();
+      });
+
       it('is a no-op when the FREE plan is not seeded (defensive — should not happen)', async () => {
         fakeProvider.verifyAndParseWebhook.mockResolvedValue({
           providerEventId: 'evt_7',
@@ -668,6 +728,7 @@ describe('PaymentService', () => {
           userId: 'user-1',
         });
         (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-7' });
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ providerSubscriptionId: null });
         (prisma.plan.findUnique as jest.Mock).mockResolvedValue(null);
 
         await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });

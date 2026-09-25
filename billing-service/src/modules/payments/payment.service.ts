@@ -2,12 +2,15 @@ import { PlanType, SubscriptionStatus } from '@prisma/client';
 import { env } from '../../config/env';
 import { getInternalUserById } from '../../lib/auth-service.client';
 import { evaluateCouponEligibility } from '../../lib/coupon-eligibility';
+import { createServiceLogger } from '../../lib/logger-instance';
 import { notifyUser } from '../../lib/notify-user';
 import { getPaymentProvider } from '../../lib/payments/provider-factory';
 import type { PaymentWebhookEvent } from '../../lib/payments/payment-provider.interface';
 import { prisma } from '../../lib/prisma';
 import { isUniqueConstraintError } from '../../lib/prisma-errors';
 import { billingService } from '../billing/billing.service';
+
+const logger = createServiceLogger('PaymentService');
 
 const CHECKOUT_EXPIRATION_MS = 30 * 60 * 1000;
 // Fallback quando o provider não informa o fim do período de cobrança (não deveria
@@ -450,8 +453,30 @@ export class PaymentService {
     });
   }
 
+  /**
+   * O Stripe não garante ordem de entrega e reenvia por até 3 dias: se o usuário voltou
+   * para FREE e assinou de novo antes deste `customer.subscription.deleted` chegar, o
+   * evento é da assinatura antiga (`sub_old`) e não pode derrubar a assinatura atual
+   * (`sub_new`). Só rebaixa quando o evento não traz `providerSubscriptionId` (formato
+   * legado / provider sem esse dado) ou quando ele é igual ao gravado no banco.
+   */
   private async handleSubscriptionCanceled(event: PaymentWebhookEvent): Promise<void> {
     if (!event.userId) return;
+
+    const subscription = await prisma.userSubscription.findUnique({ where: { userId: event.userId } });
+    if (!subscription) return;
+
+    if (event.providerSubscriptionId && subscription.providerSubscriptionId !== event.providerSubscriptionId) {
+      logger.info(
+        {
+          userId: event.userId,
+          canceledProviderSubscriptionId: event.providerSubscriptionId,
+          currentProviderSubscriptionId: subscription.providerSubscriptionId,
+        },
+        `subscription.canceled ignorado: assinatura ${event.providerSubscriptionId} não é a atual`,
+      );
+      return;
+    }
 
     const freePlan = await prisma.plan.findUnique({ where: { type: PlanType.FREE } });
     if (!freePlan) return;

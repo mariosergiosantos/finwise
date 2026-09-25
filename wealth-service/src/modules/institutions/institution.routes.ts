@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { FEATURE_KEYS } from '../../lib/feature-keys';
+import { checkFeature } from '../../middlewares/check-feature';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { InstitutionController } from './institution.controller';
 import {
@@ -16,6 +18,8 @@ export async function institutionRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
 
   typedApp.addHook('onRequest', verifyJWT);
+  // Patrimonio (investimentos, financiamentos e instituicoes) e exclusivo dos planos pagos.
+  typedApp.addHook('preHandler', checkFeature(FEATURE_KEYS.WEALTH_MANAGEMENT));
 
   typedApp.get(
     '/',

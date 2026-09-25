@@ -74,6 +74,18 @@ tudo. Suba cada serviço com `podman compose` (nunca `docker-compose`).
    `DATABASE_URL`; dentro do container a variável já vem de `environment:` no
    compose.
 7. `cp e2e/.env.example e2e/.env` e preencha `STRIPE_SECRET_KEY` com a mesma `sk_test_`.
+8. Migration do wealth: em produção o CD roda `migrate deploy` de todos os
+   serviços antes de subir qualquer container, então a ordem
+   billing-antes-de-wealth é automática. No compose por serviço (local e dev),
+   ninguém garante isso — aplique a migration `20260925000000_add_wealth_management_feature`
+   à mão antes de testar patrimônio: `npx prisma migrate deploy` dentro de
+   `billing-service`, contra o banco de dev. Sem ela, todo usuário PRO/FAMILY
+   recebe 402 nas rotas de patrimônio (investimentos, financiamentos,
+   dashboard).
+9. O container do gateway de dev monta `docker/nginx` a partir do checkout
+   principal, não deste worktree. Uma mudança em `api-routes.conf` ou
+   `nginx.conf` feita aqui só passa a valer depois do merge para `main`
+   (e de recriar o container do gateway).
 
 ## Rodando
 

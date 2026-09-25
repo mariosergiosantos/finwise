@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
+import { retryUnlessUpgradeRequired } from "@/lib/plan-gate";
 
 export interface Financing {
   id: string;
@@ -32,6 +33,8 @@ export function useFinancings(page: number = 1, limit: number = 20) {
       return response;
     },
     enabled: !!user,
+    // Patrimônio é do plano pago: o 402 é permanente até o upgrade (ver plan-gate.ts).
+    retry: retryUnlessUpgradeRequired,
   });
 }
 
@@ -101,5 +104,6 @@ export function useFinancingsSummary() {
       return api.get<unknown>(withScope("/financings/summary", scope));
     },
     enabled: !!user,
+    retry: retryUnlessUpgradeRequired,
   });
 }

@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
+import { retryUnlessUpgradeRequired } from '@/lib/plan-gate';
 
 export type InstitutionType = 'bank' | 'broker' | 'credit_card' | 'insurance' | 'other';
 
@@ -32,6 +33,8 @@ export function useInstitutions() {
     queryKey: ['institutions', user?.id],
     queryFn: () => api.get<Institution[]>('/institutions'),
     enabled: !!user,
+    // Instituições só servem a investimentos e financiamentos, do plano pago: sem retry no 402.
+    retry: retryUnlessUpgradeRequired,
   });
 }
 

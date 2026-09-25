@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createElement, type ReactNode } from "react";
 import { renderHook, waitFor } from "@testing-library/react";
-import { api } from "@/lib/api";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import {
   useInstitutions,
@@ -13,9 +15,13 @@ import {
 } from "@/hooks/useInstitutions";
 import { createWrapper } from "@/test/test-utils";
 
-vi.mock("@/lib/api", () => ({
-  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
-}));
+vi.mock("@/lib/api", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
+  return {
+    ApiError: actual.ApiError,
+    api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
+  };
+});
 vi.mock("@/hooks/useAuth");
 
 const mockUser = { id: "user-1", email: "test@test.com" };
@@ -128,5 +134,26 @@ describe("useDeleteProduct", () => {
     result.current.mutate({ institutionId: "i-1", productId: "p-1" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(vi.mocked(api.delete)).toHaveBeenCalledWith("/institutions/i-1/products/p-1");
+  });
+});
+
+function realQueryClientWrapper() {
+  const queryClient = new QueryClient();
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return createElement(QueryClientProvider, { client: queryClient }, children);
+  };
+}
+
+describe("useInstitutions — não tenta de novo um 402 (instituições são do plano pago)", () => {
+  it("se resolve como erro após a primeira falha", async () => {
+    vi.mocked(api.get).mockRejectedValue(
+      new ApiError("Esta funcionalidade requer um plano superior.", 402, { featureKey: "wealth_management" }),
+    );
+
+    const { result } = renderHook(() => useInstitutions(), { wrapper: realQueryClientWrapper() });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBeInstanceOf(ApiError);
   });
 });

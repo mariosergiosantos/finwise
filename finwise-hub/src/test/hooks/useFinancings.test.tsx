@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
-import { api } from "@/lib/api";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import {
   useFinancings,
@@ -12,14 +13,18 @@ import {
 } from "@/hooks/useFinancings";
 import { createWrapper } from "@/test/test-utils";
 
-vi.mock("@/lib/api", () => ({
-  api: {
-    get: vi.fn(),
-    post: vi.fn(),
-    put: vi.fn(),
-    delete: vi.fn(),
-  },
-}));
+vi.mock("@/lib/api", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
+  return {
+    ApiError: actual.ApiError,
+    api: {
+      get: vi.fn(),
+      post: vi.fn(),
+      put: vi.fn(),
+      delete: vi.fn(),
+    },
+  };
+});
 
 vi.mock("@/hooks/useAuth");
 
@@ -210,5 +215,29 @@ describe("invalidação do resumo (financings-summary) após mutações", () => 
     await waitFor(() => expect(pay.result.current.isSuccess).toBe(true));
 
     await waitFor(() => expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThan(callsBeforeMutation));
+  });
+});
+
+function realQueryClientWrapper() {
+  const queryClient = new QueryClient();
+  return function Wrapper({ children }: { children: React.ReactNode }) {
+    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  };
+}
+
+describe("hooks de financiamentos — não tentam de novo um 402 (patrimônio é do plano pago)", () => {
+  it.each([
+    ["useFinancings", () => useFinancings()],
+    ["useFinancingsSummary", () => useFinancingsSummary()],
+  ])("%s se resolve como erro após a primeira falha", async (_name, useHook) => {
+    vi.mocked(api.get).mockRejectedValue(
+      new ApiError("Esta funcionalidade requer um plano superior.", 402, { featureKey: "wealth_management" }),
+    );
+
+    const { result } = renderHook(useHook, { wrapper: realQueryClientWrapper() });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBeInstanceOf(ApiError);
   });
 });

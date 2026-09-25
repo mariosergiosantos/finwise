@@ -23,7 +23,7 @@ export interface User {
     planType: "FREE" | "PRO" | "FAMILY";
     effectivePlanType: "FREE" | "PRO" | "FAMILY";
     planName: string;
-    status: "ACTIVE" | "TRIAL" | "PAST_DUE" | "CANCELED" | "INACTIVE";
+    status: "ACTIVE" | "TRIAL" | "PAST_DUE" | "CANCELED" | "INCOMPLETE";
     features: Array<{
       featureKey: string;
       limit: number | null;

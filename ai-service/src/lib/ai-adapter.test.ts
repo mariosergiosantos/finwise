@@ -70,3 +70,51 @@ describe('getAIAdapter / aiAdapter', () => {
     expect((await aiAdapter.generate('p')).text).toBe('via-proxy');
   });
 });
+
+describe('AIAdapter.generate — timeout por provedor (bug 14)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('usa o próximo provedor quando o primeiro trava além do timeout', async () => {
+    geminiGenerate.mockImplementation(() => new Promise(() => {}));
+    ollamaGenerate.mockResolvedValue({ response: 'ok ollama' });
+
+    const adapter = new AIAdapter(1000);
+    const promise = adapter.generate('p');
+
+    await jest.advanceTimersByTimeAsync(1000);
+    const result = await promise;
+
+    expect(result).toMatchObject({ text: 'ok ollama', provider: 'ollama' });
+  });
+
+  it('rejeita com a mensagem de timeout quando os dois provedores travam', async () => {
+    geminiGenerate.mockImplementation(() => new Promise(() => {}));
+    ollamaGenerate.mockImplementation(() => new Promise(() => {}));
+
+    const adapter = new AIAdapter(1000);
+    const promise = adapter.generate('p');
+    promise.catch(() => {});
+
+    await jest.advanceTimersByTimeAsync(1000);
+    await jest.advanceTimersByTimeAsync(1000);
+
+    await expect(promise).rejects.toThrow(
+      'All AI providers failed. Last error: AI provider ollama timed out after 1000ms',
+    );
+  });
+
+  it('não deixa timer pendente quando o provedor responde antes do timeout', async () => {
+    geminiGenerate.mockResolvedValue({ response: { text: () => 'ok gemini' } });
+
+    const adapter = new AIAdapter(1000);
+    await adapter.generate('p');
+
+    expect(jest.getTimerCount()).toBe(0);
+  });
+});

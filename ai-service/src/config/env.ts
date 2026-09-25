@@ -18,6 +18,9 @@ const envSchema = z.object({
   OLLAMA_HOST: z.string().min(1),
   OLLAMA_MODEL: z.string().min(1).default('llama3'),
   AI_PROVIDERS: z.string().min(1).default('gemini,ollama'),
+  // Timeout por provedor em AIAdapter.generate (bug 14). Gemini 25s + fallback
+  // Ollama 25s = 50s, abaixo dos 60s que o gateway agora espera em /ai-insights.
+  AI_PROVIDER_TIMEOUT_MS: z.coerce.number().int().positive().default(25000),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

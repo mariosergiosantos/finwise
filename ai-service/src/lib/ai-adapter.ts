@@ -1,3 +1,4 @@
+import { env } from '../config/env';
 import { geminiModel } from './gemini';
 import { ollamaClient, OLLAMA_MODEL } from './ollama';
 
@@ -59,9 +60,34 @@ function resolveProviders(): AIProvider[] {
 
 export class AIAdapter {
   private providers: AIProvider[];
+  private timeoutMs: number;
 
-  constructor() {
+  constructor(timeoutMs: number = env.AI_PROVIDER_TIMEOUT_MS) {
     this.providers = resolveProviders();
+    this.timeoutMs = timeoutMs;
+  }
+
+  private async generateWithTimeout(
+    provider: AIProvider,
+    prompt: string,
+    options?: { format?: 'json' },
+  ): Promise<string> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    try {
+      return await Promise.race([
+        provider.generate(prompt, options),
+        new Promise<string>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            reject(new Error(`AI provider ${provider.name} timed out after ${this.timeoutMs}ms`));
+          }, this.timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    }
   }
 
   async generate(prompt: string, options?: { format?: 'json' }): Promise<AIResponse> {
@@ -71,7 +97,7 @@ export class AIAdapter {
       try {
         console.debug(`[AIAdapter] Attempting provider: ${provider.name}`);
         const startTime = performance.now();
-        const text = await provider.generate(prompt, options);
+        const text = await this.generateWithTimeout(provider, prompt, options);
         const durationMs = Math.round(performance.now() - startTime);
 
         console.info(`[AIAdapter] Success | provider=${provider.name} textLength=${text.length} durationMs=${durationMs}`);

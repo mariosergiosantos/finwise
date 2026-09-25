@@ -2,6 +2,7 @@ import { app } from './app';
 import { env } from './config/env';
 import { startCategorizationWorker } from './workers/categorization.worker';
 import { startInsightsWorker } from './workers/insights.worker';
+import { startBillingEventsWorker } from './workers/billing-events.worker';
 
 async function bootstrap() {
   try {
@@ -19,7 +20,11 @@ async function bootstrap() {
         app.log.error(err, '[InsightsWorker] Fatal error — worker stopped');
       });
 
-      app.log.info('Redis Stream workers started: ai.categorization_requests, ai.insights_requests');
+      startBillingEventsWorker().catch((err) => {
+        app.log.error(err, '[BillingEventsWorker] Fatal error — worker stopped');
+      });
+
+      app.log.info('Redis Stream workers started: ai.categorization_requests, ai.insights_requests, billing.plan_updated');
     }
   } catch (error) {
     app.log.error(error);

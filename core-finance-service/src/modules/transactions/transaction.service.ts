@@ -525,7 +525,7 @@ export class TransactionService {
       const text = await FileParser.extractTextFromBuffer(buffer, filename);
       // O prompt de extracao do ai-service devolve gastos negativos e ganhos
       // positivos, em reais: o sinal vira o `type` e o valor segue em modulo.
-      const aiExtracted = await aiServiceClient.extractTransactions(text);
+      const aiExtracted = await aiServiceClient.extractTransactions(userId, text);
       extractedTransactions = aiExtracted.map((transaction): AiTransaction => ({
         description: transaction.description,
         amount: Math.round(Math.abs(transaction.amount) * 100),

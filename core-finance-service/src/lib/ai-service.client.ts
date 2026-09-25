@@ -88,7 +88,7 @@ export class AiServiceClient {
     }
   }
 
-  async extractTransactions(text: string): Promise<AiExtractedTransaction[]> {
+  async extractTransactions(userId: string, text: string): Promise<AiExtractedTransaction[]> {
     try {
       const response = await fetch(new URL('/internal/extract', this.baseUrl), {
         method: 'POST',
@@ -97,7 +97,7 @@ export class AiServiceClient {
           'x-service-token': signInternalToken('ai-service'),
           'x-correlation-id': getLogContext().correlationId,
         },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ userId, text }),
         signal: AbortSignal.timeout(this.timeoutMs),
       });
 

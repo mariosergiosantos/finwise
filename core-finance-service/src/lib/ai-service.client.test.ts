@@ -108,7 +108,7 @@ describe('AiServiceClient', () => {
         json: async () => ({ transactions: mockTransactions }),
       });
 
-      const result = await client.extractTransactions('Extrato do mês...');
+      const result = await client.extractTransactions('user-1', 'Extrato do mês...');
 
       expect(result).toHaveLength(1);
       expect(result[0].description).toBe('SALARIO');
@@ -118,7 +118,7 @@ describe('AiServiceClient', () => {
     it('retorna array vazio quando ai-service está indisponível', async () => {
       (global.fetch as jest.Mock).mockRejectedValue(new Error('Connection refused'));
 
-      const result = await client.extractTransactions('texto qualquer');
+      const result = await client.extractTransactions('user-1', 'texto qualquer');
 
       expect(result).toEqual([]);
     });
@@ -129,21 +129,21 @@ describe('AiServiceClient', () => {
         status: 500,
       });
 
-      const result = await client.extractTransactions('texto qualquer');
+      const result = await client.extractTransactions('user-1', 'texto qualquer');
 
       expect(result).toEqual([]);
     });
 
-    it('envia text no body com x-service-token', async () => {
+    it('envia userId e text no body com x-service-token', async () => {
       (global.fetch as jest.Mock).mockResolvedValue({
         ok: true,
         json: async () => ({ transactions: [] }),
       });
 
-      await client.extractTransactions('meu extrato');
+      await client.extractTransactions('user-42', 'meu extrato');
 
       const [, options] = (global.fetch as jest.Mock).mock.calls[0];
-      expect(JSON.parse(options.body).text).toBe('meu extrato');
+      expect(JSON.parse(options.body)).toEqual({ userId: 'user-42', text: 'meu extrato' });
       expect(options.headers['x-service-token']).toBe('signed-internal-token');
       expect(options.headers['x-correlation-id']).toBe('cid-ai');
     });
@@ -242,7 +242,7 @@ describe('AiServiceClient', () => {
 
     it('extractTransactions lida com rejeição que não é Error', async () => {
       (global.fetch as jest.Mock).mockRejectedValue('falha textual');
-      expect(await client.extractTransactions('t')).toEqual([]);
+      expect(await client.extractTransactions('user-1', 't')).toEqual([]);
     });
 
     it('generateFinancialInsights lida com rejeição que não é Error', async () => {

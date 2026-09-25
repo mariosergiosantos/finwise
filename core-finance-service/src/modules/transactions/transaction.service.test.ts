@@ -448,7 +448,7 @@ describe('TransactionService.processUpload', () => {
     const result = await service.processUpload('user-1', buffer, 'application/pdf', 'a.pdf');
 
     expect(extractText).toHaveBeenCalled();
-    expect(aiExtract).toHaveBeenCalledWith('texto extraido');
+    expect(aiExtract).toHaveBeenCalledWith('user-1', 'texto extraido');
     expect(result.uploaded).toHaveLength(1);
   });
 
@@ -546,7 +546,7 @@ describe('TransactionService.processUpload', () => {
 
     await service.processUpload('user-1', buffer, 'application/pdf', 'a.pdf', log);
 
-    expect(aiExtract).toHaveBeenCalledWith('texto extraido');
+    expect(aiExtract).toHaveBeenCalledWith('user-1', 'texto extraido');
     expect(aiCategorize).toHaveBeenCalledWith(
       'user-1',
       [

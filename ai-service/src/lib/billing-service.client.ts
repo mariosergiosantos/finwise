@@ -58,6 +58,14 @@ export class BillingFeatureGateClient {
     const info = await this.getSubscriptionInfo(userId);
     return info.features.some((feature) => feature.featureKey === featureKey);
   }
+
+  /**
+   * Chamado pelo worker de `billing.plan_updated`: a próxima checagem de feature
+   * busca o plano novo no billing em vez de esperar o TTL de 300 s.
+   */
+  async invalidateCache(userId: string): Promise<void> {
+    await redis.del(cacheKey(userId));
+  }
 }
 
 export const billingFeatureGateClient = new BillingFeatureGateClient();

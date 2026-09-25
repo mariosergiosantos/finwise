@@ -12,6 +12,7 @@ jest.mock('./redis', () => ({
   redis: {
     get: jest.fn(),
     set: jest.fn(),
+    del: jest.fn(),
   },
 }));
 
@@ -101,5 +102,31 @@ describe('BillingFeatureGateClient', () => {
     await expect(client.getSubscriptionInfo('user-1')).rejects.toThrow(
       'Billing service feature lookup failed with status 502',
     );
+  });
+
+  it('invalidateCache apaga a chave de features do usuário no Redis', async () => {
+    (redis.del as jest.Mock).mockResolvedValue(1);
+
+    await client.invalidateCache('user-1');
+
+    expect(redis.del).toHaveBeenCalledWith('billing:subscription:user-1');
+  });
+
+  it('depois do invalidateCache a próxima consulta vai ao billing-service', async () => {
+    const payload = {
+      userId: 'user-1',
+      planType: 'PRO',
+      effectivePlanType: 'PRO',
+      status: 'ACTIVE',
+      features: [{ featureKey: 'ai_categorization', limit: null }],
+      generatedAt: '2026-09-24T00:00:00.000Z',
+    };
+    (redis.del as jest.Mock).mockResolvedValue(1);
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => payload });
+
+    await client.invalidateCache('user-1');
+    await expect(client.hasFeatureAccess('user-1', 'ai_categorization')).resolves.toBe(true);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

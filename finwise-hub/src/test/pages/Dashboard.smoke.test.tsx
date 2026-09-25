@@ -12,6 +12,7 @@ import { useGoalsSummary } from "@/hooks/useGoals";
 import { useTransactions } from "@/hooks/useTransactions";
 import { useCompleteOnboardingStep, useDismissOnboarding } from "@/hooks/useOnboarding";
 import Dashboard from "@/pages/Dashboard";
+import { ApiError } from "@/lib/api";
 
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
@@ -113,5 +114,32 @@ describe("Dashboard page — smoke tests", () => {
     vi.mocked(useAuth).mockReturnValue({ user: null, loading: false, signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn() });
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     expect(document.body.innerHTML).not.toBe("");
+  });
+
+  it("mostra 'Disponível no plano Pro' nos cards de patrimônio quando o plano não inclui (402)", () => {
+    const locked = {
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new ApiError("Esta funcionalidade requer um plano superior.", 402, { featureKey: "wealth_management" }),
+    } as any;
+    vi.mocked(useInvestmentsSummary).mockReturnValue(locked);
+    vi.mocked(useFinancingsSummary).mockReturnValue(locked);
+
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.getAllByText("Disponível no plano Pro")).toHaveLength(3);
+    const links = screen.getAllByRole("link", { name: "Ver planos" });
+    expect(links).toHaveLength(3);
+    links.forEach((link) => expect(link).toHaveAttribute("href", "/settings?tab=plan"));
+    expect(screen.queryByText("Saldo + Invest - Dívidas")).not.toBeInTheDocument();
+    expect(screen.getByText("Saldo em Conta")).toBeInTheDocument();
+  });
+
+  it("mantém os valores de patrimônio quando o plano inclui a feature", () => {
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.queryByText("Disponível no plano Pro")).not.toBeInTheDocument();
+    expect(screen.getByText("Saldo + Invest - Dívidas")).toBeInTheDocument();
   });
 });

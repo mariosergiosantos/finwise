@@ -15,6 +15,8 @@ import { useInvestmentsSummary } from "@/hooks/useInvestments";
 import { useFinancingsSummary } from "@/hooks/useFinancings";
 import { useAccountsSummary } from "@/hooks/useAccounts";
 import { useGoalsSummary } from "@/hooks/useGoals";
+import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
+import { isUpgradeRequiredError } from "@/lib/plan-gate";
 
 interface Insight {
   id: string;
@@ -23,6 +25,8 @@ interface Insight {
   description: string;
   savingsAmount: number;
 }
+
+const WEALTH_LOCKED_TEXT = "Disponível no plano Pro";
 
 function SummaryCard({ title, value, change, changeType, icon: Icon, loading }: {
   title: string; value: string; change: string; changeType: 'positive' | 'negative' | 'neutral';
@@ -147,8 +151,8 @@ export default function Dashboard() {
   const { data: dashData, isLoading: dashLoading } = useDashboardData();
   const { data: budgetsData, isLoading: budgetsLoading } = useBudgets();
   const { data: spending } = useBudgetSpending();
-  const { data: investmentsSummary, isLoading: invLoading } = useInvestmentsSummary();
-  const { data: financingsSummary, isLoading: finLoading } = useFinancingsSummary();
+  const { data: investmentsSummary, isLoading: invLoading, error: invError } = useInvestmentsSummary();
+  const { data: financingsSummary, isLoading: finLoading, error: finError } = useFinancingsSummary();
   const { data: accountsSummary, isLoading: accountsLoading } = useAccountsSummary();
   const { data: goalsSummary, isLoading: goalsLoading } = useGoalsSummary();
 
@@ -158,6 +162,10 @@ export default function Dashboard() {
   const investedAmount = investmentsSummary?.totalCurrentValue ?? 0;
   const debtAmount = financingsSummary?.totalDebt ?? 0;
   const netWorth = balance + investedAmount - debtAmount;
+
+  // Investimentos e financiamentos são do plano pago (402 no wealth-service). Sem isto os
+  // cards mostravam R$ 0,00, como se o usuário não tivesse patrimônio nem dívidas.
+  const wealthLocked = isUpgradeRequiredError(invError) || isUpgradeRequiredError(finError);
 
   const chartData = dashData?.cashFlow ?? [];
 
@@ -186,30 +194,40 @@ export default function Dashboard() {
               icon={Wallet} 
               loading={loading} 
             />
-            <SummaryCard 
-              title="Investimentos" 
-              value={formatCurrency(investedAmount)} 
-              change={investmentsSummary?.returnPercentage ? `${investmentsSummary.returnPercentage.toFixed(1)}% rendimento` : "Total alocado"} 
-              changeType="positive" 
-              icon={TrendingUp} 
-              loading={loading} 
-            />
-            <SummaryCard 
-              title="Dívidas Totais" 
-              value={formatCurrency(debtAmount)} 
-              change={financingsSummary?.totalMonthlyPayment ? `${formatCurrency(financingsSummary.totalMonthlyPayment)}/mês` : "Saldo devedor"} 
-              changeType="negative" 
-              icon={Building2} 
-              loading={loading} 
-            />
-            <SummaryCard
-              title="Patrimônio Líquido"
-              value={formatCurrency(netWorth)}
-              change="Saldo + Invest - Dívidas"
-              changeType="positive"
-              icon={Sparkles}
-              loading={loading}
-            />
+            {wealthLocked ? (
+              <>
+                <UpgradeRequiredCard compact title="Investimentos" description={WEALTH_LOCKED_TEXT} />
+                <UpgradeRequiredCard compact title="Dívidas Totais" description={WEALTH_LOCKED_TEXT} />
+                <UpgradeRequiredCard compact title="Patrimônio Líquido" description={WEALTH_LOCKED_TEXT} />
+              </>
+            ) : (
+              <>
+                <SummaryCard
+                  title="Investimentos"
+                  value={formatCurrency(investedAmount)}
+                  change={investmentsSummary?.returnPercentage ? `${investmentsSummary.returnPercentage.toFixed(1)}% rendimento` : "Total alocado"}
+                  changeType="positive"
+                  icon={TrendingUp}
+                  loading={loading}
+                />
+                <SummaryCard
+                  title="Dívidas Totais"
+                  value={formatCurrency(debtAmount)}
+                  change={financingsSummary?.totalMonthlyPayment ? `${formatCurrency(financingsSummary.totalMonthlyPayment)}/mês` : "Saldo devedor"}
+                  changeType="negative"
+                  icon={Building2}
+                  loading={loading}
+                />
+                <SummaryCard
+                  title="Patrimônio Líquido"
+                  value={formatCurrency(netWorth)}
+                  change="Saldo + Invest - Dívidas"
+                  changeType="positive"
+                  icon={Sparkles}
+                  loading={loading}
+                />
+              </>
+            )}
             <SummaryCard
               title="Saldo em Contas Bancárias"
               value={formatCurrency(accountsSummary?.totalBalance ?? 0)}

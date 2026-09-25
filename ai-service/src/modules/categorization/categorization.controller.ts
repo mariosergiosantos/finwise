@@ -1,9 +1,10 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { enforceAiConsent } from '../../lib/ai-consent';
 import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { categorizationService } from './categorization.service';
-import type { CategorizeSyncRequest, ExtractRequest } from './categorization.schema';
+import { extractRequestSchema, type CategorizeSyncRequest, type ExtractRequest } from './categorization.schema';
 
 /**
  * POST /internal/categorize
@@ -66,13 +67,24 @@ export async function categorizationStatsHandler(
 
 /**
  * POST /internal/extract
- * Extrai transações de texto livre usando IA.
+ * Extrai transações de texto livre usando IA. Exige o consentimento aiProcessing do
+ * dono do texto (bug 9); o core-finance manda o userId desde a correção do bug 9.
  */
 export async function extractTransactionsHandler(
   request: FastifyRequest<{ Body: ExtractRequest }>,
   reply: FastifyReply,
 ) {
-  const { text } = request.body;
+  // Validado aqui, e não no schema da rota, para o verifyServiceToken responder 401 antes.
+  const parsed = extractRequestSchema.safeParse(request.body);
+  if (!parsed.success) {
+    return reply.status(400).send({ message: 'Validation Error', errors: parsed.error.issues });
+  }
+
+  const { userId, text } = parsed.data;
+  if (!(await enforceAiConsent(request, reply, userId))) {
+    return reply;
+  }
+
   const transactions = await categorizationService.extractTransactionsFromText(text);
   return reply.status(200).send({ transactions });
 }

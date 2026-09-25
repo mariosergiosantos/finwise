@@ -43,6 +43,7 @@ export type CategorizeSyncRequest = z.infer<typeof categorizeSyncRequestSchema>;
 export type CategorizationResult = z.infer<typeof categorizationResultSchema>;
 
 export const extractRequestSchema = z.object({
+  userId: z.string().uuid(),
   text: z.string().min(1),
 });
 

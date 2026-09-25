@@ -1,7 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
 import { internalServiceHeader, sampleCategories, TEST_USER_ID } from './helpers/auth';
+import { stubConsentForUser } from './helpers/wiremock';
+
+const AUTH = process.env.AUTH_SERVICE_URL!;
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -64,12 +68,38 @@ describe('Jornada: extração de transações de texto (IA stubada)', () => {
       method: 'POST',
       url: '/internal/extract',
       headers: internalServiceHeader(),
-      payload: { text: 'Extrato: PADARIA PAORAO 25,50 em 10/05' },
+      payload: { userId: TEST_USER_ID, text: 'Extrato: PADARIA PAORAO 25,50 em 10/05' },
     });
 
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(Array.isArray(body.transactions)).toBe(true);
     expect(body.transactions[0]).toMatchObject({ description: 'PADARIA PAORAO' });
+  });
+
+  it('responde 400 sem userId', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/internal/extract',
+      headers: internalServiceHeader(),
+      payload: { text: 'Extrato: PADARIA PAORAO 25,50 em 10/05' },
+    });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('responde 403 quando o usuário não consentiu o processamento por IA (bug 9)', async () => {
+    const userId = randomUUID();
+    await stubConsentForUser(AUTH, userId, false);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/internal/extract',
+      headers: internalServiceHeader(),
+      payload: { userId, text: 'Extrato: PADARIA PAORAO 25,50 em 10/05' },
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toMatchObject({ code: 'AI_PROCESSING_DISABLED' });
   });
 });

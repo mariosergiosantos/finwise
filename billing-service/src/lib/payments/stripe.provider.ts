@@ -33,6 +33,21 @@ function stringOrUndefined(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+/**
+ * Um 404 do `PAYMENT_API_BASE_URL` mal configurado ou de um proxy no caminho também chega
+ * como HTTP 404, sem ser o Stripe dizendo "essa assinatura não existe mais". Só tratamos
+ * como "não encontrada" (e, por consequência, seguimos com o downgrade local) quando o
+ * corpo é mesmo o formato de erro do Stripe: `{ "error": { "code": "resource_missing" } }`.
+ */
+async function isStripeResourceMissing(response: Response): Promise<boolean> {
+  try {
+    const body = (await response.json()) as { error?: { code?: unknown } } | null;
+    return body?.error?.code === 'resource_missing';
+  } catch {
+    return false;
+  }
+}
+
 /** `parent.subscription_details` das faturas na API do Stripe a partir de 2025-03-31 (basil). */
 function parentSubscriptionDetails(object: StripeObject): StripeSubscriptionDetails | undefined {
   return (object.parent as { subscription_details?: StripeSubscriptionDetails } | null | undefined)
@@ -224,7 +239,7 @@ export class StripeProvider implements PaymentProvider {
     });
 
     if (!response.ok) {
-      if (response.status === 404) {
+      if (response.status === 404 && (await isStripeResourceMissing(response))) {
         throw new SubscriptionNotFoundError(providerSubscriptionId);
       }
       throw new Error(`Stripe subscription cancellation failed with status ${response.status}`);

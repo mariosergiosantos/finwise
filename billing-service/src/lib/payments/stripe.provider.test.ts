@@ -436,11 +436,35 @@ describe('StripeProvider', () => {
       );
     });
 
-    it('throws SubscriptionNotFoundError when Stripe reports the subscription no longer exists', async () => {
-      fetchMock.mockResolvedValue({ ok: false, status: 404 });
+    it('throws SubscriptionNotFoundError when Stripe reports resource_missing on a 404', async () => {
+      fetchMock.mockResolvedValue({
+        ok: false,
+        status: 404,
+        json: async () => ({ error: { code: 'resource_missing', type: 'invalid_request_error' } }),
+      });
 
       await expect(provider.cancelSubscription('sub_missing', false)).rejects.toThrow(
         SubscriptionNotFoundError,
+      );
+    });
+
+    it('throws a generic error on a 404 whose body is not the resource_missing shape (C6.2)', async () => {
+      fetchMock.mockResolvedValue({
+        ok: false,
+        status: 404,
+        json: async () => ({ error: { message: 'not found by a misconfigured proxy' } }),
+      });
+
+      await expect(provider.cancelSubscription('sub_missing', false)).rejects.toThrow(
+        'Stripe subscription cancellation failed with status 404',
+      );
+    });
+
+    it('throws a generic error on a 404 with no JSON body at all (C6.2)', async () => {
+      fetchMock.mockResolvedValue({ ok: false, status: 404 });
+
+      await expect(provider.cancelSubscription('sub_missing', false)).rejects.toThrow(
+        'Stripe subscription cancellation failed with status 404',
       );
     });
   });

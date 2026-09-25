@@ -579,6 +579,15 @@ describe('Jornada: billing real ligado', () => {
   });
 
   describe('downgrade para FREE pela rota legada (bug 4)', () => {
+    function stripeImmediateCancelBody(subscriptionId: string, status: number): Record<string, unknown> {
+      if (status < 400) return { id: subscriptionId, status: 'canceled' };
+      // O corpo de erro do Stripe para "assinatura não existe mais" (C6.2) — só esse
+      // formato faz o provider tratar o 404 como já cancelada; qualquer outro 404 (ex.:
+      // PAYMENT_API_BASE_URL mal configurada, proxy no caminho) vira erro genérico.
+      if (status === 404) return { error: { code: 'resource_missing', type: 'invalid_request_error' } };
+      return { error: { message: 'gateway fora do ar' } };
+    }
+
     async function stubStripeImmediateCancel(subscriptionId: string, status: number): Promise<void> {
       const response = await fetch(`${WIREMOCK_URL}/__admin/mappings`, {
         method: 'POST',
@@ -588,7 +597,7 @@ describe('Jornada: billing real ligado', () => {
           response: {
             status,
             headers: { 'Content-Type': 'application/json' },
-            jsonBody: status < 400 ? { id: subscriptionId, status: 'canceled' } : { error: { message: 'gateway fora do ar' } },
+            jsonBody: stripeImmediateCancelBody(subscriptionId, status),
           },
         }),
       });
@@ -675,6 +684,7 @@ describe('Jornada: billing real ligado', () => {
 
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ planType: 'FREE' });
+      expect(await findWiremockRequests(WIREMOCK_URL, '/v1/subscriptions/sub_test_404')).toHaveLength(1);
 
       const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
       expect(subscription).toMatchObject({

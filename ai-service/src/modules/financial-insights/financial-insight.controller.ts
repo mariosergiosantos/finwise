@@ -4,7 +4,10 @@ import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { coreFinanceServiceClient } from '../../lib/core-finance-service.client';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { InvalidAiResponseError } from './financial-insight.errors';
-import type { GenerateFinancialInsightsRequest } from './financial-insight.schema';
+import {
+  generateFinancialInsightsRequestSchema,
+  type GenerateFinancialInsightsRequest,
+} from './financial-insight.schema';
 import { financialInsightsService } from './financial-insight.service';
 
 // ─── Internal (service-to-service, called by core-finance-service) ────────────
@@ -13,7 +16,17 @@ export async function generateFinancialInsightsHandler(
   request: FastifyRequest<{ Body: GenerateFinancialInsightsRequest }>,
   reply: FastifyReply,
 ) {
-  const { userId, context } = request.body;
+  // Validado aqui, e não no schema da rota, para o verifyServiceToken responder 401 antes.
+  const parsed = generateFinancialInsightsRequestSchema.safeParse(request.body);
+  if (!parsed.success) {
+    return reply.status(400).send({ message: 'Validation Error', errors: parsed.error.issues });
+  }
+
+  const { userId, context } = parsed.data;
+  if (!(await enforceAiConsent(request, reply, userId))) {
+    return reply;
+  }
+
   const insights = await financialInsightsService.generate(userId, context);
   return reply.status(200).send({ insights });
 }

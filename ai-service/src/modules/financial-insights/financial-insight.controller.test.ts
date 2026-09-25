@@ -17,7 +17,7 @@ jest.mock('./financial-insight.service', () => ({
 import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { coreFinanceServiceClient } from '../../lib/core-finance-service.client';
-import { generateInsightsForUserHandler } from './financial-insight.controller';
+import { generateFinancialInsightsHandler, generateInsightsForUserHandler } from './financial-insight.controller';
 import { InvalidAiResponseError } from './financial-insight.errors';
 import { financialInsightsService } from './financial-insight.service';
 
@@ -160,5 +160,63 @@ describe('generateInsightsForUserHandler (POST /ai-insights/generate)', () => {
       expect(reply.status).toHaveBeenCalledWith(500);
       expect(reply.send).toHaveBeenCalledWith({ message: 'Erro ao gerar insights financeiros.' });
     });
+  });
+});
+
+function makeInternalRequest(body: unknown) {
+  return { body, log: { error: jest.fn(), warn: jest.fn(), info: jest.fn() } } as any;
+}
+
+describe('generateFinancialInsightsHandler (POST /internal/financial-insights)', () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+    getConsent.mockResolvedValue({ aiProcessing: true });
+    generate.mockResolvedValue(GENERATED);
+  });
+
+  it('responde 400 sem userId e não chama a IA', async () => {
+    const reply = makeReply();
+
+    await generateFinancialInsightsHandler(makeInternalRequest({ context: {} }), reply);
+
+    expect(reply.status).toHaveBeenCalledWith(400);
+    expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({ message: 'Validation Error' }));
+    expect(getConsent).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('responde 403 quando aiProcessing é false (bug 9)', async () => {
+    getConsent.mockResolvedValue({ aiProcessing: false });
+    const reply = makeReply();
+
+    await generateFinancialInsightsHandler(makeInternalRequest({ userId: USER_ID, context: {} }), reply);
+
+    expect(reply.status).toHaveBeenCalledWith(403);
+    expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({ code: 'AI_PROCESSING_DISABLED' }));
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('responde 503 quando o auth-service falha (bug 9)', async () => {
+    getConsent.mockRejectedValue(new Error('auth down'));
+    const reply = makeReply();
+
+    await generateFinancialInsightsHandler(makeInternalRequest({ userId: USER_ID, context: {} }), reply);
+
+    expect(reply.status).toHaveBeenCalledWith(503);
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('gera e devolve { insights } com consentimento', async () => {
+    const reply = makeReply();
+
+    await generateFinancialInsightsHandler(
+      makeInternalRequest({ userId: USER_ID, context: { summary: { totalIncome: 5000 } } }),
+      reply,
+    );
+
+    expect(getConsent).toHaveBeenCalledWith(USER_ID);
+    expect(generate).toHaveBeenCalledWith(USER_ID, { summary: { totalIncome: 5000 } });
+    expect(reply.status).toHaveBeenCalledWith(200);
+    expect(reply.send).toHaveBeenCalledWith({ insights: GENERATED });
   });
 });

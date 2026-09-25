@@ -196,3 +196,32 @@ describe('Jornada: consentimento de IA nos insights públicos (bug 9)', () => {
     expect(res.statusCode).toBe(402);
   });
 });
+
+describe('Jornada: insights internos exigem userId e consentimento (bug 9)', () => {
+  it('responde 400 sem userId', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/internal/financial-insights',
+      headers: internalServiceHeader(),
+      payload: { context: {} },
+    });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('responde 403 quando o usuário não consentiu', async () => {
+    const userId = randomUUID();
+    await stubConsentForUser(AUTH, userId, false);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/internal/financial-insights',
+      headers: internalServiceHeader(),
+      payload: { userId, context: {} },
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toMatchObject({ code: 'AI_PROCESSING_DISABLED' });
+    expect(await prisma.financialInsight.count({ where: { userId } })).toBe(0);
+  });
+});

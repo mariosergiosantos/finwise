@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
+import { invoiceService } from '../invoices/invoice.service';
 import { bulkTransactionSchema, listTransactionsSchema } from './transaction.schema';
 import { transactionService } from './transaction.service';
 
@@ -12,10 +13,20 @@ export class TransactionController {
   }
 
   static async upload(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+
+    // Mesma regra de /invoices/parse: sem consentimento, nada do arquivo chega ao ai-service.
+    const hasConsent = await invoiceService.checkAiConsent(userId);
+    if (!hasConsent) {
+      return reply.status(403).send({
+        message: 'O processamento de dados por IA esta desativado nas suas configuracoes de privacidade.',
+        code: 'AI_PROCESSING_DISABLED',
+      });
+    }
+
     const file = await request.file();
     if (!file) return reply.status(400).send({ message: 'No file provided.' });
 
-    const { sub: userId } = request.user as { sub: string };
     const buffer = await file.toBuffer();
     const result = await transactionService.processUpload(userId, buffer, file.mimetype, file.filename, request.log as any);
     return reply.send(result);

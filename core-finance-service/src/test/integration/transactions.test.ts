@@ -527,4 +527,38 @@ describe('Jornada: upload direto de extrato (bugs 5 e 9)', () => {
     const rows = await prisma.transaction.findMany({ where: { userId: user.userId } });
     expect(rows.map((row) => row.type)).toEqual(['expense']);
   });
+
+  it('responde 403 sem consentimento de IA e nao chama o ai-service (bug 9)', async () => {
+    await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    await stubAuthConsent(WIREMOCK_URL, user.userId, false);
+
+    const boundary = 'upload-boundary-bug9';
+    const res = await app.inject({
+      method: 'POST',
+      url: '/transactions/upload',
+      headers: {
+        ...authHeader(user.token),
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: multipartCsv(boundary, 'extrato.csv', `data;descricao;valor\n10/09/2026;Sem consentimento ${user.userId};12,50\n`),
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({
+      message: 'O processamento de dados por IA esta desativado nas suas configuracoes de privacidade.',
+      code: 'AI_PROCESSING_DISABLED',
+    });
+
+    const categorizeCalls = (await findWiremockRequests(WIREMOCK_URL, '/internal/categorize'))
+      .filter((call) => call.request.bodyAsJson?.userId === user.userId);
+    const extractCalls = (await findWiremockRequests(WIREMOCK_URL, '/internal/extract'))
+      .filter((call) => String(call.request.bodyAsJson?.text ?? '').includes(user.userId));
+    expect(categorizeCalls).toHaveLength(0);
+    expect(extractCalls).toHaveLength(0);
+
+    expect(await prisma.importedFile.count({ where: { userId: user.userId } })).toBe(0);
+    expect(await prisma.transaction.count({ where: { userId: user.userId } })).toBe(0);
+  });
 });

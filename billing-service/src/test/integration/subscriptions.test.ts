@@ -347,6 +347,41 @@ describe('Jornada usuário: trial', () => {
     const sub = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
     expect(sub?.planId).toBe(plans.pro);
   });
+
+  it('quem já paga (vinculado ao gateway) não ganha trial, mesmo nunca tendo usado um (409, I1)', async () => {
+    const plans = await seedPlans(prisma);
+    const user = makeUser(app);
+    const before = await prisma.userSubscription.create({
+      data: {
+        userId: user.userId,
+        planId: plans.pro,
+        status: 'ACTIVE',
+        hadTrial: false,
+        provider: 'stripe',
+        providerCustomerId: 'cus_123',
+        providerSubscriptionId: 'sub_123',
+        currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      },
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/subscriptions/trial',
+      headers: authHeader(user.token),
+    });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ message: 'Você já tem um plano pago ativo.' });
+
+    const after = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+    expect(after).toMatchObject({
+      planId: plans.pro,
+      status: 'ACTIVE',
+      hadTrial: false,
+      providerSubscriptionId: 'sub_123',
+    });
+    expect(after?.updatedAt).toEqual(before.updatedAt);
+  });
 });
 
 describe('Jornada usuário: aplicar cupom', () => {

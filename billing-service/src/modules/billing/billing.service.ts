@@ -245,7 +245,10 @@ export class BillingService {
   ): Promise<ActivateTrialResult> {
     await this.ensureSubscription(userId);
 
-    const subscription = await prisma.userSubscription.findUnique({ where: { userId } });
+    const subscription = await prisma.userSubscription.findUnique({
+      where: { userId },
+      include: { plan: { select: { type: true } } },
+    });
 
     if (!subscription) {
       return { success: false, reason: 'Assinatura não encontrada.' };
@@ -254,6 +257,13 @@ export class BillingService {
     // Um único trial por usuário, de qualquer plano.
     if (subscription.hadTrial) {
       return { success: false, reason: 'O período de trial já foi utilizado.' };
+    }
+
+    // Quem já paga — vinculado ao gateway, ou já num plano pago por outro caminho (ex.: cupom,
+    // concessão manual) — não pode "resetar" para trial: ao expirar em 7 dias, o acesso cai
+    // para FREE mas o gateway continua cobrando o plano anterior (I1).
+    if (subscription.providerSubscriptionId || subscription.plan.type !== PlanType.FREE) {
+      return { success: false, reason: 'Você já tem um plano pago ativo.' };
     }
 
     // Membro ativo de outro grupo não pode virar dono de um grupo Família pelo trial: ele
@@ -279,8 +289,10 @@ export class BillingService {
 
     const trialEndsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-    await prisma.userSubscription.update({
-      where: { userId },
+    // Claim atômico: fecha a corrida de dois pedidos concorrentes do mesmo usuário. Só quem
+    // encontra hadTrial=false no momento do UPDATE consegue ativar; o outro cai no `count === 0`.
+    const { count } = await prisma.userSubscription.updateMany({
+      where: { userId, hadTrial: false },
       data: {
         planId: plan.id,
         status: SubscriptionStatus.TRIAL,
@@ -288,6 +300,10 @@ export class BillingService {
         hadTrial: true,
       },
     });
+
+    if (count === 0) {
+      return { success: false, reason: 'O período de trial já foi utilizado.' };
+    }
 
     if (planType === PlanType.FAMILY) {
       await this.ensureFamilyGroup(userId);

@@ -8,9 +8,12 @@ datasource db {
 }
 
 /// Cache de categorizações de transações — evita chamadas repetidas à IA
+/// Escopado por usuário (userId): linhas legadas com userId nulo não casam mais
+/// em buscas escopadas e são expiradas pelo cleanup() existente.
 model TransactionCache {
   id              String   @id @default(uuid()) @db.Uuid
-  transactionHash String   @unique @map("transaction_hash") @db.VarChar(64)
+  userId          String?  @map("user_id") @db.Uuid
+  transactionHash String   @map("transaction_hash") @db.VarChar(64)
   description     String   @db.VarChar(255)
   category        String   @db.VarChar(100)
   subCategory     String?  @map("sub_category") @db.VarChar(100)
@@ -18,15 +21,19 @@ model TransactionCache {
   lastUsedAt      DateTime @default(now()) @map("last_used_at")
   createdAt       DateTime @default(now()) @map("created_at")
 
+  @@unique([userId, transactionHash])
   @@index([transactionHash])
   @@index([lastUsedAt])
   @@map("transaction_cache")
 }
 
 /// Inteligência de empresas — cache de CNAE/categoria por descrição de transação
+/// Escopado por usuário (userId): linhas legadas com userId nulo não casam mais
+/// em buscas escopadas e são expiradas pelo cleanup() existente.
 model CompanyIntelligence {
   id             String   @id @default(uuid()) @db.Uuid
-  rawDescription String   @unique @map("raw_description") @db.VarChar(255)
+  userId         String?  @map("user_id") @db.Uuid
+  rawDescription String   @map("raw_description") @db.VarChar(255)
   companyName    String?  @map("company_name") @db.VarChar(255)
   cnpj           String?  @db.VarChar(18)
   cnae           String?  @db.VarChar(100)
@@ -36,6 +43,7 @@ model CompanyIntelligence {
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
+  @@unique([userId, rawDescription])
   @@index([rawDescription])
   @@map("company_intelligence")
 }

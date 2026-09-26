@@ -30,33 +30,49 @@ describe('generateHash', () => {
   });
 });
 
+const USER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const USER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
 describe('getExact', () => {
-  it('retorna cache e atualiza lastUsedAt quando encontrado', async () => {
+  it('busca escopada por userId (compound key userId_transactionHash)', async () => {
     (prisma.transactionCache.findUnique as jest.Mock).mockResolvedValue({ id: 'c1' });
     (prisma.transactionCache.update as jest.Mock).mockResolvedValue({});
-    const result = await service.getExact('hash');
+    const result = await service.getExact('hash', USER_A);
+    expect(prisma.transactionCache.findUnique).toHaveBeenCalledWith({
+      where: { userId_transactionHash: { userId: USER_A, transactionHash: 'hash' } },
+    });
     expect(result).toEqual({ id: 'c1' });
     expect(prisma.transactionCache.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { lastUsedAt: expect.any(Date) } });
   });
 
+  it('não retorna a entrada de outro usuário — cada userId consulta sua própria chave composta', async () => {
+    (prisma.transactionCache.findUnique as jest.Mock).mockResolvedValue(null);
+    const result = await service.getExact('hash', USER_B);
+    expect(prisma.transactionCache.findUnique).toHaveBeenCalledWith({
+      where: { userId_transactionHash: { userId: USER_B, transactionHash: 'hash' } },
+    });
+    expect(result).toBeNull();
+    expect(prisma.transactionCache.update).not.toHaveBeenCalled();
+  });
+
   it('retorna null quando não encontrado sem atualizar', async () => {
     (prisma.transactionCache.findUnique as jest.Mock).mockResolvedValue(null);
-    expect(await service.getExact('hash')).toBeNull();
+    expect(await service.getExact('hash', USER_A)).toBeNull();
     expect(prisma.transactionCache.update).not.toHaveBeenCalled();
   });
 });
 
 describe('getSimilar', () => {
   it('retorna null quando primeira palavra muito curta', async () => {
-    expect(await service.getSimilar('a b')).toBeNull();
+    expect(await service.getSimilar('a b', USER_A)).toBeNull();
     expect(prisma.transactionCache.findFirst).not.toHaveBeenCalled();
   });
 
-  it('busca por contains da primeira palavra', async () => {
+  it('busca por contains da primeira palavra, escopada por userId', async () => {
     (prisma.transactionCache.findFirst as jest.Mock).mockResolvedValue({ id: 'c1' });
-    const result = await service.getSimilar('Mercado Central');
+    const result = await service.getSimilar('Mercado Central', USER_A);
     expect(prisma.transactionCache.findFirst).toHaveBeenCalledWith({
-      where: { description: { contains: 'mercado', mode: 'insensitive' } },
+      where: { userId: USER_A, description: { contains: 'mercado', mode: 'insensitive' } },
       orderBy: { lastUsedAt: 'desc' },
     });
     expect(result).toEqual({ id: 'c1' });
@@ -64,19 +80,30 @@ describe('getSimilar', () => {
 });
 
 describe('save', () => {
-  it('faz upsert truncando campos longos', async () => {
+  it('faz upsert truncando campos longos e gravando userId', async () => {
     (prisma.transactionCache.upsert as jest.Mock).mockResolvedValue({ id: 'c1' });
-    await service.save('hash', 'desc', 'Alimentação', 'Mercado', 0.9);
+    await service.save('hash', 'desc', 'Alimentação', 'Mercado', 0.9, USER_A);
     const args = (prisma.transactionCache.upsert as jest.Mock).mock.calls[0][0];
-    expect(args.where).toEqual({ transactionHash: 'hash' });
+    expect(args.where).toEqual({ userId_transactionHash: { userId: USER_A, transactionHash: 'hash' } });
+    expect(args.create.userId).toBe(USER_A);
     expect(args.create.category).toBe('Alimentação');
     expect(args.update.confidence).toBe(0.9);
   });
 
   it('aceita subCategory undefined', async () => {
     (prisma.transactionCache.upsert as jest.Mock).mockResolvedValue({});
-    await service.save('hash', 'desc', 'Cat', undefined, 0.5);
+    await service.save('hash', 'desc', 'Cat', undefined, 0.5, USER_A);
     expect((prisma.transactionCache.upsert as jest.Mock).mock.calls[0][0].create.subCategory).toBeUndefined();
+  });
+
+  it('grava chaves compostas distintas para o mesmo hash de usuários diferentes', async () => {
+    (prisma.transactionCache.upsert as jest.Mock).mockResolvedValue({});
+    await service.save('hash-comum', 'desc', 'Cat', 'Sub', 0.8, USER_A);
+    await service.save('hash-comum', 'desc', 'Cat', 'Sub', 0.8, USER_B);
+
+    const calls = (prisma.transactionCache.upsert as jest.Mock).mock.calls;
+    expect(calls[0][0].where).toEqual({ userId_transactionHash: { userId: USER_A, transactionHash: 'hash-comum' } });
+    expect(calls[1][0].where).toEqual({ userId_transactionHash: { userId: USER_B, transactionHash: 'hash-comum' } });
   });
 });
 

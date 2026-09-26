@@ -14,9 +14,13 @@ export class TransactionCacheService {
     return crypto.createHash('sha256').update(normalized).digest('hex');
   }
 
-  async getExact(hash: string) {
+  /**
+   * Busca exata por hash, escopada por usuário (achado 8 do pentest 2026-09-26:
+   * antes desta correção, a busca era global e vazava categorização entre tenants).
+   */
+  async getExact(hash: string, userId: string) {
     const cached = await prisma.transactionCache.findUnique({
-      where: { transactionHash: hash },
+      where: { userId_transactionHash: { userId, transactionHash: hash } },
     });
 
     if (cached) {
@@ -28,7 +32,8 @@ export class TransactionCacheService {
     return cached;
   }
 
-  async getSimilar(description: string) {
+  /** Busca aproximada por primeira palavra, escopada por usuário (achado 8). */
+  async getSimilar(description: string, userId: string) {
     const firstWord = description.toLowerCase().trim().split(/\s+/)[0];
 
     if (!firstWord || firstWord.length < 3) {
@@ -36,21 +41,24 @@ export class TransactionCacheService {
     }
 
     return prisma.transactionCache.findFirst({
-      where: { description: { contains: firstWord, mode: 'insensitive' } },
+      where: { userId, description: { contains: firstWord, mode: 'insensitive' } },
       orderBy: { lastUsedAt: 'desc' },
     });
   }
 
+  /** Grava o cache escopado por usuário (achado 8). */
   async save(
     hash: string,
     description: string,
     category: string,
     subCategory: string | undefined,
     confidence: number,
+    userId: string,
   ) {
     return prisma.transactionCache.upsert({
-      where: { transactionHash: hash },
+      where: { userId_transactionHash: { userId, transactionHash: hash } },
       create: {
+        userId,
         transactionHash: hash,
         description: description.slice(0, 255),
         category: category.slice(0, 100),

@@ -125,7 +125,7 @@ describe('categorizeTransaction - fallback CNAE com upsert', () => {
       .mockResolvedValueOnce({ text: JSON.stringify({ categoryName: 'Alimentação', subCategoryName: 'Restaurantes', confidence: 0.9 }), provider: 'gemini', durationMs: 1 });
     (prisma.companyIntelligence.upsert as jest.Mock).mockResolvedValue({});
 
-    const result = await service.categorizeTransaction('EMPRESA NOVA', 5000, sampleCategories);
+    const result = await service.categorizeTransaction('EMPRESA NOVA', 5000, 'user-1', sampleCategories);
 
     expect(prisma.companyIntelligence.upsert).toHaveBeenCalled();
     expect(result.categoryName).toBe('Alimentação');
@@ -137,7 +137,7 @@ describe('categorizeTransaction - fallback CNAE com upsert', () => {
       .mockResolvedValueOnce({ text: JSON.stringify({ categoryName: 'Outros', subCategoryName: 'Outros/Não Classificado', confidence: 0.1 }), provider: 'gemini', durationMs: 1 });
     (prisma.companyIntelligence.findUnique as jest.Mock).mockRejectedValue(new Error('db down'));
 
-    const result = await service.categorizeTransaction('EMPRESA Y', 100, sampleCategories);
+    const result = await service.categorizeTransaction('EMPRESA Y', 100, 'user-1', sampleCategories);
     expect(spy).toHaveBeenCalled();
     expect(result.source).toBe('ai_generated');
     spy.mockRestore();

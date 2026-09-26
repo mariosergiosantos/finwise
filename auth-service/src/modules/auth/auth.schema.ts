@@ -1,8 +1,31 @@
 import { z } from 'zod';
 
+// Bloqueio de senhas triviais conhecidas (achado 12 do pentest 2026-09-26).
+// Lista curta e proposital: cobre os casos mais obvios, nao substitui o
+// requisito de letra+numero acima.
+const COMMON_PASSWORDS = new Set([
+  '12345678',
+  'password',
+  'senha123',
+  'qwerty123',
+  '123456789',
+  'abc12345',
+]);
+
+const strongPasswordSchema = z
+  .string()
+  .min(8, 'A senha deve ter no minimo 8 caracteres.')
+  .refine((value) => /[A-Za-z]/.test(value) && /[0-9]/.test(value), {
+    message: 'A senha deve conter ao menos uma letra e um numero.',
+  })
+  .refine((value) => !COMMON_PASSWORDS.has(value.toLowerCase()), {
+    message: 'Essa senha e muito comum. Escolha outra.',
+  })
+  .describe('Senha com no minimo 8 caracteres, contendo letras e numeros');
+
 export const registerSchema = z.object({
   email: z.string().email().describe('Endereco de e-mail valido'),
-  password: z.string().min(6).describe('Senha com no minimo 6 caracteres'),
+  password: strongPasswordSchema,
   currency: z.string().default('BRL').describe('Moeda padrao do usuario'),
   termsAcceptedAt: z
     .string()
@@ -15,6 +38,7 @@ export const registerSchema = z.object({
 
 export const loginSchema = z.object({
   email: z.string().email().describe('E-mail do usuario'),
+  // Sem a nova politica: contas antigas com senha curta precisam continuar logando.
   password: z.string().describe('Senha do usuario'),
 });
 
@@ -24,5 +48,5 @@ export const updateMeSchema = z.object({
 
 export const changePasswordSchema = z.object({
   currentPassword: z.string().describe('Senha atual'),
-  newPassword: z.string().min(6).describe('Nova senha com no minimo 6 caracteres'),
+  newPassword: strongPasswordSchema.describe('Nova senha com no minimo 8 caracteres, contendo letras e numeros'),
 });

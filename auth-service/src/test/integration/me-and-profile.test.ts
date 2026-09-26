@@ -82,4 +82,15 @@ describe('Jornada: atualização de perfil e senha', () => {
     });
     expect(res.statusCode).toBe(400);
   });
+
+  it('rejeita troca de senha com nova senha fraca (achado 12, 400)', async () => {
+    const user = await registerUser(app);
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/auth/password',
+      headers: authHeader(user.token),
+      payload: { currentPassword: user.password, newPassword: '12345678' },
+    });
+    expect(res.statusCode).toBe(400);
+  });
 });

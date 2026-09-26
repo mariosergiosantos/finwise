@@ -107,18 +107,12 @@ test('plano Familia: convite, dados compartilhados e remocao', async ({ novaSess
   });
 });
 
-test(
-  'trial de 7 dias do plano Familia (bug 10)',
-  { tag: '@bug', annotation: { type: 'bug', description: '10: trial so existe para o PRO' } },
-  async ({ novaSessao }) => {
-    const s = await novaSessao();
-    // CONTORNO DO BUG 2: o cadastro nao cria a assinatura no billing.
-    await esperarStatus(await api.put(s, '/subscriptions/me/plan', { planType: 'FREE' }), 200);
+test('trial de 7 dias do plano Familia', async ({ novaSessao }) => {
+  const s = await novaSessao();
 
-    await esperarStatus(await api.post(s, '/subscriptions/trial', { planType: 'FAMILY' }), 201);
+  await esperarStatus(await api.post(s, '/subscriptions/trial', { planType: 'FAMILY' }), 201);
 
-    const assinatura = await lerAssinatura(s);
-    expect(assinatura.status).toBe('TRIAL');
-    expect(assinatura.effectivePlanType, 'bug 10: o trial ignorou o plano pedido e ativou outro').toBe('FAMILY');
-  },
-);
+  const assinatura = await lerAssinatura(s);
+  expect(assinatura.status).toBe('TRIAL');
+  expect(assinatura.effectivePlanType, 'o trial ignorou o plano pedido e ativou outro').toBe('FAMILY');
+});

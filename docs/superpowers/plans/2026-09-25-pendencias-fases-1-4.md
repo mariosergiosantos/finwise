@@ -50,5 +50,6 @@ Hoje os pagamentos estão desligados em todos os ambientes. Antes de ligá-los, 
 
 ## Verificações que dependem do merge
 
-- **Bug 14:** o gateway de dev monta `docker/nginx` do checkout principal. O `proxy_read_timeout 60s` de `/ai-insights` só vale depois do merge. Depois dele, rodar `npx playwright test importacao-ia.spec.ts -g "insights de IA" --repeat-each 5`, com esperado 5/5.
+- ~~**Bug 14:** rodar `insights de IA` com `--repeat-each 5` depois do merge.~~ Feito em 2026-09-26: o gateway de dev foi recriado com a configuração da `main` e o teste passou 5/5.
+- **Observação da mesma rodada:** quando a cota gratuita do Gemini (15 req/min) estoura e não há Ollama local, `POST /ai-insights/generate` responde 500 genérico ("Erro ao gerar insights financeiros."). O certo seria 503 (provedor de IA indisponível), como os outros casos de dependência fora do ar.
 - **Passo 9 da Tarefa 4.4:** conferência manual no navegador de um usuário FREE e depois PRO (cards de upgrade, uma única requisição 402 por recurso, acesso imediato após o upgrade).

@@ -115,9 +115,8 @@ O branch coverage do wealth subiu de 82,26% para 84,46%. O do billing, que estav
   - exclusão definitiva dos dados em todos os serviços;
   - bug 12.
 - **Fase 6 — encerramento:**
-  - converter os testes `@bug` em testes normais;
-  - rodada final ao vivo;
-  - prova com Stripe dos bugs 1, 3 e 4.
+  - ~~converter os testes `@bug` em testes normais~~: feito em 2026-09-26 para os bugs 2, 5, 6, 7 e 10, depois de uma rodada ao vivo sem pagamento (23 de 24 verdes; a falha é o bug 8, em aberto);
+  - prova com Stripe dos bugs 1, 3 e 4, que ainda levam a tag `@bug` e perdem a tag quando passarem ao vivo.
 - **Antes de ligar `PAYMENTS_ENABLED`**, corrigir:
   - o botão "Free" cancela na hora, sem aviso;
   - um webhook que falhou nunca é reprocessado;

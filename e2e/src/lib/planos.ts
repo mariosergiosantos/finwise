@@ -27,15 +27,25 @@ export async function esperarPlano(s: Sessao, plano: Plano): Promise<void> {
     .toBe(plano);
 }
 
+function planoDoToken(token: string): string | undefined {
+  const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+  return payload.planType;
+}
+
 export async function ativarTrialPro(s: Sessao, opcoes: { renovarToken?: boolean } = {}): Promise<void> {
-  // CONTORNO DO BUG 2: o cadastro nao cria a assinatura no billing e o trial
-  // responde 409 sem ela. Remover o PUT quando o bug for corrigido.
-  // TODO: ao remover o PUT, o refresh do token abaixo passa a disputar com a
-  // invalidacao do cache de plano do auth-service (120s de TTL). Conferir no
-  // JWT renovado que planType != FREE antes de seguir; senao "insights de IA"
-  // falha com 402 igual ao bug 7.
-  await esperarStatus(await api.put(s, '/subscriptions/me/plan', { planType: 'FREE' }), 200);
   await esperarStatus(await api.post(s, '/subscriptions/trial'), 201);
-  // O ai-service le o plano do JWT (bug 7); sem renovar, o token ainda diz FREE.
-  if (opcoes.renovarToken ?? true) await renovarToken(s);
+  // O front ainda le o plano do JWT. O auth guarda o plano em cache e so o
+  // descarta ao consumir o evento billing.plan_updated, entao um refresh logo
+  // apos o trial pode devolver FREE: renova ate o token refletir o trial.
+  if (opcoes.renovarToken ?? true) {
+    await expect
+      .poll(
+        async () => {
+          await renovarToken(s);
+          return planoDoToken(s.token);
+        },
+        { timeout: 30_000, message: `o token de ${s.email} nao refletiu o trial PRO` },
+      )
+      .not.toBe('FREE');
+  }
 }

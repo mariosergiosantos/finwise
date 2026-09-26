@@ -5,8 +5,9 @@ pagamento no Stripe sandbox, variações de billing, plano Família, importaçã
 com IA e patrimônio. Tudo passa pela API do gateway `:9000`. O browser só é
 usado para preencher o Checkout hospedado do Stripe.
 
-**Alguns testes nascem vermelhos de propósito.** Cada um aponta um bug
-suspeito. A lista está no plano
+**Alguns testes ainda levam a tag `@bug`.** Cada um aponta um bug em aberto ou
+um bug corrigido que ainda não foi provado ao vivo (veja "Testes com `@bug`").
+A lista original está no plano
 `docs/superpowers/plans/2026-09-23-e2e-cadastro-pagamento.md`, na seção "Bugs
 suspeitos".
 
@@ -118,22 +119,27 @@ Com `E2E_SEM_PAGAMENTO=1`, a jornada `familia` assina o plano Família pela troc
 direta de plano (`PUT /subscriptions/me/plan`) em vez do Checkout. `pagamento` e
 os demais testes de `billing-variacoes` precisam do Stripe.
 
-## Testes que nascem vermelhos
+## Testes com `@bug`
 
-Cada teste abaixo tem a tag `@bug` e uma annotation `{ type: 'bug', description }`
-apontando o bug suspeito.
+Cada teste abaixo tem a tag `@bug` e uma annotation `{ type: 'bug', description }`.
+
+**Corrigidos no código, aguardando prova ao vivo com Stripe (Fase 6).** Esses
+testes precisam de `PAYMENTS_ENABLED=true` e do `stripe listen`, então não rodam
+com `E2E_SEM_PAGAMENTO=1`. A correção está na `main` desde 2026-09-26, coberta
+por testes unitários e de integração do billing. Quando passarem ao vivo, perdem
+a tag.
+
+| Teste | Bug |
+|---|---|
+| pagamento: jornada principal | 1 — invoice.paid ignorado no Stripe real |
+| billing-variacoes: cobrança recorrente recusada | 1 e 3 — invoice.payment_failed ignorado; `GET /subscriptions/me` quebrava com PAST_DUE |
+| billing-variacoes: voltar para FREE | 4 — downgrade não cancelava no Stripe |
+
+**Em aberto.**
 
 | Teste | Bug | Onde falha hoje |
 |---|---|---|
-| pagamento: jornada principal | 1 — invoice.paid ignorado no Stripe real | passo "fatura paga e e-mail..." (soft): fatura não vira PAID / e-mail não chega |
-| billing-variacoes: trial direto | 2 — cadastro não cria assinatura no billing | `POST /subscriptions/trial` responde 409 "Assinatura não encontrada." |
-| billing-variacoes: cobrança recorrente recusada | 1 e 3 | poll do e-mail de falha (bug 1); o 500 em `GET /subscriptions/me` com PAST_DUE (bug 3) só aparece depois do bug 1 corrigido |
-| billing-variacoes: voltar para FREE | 4 — downgrade não cancela no Stripe | poll da assinatura no Stripe |
-| importacao-ia: upload direto | 5 — upload grava tudo como receita | `expect(tipos).toEqual(['expense','expense'])` recebe income |
-| importacao-ia: insights sem renovar token | 7 — plano lido do JWT | `POST /ai-insights/generate` responde 402 |
-| patrimonio: FREE não acessa | 6 — wealth sem gate de plano | soft `toBe(402)` recebe 201/200 |
-| lgpd: exportação inclui dados financeiros | 8 — exportação só com dados do auth | `toContain('Conta LGPD E2E')` |
-| familia: trial do plano Família | 10 — trial só existe para o PRO | `effectivePlanType` vem `PRO` em vez de `FAMILY` |
+| lgpd: exportação inclui dados financeiros | 8 — exportação só com dados do auth (Fase 5) | `toContain('Conta LGPD E2E')` |
 
 Se um desses falhar em outro ponto (ex.: 500, timeout, IA fora do ar), não é o
 bug — investigue. Para rodar só o que precisa estar verde:
@@ -142,14 +148,17 @@ bug — investigue. Para rodar só o que precisa estar verde:
 npx playwright test --grep-invert @bug
 ```
 
-Bug 9 (sem teste ainda): `/transactions/upload` e `/ai-insights/generate`
-mandam dados para a IA sem checar o consentimento `aiProcessing` (só
-`/invoices/parse` checa).
+Os bugs 2, 5, 6, 7 e 10 foram corrigidos e provados ao vivo em 2026-09-26: os
+testes deles perderam a tag e hoje são testes normais. Os bugs 9 (consentimento
+de IA no upload e nos insights) e 11 (IA devolvendo `type` inválido) também
+foram corrigidos; estão cobertos pelos testes de integração do core-finance e
+do ai-service. O histórico completo está em
+[`docs/e2e-impacto.md`](../docs/e2e-impacto.md).
 
-Bug 11 (intermitente, derruba "insights de IA"): quando o Gemini devolve um
-insight com `type` fora de `saving|alert|tip`, a validação rejeita a resposta
-inteira e `POST /ai-insights/generate` responde 500. O serviço deveria descartar
-ou normalizar o item inválido. Visto na primeira rodada ao vivo (2026-09-24).
+**Gemini no plano gratuito:** a cota é de 15 requisições por minuto. Rodadas
+seguidas das jornadas com IA estouram a cota e `POST /ai-insights/generate`
+responde 500 (sem Ollama local não há fallback). Espere um minuto entre
+rodadas ou use `--workers=1`.
 
 ## Troubleshooting
 

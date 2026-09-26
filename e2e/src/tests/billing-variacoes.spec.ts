@@ -18,27 +18,23 @@ async function assinarPro(s: Sessao, page: Page, couponCode?: string): Promise<v
   await esperarPlano(s, 'PRO');
 }
 
-test(
-  'trial de 7 dias direto para usuario novo (bug 2)',
-  { tag: '@bug', annotation: { type: 'bug', description: '2: cadastro nao cria assinatura no billing' } },
-  async ({ novaSessao }) => {
-    const s = await novaSessao();
+test('trial de 7 dias direto para usuario novo', async ({ novaSessao }) => {
+  const s = await novaSessao();
 
-    const ativado = await lerJson<{ daysLeft: number }>(await api.post(s, '/subscriptions/trial'), 201);
-    expect(ativado.daysLeft).toBe(7);
-    expect(await lerAssinatura(s)).toMatchObject({
-      effectivePlanType: 'PRO',
-      status: 'TRIAL',
-      hadTrial: true,
-      daysLeftInTrial: 7,
-    });
-    await expect.poll(() => assuntosRecebidos(s.email), { timeout: 20_000 }).toContain('Seu trial Pro de 7 dias comecou');
+  const ativado = await lerJson<{ daysLeft: number }>(await api.post(s, '/subscriptions/trial'), 201);
+  expect(ativado.daysLeft).toBe(7);
+  expect(await lerAssinatura(s)).toMatchObject({
+    effectivePlanType: 'PRO',
+    status: 'TRIAL',
+    hadTrial: true,
+    daysLeftInTrial: 7,
+  });
+  await expect.poll(() => assuntosRecebidos(s.email), { timeout: 20_000 }).toContain('Seu trial Pro de 7 dias comecou');
 
-    const segundo = await api.post(s, '/subscriptions/trial');
-    expect(segundo.status()).toBe(409);
-    expect(await segundo.json()).toEqual({ message: 'O período de trial já foi utilizado.' });
-  },
-);
+  const segundo = await api.post(s, '/subscriptions/trial');
+  expect(segundo.status()).toBe(409);
+  expect(await segundo.json()).toEqual({ message: 'O período de trial já foi utilizado.' });
+});
 
 test('cupom de 50% reduz o preco cobrado no Stripe', async ({ novaSessao, page }) => {
   const s = await novaSessao();

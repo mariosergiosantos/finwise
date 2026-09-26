@@ -3,17 +3,12 @@ import { ativarTrialPro } from '../lib/planos';
 import { api } from '../lib/sessao';
 import { expect, test } from '../lib/test';
 
-test(
-  'FREE nao acessa investimentos e financiamentos (bug 6)',
-  { tag: '@bug', annotation: { type: 'bug', description: '6: wealth-service sem gate de plano' } },
-  async ({ novaSessao }) => {
-    const suave = expect.configure({ soft: true });
-    const s = await novaSessao();
+test('FREE nao acessa investimentos e financiamentos', async ({ novaSessao }) => {
+  const s = await novaSessao();
 
-    suave((await api.post(s, '/investments', { name: 'CDB FREE', amount: 100 })).status()).toBe(402);
-    suave((await api.get(s, '/financings')).status()).toBe(402);
-  },
-);
+  expect((await api.post(s, '/investments', { name: 'CDB FREE', amount: 100 })).status()).toBe(402);
+  expect((await api.get(s, '/financings')).status()).toBe(402);
+});
 
 test('instituicoes e produtos', async ({ novaSessao }) => {
   const s = await novaSessao();

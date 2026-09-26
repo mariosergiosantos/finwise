@@ -40,11 +40,17 @@ function buildEmptyMultipartBody() {
   };
 }
 
+// PNG minimo real (assinatura completa + poucos bytes) para passar na checagem
+// de magic bytes (achado 11 do pentest 2026-09-26).
+const REAL_PNG_BUFFER = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+
 describe('Jornada: upload de avatar (multipart)', () => {
   it('faz upload de um PNG pequeno e persiste o data URL no perfil', async () => {
     const user = await registerUser(app);
-    const pngBuffer = Buffer.from('fake-png-content');
-    const { body, contentType } = buildMultipartBody('file', 'avatar.png', 'image/png', pngBuffer);
+    const { body, contentType } = buildMultipartBody('file', 'avatar.png', 'image/png', REAL_PNG_BUFFER);
 
     const res = await app.inject({
       method: 'POST',
@@ -80,6 +86,44 @@ describe('Jornada: upload de avatar (multipart)', () => {
     const user = await registerUser(app);
     const pdfBuffer = Buffer.from('fake-pdf-content');
     const { body, contentType } = buildMultipartBody('file', 'doc.pdf', 'application/pdf', pdfBuffer);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/auth/avatar',
+      headers: { ...authHeader(user.token), 'content-type': contentType },
+      payload: body,
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({
+      message: 'Tipo de arquivo nao suportado. Use JPEG, PNG, GIF ou WebP.',
+    });
+  });
+
+  it('rejeita HTML disfarcado de PNG via Content-Type falso (achado 11 - magic bytes)', async () => {
+    const user = await registerUser(app);
+    const htmlBuffer = Buffer.from('<html><body><script>alert(1)</script></body></html>', 'utf-8');
+    const { body, contentType } = buildMultipartBody('file', 'avatar.png', 'image/png', htmlBuffer);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/auth/avatar',
+      headers: { ...authHeader(user.token), 'content-type': contentType },
+      payload: body,
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({
+      message: 'Tipo de arquivo nao suportado. Use JPEG, PNG, GIF ou WebP.',
+    });
+
+    const profile = await prisma.profile.findUnique({ where: { userId: user.userId } });
+    expect(profile?.avatarUrl ?? null).toBeNull();
+  });
+
+  it('rejeita PNG real declarado como image/jpeg (mimetype nao bate com a assinatura)', async () => {
+    const user = await registerUser(app);
+    const { body, contentType } = buildMultipartBody('file', 'avatar.jpg', 'image/jpeg', REAL_PNG_BUFFER);
 
     const res = await app.inject({
       method: 'POST',

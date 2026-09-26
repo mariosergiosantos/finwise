@@ -221,11 +221,12 @@ describe('AuthService', () => {
   describe('uploadAvatar', () => {
     it('persists the avatar for valid images', async () => {
       (prisma.profile.upsert as jest.Mock).mockResolvedValue({});
+      const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 
-      const result = await service.uploadAvatar('user-123', 'image/jpeg', Buffer.from('image-bytes'));
+      const result = await service.uploadAvatar('user-123', 'image/jpeg', jpegBytes);
 
       expect(result).toEqual({
-        avatarUrl: `data:image/jpeg;base64,${Buffer.from('image-bytes').toString('base64')}`,
+        avatarUrl: `data:image/jpeg;base64,${jpegBytes.toString('base64')}`,
       });
     });
   });

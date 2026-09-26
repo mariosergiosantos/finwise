@@ -1,0 +1,104 @@
+jest.mock('../billing/billing.service', () => ({
+  billingService: { getSubscriptionInfo: jest.fn() },
+}));
+
+jest.mock('../billing/family.service', () => ({
+  familyService: { getActiveMembership: jest.fn() },
+}));
+
+import { randomUUID } from 'node:crypto';
+import { app } from '../../app';
+import { billingService } from '../billing/billing.service';
+import { familyService } from '../billing/family.service';
+import { internalServiceHeader } from '../../test/integration/helpers/auth';
+
+const userId = randomUUID();
+
+beforeAll(async () => {
+  await app.ready();
+});
+
+afterEach(() => {
+  jest.clearAllMocks();
+});
+
+afterAll(async () => {
+  await app.close();
+});
+
+describe('GET /internal/subscriptions/:userId/features — allowlist de emissor', () => {
+  it('rejects the request when x-service-token is missing (401)', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: `/internal/subscriptions/${userId}/features`,
+    });
+
+    expect(response.statusCode).toBe(401);
+  });
+
+  it('rejects an issuer outside the allowlist (403)', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: `/internal/subscriptions/${userId}/features`,
+      headers: internalServiceHeader('admin-service'),
+    });
+
+    expect(response.statusCode).toBe(403);
+  });
+
+  it.each(['ai-service', 'core-finance-service', 'wealth-service'])(
+    'allows %s (issuer in the allowlist) through the guard',
+    async (issuer) => {
+      (billingService.getSubscriptionInfo as jest.Mock).mockResolvedValue({
+        planType: 'FREE',
+        effectivePlanType: 'FREE',
+        status: 'ACTIVE',
+        features: [],
+      });
+
+      const response = await app.inject({
+        method: 'GET',
+        url: `/internal/subscriptions/${userId}/features`,
+        headers: internalServiceHeader(issuer),
+      });
+
+      expect(response.statusCode).toBe(200);
+    },
+  );
+});
+
+describe('GET /internal/subscriptions/:userId/family — allowlist de emissor', () => {
+  it('rejects the request when x-service-token is missing (401)', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: `/internal/subscriptions/${userId}/family`,
+    });
+
+    expect(response.statusCode).toBe(401);
+  });
+
+  it('rejects an issuer outside the allowlist (403)', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: `/internal/subscriptions/${userId}/family`,
+      headers: internalServiceHeader('admin-service'),
+    });
+
+    expect(response.statusCode).toBe(403);
+  });
+
+  it('allows an issuer in the allowlist through the guard', async () => {
+    (familyService.getActiveMembership as jest.Mock).mockResolvedValue({
+      familyGroupId: null,
+      memberIds: [userId],
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/internal/subscriptions/${userId}/family`,
+      headers: internalServiceHeader('core-finance-service'),
+    });
+
+    expect(response.statusCode).toBe(200);
+  });
+});

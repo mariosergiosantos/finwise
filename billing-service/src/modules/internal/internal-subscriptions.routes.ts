@@ -3,8 +3,13 @@ import { SubscriptionStatus } from '@prisma/client';
 import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { verifyServiceToken } from '../../middlewares/verify-service-token';
+import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
 import { InternalSubscriptionsController } from './internal-subscriptions.controller';
 import { internalSubscriptionParamsSchema } from './internal-subscriptions.schema';
+
+// Chamadores reais (grep de `signInternalToken('billing-service')` em
+// */src/lib/billing-service.client.ts) — ver fase-2-report.md.
+const SUBSCRIPTION_READERS = ['ai-service', 'core-finance-service', 'wealth-service'];
 
 export async function internalSubscriptionsRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
@@ -29,7 +34,7 @@ export async function internalSubscriptionsRoutes(app: FastifyInstance) {
         }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(SUBSCRIPTION_READERS)],
   }, InternalSubscriptionsController.getFeatures);
 
   typedApp.get('/:userId/family', {
@@ -46,6 +51,6 @@ export async function internalSubscriptionsRoutes(app: FastifyInstance) {
         }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(SUBSCRIPTION_READERS)],
   }, InternalSubscriptionsController.getFamily);
 }

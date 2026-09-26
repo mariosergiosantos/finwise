@@ -18,6 +18,27 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * O auth-service (e outros serviços Fastify) devolvem, para erro de validação
+ * Zod, `{ message: 'Validation Error', errors: [...] }` — a mensagem genérica
+ * não ajuda o usuário (ex.: política de senha do achado 12 do pentest). Quando
+ * o body tem esse formato, usa a mensagem do primeiro item de `errors` no seu
+ * lugar; qualquer outro formato de erro mantém `data.message` como estava.
+ */
+function extractErrorMessage(data: unknown): string {
+  const body = data as { message?: unknown; errors?: unknown } | null | undefined;
+  const message = typeof body?.message === "string" ? body.message : undefined;
+
+  if (message === "Validation Error" && Array.isArray(body?.errors) && body.errors.length > 0) {
+    const firstError = body.errors[0] as { message?: unknown } | undefined;
+    if (typeof firstError?.message === "string" && firstError.message.length > 0) {
+      return firstError.message;
+    }
+  }
+
+  return message || "Something went wrong";
+}
+
 let accessToken: string | null = null;
 
 export function setAccessToken(token: string | null): void {
@@ -111,7 +132,7 @@ async function request<T>(path: string, options: RequestInit = {}, overrideToken
   const data = await response.json();
 
   if (!response.ok) {
-    throw new ApiError(data.message || 'Something went wrong', response.status, data);
+    throw new ApiError(extractErrorMessage(data), response.status, data);
   }
 
   return data as T;

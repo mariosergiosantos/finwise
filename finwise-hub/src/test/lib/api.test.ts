@@ -85,6 +85,40 @@ describe("api.get", () => {
     });
     expect(ApiError).toBeDefined();
   });
+
+  it("usa errors[0].message quando message é o genérico 'Validation Error' (auth-service Zod)", async () => {
+    const body = {
+      message: "Validation Error",
+      errors: [{ message: "A senha deve ter no minimo 8 caracteres." }, { message: "outro erro" }],
+    };
+    global.fetch = mockFetch(400, body, false);
+
+    await expect(api.get("/test")).rejects.toMatchObject({
+      message: "A senha deve ter no minimo 8 caracteres.",
+      status: 400,
+      body,
+    });
+  });
+
+  it("mantém 'Validation Error' quando errors está ausente ou vazio", async () => {
+    global.fetch = mockFetch(400, { message: "Validation Error" }, false);
+    await expect(api.get("/test")).rejects.toThrow("Validation Error");
+
+    global.fetch = mockFetch(400, { message: "Validation Error", errors: [] }, false);
+    await expect(api.get("/test")).rejects.toThrow("Validation Error");
+  });
+
+  it("mantém message original quando não é 'Validation Error', mesmo com errors presente", async () => {
+    const body = { message: "Checkout obrigatório.", errors: [{ message: "ignorado" }] };
+    global.fetch = mockFetch(402, body, false);
+
+    await expect(api.get("/test")).rejects.toMatchObject({ message: "Checkout obrigatório." });
+  });
+
+  it("ignora errors[0] sem message string e usa o fallback genérico", async () => {
+    global.fetch = mockFetch(400, { message: "Validation Error", errors: [{ code: "too_small" }] }, false);
+    await expect(api.get("/test")).rejects.toThrow("Validation Error");
+  });
 });
 
 describe("api.post", () => {

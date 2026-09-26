@@ -20,6 +20,7 @@ import { logContextPlugin } from './middlewares/log-context';
 import { requestLoggerPlugin } from './middlewares/request-logger';
 import { prisma } from './lib/prisma';
 import { redis } from './lib/redis';
+import { ACCESS_TOKEN_TTL_SECONDS } from './lib/token-revocation';
 import { authRoutes } from './modules/auth/auth.routes';
 import { internalUsersRoutes } from './modules/internal/internal-users.routes';
 import { notificationPreferencesRoutes } from './modules/notification-preferences/notification-preferences.routes';
@@ -63,7 +64,9 @@ app.register(cookie);
 
 app.register(jwt, {
   secret: env.JWT_SECRET,
-  sign: { expiresIn: '15m' },
+  // Fonte unica de verdade da vida do access token: ../lib/token-revocation.ts
+  // usa a mesma constante como TTL da marca de revogacao (achado 7).
+  sign: { expiresIn: ACCESS_TOKEN_TTL_SECONDS },
 });
 
 const corsOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);

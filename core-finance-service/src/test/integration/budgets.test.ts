@@ -137,6 +137,50 @@ describe('Jornada: orcamentos (list/upsert/delete + limit gate)', () => {
     const res = await app.inject({ method: 'GET', url: '/budgets' });
     expect(res.statusCode).toBe(401);
   });
+
+  it('rejeita upsert com categoria privada de outro usuario (IDOR)', async () => {
+    await seedSystemCategories(prisma);
+    const owner = makeUser(app);
+    const intruder = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, intruder.userId, proFeatures());
+    const privateCategory = await prisma.category.create({
+      data: { name: 'Categoria Privada do Dono', userId: owner.userId, isSystem: false },
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/budgets/upsert',
+      headers: authHeader(intruder.token),
+      payload: { categoryId: privateCategory.id, monthlyLimit: 500, month: 5, year: 2026 },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(await prisma.budget.count({ where: { userId: intruder.userId } })).toBe(0);
+  });
+
+  it('aceita upsert com categoria de sistema ou propria do usuario', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const ownCategory = await prisma.category.create({
+      data: { name: 'Minha Categoria', userId: user.userId, isSystem: false },
+    });
+
+    const systemRes = await app.inject({
+      method: 'POST',
+      url: '/budgets/upsert',
+      headers: authHeader(user.token),
+      payload: { categoryId: cats.parentId, monthlyLimit: 500, month: 5, year: 2026 },
+    });
+    expect(systemRes.statusCode).toBe(200);
+
+    const ownRes = await app.inject({
+      method: 'POST',
+      url: '/budgets/upsert',
+      headers: authHeader(user.token),
+      payload: { categoryId: ownCategory.id, monthlyLimit: 300, month: 6, year: 2026 },
+    });
+    expect(ownRes.statusCode).toBe(200);
+  });
 });
 
 describe('Jornada: alerta de orcamento estourado por e-mail', () => {

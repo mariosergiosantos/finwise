@@ -6,6 +6,7 @@ jest.mock('../../lib/prisma', () => ({
       create: jest.fn(),
       update: jest.fn(),
       delete: jest.fn(),
+      count: jest.fn(),
     },
     userCategoryVisibility: {
       findMany: jest.fn(),
@@ -75,6 +76,25 @@ describe('CategoryService', () => {
   });
 
   describe('create', () => {
+    beforeEach(() => {
+      (prisma.category.count as jest.Mock).mockResolvedValue(1);
+    });
+
+    it('nao valida posse quando parentId nao informado', async () => {
+      (prisma.category.create as jest.Mock).mockResolvedValue({ id: 'new' });
+      await service.create({ name: 'Nova' }, 'user-1');
+      expect(prisma.category.count).not.toHaveBeenCalled();
+    });
+
+    it('rejeita com 400 quando parentId pertence a outro usuario', async () => {
+      (prisma.category.count as jest.Mock).mockResolvedValue(0);
+
+      await expect(
+        service.create({ name: 'Filha', parentId: 'categoria-de-outro' }, 'user-1'),
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(prisma.category.create).not.toHaveBeenCalled();
+    });
+
     it('aplica defaults null e isSystem false', async () => {
       (prisma.category.create as jest.Mock).mockResolvedValue({ id: 'new' });
       await service.create({ name: 'Nova' }, 'user-1');
@@ -109,6 +129,19 @@ describe('CategoryService', () => {
   });
 
   describe('update', () => {
+    beforeEach(() => {
+      (prisma.category.count as jest.Mock).mockResolvedValue(1);
+    });
+
+    it('rejeita com 400 quando novo parentId pertence a outro usuario', async () => {
+      (prisma.category.count as jest.Mock).mockResolvedValue(0);
+
+      await expect(
+        service.update('c1', { parentId: 'categoria-de-outro' }, 'user-1'),
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(prisma.category.update).not.toHaveBeenCalled();
+    });
+
     it('inclui apenas campos definidos no data', async () => {
       (prisma.category.update as jest.Mock).mockResolvedValue({ id: 'c1' });
       await service.update('c1', { name: 'Novo', color: '#000' }, 'user-1');

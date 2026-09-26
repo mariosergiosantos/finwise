@@ -1,6 +1,7 @@
 jest.mock('../../lib/prisma', () => ({
   prisma: {
     budget: { findMany: jest.fn(), findUnique: jest.fn(), count: jest.fn(), upsert: jest.fn() },
+    category: { count: jest.fn() },
   },
 }));
 
@@ -29,6 +30,7 @@ describe('BudgetService (visão familiar)', () => {
   });
 
   it('grava a flag de compartilhamento no create e so a altera no update quando informada', async () => {
+    (prisma.category.count as jest.Mock).mockResolvedValue(1);
     (prisma.budget.findUnique as jest.Mock).mockResolvedValue({ id: 'b1' });
     (prisma.budget.upsert as jest.Mock).mockResolvedValue({ id: 'b1', monthlyLimit: '500', category: null });
 

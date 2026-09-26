@@ -7,6 +7,9 @@ jest.mock('../../lib/prisma', () => ({
       upsert: jest.fn(),
       delete: jest.fn(),
     },
+    category: {
+      count: jest.fn(),
+    },
   },
 }));
 
@@ -49,6 +52,19 @@ describe('BudgetService', () => {
   });
 
   describe('upsert', () => {
+    beforeEach(() => {
+      (prisma.category.count as jest.Mock).mockResolvedValue(1);
+    });
+
+    it('rejeita com 400 quando a categoria pertence a outro usuario', async () => {
+      (prisma.category.count as jest.Mock).mockResolvedValue(0);
+
+      await expect(
+        service.upsert('user-1', { categoryId: 'categoria-de-outro', monthlyLimit: 300 }),
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(prisma.budget.upsert).not.toHaveBeenCalled();
+    });
+
     it('usa mês/ano atuais quando não informados', async () => {
       (prisma.budget.findUnique as jest.Mock).mockResolvedValue({ id: 'b1' });
       (prisma.budget.upsert as jest.Mock).mockResolvedValue({ id: 'b1', monthlyLimit: '500', category: null });

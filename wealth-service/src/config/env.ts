@@ -12,6 +12,10 @@ const envSchema = z.object({
   // Visao familiar: consulta os integrantes do grupo no billing-service.
   BILLING_SERVICE_URL: z.url(),
   INTERNAL_JWT_SECRET: z.string().min(32),
+  // Achado 7 (pentest 2026-09-26): consulta a marca de revogacao gravada pelo
+  // auth-service em DELETE /me. Redis compartilhado com os demais servicos
+  // (ver docker/docker-compose.prod.yml, rede `backend`).
+  REDIS_URL: z.url(),
 });
 
 const parsed = envSchema.safeParse(process.env);

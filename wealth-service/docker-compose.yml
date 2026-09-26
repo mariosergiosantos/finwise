@@ -10,6 +10,7 @@ services:
       NODE_ENV: production
       PORT: 3005
       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/wealth_db
+      REDIS_URL: redis://financas-redis:6379
       JWT_SECRET: ${JWT_SECRET}
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
       INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}

@@ -10,6 +10,9 @@ suspeito. A lista está no plano
 `docs/superpowers/plans/2026-09-23-e2e-cadastro-pagamento.md`, na seção "Bugs
 suspeitos".
 
+O que o E2E encontrou e o que mudou na aplicação por causa dele está em
+[`docs/e2e-impacto.md`](../docs/e2e-impacto.md).
+
 ## Pré-requisitos
 
 O stack de dev real roda os serviços como containers Podman, não como

@@ -4,7 +4,12 @@ import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { categorizationService } from './categorization.service';
-import { extractRequestSchema, type CategorizeSyncRequest, type ExtractRequest } from './categorization.schema';
+import {
+  categorizeSyncRequestSchema,
+  extractRequestSchema,
+  type CategorizeSyncRequest,
+  type ExtractRequest,
+} from './categorization.schema';
 
 /**
  * POST /internal/categorize
@@ -15,7 +20,16 @@ export async function categorizeSyncHandler(
   request: FastifyRequest<{ Body: CategorizeSyncRequest }>,
   reply: FastifyReply,
 ) {
-  const { userId, transactions, categories } = request.body;
+  // Validado aqui, e não no schema da rota, para o verifyServiceToken/requireInternalIssuer
+  // responderem 401/403 antes (mesmo padrão de extractTransactionsHandler). Sem isso, um
+  // userId ausente/invalido chega ao findMany do Prisma como `userId: undefined`, que o
+  // Prisma trata como "sem filtro" — reabrindo a leitura cross-tenant do achado 8.
+  const parsed = categorizeSyncRequestSchema.safeParse(request.body);
+  if (!parsed.success) {
+    return reply.status(400).send({ message: 'Validation Error', errors: parsed.error.issues });
+  }
+
+  const { userId, transactions, categories } = parsed.data;
 
   // 1. Verificar feature gate AI_CATEGORIZATION
   try {

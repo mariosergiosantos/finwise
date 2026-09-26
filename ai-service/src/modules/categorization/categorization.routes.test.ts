@@ -61,7 +61,11 @@ describe('POST /internal/categorize — allowlist de emissor', () => {
     const response = await app.inject({
       method: 'POST',
       url: '/internal/categorize',
-      payload: { userId, transactions: [], categories: [] },
+      payload: {
+        userId,
+        transactions: [{ description: 'PADARIA', amount: -100 }],
+        categories: [{ id: 'cat-1', name: 'Alimentação' }],
+      },
       headers: internalServiceHeader('core-finance-service'),
     });
 

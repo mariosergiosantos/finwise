@@ -10,10 +10,9 @@ import { categorizeSyncHandler, categorizationStatsHandler, extractTransactionsH
 const AI_SERVICE_READERS = ['core-finance-service'];
 
 export async function categorizationRoutes(app: FastifyInstance) {
-  // TODO(validacao): `categorizeSyncRequestSchema` existe em categorization.schema.ts
-  // mas nao esta ligado a esta rota — o corpo chega ao handler sem validacao em
-  // runtime, apenas tipado. Ligar exige decidir o comportamento para payload
-  // invalido (hoje seguiria adiante), por isso nao foi alterado junto do CI.
+  // `categorizeSyncRequestSchema` é validado dentro de `categorizeSyncHandler`
+  // (safeParse, 400 em payload inválido) — mesmo padrão de `extractTransactionsHandler` —
+  // e não no `schema` do Fastify, para o preHandler (token/issuer) responder antes.
   app.post('/categorize', {
     preHandler: [verifyServiceToken, requireInternalIssuer(AI_SERVICE_READERS)],
     schema: {

@@ -194,17 +194,22 @@ export async function stubAiCategorizationResponse(baseUrl: string, marker: stri
 
 /**
  * Conta quantas chamadas reais foram feitas ao provedor de IA (ollama /api/generate)
- * cujo corpo contém `marker` — usado para provar que a IA foi (ou não foi) chamada
- * de novo para um usuário, em vez de servir um cache de outro tenant (achado 8).
+ * cujo corpo contém TODOS os `markers` (AND) — usado para provar que a IA foi (ou não
+ * foi) chamada de novo para um usuário, em vez de servir um cache de outro tenant
+ * (achado 8). Aceita mais de um marcador para distinguir prompts que compartilham uma
+ * frase comum (ex.: o prompt individual e o de lote começam com a mesma abertura) —
+ * combine um trecho exclusivo do prompt (ex.: "Estabelecimento/Descricao:", que só
+ * existe no prompt individual) com a descrição-alvo do teste.
  */
-export async function countAiGenerateRequestsContaining(baseUrl: string, marker: string): Promise<number> {
+export async function countAiGenerateRequestsContaining(baseUrl: string, markers: string | string[]): Promise<number> {
+  const markerList = Array.isArray(markers) ? markers : [markers];
   const res = await fetch(`${baseUrl}/__admin/requests/find`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       method: 'POST',
       urlPath: '/api/generate',
-      bodyPatterns: [{ contains: marker }],
+      bodyPatterns: markerList.map((marker) => ({ contains: marker })),
     }),
   });
   if (!res.ok) {

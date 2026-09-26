@@ -8,8 +8,11 @@ datasource db {
 }
 
 /// Cache de categorizações de transações — evita chamadas repetidas à IA
-/// Escopado por usuário (userId): linhas legadas com userId nulo não casam mais
-/// em buscas escopadas e são expiradas pelo cleanup() existente.
+/// Escopado por usuário (userId, nullable/aditivo — ver migration.sql de
+/// 20260926190000 para o modo de rollback degradado aceito). Linhas legadas
+/// com userId nulo apenas deixam de casar em buscas escopadas; nenhum job
+/// as remove hoje (cleanup() existe mas não tem scheduler). Uma migração de
+/// contrato futura (DELETE + SET NOT NULL) está pendente, não implementada.
 model TransactionCache {
   id              String   @id @default(uuid()) @db.Uuid
   userId          String?  @map("user_id") @db.Uuid
@@ -28,8 +31,10 @@ model TransactionCache {
 }
 
 /// Inteligência de empresas — cache de CNAE/categoria por descrição de transação
-/// Escopado por usuário (userId): linhas legadas com userId nulo não casam mais
-/// em buscas escopadas e são expiradas pelo cleanup() existente.
+/// Escopado por usuário (userId, nullable/aditivo — ver migration.sql de
+/// 20260926190000 para o modo de rollback degradado aceito). Linhas legadas
+/// com userId nulo apenas deixam de casar em buscas escopadas; não há job de
+/// limpeza para esta tabela hoje. Migração de contrato futura pendente.
 model CompanyIntelligence {
   id             String   @id @default(uuid()) @db.Uuid
   userId         String?  @map("user_id") @db.Uuid

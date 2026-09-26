@@ -131,8 +131,15 @@ describe('Jornada: isolamento do cache de IA por usuário (achado 8)', () => {
     const targetResultA = resA.json().results.find((r: any) => r.description === targetDescription);
     expect(targetResultA.categoryName).toBe('Alimentação');
 
+    // Marcador exclusivo do prompt INDIVIDUAL (tryDirectCategorization): "Especialista em
+    // Classificacao..." abre tanto o prompt individual quanto o de lote (mesma frase nos
+    // dois), então sozinho ele não prova qual dos dois foi chamado. "Estabelecimento/Descricao:"
+    // só existe no prompt individual — combinado com a descrição-alvo, identifica exatamente
+    // a chamada que queremos provar (ou não) que aconteceu.
+    const individualPromptMarkers = ['Estabelecimento/Descricao:', targetDescription];
+
     // Nenhuma chamada de IA individual foi feita para A (cache exato resolveu direto).
-    const individualCallsBeforeB = await countAiGenerateRequestsContaining(AI, 'Especialista em Classificacao Transacional Financeira');
+    const individualCallsBeforeB = await countAiGenerateRequestsContaining(AI, individualPromptMarkers);
 
     const resB = await app.inject({
       method: 'POST',
@@ -146,7 +153,7 @@ describe('Jornada: isolamento do cache de IA por usuário (achado 8)', () => {
     // B não herda a categoria cacheada por A para o hash idêntico.
     expect(targetResultB.categoryName).not.toBe('Alimentação');
 
-    const individualCallsAfterB = await countAiGenerateRequestsContaining(AI, 'Especialista em Classificacao Transacional Financeira');
+    const individualCallsAfterB = await countAiGenerateRequestsContaining(AI, individualPromptMarkers);
     expect(individualCallsAfterB).toBeGreaterThan(individualCallsBeforeB);
 
     // A linha de cache de A continua intacta e é a única para este hash.

@@ -95,9 +95,10 @@ app.register(cors, {
 
 app.register(rateLimit, {
   global: false,
-  // Em testes (unit/integração) o rate-limit é desativado para não interferir
-  // em chamadas repetidas via app.inject.
-  allowList: env.NODE_ENV === 'test' ? () => true : undefined,
+  // Achado 13 (pentest 2026-09-26), Ruling P11: o bypass so depende deste flag
+  // explicito, nunca de NODE_ENV diretamente (ver src/config/env.ts) — mesmo
+  // mecanismo dos outros 6 servicos.
+  allowList: env.RATE_LIMIT_DISABLED ? () => true : undefined,
   errorResponseBuilder: (_, context) => ({
     statusCode: 429,
     error: 'Too Many Requests',

@@ -66,9 +66,11 @@ tudo. Suba cada serviço com `podman compose` (nunca `docker-compose`).
    Repita trocando `auth-service` por `billing-service`, `core-finance-service`,
    `ai-service`, `notification-service` e `wealth-service` (este último tem
    rate limit por rota desde o achado 14b e precisa do mesmo opt-in). Para
-   `admin-service`, suba com o mesmo comando **sem** essas duas variáveis —
-   ele só aceita `NODE_ENV=test`, que desliga Redis e rate limit por um
-   mecanismo separado, não coberto pelo `RATE_LIMIT_DISABLED`.
+   `admin-service`, suba sem nenhuma das duas — o `docker-compose.yml` dele
+   não aceita override de `NODE_ENV` (fixo em `production`) e o rate limit de
+   login fica ligado de propósito no container de E2E: `e2e/src/lib/admin.ts`
+   já contorna isso fazendo um único login por execução e reaproveitando o
+   token, em vez de depender do rate limit desligado.
 
    Confira se o modo pegou:
    ```powershell

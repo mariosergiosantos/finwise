@@ -28,10 +28,10 @@ RUN npm run prisma:generate
 
 COPY --from=build /app/build ./build
 
-EXPOSE 3003
+EXPOSE 3006
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD wget -qO- http://127.0.0.1:3003/health || exit 1
+    CMD wget -qO- http://127.0.0.1:3006/health || exit 1
 
 # Roda como usuario nao-root embutido na imagem node (uid 1000).
 USER node

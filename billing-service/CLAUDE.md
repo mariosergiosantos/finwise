@@ -128,9 +128,11 @@ Convencoes locais:
 - Valide input de requisicoes com Zod na fronteira da rota.
 - Valide variaveis de ambiente em `src/config/env.ts` e mantenha `.env.example` alinhado.
 - JWT_SECRET deve ter no minimo 32 caracteres.
-- Autenticacao entre microservicos usa JWT interno de curta duracao (`INTERNAL_JWT_SECRET`, minimo 32
-  caracteres) com claims `iss`/`aud`/`exp`, verificado por `verifyServiceToken` — nao mais um token
-  estatico comparado. Rotas administrativas sensiveis (`internal-admin-*`) exigem tambem
+- Autenticacao entre microservicos usa JWT interno de curta duracao, assinado com a chave privada
+  Ed25519 propria deste servico (`INTERNAL_JWT_PRIVATE_KEY`) e verificado contra o mapa de chaves
+  publicas confiadas (`INTERNAL_JWT_PUBLIC_KEYS`) com claims `iss`/`aud`/`exp`, via `verifyServiceToken`
+  — nao mais um HMAC com segredo compartilhado pelos 7 servicos (achado I5, pentest 2026-09-26). Rotas
+  administrativas sensiveis (`internal-admin-*`) exigem tambem
   `requireInternalIssuer(['admin-service'])`.
 - Retorne erros concisos para o cliente; mantenha diagnosticos detalhados nos logs fora de producao.
 

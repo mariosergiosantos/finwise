@@ -4,5 +4,9 @@ process.env.DATABASE_URL = 'postgresql://postgres:postgres@localhost:5432/wealth
 process.env.JWT_SECRET = '12345678901234567890123456789012';
 process.env.CORS_ORIGIN = '*';
 process.env.BILLING_SERVICE_URL = 'http://billing.test';
-process.env.INTERNAL_JWT_SECRET = 'internal-jwt-secret-0123456789abcdef';
+// Achado I5: par de teste fixo (nao e segredo de producao) — o mesmo valor e reusado
+// em todos os 7 servicos para simplificar fixtures de teste/integracao. Ver
+// scripts/generate-internal-keys.mjs para gerar pares reais de producao.
+process.env.INTERNAL_JWT_PRIVATE_KEY =
+  '{"crv":"Ed25519","d":"gGBikMKhAruhPUPm41_KDt61mDN4DE0uts-1t9fMD1Q","x":"2bShVYDUpdEVixf_SUMZVZd_7PQnXoWLadp49klU5-Y","kty":"OKP"}';
 process.env.REDIS_URL = 'redis://localhost:6379';

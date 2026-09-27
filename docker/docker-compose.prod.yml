@@ -9,7 +9,14 @@
 #   IMAGE_TAG       tag imutável da release (ex.: sha-a1b2c3d)
 #   GHCR_OWNER      owner/repo em minúsculas (ex.: mariosergiosantos/financas)
 #   POSTGRES_*      credenciais do banco
-#   JWT_SECRET, INTERNAL_JWT_SECRET, ADMIN_JWT_SECRET, SMTP_*, PAYMENT_*  etc.
+#   JWT_SECRET, ADMIN_JWT_SECRET, SMTP_*, PAYMENT_* etc.
+#   INTERNAL_JWT_PUBLIC_KEYS                     mapa compartilhado servico->JWK publica
+#   <SERVICO>_INTERNAL_JWT_PRIVATE_KEY           chave privada Ed25519 de CADA servico
+#     (AUTH_SERVICE_INTERNAL_JWT_PRIVATE_KEY, CORE_FINANCE_SERVICE_INTERNAL_JWT_PRIVATE_KEY,
+#     BILLING_SERVICE_INTERNAL_JWT_PRIVATE_KEY, ADMIN_SERVICE_INTERNAL_JWT_PRIVATE_KEY,
+#     WEALTH_SERVICE_INTERNAL_JWT_PRIVATE_KEY, NOTIFICATION_SERVICE_INTERNAL_JWT_PRIVATE_KEY,
+#     AI_SERVICE_INTERNAL_JWT_PRIVATE_KEY) — gere todas com
+#     `node scripts/generate-internal-keys.mjs` (achado I5, pentest 2026-09-26).
 #
 # Uso:
 #   docker compose -f docker-compose.prod.yml pull
@@ -34,7 +41,11 @@ x-backend-env: &backend-env
   NODE_ENV: production
   REDIS_URL: redis://redis:6379
   JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env do host}
-  INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET:?defina INTERNAL_JWT_SECRET no .env do host}
+  # Achado I5 (pentest 2026-09-26): a chave privada e propria de cada servico (ver
+  # `environment:` de cada servico abaixo) — nao pode viver aqui no bloco
+  # compartilhado. O mapa de chaves publicas E o mesmo para todos (nao e segredo),
+  # entao fica so aqui.
+  INTERNAL_JWT_PUBLIC_KEYS: ${INTERNAL_JWT_PUBLIC_KEYS:?defina INTERNAL_JWT_PUBLIC_KEYS no .env do host}
   CORS_ORIGIN: ${CORS_ORIGIN:-https://localhost}
   # URLs internas: os serviços se resolvem pelo DNS da rede do compose.
   AUTH_SERVICE_URL: http://auth-service:3001
@@ -135,6 +146,7 @@ services:
       <<: *backend-env
       PORT: 3001
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/auth_db?schema=public
+      INTERNAL_JWT_PRIVATE_KEY: ${AUTH_SERVICE_INTERNAL_JWT_PRIVATE_KEY:?defina AUTH_SERVICE_INTERNAL_JWT_PRIVATE_KEY no .env do host}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -153,6 +165,7 @@ services:
       <<: *backend-env
       PORT: 3002
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/core_db?schema=public
+      INTERNAL_JWT_PRIVATE_KEY: ${CORE_FINANCE_SERVICE_INTERNAL_JWT_PRIVATE_KEY:?defina CORE_FINANCE_SERVICE_INTERNAL_JWT_PRIVATE_KEY no .env do host}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       AI_PROVIDERS: ${AI_PROVIDERS:-gemini}
     depends_on:
@@ -173,6 +186,7 @@ services:
       <<: *backend-env
       PORT: 3003
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/billing_db?schema=public
+      INTERNAL_JWT_PRIVATE_KEY: ${BILLING_SERVICE_INTERNAL_JWT_PRIVATE_KEY:?defina BILLING_SERVICE_INTERNAL_JWT_PRIVATE_KEY no .env do host}
       # Gateway de pagamento atrás de flag: desligado por padrão, ligar só
       # quando as credenciais do provedor estiverem no .env do host.
       PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
@@ -199,6 +213,7 @@ services:
       <<: *backend-env
       PORT: 3004
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/admin_db?schema=public
+      INTERNAL_JWT_PRIVATE_KEY: ${ADMIN_SERVICE_INTERNAL_JWT_PRIVATE_KEY:?defina ADMIN_SERVICE_INTERNAL_JWT_PRIVATE_KEY no .env do host}
       # Secret próprio: um token de usuário final não pode valer no portal admin.
       ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?defina ADMIN_JWT_SECRET no .env do host}
       ADMIN_PORTAL_ORIGINS: ${ADMIN_PORTAL_ORIGINS:-https://localhost}
@@ -220,6 +235,7 @@ services:
       <<: *backend-env
       PORT: 3005
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/wealth_db?schema=public
+      INTERNAL_JWT_PRIVATE_KEY: ${WEALTH_SERVICE_INTERNAL_JWT_PRIVATE_KEY:?defina WEALTH_SERVICE_INTERNAL_JWT_PRIVATE_KEY no .env do host}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -240,6 +256,7 @@ services:
       <<: *backend-env
       PORT: 3006
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/notification_db?schema=public
+      INTERNAL_JWT_PRIVATE_KEY: ${NOTIFICATION_SERVICE_INTERNAL_JWT_PRIVATE_KEY:?defina NOTIFICATION_SERVICE_INTERNAL_JWT_PRIVATE_KEY no .env do host}
       SMTP_HOST: ${SMTP_HOST:?defina SMTP_HOST no .env do host}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_SECURE: ${SMTP_SECURE:-false}
@@ -266,6 +283,7 @@ services:
       <<: *backend-env
       PORT: 3007
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/ai_db?schema=public
+      INTERNAL_JWT_PRIVATE_KEY: ${AI_SERVICE_INTERNAL_JWT_PRIVATE_KEY:?defina AI_SERVICE_INTERNAL_JWT_PRIVATE_KEY no .env do host}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       OLLAMA_HOST: ${OLLAMA_HOST:-}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3}
@@ -315,8 +333,8 @@ volumes:
 #   edge     gateway + quem ele expõe (APIs públicas e frontends). É a única
 #            rede que o nginx enxerga.
 #   backend  internal: sem rota para fora do host. Chamadas entre serviços
-#            (JWT interno assinado com INTERNAL_JWT_SECRET), Postgres e Redis
-#            vivem só aqui.
+#            (JWT interno assinado com a chave privada Ed25519 de cada servico —
+#            achado I5, pentest 2026-09-26), Postgres e Redis vivem só aqui.
 #   egress   saída para a internet de quem não está na `edge` mas precisa
 #            dela (hoje: notification-service -> SMTP).
 #

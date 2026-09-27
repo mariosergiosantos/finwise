@@ -1,24 +1,47 @@
-jest.mock('../config/env', () => ({ env: { INTERNAL_JWT_SECRET: 'internal-jwt-secret-for-unit-tests-0123456789' } }));
+import { generateKeyPairSync } from 'node:crypto';
 
-import { createHmac } from 'node:crypto';
+const { privateKey: mockOwnPrivateKey } = generateKeyPairSync('ed25519', {
+  publicKeyEncoding: { format: 'jwk' },
+  privateKeyEncoding: { format: 'jwk' },
+});
+const { publicKey: mockCallerPublicKey, privateKey: mockCallerPrivateKey } = generateKeyPairSync('ed25519', {
+  publicKeyEncoding: { format: 'jwk' },
+  privateKeyEncoding: { format: 'jwk' },
+});
+const { privateKey: mockForgedPrivateKey } = generateKeyPairSync('ed25519', {
+  publicKeyEncoding: { format: 'jwk' },
+  privateKeyEncoding: { format: 'jwk' },
+});
+
+jest.mock('../config/env', () => ({
+  env: {
+    INTERNAL_JWT_PRIVATE_KEY: JSON.stringify(mockOwnPrivateKey),
+    INTERNAL_JWT_PUBLIC_KEYS: JSON.stringify({ 'core-finance-service': mockCallerPublicKey }),
+  },
+}));
+
+import { createPrivateKey, sign } from 'node:crypto';
 import { verifyServiceToken } from './verify-service-token';
 
-const SECRET = 'internal-jwt-secret-for-unit-tests-0123456789';
+const callerPrivateKey = createPrivateKey({ key: mockCallerPrivateKey, format: 'jwk' });
+const forgedPrivateKey = createPrivateKey({ key: mockForgedPrivateKey, format: 'jwk' });
 
 function base64url(input: string): string {
   return Buffer.from(input).toString('base64url');
 }
 
-function makeToken(payload: Record<string, unknown>, secret = SECRET): string {
-  const header = base64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+function makeToken(payload: Record<string, unknown>, key = callerPrivateKey): string {
+  const header = base64url(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' }));
   const body = base64url(JSON.stringify(payload));
-  const signature = createHmac('sha256', secret).update(`${header}.${body}`).digest('base64url');
+  const signature = sign(null, Buffer.from(`${header}.${body}`), key).toString('base64url');
   return `${header}.${body}.${signature}`;
 }
 
-function validToken(overrides: Record<string, unknown> = {}): string {
-  const now = Math.floor(Date.now() / 1000);
-  return makeToken({ iss: 'core-finance-service', aud: 'ai-service', iat: now, exp: now + 90, ...overrides });
+function validToken(overrides: Record<string, unknown> = {}, key = callerPrivateKey): string {
+  return makeToken(
+    { iss: 'core-finance-service', aud: 'ai-service', iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 90, ...overrides },
+    key,
+  );
 }
 
 function makeReply() {
@@ -68,6 +91,15 @@ describe('verifyServiceToken', () => {
     expect(reply.send).toHaveBeenCalledWith({ message: 'Unauthorized service request.' });
   });
 
+  it('rejeita com 401 quando o iss nao tem chave publica confiavel (achado I5)', async () => {
+    const request = makeRequest(validToken({ iss: 'servico-desconhecido' }));
+    const reply = makeReply();
+
+    await verifyServiceToken(request, reply);
+
+    expect(reply.status).toHaveBeenCalledWith(401);
+  });
+
   it('rejeita com 401 quando o aud nao e este servico', async () => {
     const request = makeRequest(validToken({ aud: 'billing-service' }));
     const reply = makeReply();
@@ -97,13 +129,12 @@ describe('verifyServiceToken', () => {
     expect(reply.status).toHaveBeenCalledWith(401);
   });
 
-  it('rejeita com 401 quando o token e assinado com outro segredo', async () => {
-    const now = Math.floor(Date.now() / 1000);
-    const wrongSecretToken = makeToken(
-      { iss: 'core-finance-service', aud: 'ai-service', iat: now, exp: now + 90 },
-      'segredo-completamente-diferente',
-    );
-    const request = makeRequest(wrongSecretToken);
+  it('rejeita com 401 quando o token e assinado com outra chave (forjando o iss, achado I5)', async () => {
+    // Reivindica iss:'core-finance-service' (que TEM chave publica confiavel), mas
+    // assina com uma chave privada diferente daquela — exatamente o cenario que o
+    // HMAC compartilhado nao impedia e a chave por servico fecha.
+    const wrongKeyToken = validToken({}, forgedPrivateKey);
+    const request = makeRequest(wrongKeyToken);
     const reply = makeReply();
 
     await verifyServiceToken(request, reply);

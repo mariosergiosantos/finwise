@@ -25,7 +25,13 @@ const envSchema = z
     CORS_ORIGIN: z.string().min(1),
     // Visao familiar: consulta os integrantes do grupo no billing-service.
     BILLING_SERVICE_URL: z.url(),
-    INTERNAL_JWT_SECRET: z.string().min(32),
+    // Achado I5 (pentest 2026-09-26): antes um unico INTERNAL_JWT_SECRET (HMAC) era
+    // compartilhado pelos 7 servicos — quem o tivesse forjava qualquer `iss`. Agora
+    // cada servico assina com a propria chave privada Ed25519 (JWK). wealth-service
+    // nunca recebe chamadas internas (so chama o billing-service), entao so precisa
+    // da chave privada. Ver `src/lib/internal-jwt.ts` e
+    // `scripts/generate-internal-keys.mjs` na raiz do repo.
+    INTERNAL_JWT_PRIVATE_KEY: z.string().min(1),
     // Achado 7 (pentest 2026-09-26): consulta a marca de revogacao gravada pelo
     // auth-service em DELETE /me. Redis compartilhado com os demais servicos
     // (ver docker/docker-compose.prod.yml, rede `backend`).

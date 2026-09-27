@@ -15,7 +15,13 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
   PORT: z.coerce.number().default(3006),
   DATABASE_URL: z.url(),
-  INTERNAL_JWT_SECRET: z.string().min(32),
+  // Achado I5 (pentest 2026-09-26): antes um unico INTERNAL_JWT_SECRET (HMAC) era
+  // compartilhado pelos 7 servicos — quem o tivesse forjava qualquer `iss`. Agora
+  // cada servico assina com a propria chave privada Ed25519 (JWK) e so aceita a
+  // assinatura de um `iss` cuja chave publica esteja no mapa abaixo. Ver
+  // `src/lib/internal-jwt.ts` e `scripts/generate-internal-keys.mjs` na raiz do repo.
+  INTERNAL_JWT_PRIVATE_KEY: z.string().min(1),
+  INTERNAL_JWT_PUBLIC_KEYS: z.string().min(1),
   REDIS_URL: z.url().default('redis://localhost:6379'),
   CORS_ORIGIN: z.string().min(1),
   SMTP_HOST: z.string().min(1),

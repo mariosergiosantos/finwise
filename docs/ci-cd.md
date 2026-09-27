@@ -97,6 +97,13 @@ ADMIN_JWT_SECRET=<mínimo 32, DIFERENTE do JWT_SECRET>
 CORS_ORIGIN=https://app.exemplo.com
 ADMIN_PORTAL_ORIGINS=https://admin.exemplo.com
 
+# Gateway: obrigatório, veja a seção 3.1. Sem uma das duas, o nginx recusa
+# subir e o deploy falha no preflight do deploy-remote.sh.
+# Se há um proxy/LB/CDN na frente do gateway, informe os CIDRs dele:
+GATEWAY_TRUSTED_PROXIES=
+# Se o gateway fica exposto direto (sem LB/CDN na frente), confirme com:
+GATEWAY_NO_TRUSTED_PROXIES=true
+
 SMTP_HOST=<host>
 SMTP_PORT=587
 SMTP_USER=<usuário>
@@ -109,6 +116,12 @@ GEMINI_API_KEY=<opcional>
 
 `ADMIN_JWT_SECRET` precisa ser diferente do `JWT_SECRET`: é o que impede um
 token de usuário final valer no portal administrativo.
+
+**Upgrade em host existente:** se o `.env` já era usado antes desta seção
+mudar, adicione `GATEWAY_TRUSTED_PROXIES` ou `GATEWAY_NO_TRUSTED_PROXIES=true`
+a ele **antes do próximo deploy**. Sem isso, o `deploy-remote.sh` para no
+preflight (não toca em nenhum container) e o CD marca o deploy como falho até
+a variável ser adicionada.
 
 Permissões: `chmod 600 /opt/financas/.env`.
 

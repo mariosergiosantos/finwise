@@ -56,6 +56,19 @@ if [ ! -f "$COMPOSE_FILE" ]; then
   exit 1
 fi
 
+# O gateway (docker-compose.prod.yml) recusa subir se GATEWAY_TRUSTED_PROXIES
+# e GATEWAY_NO_TRUSTED_PROXIES estiverem ambos vazios (fail-safe do achado
+# 15/3). Se isso não estiver configurado, o `compose up` mais abaixo entra em
+# crash-loop e o rollback não recupera, porque a imagem do nginx não muda com
+# a IMAGE_TAG. Falhar aqui, antes de tocar em qualquer container.
+gateway_trusted_proxies="$(grep -E '^GATEWAY_TRUSTED_PROXIES=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
+gateway_no_trusted_proxies="$(grep -E '^GATEWAY_NO_TRUSTED_PROXIES=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
+if [ -z "$gateway_trusted_proxies" ] && [ "$gateway_no_trusted_proxies" != "true" ]; then
+  fail "GATEWAY_TRUSTED_PROXIES e GATEWAY_NO_TRUSTED_PROXIES nao estao definidos em ${ENV_FILE}."
+  fail "Defina os CIDRs do proxy confiavel em GATEWAY_TRUSTED_PROXIES, ou GATEWAY_NO_TRUSTED_PROXIES=true se o gateway fica exposto direto (sem LB/CDN). Veja docs/ci-cd.md secao 3.1."
+  exit 1
+fi
+
 # ── Guarda o estado atual para o rollback ───────────────────────────────────
 PREVIOUS_TAG="$(grep -E '^IMAGE_TAG=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
 cp "$ENV_FILE" "$PREV_ENV_FILE"

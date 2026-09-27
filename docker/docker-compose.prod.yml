@@ -106,7 +106,7 @@ services:
       GATEWAY_NO_TRUSTED_PROXIES: ${GATEWAY_NO_TRUSTED_PROXIES:-}
     command: >
       /bin/sh -c
-      "if [ -z \"$$GATEWAY_TRUSTED_PROXIES\" ] && [ -z \"$$GATEWAY_NO_TRUSTED_PROXIES\" ]; then
+      "if [ -z \"$$GATEWAY_TRUSTED_PROXIES\" ] && [ \"$$GATEWAY_NO_TRUSTED_PROXIES\" != \"true\" ]; then
         echo 'GATEWAY_TRUSTED_PROXIES esta vazio. Se ha um load balancer/CDN na frente do gateway, defina os CIDRs dele no .env do host. Se o gateway fica exposto direto (sem LB), defina GATEWAY_NO_TRUSTED_PROXIES=true para confirmar que isso e intencional.' >&2
         exit 1
       fi

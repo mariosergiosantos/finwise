@@ -29,6 +29,14 @@ COPY --from=builder /app/build ./build
 COPY --from=builder /app/src/generated ./build/generated
 COPY --from=builder /app/prisma ./prisma
 
+# prisma/seed.ts nao e compilado (roda via tsx, ver dependencies/tsx acima) e
+# importa direto de `../src/...` -- tanto o client gerado quanto
+# `src/lib/admin-seed-guard.ts` -- em vez de `build/...` (usado pelo app
+# compilado). Sem este `src` completo na imagem, `npm run seed` falhava com
+# MODULE_NOT_FOUND em qualquer imagem real, tsx ausente incluido (achado
+# durante o reteste do pentest 2026-09-26, achado I4, 2026-09-27).
+COPY --from=builder /app/src ./src
+
 EXPOSE 4001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

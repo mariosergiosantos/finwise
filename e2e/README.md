@@ -48,23 +48,32 @@ tudo. Suba cada serviço com `podman compose` (nunca `docker-compose`).
 4. `ai-service/.env` com `GEMINI_API_KEY` válida (ou Ollama rodando).
 5. Suba os serviços com `podman compose`. `--build` garante que a imagem reflete
    o código atual da branch. Os composes de auth-service, billing-service,
-   core-finance-service, ai-service e notification-service aceitam a variável
-   `E2E_NODE_ENV`, que vira `NODE_ENV` dentro do container — sem ela o default é
-   `production`, que mantém ligados os limites de requisição (3 cadastros por
-   hora por IP, por exemplo). Em PowerShell, um terminal por serviço:
+   core-finance-service, ai-service, notification-service e wealth-service
+   aceitam duas variáveis: `E2E_NODE_ENV`, que vira `NODE_ENV` dentro do
+   container, e `RATE_LIMIT_DISABLED`, que desliga o rate limit. Sem elas o
+   default é `NODE_ENV=production` e `RATE_LIMIT_DISABLED=false`, que mantêm
+   ligados os limites de requisição (3 cadastros por hora por IP, por exemplo).
+   As duas variáveis precisam ir **juntas** — desde o achado 13 do pentest
+   2026-09-26, o rate limit não desliga mais sozinho quando `NODE_ENV` vale
+   `integration-test`; ele depende só de `RATE_LIMIT_DISABLED` (ver
+   `docs/security/pentest-2026-09-26/A-auth-e-confianca.md`, item 4). Em
+   PowerShell, um terminal por serviço:
    ```powershell
    $env:E2E_NODE_ENV='integration-test'
+   $env:RATE_LIMIT_DISABLED='true'
    podman compose -f auth-service/docker-compose.yml up -d --build --force-recreate
    ```
    Repita trocando `auth-service` por `billing-service`, `core-finance-service`,
-   `ai-service` e `notification-service`. Para `wealth-service` e
-   `admin-service`, suba com o mesmo comando **sem** `E2E_NODE_ENV` —
-   `wealth-service` não aceita esse valor e não tem limites de requisição;
-   `admin-service` só aceita `NODE_ENV=test`, que também desliga o Redis.
+   `ai-service`, `notification-service` e `wealth-service` (este último tem
+   rate limit por rota desde o achado 14b e precisa do mesmo opt-in). Para
+   `admin-service`, suba com o mesmo comando **sem** essas duas variáveis —
+   ele só aceita `NODE_ENV=test`, que desliga Redis e rate limit por um
+   mecanismo separado, não coberto pelo `RATE_LIMIT_DISABLED`.
 
    Confira se o modo pegou:
    ```powershell
-   podman exec auth-service printenv NODE_ENV   # deve imprimir integration-test
+   podman exec auth-service printenv NODE_ENV               # deve imprimir integration-test
+   podman exec auth-service printenv RATE_LIMIT_DISABLED     # deve imprimir true
    ```
 
    Se o `--build` falhar em `npm ci` com `EAI_AGAIN registry.npmjs.org`, é
@@ -163,8 +172,10 @@ rodadas ou use `--workers=1`.
 ## Troubleshooting
 
 - **429 em qualquer rota:** o serviço não subiu com `E2E_NODE_ENV=integration-test`
-  (o compose usa essa variável para definir o `NODE_ENV` do container). Com o
-  admin-service, são mais de 5 execuções em 10 minutos. Aguarde.
+  **e** `RATE_LIMIT_DISABLED=true` (as duas variáveis, desde o achado 13 do
+  pentest 2026-09-26 — `NODE_ENV=integration-test` sozinho não desliga mais o
+  rate limit). Com o admin-service, são mais de 5 execuções em 10 minutos.
+  Aguarde.
 - **Plano não vira PRO (timeout em `esperarPlano`):** o `stripe listen` parou, ou
   o `PAYMENT_WEBHOOK_SECRET` do billing é de uma execução anterior.
 - **`paymentsEnabled: false` no primeiro passo do pagamento:** revise o passo 3.

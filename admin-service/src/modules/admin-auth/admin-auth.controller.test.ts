@@ -7,6 +7,14 @@ jest.mock('./admin-auth.service', () => ({
   },
 }));
 
+// Achado 14a do pentest 2026-09-26: o maxAge do cookie de refresh estava
+// hardcoded em 7 dias, dessincronizado do TTL real do refresh token no Redis
+// (ADMIN_REFRESH_TOKEN_TTL_DAYS, default 30). Mockamos um valor diferente do
+// default e do antigo hardcode para provar que o cookie deriva do env.
+jest.mock('../../config/env', () => ({
+  env: { ADMIN_REFRESH_TOKEN_TTL_DAYS: 14 },
+}));
+
 import { adminAuthService } from './admin-auth.service';
 import { AdminAuthController } from './admin-auth.controller';
 
@@ -59,7 +67,7 @@ describe('AdminAuthController.login', () => {
     expect(reply.setCookie).toHaveBeenCalledWith(
       'admin_refresh_token',
       'raw-admin-refresh',
-      expect.objectContaining({ httpOnly: true, path: '/admin/auth' }),
+      expect.objectContaining({ httpOnly: true, path: '/admin/auth', maxAge: 14 * 24 * 60 * 60 }),
     );
     expect(reply.status).toHaveBeenCalledWith(200);
     const body = (reply.send as jest.Mock).mock.calls[0][0];
@@ -91,7 +99,7 @@ describe('AdminAuthController.refresh', () => {
     expect(reply.setCookie).toHaveBeenCalledWith(
       'admin_refresh_token',
       'new-refresh-token',
-      expect.objectContaining({ httpOnly: true, path: '/admin/auth' }),
+      expect.objectContaining({ httpOnly: true, path: '/admin/auth', maxAge: 14 * 24 * 60 * 60 }),
     );
     const body = (reply.send as jest.Mock).mock.calls[0][0];
     expect(body).not.toHaveProperty('refreshToken');

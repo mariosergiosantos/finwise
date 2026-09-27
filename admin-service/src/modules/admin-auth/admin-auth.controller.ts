@@ -2,14 +2,32 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { adminAuthService } from './admin-auth.service';
 import { LoginInput } from './admin-auth.schema';
 import { AdminJwtPayload } from '../../middlewares/verify-admin-jwt';
+import { env } from '../../config/env';
 
-const COOKIE_OPTIONS = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: 'lax' as const,
-  path: '/admin/auth',
-  maxAge: 7 * 24 * 60 * 60,
-};
+/**
+ * Achado 14a do pentest 2026-09-26: o `maxAge` do cookie de refresh estava
+ * hardcoded em 7 dias, enquanto o TTL real do refresh token no Redis
+ * (issueRefreshToken, admin-auth.service.ts) usa `ADMIN_REFRESH_TOKEN_TTL_DAYS`
+ * (default 30). O cookie expirava antes do token no Redis, mas os dois podiam
+ * divergir livremente em qualquer mudanca futura do env. Deriva-se o maxAge do
+ * mesmo env em uma funcao (nao uma constante de modulo) para refletir o valor
+ * atual do env a cada resposta.
+ */
+function cookieOptions(): {
+  httpOnly: true;
+  secure: boolean;
+  sameSite: 'lax';
+  path: string;
+  maxAge: number;
+} {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/admin/auth',
+    maxAge: env.ADMIN_REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60,
+  };
+}
 
 export class AdminAuthController {
   async login(request: FastifyRequest<{ Body: LoginInput }>, reply: FastifyReply): Promise<void> {
@@ -23,7 +41,7 @@ export class AdminAuthController {
       ipAddress,
     );
 
-    reply.setCookie('admin_refresh_token', result.refreshToken, COOKIE_OPTIONS);
+    reply.setCookie('admin_refresh_token', result.refreshToken, cookieOptions());
     reply.status(200).send({ accessToken: result.accessToken, admin: result.admin });
   }
 
@@ -40,7 +58,7 @@ export class AdminAuthController {
       (token) => request.server.jwt.verify(token),
     );
 
-    reply.setCookie('admin_refresh_token', result.refreshToken, COOKIE_OPTIONS);
+    reply.setCookie('admin_refresh_token', result.refreshToken, cookieOptions());
     reply.status(200).send({ accessToken: result.accessToken });
   }
 
@@ -55,7 +73,7 @@ export class AdminAuthController {
     if (refreshToken) {
       await adminAuthService.logout(refreshToken, (token) => request.server.jwt.verify(token));
     }
-    reply.clearCookie('admin_refresh_token', { path: COOKIE_OPTIONS.path });
+    reply.clearCookie('admin_refresh_token', { path: cookieOptions().path });
     reply.status(200).send({ message: 'Logout realizado' });
   }
 }

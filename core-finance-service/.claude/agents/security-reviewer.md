@@ -36,5 +36,5 @@ Formato de resultado:
 - Feature gates verificados antes de qualquer chamada de IA ou upload.
 - Uploads: limite de tamanho, tipo aceito (PDF/CSV), feature gate `import_transactions`.
 - Logs: nunca incluir prompts brutos de IA, conteudo de arquivos ou tokens JWT.
-- Variaveis obrigatorias: DATABASE_URL, JWT_SECRET, SERVICE_TOKEN, REDIS_URL, GEMINI_API_KEY.
+- Variaveis obrigatorias: DATABASE_URL, JWT_SECRET, INTERNAL_JWT_SECRET, REDIS_URL, GEMINI_API_KEY.
 - Erros ao cliente: mensagens concisos; detalhes apenas em logs fora de producao.

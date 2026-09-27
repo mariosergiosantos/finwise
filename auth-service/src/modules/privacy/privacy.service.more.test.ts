@@ -14,12 +14,15 @@ jest.mock('../../lib/prisma', () => ({
 
 jest.mock('../auth/current-plan', () => ({ getCurrentPlanInfo: jest.fn() }));
 
+jest.mock('../../lib/token-revocation', () => ({ revokeUser: jest.fn() }));
+
 jest.mock('fs', () => ({ existsSync: jest.fn(), mkdirSync: jest.fn(), writeFileSync: jest.fn() }));
 
 jest.mock('zlib', () => ({ gzip: jest.fn((_i: any, cb: any) => cb(null, Buffer.from('z'))) }));
 
 import { prisma } from '../../lib/prisma';
 import { getCurrentPlanInfo } from '../auth/current-plan';
+import { revokeUser } from '../../lib/token-revocation';
 import { PrivacyService } from './privacy.service';
 
 const service = new PrivacyService();
@@ -174,5 +177,12 @@ describe('deleteMe', () => {
     (prisma.refreshToken.updateMany as jest.Mock).mockReturnValue('rt-update');
     await service.deleteMe('u1');
     expect(prisma.$transaction).toHaveBeenCalledWith(['u-update', 'rt-update']);
+  });
+
+  it('revoga o access token em curso via Redis (achado 7)', async () => {
+    (prisma.user.update as jest.Mock).mockReturnValue('u-update');
+    (prisma.refreshToken.updateMany as jest.Mock).mockReturnValue('rt-update');
+    await service.deleteMe('u1');
+    expect(revokeUser).toHaveBeenCalledWith('u1');
   });
 });

@@ -1,4 +1,9 @@
+jest.mock('../lib/token-revocation', () => ({
+  isUserRevoked: jest.fn(),
+}));
+
 import { verifyJWT } from './verify-jwt';
+import { isUserRevoked } from '../lib/token-revocation';
 
 function makeReply() {
   const reply: any = {};
@@ -8,6 +13,10 @@ function makeReply() {
 }
 
 describe('verifyJWT', () => {
+  beforeEach(() => {
+    (isUserRevoked as jest.Mock).mockReset().mockResolvedValue(false);
+  });
+
   it('normaliza request.user com sub (id) e token do header', async () => {
     const request: any = {
       jwtVerify: jest.fn().mockResolvedValue(undefined),
@@ -17,6 +26,21 @@ describe('verifyJWT', () => {
     };
     await verifyJWT(request, makeReply());
     expect(request.user).toEqual({ sub: 'user-1', token: 'abc.def' });
+  });
+
+  it('responde 401 quando a conta do usuario foi revogada (soft-delete)', async () => {
+    (isUserRevoked as jest.Mock).mockResolvedValue(true);
+    const request: any = {
+      jwtVerify: jest.fn().mockResolvedValue(undefined),
+      user: { id: 'user-deleted' },
+      headers: { authorization: 'Bearer abc.def' },
+      log: { warn: jest.fn() },
+    };
+    const reply = makeReply();
+    await verifyJWT(request, reply);
+    expect(isUserRevoked).toHaveBeenCalledWith('user-deleted');
+    expect(reply.status).toHaveBeenCalledWith(401);
+    expect(reply.send).toHaveBeenCalledWith({ message: 'Unauthorized. Invalid or missing token.' });
   });
 
   it('usa sub do token e token vazio quando sem header', async () => {

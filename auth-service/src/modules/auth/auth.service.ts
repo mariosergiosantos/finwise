@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import { prisma } from '../../lib/prisma';
+import { detectImageType } from '../../lib/file-signature';
 import { notifyUser } from '../../lib/notify-user';
 import { toOnboardingState, type OnboardingState } from '../onboarding/onboarding.service';
 import { getCurrentPlanInfo, type CurrentPlanInfo } from './current-plan';
@@ -259,6 +260,15 @@ export class AuthService {
 
     if (buffer.length > 2 * 1024 * 1024) {
       return { tooLarge: true };
+    }
+
+    // Achado 11 (pentest 2026-09-26): o `Content-Type` do multipart e informado
+    // pelo cliente e falsificavel. Confirma a assinatura real do arquivo (magic
+    // bytes) e rejeita quando nao corresponde a uma imagem suportada ou diverge
+    // do mimetype declarado.
+    const detectedType = detectImageType(buffer);
+    if (!detectedType || detectedType !== mimetype) {
+      return { invalidType: true };
     }
 
     const avatarUrl = `data:${mimetype};base64,${buffer.toString('base64')}`;

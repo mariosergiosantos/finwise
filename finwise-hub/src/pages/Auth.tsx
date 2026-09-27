@@ -154,6 +154,9 @@ export default function Auth() {
                     onChange={(e) => setPassword(e.target.value)}
                     required
                   />
+                  <p className="text-xs text-muted-foreground">
+                    Mínimo 8 caracteres, com letra e número.
+                  </p>
                 </div>
                 <div className="flex items-start gap-2 pt-2">
                   <Checkbox

@@ -66,7 +66,10 @@ async function verificarRateLimit(): Promise<void> {
   if (resposta.headers.get('x-ratelimit-limit') !== null) {
     throw new Error(
       "POST /auth/login trouxe o header 'x-ratelimit-limit': o rate limit do auth-service esta ligado. " +
-        'Suba o auth-service com E2E_NODE_ENV=integration-test (veja o README, secao Pre-requisitos) e recrie o container (--force-recreate).',
+        'Suba o auth-service com E2E_NODE_ENV=integration-test E RATE_LIMIT_DISABLED=true (as duas ' +
+        'variaveis — desde o achado 13 do pentest 2026-09-26 o rate limit nao desliga mais sozinho ' +
+        'com NODE_ENV=integration-test; veja o README, secao Pre-requisitos) e recrie o container ' +
+        '(--force-recreate).',
     );
   }
 }

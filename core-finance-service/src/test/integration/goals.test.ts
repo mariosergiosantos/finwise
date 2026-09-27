@@ -119,6 +119,71 @@ describe('Jornada: criar e listar metas com progresso', () => {
   });
 });
 
+describe('Jornada: seguranca - categoryId de outro usuario (IDOR)', () => {
+  it('rejeita create com categoria privada de outro usuario', async () => {
+    const owner = makeUser(app);
+    const intruder = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, intruder.userId, proFeatures());
+    const privateCategory = await prisma.category.create({
+      data: { name: 'Categoria Privada do Dono', userId: owner.userId, isSystem: false },
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/goals',
+      headers: authHeader(intruder.token),
+      payload: { name: 'Meta invasora', targetAmount: 1000, categoryId: privateCategory.id },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(await prisma.goal.count({ where: { userId: intruder.userId } })).toBe(0);
+  });
+
+  it('rejeita update com categoria privada de outro usuario', async () => {
+    const owner = makeUser(app);
+    const intruder = makeUser(app);
+    const privateCategory = await prisma.category.create({
+      data: { name: 'Categoria Privada do Dono', userId: owner.userId, isSystem: false },
+    });
+    const goal = await prisma.goal.create({
+      data: { userId: intruder.userId, name: 'Minha meta', type: 'savings', targetAmount: 1000 },
+    });
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/goals/${goal.id}`,
+      headers: authHeader(intruder.token),
+      payload: { categoryId: privateCategory.id },
+    });
+    expect(res.statusCode).toBe(400);
+    expect((await prisma.goal.findUnique({ where: { id: goal.id } }))?.categoryId).toBeNull();
+  });
+
+  it('aceita create e update com categoria de sistema ou propria do usuario', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const ownCategory = await prisma.category.create({
+      data: { name: 'Minha Categoria', userId: user.userId, isSystem: false },
+    });
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/goals',
+      headers: authHeader(user.token),
+      payload: { name: 'Meta com categoria de sistema', targetAmount: 1000, categoryId: cats.parentId },
+    });
+    expect(created.statusCode).toBe(201);
+
+    const updated = await app.inject({
+      method: 'PUT',
+      url: `/goals/${created.json().id}`,
+      headers: authHeader(user.token),
+      payload: { categoryId: ownCategory.id },
+    });
+    expect(updated.statusCode).toBe(200);
+  });
+});
+
 describe('Jornada: aportes manuais e conclusao automatica', () => {
   it('registra aporte, atualiza progresso e conclui automaticamente ao atingir o alvo', async () => {
     const user = makeUser(app);

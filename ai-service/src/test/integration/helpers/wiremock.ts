@@ -181,6 +181,44 @@ export async function stubAiInsightsResponse(baseUrl: string, marker: string, it
   await postMapping(baseUrl, aiGenerateMapping(marker, JSON.stringify(items)));
 }
 
+/**
+ * Resposta da IA (ollama /api/generate) para a categorização em lote, restrita a
+ * prompts que contenham `marker` (ex.: uma descrição de transação específica do
+ * teste). Mesma prioridade do stub genérico de categorização — o WireMock
+ * desempata pelo mapping mais recente, então este stub mais específico vence
+ * quando registrado depois de `registerAiServiceStubs`.
+ */
+export async function stubAiCategorizationResponse(baseUrl: string, marker: string, items: unknown): Promise<void> {
+  await postMapping(baseUrl, aiGenerateMapping(marker, JSON.stringify(items)));
+}
+
+/**
+ * Conta quantas chamadas reais foram feitas ao provedor de IA (ollama /api/generate)
+ * cujo corpo contém TODOS os `markers` (AND) — usado para provar que a IA foi (ou não
+ * foi) chamada de novo para um usuário, em vez de servir um cache de outro tenant
+ * (achado 8). Aceita mais de um marcador para distinguir prompts que compartilham uma
+ * frase comum (ex.: o prompt individual e o de lote começam com a mesma abertura) —
+ * combine um trecho exclusivo do prompt (ex.: "Estabelecimento/Descricao:", que só
+ * existe no prompt individual) com a descrição-alvo do teste.
+ */
+export async function countAiGenerateRequestsContaining(baseUrl: string, markers: string | string[]): Promise<number> {
+  const markerList = Array.isArray(markers) ? markers : [markers];
+  const res = await fetch(`${baseUrl}/__admin/requests/find`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      method: 'POST',
+      urlPath: '/api/generate',
+      bodyPatterns: markerList.map((marker) => ({ contains: marker })),
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`WireMock requests/find falhou: ${res.status} ${await res.text()}`);
+  }
+  const body = (await res.json()) as { requests: unknown[] };
+  return body.requests.length;
+}
+
 /** Consentimento só para `userId`; prioridade 1 vence o stub genérico (aiProcessing=true). */
 export async function stubConsentForUser(baseUrl: string, userId: string, aiProcessing: boolean): Promise<void> {
   await postMapping(baseUrl, {

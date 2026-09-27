@@ -8,6 +8,10 @@ services:
       - '3001:3001'
     environment:
       NODE_ENV: ${E2E_NODE_ENV:-production}
+      # Achado 13 (pentest 2026-09-26): antes o rate limit desligava sozinho quando
+      # NODE_ENV=integration-test; agora depende deste flag explicito, que so deve
+      # ir junto de E2E_NODE_ENV=integration-test (ver e2e/README.md).
+      RATE_LIMIT_DISABLED: ${RATE_LIMIT_DISABLED:-false}
       PORT: 3001
       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/auth_db
       BILLING_SERVICE_URL: http://host.docker.internal:3003

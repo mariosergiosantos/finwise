@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { authService } from './auth.service';
+import { isLoginLocked, registerLoginFailure, clearLoginFailures } from '../../lib/login-lockout';
 import type {
   changePasswordSchema,
   loginSchema,
@@ -50,15 +51,29 @@ export class AuthController {
     reply: FastifyReply,
   ) {
     const { email, password } = request.body;
+    const normalizedEmail = email.trim().toLowerCase();
     request.log.debug({ email }, 'Login attempt');
+
+    // Achado 13 (pentest 2026-09-26): o rate limit de /auth/login e por IP; sem
+    // um contador por conta, um invasor distribuido (varios IPs) tenta senhas
+    // ilimitadas contra o mesmo e-mail. A trava por conta e checada antes de
+    // tocar no banco/bcrypt.
+    const lockedForSeconds = await isLoginLocked(normalizedEmail);
+    if (lockedForSeconds !== null) {
+      request.log.warn({ email }, 'Login blocked by account lockout');
+      reply.header('Retry-After', String(lockedForSeconds));
+      return reply.status(429).send({ message: 'Muitas tentativas. Tente novamente mais tarde.' });
+    }
 
     const result = await authService.loginUser(email, password);
 
     if ('invalidCredentials' in result || 'accountDeleted' in result) {
+      await registerLoginFailure(normalizedEmail);
       request.log.warn({ email }, 'Login failed');
       return reply.status(400).send({ message: 'Invalid credentials.' });
     }
 
+    await clearLoginFailures(normalizedEmail);
     const token = await signAccessToken(reply, result.userId, result.email);
     reply.setCookie('refresh_token', result.refreshToken, COOKIE_OPTIONS);
     request.log.info({ userId: result.userId, email }, 'User authenticated successfully');

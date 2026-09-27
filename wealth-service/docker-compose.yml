@@ -7,9 +7,16 @@ services:
     ports:
       - '3005:3005'
     environment:
-      NODE_ENV: production
+      NODE_ENV: ${E2E_NODE_ENV:-production}
+      # Achado 13 (pentest 2026-09-26): antes o rate limit desligava sozinho quando
+      # NODE_ENV=integration-test; agora depende deste flag explicito, que so deve
+      # ir junto de E2E_NODE_ENV=integration-test (ver e2e/README.md). Desde o
+      # achado 14b (commit 2f680e5) este servico tem rate limit por rota (60/min),
+      # entao o E2E dele precisa do mesmo opt-in dos demais servicos.
+      RATE_LIMIT_DISABLED: ${RATE_LIMIT_DISABLED:-false}
       PORT: 3005
       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/wealth_db
+      REDIS_URL: redis://financas-redis:6379
       JWT_SECRET: ${JWT_SECRET}
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
       INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}

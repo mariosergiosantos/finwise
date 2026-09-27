@@ -29,6 +29,10 @@ jest.mock('../../lib/account-ownership', () => ({
   assertAccountsOwnedBy: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock('../../lib/category-ownership', () => ({
+  assertCategoryOwnedBy: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock('../../lib/billing-service.client', () => ({
   billingFeatureGateClient: {
     getFeatureLimit: jest.fn(),
@@ -43,6 +47,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { notifyUser } from '../../lib/notify-user';
+import { assertCategoryOwnedBy } from '../../lib/category-ownership';
 import { GoalService } from './goal.service';
 
 const service = new GoalService();
@@ -318,6 +323,26 @@ describe('GoalService', () => {
   });
 
   describe('create', () => {
+    it('valida a posse da categoria informada antes de criar', async () => {
+      getFeatureLimit.mockResolvedValue(null);
+      (prisma.goal.create as jest.Mock).mockResolvedValue(baseGoal());
+
+      await service.create('user-1', { name: 'X', targetAmount: 100, categoryId: 'cat-1' });
+
+      expect(assertCategoryOwnedBy).toHaveBeenCalledWith('user-1', ['cat-1']);
+    });
+
+    it('propaga o erro 400 quando a categoria pertence a outro usuario', async () => {
+      (assertCategoryOwnedBy as jest.Mock).mockRejectedValueOnce(
+        Object.assign(new Error('Categoria informada não encontrada.'), { statusCode: 400 }),
+      );
+
+      await expect(
+        service.create('user-1', { name: 'X', targetAmount: 100, categoryId: 'categoria-de-outro' }),
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(prisma.goal.create).not.toHaveBeenCalled();
+    });
+
     it('cria meta quando limite nao definido (ilimitado)', async () => {
       getFeatureLimit.mockResolvedValue(null);
       (prisma.goal.create as jest.Mock).mockResolvedValue(baseGoal());
@@ -379,6 +404,25 @@ describe('GoalService', () => {
   });
 
   describe('update', () => {
+    it('valida a posse da categoria informada antes de atualizar', async () => {
+      (prisma.goal.update as jest.Mock).mockResolvedValue(baseGoal());
+
+      await service.update('user-1', 'g1', { categoryId: 'cat-1' });
+
+      expect(assertCategoryOwnedBy).toHaveBeenCalledWith('user-1', ['cat-1']);
+    });
+
+    it('propaga o erro 400 quando a categoria pertence a outro usuario', async () => {
+      (assertCategoryOwnedBy as jest.Mock).mockRejectedValueOnce(
+        Object.assign(new Error('Categoria informada não encontrada.'), { statusCode: 400 }),
+      );
+
+      await expect(
+        service.update('user-1', 'g1', { categoryId: 'categoria-de-outro' }),
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(prisma.goal.update).not.toHaveBeenCalled();
+    });
+
     it('atualiza todos os campos quando fornecidos', async () => {
       (prisma.goal.update as jest.Mock).mockResolvedValue(baseGoal());
 

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
+import bcrypt from 'bcrypt';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
 import { registerUser, uniqueEmail } from './helpers/auth';
 import { findWiremockRequests } from './helpers/wiremock';
@@ -101,6 +102,56 @@ describe('Jornada: cadastro e login', () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ message: 'Invalid credentials.' });
+  });
+});
+
+describe('Jornada: politica de senha no cadastro (achado 12)', () => {
+  it.each(['123456', 'abcdefgh', '12345678'])(
+    'rejeita cadastro com senha fraca: %s (400)',
+    async (password) => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/auth/register',
+        payload: { email: uniqueEmail(), password, currency: 'BRL', termsAcceptedAt: new Date().toISOString() },
+      });
+      expect(res.statusCode).toBe(400);
+    },
+  );
+
+  it('aceita cadastro com senha forte (201)', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/auth/register',
+      payload: {
+        email: uniqueEmail(),
+        password: 'SenhaForte1',
+        currency: 'BRL',
+        termsAcceptedAt: new Date().toISOString(),
+      },
+    });
+    expect(res.statusCode).toBe(201);
+  });
+
+  it('permite login de conta legada com senha curta anterior a nova politica', async () => {
+    const email = uniqueEmail();
+    const legacyPassword = '123456';
+    const hashed = await bcrypt.hash(legacyPassword, 10);
+    await prisma.user.create({
+      data: {
+        email,
+        password: hashed,
+        termsAcceptedAt: new Date(),
+        termsVersion: 'v1',
+      },
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email, password: legacyPassword },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toHaveProperty('token');
   });
 });
 

@@ -1,0 +1,1490 @@
+# Review package: f85dff8..619d6f1
+
+## Commits
+619d6f1 fix(auth-service): revoke access token in-flight on soft-delete (achado 7)
+34856e7 fix(wealth-service): reject requests from soft-deleted accounts (achado 7)
+7f03b7c fix(ai-service): reject requests from soft-deleted accounts (achado 7)
+e314ff1 fix(core-finance-service): reject requests from soft-deleted accounts (achado 7)
+
+## Files changed
+ ai-service/src/lib/token-revocation.test.ts        | 24 +++++++
+ ai-service/src/lib/token-revocation.ts             | 38 +++++++++++
+ ai-service/src/middlewares/verify-jwt.test.ts      | 24 +++++++
+ ai-service/src/middlewares/verify-jwt.ts           |  8 ++-
+ .../src/test/integration/token-revocation.test.ts  | 49 ++++++++++++++
+ auth-service/src/app.ts                            |  5 +-
+ auth-service/src/lib/token-revocation.test.ts      | 24 +++++++
+ auth-service/src/lib/token-revocation.ts           | 46 ++++++++++++++
+ .../modules/privacy/privacy.service.more.test.ts   | 10 +++
+ .../src/modules/privacy/privacy.service.ts         |  5 ++
+ .../src/test/integration/privacy-lgpd.test.ts      | 15 +++++
+ .../src/lib/token-revocation.test.ts               | 24 +++++++
+ core-finance-service/src/lib/token-revocation.ts   | 35 ++++++++++
+ .../src/middlewares/verify-jwt.test.ts             | 24 +++++++
+ core-finance-service/src/middlewares/verify-jwt.ts |  8 ++-
+ .../src/test/integration/token-revocation.test.ts  | 57 +++++++++++++++++
+ docker/docker-compose.prod.yml                     |  1 +
+ wealth-service/.env.example                        |  2 +
+ wealth-service/.env.integration                    |  1 +
+ wealth-service/docker-compose.yml                  |  1 +
+ wealth-service/jest.setup.ts                       |  1 +
+ wealth-service/package-lock.json                   | 74 ++++++++++++++++++++++
+ wealth-service/package.json                        |  1 +
+ wealth-service/podman-compose.integration.yml      | 10 +++
+ wealth-service/src/config/env.ts                   |  4 ++
+ wealth-service/src/lib/redis.ts                    | 13 ++++
+ wealth-service/src/lib/token-revocation.test.ts    | 24 +++++++
+ wealth-service/src/lib/token-revocation.ts         | 39 ++++++++++++
+ wealth-service/src/middlewares/verify-jwt.test.ts  | 33 ++++++++++
+ wealth-service/src/middlewares/verify-jwt.ts       |  9 ++-
+ .../src/test/integration/helpers/runtime.ts        | 22 ++++++-
+ .../src/test/integration/token-revocation.test.ts  | 55 ++++++++++++++++
+ 32 files changed, 681 insertions(+), 5 deletions(-)
+
+## Diff
+diff --git a/ai-service/src/lib/token-revocation.test.ts b/ai-service/src/lib/token-revocation.test.ts
+new file mode 100644
+index 0000000..8ad8dec
+--- /dev/null
++++ b/ai-service/src/lib/token-revocation.test.ts
+@@ -0,0 +1,24 @@
++jest.mock('./redis', () => ({
++  redis: { get: jest.fn() },
++}));
++
++import { redis } from './redis';
++import { isUserRevoked, revokedUserKey } from './token-revocation';
++
++describe('isUserRevoked', () => {
++  it('retorna false quando nao ha marca de revogacao no Redis', async () => {
++    (redis.get as jest.Mock).mockResolvedValue(null);
++    await expect(isUserRevoked('user-1')).resolves.toBe(false);
++    expect(redis.get).toHaveBeenCalledWith(revokedUserKey('user-1'));
++  });
++
++  it('retorna true quando ha marca de revogacao no Redis', async () => {
++    (redis.get as jest.Mock).mockResolvedValue('1');
++    await expect(isUserRevoked('user-1')).resolves.toBe(true);
++  });
++
++  it('falha aberta (retorna false) quando o Redis esta indisponivel', async () => {
++    (redis.get as jest.Mock).mockRejectedValue(new Error('ECONNREFUSED'));
++    await expect(isUserRevoked('user-1')).resolves.toBe(false);
++  });
++});
+diff --git a/ai-service/src/lib/token-revocation.ts b/ai-service/src/lib/token-revocation.ts
+new file mode 100644
+index 0000000..de58ae4
+--- /dev/null
++++ b/ai-service/src/lib/token-revocation.ts
+@@ -0,0 +1,38 @@
++import { env } from '../config/env';
++import { redis } from './redis';
++import { createServiceLogger } from './logger-instance';
++
++/**
++ * Achado 7 do pentest 2026-09-26: soft-delete em auth-service (`DELETE /me`)
++ * nao revogava o access token, que continuava valido ate expirar (15 min).
++ * auth-service grava `revoked_user:{userId}` no Redis compartilhado com TTL
++ * igual ao tempo de vida do access token; este servico consulta a mesma
++ * chave em `verifyJWT` antes de aceitar a requisicao.
++ */
++export function revokedUserKey(userId: string): string {
++  return `revoked_user:${userId}`;
++}
++
++/**
++ * Falha aberta quando o Redis esta indisponivel: esta checagem e uma camada
++ * extra sobre a expiracao curta do JWT (15 min), nao o unico controle de
++ * acesso. Tornar o Redis um dependente rigido do caminho de autenticacao
++ * trocaria uma janela de ate 15 min de acesso pos-exclusao (achado 7, ja
++ * aceito como risco Alto porem limitado) por uma indisponibilidade total do
++ * servico sempre que o Redis cair. Ver fase-4b-report.md para o registro
++ * completo da decisao.
++ */
++export async function isUserRevoked(userId: string): Promise<boolean> {
++  try {
++    const value = await redis.get(revokedUserKey(userId));
++    return value !== null;
++  } catch (error) {
++    if (env.NODE_ENV !== 'test') {
++      createServiceLogger('token-revocation').warn(
++        { err: error },
++        'Redis indisponivel ao checar revogacao, seguindo sem bloquear (fail-open)',
++      );
++    }
++    return false;
++  }
++}
+diff --git a/ai-service/src/middlewares/verify-jwt.test.ts b/ai-service/src/middlewares/verify-jwt.test.ts
+index bc6abbb..b886670 100644
+--- a/ai-service/src/middlewares/verify-jwt.test.ts
++++ b/ai-service/src/middlewares/verify-jwt.test.ts
+@@ -1,31 +1,55 @@
++jest.mock('../lib/token-revocation', () => ({
++  isUserRevoked: jest.fn(),
++}));
++
+ import { verifyJWT } from './verify-jwt';
++import { isUserRevoked } from '../lib/token-revocation';
+ 
+ function makeReply() {
+   const reply: any = {};
+   reply.status = jest.fn(() => reply);
+   reply.send = jest.fn(() => reply);
+   return reply;
+ }
+ 
+ describe('verifyJWT', () => {
++  beforeEach(() => {
++    (isUserRevoked as jest.Mock).mockReset().mockResolvedValue(false);
++  });
++
+   it('normaliza request.user com sub (id) e token do header', async () => {
+     const request: any = {
+       jwtVerify: jest.fn().mockResolvedValue(undefined),
+       user: { id: 'user-1' },
+       headers: { authorization: 'Bearer abc.def' },
+       log: { warn: jest.fn() },
+     };
+     await verifyJWT(request, makeReply());
+     expect(request.user).toEqual({ sub: 'user-1', token: 'abc.def' });
+   });
+ 
++  it('responde 401 quando a conta do usuario foi revogada (soft-delete)', async () => {
++    (isUserRevoked as jest.Mock).mockResolvedValue(true);
++    const request: any = {
++      jwtVerify: jest.fn().mockResolvedValue(undefined),
++      user: { id: 'user-deleted' },
++      headers: { authorization: 'Bearer abc.def' },
++      log: { warn: jest.fn() },
++    };
++    const reply = makeReply();
++    await verifyJWT(request, reply);
++    expect(isUserRevoked).toHaveBeenCalledWith('user-deleted');
++    expect(reply.status).toHaveBeenCalledWith(401);
++    expect(reply.send).toHaveBeenCalledWith({ message: 'Unauthorized. Invalid or missing token.' });
++  });
++
+   it('usa sub do token e token vazio quando sem header', async () => {
+     const request: any = {
+       jwtVerify: jest.fn().mockResolvedValue(undefined),
+       user: { sub: 'user-2' },
+       headers: {},
+       log: { warn: jest.fn() },
+     };
+     await verifyJWT(request, makeReply());
+     expect(request.user).toEqual({ sub: 'user-2', token: '' });
+   });
+diff --git a/ai-service/src/middlewares/verify-jwt.ts b/ai-service/src/middlewares/verify-jwt.ts
+index f182b7b..25c6291 100644
+--- a/ai-service/src/middlewares/verify-jwt.ts
++++ b/ai-service/src/middlewares/verify-jwt.ts
+@@ -1,19 +1,25 @@
+ import { FastifyReply, FastifyRequest } from 'fastify';
++import { isUserRevoked } from '../lib/token-revocation';
+ 
+ export async function verifyJWT(request: FastifyRequest, reply: FastifyReply) {
+   try {
+     await request.jwtVerify();
+     const decoded = request.user as any;
++    const sub = decoded.id || decoded.sub;
++
++    if (await isUserRevoked(sub)) {
++      return reply.status(401).send({ message: 'Unauthorized. Invalid or missing token.' });
++    }
+ 
+     request.user = {
+-      sub: decoded.id || decoded.sub,
++      sub,
+       token: request.headers.authorization?.split(' ')[1] || '',
+       planType: decoded.planType,
+     };
+   } catch (err) {
+     request.log.warn(
+       { error: err instanceof Error ? err.message : String(err), method: request.method, url: request.url },
+       'JWT verification failed',
+     );
+     return reply.status(401).send({ message: 'Unauthorized. Invalid or missing token.' });
+   }
+diff --git a/ai-service/src/test/integration/token-revocation.test.ts b/ai-service/src/test/integration/token-revocation.test.ts
+new file mode 100644
+index 0000000..1e30783
+--- /dev/null
++++ b/ai-service/src/test/integration/token-revocation.test.ts
+@@ -0,0 +1,49 @@
++import { randomUUID } from 'node:crypto';
++import type { FastifyInstance } from 'fastify';
++import type { PrismaClient } from '@prisma/client';
++import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
++import { bearerHeader } from './helpers/auth';
++
++let app: FastifyInstance;
++let prisma: PrismaClient;
++
++beforeAll(async () => {
++  ({ app, prisma } = await startIntegrationRuntime());
++});
++
++afterAll(async () => {
++  await stopIntegrationRuntime();
++});
++
++beforeEach(async () => {
++  await resetIntegrationDatabase(prisma);
++});
++
++describe('Jornada: revogacao de token apos soft-delete (achado 7)', () => {
++  it('conta ativa (sem marca de revogacao) segue acessando normalmente', async () => {
++    const userId = randomUUID();
++
++    const res = await app.inject({
++      method: 'GET',
++      url: '/ai-insights/',
++      headers: bearerHeader(app, userId),
++    });
++
++    expect(res.statusCode).toBe(200);
++  });
++
++  it('token de conta soft-deletada (marca revoked_user no Redis) recebe 401', async () => {
++    const userId = randomUUID();
++
++    const { redis } = await import('../../lib/redis');
++    await redis.set(`revoked_user:${userId}`, '1', 'EX', 900);
++
++    const res = await app.inject({
++      method: 'GET',
++      url: '/ai-insights/',
++      headers: bearerHeader(app, userId),
++    });
++
++    expect(res.statusCode).toBe(401);
++  });
++});
+diff --git a/auth-service/src/app.ts b/auth-service/src/app.ts
+index 9b9e5fb..c43589a 100644
+--- a/auth-service/src/app.ts
++++ b/auth-service/src/app.ts
+@@ -13,20 +13,21 @@ import {
+   validatorCompiler,
+   ZodTypeProvider,
+ } from 'fastify-type-provider-zod';
+ import { env } from './config/env';
+ import { pinoConfig } from './config/logger';
+ import { setLogger } from './lib/logger-instance';
+ import { logContextPlugin } from './middlewares/log-context';
+ import { requestLoggerPlugin } from './middlewares/request-logger';
+ import { prisma } from './lib/prisma';
+ import { redis } from './lib/redis';
++import { ACCESS_TOKEN_TTL_SECONDS } from './lib/token-revocation';
+ import { authRoutes } from './modules/auth/auth.routes';
+ import { internalUsersRoutes } from './modules/internal/internal-users.routes';
+ import { notificationPreferencesRoutes } from './modules/notification-preferences/notification-preferences.routes';
+ import { onboardingRoutes } from './modules/onboarding/onboarding.routes';
+ import { privacyRoutes } from './modules/privacy/privacy.routes';
+ 
+ export const app = fastify({
+   // Atrás do gateway nginx o socket é sempre o IP do gateway. Confiar só no salto
+   // 0 (o próprio gateway) faz o req.ip, e com ele o rate limit por IP, usar o
+   // último elemento do X-Forwarded-For, que o gateway anexa: o cliente não
+@@ -56,21 +57,23 @@ setLogger(app.log as any);
+ // Contexto de logging (correlationId + userId) e log de requisições.
+ // Registrados cedo para que o hook onRoute envolva todas as rotas seguintes.
+ app.register(logContextPlugin);
+ app.register(requestLoggerPlugin);
+ 
+ app.register(helmet);
+ app.register(cookie);
+ 
+ app.register(jwt, {
+   secret: env.JWT_SECRET,
+-  sign: { expiresIn: '15m' },
++  // Fonte unica de verdade da vida do access token: ../lib/token-revocation.ts
++  // usa a mesma constante como TTL da marca de revogacao (achado 7).
++  sign: { expiresIn: ACCESS_TOKEN_TTL_SECONDS },
+ });
+ 
+ const corsOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);
+ const corsOrigin = corsOrigins.includes('*') ? true : corsOrigins;
+ 
+ app.decorate('authenticate', async (request: any, reply: any) => {
+   try {
+     await request.jwtVerify();
+     const decoded = request.user as any;
+     const userId = decoded.sub || decoded.id;
+diff --git a/auth-service/src/lib/token-revocation.test.ts b/auth-service/src/lib/token-revocation.test.ts
+new file mode 100644
+index 0000000..6ea073a
+--- /dev/null
++++ b/auth-service/src/lib/token-revocation.test.ts
+@@ -0,0 +1,24 @@
++jest.mock('./redis', () => ({
++  redis: { set: jest.fn() },
++}));
++
++import { redis } from './redis';
++import { revokeUser, revokedUserKey, ACCESS_TOKEN_TTL_SECONDS } from './token-revocation';
++
++describe('revokeUser', () => {
++  it('grava a marca de revogacao no Redis com TTL igual ao access token', async () => {
++    (redis.set as jest.Mock).mockResolvedValue('OK');
++    await revokeUser('user-1');
++    expect(redis.set).toHaveBeenCalledWith(
++      revokedUserKey('user-1'),
++      '1',
++      'EX',
++      ACCESS_TOKEN_TTL_SECONDS,
++    );
++  });
++
++  it('nao lanca quando o Redis esta indisponivel (nao deve impedir o soft-delete)', async () => {
++    (redis.set as jest.Mock).mockRejectedValue(new Error('ECONNREFUSED'));
++    await expect(revokeUser('user-1')).resolves.toBeUndefined();
++  });
++});
+diff --git a/auth-service/src/lib/token-revocation.ts b/auth-service/src/lib/token-revocation.ts
+new file mode 100644
+index 0000000..0c047c5
+--- /dev/null
++++ b/auth-service/src/lib/token-revocation.ts
+@@ -0,0 +1,46 @@
++import { env } from '../config/env';
++import { redis } from './redis';
++
++/**
++ * Achado 7 do pentest 2026-09-26: o access token de uma conta soft-deletada
++ * (`DELETE /me`) continuava valido ate expirar (15 min) em core-finance-service,
++ * wealth-service e ai-service, que so validam assinatura/expiracao do JWT sem
++ * consultar o banco. Este servico grava uma marca `revoked_user:{userId}` no
++ * Redis compartilhado (mesma instancia usada pelo billing-events.worker) com
++ * TTL igual a vida do access token; os outros servicos consultam essa chave
++ * no proprio `verifyJWT`.
++ *
++ * TTL igual ao `expiresIn` do access token (ver `src/app.ts`): depois desse
++ * tempo o JWT expira sozinho e a marca deixa de ser necessaria.
++ */
++export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
++
++export function revokedUserKey(userId: string): string {
++  return `revoked_user:${userId}`;
++}
++
++/**
++ * Nunca lanca: uma falha ao gravar a marca de revogacao nao pode impedir o
++ * soft-delete em si (o dado do usuario ja foi marcado como excluido e os
++ * refresh tokens ja foram revogados na mesma transacao). O pior cenario e o
++ * mesmo de antes desta correcao — o access token permanece valido ate expirar.
++ */
++export async function revokeUser(userId: string): Promise<void> {
++  try {
++    await redis.set(revokedUserKey(userId), '1', 'EX', ACCESS_TOKEN_TTL_SECONDS);
++  } catch (error) {
++    if (env.NODE_ENV !== 'test') {
++      try {
++        // require tardio: mesmo motivo documentado em ./redis.ts.
++        // eslint-disable-next-line @typescript-eslint/no-require-imports
++        const { getLogger } = require('./logger-instance');
++        getLogger().warn(
++          { error: error instanceof Error ? error.message : String(error) },
++          'Falha ao gravar marca de revogacao no Redis (soft-delete segue sem bloquear o token antigo)',
++        );
++      } catch {
++        // Logger pode nao estar inicializado.
++      }
++    }
++  }
++}
+diff --git a/auth-service/src/modules/privacy/privacy.service.more.test.ts b/auth-service/src/modules/privacy/privacy.service.more.test.ts
+index 6f2c811..be23d29 100644
+--- a/auth-service/src/modules/privacy/privacy.service.more.test.ts
++++ b/auth-service/src/modules/privacy/privacy.service.more.test.ts
+@@ -7,26 +7,29 @@ jest.mock('../../lib/prisma', () => ({
+     dataExportRequest: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn() },
+     user: { findUnique: jest.fn(), update: jest.fn() },
+     notificationPreference: { findUnique: jest.fn() },
+     refreshToken: { updateMany: jest.fn() },
+     $transaction: jest.fn(),
+   },
+ }));
+ 
+ jest.mock('../auth/current-plan', () => ({ getCurrentPlanInfo: jest.fn() }));
+ 
++jest.mock('../../lib/token-revocation', () => ({ revokeUser: jest.fn() }));
++
+ jest.mock('fs', () => ({ existsSync: jest.fn(), mkdirSync: jest.fn(), writeFileSync: jest.fn() }));
+ 
+ jest.mock('zlib', () => ({ gzip: jest.fn((_i: any, cb: any) => cb(null, Buffer.from('z'))) }));
+ 
+ import { prisma } from '../../lib/prisma';
+ import { getCurrentPlanInfo } from '../auth/current-plan';
++import { revokeUser } from '../../lib/token-revocation';
+ import { PrivacyService } from './privacy.service';
+ 
+ const service = new PrivacyService();
+ const txUpsert = jest.fn();
+ const txCreateMany = jest.fn();
+ 
+ beforeEach(() => {
+   jest.clearAllMocks();
+   (prisma.$transaction as jest.Mock).mockImplementation(async (arg: any) => {
+     if (typeof arg === 'function') {
+@@ -168,11 +171,18 @@ describe('getExportForDownload', () => {
+   });
+ });
+ 
+ describe('deleteMe', () => {
+   it('marca deletedAt/purgeScheduledAt e revoga refresh tokens', async () => {
+     (prisma.user.update as jest.Mock).mockReturnValue('u-update');
+     (prisma.refreshToken.updateMany as jest.Mock).mockReturnValue('rt-update');
+     await service.deleteMe('u1');
+     expect(prisma.$transaction).toHaveBeenCalledWith(['u-update', 'rt-update']);
+   });
++
++  it('revoga o access token em curso via Redis (achado 7)', async () => {
++    (prisma.user.update as jest.Mock).mockReturnValue('u-update');
++    (prisma.refreshToken.updateMany as jest.Mock).mockReturnValue('rt-update');
++    await service.deleteMe('u1');
++    expect(revokeUser).toHaveBeenCalledWith('u1');
++  });
+ });
+diff --git a/auth-service/src/modules/privacy/privacy.service.ts b/auth-service/src/modules/privacy/privacy.service.ts
+index c61ae2f..bd864c3 100644
+--- a/auth-service/src/modules/privacy/privacy.service.ts
++++ b/auth-service/src/modules/privacy/privacy.service.ts
+@@ -1,17 +1,18 @@
+ import fs from 'fs';
+ import path from 'path';
+ import { promisify } from 'util';
+ import zlib from 'zlib';
+ import { env } from '../../config/env';
+ import { prisma } from '../../lib/prisma';
+ import { getCurrentPlanInfo } from '../auth/current-plan';
++import { revokeUser } from '../../lib/token-revocation';
+ import { resolveExportDir } from './resolve-export-dir';
+ 
+ const gzip = promisify(zlib.gzip);
+ 
+ const exportDir = resolveExportDir(env.EXPORT_DIR);
+ const exportRateLimitMs = 24 * 60 * 60 * 1000;
+ const exportExpiresMs = 7 * 24 * 60 * 60 * 1000;
+ 
+ const consentFields = ['cookiesFunctional', 'cookiesAnalytics', 'marketingEmails', 'aiProcessing'] as const;
+ type ConsentField = (typeof consentFields)[number];
+@@ -283,14 +284,18 @@ export class PrivacyService {
+         data: {
+           deletedAt: new Date(),
+           purgeScheduledAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+         },
+       }),
+       prisma.refreshToken.updateMany({
+         where: { userId, revoked: false },
+         data: { revoked: true },
+       }),
+     ]);
++
++    // Achado 7: revoga o access token em curso (ate 15 min de vida), nao so
++    // os refresh tokens. Ver src/lib/token-revocation.ts.
++    await revokeUser(userId);
+   }
+ }
+ 
+ export const privacyService = new PrivacyService();
+diff --git a/auth-service/src/test/integration/privacy-lgpd.test.ts b/auth-service/src/test/integration/privacy-lgpd.test.ts
+index ff57916..e8c9406 100644
+--- a/auth-service/src/test/integration/privacy-lgpd.test.ts
++++ b/auth-service/src/test/integration/privacy-lgpd.test.ts
+@@ -96,11 +96,26 @@ describe('Jornada: exclusão de conta (LGPD)', () => {
+       payload: { email: user.email, password: user.password },
+     });
+     expect(login.statusCode).toBe(400);
+ 
+     const me = await app.inject({ method: 'GET', url: '/auth/me', headers: authHeader(user.token) });
+     expect(me.statusCode).toBe(401);
+ 
+     const consents = await app.inject({ method: 'GET', url: '/me/consents', headers: authHeader(user.token) });
+     expect(consents.statusCode).toBe(401);
+   });
++
++  it('grava a marca de revogacao do access token no Redis (achado 7)', async () => {
++    const user = await registerUser(app);
++
++    const del = await app.inject({ method: 'DELETE', url: '/me', headers: authHeader(user.token) });
++    expect(del.statusCode).toBe(204);
++
++    const { redis } = await import('../../lib/redis');
++    const revoked = await redis.get(`revoked_user:${user.userId}`);
++    expect(revoked).toBe('1');
++
++    const ttl = await redis.ttl(`revoked_user:${user.userId}`);
++    expect(ttl).toBeGreaterThan(0);
++    expect(ttl).toBeLessThanOrEqual(15 * 60);
++  });
+ });
+diff --git a/core-finance-service/src/lib/token-revocation.test.ts b/core-finance-service/src/lib/token-revocation.test.ts
+new file mode 100644
+index 0000000..8ad8dec
+--- /dev/null
++++ b/core-finance-service/src/lib/token-revocation.test.ts
+@@ -0,0 +1,24 @@
++jest.mock('./redis', () => ({
++  redis: { get: jest.fn() },
++}));
++
++import { redis } from './redis';
++import { isUserRevoked, revokedUserKey } from './token-revocation';
++
++describe('isUserRevoked', () => {
++  it('retorna false quando nao ha marca de revogacao no Redis', async () => {
++    (redis.get as jest.Mock).mockResolvedValue(null);
++    await expect(isUserRevoked('user-1')).resolves.toBe(false);
++    expect(redis.get).toHaveBeenCalledWith(revokedUserKey('user-1'));
++  });
++
++  it('retorna true quando ha marca de revogacao no Redis', async () => {
++    (redis.get as jest.Mock).mockResolvedValue('1');
++    await expect(isUserRevoked('user-1')).resolves.toBe(true);
++  });
++
++  it('falha aberta (retorna false) quando o Redis esta indisponivel', async () => {
++    (redis.get as jest.Mock).mockRejectedValue(new Error('ECONNREFUSED'));
++    await expect(isUserRevoked('user-1')).resolves.toBe(false);
++  });
++});
+diff --git a/core-finance-service/src/lib/token-revocation.ts b/core-finance-service/src/lib/token-revocation.ts
+new file mode 100644
+index 0000000..e8ed7d2
+--- /dev/null
++++ b/core-finance-service/src/lib/token-revocation.ts
+@@ -0,0 +1,35 @@
++import { env } from '../config/env';
++import { redis } from './redis';
++
++/**
++ * Achado 7 do pentest 2026-09-26: soft-delete em auth-service (`DELETE /me`)
++ * nao revogava o access token, que continuava valido ate expirar (15 min).
++ * auth-service grava `revoked_user:{userId}` no Redis compartilhado com TTL
++ * igual ao tempo de vida do access token; este servico consulta a mesma
++ * chave em `verifyJWT` antes de aceitar a requisicao.
++ */
++export function revokedUserKey(userId: string): string {
++  return `revoked_user:${userId}`;
++}
++
++/**
++ * Falha aberta quando o Redis esta indisponivel: esta checagem e uma camada
++ * extra sobre a expiracao curta do JWT (15 min), nao o unico controle de
++ * acesso. Tornar o Redis um dependente rigido do caminho de autenticacao de
++ * leitura/escrita financeira trocaria uma janela de ate 15 min de acesso
++ * pos-exclusao (achado 7, ja aceito como risco Alto porem limitado) por uma
++ * indisponibilidade total do servico sempre que o Redis cair — pior troca
++ * para um app de financas pessoais. Ver fase-4b-report.md para o registro
++ * completo da decisao.
++ */
++export async function isUserRevoked(userId: string): Promise<boolean> {
++  try {
++    const value = await redis.get(revokedUserKey(userId));
++    return value !== null;
++  } catch (error) {
++    if (env.NODE_ENV !== 'test') {
++      console.warn('[token-revocation] Redis indisponivel, seguindo sem bloquear (fail-open):', (error as Error).message);
++    }
++    return false;
++  }
++}
+diff --git a/core-finance-service/src/middlewares/verify-jwt.test.ts b/core-finance-service/src/middlewares/verify-jwt.test.ts
+index dd4d9bf..41f9ea0 100644
+--- a/core-finance-service/src/middlewares/verify-jwt.test.ts
++++ b/core-finance-service/src/middlewares/verify-jwt.test.ts
+@@ -1,33 +1,57 @@
++jest.mock('../lib/token-revocation', () => ({
++  isUserRevoked: jest.fn(),
++}));
++
+ import { verifyJWT } from './verify-jwt';
++import { isUserRevoked } from '../lib/token-revocation';
+ 
+ function makeReply() {
+   const reply: any = {};
+   reply.status = jest.fn(() => reply);
+   reply.send = jest.fn(() => reply);
+   return reply;
+ }
+ 
+ describe('verifyJWT', () => {
++  beforeEach(() => {
++    (isUserRevoked as jest.Mock).mockReset().mockResolvedValue(false);
++  });
++
+   it('normaliza request.user com sub (a partir de id) e token do header', async () => {
+     const request: any = {
+       jwtVerify: jest.fn().mockResolvedValue(undefined),
+       user: { id: 'user-1' },
+       headers: { authorization: 'Bearer abc.def' },
+       log: { warn: jest.fn() },
+     };
+     const reply = makeReply();
+     await verifyJWT(request, reply);
+     expect(request.user).toEqual({ sub: 'user-1', token: 'abc.def' });
+     expect(reply.status).not.toHaveBeenCalled();
+   });
+ 
++  it('responde 401 quando a conta do usuario foi revogada (soft-delete)', async () => {
++    (isUserRevoked as jest.Mock).mockResolvedValue(true);
++    const request: any = {
++      jwtVerify: jest.fn().mockResolvedValue(undefined),
++      user: { id: 'user-deleted' },
++      headers: { authorization: 'Bearer abc.def' },
++      log: { warn: jest.fn() },
++    };
++    const reply = makeReply();
++    await verifyJWT(request, reply);
++    expect(isUserRevoked).toHaveBeenCalledWith('user-deleted');
++    expect(reply.status).toHaveBeenCalledWith(401);
++    expect(reply.send).toHaveBeenCalledWith({ message: 'Unauthorized. Invalid or missing token.' });
++  });
++
+   it('usa sub do token quando id ausente e token vazio sem header', async () => {
+     const request: any = {
+       jwtVerify: jest.fn().mockResolvedValue(undefined),
+       user: { sub: 'user-2' },
+       headers: {},
+       log: { warn: jest.fn() },
+     };
+     await verifyJWT(request, makeReply());
+     expect(request.user).toEqual({ sub: 'user-2', token: '' });
+   });
+diff --git a/core-finance-service/src/middlewares/verify-jwt.ts b/core-finance-service/src/middlewares/verify-jwt.ts
+index 5ee8688..e4ff19d 100644
+--- a/core-finance-service/src/middlewares/verify-jwt.ts
++++ b/core-finance-service/src/middlewares/verify-jwt.ts
+@@ -1,19 +1,25 @@
+ import { FastifyReply, FastifyRequest } from 'fastify';
++import { isUserRevoked } from '../lib/token-revocation';
+ 
+ export async function verifyJWT(request: FastifyRequest, reply: FastifyReply) {
+   try {
+     await request.jwtVerify();
+     const decoded = request.user as any;
++    const sub = decoded.id || decoded.sub;
++
++    if (await isUserRevoked(sub)) {
++      return reply.status(401).send({ message: 'Unauthorized. Invalid or missing token.' });
++    }
+ 
+     request.user = {
+-      sub: decoded.id || decoded.sub,
++      sub,
+       token: request.headers.authorization?.split(' ')[1] || '',
+     };
+   } catch (err) {
+     request.log.warn(
+       { error: err instanceof Error ? err.message : String(err), method: request.method, url: request.url },
+       'JWT verification failed',
+     );
+     return reply.status(401).send({ message: 'Unauthorized. Invalid or missing token.' });
+   }
+ }
+diff --git a/core-finance-service/src/test/integration/token-revocation.test.ts b/core-finance-service/src/test/integration/token-revocation.test.ts
+new file mode 100644
+index 0000000..c532b71
+--- /dev/null
++++ b/core-finance-service/src/test/integration/token-revocation.test.ts
+@@ -0,0 +1,57 @@
++import type { FastifyInstance } from 'fastify';
++import type { PrismaClient } from '@prisma/client';
++import {
++  resetIntegrationDatabase,
++  startIntegrationRuntime,
++  stopIntegrationRuntime,
++  WIREMOCK_URL,
++} from './helpers/runtime';
++import { authHeader, makeUser } from './helpers/auth';
++import { proFeatures, resetWiremock, stubBillingFeatures } from './helpers/wiremock';
++
++let app: FastifyInstance;
++let prisma: PrismaClient;
++
++beforeAll(async () => {
++  ({ app, prisma } = await startIntegrationRuntime());
++});
++
++afterAll(async () => {
++  await stopIntegrationRuntime();
++});
++
++beforeEach(async () => {
++  await resetIntegrationDatabase(prisma);
++  await resetWiremock(WIREMOCK_URL);
++});
++
++describe('Jornada: revogacao de token apos soft-delete (achado 7)', () => {
++  it('conta ativa (sem marca de revogacao) segue acessando normalmente', async () => {
++    const user = makeUser(app);
++    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
++
++    const res = await app.inject({
++      method: 'GET',
++      url: '/accounts',
++      headers: authHeader(user.token),
++    });
++
++    expect(res.statusCode).toBe(200);
++  });
++
++  it('token de conta soft-deletada (marca revoked_user no Redis) recebe 401', async () => {
++    const user = makeUser(app);
++    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
++
++    const { redis } = await import('../../lib/redis');
++    await redis.set(`revoked_user:${user.userId}`, '1', 'EX', 900);
++
++    const res = await app.inject({
++      method: 'GET',
++      url: '/accounts',
++      headers: authHeader(user.token),
++    });
++
++    expect(res.statusCode).toBe(401);
++  });
++});
+diff --git a/docker/docker-compose.prod.yml b/docker/docker-compose.prod.yml
+index 6a4da2c..ae40468 100644
+--- a/docker/docker-compose.prod.yml
++++ b/docker/docker-compose.prod.yml
+@@ -206,20 +206,21 @@ services:
+   wealth-service:
+     <<: *service-defaults
+     networks: [edge, backend]
+     image: ghcr.io/${GHCR_OWNER}/wealth-service:${IMAGE_TAG:?defina IMAGE_TAG}
+     environment:
+       <<: *backend-env
+       PORT: 3005
+       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/wealth_db?schema=public
+     depends_on:
+       postgres: { condition: service_healthy }
++      redis: { condition: service_healthy }
+     healthcheck:
+       test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3005/health']
+       interval: 30s
+       timeout: 5s
+       retries: 3
+       start_period: 40s
+ 
+   notification-service:
+     <<: *service-defaults
+     # Fora da `edge`: só é chamado por outros serviços. `egress` dá a saída
+diff --git a/wealth-service/.env.example b/wealth-service/.env.example
+index 4ba8c89..7cedb8e 100644
+--- a/wealth-service/.env.example
++++ b/wealth-service/.env.example
+@@ -1,17 +1,19 @@
+ NODE_ENV=development
+ PORT=3005
+ 
+ # npm run dev no host
+ DATABASE_URL=postgresql://postgres:postgres@localhost:5432/wealth_db
++REDIS_URL=redis://localhost:6379
+ 
+ # docker compose do servico
+ # DATABASE_URL=postgresql://postgres:postgres@financas-postgres:5432/wealth_db
++# REDIS_URL=redis://financas-redis:6379
+ 
+ JWT_SECRET=replace-with-at-least-32-characters
+ CORS_ORIGIN=http://localhost:8080
+ 
+ # Visao familiar (grupo do plano Familia) consultada no billing-service
+ BILLING_SERVICE_URL=http://localhost:3003
+ # docker compose do servico
+ # BILLING_SERVICE_URL=http://host.docker.internal:3003
+ INTERNAL_JWT_SECRET=<min-32-chars-secret-para-jwt-interno-service-to-service>
+diff --git a/wealth-service/.env.integration b/wealth-service/.env.integration
+index 48402d5..be46a42 100644
+--- a/wealth-service/.env.integration
++++ b/wealth-service/.env.integration
+@@ -1,9 +1,10 @@
+ # Fonte unica das variaveis dos testes de integracao.
+ # Consumido por: scripts/test-integration-podman.sh (local) e .github/workflows/ci.yml (CI).
+ INTEGRATION_EXTERNAL_SERVICES=true
+ NODE_ENV=test
+ DATABASE_URL=postgresql://postgres:postgres@localhost:5433/wealth_integration?schema=public
++REDIS_URL=redis://localhost:6380
+ JWT_SECRET=integration-jwt-secret-0123456789abcdef
+ CORS_ORIGIN=*
+ BILLING_SERVICE_URL=http://localhost:8088
+ INTERNAL_JWT_SECRET=integration-internal-jwt-secret-0123456789ab
+diff --git a/wealth-service/docker-compose.yml b/wealth-service/docker-compose.yml
+index 1181885..57bbb28 100644
+--- a/wealth-service/docker-compose.yml
++++ b/wealth-service/docker-compose.yml
+@@ -3,20 +3,21 @@ services:
+     build:
+       context: .
+       dockerfile: Dockerfile
+     container_name: wealth-service
+     ports:
+       - '3005:3005'
+     environment:
+       NODE_ENV: production
+       PORT: 3005
+       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/wealth_db
++      REDIS_URL: redis://financas-redis:6379
+       JWT_SECRET: ${JWT_SECRET}
+       CORS_ORIGIN: ${CORS_ORIGIN:-*}
+       INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
+       BILLING_SERVICE_URL: http://host.docker.internal:3003
+     extra_hosts:
+       - "host.docker.internal:host-gateway"
+     restart: unless-stopped
+     networks:
+       - finwise_net
+ 
+diff --git a/wealth-service/jest.setup.ts b/wealth-service/jest.setup.ts
+index 8cb4f8c..f5a62ce 100644
+--- a/wealth-service/jest.setup.ts
++++ b/wealth-service/jest.setup.ts
+@@ -1,7 +1,8 @@
+ process.env.NODE_ENV = 'test';
+ process.env.PORT = '3005';
+ process.env.DATABASE_URL = 'postgresql://postgres:postgres@localhost:5432/wealth_db';
+ process.env.JWT_SECRET = '12345678901234567890123456789012';
+ process.env.CORS_ORIGIN = '*';
+ process.env.BILLING_SERVICE_URL = 'http://billing.test';
+ process.env.INTERNAL_JWT_SECRET = 'internal-jwt-secret-0123456789abcdef';
++process.env.REDIS_URL = 'redis://localhost:6379';
+diff --git a/wealth-service/package-lock.json b/wealth-service/package-lock.json
+index 6fd7db5..b8b835b 100644
+--- a/wealth-service/package-lock.json
++++ b/wealth-service/package-lock.json
+@@ -12,20 +12,21 @@
+         "@fastify/helmet": "^13.0.2",
+         "@fastify/jwt": "^10.0.0",
+         "@fastify/rate-limit": "^10.3.0",
+         "@fastify/swagger": "^9.7.0",
+         "@fastify/swagger-ui": "^6.1.1",
+         "@prisma/adapter-pg": "^7.10.0",
+         "@prisma/client": "^7.10.0",
+         "dotenv": "^17.4.0",
+         "fastify": "^5.8.4",
+         "fastify-type-provider-zod": "^6.1.0",
++        "ioredis": "^5.11.1",
+         "pg": "^8.20.0",
+         "zod": "^4.3.6",
+         "zod-to-json-schema": "^3.25.2"
+       },
+       "devDependencies": {
+         "@types/jest": "^30.0.0",
+         "@types/node": "^25.6.2",
+         "@types/pg": "^8.20.0",
+         "jest": "^29.7.0",
+         "prisma": "^7.10.0",
+@@ -1339,20 +1340,26 @@
+       ],
+       "license": "MIT",
+       "dependencies": {
+         "@fastify/static": "^10.1.0",
+         "fastify-plugin": "^6.0.0",
+         "openapi-types": "^12.1.3",
+         "rfdc": "^1.3.1",
+         "yaml": "^2.4.1"
+       }
+     },
++    "node_modules/@ioredis/commands": {
++      "version": "1.10.0",
++      "resolved": "https://registry.npmjs.org/@ioredis/commands/-/commands-1.10.0.tgz",
++      "integrity": "sha512-UmeW7z4LfctwoQ5wkhVzgq8tXkreED2xZGpX+Bg+zA+WJFZCT6c062AfCK/Dfk81xZnnwdhJCUMkitihRaoC2Q==",
++      "license": "MIT"
++    },
+     "node_modules/@istanbuljs/load-nyc-config": {
+       "version": "1.1.0",
+       "resolved": "https://registry.npmjs.org/@istanbuljs/load-nyc-config/-/load-nyc-config-1.1.0.tgz",
+       "integrity": "sha512-VjeHSlIzpv/NyD3N0YuHfXOPDIixcA1q2ZV98wsMqcYlPmv2n3Yb2lYP9XMElnaFVXg5A7YLTeLu6V84uQDjmQ==",
+       "dev": true,
+       "license": "ISC",
+       "dependencies": {
+         "camelcase": "^5.3.1",
+         "find-up": "^4.1.0",
+         "get-package-type": "^0.1.0",
+@@ -3726,20 +3733,29 @@
+       "license": "ISC",
+       "dependencies": {
+         "string-width": "^4.2.0",
+         "strip-ansi": "^6.0.1",
+         "wrap-ansi": "^7.0.0"
+       },
+       "engines": {
+         "node": ">=12"
+       }
+     },
++    "node_modules/cluster-key-slot": {
++      "version": "1.1.1",
++      "resolved": "https://registry.npmjs.org/cluster-key-slot/-/cluster-key-slot-1.1.1.tgz",
++      "integrity": "sha512-rwHwUfXL40Chm1r08yrhU3qpUvdVlgkKNeyeGPOxnW8/SyVDvgRaed/Uz54AqWNaTCAThlj6QAs3TZcKI0xDEw==",
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=0.10.0"
++      }
++    },
+     "node_modules/co": {
+       "version": "4.6.0",
+       "resolved": "https://registry.npmjs.org/co/-/co-4.6.0.tgz",
+       "integrity": "sha512-QVb0dM5HvG+uaxitm8wONl7jltx8dqhfU33DcqtOZcLSVIKSDDLDi7+0LbAKiyI8hD9u42m2YxXSkMGWThaecQ==",
+       "dev": true,
+       "license": "MIT",
+       "engines": {
+         "iojs": ">= 1.0.0",
+         "node": ">= 0.12.0"
+       }
+@@ -4090,20 +4106,29 @@
+     "node_modules/delaunator": {
+       "version": "5.1.0",
+       "resolved": "https://registry.npmjs.org/delaunator/-/delaunator-5.1.0.tgz",
+       "integrity": "sha512-AGrQ4QSgssa1NGmWmLPqN5NY2KajF5MqxetNEO+o0n3ZwZZeTmt7bBnvzHWrmkZFxGgr4HdyFgelzgi06otLuQ==",
+       "devOptional": true,
+       "license": "ISC",
+       "dependencies": {
+         "robust-predicates": "^3.0.2"
+       }
+     },
++    "node_modules/denque": {
++      "version": "2.1.0",
++      "resolved": "https://registry.npmjs.org/denque/-/denque-2.1.0.tgz",
++      "integrity": "sha512-HVQE3AAb/pxF8fQAoiqpvg9i3evqug3hoiwakOyZAwJm+6vZehbkYXZ0l4JxS+I3QxM97v5aaRNhj8v5oBhekw==",
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=0.10"
++      }
++    },
+     "node_modules/depd": {
+       "version": "2.0.0",
+       "resolved": "https://registry.npmjs.org/depd/-/depd-2.0.0.tgz",
+       "integrity": "sha512-g7nH6P6dyDioJogAAGprGpCtVImJhpPk/roCzdb3fIh61/s/nPsfR6onyMwkCAR/OlC3yBC0lESvUoQEAssIrw==",
+       "license": "MIT",
+       "engines": {
+         "node": ">= 0.8"
+       }
+     },
+     "node_modules/dequal": {
+@@ -4986,20 +5011,42 @@
+     "node_modules/internmap": {
+       "version": "2.0.3",
+       "resolved": "https://registry.npmjs.org/internmap/-/internmap-2.0.3.tgz",
+       "integrity": "sha512-5Hh7Y1wQbvY5ooGgPbDaL5iYLAPzMTUrjMulskHLH6wnv/A+1q5rgEaiuqEjB+oxGXIVZs1FF+R/KPN3ZSQYYg==",
+       "devOptional": true,
+       "license": "ISC",
+       "engines": {
+         "node": ">=12"
+       }
+     },
++    "node_modules/ioredis": {
++      "version": "5.11.1",
++      "resolved": "https://registry.npmjs.org/ioredis/-/ioredis-5.11.1.tgz",
++      "integrity": "sha512-ehuGcf94bQXhfagULNXrJdfnWO38v070jxSx/qE87Kjzmu2fU7ro5EFAb+OPituLqgfyuQaym5DlrNydW2sJ9A==",
++      "license": "MIT",
++      "dependencies": {
++        "@ioredis/commands": "1.10.0",
++        "cluster-key-slot": "1.1.1",
++        "debug": "4.4.3",
++        "denque": "2.1.0",
++        "redis-errors": "1.2.0",
++        "redis-parser": "3.0.0",
++        "standard-as-callback": "2.1.0"
++      },
++      "engines": {
++        "node": ">=12.22.0"
++      },
++      "funding": {
++        "type": "opencollective",
++        "url": "https://opencollective.com/ioredis"
++      }
++    },
+     "node_modules/ipaddr.js": {
+       "version": "2.5.0",
+       "resolved": "https://registry.npmjs.org/ipaddr.js/-/ipaddr.js-2.5.0.tgz",
+       "integrity": "sha512-aq+t5NAc+cS6rZQQVWC2x98CPqGtKKTMDd4Gaodv0wShnItdKg/51djkGJ1hqH+Oy0ivDftCbSLCQob8zso01w==",
+       "license": "MIT",
+       "engines": {
+         "node": ">= 10"
+       }
+     },
+     "node_modules/is-arrayish": {
+@@ -7796,20 +7843,41 @@
+     },
+     "node_modules/real-require": {
+       "version": "0.2.0",
+       "resolved": "https://registry.npmjs.org/real-require/-/real-require-0.2.0.tgz",
+       "integrity": "sha512-57frrGM/OCTLqLOAh0mhVA9VBMHd+9U7Zb2THMGdBUoZVOtGbJzjxsYGDJ3A9AYYCP4hn6y1TVbaOfzWtm5GFg==",
+       "license": "MIT",
+       "engines": {
+         "node": ">= 12.13.0"
+       }
+     },
++    "node_modules/redis-errors": {
++      "version": "1.2.0",
++      "resolved": "https://registry.npmjs.org/redis-errors/-/redis-errors-1.2.0.tgz",
++      "integrity": "sha512-1qny3OExCf0UvUV/5wpYKf2YwPcOqXzkwKKSmKHiE6ZMQs5heeE/c8eXK+PNllPvmjgAbfnsbpkGZWy8cBpn9w==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=4"
++      }
++    },
++    "node_modules/redis-parser": {
++      "version": "3.0.0",
++      "resolved": "https://registry.npmjs.org/redis-parser/-/redis-parser-3.0.0.tgz",
++      "integrity": "sha512-DJnGAeenTdpMEH6uAJRK/uiyEIH9WVsUmoLwzudwGJUwZPp80PDBWPHXSAGNPwNvIXAbe7MSUB1zQFugFml66A==",
++      "license": "MIT",
++      "dependencies": {
++        "redis-errors": "^1.0.0"
++      },
++      "engines": {
++        "node": ">=4"
++      }
++    },
+     "node_modules/remeda": {
+       "version": "2.33.4",
+       "resolved": "https://registry.npmjs.org/remeda/-/remeda-2.33.4.tgz",
+       "integrity": "sha512-ygHswjlc/opg2VrtiYvUOPLjxjtdKvjGz1/plDhkG66hjNjFr1xmfrs2ClNFo/E6TyUFiwYNh53bKV26oBoMGQ==",
+       "devOptional": true,
+       "license": "MIT",
+       "funding": {
+         "url": "https://github.com/sponsors/remeda"
+       }
+     },
+@@ -8149,20 +8217,26 @@
+       "integrity": "sha512-XlkWvfIm6RmsWtNJx+uqtKLS8eqFbxUg0ZzLXqY0caEy9l7hruX8IpiDnjsLavoBgqCCR71TqWO8MaXYheJ3RQ==",
+       "dev": true,
+       "license": "MIT",
+       "dependencies": {
+         "escape-string-regexp": "^2.0.0"
+       },
+       "engines": {
+         "node": ">=10"
+       }
+     },
++    "node_modules/standard-as-callback": {
++      "version": "2.1.0",
++      "resolved": "https://registry.npmjs.org/standard-as-callback/-/standard-as-callback-2.1.0.tgz",
++      "integrity": "sha512-qoRRSyROncaz1z0mvYqIE4lCd9p2R90i6GxW3uZv5ucSu8tU7B5HXUP1gG8pVZsYNVaXjk8ClXHPttLyxAL48A==",
++      "license": "MIT"
++    },
+     "node_modules/statuses": {
+       "version": "2.0.2",
+       "resolved": "https://registry.npmjs.org/statuses/-/statuses-2.0.2.tgz",
+       "integrity": "sha512-DvEy55V3DB7uknRo+4iOGT5fP1slR8wQohVdknigZPMpMstaKJQWhwiYBACJE3Ul2pTnATihhBYnRhZQHGBiRw==",
+       "license": "MIT",
+       "engines": {
+         "node": ">= 0.8"
+       }
+     },
+     "node_modules/std-env": {
+diff --git a/wealth-service/package.json b/wealth-service/package.json
+index 97cf1a0..4bcfa76 100644
+--- a/wealth-service/package.json
++++ b/wealth-service/package.json
+@@ -25,20 +25,21 @@
+     "@fastify/helmet": "^13.0.2",
+     "@fastify/jwt": "^10.0.0",
+     "@fastify/rate-limit": "^10.3.0",
+     "@fastify/swagger": "^9.7.0",
+     "@fastify/swagger-ui": "^6.1.1",
+     "@prisma/adapter-pg": "^7.10.0",
+     "@prisma/client": "^7.10.0",
+     "dotenv": "^17.4.0",
+     "fastify": "^5.8.4",
+     "fastify-type-provider-zod": "^6.1.0",
++    "ioredis": "^5.11.1",
+     "pg": "^8.20.0",
+     "zod": "^4.3.6",
+     "zod-to-json-schema": "^3.25.2"
+   },
+   "devDependencies": {
+     "@types/jest": "^30.0.0",
+     "@types/node": "^25.6.2",
+     "@types/pg": "^8.20.0",
+     "jest": "^29.7.0",
+     "prisma": "^7.10.0",
+diff --git a/wealth-service/podman-compose.integration.yml b/wealth-service/podman-compose.integration.yml
+index 298f97c..8c3d074 100644
+--- a/wealth-service/podman-compose.integration.yml
++++ b/wealth-service/podman-compose.integration.yml
+@@ -6,16 +6,26 @@ services:
+       POSTGRES_PASSWORD: postgres
+       POSTGRES_DB: wealth_integration
+     ports:
+       - "5433:5432"
+     healthcheck:
+       test: ["CMD-SHELL", "pg_isready -U postgres"]
+       interval: 3s
+       timeout: 3s
+       retries: 20
+ 
++  redis:
++    image: redis:7-alpine
++    ports:
++      - "6380:6379"
++    healthcheck:
++      test: ["CMD", "redis-cli", "ping"]
++      interval: 3s
++      timeout: 3s
++      retries: 20
++
+   # Faz o papel do billing-service (gate de patrimonio e visao familiar).
+   wiremock:
+     image: wiremock/wiremock:3.9.2
+     command: ["--port", "8080"]
+     ports:
+       - "8088:8080"
+diff --git a/wealth-service/src/config/env.ts b/wealth-service/src/config/env.ts
+index e2b6c11..b880ada 100644
+--- a/wealth-service/src/config/env.ts
++++ b/wealth-service/src/config/env.ts
+@@ -5,20 +5,24 @@ dotenv.config({ quiet: true });
+ 
+ const envSchema = z.object({
+   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+   PORT: z.coerce.number().default(3005),
+   DATABASE_URL: z.url(),
+   JWT_SECRET: z.string().min(32),
+   CORS_ORIGIN: z.string().min(1),
+   // Visao familiar: consulta os integrantes do grupo no billing-service.
+   BILLING_SERVICE_URL: z.url(),
+   INTERNAL_JWT_SECRET: z.string().min(32),
++  // Achado 7 (pentest 2026-09-26): consulta a marca de revogacao gravada pelo
++  // auth-service em DELETE /me. Redis compartilhado com os demais servicos
++  // (ver docker/docker-compose.prod.yml, rede `backend`).
++  REDIS_URL: z.url(),
+ });
+ 
+ const parsed = envSchema.safeParse(process.env);
+ 
+ if (!parsed.success) {
+   console.error('Invalid environment variables', parsed.error.format());
+   throw new Error('Invalid environment variables.');
+ }
+ 
+ export const env = parsed.data;
+diff --git a/wealth-service/src/lib/redis.ts b/wealth-service/src/lib/redis.ts
+new file mode 100644
+index 0000000..42081f6
+--- /dev/null
++++ b/wealth-service/src/lib/redis.ts
+@@ -0,0 +1,13 @@
++import Redis from 'ioredis';
++import { env } from '../config/env';
++
++export const redis = new Redis(env.REDIS_URL, {
++  lazyConnect: true,
++  maxRetriesPerRequest: 3,
++});
++
++redis.on('error', (error) => {
++  if (env.NODE_ENV !== 'test') {
++    console.warn('[Redis] connection error:', error.message);
++  }
++});
+diff --git a/wealth-service/src/lib/token-revocation.test.ts b/wealth-service/src/lib/token-revocation.test.ts
+new file mode 100644
+index 0000000..8ad8dec
+--- /dev/null
++++ b/wealth-service/src/lib/token-revocation.test.ts
+@@ -0,0 +1,24 @@
++jest.mock('./redis', () => ({
++  redis: { get: jest.fn() },
++}));
++
++import { redis } from './redis';
++import { isUserRevoked, revokedUserKey } from './token-revocation';
++
++describe('isUserRevoked', () => {
++  it('retorna false quando nao ha marca de revogacao no Redis', async () => {
++    (redis.get as jest.Mock).mockResolvedValue(null);
++    await expect(isUserRevoked('user-1')).resolves.toBe(false);
++    expect(redis.get).toHaveBeenCalledWith(revokedUserKey('user-1'));
++  });
++
++  it('retorna true quando ha marca de revogacao no Redis', async () => {
++    (redis.get as jest.Mock).mockResolvedValue('1');
++    await expect(isUserRevoked('user-1')).resolves.toBe(true);
++  });
++
++  it('falha aberta (retorna false) quando o Redis esta indisponivel', async () => {
++    (redis.get as jest.Mock).mockRejectedValue(new Error('ECONNREFUSED'));
++    await expect(isUserRevoked('user-1')).resolves.toBe(false);
++  });
++});
+diff --git a/wealth-service/src/lib/token-revocation.ts b/wealth-service/src/lib/token-revocation.ts
+new file mode 100644
+index 0000000..e3c0e12
+--- /dev/null
++++ b/wealth-service/src/lib/token-revocation.ts
+@@ -0,0 +1,39 @@
++import { env } from '../config/env';
++import { redis } from './redis';
++
++/**
++ * Achado 7 do pentest 2026-09-26: soft-delete em auth-service (`DELETE /me`)
++ * nao revogava o access token, que continuava valido ate expirar (15 min).
++ * auth-service grava `revoked_user:{userId}` no Redis compartilhado com TTL
++ * igual ao tempo de vida do access token; este servico consulta a mesma
++ * chave em `verifyJWT` antes de aceitar a requisicao.
++ *
++ * Este servico nao usava Redis ate esta correcao. Em producao ele ja fica na
++ * mesma rede `backend` que o Redis (ver docker/docker-compose.prod.yml,
++ * variavel `REDIS_URL` herdada do bloco `x-backend-env`); em dev/integracao
++ * aponta para o mesmo Redis compartilhado dos demais servicos.
++ */
++export function revokedUserKey(userId: string): string {
++  return `revoked_user:${userId}`;
++}
++
++/**
++ * Falha aberta quando o Redis esta indisponivel: esta checagem e uma camada
++ * extra sobre a expiracao curta do JWT (15 min), nao o unico controle de
++ * acesso. Tornar o Redis um dependente rigido do caminho de autenticacao
++ * trocaria uma janela de ate 15 min de acesso pos-exclusao (achado 7, ja
++ * aceito como risco Alto porem limitado) por uma indisponibilidade total do
++ * servico sempre que o Redis cair. Ver fase-4b-report.md para o registro
++ * completo da decisao.
++ */
++export async function isUserRevoked(userId: string): Promise<boolean> {
++  try {
++    const value = await redis.get(revokedUserKey(userId));
++    return value !== null;
++  } catch (error) {
++    if (env.NODE_ENV !== 'test') {
++      console.warn('[token-revocation] Redis indisponivel, seguindo sem bloquear (fail-open):', (error as Error).message);
++    }
++    return false;
++  }
++}
+diff --git a/wealth-service/src/middlewares/verify-jwt.test.ts b/wealth-service/src/middlewares/verify-jwt.test.ts
+index 7f94eaf..b84d7e9 100644
+--- a/wealth-service/src/middlewares/verify-jwt.test.ts
++++ b/wealth-service/src/middlewares/verify-jwt.test.ts
+@@ -1,13 +1,22 @@
++jest.mock('../lib/token-revocation', () => ({
++  isUserRevoked: jest.fn(),
++}));
++
+ import { verifyJWT } from './verify-jwt';
++import { isUserRevoked } from '../lib/token-revocation';
+ 
+ describe('verifyJWT', () => {
++  beforeEach(() => {
++    (isUserRevoked as jest.Mock).mockReset().mockResolvedValue(false);
++  });
++
+   it('should normalize the JWT payload to request.user.sub', async () => {
+     const request: any = {
+       user: { id: 'user-1' },
+       headers: { authorization: 'Bearer token-123' },
+       method: 'GET',
+       url: '/investments',
+       log: { warn: jest.fn() },
+       jwtVerify: jest.fn().mockResolvedValue(undefined),
+     };
+     const reply: any = {
+@@ -15,20 +24,44 @@ describe('verifyJWT', () => {
+       send: jest.fn().mockReturnThis(),
+     };
+ 
+     await verifyJWT(request, reply);
+ 
+     expect(request.jwtVerify).toHaveBeenCalled();
+     expect(request.user).toEqual({ sub: 'user-1', token: 'token-123' });
+     expect(reply.status).not.toHaveBeenCalled();
+   });
+ 
++  it('should return 401 when the account was revoked (soft-delete)', async () => {
++    (isUserRevoked as jest.Mock).mockResolvedValue(true);
++    const request: any = {
++      user: { id: 'user-deleted' },
++      headers: { authorization: 'Bearer token-123' },
++      method: 'GET',
++      url: '/investments',
++      log: { warn: jest.fn() },
++      jwtVerify: jest.fn().mockResolvedValue(undefined),
++    };
++    const reply: any = {
++      status: jest.fn().mockReturnThis(),
++      send: jest.fn().mockReturnThis(),
++    };
++
++    await verifyJWT(request, reply);
++
++    expect(isUserRevoked).toHaveBeenCalledWith('user-deleted');
++    expect(reply.status).toHaveBeenCalledWith(401);
++    expect(reply.send).toHaveBeenCalledWith({
++      message: 'Unauthorized. Invalid or missing token.',
++    });
++  });
++
+   it('should return 401 when jwt verification fails', async () => {
+     const request: any = {
+       headers: {},
+       method: 'GET',
+       url: '/investments',
+       log: { warn: jest.fn() },
+       jwtVerify: jest.fn().mockRejectedValue(new Error('invalid token')),
+     };
+     const reply: any = {
+       status: jest.fn().mockReturnThis(),
+diff --git a/wealth-service/src/middlewares/verify-jwt.ts b/wealth-service/src/middlewares/verify-jwt.ts
+index 12ce7bd..77e1f53 100644
+--- a/wealth-service/src/middlewares/verify-jwt.ts
++++ b/wealth-service/src/middlewares/verify-jwt.ts
+@@ -1,19 +1,26 @@
+ import type { FastifyReply, FastifyRequest } from 'fastify';
++import { isUserRevoked } from '../lib/token-revocation';
+ 
+ export async function verifyJWT(request: FastifyRequest, reply: FastifyReply) {
+   try {
+     await request.jwtVerify();
+ 
+     const decoded = request.user as { id?: string; sub?: string };
++    const sub = decoded.id ?? decoded.sub ?? '';
++
++    if (await isUserRevoked(sub)) {
++      return reply.status(401).send({ message: 'Unauthorized. Invalid or missing token.' });
++    }
++
+     request.user = {
+-      sub: decoded.id ?? decoded.sub ?? '',
++      sub,
+       token: request.headers.authorization?.split(' ')[1] ?? '',
+     };
+   } catch (error) {
+     request.log.warn(
+       {
+         error: error instanceof Error ? error.message : String(error),
+         method: request.method,
+         url: request.url,
+       },
+       'JWT verification failed',
+diff --git a/wealth-service/src/test/integration/helpers/runtime.ts b/wealth-service/src/test/integration/helpers/runtime.ts
+index b3962c4..50cf72e 100644
+--- a/wealth-service/src/test/integration/helpers/runtime.ts
++++ b/wealth-service/src/test/integration/helpers/runtime.ts
+@@ -14,40 +14,60 @@ export const WIREMOCK_URL = process.env.BILLING_SERVICE_URL ?? 'http://localhost
+ export async function startIntegrationRuntime(): Promise<IntegrationRuntime> {
+   if (runtime) return runtime;
+ 
+   if (process.env.INTEGRATION_EXTERNAL_SERVICES !== 'true') {
+     throw new Error(
+       'Integration runtime requer INTEGRATION_EXTERNAL_SERVICES=true. Use `npm run test:integration`.',
+     );
+   }
+ 
+   jest.resetModules();
+-  const [{ app }, { prisma }] = await Promise.all([
++  const [{ app }, { prisma }, { redis }] = await Promise.all([
+     import('../../../app'),
+     import('../../../lib/prisma'),
++    import('../../../lib/redis'),
+   ]);
+ 
++  // ioredis com lazyConnect: garante conexao antes do primeiro flushdb.
++  await redis.connect().catch(() => {
++    // ja conectado
++  });
++
+   await app.ready();
+   runtime = { app, prisma };
+   return runtime;
+ }
+ 
+ export async function resetIntegrationDatabase(prisma: PrismaClient): Promise<void> {
+   // Ordem respeitando FKs:
+   //   institution_products -> institutions (onDelete: Cascade, mas limpamos explicito)
+   //   investments / financings sao independentes.
+   await prisma.$transaction([
+     prisma.institutionProduct.deleteMany(),
+     prisma.institution.deleteMany(),
+     prisma.investment.deleteMany(),
+     prisma.financing.deleteMany(),
+   ]);
++
++  try {
++    const { redis } = await import('../../../lib/redis');
++    await redis.flushdb();
++  } catch {
++    // Redis pode nao estar inicializado se o app falhou ao importar.
++  }
+ }
+ 
+ export async function stopIntegrationRuntime(): Promise<void> {
+   if (!runtime) return;
+   const { app, prisma } = runtime;
+   runtime = null;
+ 
++  try {
++    const { redis } = await import('../../../lib/redis');
++    redis.disconnect();
++  } catch {
++    // ignore
++  }
++
+   await prisma.$disconnect();
+   await app.close();
+ }
+diff --git a/wealth-service/src/test/integration/token-revocation.test.ts b/wealth-service/src/test/integration/token-revocation.test.ts
+new file mode 100644
+index 0000000..72e1651
+--- /dev/null
++++ b/wealth-service/src/test/integration/token-revocation.test.ts
+@@ -0,0 +1,55 @@
++import type { FastifyInstance } from 'fastify';
++import type { PrismaClient } from '@prisma/client';
++import {
++  resetIntegrationDatabase,
++  startIntegrationRuntime,
++  stopIntegrationRuntime,
++  WIREMOCK_URL,
++} from './helpers/runtime';
++import { authHeader, makeProUser } from './helpers/auth';
++import { resetWiremock } from './helpers/wiremock';
++
++let app: FastifyInstance;
++let prisma: PrismaClient;
++
++beforeAll(async () => {
++  ({ app, prisma } = await startIntegrationRuntime());
++});
++
++afterAll(async () => {
++  await stopIntegrationRuntime();
++});
++
++beforeEach(async () => {
++  await resetIntegrationDatabase(prisma);
++  await resetWiremock(WIREMOCK_URL);
++});
++
++describe('Jornada: revogacao de token apos soft-delete (achado 7)', () => {
++  it('conta ativa (sem marca de revogacao) segue acessando normalmente', async () => {
++    const user = await makeProUser(app);
++
++    const res = await app.inject({
++      method: 'GET',
++      url: '/investments',
++      headers: authHeader(user.token),
++    });
++
++    expect(res.statusCode).toBe(200);
++  });
++
++  it('token de conta soft-deletada (marca revoked_user no Redis) recebe 401', async () => {
++    const user = await makeProUser(app);
++
++    const { redis } = await import('../../lib/redis');
++    await redis.set(`revoked_user:${user.userId}`, '1', 'EX', 900);
++
++    const res = await app.inject({
++      method: 'GET',
++      url: '/investments',
++      headers: authHeader(user.token),
++    });
++
++    expect(res.statusCode).toBe(401);
++  });
++});

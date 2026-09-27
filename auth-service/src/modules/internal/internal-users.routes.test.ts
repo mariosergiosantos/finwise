@@ -59,6 +59,105 @@ describe('GET /internal/users/:id/notification-preferences', () => {
   });
 });
 
+describe('GET /internal/users/by-email — allowlist de emissor', () => {
+  it('rejects the request when x-service-token is missing (401)', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/internal/users/by-email?email=user@example.com',
+    });
+
+    expect(response.statusCode).toBe(401);
+  });
+
+  it('rejects an issuer outside the allowlist (403)', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/internal/users/by-email?email=user@example.com',
+      headers: internalServiceHeader('ai-service'),
+    });
+
+    expect(response.statusCode).toBe(403);
+  });
+
+  it('allows an issuer in the allowlist to proceed past the guard', async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/internal/users/by-email?email=user@example.com',
+      headers: internalServiceHeader('billing-service'),
+    });
+
+    expect(response.statusCode).not.toBe(403);
+    expect(response.statusCode).not.toBe(401);
+  });
+});
+
+describe('GET /internal/users/:id — allowlist de emissor', () => {
+  it('rejects an issuer outside the allowlist (403)', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: `/internal/users/${userId}`,
+      headers: internalServiceHeader('ai-service'),
+    });
+
+    expect(response.statusCode).toBe(403);
+  });
+
+  it('allows an issuer in the allowlist to proceed past the guard', async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/internal/users/${userId}`,
+      headers: internalServiceHeader('core-finance-service'),
+    });
+
+    expect(response.statusCode).not.toBe(403);
+    expect(response.statusCode).not.toBe(401);
+  });
+});
+
+describe('GET /internal/users/:id/consent — allowlist de emissor', () => {
+  it('rejects an issuer outside the allowlist (403)', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: `/internal/users/${userId}/consent`,
+      headers: internalServiceHeader('billing-service'),
+    });
+
+    expect(response.statusCode).toBe(403);
+  });
+
+  it('allows an issuer in the allowlist to proceed past the guard', async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/internal/users/${userId}/consent`,
+      headers: internalServiceHeader('ai-service'),
+    });
+
+    expect(response.statusCode).not.toBe(403);
+    expect(response.statusCode).not.toBe(401);
+  });
+});
+
+describe('GET /internal/users/:id/notification-preferences — allowlist de emissor', () => {
+  it('rejects an issuer outside the allowlist (403)', async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: userId });
+    (prisma.notificationPreference.findUnique as jest.Mock).mockResolvedValue(null);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/internal/users/${userId}/notification-preferences`,
+      headers: internalServiceHeader('ai-service'),
+    });
+
+    expect(response.statusCode).toBe(403);
+  });
+});
+
 describe('POST /internal/users/batch', () => {
 
   it('rejects the request when x-service-token is missing (401)', async () => {
@@ -69,6 +168,17 @@ describe('POST /internal/users/batch', () => {
     });
 
     expect(response.statusCode).toBe(401);
+  });
+
+  it('rejects an issuer outside the allowlist (403)', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/internal/users/batch',
+      payload: { ids: [userId] },
+      headers: internalServiceHeader('core-finance-service'),
+    });
+
+    expect(response.statusCode).toBe(403);
   });
 
   it('rejects more than 10 ids (400)', async () => {

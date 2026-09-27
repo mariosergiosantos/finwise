@@ -8,7 +8,7 @@ Revise a mudanca operacional:
 - O `npm run build` passa sem erros?
 - O Dockerfile usa multi-stage build e usuario nao-root?
 - A porta 3005 esta corretamente exposta?
-- As variaveis de ambiente obrigatorias estao documentadas (DATABASE_URL, JWT_SECRET, SERVICE_TOKEN, CORS_ORIGIN, PORT)?
+- As variaveis de ambiente obrigatorias estao documentadas (DATABASE_URL, JWT_SECRET, INTERNAL_JWT_SECRET, CORS_ORIGIN, PORT)?
 - O endpoint `/health` responde corretamente?
 - Dependencias novas foram auditadas (`npm audit`)?
 - O docker-compose reflete as dependencias reais (apenas PostgreSQL)?

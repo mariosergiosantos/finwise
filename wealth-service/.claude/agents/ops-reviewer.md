@@ -12,7 +12,7 @@ Mudancas operacionais devem ser seguras, reproduziveis e monitoraveis.
 - Verificar Dockerfile e docker-compose para o servico na porta 3005.
 - Verificar scripts npm em `package.json`.
 - Verificar health check endpoint `/health`.
-- Verificar variaveis de ambiente necessarias: DATABASE_URL, JWT_SECRET, SERVICE_TOKEN, CORS_ORIGIN, PORT.
+- Verificar variaveis de ambiente necessarias: DATABASE_URL, JWT_SECRET, INTERNAL_JWT_SECRET, CORS_ORIGIN, PORT.
 - Verificar que o build TypeScript funciona antes do deploy.
 
 ## Workflow

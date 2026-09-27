@@ -29,25 +29,51 @@ const envSchema = z
     PAYMENT_WEBHOOK_SECRET: z.string().default(''),
     PAYMENT_SUCCESS_URL: z.url(),
     PAYMENT_CANCEL_URL: z.url(),
+    // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
+    // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
+    // staging/producao desligava o rate limit inteiro, sem nenhum aviso. Agora o
+    // bypass depende deste flag explicito, que este schema recusa combinar com
+    // NODE_ENV=production (ver superRefine abaixo).
+    RATE_LIMIT_DISABLED: booleanFromEnv.default(false),
   })
   .superRefine((value, ctx) => {
-    if (!value.PAYMENTS_ENABLED) {
-      return;
+    if (value.PAYMENTS_ENABLED) {
+      if (!value.PAYMENT_API_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYMENT_API_KEY'],
+          message: 'PAYMENT_API_KEY e obrigatorio quando PAYMENTS_ENABLED=true.',
+        });
+      }
+
+      if (!value.PAYMENT_WEBHOOK_SECRET) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYMENT_WEBHOOK_SECRET'],
+          message: 'PAYMENT_WEBHOOK_SECRET e obrigatorio quando PAYMENTS_ENABLED=true.',
+        });
+      }
     }
 
-    if (!value.PAYMENT_API_KEY) {
+    if (value.RATE_LIMIT_DISABLED && value.NODE_ENV === 'production') {
       ctx.addIssue({
         code: 'custom',
-        path: ['PAYMENT_API_KEY'],
-        message: 'PAYMENT_API_KEY e obrigatorio quando PAYMENTS_ENABLED=true.',
+        path: ['RATE_LIMIT_DISABLED'],
+        message: 'RATE_LIMIT_DISABLED nao pode ser true quando NODE_ENV=production.',
       });
     }
 
-    if (!value.PAYMENT_WEBHOOK_SECRET) {
+    // Achado 7 (pentest 2026-09-26): CORS_ORIGIN=* liberava /plans, /subscriptions
+    // etc. para qualquer origem via CORS sem necessidade. @fastify/cors trata "*"
+    // dentro do array de origens como wildcard global (nao como um literal que
+    // simplesmente nunca casaria) — a unica forma de garantir uma allowlist
+    // explicita em producao e recusar o boot.
+    const corsOrigins = value.CORS_ORIGIN.split(',').map((origin) => origin.trim());
+    if (value.NODE_ENV === 'production' && corsOrigins.includes('*')) {
       ctx.addIssue({
         code: 'custom',
-        path: ['PAYMENT_WEBHOOK_SECRET'],
-        message: 'PAYMENT_WEBHOOK_SECRET e obrigatorio quando PAYMENTS_ENABLED=true.',
+        path: ['CORS_ORIGIN'],
+        message: 'CORS_ORIGIN nao pode ser (ou incluir) * quando NODE_ENV=production; defina uma allowlist explicita de origens.',
       });
     }
   });

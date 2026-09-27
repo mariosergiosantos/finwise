@@ -33,6 +33,12 @@ const envSchema = z.object({
   TWILIO_WHATSAPP_FROM: z.string().default(''),
   SMS_ENABLED: booleanFromEnv.default(false),
   WHATSAPP_ENABLED: booleanFromEnv.default(false),
+  // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
+  // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
+  // staging/producao desligava o rate limit inteiro, sem nenhum aviso. Agora o
+  // bypass depende deste flag explicito, que este schema recusa combinar com
+  // NODE_ENV=production (ver superRefine abaixo).
+  RATE_LIMIT_DISABLED: booleanFromEnv.default(false),
 }).superRefine((data, ctx) => {
   if (data.SMS_ENABLED) {
     if (!data.TWILIO_ACCOUNT_SID) {
@@ -80,6 +86,14 @@ const envSchema = z.object({
         message: 'TWILIO_WHATSAPP_FROM e obrigatorio quando WHATSAPP_ENABLED=true.',
       });
     }
+  }
+
+  if (data.RATE_LIMIT_DISABLED && data.NODE_ENV === 'production') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['RATE_LIMIT_DISABLED'],
+      message: 'RATE_LIMIT_DISABLED nao pode ser true quando NODE_ENV=production.',
+    });
   }
 });
 

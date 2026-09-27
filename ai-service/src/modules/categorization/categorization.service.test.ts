@@ -101,13 +101,14 @@ describe('CategorizationService', () => {
         confidence: 0.95,
       });
 
-      const result = await service.categorizeTransaction('PADARIA PAORAO', 2500, sampleCategories);
+      const result = await service.categorizeTransaction('PADARIA PAORAO', 2500, 'user-1', sampleCategories);
 
       expect(result.categoryName).toBe('Alimentação');
       expect(result.subCategoryName).toBe('Restaurantes');
       expect(result.confidence).toBe(0.95);
       expect(result.source).toBe('exact_match');
       expect(aiAdapter.generate).not.toHaveBeenCalled();
+      expect((transactionCacheService.getExact as jest.Mock).mock.calls[0][1]).toBe('user-1');
     });
 
     it('retorna hit similar com confidence reduzida', async () => {
@@ -118,10 +119,11 @@ describe('CategorizationService', () => {
         confidence: 0.9,
       });
 
-      const result = await service.categorizeTransaction('PADARIA NOVA', 1500, sampleCategories);
+      const result = await service.categorizeTransaction('PADARIA NOVA', 1500, 'user-1', sampleCategories);
 
       expect(result.source).toBe('similar_match');
       expect(result.confidence).toBeLessThan(0.9);
+      expect(transactionCacheService.getSimilar).toHaveBeenCalledWith(expect.any(String), 'user-1');
     });
 
     it('chama IA quando cache não tem resultado', async () => {
@@ -139,12 +141,13 @@ describe('CategorizationService', () => {
         durationMs: 350,
       });
 
-      const result = await service.categorizeTransaction('RESTAURANTE SABOR', 3500, sampleCategories);
+      const result = await service.categorizeTransaction('RESTAURANTE SABOR', 3500, 'user-1', sampleCategories);
 
       expect(result.categoryName).toBe('Alimentação');
       expect(result.source).toBe('ai_generated');
       expect(aiAdapter.generate).toHaveBeenCalledTimes(1);
-      expect(transactionCacheService.save).toHaveBeenCalled();
+      const saveCall = (transactionCacheService.save as jest.Mock).mock.calls[0];
+      expect(saveCall.slice(2)).toEqual(['Alimentação', 'Restaurantes', 0.87, 'user-1']);
     });
 
     it('usa inteligência de empresa em cache quando IA retorna baixa confiança', async () => {
@@ -168,16 +171,19 @@ describe('CategorizationService', () => {
         confidence: 0.92,
       });
 
-      const result = await service.categorizeTransaction('EMPRESA X', 2000, sampleCategories);
+      const result = await service.categorizeTransaction('EMPRESA X', 2000, 'user-1', sampleCategories);
 
       expect(result.categoryName).toBe('Alimentação');
       expect(result.confidence).toBeCloseTo(0.92);
+      expect(prisma.companyIntelligence.findUnique).toHaveBeenCalledWith({
+        where: { userId_rawDescription: { userId: 'user-1', rawDescription: 'EMPRESA X' } },
+      });
     });
 
     it('retorna fallback Outros/Não Classificado quando IA falha', async () => {
       (aiAdapter.generate as jest.Mock).mockRejectedValue(new Error('All providers failed'));
 
-      const result = await service.categorizeTransaction('DESCONHECIDO', 100, sampleCategories);
+      const result = await service.categorizeTransaction('DESCONHECIDO', 100, 'user-1', sampleCategories);
 
       expect(result.categoryName).toBe('Outros');
       expect(result.subCategoryName).toBe('Outros/Não Classificado');
@@ -224,6 +230,34 @@ describe('CategorizationService', () => {
 
       expect(results[0].categoryName).toBe('Alimentação');
       expect(aiAdapter.generate).not.toHaveBeenCalled();
+      expect(prisma.companyIntelligence.findMany).toHaveBeenCalledWith({
+        where: { userId: 'user-1', rawDescription: { in: ['RESTAURANTE BOM'] } },
+      });
+    });
+
+    it('não usa a CompanyIntelligence de outro usuário — a busca é escopada por userId (achado 8)', async () => {
+      // A CompanyIntelligence só existe para 'user-A'; 'user-B' não deve reutilizá-la.
+      (prisma.companyIntelligence.findMany as jest.Mock).mockImplementation(({ where }: any) => {
+        if (where.userId !== 'user-A') return Promise.resolve([]);
+        return Promise.resolve([
+          { rawDescription: 'LOJA COMPARTILHADA', category: 'Alimentação', subCategory: 'Restaurantes', confidence: 0.9 },
+        ]);
+      });
+      (aiAdapter.generate as jest.Mock).mockResolvedValue({
+        text: JSON.stringify([{ index: 0, categoryName: 'Lazer', subCategoryName: 'Viagem', confidence: 0.8 }]),
+        provider: 'gemini',
+        durationMs: 1,
+      });
+
+      const transactions = [{ description: 'LOJA COMPARTILHADA', amount: -1000 }];
+
+      const resultA = await service.categorizeTransactionsBatch(transactions, 'user-A', sampleCategories);
+      expect(resultA[0].categoryName).toBe('Alimentação');
+      expect(aiAdapter.generate).not.toHaveBeenCalled();
+
+      const resultB = await service.categorizeTransactionsBatch(transactions, 'user-B', sampleCategories);
+      expect(aiAdapter.generate).toHaveBeenCalledTimes(1);
+      expect(resultB[0].categoryName).not.toBe('Alimentação');
     });
 
     it('deduplica descrições iguais usando batch cache', async () => {

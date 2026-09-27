@@ -153,6 +153,10 @@ describe('changePassword', () => {
   });
 });
 
+const REAL_PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+const REAL_JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+const HTML_BYTES = Buffer.from('<html><body><script>alert(1)</script></body></html>', 'utf-8');
+
 describe('uploadAvatar', () => {
   it('invalidType para mimetype não permitido', async () => {
     expect(await service.uploadAvatar('u1', 'application/pdf', Buffer.from('x'))).toEqual({ invalidType: true });
@@ -165,9 +169,26 @@ describe('uploadAvatar', () => {
 
   it('sucesso retorna data URL e faz upsert', async () => {
     (prisma.profile.upsert as jest.Mock).mockResolvedValue({});
-    const result = await service.uploadAvatar('u1', 'image/png', Buffer.from('abc'));
+    const result = await service.uploadAvatar('u1', 'image/png', REAL_PNG_BYTES);
     expect((result as any).avatarUrl).toContain('data:image/png;base64,');
     expect(prisma.profile.upsert).toHaveBeenCalled();
+  });
+
+  it('invalidType quando o conteudo declarado como image/png e HTML (achado 11)', async () => {
+    expect(await service.uploadAvatar('u1', 'image/png', HTML_BYTES)).toEqual({ invalidType: true });
+    expect(prisma.profile.upsert).not.toHaveBeenCalledWith(
+      expect.objectContaining({ create: expect.objectContaining({ avatarUrl: expect.stringContaining('html') }) }),
+    );
+  });
+
+  it('invalidType quando o mimetype declarado nao bate com a assinatura real (jpeg declarado, PNG real)', async () => {
+    expect(await service.uploadAvatar('u1', 'image/jpeg', REAL_PNG_BYTES)).toEqual({ invalidType: true });
+  });
+
+  it('sucesso para JPEG real declarado corretamente', async () => {
+    (prisma.profile.upsert as jest.Mock).mockResolvedValue({});
+    const result = await service.uploadAvatar('u1', 'image/jpeg', REAL_JPEG_BYTES);
+    expect((result as any).avatarUrl).toContain('data:image/jpeg;base64,');
   });
 });
 

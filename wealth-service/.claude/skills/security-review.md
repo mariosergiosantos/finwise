@@ -18,7 +18,7 @@ Revise identidade, input, escopo de dados e logs.
 
 ## Regras Locais
 
-- Variaveis obrigatorias: DATABASE_URL, JWT_SECRET, SERVICE_TOKEN, CORS_ORIGIN, PORT.
+- Variaveis obrigatorias: DATABASE_URL, JWT_SECRET, INTERNAL_JWT_SECRET, CORS_ORIGIN, PORT.
 - Rotas protegidas: `addHook('onRequest', verifyJWT)`.
 - Endpoints internos: `addHook('onRequest', verifyServiceToken)`.
 - Erros retornam mensagem concisa; stack trace apenas fora de producao.

@@ -141,6 +141,13 @@ describe("Auth page — sign up tab", () => {
     );
   });
 
+  it("shows a static hint about the password policy under the register password field", async () => {
+    renderAuth();
+    await userEvent.click(screen.getByRole("tab", { name: /cadastrar/i }));
+
+    expect(screen.getByText("Mínimo 8 caracteres, com letra e número.")).toBeInTheDocument();
+  });
+
   it("calls signUp with credentials and termsAcceptedAt after accepting terms", async () => {
     mockSignUp.mockResolvedValue(undefined);
     renderAuth();

@@ -3,8 +3,24 @@ import { SubscriptionStatus } from '@prisma/client';
 import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { verifyServiceToken } from '../../middlewares/verify-service-token';
+import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
 import { InternalSubscriptionsController } from './internal-subscriptions.controller';
 import { internalSubscriptionParamsSchema } from './internal-subscriptions.schema';
+
+// Chamadores reais (grep de `signInternalToken('billing-service')` em
+// */src/lib/billing-service.client.ts) — ver fase-2-report.md.
+// Revisao final (pentest 2026-09-26, achado C2): auth-service chama esta rota
+// em getBillingSnapshot() (auth-service/src/lib/billing-service.client.ts) para
+// montar o claim planType do access token e o /auth/me; a omissao original
+// fazia esse 403 cair no fallback FREE do auth (current-plan.ts), rebaixando
+// silenciosamente todo usuario PRO/FAMILY.
+const SUBSCRIPTION_READERS = ['ai-service', 'auth-service', 'core-finance-service', 'wealth-service'];
+
+// Lote final (achado 2, pentest 2026-09-26): /family tem allowlist propria e
+// mais estreita — so core-finance-service e wealth-service de fato chamam
+// esta rota (grep em */src/lib/billing-service.client.ts); ai-service so usa
+// /features para feature gates e nao precisa de dados de grupo familiar.
+const FAMILY_READERS = ['core-finance-service', 'wealth-service'];
 
 export async function internalSubscriptionsRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
@@ -29,7 +45,7 @@ export async function internalSubscriptionsRoutes(app: FastifyInstance) {
         }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(SUBSCRIPTION_READERS)],
   }, InternalSubscriptionsController.getFeatures);
 
   typedApp.get('/:userId/family', {
@@ -46,6 +62,6 @@ export async function internalSubscriptionsRoutes(app: FastifyInstance) {
         }),
       },
     },
-    preHandler: [verifyServiceToken],
+    preHandler: [verifyServiceToken, requireInternalIssuer(FAMILY_READERS)],
   }, InternalSubscriptionsController.getFamily);
 }

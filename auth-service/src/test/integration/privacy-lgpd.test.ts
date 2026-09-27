@@ -103,4 +103,19 @@ describe('Jornada: exclusão de conta (LGPD)', () => {
     const consents = await app.inject({ method: 'GET', url: '/me/consents', headers: authHeader(user.token) });
     expect(consents.statusCode).toBe(401);
   });
+
+  it('grava a marca de revogacao do access token no Redis (achado 7)', async () => {
+    const user = await registerUser(app);
+
+    const del = await app.inject({ method: 'DELETE', url: '/me', headers: authHeader(user.token) });
+    expect(del.statusCode).toBe(204);
+
+    const { redis } = await import('../../lib/redis');
+    const revoked = await redis.get(`revoked_user:${user.userId}`);
+    expect(revoked).toBe('1');
+
+    const ttl = await redis.ttl(`revoked_user:${user.userId}`);
+    expect(ttl).toBeGreaterThan(0);
+    expect(ttl).toBeLessThanOrEqual(15 * 60);
+  });
 });

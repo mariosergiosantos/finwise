@@ -5,6 +5,7 @@ import zlib from 'zlib';
 import { env } from '../../config/env';
 import { prisma } from '../../lib/prisma';
 import { getCurrentPlanInfo } from '../auth/current-plan';
+import { revokeUser } from '../../lib/token-revocation';
 import { resolveExportDir } from './resolve-export-dir';
 
 const gzip = promisify(zlib.gzip);
@@ -290,6 +291,10 @@ export class PrivacyService {
         data: { revoked: true },
       }),
     ]);
+
+    // Achado 7: revoga o access token em curso (ate 15 min de vida), nao so
+    // os refresh tokens. Ver src/lib/token-revocation.ts.
+    await revokeUser(userId);
   }
 }
 

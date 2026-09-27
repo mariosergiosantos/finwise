@@ -14,7 +14,7 @@ Revise a fronteira da requisicao primeiro: identidade, input, escopo de dados, l
 - Verificar validacao de variaveis de ambiente na inicializacao.
 - Verificar logs e erros quanto a vazamento de dados sensiveis (senhas, JWTs).
 - Verificar controles de abuso para rotas publicas.
-- Verificar validacao de SERVICE_TOKEN em endpoints internos.
+- Verificar validacao do JWT interno (INTERNAL_JWT_SECRET) em endpoints internos.
 
 Formato de resultado:
 
@@ -30,4 +30,4 @@ Formato de resultado:
 4. Verifique variaveis de ambiente e tratamento de secrets.
 5. Verifique logs quanto a dados sensiveis.
 6. Verifique rate limits em endpoints publicos.
-7. Verifique que endpoints internos (`/internal`, `/internal-admin`) rejeitam requisicoes sem SERVICE_TOKEN valido.
+7. Verifique que endpoints internos (`/internal`, `/internal-admin`) rejeitam requisicoes sem JWT interno valido.

@@ -151,6 +151,36 @@ describe('Jornada: listar, filtrar e resumir transacoes', () => {
     expect(onlyIncome.json().data[0].description).toBe('Salario');
   });
 
+  it.each([
+    ['limit=999999999', '?limit=999999999'],
+    ['limit=-1', '?limit=-1'],
+    ['page=0', '?page=0'],
+    ['page=-1', '?page=-1'],
+  ])('rejeita paginacao invalida com 400 (%s)', async (_label, query) => {
+    const user = makeUser(app);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/transactions${query}`,
+      headers: authHeader(user.token),
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('aceita paginacao valida nos limites (200)', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await seedTwo(user.userId, cats.parentId);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/transactions?page=1&limit=100',
+      headers: authHeader(user.token),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().meta).toMatchObject({ page: 1, limit: 100 });
+  });
+
   it('summary consolida totais e breakdown por categoria', async () => {
     const cats = await seedSystemCategories(prisma);
     const user = makeUser(app);

@@ -1,3 +1,4 @@
+import { assertCategoryOwnedBy } from '../../lib/category-ownership';
 import { prisma } from '../../lib/prisma';
 
 type ExistingCategory = {
@@ -51,6 +52,8 @@ export class CategoryService {
     },
     userId: string,
   ) {
+    await assertCategoryOwnedBy(userId, [data.parentId]);
+
     return prisma.category.create({
       data: {
         name: data.name,
@@ -77,6 +80,8 @@ export class CategoryService {
     },
     userId: string,
   ) {
+    await assertCategoryOwnedBy(userId, [data.parentId]);
+
     return prisma.category.update({
       where: { id, userId, isSystem: false },
       data: {

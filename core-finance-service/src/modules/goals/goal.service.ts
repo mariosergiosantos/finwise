@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { assertAccountsOwnedBy } from '../../lib/account-ownership';
+import { assertCategoryOwnedBy } from '../../lib/category-ownership';
 import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { prisma } from '../../lib/prisma';
@@ -165,6 +166,7 @@ export class GoalService {
 
   async create(userId: string, data: CreateGoalInput): Promise<GoalWithProgress | LimitReachedResult> {
     await assertAccountsOwnedBy(userId, [data.accountId]);
+    await assertCategoryOwnedBy(userId, [data.categoryId]);
 
     const goalLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.GOALS_ACTIVE);
 
@@ -204,6 +206,7 @@ export class GoalService {
 
   async update(userId: string, id: string, data: UpdateGoalInput): Promise<GoalWithProgress | { notFound: true }> {
     await assertAccountsOwnedBy(userId, [data.accountId]);
+    await assertCategoryOwnedBy(userId, [data.categoryId]);
 
     try {
       const goal = await prisma.goal.update({

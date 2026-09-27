@@ -1,0 +1,2703 @@
+# Review package: 8fb2cdb..334d797
+
+## Commits
+334d797 docs(e2e): document RATE_LIMIT_DISABLED opt-in and wealth-service E2E variables (achado 13)
+262a008 fix(admin-service): add per-account login lockout via Redis (achado 13)
+7fd1ee1 fix(wealth-service): decouple rate limit bypass from NODE_ENV and fix E2E opt-in (achado 13)
+a185dac fix(notification-service): decouple rate limit bypass from NODE_ENV (achado 13)
+53859d5 fix(ai-service): decouple rate limit bypass from NODE_ENV (achado 13)
+1d58032 fix(core-finance-service): decouple rate limit bypass from NODE_ENV (achado 13)
+7c57ed9 fix(billing-service): decouple rate limit bypass from NODE_ENV (achado 13)
+44a46d2 fix(auth-service): add per-account login lockout via Redis (achado 13)
+f53a93d fix(auth-service): decouple rate limit bypass from NODE_ENV (achado 13)
+
+## Files changed
+ admin-service/src/lib/login-lockout.test.ts        | 110 +++++++++++++++++++++
+ admin-service/src/lib/login-lockout.ts             |  91 +++++++++++++++++
+ .../admin-auth/admin-auth.controller.test.ts       |  53 ++++++++++
+ .../modules/admin-auth/admin-auth.controller.ts    |  35 +++++--
+ .../test/integration/admin-login-lockout.test.ts   | 103 +++++++++++++++++++
+ ai-service/.env.integration                        |   1 +
+ ai-service/docker-compose.yml                      |   4 +
+ ai-service/scripts/test-integration-podman.cmd     |   1 +
+ ai-service/src/app.ts                              |   5 +-
+ ai-service/src/config/env.test.ts                  |  76 ++++++++++++++
+ ai-service/src/config/env.ts                       |  62 ++++++++----
+ auth-service/.env.integration                      |   1 +
+ auth-service/docker-compose.yml                    |   4 +
+ auth-service/scripts/test-integration-podman.cmd   |   1 +
+ auth-service/src/app.test.ts                       |  11 +++
+ auth-service/src/app.ts                            |   5 +-
+ auth-service/src/config/env.test.ts                |  74 ++++++++++++++
+ auth-service/src/config/env.ts                     |  52 +++++++---
+ auth-service/src/lib/login-lockout.test.ts         | 109 ++++++++++++++++++++
+ auth-service/src/lib/login-lockout.ts              | 103 +++++++++++++++++++
+ .../src/modules/auth/auth.controller.test.ts       |  51 ++++++++++
+ auth-service/src/modules/auth/auth.controller.ts   |  15 +++
+ .../src/test/integration/login-lockout.test.ts     | 100 +++++++++++++++++++
+ billing-service/.env.integration                   |   1 +
+ billing-service/docker-compose.yml                 |   4 +
+ .../scripts/test-integration-podman.cmd            |   1 +
+ billing-service/src/app.ts                         |   5 +-
+ billing-service/src/config/env.test.ts             |  76 ++++++++++++++
+ billing-service/src/config/env.ts                  |  36 ++++---
+ core-finance-service/.env.integration              |   1 +
+ core-finance-service/docker-compose.yml            |   4 +
+ .../scripts/test-integration-podman.cmd            |   1 +
+ core-finance-service/src/app.ts                    |   5 +-
+ core-finance-service/src/config/env.test.ts        |  75 ++++++++++++++
+ core-finance-service/src/config/env.ts             |  50 +++++++---
+ e2e/README.md                                      |  33 ++++---
+ e2e/src/global-setup.ts                            |   5 +-
+ notification-service/.env.integration              |   1 +
+ notification-service/docker-compose.yml            |   4 +
+ .../scripts/test-integration-podman.sh             |   1 +
+ notification-service/src/app.ts                    |   4 +-
+ notification-service/src/config/env.test.ts        |  22 +++++
+ notification-service/src/config/env.ts             |  14 +++
+ wealth-service/.env.integration                    |   1 +
+ wealth-service/docker-compose.yml                  |   8 +-
+ wealth-service/scripts/test-integration-podman.cmd |   3 +-
+ wealth-service/src/app.ts                          |   6 +-
+ wealth-service/src/config/env.test.ts              |  51 ++++++++++
+ wealth-service/src/config/env.ts                   |  60 +++++++----
+ 49 files changed, 1430 insertions(+), 109 deletions(-)
+
+## Diff
+diff --git a/admin-service/src/lib/login-lockout.test.ts b/admin-service/src/lib/login-lockout.test.ts
+new file mode 100644
+index 0000000..bab025e
+--- /dev/null
++++ b/admin-service/src/lib/login-lockout.test.ts
+@@ -0,0 +1,110 @@
++jest.mock('./redis', () => ({
++  redis: { incr: jest.fn(), expire: jest.fn(), set: jest.fn(), ttl: jest.fn(), del: jest.fn() },
++}));
++
++import { redis } from './redis';
++import {
++  isAdminLoginLocked,
++  registerAdminLoginFailure,
++  clearAdminLoginFailures,
++  adminLoginFailKey,
++  adminLoginLockKey,
++  ADMIN_LOGIN_LOCKOUT_THRESHOLD,
++  ADMIN_LOGIN_LOCKOUT_WINDOW_SECONDS,
++  ADMIN_LOGIN_LOCKOUT_BASE_SECONDS,
++} from './login-lockout';
++
++beforeEach(() => jest.clearAllMocks());
++
++describe('registerAdminLoginFailure', () => {
++  it('incrementa o contador e define TTL da janela na primeira falha', async () => {
++    (redis.incr as jest.Mock).mockResolvedValue(1);
++    (redis.expire as jest.Mock).mockResolvedValue(1);
++
++    await registerAdminLoginFailure('admin@example.com');
++
++    expect(redis.incr).toHaveBeenCalledWith(adminLoginFailKey('admin@example.com'));
++    expect(redis.expire).toHaveBeenCalledWith(
++      adminLoginFailKey('admin@example.com'),
++      ADMIN_LOGIN_LOCKOUT_WINDOW_SECONDS,
++    );
++  });
++
++  it('trava a conta ao atingir o limite de falhas', async () => {
++    (redis.incr as jest.Mock).mockResolvedValue(ADMIN_LOGIN_LOCKOUT_THRESHOLD);
++    (redis.set as jest.Mock).mockResolvedValue('OK');
++
++    await registerAdminLoginFailure('admin@example.com');
++
++    expect(redis.set).toHaveBeenCalledWith(
++      adminLoginLockKey('admin@example.com'),
++      '1',
++      'EX',
++      ADMIN_LOGIN_LOCKOUT_BASE_SECONDS,
++    );
++  });
++
++  it('dobra a duracao da trava a cada novo bloco de falhas (progressivo)', async () => {
++    (redis.incr as jest.Mock).mockResolvedValue(ADMIN_LOGIN_LOCKOUT_THRESHOLD * 2);
++    (redis.set as jest.Mock).mockResolvedValue('OK');
++
++    await registerAdminLoginFailure('admin@example.com');
++
++    expect(redis.set).toHaveBeenCalledWith(
++      adminLoginLockKey('admin@example.com'),
++      '1',
++      'EX',
++      ADMIN_LOGIN_LOCKOUT_BASE_SECONDS * 2,
++    );
++  });
++
++  it('nao lanca quando o Redis esta indisponivel (fail-open)', async () => {
++    (redis.incr as jest.Mock).mockRejectedValue(new Error('ECONNREFUSED'));
++    await expect(registerAdminLoginFailure('admin@example.com')).resolves.toBeUndefined();
++  });
++});
++
++describe('isAdminLoginLocked', () => {
++  it('retorna os segundos restantes quando a conta esta travada', async () => {
++    (redis.ttl as jest.Mock).mockResolvedValue(42);
++    await expect(isAdminLoginLocked('admin@example.com')).resolves.toBe(42);
++  });
++
++  it('retorna null quando a conta nao esta travada', async () => {
++    (redis.ttl as jest.Mock).mockResolvedValue(-2);
++    await expect(isAdminLoginLocked('admin@example.com')).resolves.toBeNull();
++  });
++
++  it('falha aberto (retorna null) quando o Redis esta indisponivel', async () => {
++    (redis.ttl as jest.Mock).mockRejectedValue(new Error('ECONNREFUSED'));
++    await expect(isAdminLoginLocked('admin@example.com')).resolves.toBeNull();
++  });
++});
++
++describe('clearAdminLoginFailures', () => {
++  it('remove o contador e a trava apos login bem-sucedido', async () => {
++    (redis.del as jest.Mock).mockResolvedValue(1);
++    await clearAdminLoginFailures('admin@example.com');
++    expect(redis.del).toHaveBeenCalledWith(
++      adminLoginFailKey('admin@example.com'),
++      adminLoginLockKey('admin@example.com'),
++    );
++  });
++
++  it('nao lanca quando o Redis esta indisponivel', async () => {
++    (redis.del as jest.Mock).mockRejectedValue(new Error('ECONNREFUSED'));
++    await expect(clearAdminLoginFailures('admin@example.com')).resolves.toBeUndefined();
++  });
++});
++
++describe('normalizacao de e-mail', () => {
++  it('usa a mesma chave para e-mails com caixa diferente', () => {
++    expect(adminLoginFailKey('Admin@Example.com')).toBe(adminLoginFailKey('admin@example.com'));
++    expect(adminLoginLockKey('Admin@Example.com')).toBe(adminLoginLockKey('admin@example.com'));
++  });
++
++  it('usa um namespace distinto do auth-service (mesmo Redis compartilhado)', () => {
++    expect(adminLoginFailKey('admin@example.com')).toBe('admin_login_fail:admin@example.com');
++    expect(adminLoginLockKey('admin@example.com')).toBe('admin_login_lock:admin@example.com');
++  });
++});
+diff --git a/admin-service/src/lib/login-lockout.ts b/admin-service/src/lib/login-lockout.ts
+new file mode 100644
+index 0000000..53576db
+--- /dev/null
++++ b/admin-service/src/lib/login-lockout.ts
+@@ -0,0 +1,91 @@
++import { env } from '../config/env';
++import { redis } from './redis';
++
++/**
++ * Achado 13 (parte 2) do pentest 2026-09-26: o rate limit de /admin/auth/login e
++ * por IP (config: { rateLimit: { max: 5, timeWindow: '10 minutes' } } em
++ * admin-auth.routes.ts), sem nenhum contador por conta. Este modulo espelha
++ * auth-service/src/lib/login-lockout.ts: grava um contador
++ * `admin_login_fail:{email}` no Redis (mesma instancia compartilhada entre os
++ * servicos) e, ao atingir o limiar, uma trava `admin_login_lock:{email}` com
++ * duracao progressiva — independente do IP de origem.
++ *
++ * Prefixo `admin_` (em vez de reusar `login_fail:`/`login_lock:` do
++ * auth-service): o Redis e compartilhado entre servicos por design
++ * (REDIS_URL identico em todos os composes); sem o prefixo, um e-mail de admin
++ * igual a um e-mail de usuario final colidiria entre as duas travas.
++ *
++ * Limiares identicos aos do auth-service (ver o modulo la para a explicacao
++ * completa dos numeros): 5 falhas travam por 1 min, dobrando a cada novo
++ * bloco de 5 falhas ate o teto de 30 min. Fail-open: uma falha no Redis nunca
++ * bloqueia nem libera login incondicionalmente — so deixa de aplicar a trava
++ * por conta.
++ */
++export const ADMIN_LOGIN_LOCKOUT_THRESHOLD = 5;
++export const ADMIN_LOGIN_LOCKOUT_WINDOW_SECONDS = 15 * 60;
++export const ADMIN_LOGIN_LOCKOUT_BASE_SECONDS = 60;
++export const ADMIN_LOGIN_LOCKOUT_MAX_SECONDS = 30 * 60;
++
++function normalizeEmail(email: string): string {
++  return email.trim().toLowerCase();
++}
++
++export function adminLoginFailKey(email: string): string {
++  return `admin_login_fail:${normalizeEmail(email)}`;
++}
++
++export function adminLoginLockKey(email: string): string {
++  return `admin_login_lock:${normalizeEmail(email)}`;
++}
++
++function warn(message: string, error: unknown): void {
++  if (env.NODE_ENV !== 'test') {
++    console.error(`[login-lockout] ${message}:`, error instanceof Error ? error.message : String(error));
++  }
++}
++
++/** Registra uma tentativa de login mal-sucedida. Nunca lanca (fail-open). */
++export async function registerAdminLoginFailure(email: string): Promise<void> {
++  try {
++    const key = adminLoginFailKey(email);
++    const count = await redis.incr(key);
++
++    if (count === 1) {
++      await redis.expire(key, ADMIN_LOGIN_LOCKOUT_WINDOW_SECONDS);
++    }
++
++    if (count % ADMIN_LOGIN_LOCKOUT_THRESHOLD === 0) {
++      const tier = count / ADMIN_LOGIN_LOCKOUT_THRESHOLD;
++      const durationSeconds = Math.min(
++        ADMIN_LOGIN_LOCKOUT_BASE_SECONDS * 2 ** (tier - 1),
++        ADMIN_LOGIN_LOCKOUT_MAX_SECONDS,
++      );
++      await redis.set(adminLoginLockKey(email), '1', 'EX', durationSeconds);
++    }
++  } catch (error) {
++    warn('Falha ao registrar tentativa de login invalida no Redis (trava por conta desativada nesta falha)', error);
++  }
++}
++
++/**
++ * Retorna os segundos restantes de trava, ou null se a conta nao esta travada
++ * (inclusive quando o Redis esta indisponivel — fail-open).
++ */
++export async function isAdminLoginLocked(email: string): Promise<number | null> {
++  try {
++    const ttl = await redis.ttl(adminLoginLockKey(email));
++    return ttl > 0 ? ttl : null;
++  } catch (error) {
++    warn('Falha ao consultar trava de login no Redis (assumindo conta destravada)', error);
++    return null;
++  }
++}
++
++/** Limpa contador e trava apos um login bem-sucedido. Nunca lanca. */
++export async function clearAdminLoginFailures(email: string): Promise<void> {
++  try {
++    await redis.del(adminLoginFailKey(email), adminLoginLockKey(email));
++  } catch (error) {
++    warn('Falha ao limpar contador de login no Redis', error);
++  }
++}
+diff --git a/admin-service/src/modules/admin-auth/admin-auth.controller.test.ts b/admin-service/src/modules/admin-auth/admin-auth.controller.test.ts
+index 6e9eb37..f71c0e7 100644
+--- a/admin-service/src/modules/admin-auth/admin-auth.controller.test.ts
++++ b/admin-service/src/modules/admin-auth/admin-auth.controller.test.ts
+@@ -1,43 +1,51 @@
+ jest.mock('./admin-auth.service', () => ({
+   adminAuthService: {
+     login: jest.fn(),
+     refresh: jest.fn(),
+     logout: jest.fn(),
+     getMe: jest.fn(),
+   },
+ }));
+ 
++jest.mock('../../lib/login-lockout', () => ({
++  isAdminLoginLocked: jest.fn().mockResolvedValue(null),
++  registerAdminLoginFailure: jest.fn().mockResolvedValue(undefined),
++  clearAdminLoginFailures: jest.fn().mockResolvedValue(undefined),
++}));
++
+ // Achado 14a do pentest 2026-09-26: o maxAge do cookie de refresh estava
+ // hardcoded em 7 dias, dessincronizado do TTL real do refresh token no Redis
+ // (ADMIN_REFRESH_TOKEN_TTL_DAYS, default 30). Mockamos um valor diferente do
+ // default e do antigo hardcode para provar que o cookie deriva do env.
+ jest.mock('../../config/env', () => ({
+   env: { ADMIN_REFRESH_TOKEN_TTL_DAYS: 14 },
+ }));
+ 
+ import { adminAuthService } from './admin-auth.service';
++import { isAdminLoginLocked, registerAdminLoginFailure, clearAdminLoginFailures } from '../../lib/login-lockout';
+ import { AdminAuthController } from './admin-auth.controller';
+ 
+ const fakeAdmin = {
+   id: 'admin-1',
+   email: 'admin@test.com',
+   role: 'SUPERADMIN',
+   isActive: true,
+   lastLoginAt: null,
+   createdAt: new Date(),
+ };
+ 
+ function createReply() {
+   return {
+     status: jest.fn().mockReturnThis(),
+     send: jest.fn().mockReturnThis(),
++    header: jest.fn().mockReturnThis(),
+     jwtSign: jest.fn().mockResolvedValue('mock-admin-jwt'),
+     setCookie: jest.fn().mockReturnThis(),
+     clearCookie: jest.fn().mockReturnThis(),
+   };
+ }
+ 
+ function createRequest(overrides: Record<string, unknown> = {}) {
+   return {
+     body: {},
+     cookies: {},
+@@ -68,20 +76,65 @@ describe('AdminAuthController.login', () => {
+       'admin_refresh_token',
+       'raw-admin-refresh',
+       expect.objectContaining({ httpOnly: true, path: '/admin/auth', maxAge: 14 * 24 * 60 * 60 }),
+     );
+     expect(reply.status).toHaveBeenCalledWith(200);
+     const body = (reply.send as jest.Mock).mock.calls[0][0];
+     expect(body).toHaveProperty('accessToken', 'mock-admin-jwt');
+     expect(body).not.toHaveProperty('refreshToken');
+     expect(body).toHaveProperty('admin');
+   });
++
++  it('limpa o contador de falhas apos login bem-sucedido (achado 13)', async () => {
++    (adminAuthService.login as jest.Mock).mockResolvedValue({
++      accessToken: 'mock-admin-jwt',
++      refreshToken: 'raw-admin-refresh',
++      admin: fakeAdmin,
++    });
++
++    const reply = createReply();
++    const request = createRequest({ body: { email: 'Admin@Test.com', password: 'Admin@123' } });
++
++    const controller = new AdminAuthController();
++    await controller.login(request as any, reply as any);
++
++    expect(clearAdminLoginFailures).toHaveBeenCalledWith('admin@test.com');
++    expect(registerAdminLoginFailure).not.toHaveBeenCalled();
++  });
++
++  it('registra a falha por conta e propaga o erro quando as credenciais sao invalidas (achado 13)', async () => {
++    const authError = Object.assign(new Error('Credenciais inválidas'), { statusCode: 401 });
++    (adminAuthService.login as jest.Mock).mockRejectedValue(authError);
++
++    const reply = createReply();
++    const request = createRequest({ body: { email: 'Admin@Test.com', password: 'wrong' } });
++
++    const controller = new AdminAuthController();
++    await expect(controller.login(request as any, reply as any)).rejects.toBe(authError);
++
++    expect(registerAdminLoginFailure).toHaveBeenCalledWith('admin@test.com');
++    expect(clearAdminLoginFailures).not.toHaveBeenCalled();
++  });
++
++  it('retorna 429 com Retry-After quando a conta esta travada, sem chamar o service (achado 13)', async () => {
++    (isAdminLoginLocked as jest.Mock).mockResolvedValueOnce(42);
++
++    const reply = createReply();
++    const request = createRequest({ body: { email: 'locked@test.com', password: 'wrong' } });
++
++    const controller = new AdminAuthController();
++    await controller.login(request as any, reply as any);
++
++    expect(reply.header).toHaveBeenCalledWith('Retry-After', '42');
++    expect(reply.status).toHaveBeenCalledWith(429);
++    expect(adminAuthService.login).not.toHaveBeenCalled();
++  });
+ });
+ 
+ describe('AdminAuthController.refresh', () => {
+   it('lê admin_refresh_token do cookie e retorna novo accessToken', async () => {
+     (adminAuthService.refresh as jest.Mock).mockResolvedValue({
+       accessToken: 'new-access-token',
+       refreshToken: 'new-refresh-token',
+     });
+ 
+     const reply = createReply();
+diff --git a/admin-service/src/modules/admin-auth/admin-auth.controller.ts b/admin-service/src/modules/admin-auth/admin-auth.controller.ts
+index 4a6e716..eac58bb 100644
+--- a/admin-service/src/modules/admin-auth/admin-auth.controller.ts
++++ b/admin-service/src/modules/admin-auth/admin-auth.controller.ts
+@@ -1,15 +1,16 @@
+ import { FastifyRequest, FastifyReply } from 'fastify';
+ import { adminAuthService } from './admin-auth.service';
+ import { LoginInput } from './admin-auth.schema';
+ import { AdminJwtPayload } from '../../middlewares/verify-admin-jwt';
+ import { env } from '../../config/env';
++import { isAdminLoginLocked, registerAdminLoginFailure, clearAdminLoginFailures } from '../../lib/login-lockout';
+ 
+ /**
+  * Achado 14a do pentest 2026-09-26: o `maxAge` do cookie de refresh estava
+  * hardcoded em 7 dias, enquanto o TTL real do refresh token no Redis
+  * (issueRefreshToken, admin-auth.service.ts) usa `ADMIN_REFRESH_TOKEN_TTL_DAYS`
+  * (default 30). O cookie expirava antes do token no Redis, mas os dois podiam
+  * divergir livremente em qualquer mudanca futura do env. Deriva-se o maxAge do
+  * mesmo env em uma funcao (nao uma constante de modulo) para refletir o valor
+  * atual do env a cada resposta.
+  */
+@@ -26,30 +27,48 @@ function cookieOptions(): {
+     sameSite: 'lax',
+     path: '/admin/auth',
+     maxAge: env.ADMIN_REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60,
+   };
+ }
+ 
+ export class AdminAuthController {
+   async login(request: FastifyRequest<{ Body: LoginInput }>, reply: FastifyReply): Promise<void> {
+     const { email, password } = request.body;
+     const ipAddress = request.ip ?? undefined;
++    const normalizedEmail = email.trim().toLowerCase();
+ 
+-    const result = await adminAuthService.login(
+-      email,
+-      password,
+-      (payload, opts) => reply.jwtSign(payload, opts ?? { expiresIn: '8h' }),
+-      ipAddress,
+-    );
++    // Achado 13 (pentest 2026-09-26): o rate limit de /admin/auth/login e por IP;
++    // sem um contador por conta, um invasor distribuido (varios IPs) tenta senhas
++    // ilimitadas contra a mesma conta de admin. A trava por conta e checada antes
++    // de tocar no service (banco/bcrypt).
++    const lockedForSeconds = await isAdminLoginLocked(normalizedEmail);
++    if (lockedForSeconds !== null) {
++      reply.header('Retry-After', String(lockedForSeconds));
++      reply.status(429).send({ message: 'Muitas tentativas. Tente novamente mais tarde.' });
++      return;
++    }
+ 
+-    reply.setCookie('admin_refresh_token', result.refreshToken, cookieOptions());
+-    reply.status(200).send({ accessToken: result.accessToken, admin: result.admin });
++    try {
++      const result = await adminAuthService.login(
++        email,
++        password,
++        (payload, opts) => reply.jwtSign(payload, opts ?? { expiresIn: '8h' }),
++        ipAddress,
++      );
++
++      await clearAdminLoginFailures(normalizedEmail);
++      reply.setCookie('admin_refresh_token', result.refreshToken, cookieOptions());
++      reply.status(200).send({ accessToken: result.accessToken, admin: result.admin });
++    } catch (error) {
++      await registerAdminLoginFailure(normalizedEmail);
++      throw error;
++    }
+   }
+ 
+   async refresh(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+     const refreshToken = request.cookies['admin_refresh_token'];
+     if (!refreshToken) {
+       reply.status(401).send({ message: 'Refresh token não encontrado.' });
+       return;
+     }
+ 
+     const result = await adminAuthService.refresh(
+diff --git a/admin-service/src/test/integration/admin-login-lockout.test.ts b/admin-service/src/test/integration/admin-login-lockout.test.ts
+new file mode 100644
+index 0000000..46421c2
+--- /dev/null
++++ b/admin-service/src/test/integration/admin-login-lockout.test.ts
+@@ -0,0 +1,103 @@
++import type { FastifyInstance } from 'fastify';
++import type { PrismaClient } from '../../generated/prisma-admin';
++import {
++  startIntegrationRuntime,
++  resetIntegrationDatabase,
++  stopIntegrationRuntime,
++} from './helpers/runtime';
++import { seedAdmin } from './helpers/auth';
++import { ADMIN_LOGIN_LOCKOUT_THRESHOLD } from '../../lib/login-lockout';
++
++// Achado 13 (pentest 2026-09-26): o rate limit de /admin/auth/login e por IP; sem
++// um contador por conta, um invasor distribuido (varios IPs) tenta senhas
++// ilimitadas contra a mesma conta de admin. Este teste prova a trava por conta
++// usando o Redis real do harness de integracao.
++describe('Jornada: trava de login por conta (admin)', () => {
++  let app: FastifyInstance;
++  let prisma: PrismaClient;
++
++  beforeAll(async () => {
++    ({ app, prisma } = await startIntegrationRuntime());
++  });
++
++  beforeEach(async () => {
++    await resetIntegrationDatabase(prisma);
++  });
++
++  afterAll(async () => {
++    await stopIntegrationRuntime();
++  });
++
++  it('bloqueia com 429 apos exceder o limiar de falhas, mesmo variando o IP de origem', async () => {
++    const admin = await seedAdmin(prisma);
++
++    for (let i = 0; i < ADMIN_LOGIN_LOCKOUT_THRESHOLD; i++) {
++      const res = await app.inject({
++        method: 'POST',
++        url: '/admin/auth/login',
++        remoteAddress: `10.0.1.${i + 1}`,
++        payload: { email: admin.email, password: 'senha-errada' },
++      });
++      expect(res.statusCode).toBe(401);
++    }
++
++    const blocked = await app.inject({
++      method: 'POST',
++      url: '/admin/auth/login',
++      remoteAddress: '10.0.1.99',
++      payload: { email: admin.email, password: admin.password },
++    });
++
++    expect(blocked.statusCode).toBe(429);
++    expect(blocked.headers['retry-after']).toBeDefined();
++  });
++
++  it('não afeta outra conta de admin', async () => {
++    const admin = await seedAdmin(prisma);
++    const otherAdmin = await seedAdmin(prisma);
++
++    for (let i = 0; i < ADMIN_LOGIN_LOCKOUT_THRESHOLD; i++) {
++      const res = await app.inject({
++        method: 'POST',
++        url: '/admin/auth/login',
++        payload: { email: admin.email, password: 'senha-errada' },
++      });
++      expect(res.statusCode).toBe(401);
++    }
++
++    const otherLogin = await app.inject({
++      method: 'POST',
++      url: '/admin/auth/login',
++      payload: { email: otherAdmin.email, password: otherAdmin.password },
++    });
++
++    expect(otherLogin.statusCode).toBe(200);
++  });
++
++  it('libera a conta apos um login bem-sucedido (reseta o contador de falhas)', async () => {
++    const admin = await seedAdmin(prisma);
++
++    for (let i = 0; i < ADMIN_LOGIN_LOCKOUT_THRESHOLD - 1; i++) {
++      const res = await app.inject({
++        method: 'POST',
++        url: '/admin/auth/login',
++        payload: { email: admin.email, password: 'senha-errada' },
++      });
++      expect(res.statusCode).toBe(401);
++    }
++
++    const success = await app.inject({
++      method: 'POST',
++      url: '/admin/auth/login',
++      payload: { email: admin.email, password: admin.password },
++    });
++    expect(success.statusCode).toBe(200);
++
++    const afterSuccess = await app.inject({
++      method: 'POST',
++      url: '/admin/auth/login',
++      payload: { email: admin.email, password: 'senha-errada' },
++    });
++    expect(afterSuccess.statusCode).toBe(401);
++  });
++});
+diff --git a/ai-service/.env.integration b/ai-service/.env.integration
+index ab00691..201fe25 100644
+--- a/ai-service/.env.integration
++++ b/ai-service/.env.integration
+@@ -1,14 +1,15 @@
+ # Fonte unica das variaveis dos testes de integracao.
+ # Consumido por: scripts/test-integration-podman.sh (local) e .github/workflows/ci.yml (CI).
+ INTEGRATION_EXTERNAL_SERVICES=true
+ NODE_ENV=integration-test
++RATE_LIMIT_DISABLED=true
+ DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ai_integration?schema=public
+ REDIS_URL=redis://localhost:6380
+ AUTH_SERVICE_URL=http://localhost:8088
+ BILLING_SERVICE_URL=http://localhost:8088
+ CORE_FINANCE_SERVICE_URL=http://localhost:8088
+ OLLAMA_HOST=http://localhost:8088
+ OLLAMA_MODEL=llama3
+ AI_PROVIDERS=ollama
+ GEMINI_API_KEY=integration-gemini-placeholder
+ JWT_SECRET=integration-jwt-secret-0123456789abcdef
+diff --git a/ai-service/docker-compose.yml b/ai-service/docker-compose.yml
+index 7e92c57..47c3978 100644
+--- a/ai-service/docker-compose.yml
++++ b/ai-service/docker-compose.yml
+@@ -1,19 +1,23 @@
+ services:
+   ai-service:
+     build:
+       context: .
+       dockerfile: Dockerfile
+     ports:
+       - '3004:3004'
+     environment:
+       NODE_ENV: ${E2E_NODE_ENV:-production}
++      # Achado 13 (pentest 2026-09-26): antes o rate limit desligava sozinho quando
++      # NODE_ENV=integration-test; agora depende deste flag explicito, que so deve
++      # ir junto de E2E_NODE_ENV=integration-test (ver e2e/README.md).
++      RATE_LIMIT_DISABLED: ${RATE_LIMIT_DISABLED:-false}
+       PORT: 3004
+       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/ai_db
+       JWT_SECRET: ${JWT_SECRET}
+       INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
+       REDIS_URL: redis://financas-redis:6379
+       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+       AUTH_SERVICE_URL: http://auth-service:3001
+       BILLING_SERVICE_URL: http://billing-service:3003
+       CORE_FINANCE_SERVICE_URL: http://core-finance-service:3002
+       GEMINI_API_KEY: ${GEMINI_API_KEY}
+diff --git a/ai-service/scripts/test-integration-podman.cmd b/ai-service/scripts/test-integration-podman.cmd
+index 5e71482..63774db 100644
+--- a/ai-service/scripts/test-integration-podman.cmd
++++ b/ai-service/scripts/test-integration-podman.cmd
+@@ -1,18 +1,19 @@
+ @echo off
+ setlocal
+ set COMPOSE_FILE=podman-compose.integration.yml
+ 
+ podman compose -f %COMPOSE_FILE% up -d --wait || goto :down
+ 
+ set INTEGRATION_EXTERNAL_SERVICES=true
+ set NODE_ENV=integration-test
++set RATE_LIMIT_DISABLED=true
+ set DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ai_integration?schema=public
+ set REDIS_URL=redis://localhost:6380
+ set AUTH_SERVICE_URL=http://localhost:8088
+ set BILLING_SERVICE_URL=http://localhost:8088
+ set CORE_FINANCE_SERVICE_URL=http://localhost:8088
+ set OLLAMA_HOST=http://localhost:8088
+ set OLLAMA_MODEL=llama3
+ set AI_PROVIDERS=ollama
+ set GEMINI_API_KEY=integration-gemini-placeholder
+ set JWT_SECRET=integration-jwt-secret-0123456789abcdef
+diff --git a/ai-service/src/app.ts b/ai-service/src/app.ts
+index 6f7e571..5f0b74f 100644
+--- a/ai-service/src/app.ts
++++ b/ai-service/src/app.ts
+@@ -62,22 +62,23 @@ app.register(jwt, {
+ 
+ const corsOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);
+ 
+ app.register(cors, {
+   origin: corsOrigins.includes('*') ? true : corsOrigins,
+   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+ });
+ 
+ app.register(rateLimit, {
+   global: false,
+-  // Em testes de integração desativamos o rate limit para não bloquear a suíte.
+-  allowList: env.NODE_ENV === 'integration-test' ? () => true : undefined,
++  // Achado 13 (pentest 2026-09-26): o bypass so depende deste flag explicito, nunca
++  // de NODE_ENV diretamente (ver src/config/env.ts).
++  allowList: env.RATE_LIMIT_DISABLED ? () => true : undefined,
+ });
+ 
+ app.register(swagger, {
+   openapi: {
+     openapi: '3.0.3',
+     info: {
+       title: 'FinWise AI Service',
+       description: 'Serviço de IA: categorização de transações, insights financeiros e parsing de faturas. Comunicação via Redis Streams (async) e HTTP (sync interno).',
+       version: '1.0.0',
+     },
+diff --git a/ai-service/src/config/env.test.ts b/ai-service/src/config/env.test.ts
+new file mode 100644
+index 0000000..4a0c98b
+--- /dev/null
++++ b/ai-service/src/config/env.test.ts
+@@ -0,0 +1,76 @@
++const BASE_ENV = {
++  NODE_ENV: 'test',
++  PORT: '3004',
++  DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/ai_test',
++  JWT_SECRET: 'test-jwt-secret-0123456789012345678901',
++  INTERNAL_JWT_SECRET: 'test-internal-jwt-secret-0123456789012345',
++  REDIS_URL: 'redis://localhost:6379',
++  CORS_ORIGIN: '*',
++  AUTH_SERVICE_URL: 'http://localhost:3001',
++  BILLING_SERVICE_URL: 'http://localhost:3003',
++  CORE_FINANCE_SERVICE_URL: 'http://localhost:3002',
++  GEMINI_API_KEY: 'test-gemini-key',
++  OLLAMA_HOST: 'http://localhost:11434',
++};
++
++function loadEnvWith(overrides: Record<string, string | undefined>): typeof import('./env').env {
++  let loadedEnv!: typeof import('./env').env;
++
++  const previousEnv = { ...process.env };
++  Object.keys(process.env).forEach((key) => {
++    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED') {
++      delete process.env[key];
++    }
++  });
++  Object.assign(process.env, BASE_ENV, overrides);
++
++  jest.isolateModules(() => {
++    loadedEnv = require('./env').env;
++  });
++
++  process.env = previousEnv;
++  return loadedEnv;
++}
++
++function expectEnvToThrowWith(overrides: Record<string, string | undefined>): void {
++  const previousEnv = { ...process.env };
++  Object.keys(process.env).forEach((key) => {
++    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED') {
++      delete process.env[key];
++    }
++  });
++  Object.assign(process.env, BASE_ENV, overrides);
++
++  const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
++
++  expect(() => {
++    jest.isolateModules(() => {
++      require('./env');
++    });
++  }).toThrow('Invalid environment variables.');
++
++  errorSpy.mockRestore();
++  process.env = previousEnv;
++}
++
++describe('env (RATE_LIMIT_DISABLED — achado 13)', () => {
++  it('defaults to false when unset', () => {
++    const env = loadEnvWith({});
++    expect(env.RATE_LIMIT_DISABLED).toBe(false);
++  });
++
++  it('accepts RATE_LIMIT_DISABLED=true outside production', () => {
++    const env = loadEnvWith({ NODE_ENV: 'integration-test', RATE_LIMIT_DISABLED: 'true' });
++    expect(env.RATE_LIMIT_DISABLED).toBe(true);
++  });
++
++  it('refuses to boot when RATE_LIMIT_DISABLED=true with NODE_ENV=production', () => {
++    expectEnvToThrowWith({ NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'true' });
++  });
++
++  it('allows NODE_ENV=production when RATE_LIMIT_DISABLED is false', () => {
++    const env = loadEnvWith({ NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'false' });
++    expect(env.NODE_ENV).toBe('production');
++    expect(env.RATE_LIMIT_DISABLED).toBe(false);
++  });
++});
+diff --git a/ai-service/src/config/env.ts b/ai-service/src/config/env.ts
+index 64005a1..8f44698 100644
+--- a/ai-service/src/config/env.ts
++++ b/ai-service/src/config/env.ts
+@@ -1,33 +1,57 @@
+ import dotenv from 'dotenv';
+ import { z } from 'zod';
+ 
+ dotenv.config({ quiet: true });
+ 
+-const envSchema = z.object({
+-  NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
+-  PORT: z.coerce.number().default(3004),
+-  DATABASE_URL: z.string().url(),
+-  JWT_SECRET: z.string().min(32),
+-  INTERNAL_JWT_SECRET: z.string().min(32),
+-  REDIS_URL: z.url(),
+-  CORS_ORIGIN: z.string().min(1),
+-  AUTH_SERVICE_URL: z.url(),
+-  BILLING_SERVICE_URL: z.url(),
+-  CORE_FINANCE_SERVICE_URL: z.url(),
+-  GEMINI_API_KEY: z.string().min(1),
+-  OLLAMA_HOST: z.string().min(1),
+-  OLLAMA_MODEL: z.string().min(1).default('llama3'),
+-  AI_PROVIDERS: z.string().min(1).default('gemini,ollama'),
+-  // Timeout por provedor em AIAdapter.generate (bug 14). Gemini 25s + fallback
+-  // Ollama 25s = 50s, abaixo dos 60s que o gateway agora espera em /ai-insights.
+-  AI_PROVIDER_TIMEOUT_MS: z.coerce.number().int().positive().default(25000),
+-});
++const booleanFromEnv = z.preprocess((value) => {
++  if (typeof value === 'string') {
++    return value.toLowerCase() === 'true';
++  }
++
++  return value;
++}, z.boolean());
++
++const envSchema = z
++  .object({
++    NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
++    PORT: z.coerce.number().default(3004),
++    DATABASE_URL: z.string().url(),
++    JWT_SECRET: z.string().min(32),
++    INTERNAL_JWT_SECRET: z.string().min(32),
++    REDIS_URL: z.url(),
++    CORS_ORIGIN: z.string().min(1),
++    AUTH_SERVICE_URL: z.url(),
++    BILLING_SERVICE_URL: z.url(),
++    CORE_FINANCE_SERVICE_URL: z.url(),
++    GEMINI_API_KEY: z.string().min(1),
++    OLLAMA_HOST: z.string().min(1),
++    OLLAMA_MODEL: z.string().min(1).default('llama3'),
++    AI_PROVIDERS: z.string().min(1).default('gemini,ollama'),
++    // Timeout por provedor em AIAdapter.generate (bug 14). Gemini 25s + fallback
++    // Ollama 25s = 50s, abaixo dos 60s que o gateway agora espera em /ai-insights.
++    AI_PROVIDER_TIMEOUT_MS: z.coerce.number().int().positive().default(25000),
++    // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
++    // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
++    // staging/producao desligava o rate limit inteiro, sem nenhum aviso. Agora o
++    // bypass depende deste flag explicito, que este schema recusa combinar com
++    // NODE_ENV=production (ver superRefine abaixo).
++    RATE_LIMIT_DISABLED: booleanFromEnv.default(false),
++  })
++  .superRefine((value, ctx) => {
++    if (value.RATE_LIMIT_DISABLED && value.NODE_ENV === 'production') {
++      ctx.addIssue({
++        code: 'custom',
++        path: ['RATE_LIMIT_DISABLED'],
++        message: 'RATE_LIMIT_DISABLED nao pode ser true quando NODE_ENV=production.',
++      });
++    }
++  });
+ 
+ const parsedEnv = envSchema.safeParse(process.env);
+ 
+ if (!parsedEnv.success) {
+   console.error('Invalid environment variables', parsedEnv.error.format());
+   throw new Error('Invalid environment variables.');
+ }
+ 
+ export const env = parsedEnv.data;
+diff --git a/auth-service/.env.integration b/auth-service/.env.integration
+index a47928b..a1728a1 100644
+--- a/auth-service/.env.integration
++++ b/auth-service/.env.integration
+@@ -1,14 +1,15 @@
+ # Fonte unica das variaveis dos testes de integracao.
+ # Consumido por: scripts/test-integration-podman.sh (local) e .github/workflows/ci.yml (CI).
+ # Nao contem segredos reais — apenas valores deterministicos de teste.
+ INTEGRATION_EXTERNAL_SERVICES=true
+ NODE_ENV=integration-test
++RATE_LIMIT_DISABLED=true
+ DATABASE_URL=postgresql://postgres:postgres@localhost:5433/auth_integration?schema=public
+ REDIS_URL=redis://localhost:6380
+ BILLING_SERVICE_URL=http://localhost:8088
+ CORE_FINANCE_SERVICE_URL=http://localhost:3002
+ AUTH_SERVICE_URL=http://localhost:3001
+ NOTIFICATION_SERVICE_URL=http://localhost:8088
+ JWT_SECRET=integration-jwt-secret-0123456789abcdef
+ INTERNAL_JWT_SECRET=integration-internal-jwt-secret-0123456789ab
+ CORS_ORIGIN=*
+diff --git a/auth-service/docker-compose.yml b/auth-service/docker-compose.yml
+index 2cdf6c7..5771b0b 100644
+--- a/auth-service/docker-compose.yml
++++ b/auth-service/docker-compose.yml
+@@ -1,20 +1,24 @@
+ services:
+   auth-service:
+     build:
+       context: .
+       dockerfile: Dockerfile
+     container_name: auth-service
+     ports:
+       - '3001:3001'
+     environment:
+       NODE_ENV: ${E2E_NODE_ENV:-production}
++      # Achado 13 (pentest 2026-09-26): antes o rate limit desligava sozinho quando
++      # NODE_ENV=integration-test; agora depende deste flag explicito, que so deve
++      # ir junto de E2E_NODE_ENV=integration-test (ver e2e/README.md).
++      RATE_LIMIT_DISABLED: ${RATE_LIMIT_DISABLED:-false}
+       PORT: 3001
+       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/auth_db
+       BILLING_SERVICE_URL: http://host.docker.internal:3003
+       NOTIFICATION_SERVICE_URL: http://host.docker.internal:3006
+       CORE_FINANCE_SERVICE_URL: http://host.docker.internal:3002
+       JWT_SECRET: ${JWT_SECRET}
+       INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
+       REDIS_URL: redis://financas-redis:6379
+       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+       EXPORT_DIR: ${EXPORT_DIR:-}
+diff --git a/auth-service/scripts/test-integration-podman.cmd b/auth-service/scripts/test-integration-podman.cmd
+index 564c187..d6c9478 100644
+--- a/auth-service/scripts/test-integration-podman.cmd
++++ b/auth-service/scripts/test-integration-podman.cmd
+@@ -1,18 +1,19 @@
+ @echo off
+ setlocal
+ set COMPOSE_FILE=podman-compose.integration.yml
+ 
+ podman compose -f %COMPOSE_FILE% up -d --wait || goto :down
+ 
+ set INTEGRATION_EXTERNAL_SERVICES=true
+ set NODE_ENV=integration-test
++set RATE_LIMIT_DISABLED=true
+ set DATABASE_URL=postgresql://postgres:postgres@localhost:5433/auth_integration?schema=public
+ set REDIS_URL=redis://localhost:6380
+ set BILLING_SERVICE_URL=http://localhost:8088
+ set NOTIFICATION_SERVICE_URL=http://localhost:8088
+ set JWT_SECRET=integration-jwt-secret-0123456789abcdef
+ set INTERNAL_JWT_SECRET=integration-internal-jwt-secret-0123456789ab
+ set CORS_ORIGIN=*
+ set EXPORT_DIR=%CD%\tmp\integration-exports
+ 
+ call npx prisma migrate deploy
+diff --git a/auth-service/src/app.test.ts b/auth-service/src/app.test.ts
+index fa21473..b679def 100644
+--- a/auth-service/src/app.test.ts
++++ b/auth-service/src/app.test.ts
+@@ -1,18 +1,29 @@
+ jest.mock('./lib/prisma', () => ({
+   prisma: {
+     user: {
+       findUnique: jest.fn(),
+     },
+   },
+ }));
+ 
++// Achado 13 (pentest 2026-09-26): a trava de login por conta (login-lockout.ts) tem
++// sua propria suite (src/lib/login-lockout.test.ts) com Redis mockado. Mockamos aqui
++// tambem para nao depender de um Redis real neste teste unitario de app inteiro, e
++// para nao misturar a trava por conta (chave por e-mail) com o teste abaixo, que
++// verifica isoladamente a chave por IP do rate limit do fastify/rate-limit.
++jest.mock('./lib/login-lockout', () => ({
++  isLoginLocked: jest.fn().mockResolvedValue(null),
++  registerLoginFailure: jest.fn().mockResolvedValue(undefined),
++  clearLoginFailures: jest.fn().mockResolvedValue(undefined),
++}));
++
+ import { app } from './app';
+ import { prisma } from './lib/prisma';
+ 
+ beforeAll(async () => {
+   await app.ready();
+ });
+ 
+ afterAll(async () => {
+   await app.close();
+ });
+diff --git a/auth-service/src/app.ts b/auth-service/src/app.ts
+index c43589a..13e0ce2 100644
+--- a/auth-service/src/app.ts
++++ b/auth-service/src/app.ts
+@@ -108,22 +108,23 @@ app.register(cors, {
+ });
+ 
+ app.register(multipart, {
+   limits: {
+     fileSize: 10 * 1024 * 1024,
+   },
+ });
+ 
+ app.register(rateLimit, {
+   global: false,
+-  // Em testes de integração, desativamos o rate limit para não bloquear a suíte.
+-  allowList: env.NODE_ENV === 'integration-test' ? () => true : undefined,
++  // Achado 13 (pentest 2026-09-26): o bypass so depende deste flag explicito, nunca
++  // de NODE_ENV diretamente (ver src/config/env.ts).
++  allowList: env.RATE_LIMIT_DISABLED ? () => true : undefined,
+   errorResponseBuilder: function (_request, context) {
+     return {
+       statusCode: 429,
+       error: 'Too Many Requests',
+       message: `Muitas requisicoes. Tente novamente em: ${context.after}`,
+     };
+   },
+ });
+ 
+ app.register(swagger, {
+diff --git a/auth-service/src/config/env.test.ts b/auth-service/src/config/env.test.ts
+new file mode 100644
+index 0000000..444e573
+--- /dev/null
++++ b/auth-service/src/config/env.test.ts
+@@ -0,0 +1,74 @@
++const BASE_ENV = {
++  NODE_ENV: 'test',
++  PORT: '3001',
++  DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/auth_test',
++  BILLING_SERVICE_URL: 'http://localhost:3003',
++  CORE_FINANCE_SERVICE_URL: 'http://localhost:3002',
++  NOTIFICATION_SERVICE_URL: 'http://localhost:3006',
++  JWT_SECRET: 'test-jwt-secret-0123456789012345678901',
++  INTERNAL_JWT_SECRET: 'test-internal-jwt-secret-0123456789012345',
++  REDIS_URL: 'redis://localhost:6379',
++  CORS_ORIGIN: '*',
++};
++
++function loadEnvWith(overrides: Record<string, string | undefined>): typeof import('./env').env {
++  let loadedEnv!: typeof import('./env').env;
++
++  const previousEnv = { ...process.env };
++  Object.keys(process.env).forEach((key) => {
++    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED') {
++      delete process.env[key];
++    }
++  });
++  Object.assign(process.env, BASE_ENV, overrides);
++
++  jest.isolateModules(() => {
++    loadedEnv = require('./env').env;
++  });
++
++  process.env = previousEnv;
++  return loadedEnv;
++}
++
++function expectEnvToThrowWith(overrides: Record<string, string | undefined>): void {
++  const previousEnv = { ...process.env };
++  Object.keys(process.env).forEach((key) => {
++    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED') {
++      delete process.env[key];
++    }
++  });
++  Object.assign(process.env, BASE_ENV, overrides);
++
++  const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
++
++  expect(() => {
++    jest.isolateModules(() => {
++      require('./env');
++    });
++  }).toThrow('Invalid environment variables.');
++
++  errorSpy.mockRestore();
++  process.env = previousEnv;
++}
++
++describe('env (RATE_LIMIT_DISABLED — achado 13)', () => {
++  it('defaults to false when unset', () => {
++    const env = loadEnvWith({});
++    expect(env.RATE_LIMIT_DISABLED).toBe(false);
++  });
++
++  it('accepts RATE_LIMIT_DISABLED=true outside production', () => {
++    const env = loadEnvWith({ NODE_ENV: 'integration-test', RATE_LIMIT_DISABLED: 'true' });
++    expect(env.RATE_LIMIT_DISABLED).toBe(true);
++  });
++
++  it('refuses to boot when RATE_LIMIT_DISABLED=true with NODE_ENV=production', () => {
++    expectEnvToThrowWith({ NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'true' });
++  });
++
++  it('allows NODE_ENV=production when RATE_LIMIT_DISABLED is false', () => {
++    const env = loadEnvWith({ NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'false' });
++    expect(env.NODE_ENV).toBe('production');
++    expect(env.RATE_LIMIT_DISABLED).toBe(false);
++  });
++});
+diff --git a/auth-service/src/config/env.ts b/auth-service/src/config/env.ts
+index adeaa6a..95becb8 100644
+--- a/auth-service/src/config/env.ts
++++ b/auth-service/src/config/env.ts
+@@ -1,27 +1,53 @@
+ import dotenv from 'dotenv';
+ import { z } from 'zod';
+ 
+ dotenv.config({ quiet: true });
+ 
+-export const envSchema = z.object({
+-  NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
+-  PORT: z.coerce.number().default(3001),
+-  DATABASE_URL: z.url(),
+-  BILLING_SERVICE_URL: z.url(),
+-  CORE_FINANCE_SERVICE_URL: z.url(),
+-  NOTIFICATION_SERVICE_URL: z.url(),
+-  JWT_SECRET: z.string().min(32),
+-  INTERNAL_JWT_SECRET: z.string().min(32),
+-  REDIS_URL: z.url(),
+-  CORS_ORIGIN: z.string().min(1),
+-  EXPORT_DIR: z.string().optional(),
+-});
++const booleanFromEnv = z.preprocess((value) => {
++  if (typeof value === 'string') {
++    return value.toLowerCase() === 'true';
++  }
++
++  return value;
++}, z.boolean());
++
++export const envSchema = z
++  .object({
++    NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
++    PORT: z.coerce.number().default(3001),
++    DATABASE_URL: z.url(),
++    BILLING_SERVICE_URL: z.url(),
++    CORE_FINANCE_SERVICE_URL: z.url(),
++    NOTIFICATION_SERVICE_URL: z.url(),
++    JWT_SECRET: z.string().min(32),
++    INTERNAL_JWT_SECRET: z.string().min(32),
++    REDIS_URL: z.url(),
++    CORS_ORIGIN: z.string().min(1),
++    EXPORT_DIR: z.string().optional(),
++    // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
++    // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
++    // staging/producao desligava o rate limit inteiro, sem nenhum aviso (foi o que
++    // aconteceu no container local do pentest). Agora o bypass depende deste flag
++    // explicito, default false, que este schema recusa combinar com NODE_ENV=production
++    // (ver superRefine abaixo). Os composes de integracao/E2E setam este flag junto de
++    // NODE_ENV=integration-test; producao nunca herda nenhum dos dois.
++    RATE_LIMIT_DISABLED: booleanFromEnv.default(false),
++  })
++  .superRefine((value, ctx) => {
++    if (value.RATE_LIMIT_DISABLED && value.NODE_ENV === 'production') {
++      ctx.addIssue({
++        code: 'custom',
++        path: ['RATE_LIMIT_DISABLED'],
++        message: 'RATE_LIMIT_DISABLED nao pode ser true quando NODE_ENV=production.',
++      });
++    }
++  });
+ 
+ const parsedEnv = envSchema.safeParse(process.env);
+ 
+ if (!parsedEnv.success) {
+   console.error('Invalid environment variables', parsedEnv.error.format());
+   throw new Error('Invalid environment variables.');
+ }
+ 
+ export const env = parsedEnv.data;
+diff --git a/auth-service/src/lib/login-lockout.test.ts b/auth-service/src/lib/login-lockout.test.ts
+new file mode 100644
+index 0000000..d6a7a83
+--- /dev/null
++++ b/auth-service/src/lib/login-lockout.test.ts
+@@ -0,0 +1,109 @@
++jest.mock('./redis', () => ({
++  redis: { incr: jest.fn(), expire: jest.fn(), set: jest.fn(), ttl: jest.fn(), del: jest.fn() },
++}));
++
++import { redis } from './redis';
++import {
++  isLoginLocked,
++  registerLoginFailure,
++  clearLoginFailures,
++  loginFailKey,
++  loginLockKey,
++  LOGIN_LOCKOUT_THRESHOLD,
++  LOGIN_LOCKOUT_WINDOW_SECONDS,
++  LOGIN_LOCKOUT_BASE_SECONDS,
++} from './login-lockout';
++
++beforeEach(() => jest.clearAllMocks());
++
++describe('registerLoginFailure', () => {
++  it('incrementa o contador e define TTL da janela na primeira falha', async () => {
++    (redis.incr as jest.Mock).mockResolvedValue(1);
++    (redis.expire as jest.Mock).mockResolvedValue(1);
++
++    await registerLoginFailure('user@example.com');
++
++    expect(redis.incr).toHaveBeenCalledWith(loginFailKey('user@example.com'));
++    expect(redis.expire).toHaveBeenCalledWith(loginFailKey('user@example.com'), LOGIN_LOCKOUT_WINDOW_SECONDS);
++    expect(redis.set).not.toHaveBeenCalled();
++  });
++
++  it('nao redefine o TTL da janela em falhas subsequentes antes do limite', async () => {
++    (redis.incr as jest.Mock).mockResolvedValue(2);
++
++    await registerLoginFailure('user@example.com');
++
++    expect(redis.expire).not.toHaveBeenCalled();
++    expect(redis.set).not.toHaveBeenCalled();
++  });
++
++  it('trava a conta ao atingir o limite de falhas, com a duracao base', async () => {
++    (redis.incr as jest.Mock).mockResolvedValue(LOGIN_LOCKOUT_THRESHOLD);
++    (redis.set as jest.Mock).mockResolvedValue('OK');
++
++    await registerLoginFailure('user@example.com');
++
++    expect(redis.set).toHaveBeenCalledWith(
++      loginLockKey('user@example.com'),
++      '1',
++      'EX',
++      LOGIN_LOCKOUT_BASE_SECONDS,
++    );
++  });
++
++  it('dobra a duracao da trava a cada novo bloco de falhas (progressivo)', async () => {
++    (redis.incr as jest.Mock).mockResolvedValue(LOGIN_LOCKOUT_THRESHOLD * 2);
++    (redis.set as jest.Mock).mockResolvedValue('OK');
++
++    await registerLoginFailure('user@example.com');
++
++    expect(redis.set).toHaveBeenCalledWith(
++      loginLockKey('user@example.com'),
++      '1',
++      'EX',
++      LOGIN_LOCKOUT_BASE_SECONDS * 2,
++    );
++  });
++
++  it('nao lanca quando o Redis esta indisponivel (fail-open)', async () => {
++    (redis.incr as jest.Mock).mockRejectedValue(new Error('ECONNREFUSED'));
++    await expect(registerLoginFailure('user@example.com')).resolves.toBeUndefined();
++  });
++});
++
++describe('isLoginLocked', () => {
++  it('retorna os segundos restantes quando a conta esta travada', async () => {
++    (redis.ttl as jest.Mock).mockResolvedValue(42);
++    await expect(isLoginLocked('user@example.com')).resolves.toBe(42);
++  });
++
++  it('retorna null quando a conta nao esta travada', async () => {
++    (redis.ttl as jest.Mock).mockResolvedValue(-2);
++    await expect(isLoginLocked('user@example.com')).resolves.toBeNull();
++  });
++
++  it('falha aberto (retorna null) quando o Redis esta indisponivel', async () => {
++    (redis.ttl as jest.Mock).mockRejectedValue(new Error('ECONNREFUSED'));
++    await expect(isLoginLocked('user@example.com')).resolves.toBeNull();
++  });
++});
++
++describe('clearLoginFailures', () => {
++  it('remove o contador e a trava apos login bem-sucedido', async () => {
++    (redis.del as jest.Mock).mockResolvedValue(1);
++    await clearLoginFailures('user@example.com');
++    expect(redis.del).toHaveBeenCalledWith(loginFailKey('user@example.com'), loginLockKey('user@example.com'));
++  });
++
++  it('nao lanca quando o Redis esta indisponivel', async () => {
++    (redis.del as jest.Mock).mockRejectedValue(new Error('ECONNREFUSED'));
++    await expect(clearLoginFailures('user@example.com')).resolves.toBeUndefined();
++  });
++});
++
++describe('normalizacao de e-mail', () => {
++  it('usa a mesma chave para e-mails com caixa diferente', () => {
++    expect(loginFailKey('User@Example.com')).toBe(loginFailKey('user@example.com'));
++    expect(loginLockKey('User@Example.com')).toBe(loginLockKey('user@example.com'));
++  });
++});
+diff --git a/auth-service/src/lib/login-lockout.ts b/auth-service/src/lib/login-lockout.ts
+new file mode 100644
+index 0000000..7ffc202
+--- /dev/null
++++ b/auth-service/src/lib/login-lockout.ts
+@@ -0,0 +1,103 @@
++import { env } from '../config/env';
++import { redis } from './redis';
++
++/**
++ * Achado 13 (parte 2) do pentest 2026-09-26: o rate limit de /auth/login e por IP
++ * (config: { rateLimit: { max: 5, timeWindow: '10 minutes' } } em auth.routes.ts),
++ * sem nenhum contador por conta. Um invasor distribuido (varios IPs) pode tentar
++ * senhas ilimitadas contra o MESMO e-mail sem jamais disparar o 429 por IP. Este
++ * modulo grava um contador `login_fail:{email}` no Redis compartilhado (mesma
++ * instancia usada por token-revocation.ts) e, ao atingir o limiar, uma trava
++ * `login_lock:{email}` com duracao progressiva — independente do IP de origem.
++ *
++ * Limiares (documentados no plano de correcao, fase 5):
++ * - LOGIN_LOCKOUT_THRESHOLD: 5 falhas consecutivas disparam a trava.
++ * - LOGIN_LOCKOUT_WINDOW_SECONDS: 15 min — janela em que as falhas se acumulam;
++ *   se o atacante parar de tentar, o contador expira sozinho.
++ * - LOGIN_LOCKOUT_BASE_SECONDS: 1 min — duracao da primeira trava.
++ * - A cada novo bloco de LOGIN_LOCKOUT_THRESHOLD falhas (5, 10, 15, ...), a
++ *   duracao da trava dobra, ate o teto de LOGIN_LOCKOUT_MAX_SECONDS (30 min).
++ *
++ * Fail-open: uma falha ao falar com o Redis nunca bloqueia nem libera login
++ * incondicionalmente por conta propria — apenas deixa de aplicar a trava por
++ * conta (o rate limit por IP continua valendo). Mesmo trade-off de
++ * token-revocation.ts: disponibilidade antes de uma defesa em profundidade.
++ */
++export const LOGIN_LOCKOUT_THRESHOLD = 5;
++export const LOGIN_LOCKOUT_WINDOW_SECONDS = 15 * 60;
++export const LOGIN_LOCKOUT_BASE_SECONDS = 60;
++export const LOGIN_LOCKOUT_MAX_SECONDS = 30 * 60;
++
++function normalizeEmail(email: string): string {
++  return email.trim().toLowerCase();
++}
++
++export function loginFailKey(email: string): string {
++  return `login_fail:${normalizeEmail(email)}`;
++}
++
++export function loginLockKey(email: string): string {
++  return `login_lock:${normalizeEmail(email)}`;
++}
++
++function warn(message: string, error: unknown): void {
++  if (env.NODE_ENV !== 'test') {
++    try {
++      // require tardio: mesmo motivo documentado em ./redis.ts e ./token-revocation.ts.
++      // eslint-disable-next-line @typescript-eslint/no-require-imports
++      const { getLogger } = require('./logger-instance');
++      getLogger().warn({ error: error instanceof Error ? error.message : String(error) }, message);
++    } catch {
++      // Logger pode nao estar inicializado durante o bootstrap.
++    }
++  }
++}
++
++/**
++ * Registra uma tentativa de login mal-sucedida. Nunca lanca: o pior cenario de
++ * uma falha no Redis e o mesmo de antes desta correcao (sem trava por conta).
++ */
++export async function registerLoginFailure(email: string): Promise<void> {
++  try {
++    const key = loginFailKey(email);
++    const count = await redis.incr(key);
++
++    if (count === 1) {
++      await redis.expire(key, LOGIN_LOCKOUT_WINDOW_SECONDS);
++    }
++
++    if (count % LOGIN_LOCKOUT_THRESHOLD === 0) {
++      const tier = count / LOGIN_LOCKOUT_THRESHOLD;
++      const durationSeconds = Math.min(
++        LOGIN_LOCKOUT_BASE_SECONDS * 2 ** (tier - 1),
++        LOGIN_LOCKOUT_MAX_SECONDS,
++      );
++      await redis.set(loginLockKey(email), '1', 'EX', durationSeconds);
++    }
++  } catch (error) {
++    warn('Falha ao registrar tentativa de login invalida no Redis (trava por conta desativada nesta falha)', error);
++  }
++}
++
++/**
++ * Retorna os segundos restantes de trava, ou null se a conta nao esta travada
++ * (inclusive quando o Redis esta indisponivel — fail-open).
++ */
++export async function isLoginLocked(email: string): Promise<number | null> {
++  try {
++    const ttl = await redis.ttl(loginLockKey(email));
++    return ttl > 0 ? ttl : null;
++  } catch (error) {
++    warn('Falha ao consultar trava de login no Redis (assumindo conta destravada)', error);
++    return null;
++  }
++}
++
++/** Limpa contador e trava apos um login bem-sucedido. Nunca lanca. */
++export async function clearLoginFailures(email: string): Promise<void> {
++  try {
++    await redis.del(loginFailKey(email), loginLockKey(email));
++  } catch (error) {
++    warn('Falha ao limpar contador de login no Redis', error);
++  }
++}
+diff --git a/auth-service/src/modules/auth/auth.controller.test.ts b/auth-service/src/modules/auth/auth.controller.test.ts
+index 468929a..ce40c67 100644
+--- a/auth-service/src/modules/auth/auth.controller.test.ts
++++ b/auth-service/src/modules/auth/auth.controller.test.ts
+@@ -1,27 +1,35 @@
+ jest.mock('./auth.service', () => ({
+   authService: {
+     registerUser: jest.fn(),
+     loginUser: jest.fn(),
+     refreshTokens: jest.fn(),
+     revokeRefreshToken: jest.fn(),
+     buildAccessTokenClaims: jest.fn(),
+   },
+ }));
+ 
++jest.mock('../../lib/login-lockout', () => ({
++  isLoginLocked: jest.fn().mockResolvedValue(null),
++  registerLoginFailure: jest.fn().mockResolvedValue(undefined),
++  clearLoginFailures: jest.fn().mockResolvedValue(undefined),
++}));
++
+ import { authService } from './auth.service';
++import { isLoginLocked, registerLoginFailure, clearLoginFailures } from '../../lib/login-lockout';
+ import { AuthController } from './auth.controller';
+ 
+ function createReply() {
+   return {
+     status: jest.fn().mockReturnThis(),
+     send: jest.fn().mockReturnThis(),
++    header: jest.fn().mockReturnThis(),
+     jwtSign: jest.fn().mockResolvedValue('mock-access-token'),
+     setCookie: jest.fn().mockReturnThis(),
+     clearCookie: jest.fn().mockReturnThis(),
+   };
+ }
+ 
+ function createRequest(overrides: Record<string, unknown> = {}) {
+   return {
+     body: {},
+     cookies: {},
+@@ -64,20 +72,63 @@ describe('AuthController.login', () => {
+   it('retorna 400 para credenciais inválidas', async () => {
+     (authService.loginUser as jest.Mock).mockResolvedValue({ invalidCredentials: true });
+     const reply = createReply();
+     const request = createRequest({ body: { email: 'x@x.com', password: 'wrong' } });
+ 
+     await AuthController.login(request as any, reply as any);
+ 
+     expect(reply.status).toHaveBeenCalledWith(400);
+     expect(reply.setCookie).not.toHaveBeenCalled();
+   });
++
++  it('registra a falha por conta quando as credenciais sao invalidas (achado 13)', async () => {
++    (authService.loginUser as jest.Mock).mockResolvedValue({ invalidCredentials: true });
++    const reply = createReply();
++    const request = createRequest({ body: { email: 'X@X.com', password: 'wrong' } });
++
++    await AuthController.login(request as any, reply as any);
++
++    expect(registerLoginFailure).toHaveBeenCalledWith('x@x.com');
++    expect(clearLoginFailures).not.toHaveBeenCalled();
++  });
++
++  it('limpa o contador de falhas apos login bem-sucedido (achado 13)', async () => {
++    (authService.loginUser as jest.Mock).mockResolvedValue({
++      userId: 'user-1',
++      email: 'user@test.com',
++      refreshToken: 'raw-refresh-token',
++    });
++    (authService.buildAccessTokenClaims as jest.Mock).mockResolvedValue({
++      sub: 'user-1',
++      email: 'user@test.com',
++      planType: 'FREE',
++    });
++    const reply = createReply();
++    const request = createRequest({ body: { email: 'user@test.com', password: 'pass' } });
++
++    await AuthController.login(request as any, reply as any);
++
++    expect(clearLoginFailures).toHaveBeenCalledWith('user@test.com');
++    expect(registerLoginFailure).not.toHaveBeenCalled();
++  });
++
++  it('retorna 429 com Retry-After quando a conta esta travada, sem consultar o banco (achado 13)', async () => {
++    (isLoginLocked as jest.Mock).mockResolvedValueOnce(42);
++    const reply = createReply();
++    const request = createRequest({ body: { email: 'locked@test.com', password: 'wrong' } });
++
++    await AuthController.login(request as any, reply as any);
++
++    expect(reply.header).toHaveBeenCalledWith('Retry-After', '42');
++    expect(reply.status).toHaveBeenCalledWith(429);
++    expect(authService.loginUser).not.toHaveBeenCalled();
++  });
+ });
+ 
+ describe('AuthController.register', () => {
+   it('seta cookie refresh_token e retorna token no body', async () => {
+     (authService.registerUser as jest.Mock).mockResolvedValue({
+       userId: 'new-user',
+       email: 'new@test.com',
+       refreshToken: 'new-refresh-token',
+     });
+     (authService.buildAccessTokenClaims as jest.Mock).mockResolvedValue({
+diff --git a/auth-service/src/modules/auth/auth.controller.ts b/auth-service/src/modules/auth/auth.controller.ts
+index c52a81a..10fae9b 100644
+--- a/auth-service/src/modules/auth/auth.controller.ts
++++ b/auth-service/src/modules/auth/auth.controller.ts
+@@ -1,12 +1,13 @@
+ import type { FastifyReply, FastifyRequest } from 'fastify';
+ import { authService } from './auth.service';
++import { isLoginLocked, registerLoginFailure, clearLoginFailures } from '../../lib/login-lockout';
+ import type {
+   changePasswordSchema,
+   loginSchema,
+   registerSchema,
+   updateMeSchema,
+ } from './auth.schema';
+ 
+ const COOKIE_OPTIONS = {
+   httpOnly: true,
+   secure: process.env.NODE_ENV === 'production',
+@@ -43,29 +44,43 @@ export class AuthController {
+       token,
+       message: 'Registration successful',
+     });
+   }
+ 
+   static async login(
+     request: FastifyRequest<{ Body: typeof loginSchema._output }>,
+     reply: FastifyReply,
+   ) {
+     const { email, password } = request.body;
++    const normalizedEmail = email.trim().toLowerCase();
+     request.log.debug({ email }, 'Login attempt');
+ 
++    // Achado 13 (pentest 2026-09-26): o rate limit de /auth/login e por IP; sem
++    // um contador por conta, um invasor distribuido (varios IPs) tenta senhas
++    // ilimitadas contra o mesmo e-mail. A trava por conta e checada antes de
++    // tocar no banco/bcrypt.
++    const lockedForSeconds = await isLoginLocked(normalizedEmail);
++    if (lockedForSeconds !== null) {
++      request.log.warn({ email }, 'Login blocked by account lockout');
++      reply.header('Retry-After', String(lockedForSeconds));
++      return reply.status(429).send({ message: 'Muitas tentativas. Tente novamente mais tarde.' });
++    }
++
+     const result = await authService.loginUser(email, password);
+ 
+     if ('invalidCredentials' in result || 'accountDeleted' in result) {
++      await registerLoginFailure(normalizedEmail);
+       request.log.warn({ email }, 'Login failed');
+       return reply.status(400).send({ message: 'Invalid credentials.' });
+     }
+ 
++    await clearLoginFailures(normalizedEmail);
+     const token = await signAccessToken(reply, result.userId, result.email);
+     reply.setCookie('refresh_token', result.refreshToken, COOKIE_OPTIONS);
+     request.log.info({ userId: result.userId, email }, 'User authenticated successfully');
+ 
+     return reply.status(200).send({ token });
+   }
+ 
+   static async refresh(request: FastifyRequest, reply: FastifyReply) {
+     const refreshToken = request.cookies['refresh_token'];
+     if (!refreshToken) {
+diff --git a/auth-service/src/test/integration/login-lockout.test.ts b/auth-service/src/test/integration/login-lockout.test.ts
+new file mode 100644
+index 0000000..7c2fc80
+--- /dev/null
++++ b/auth-service/src/test/integration/login-lockout.test.ts
+@@ -0,0 +1,100 @@
++import type { FastifyInstance } from 'fastify';
++import type { PrismaClient } from '@prisma/client';
++import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
++import { registerUser } from './helpers/auth';
++import { LOGIN_LOCKOUT_THRESHOLD } from '../../lib/login-lockout';
++
++let app: FastifyInstance;
++let prisma: PrismaClient;
++
++beforeAll(async () => {
++  ({ app, prisma } = await startIntegrationRuntime());
++});
++
++afterAll(async () => {
++  await stopIntegrationRuntime();
++});
++
++beforeEach(async () => {
++  await resetIntegrationDatabase(prisma);
++});
++
++// Achado 13 (pentest 2026-09-26): o rate limit de /auth/login e por IP; sem um
++// contador por conta, um invasor distribuido (varios IPs) tenta senhas
++// ilimitadas contra o mesmo e-mail. Este teste prova a trava por conta usando
++// o Redis real do harness de integracao (RATE_LIMIT_DISABLED=true desliga o
++// limite por IP para isolar o comportamento por conta).
++describe('Jornada: trava de login por conta', () => {
++  it('bloqueia com 429 apos exceder o limiar de falhas, mesmo variando o IP de origem', async () => {
++    const user = await registerUser(app);
++
++    for (let i = 0; i < LOGIN_LOCKOUT_THRESHOLD; i++) {
++      const res = await app.inject({
++        method: 'POST',
++        url: '/auth/login',
++        remoteAddress: `10.0.0.${i + 1}`,
++        payload: { email: user.email, password: 'senha-errada' },
++      });
++      expect(res.statusCode).toBe(400);
++    }
++
++    const blocked = await app.inject({
++      method: 'POST',
++      url: '/auth/login',
++      remoteAddress: '10.0.0.99',
++      payload: { email: user.email, password: user.password },
++    });
++
++    expect(blocked.statusCode).toBe(429);
++    expect(blocked.headers['retry-after']).toBeDefined();
++  });
++
++  it('não afeta outra conta', async () => {
++    const user = await registerUser(app);
++    const otherUser = await registerUser(app);
++
++    for (let i = 0; i < LOGIN_LOCKOUT_THRESHOLD; i++) {
++      const res = await app.inject({
++        method: 'POST',
++        url: '/auth/login',
++        payload: { email: user.email, password: 'senha-errada' },
++      });
++      expect(res.statusCode).toBe(400);
++    }
++
++    const otherLogin = await app.inject({
++      method: 'POST',
++      url: '/auth/login',
++      payload: { email: otherUser.email, password: otherUser.password },
++    });
++
++    expect(otherLogin.statusCode).toBe(200);
++  });
++
++  it('libera a conta apos um login bem-sucedido (reseta o contador de falhas)', async () => {
++    const user = await registerUser(app);
++
++    for (let i = 0; i < LOGIN_LOCKOUT_THRESHOLD - 1; i++) {
++      const res = await app.inject({
++        method: 'POST',
++        url: '/auth/login',
++        payload: { email: user.email, password: 'senha-errada' },
++      });
++      expect(res.statusCode).toBe(400);
++    }
++
++    const success = await app.inject({
++      method: 'POST',
++      url: '/auth/login',
++      payload: { email: user.email, password: user.password },
++    });
++    expect(success.statusCode).toBe(200);
++
++    const afterSuccess = await app.inject({
++      method: 'POST',
++      url: '/auth/login',
++      payload: { email: user.email, password: 'senha-errada' },
++    });
++    expect(afterSuccess.statusCode).toBe(400);
++  });
++});
+diff --git a/billing-service/.env.integration b/billing-service/.env.integration
+index 25683a5..a09cc7a 100644
+--- a/billing-service/.env.integration
++++ b/billing-service/.env.integration
+@@ -1,14 +1,15 @@
+ # Fonte unica das variaveis dos testes de integracao.
+ # Consumido por: scripts/test-integration-podman.sh (local) e .github/workflows/ci.yml (CI).
+ INTEGRATION_EXTERNAL_SERVICES=true
+ NODE_ENV=integration-test
++RATE_LIMIT_DISABLED=true
+ DATABASE_URL=postgresql://postgres:postgres@localhost:5433/billing_integration?schema=public
+ REDIS_URL=redis://localhost:6380
+ AUTH_SERVICE_URL=http://localhost:8088
+ NOTIFICATION_SERVICE_URL=http://localhost:8088
+ JWT_SECRET=integration-jwt-secret-0123456789abcdef
+ INTERNAL_JWT_SECRET=integration-internal-jwt-secret-0123456789ab
+ CORS_ORIGIN=*
+ PAYMENTS_ENABLED=false
+ PAYMENT_PROVIDER=stripe
+ PAYMENT_API_BASE_URL=http://localhost:8088
+diff --git a/billing-service/docker-compose.yml b/billing-service/docker-compose.yml
+index 9d04b93..37c8d62 100644
+--- a/billing-service/docker-compose.yml
++++ b/billing-service/docker-compose.yml
+@@ -1,20 +1,24 @@
+ services:
+   billing-service:
+     build:
+       context: .
+       dockerfile: Dockerfile
+     container_name: billing-service
+     ports:
+       - '3003:3003'
+     environment:
+       NODE_ENV: ${E2E_NODE_ENV:-production}
++      # Achado 13 (pentest 2026-09-26): antes o rate limit desligava sozinho quando
++      # NODE_ENV=integration-test; agora depende deste flag explicito, que so deve
++      # ir junto de E2E_NODE_ENV=integration-test (ver e2e/README.md).
++      RATE_LIMIT_DISABLED: ${RATE_LIMIT_DISABLED:-false}
+       PORT: 3003
+       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/billing_db
+       JWT_SECRET: ${JWT_SECRET}
+       INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
+       REDIS_URL: redis://financas-redis:6379
+       CORS_ORIGIN: ${CORS_ORIGIN:-*}
+       AUTH_SERVICE_URL: http://host.docker.internal:3001
+       NOTIFICATION_SERVICE_URL: http://host.docker.internal:3006
+       PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
+       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-stripe}
+diff --git a/billing-service/scripts/test-integration-podman.cmd b/billing-service/scripts/test-integration-podman.cmd
+index 8fbe9f9..e051e49 100644
+--- a/billing-service/scripts/test-integration-podman.cmd
++++ b/billing-service/scripts/test-integration-podman.cmd
+@@ -1,18 +1,19 @@
+ @echo off
+ setlocal
+ set COMPOSE_FILE=podman-compose.integration.yml
+ 
+ podman compose -f %COMPOSE_FILE% up -d --wait || goto :down
+ 
+ set INTEGRATION_EXTERNAL_SERVICES=true
+ set NODE_ENV=integration-test
++set RATE_LIMIT_DISABLED=true
+ set DATABASE_URL=postgresql://postgres:postgres@localhost:5433/billing_integration?schema=public
+ set REDIS_URL=redis://localhost:6380
+ set AUTH_SERVICE_URL=http://localhost:8088
+ set NOTIFICATION_SERVICE_URL=http://localhost:8088
+ set JWT_SECRET=integration-jwt-secret-0123456789abcdef
+ set INTERNAL_JWT_SECRET=integration-internal-jwt-secret-0123456789ab
+ set CORS_ORIGIN=*
+ set PAYMENTS_ENABLED=false
+ set PAYMENT_PROVIDER=stripe
+ set PAYMENT_API_BASE_URL=http://localhost:8088
+diff --git a/billing-service/src/app.ts b/billing-service/src/app.ts
+index 9facad4..95cef1b 100644
+--- a/billing-service/src/app.ts
++++ b/billing-service/src/app.ts
+@@ -91,22 +91,23 @@ app.decorate('authenticate', async (request: any, reply: any) => {
+   }
+ });
+ 
+ app.register(cors, {
+   origin: corsOrigins.includes('*') ? true : corsOrigins,
+   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+ });
+ 
+ app.register(rateLimit, {
+   global: false,
+-  // Em testes de integração, desativamos o rate limit para não bloquear a suíte.
+-  allowList: env.NODE_ENV === 'integration-test' ? () => true : undefined,
++  // Achado 13 (pentest 2026-09-26): o bypass so depende deste flag explicito, nunca
++  // de NODE_ENV diretamente (ver src/config/env.ts).
++  allowList: env.RATE_LIMIT_DISABLED ? () => true : undefined,
+ });
+ 
+ app.register(swagger, {
+   openapi: {
+     openapi: '3.0.3',
+     info: {
+       title: 'FinWise Billing Service',
+       description: 'Serviço de billing: planos, assinaturas, família, promoções e cupons.',
+       version: '1.0.0',
+     },
+diff --git a/billing-service/src/config/env.test.ts b/billing-service/src/config/env.test.ts
+new file mode 100644
+index 0000000..60c7748
+--- /dev/null
++++ b/billing-service/src/config/env.test.ts
+@@ -0,0 +1,76 @@
++const BASE_ENV = {
++  NODE_ENV: 'test',
++  PORT: '3003',
++  DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/billing_test',
++  JWT_SECRET: 'test-jwt-secret-0123456789012345678901',
++  INTERNAL_JWT_SECRET: 'test-internal-jwt-secret-0123456789012345',
++  REDIS_URL: 'redis://localhost:6379',
++  CORS_ORIGIN: '*',
++  AUTH_SERVICE_URL: 'http://localhost:3001',
++  NOTIFICATION_SERVICE_URL: 'http://localhost:3006',
++  PAYMENT_API_BASE_URL: 'https://api.stripe.com',
++  PAYMENT_SUCCESS_URL: 'http://localhost:8080/settings?checkout=success',
++  PAYMENT_CANCEL_URL: 'http://localhost:8080/settings?checkout=cancel',
++};
++
++function loadEnvWith(overrides: Record<string, string | undefined>): typeof import('./env').env {
++  let loadedEnv!: typeof import('./env').env;
++
++  const previousEnv = { ...process.env };
++  Object.keys(process.env).forEach((key) => {
++    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED' || key.startsWith('PAYMENT')) {
++      delete process.env[key];
++    }
++  });
++  Object.assign(process.env, BASE_ENV, overrides);
++
++  jest.isolateModules(() => {
++    loadedEnv = require('./env').env;
++  });
++
++  process.env = previousEnv;
++  return loadedEnv;
++}
++
++function expectEnvToThrowWith(overrides: Record<string, string | undefined>): void {
++  const previousEnv = { ...process.env };
++  Object.keys(process.env).forEach((key) => {
++    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED' || key.startsWith('PAYMENT')) {
++      delete process.env[key];
++    }
++  });
++  Object.assign(process.env, BASE_ENV, overrides);
++
++  const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
++
++  expect(() => {
++    jest.isolateModules(() => {
++      require('./env');
++    });
++  }).toThrow('Invalid environment variables.');
++
++  errorSpy.mockRestore();
++  process.env = previousEnv;
++}
++
++describe('env (RATE_LIMIT_DISABLED — achado 13)', () => {
++  it('defaults to false when unset', () => {
++    const env = loadEnvWith({});
++    expect(env.RATE_LIMIT_DISABLED).toBe(false);
++  });
++
++  it('accepts RATE_LIMIT_DISABLED=true outside production', () => {
++    const env = loadEnvWith({ NODE_ENV: 'integration-test', RATE_LIMIT_DISABLED: 'true' });
++    expect(env.RATE_LIMIT_DISABLED).toBe(true);
++  });
++
++  it('refuses to boot when RATE_LIMIT_DISABLED=true with NODE_ENV=production', () => {
++    expectEnvToThrowWith({ NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'true' });
++  });
++
++  it('allows NODE_ENV=production when RATE_LIMIT_DISABLED is false', () => {
++    const env = loadEnvWith({ NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'false' });
++    expect(env.NODE_ENV).toBe('production');
++    expect(env.RATE_LIMIT_DISABLED).toBe(false);
++  });
++});
+diff --git a/billing-service/src/config/env.ts b/billing-service/src/config/env.ts
+index c4b04f0..e7bffd4 100644
+--- a/billing-service/src/config/env.ts
++++ b/billing-service/src/config/env.ts
+@@ -22,39 +22,51 @@ const envSchema = z
+     CORS_ORIGIN: z.string().min(1),
+     AUTH_SERVICE_URL: z.url(),
+     NOTIFICATION_SERVICE_URL: z.url(),
+     PAYMENTS_ENABLED: booleanFromEnv.default(false),
+     PAYMENT_PROVIDER: z.enum(['stripe', 'mercadopago']).default('stripe'),
+     PAYMENT_API_BASE_URL: z.url(),
+     PAYMENT_API_KEY: z.string().default(''),
+     PAYMENT_WEBHOOK_SECRET: z.string().default(''),
+     PAYMENT_SUCCESS_URL: z.url(),
+     PAYMENT_CANCEL_URL: z.url(),
++    // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
++    // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
++    // staging/producao desligava o rate limit inteiro, sem nenhum aviso. Agora o
++    // bypass depende deste flag explicito, que este schema recusa combinar com
++    // NODE_ENV=production (ver superRefine abaixo).
++    RATE_LIMIT_DISABLED: booleanFromEnv.default(false),
+   })
+   .superRefine((value, ctx) => {
+-    if (!value.PAYMENTS_ENABLED) {
+-      return;
+-    }
++    if (value.PAYMENTS_ENABLED) {
++      if (!value.PAYMENT_API_KEY) {
++        ctx.addIssue({
++          code: 'custom',
++          path: ['PAYMENT_API_KEY'],
++          message: 'PAYMENT_API_KEY e obrigatorio quando PAYMENTS_ENABLED=true.',
++        });
++      }
+ 
+-    if (!value.PAYMENT_API_KEY) {
+-      ctx.addIssue({
+-        code: 'custom',
+-        path: ['PAYMENT_API_KEY'],
+-        message: 'PAYMENT_API_KEY e obrigatorio quando PAYMENTS_ENABLED=true.',
+-      });
++      if (!value.PAYMENT_WEBHOOK_SECRET) {
++        ctx.addIssue({
++          code: 'custom',
++          path: ['PAYMENT_WEBHOOK_SECRET'],
++          message: 'PAYMENT_WEBHOOK_SECRET e obrigatorio quando PAYMENTS_ENABLED=true.',
++        });
++      }
+     }
+ 
+-    if (!value.PAYMENT_WEBHOOK_SECRET) {
++    if (value.RATE_LIMIT_DISABLED && value.NODE_ENV === 'production') {
+       ctx.addIssue({
+         code: 'custom',
+-        path: ['PAYMENT_WEBHOOK_SECRET'],
+-        message: 'PAYMENT_WEBHOOK_SECRET e obrigatorio quando PAYMENTS_ENABLED=true.',
++        path: ['RATE_LIMIT_DISABLED'],
++        message: 'RATE_LIMIT_DISABLED nao pode ser true quando NODE_ENV=production.',
+       });
+     }
+   });
+ 
+ const parsedEnv = envSchema.safeParse(process.env);
+ 
+ if (!parsedEnv.success) {
+   console.error('Invalid environment variables', parsedEnv.error.format());
+   throw new Error('Invalid environment variables.');
+ }
+diff --git a/core-finance-service/.env.integration b/core-finance-service/.env.integration
+index e50793c..4225832 100644
+--- a/core-finance-service/.env.integration
++++ b/core-finance-service/.env.integration
+@@ -1,13 +1,14 @@
+ # Fonte unica das variaveis dos testes de integracao.
+ # Consumido por: scripts/test-integration-podman.sh (local) e .github/workflows/ci.yml (CI).
+ INTEGRATION_EXTERNAL_SERVICES=true
+ NODE_ENV=integration-test
++RATE_LIMIT_DISABLED=true
+ DATABASE_URL=postgresql://postgres:postgres@localhost:5433/core_finance_integration?schema=public
+ REDIS_URL=redis://localhost:6380
+ BILLING_SERVICE_URL=http://localhost:8088
+ AUTH_SERVICE_URL=http://localhost:8088
+ IA_SERVICE_URL=http://localhost:8088
+ NOTIFICATION_SERVICE_URL=http://localhost:8088
+ JWT_SECRET=integration-jwt-secret-0123456789abcdef
+ INTERNAL_JWT_SECRET=integration-internal-jwt-secret-0123456789ab
+ CORS_ORIGIN=*
+diff --git a/core-finance-service/docker-compose.yml b/core-finance-service/docker-compose.yml
+index 0378afe..8b5ff5f 100644
+--- a/core-finance-service/docker-compose.yml
++++ b/core-finance-service/docker-compose.yml
+@@ -1,20 +1,24 @@
+ services:
+   core-finance-service:
+     build:
+       context: .
+       dockerfile: Dockerfile
+     container_name: core-finance-service
+     ports:
+       - '3002:3002'
+     environment:
+       NODE_ENV: ${E2E_NODE_ENV:-production}
++      # Achado 13 (pentest 2026-09-26): antes o rate limit desligava sozinho quando
++      # NODE_ENV=integration-test; agora depende deste flag explicito, que so deve
++      # ir junto de E2E_NODE_ENV=integration-test (ver e2e/README.md).
++      RATE_LIMIT_DISABLED: ${RATE_LIMIT_DISABLED:-false}
+       PORT: 3002
+       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/core_db
+       JWT_SECRET: ${JWT_SECRET}
+       INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
+       REDIS_URL: redis://financas-redis:6379
+       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+       BILLING_SERVICE_URL: http://host.docker.internal:3003
+       AUTH_SERVICE_URL: http://host.docker.internal:3001
+       NOTIFICATION_SERVICE_URL: http://host.docker.internal:3006
+       IA_SERVICE_URL: http://host.docker.internal:3004
+diff --git a/core-finance-service/scripts/test-integration-podman.cmd b/core-finance-service/scripts/test-integration-podman.cmd
+index 794d030..891216b 100644
+--- a/core-finance-service/scripts/test-integration-podman.cmd
++++ b/core-finance-service/scripts/test-integration-podman.cmd
+@@ -1,18 +1,19 @@
+ @echo off
+ setlocal
+ set COMPOSE_FILE=podman-compose.integration.yml
+ 
+ podman compose -f %COMPOSE_FILE% up -d --wait || goto :down
+ 
+ set INTEGRATION_EXTERNAL_SERVICES=true
+ set NODE_ENV=integration-test
++set RATE_LIMIT_DISABLED=true
+ set DATABASE_URL=postgresql://postgres:postgres@localhost:5433/core_finance_integration?schema=public
+ set REDIS_URL=redis://localhost:6380
+ set BILLING_SERVICE_URL=http://localhost:8088
+ set AUTH_SERVICE_URL=http://localhost:8088
+ set AI_SERVICE_URL=http://localhost:8088
+ set NOTIFICATION_SERVICE_URL=http://localhost:8088
+ set JWT_SECRET=integration-jwt-secret-0123456789abcdef
+ set INTERNAL_JWT_SECRET=integration-internal-jwt-secret-0123456789ab
+ set CORS_ORIGIN=*
+ 
+diff --git a/core-finance-service/src/app.ts b/core-finance-service/src/app.ts
+index 92c55a6..82bc139 100644
+--- a/core-finance-service/src/app.ts
++++ b/core-finance-service/src/app.ts
+@@ -75,22 +75,23 @@ app.register(cors, {
+ });
+ 
+ app.register(multipart, {
+   limits: {
+     fileSize: 10 * 1024 * 1024,
+   },
+ });
+ 
+ app.register(rateLimit, {
+   global: false,
+-  // Em testes de integracao, desativamos o rate limit para nao bloquear a suite.
+-  allowList: env.NODE_ENV === 'integration-test' ? () => true : undefined,
++  // Achado 13 (pentest 2026-09-26): o bypass so depende deste flag explicito, nunca
++  // de NODE_ENV diretamente (ver src/config/env.ts).
++  allowList: env.RATE_LIMIT_DISABLED ? () => true : undefined,
+ });
+ 
+ app.register(swagger, {
+   openapi: {
+     openapi: '3.0.3',
+     info: {
+       title: 'FinWise Core Finance Service',
+       description: 'Servico financeiro central: categorias, orcamentos, importacoes e transacoes.',
+       version: '1.0.0',
+     },
+diff --git a/core-finance-service/src/config/env.test.ts b/core-finance-service/src/config/env.test.ts
+new file mode 100644
+index 0000000..ecc5a53
+--- /dev/null
++++ b/core-finance-service/src/config/env.test.ts
+@@ -0,0 +1,75 @@
++const BASE_ENV = {
++  NODE_ENV: 'test',
++  PORT: '3002',
++  DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/core_finance_test',
++  JWT_SECRET: 'test-jwt-secret-0123456789012345678901',
++  INTERNAL_JWT_SECRET: 'test-internal-jwt-secret-0123456789012345',
++  REDIS_URL: 'redis://localhost:6379',
++  CORS_ORIGIN: '*',
++  BILLING_SERVICE_URL: 'http://localhost:3003',
++  AUTH_SERVICE_URL: 'http://localhost:3001',
++  IA_SERVICE_URL: 'http://localhost:3004',
++  NOTIFICATION_SERVICE_URL: 'http://localhost:3006',
++};
++
++function loadEnvWith(overrides: Record<string, string | undefined>): typeof import('./env').env {
++  let loadedEnv!: typeof import('./env').env;
++
++  const previousEnv = { ...process.env };
++  Object.keys(process.env).forEach((key) => {
++    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED') {
++      delete process.env[key];
++    }
++  });
++  Object.assign(process.env, BASE_ENV, overrides);
++
++  jest.isolateModules(() => {
++    loadedEnv = require('./env').env;
++  });
++
++  process.env = previousEnv;
++  return loadedEnv;
++}
++
++function expectEnvToThrowWith(overrides: Record<string, string | undefined>): void {
++  const previousEnv = { ...process.env };
++  Object.keys(process.env).forEach((key) => {
++    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED') {
++      delete process.env[key];
++    }
++  });
++  Object.assign(process.env, BASE_ENV, overrides);
++
++  const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
++
++  expect(() => {
++    jest.isolateModules(() => {
++      require('./env');
++    });
++  }).toThrow('Invalid environment variables.');
++
++  errorSpy.mockRestore();
++  process.env = previousEnv;
++}
++
++describe('env (RATE_LIMIT_DISABLED — achado 13)', () => {
++  it('defaults to false when unset', () => {
++    const env = loadEnvWith({});
++    expect(env.RATE_LIMIT_DISABLED).toBe(false);
++  });
++
++  it('accepts RATE_LIMIT_DISABLED=true outside production', () => {
++    const env = loadEnvWith({ NODE_ENV: 'integration-test', RATE_LIMIT_DISABLED: 'true' });
++    expect(env.RATE_LIMIT_DISABLED).toBe(true);
++  });
++
++  it('refuses to boot when RATE_LIMIT_DISABLED=true with NODE_ENV=production', () => {
++    expectEnvToThrowWith({ NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'true' });
++  });
++
++  it('allows NODE_ENV=production when RATE_LIMIT_DISABLED is false', () => {
++    const env = loadEnvWith({ NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'false' });
++    expect(env.NODE_ENV).toBe('production');
++    expect(env.RATE_LIMIT_DISABLED).toBe(false);
++  });
++});
+diff --git a/core-finance-service/src/config/env.ts b/core-finance-service/src/config/env.ts
+index b019ff2..73f9131 100644
+--- a/core-finance-service/src/config/env.ts
++++ b/core-finance-service/src/config/env.ts
+@@ -1,27 +1,51 @@
+ import dotenv from 'dotenv';
+ import { z } from 'zod';
+ 
+ dotenv.config({ quiet: true });
+ 
+-const envSchema = z.object({
+-  NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
+-  PORT: z.coerce.number().default(3002),
+-  DATABASE_URL: z.url(),
+-  JWT_SECRET: z.string().min(32),
+-  INTERNAL_JWT_SECRET: z.string().min(32),
+-  REDIS_URL: z.url(),
+-  CORS_ORIGIN: z.string().min(1),
+-  BILLING_SERVICE_URL: z.url(),
+-  AUTH_SERVICE_URL: z.url(),
+-  IA_SERVICE_URL: z.url(),
+-  NOTIFICATION_SERVICE_URL: z.url(),
+-});
++const booleanFromEnv = z.preprocess((value) => {
++  if (typeof value === 'string') {
++    return value.toLowerCase() === 'true';
++  }
++
++  return value;
++}, z.boolean());
++
++const envSchema = z
++  .object({
++    NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
++    PORT: z.coerce.number().default(3002),
++    DATABASE_URL: z.url(),
++    JWT_SECRET: z.string().min(32),
++    INTERNAL_JWT_SECRET: z.string().min(32),
++    REDIS_URL: z.url(),
++    CORS_ORIGIN: z.string().min(1),
++    BILLING_SERVICE_URL: z.url(),
++    AUTH_SERVICE_URL: z.url(),
++    IA_SERVICE_URL: z.url(),
++    NOTIFICATION_SERVICE_URL: z.url(),
++    // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
++    // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
++    // staging/producao desligava o rate limit inteiro, sem nenhum aviso. Agora o
++    // bypass depende deste flag explicito, que este schema recusa combinar com
++    // NODE_ENV=production (ver superRefine abaixo).
++    RATE_LIMIT_DISABLED: booleanFromEnv.default(false),
++  })
++  .superRefine((value, ctx) => {
++    if (value.RATE_LIMIT_DISABLED && value.NODE_ENV === 'production') {
++      ctx.addIssue({
++        code: 'custom',
++        path: ['RATE_LIMIT_DISABLED'],
++        message: 'RATE_LIMIT_DISABLED nao pode ser true quando NODE_ENV=production.',
++      });
++    }
++  });
+ 
+ const parsedEnv = envSchema.safeParse(process.env);
+ 
+ if (!parsedEnv.success) {
+   console.error('Invalid environment variables', parsedEnv.error.format());
+   throw new Error('Invalid environment variables.');
+ }
+ 
+ export const env = parsedEnv.data;
+diff --git a/e2e/README.md b/e2e/README.md
+index 47570e0..0ec4944 100644
+--- a/e2e/README.md
++++ b/e2e/README.md
+@@ -41,37 +41,46 @@ tudo. Suba cada serviço com `podman compose` (nunca `docker-compose`).
+    - `PAYMENT_SUCCESS_URL` igual ao `CHECKOUT_SUCCESS_URL` do `e2e/.env`
+ 
+    `billing-service/docker-compose.yml` declara esses valores em `environment:`
+    (ex.: `PAYMENT_API_KEY: ${PAYMENT_API_KEY:-}`), interpolados a partir do
+    `billing-service/.env` no momento em que o container sobe — não há
+    `env_file:`. Editar o `.env` sozinho não é suficiente: é preciso recriar o
+    container (`--force-recreate`, passo 5) para os novos valores valerem.
+ 4. `ai-service/.env` com `GEMINI_API_KEY` válida (ou Ollama rodando).
+ 5. Suba os serviços com `podman compose`. `--build` garante que a imagem reflete
+    o código atual da branch. Os composes de auth-service, billing-service,
+-   core-finance-service, ai-service e notification-service aceitam a variável
+-   `E2E_NODE_ENV`, que vira `NODE_ENV` dentro do container — sem ela o default é
+-   `production`, que mantém ligados os limites de requisição (3 cadastros por
+-   hora por IP, por exemplo). Em PowerShell, um terminal por serviço:
++   core-finance-service, ai-service, notification-service e wealth-service
++   aceitam duas variáveis: `E2E_NODE_ENV`, que vira `NODE_ENV` dentro do
++   container, e `RATE_LIMIT_DISABLED`, que desliga o rate limit. Sem elas o
++   default é `NODE_ENV=production` e `RATE_LIMIT_DISABLED=false`, que mantêm
++   ligados os limites de requisição (3 cadastros por hora por IP, por exemplo).
++   As duas variáveis precisam ir **juntas** — desde o achado 13 do pentest
++   2026-09-26, o rate limit não desliga mais sozinho quando `NODE_ENV` vale
++   `integration-test`; ele depende só de `RATE_LIMIT_DISABLED` (ver
++   `docs/security/pentest-2026-09-26/A-auth-e-confianca.md`, item 4). Em
++   PowerShell, um terminal por serviço:
+    ```powershell
+    $env:E2E_NODE_ENV='integration-test'
++   $env:RATE_LIMIT_DISABLED='true'
+    podman compose -f auth-service/docker-compose.yml up -d --build --force-recreate
+    ```
+    Repita trocando `auth-service` por `billing-service`, `core-finance-service`,
+-   `ai-service` e `notification-service`. Para `wealth-service` e
+-   `admin-service`, suba com o mesmo comando **sem** `E2E_NODE_ENV` —
+-   `wealth-service` não aceita esse valor e não tem limites de requisição;
+-   `admin-service` só aceita `NODE_ENV=test`, que também desliga o Redis.
++   `ai-service`, `notification-service` e `wealth-service` (este último tem
++   rate limit por rota desde o achado 14b e precisa do mesmo opt-in). Para
++   `admin-service`, suba com o mesmo comando **sem** essas duas variáveis —
++   ele só aceita `NODE_ENV=test`, que desliga Redis e rate limit por um
++   mecanismo separado, não coberto pelo `RATE_LIMIT_DISABLED`.
+ 
+    Confira se o modo pegou:
+    ```powershell
+-   podman exec auth-service printenv NODE_ENV   # deve imprimir integration-test
++   podman exec auth-service printenv NODE_ENV               # deve imprimir integration-test
++   podman exec auth-service printenv RATE_LIMIT_DISABLED     # deve imprimir true
+    ```
+ 
+    Se o `--build` falhar em `npm ci` com `EAI_AGAIN registry.npmjs.org`, é
+    oscilação do DNS da máquina WSL do Podman (`nameserver 10.255.255.254`, com
+    busca do Tailscale): o container anterior continua no ar e basta repetir o
+    comando. Para só recriar sem rebuild, troque `--build` por `--no-build`.
+ 6. admin-service expõe `4001:4001` no host e não passa pelo gateway. Aplique o
+    seed com `podman exec admin-service npm run seed` — o script `seed` do
+    `package.json` (`tsx prisma/seed.ts`) não carrega `.env` (só `npm run dev`
+    faz isso, via `--env-file=.env`), então rodá-lo no host fica sem
+@@ -156,22 +165,24 @@ do ai-service. O histórico completo está em
+ [`docs/e2e-impacto.md`](../docs/e2e-impacto.md).
+ 
+ **Gemini no plano gratuito:** a cota é de 15 requisições por minuto. Rodadas
+ seguidas das jornadas com IA estouram a cota e `POST /ai-insights/generate`
+ responde 500 (sem Ollama local não há fallback). Espere um minuto entre
+ rodadas ou use `--workers=1`.
+ 
+ ## Troubleshooting
+ 
+ - **429 em qualquer rota:** o serviço não subiu com `E2E_NODE_ENV=integration-test`
+-  (o compose usa essa variável para definir o `NODE_ENV` do container). Com o
+-  admin-service, são mais de 5 execuções em 10 minutos. Aguarde.
++  **e** `RATE_LIMIT_DISABLED=true` (as duas variáveis, desde o achado 13 do
++  pentest 2026-09-26 — `NODE_ENV=integration-test` sozinho não desliga mais o
++  rate limit). Com o admin-service, são mais de 5 execuções em 10 minutos.
++  Aguarde.
+ - **Plano não vira PRO (timeout em `esperarPlano`):** o `stripe listen` parou, ou
+   o `PAYMENT_WEBHOOK_SECRET` do billing é de uma execução anterior.
+ - **`paymentsEnabled: false` no primeiro passo do pagamento:** revise o passo 3.
+ - **E-mail não chega:** o `notification-service` está fora do ar, ou
+   `MAILPIT_API_URL` não aponta para `:8025`. A porta 8026 é só da integração
+   isolada do notification-service.
+ - **`categoryId` nulo na importação:** a IA não respondeu. Verifique o ai-service
+   e a chave do Gemini.
+ - **Seletor do Checkout não encontrado:** a página é da Stripe. Rode com
+   `--headed`, abra o trace e ajuste `src/lib/stripe-checkout.ts`.
+diff --git a/e2e/src/global-setup.ts b/e2e/src/global-setup.ts
+index cf54bc9..54b6762 100644
+--- a/e2e/src/global-setup.ts
++++ b/e2e/src/global-setup.ts
+@@ -59,14 +59,17 @@ async function verificarRateLimit(): Promise<void> {
+       body: JSON.stringify({ email: 'preflight@e2e.finwise.test', password: 'x' }),
+     });
+   } catch (erro) {
+     throw new Error(
+       `Nao foi possivel conectar em ${url}: ${(erro as Error).message}. O gateway (:9000) e o auth-service estao no ar?`,
+     );
+   }
+   if (resposta.headers.get('x-ratelimit-limit') !== null) {
+     throw new Error(
+       "POST /auth/login trouxe o header 'x-ratelimit-limit': o rate limit do auth-service esta ligado. " +
+-        'Suba o auth-service com E2E_NODE_ENV=integration-test (veja o README, secao Pre-requisitos) e recrie o container (--force-recreate).',
++        'Suba o auth-service com E2E_NODE_ENV=integration-test E RATE_LIMIT_DISABLED=true (as duas ' +
++        'variaveis — desde o achado 13 do pentest 2026-09-26 o rate limit nao desliga mais sozinho ' +
++        'com NODE_ENV=integration-test; veja o README, secao Pre-requisitos) e recrie o container ' +
++        '(--force-recreate).',
+     );
+   }
+ }
+diff --git a/notification-service/.env.integration b/notification-service/.env.integration
+index b6f56a2..00f94ce 100644
+--- a/notification-service/.env.integration
++++ b/notification-service/.env.integration
+@@ -1,14 +1,15 @@
+ # Fonte unica das variaveis dos testes de integracao.
+ # Consumido por: scripts/test-integration-podman.js (local) e .github/workflows/ci.yml (CI).
+ INTEGRATION_EXTERNAL_SERVICES=true
+ NODE_ENV=integration-test
++RATE_LIMIT_DISABLED=true
+ DATABASE_URL=postgresql://postgres:postgres@localhost:5434/notification_integration?schema=public
+ REDIS_URL=redis://localhost:6381
+ INTERNAL_JWT_SECRET=integration-internal-jwt-secret-0123456789ab
+ CORS_ORIGIN=*
+ SMTP_HOST=localhost
+ SMTP_PORT=1026
+ SMTP_SECURE=false
+ SMTP_USER=
+ SMTP_PASS=
+ SMTP_FROM=FinWise <no-reply@finwise.local>
+diff --git a/notification-service/docker-compose.yml b/notification-service/docker-compose.yml
+index 41541e6..bba3619 100644
+--- a/notification-service/docker-compose.yml
++++ b/notification-service/docker-compose.yml
+@@ -1,20 +1,24 @@
+ services:
+   notification-service:
+     build:
+       context: .
+       dockerfile: Dockerfile
+     container_name: notification-service
+     ports:
+       - '3006:3006'
+     environment:
+       NODE_ENV: ${E2E_NODE_ENV:-production}
++      # Achado 13 (pentest 2026-09-26): antes o rate limit desligava sozinho quando
++      # NODE_ENV=integration-test; agora depende deste flag explicito, que so deve
++      # ir junto de E2E_NODE_ENV=integration-test (ver e2e/README.md).
++      RATE_LIMIT_DISABLED: ${RATE_LIMIT_DISABLED:-false}
+       PORT: 3006
+       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/notification_db
+       INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
+       REDIS_URL: redis://financas-redis:6379
+       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080,http://localhost:8081}
+       # Default aponta para o Mailpit da infra compartilhada (docker/docker-compose.yml) —
+       # sobrescreva via .env para usar um SMTP real (ex.: SendGrid) em vez do catcher local.
+       SMTP_HOST: ${SMTP_HOST:-financas-mailpit}
+       SMTP_PORT: ${SMTP_PORT:-1025}
+       SMTP_SECURE: ${SMTP_SECURE:-false}
+diff --git a/notification-service/scripts/test-integration-podman.sh b/notification-service/scripts/test-integration-podman.sh
+index 5765ed7..aabef7a 100644
+--- a/notification-service/scripts/test-integration-podman.sh
++++ b/notification-service/scripts/test-integration-podman.sh
+@@ -7,20 +7,21 @@ COMPOSE_FILE="podman-compose.integration.yml"
+ cleanup() {
+   podman compose -f "$COMPOSE_FILE" down -v >/dev/null 2>&1 || true
+ }
+ trap cleanup EXIT
+ 
+ echo "[integration] subindo Postgres/Redis/Mailpit via Podman..."
+ podman compose -f "$COMPOSE_FILE" up -d --wait
+ 
+ export INTEGRATION_EXTERNAL_SERVICES=true
+ export NODE_ENV=integration-test
++export RATE_LIMIT_DISABLED=true
+ export DATABASE_URL="postgresql://postgres:postgres@localhost:5434/notification_integration?schema=public"
+ export REDIS_URL="redis://localhost:6381"
+ export INTERNAL_JWT_SECRET="integration-internal-jwt-secret-0123456789ab"
+ export CORS_ORIGIN="*"
+ export SMTP_HOST="localhost"
+ export SMTP_PORT="1026"
+ export SMTP_SECURE="false"
+ export SMTP_USER=""
+ export SMTP_PASS=""
+ export SMTP_FROM="FinWise <no-reply@finwise.local>"
+diff --git a/notification-service/src/app.ts b/notification-service/src/app.ts
+index ebc8792..ed91f35 100644
+--- a/notification-service/src/app.ts
++++ b/notification-service/src/app.ts
+@@ -48,21 +48,23 @@ app.register(helmet);
+ 
+ const corsOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);
+ 
+ app.register(cors, {
+   origin: corsOrigins.includes('*') ? true : corsOrigins,
+   methods: ['GET', 'POST', 'OPTIONS'],
+ });
+ 
+ app.register(rateLimit, {
+   global: false,
+-  allowList: env.NODE_ENV === 'integration-test' ? () => true : undefined,
++  // Achado 13 (pentest 2026-09-26): o bypass so depende deste flag explicito, nunca
++  // de NODE_ENV diretamente (ver src/config/env.ts).
++  allowList: env.RATE_LIMIT_DISABLED ? () => true : undefined,
+ });
+ 
+ app.register(swagger, {
+   openapi: {
+     openapi: '3.0.3',
+     info: {
+       title: 'FinWise Notification Service',
+       description: 'Servico interno de notificacoes por e-mail, SMS, WhatsApp e push.',
+       version: '1.0.0',
+     },
+diff --git a/notification-service/src/config/env.test.ts b/notification-service/src/config/env.test.ts
+index 52fe728..ab17113 100644
+--- a/notification-service/src/config/env.test.ts
++++ b/notification-service/src/config/env.test.ts
+@@ -112,10 +112,32 @@ describe('env (Twilio/SMS/WhatsApp flags)', () => {
+ 
+   it('fails when SMS_ENABLED=true with only partial Twilio credentials', () => {
+     expectEnvToThrowWith({
+       SMS_ENABLED: 'true',
+       TWILIO_ACCOUNT_SID: 'AC123',
+       TWILIO_AUTH_TOKEN: '',
+       TWILIO_SMS_FROM: '',
+     });
+   });
+ });
++
++describe('env (RATE_LIMIT_DISABLED — achado 13)', () => {
++  it('defaults to false when unset', () => {
++    const env = loadEnvWith({});
++    expect(env.RATE_LIMIT_DISABLED).toBe(false);
++  });
++
++  it('accepts RATE_LIMIT_DISABLED=true outside production', () => {
++    const env = loadEnvWith({ NODE_ENV: 'integration-test', RATE_LIMIT_DISABLED: 'true' });
++    expect(env.RATE_LIMIT_DISABLED).toBe(true);
++  });
++
++  it('refuses to boot when RATE_LIMIT_DISABLED=true with NODE_ENV=production', () => {
++    expectEnvToThrowWith({ NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'true' });
++  });
++
++  it('allows NODE_ENV=production when RATE_LIMIT_DISABLED is false', () => {
++    const env = loadEnvWith({ NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'false' });
++    expect(env.NODE_ENV).toBe('production');
++    expect(env.RATE_LIMIT_DISABLED).toBe(false);
++  });
++});
+diff --git a/notification-service/src/config/env.ts b/notification-service/src/config/env.ts
+index b0267f9..0ea30b6 100644
+--- a/notification-service/src/config/env.ts
++++ b/notification-service/src/config/env.ts
+@@ -26,20 +26,26 @@ const envSchema = z.object({
+   SMTP_FROM: z.string().min(1),
+   NOTIFICATION_WORKERS_ENABLED: booleanFromEnv.default(true),
+   NOTIFICATION_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
+   TWILIO_API_BASE_URL: z.url().default('https://api.twilio.com'),
+   TWILIO_ACCOUNT_SID: z.string().default(''),
+   TWILIO_AUTH_TOKEN: z.string().default(''),
+   TWILIO_SMS_FROM: z.string().default(''),
+   TWILIO_WHATSAPP_FROM: z.string().default(''),
+   SMS_ENABLED: booleanFromEnv.default(false),
+   WHATSAPP_ENABLED: booleanFromEnv.default(false),
++  // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
++  // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
++  // staging/producao desligava o rate limit inteiro, sem nenhum aviso. Agora o
++  // bypass depende deste flag explicito, que este schema recusa combinar com
++  // NODE_ENV=production (ver superRefine abaixo).
++  RATE_LIMIT_DISABLED: booleanFromEnv.default(false),
+ }).superRefine((data, ctx) => {
+   if (data.SMS_ENABLED) {
+     if (!data.TWILIO_ACCOUNT_SID) {
+       ctx.addIssue({
+         code: 'custom',
+         path: ['TWILIO_ACCOUNT_SID'],
+         message: 'TWILIO_ACCOUNT_SID e obrigatorio quando SMS_ENABLED=true.',
+       });
+     }
+     if (!data.TWILIO_AUTH_TOKEN) {
+@@ -74,20 +80,28 @@ const envSchema = z.object({
+       });
+     }
+     if (!data.TWILIO_WHATSAPP_FROM) {
+       ctx.addIssue({
+         code: 'custom',
+         path: ['TWILIO_WHATSAPP_FROM'],
+         message: 'TWILIO_WHATSAPP_FROM e obrigatorio quando WHATSAPP_ENABLED=true.',
+       });
+     }
+   }
++
++  if (data.RATE_LIMIT_DISABLED && data.NODE_ENV === 'production') {
++    ctx.addIssue({
++      code: 'custom',
++      path: ['RATE_LIMIT_DISABLED'],
++      message: 'RATE_LIMIT_DISABLED nao pode ser true quando NODE_ENV=production.',
++    });
++  }
+ });
+ 
+ const parsedEnv = envSchema.safeParse(process.env);
+ 
+ if (!parsedEnv.success) {
+   console.error('Invalid environment variables', parsedEnv.error.format());
+   throw new Error('Invalid environment variables.');
+ }
+ 
+ export const env = parsedEnv.data;
+diff --git a/wealth-service/.env.integration b/wealth-service/.env.integration
+index 37338bd..cc2d508 100644
+--- a/wealth-service/.env.integration
++++ b/wealth-service/.env.integration
+@@ -1,10 +1,11 @@
+ # Fonte unica das variaveis dos testes de integracao.
+ # Consumido por: scripts/test-integration-podman.sh (local) e .github/workflows/ci.yml (CI).
+ INTEGRATION_EXTERNAL_SERVICES=true
+ NODE_ENV=integration-test
++RATE_LIMIT_DISABLED=true
+ DATABASE_URL=postgresql://postgres:postgres@localhost:5433/wealth_integration?schema=public
+ REDIS_URL=redis://localhost:6380
+ JWT_SECRET=integration-jwt-secret-0123456789abcdef
+ CORS_ORIGIN=*
+ BILLING_SERVICE_URL=http://localhost:8088
+ INTERNAL_JWT_SECRET=integration-internal-jwt-secret-0123456789ab
+diff --git a/wealth-service/docker-compose.yml b/wealth-service/docker-compose.yml
+index 57bbb28..5d60ad4 100644
+--- a/wealth-service/docker-compose.yml
++++ b/wealth-service/docker-compose.yml
+@@ -1,20 +1,26 @@
+ services:
+   wealth-service:
+     build:
+       context: .
+       dockerfile: Dockerfile
+     container_name: wealth-service
+     ports:
+       - '3005:3005'
+     environment:
+-      NODE_ENV: production
++      NODE_ENV: ${E2E_NODE_ENV:-production}
++      # Achado 13 (pentest 2026-09-26): antes o rate limit desligava sozinho quando
++      # NODE_ENV=integration-test; agora depende deste flag explicito, que so deve
++      # ir junto de E2E_NODE_ENV=integration-test (ver e2e/README.md). Desde o
++      # achado 14b (commit 2f680e5) este servico tem rate limit por rota (60/min),
++      # entao o E2E dele precisa do mesmo opt-in dos demais servicos.
++      RATE_LIMIT_DISABLED: ${RATE_LIMIT_DISABLED:-false}
+       PORT: 3005
+       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/wealth_db
+       REDIS_URL: redis://financas-redis:6379
+       JWT_SECRET: ${JWT_SECRET}
+       CORS_ORIGIN: ${CORS_ORIGIN:-*}
+       INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
+       BILLING_SERVICE_URL: http://host.docker.internal:3003
+     extra_hosts:
+       - "host.docker.internal:host-gateway"
+     restart: unless-stopped
+diff --git a/wealth-service/scripts/test-integration-podman.cmd b/wealth-service/scripts/test-integration-podman.cmd
+index 3c77a23..14d96d4 100644
+--- a/wealth-service/scripts/test-integration-podman.cmd
++++ b/wealth-service/scripts/test-integration-podman.cmd
+@@ -1,18 +1,19 @@
+ @echo off
+ setlocal
+ set COMPOSE_FILE=podman-compose.integration.yml
+ 
+ podman compose -f %COMPOSE_FILE% up -d --wait || goto :down
+ 
+ set INTEGRATION_EXTERNAL_SERVICES=true
+-set NODE_ENV=test
++set NODE_ENV=integration-test
++set RATE_LIMIT_DISABLED=true
+ set DATABASE_URL=postgresql://postgres:postgres@localhost:5433/wealth_integration?schema=public
+ set JWT_SECRET=integration-jwt-secret-0123456789abcdef
+ set CORS_ORIGIN=*
+ set BILLING_SERVICE_URL=http://localhost:8088
+ set INTERNAL_JWT_SECRET=integration-internal-jwt-secret-0123456789ab
+ 
+ call npx prisma migrate deploy
+ call npx jest --config jest.integration.config.js --runInBand %*
+ set EXITCODE=%ERRORLEVEL%
+ 
+diff --git a/wealth-service/src/app.ts b/wealth-service/src/app.ts
+index 727ca73..e8a1456 100644
+--- a/wealth-service/src/app.ts
++++ b/wealth-service/src/app.ts
+@@ -65,23 +65,23 @@ const corsOrigins = env.CORS_ORIGIN.split(',')
+   .map((origin) => origin.trim())
+   .filter(Boolean);
+ 
+ app.register(cors, {
+   origin: corsOrigins.includes('*') ? true : corsOrigins,
+   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+ });
+ 
+ app.register(rateLimit, {
+   global: false,
+-  // Em testes de integração, desativamos o rate limit para não bloquear a suíte
+-  // (mesmo mecanismo de core-finance-service e billing-service).
+-  allowList: env.NODE_ENV === 'integration-test' ? () => true : undefined,
++  // Achado 13 (pentest 2026-09-26): o bypass so depende deste flag explicito, nunca
++  // de NODE_ENV diretamente (ver src/config/env.ts).
++  allowList: env.RATE_LIMIT_DISABLED ? () => true : undefined,
+ });
+ 
+ app.register(swagger, {
+   openapi: {
+     openapi: '3.0.3',
+     info: {
+       title: 'FinWise Wealth Service',
+       version: '1.0.0',
+       description: 'Serviço de patrimônio: investimentos, financiamentos e instituições.',
+     },
+diff --git a/wealth-service/src/config/env.test.ts b/wealth-service/src/config/env.test.ts
+index f070c1b..28121df 100644
+--- a/wealth-service/src/config/env.test.ts
++++ b/wealth-service/src/config/env.test.ts
+@@ -38,11 +38,62 @@ describe('env config', () => {
+     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+ 
+     expect(() => {
+       jest.isolateModules(() => {
+         require('./env');
+       });
+     }).toThrow('Invalid environment variables.');
+ 
+     errorSpy.mockRestore();
+   });
++
++  describe('RATE_LIMIT_DISABLED (achado 13)', () => {
++    it('defaults to false when unset', () => {
++      process.env = { ...originalEnv };
++      delete process.env.RATE_LIMIT_DISABLED;
++
++      let envModule: typeof import('./env');
++      jest.isolateModules(() => {
++        envModule = require('./env');
++      });
++
++      expect(envModule!.env.RATE_LIMIT_DISABLED).toBe(false);
++    });
++
++    it('accepts RATE_LIMIT_DISABLED=true outside production', () => {
++      process.env = { ...originalEnv, NODE_ENV: 'integration-test', RATE_LIMIT_DISABLED: 'true' };
++
++      let envModule: typeof import('./env');
++      jest.isolateModules(() => {
++        envModule = require('./env');
++      });
++
++      expect(envModule!.env.RATE_LIMIT_DISABLED).toBe(true);
++    });
++
++    it('refuses to boot when RATE_LIMIT_DISABLED=true with NODE_ENV=production', () => {
++      process.env = { ...originalEnv, NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'true' };
++
++      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
++
++      expect(() => {
++        jest.isolateModules(() => {
++          require('./env');
++        });
++      }).toThrow('Invalid environment variables.');
++
++      errorSpy.mockRestore();
++    });
++
++    it('allows NODE_ENV=production when RATE_LIMIT_DISABLED is false', () => {
++      process.env = { ...originalEnv, NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'false' };
++
++      let envModule: typeof import('./env');
++      jest.isolateModules(() => {
++        envModule = require('./env');
++      });
++
++      expect(envModule!.env.NODE_ENV).toBe('production');
++      expect(envModule!.env.RATE_LIMIT_DISABLED).toBe(false);
++    });
++  });
+ });
+diff --git a/wealth-service/src/config/env.ts b/wealth-service/src/config/env.ts
+index a639b25..3926eda 100644
+--- a/wealth-service/src/config/env.ts
++++ b/wealth-service/src/config/env.ts
+@@ -1,32 +1,56 @@
+ import dotenv from 'dotenv';
+ import { z } from 'zod';
+ 
+ dotenv.config({ quiet: true });
+ 
+-const envSchema = z.object({
+-  // 'integration-test': suite de integração via Podman/WireMock (ver
+-  // scripts/test-integration-podman.sh); desativa o allowList do rate limit
+-  // abaixo em src/app.ts, mesmo mecanismo já usado em core-finance-service e
+-  // billing-service (achado 14b do pentest 2026-09-26).
+-  NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
+-  PORT: z.coerce.number().default(3005),
+-  DATABASE_URL: z.url(),
+-  JWT_SECRET: z.string().min(32),
+-  CORS_ORIGIN: z.string().min(1),
+-  // Visao familiar: consulta os integrantes do grupo no billing-service.
+-  BILLING_SERVICE_URL: z.url(),
+-  INTERNAL_JWT_SECRET: z.string().min(32),
+-  // Achado 7 (pentest 2026-09-26): consulta a marca de revogacao gravada pelo
+-  // auth-service em DELETE /me. Redis compartilhado com os demais servicos
+-  // (ver docker/docker-compose.prod.yml, rede `backend`).
+-  REDIS_URL: z.url(),
+-});
++const booleanFromEnv = z.preprocess((value) => {
++  if (typeof value === 'string') {
++    return value.toLowerCase() === 'true';
++  }
++
++  return value;
++}, z.boolean());
++
++const envSchema = z
++  .object({
++    // 'integration-test': suite de integração via Podman/WireMock (ver
++    // scripts/test-integration-podman.sh); desativa o allowList do rate limit
++    // abaixo em src/app.ts, mesmo mecanismo já usado em core-finance-service e
++    // billing-service (achado 14b do pentest 2026-09-26).
++    NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
++    PORT: z.coerce.number().default(3005),
++    DATABASE_URL: z.url(),
++    JWT_SECRET: z.string().min(32),
++    CORS_ORIGIN: z.string().min(1),
++    // Visao familiar: consulta os integrantes do grupo no billing-service.
++    BILLING_SERVICE_URL: z.url(),
++    INTERNAL_JWT_SECRET: z.string().min(32),
++    // Achado 7 (pentest 2026-09-26): consulta a marca de revogacao gravada pelo
++    // auth-service em DELETE /me. Redis compartilhado com os demais servicos
++    // (ver docker/docker-compose.prod.yml, rede `backend`).
++    REDIS_URL: z.url(),
++    // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
++    // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
++    // staging/producao desligava o rate limit inteiro, sem nenhum aviso. Agora o
++    // bypass depende deste flag explicito, que este schema recusa combinar com
++    // NODE_ENV=production (ver superRefine abaixo).
++    RATE_LIMIT_DISABLED: booleanFromEnv.default(false),
++  })
++  .superRefine((value, ctx) => {
++    if (value.RATE_LIMIT_DISABLED && value.NODE_ENV === 'production') {
++      ctx.addIssue({
++        code: 'custom',
++        path: ['RATE_LIMIT_DISABLED'],
++        message: 'RATE_LIMIT_DISABLED nao pode ser true quando NODE_ENV=production.',
++      });
++    }
++  });
+ 
+ const parsed = envSchema.safeParse(process.env);
+ 
+ if (!parsed.success) {
+   console.error('Invalid environment variables', parsed.error.format());
+   throw new Error('Invalid environment variables.');
+ }
+ 
+ export const env = parsed.data;

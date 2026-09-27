@@ -7,9 +7,13 @@ jest.mock('./modules/notifications/notifications.service', () => ({
 
 import { app } from './app';
 import { notificationService } from './modules/notifications/notifications.service';
-import { signInternalToken } from './lib/internal-jwt';
+import { internalServiceHeader } from './test/integration/helpers/auth';
 
-const validServiceHeader = { 'x-service-token': signInternalToken('notification-service') };
+// core-finance-service e um dos emissores reais permitidos em /internal/notifications
+// (ver notifications.routes.ts). Antes, este header era autoassinado como
+// 'notification-service' — um emissor que nunca chama a si mesmo em producao —,
+// o que só funcionava por o guard de allowlist ainda não existir.
+const validServiceHeader = internalServiceHeader('core-finance-service');
 
 // Nenhuma rota atual do servico aceita corpo opcional (o unico POST exige schema com campos
 // obrigatorios), mas o parser e uma configuracao da app inteira: uma rota de teste basta pra
@@ -37,6 +41,27 @@ describe('app routes', () => {
     });
 
     expect(response.statusCode).toBe(401);
+  });
+
+  it('rejects an issuer outside the allowlist (403) even with a valid internal JWT', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/internal/notifications',
+      headers: internalServiceHeader('ai-service'),
+      payload: { channel: 'EMAIL', recipient: 'user@test.com', subject: 'Hi', body: 'Body' },
+    });
+
+    expect(response.statusCode).toBe(403);
+  });
+
+  it('rejects GET notification status from an issuer outside the allowlist (403)', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/internal/notifications/35c8ac1f-455d-4bf4-8d69-5c0f8cb28484',
+      headers: internalServiceHeader('ai-service'),
+    });
+
+    expect(response.statusCode).toBe(403);
   });
 
   it('queues a valid notification request', async () => {

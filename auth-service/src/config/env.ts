@@ -3,19 +3,45 @@ import { z } from 'zod';
 
 dotenv.config({ quiet: true });
 
-export const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
-  PORT: z.coerce.number().default(3001),
-  DATABASE_URL: z.url(),
-  BILLING_SERVICE_URL: z.url(),
-  CORE_FINANCE_SERVICE_URL: z.url(),
-  NOTIFICATION_SERVICE_URL: z.url(),
-  JWT_SECRET: z.string().min(32),
-  INTERNAL_JWT_SECRET: z.string().min(32),
-  REDIS_URL: z.url(),
-  CORS_ORIGIN: z.string().min(1),
-  EXPORT_DIR: z.string().optional(),
-});
+const booleanFromEnv = z.preprocess((value) => {
+  if (typeof value === 'string') {
+    return value.toLowerCase() === 'true';
+  }
+
+  return value;
+}, z.boolean());
+
+export const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
+    PORT: z.coerce.number().default(3001),
+    DATABASE_URL: z.url(),
+    BILLING_SERVICE_URL: z.url(),
+    CORE_FINANCE_SERVICE_URL: z.url(),
+    NOTIFICATION_SERVICE_URL: z.url(),
+    JWT_SECRET: z.string().min(32),
+    INTERNAL_JWT_SECRET: z.string().min(32),
+    REDIS_URL: z.url(),
+    CORS_ORIGIN: z.string().min(1),
+    EXPORT_DIR: z.string().optional(),
+    // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
+    // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
+    // staging/producao desligava o rate limit inteiro, sem nenhum aviso (foi o que
+    // aconteceu no container local do pentest). Agora o bypass depende deste flag
+    // explicito, default false, que este schema recusa combinar com NODE_ENV=production
+    // (ver superRefine abaixo). Os composes de integracao/E2E setam este flag junto de
+    // NODE_ENV=integration-test; producao nunca herda nenhum dos dois.
+    RATE_LIMIT_DISABLED: booleanFromEnv.default(false),
+  })
+  .superRefine((value, ctx) => {
+    if (value.RATE_LIMIT_DISABLED && value.NODE_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RATE_LIMIT_DISABLED'],
+        message: 'RATE_LIMIT_DISABLED nao pode ser true quando NODE_ENV=production.',
+      });
+    }
+  });
 
 const parsedEnv = envSchema.safeParse(process.env);
 

@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
+import { assertCategoryOwnedBy } from '../../lib/category-ownership';
 import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { prisma } from '../../lib/prisma';
@@ -51,6 +52,8 @@ export class BudgetService {
       sharedWithFamily?: boolean;
     },
   ): Promise<MappedBudget | LimitReachedResult> {
+    await assertCategoryOwnedBy(userId, [data.categoryId]);
+
     const now = new Date();
     const budgetMonth = data.month ?? now.getMonth() + 1;
     const budgetYear = data.year ?? now.getFullYear();

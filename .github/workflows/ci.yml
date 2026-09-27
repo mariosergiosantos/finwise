@@ -264,7 +264,7 @@ jobs:
           - service: wealth-service
             pg_port: '5433'
             pg_db: wealth_integration
-            redis_port: ''          # wealth-service não usa Redis
+            redis_port: '6380'
           - service: notification-service
             pg_port: '5434'
             pg_db: notification_integration

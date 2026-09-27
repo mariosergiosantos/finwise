@@ -85,6 +85,47 @@ describe('Jornada: CRUD de categoria customizada', () => {
     expect(await prisma.category.count({ where: { id } })).toBe(0);
   });
 
+  it('rejeita criacao com parentId de categoria privada de outro usuario (IDOR)', async () => {
+    const owner = makeUser(app);
+    const intruder = makeUser(app);
+    const privateCategory = await prisma.category.create({
+      data: { name: 'Categoria Privada do Dono', userId: owner.userId, isSystem: false },
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/categories',
+      headers: authHeader(intruder.token),
+      payload: { name: 'Filha invasora', parentId: privateCategory.id },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(await prisma.category.count({ where: { userId: intruder.userId } })).toBe(0);
+  });
+
+  it('aceita criacao com parentId de categoria de sistema ou propria do usuario', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const ownParent = await prisma.category.create({
+      data: { name: 'Meu Pai', userId: user.userId, isSystem: false },
+    });
+
+    const withSystemParent = await app.inject({
+      method: 'POST',
+      url: '/categories',
+      headers: authHeader(user.token),
+      payload: { name: 'Filha de sistema', parentId: cats.parentId },
+    });
+    expect(withSystemParent.statusCode).toBe(201);
+
+    const withOwnParent = await app.inject({
+      method: 'POST',
+      url: '/categories',
+      headers: authHeader(user.token),
+      payload: { name: 'Filha propria', parentId: ownParent.id },
+    });
+    expect(withOwnParent.statusCode).toBe(201);
+  });
+
   it('rejeita exclusao de categoria de sistema (403)', async () => {
     const cats = await seedSystemCategories(prisma);
     const user = makeUser(app);

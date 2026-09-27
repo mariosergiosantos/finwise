@@ -6,6 +6,7 @@ podman compose -f %COMPOSE_FILE% up -d --wait || goto :down
 
 set INTEGRATION_EXTERNAL_SERVICES=true
 set NODE_ENV=integration-test
+set RATE_LIMIT_DISABLED=true
 set DATABASE_URL=postgresql://postgres:postgres@localhost:5433/core_finance_integration?schema=public
 set REDIS_URL=redis://localhost:6380
 set BILLING_SERVICE_URL=http://localhost:8088

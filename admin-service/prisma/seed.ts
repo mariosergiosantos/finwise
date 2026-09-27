@@ -2,14 +2,23 @@ import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma-admin';
 import bcrypt from 'bcrypt';
+import {
+  assertAdminSeedCredentialsAllowed,
+  DEFAULT_ADMIN_SEED_EMAIL,
+  DEFAULT_ADMIN_SEED_PASSWORD,
+} from '../src/lib/admin-seed-guard';
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
-  const email = process.env.ADMIN_SEED_EMAIL ?? 'admin@finwise.local';
-  const password = process.env.ADMIN_SEED_PASSWORD ?? 'Admin@123456';
+  const email = process.env.ADMIN_SEED_EMAIL ?? DEFAULT_ADMIN_SEED_EMAIL;
+  const password = process.env.ADMIN_SEED_PASSWORD ?? DEFAULT_ADMIN_SEED_PASSWORD;
+
+  // Achado 1 do pentest 2026-09-26: recusa (lança, saída != 0 via .catch abaixo)
+  // criar o admin com as credenciais públicas padrão em NODE_ENV=production.
+  assertAdminSeedCredentialsAllowed({ nodeEnv: process.env.NODE_ENV, email, password });
 
   const existing = await prisma.adminUser.findUnique({ where: { email } });
   if (existing) {

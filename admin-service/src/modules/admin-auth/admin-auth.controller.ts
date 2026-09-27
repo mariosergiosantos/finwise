@@ -1,30 +1,72 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
-import { adminAuthService } from './admin-auth.service';
+import { adminAuthService, InvalidAdminCredentialsError } from './admin-auth.service';
 import { LoginInput } from './admin-auth.schema';
 import { AdminJwtPayload } from '../../middlewares/verify-admin-jwt';
+import { env } from '../../config/env';
+import { isAdminLoginLocked, registerAdminLoginFailure, clearAdminLoginFailures } from '../../lib/login-lockout';
 
-const COOKIE_OPTIONS = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: 'lax' as const,
-  path: '/admin/auth',
-  maxAge: 7 * 24 * 60 * 60,
-};
+/**
+ * Achado 14a do pentest 2026-09-26: o `maxAge` do cookie de refresh estava
+ * hardcoded em 7 dias, enquanto o TTL real do refresh token no Redis
+ * (issueRefreshToken, admin-auth.service.ts) usa `ADMIN_REFRESH_TOKEN_TTL_DAYS`
+ * (default 30). O cookie expirava antes do token no Redis, mas os dois podiam
+ * divergir livremente em qualquer mudanca futura do env. Deriva-se o maxAge do
+ * mesmo env em uma funcao (nao uma constante de modulo) para refletir o valor
+ * atual do env a cada resposta.
+ */
+function cookieOptions(): {
+  httpOnly: true;
+  secure: boolean;
+  sameSite: 'lax';
+  path: string;
+  maxAge: number;
+} {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/admin/auth',
+    maxAge: env.ADMIN_REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60,
+  };
+}
 
 export class AdminAuthController {
   async login(request: FastifyRequest<{ Body: LoginInput }>, reply: FastifyReply): Promise<void> {
     const { email, password } = request.body;
     const ipAddress = request.ip ?? undefined;
+    const normalizedEmail = email.trim().toLowerCase();
 
-    const result = await adminAuthService.login(
-      email,
-      password,
-      (payload, opts) => reply.jwtSign(payload, opts ?? { expiresIn: '8h' }),
-      ipAddress,
-    );
+    // Achado 13 (pentest 2026-09-26): o rate limit de /admin/auth/login e por IP;
+    // sem um contador por conta, um invasor distribuido (varios IPs) tenta senhas
+    // ilimitadas contra a mesma conta de admin. A trava por conta e checada antes
+    // de tocar no service (banco/bcrypt).
+    const lockedForSeconds = await isAdminLoginLocked(normalizedEmail);
+    if (lockedForSeconds !== null) {
+      reply.header('Retry-After', String(lockedForSeconds));
+      reply.status(429).send({ message: 'Muitas tentativas. Tente novamente mais tarde.' });
+      return;
+    }
 
-    reply.setCookie('admin_refresh_token', result.refreshToken, COOKIE_OPTIONS);
-    reply.status(200).send({ accessToken: result.accessToken, admin: result.admin });
+    try {
+      const result = await adminAuthService.login(
+        email,
+        password,
+        (payload, opts) => reply.jwtSign(payload, opts ?? { expiresIn: '8h' }),
+        ipAddress,
+      );
+
+      await clearAdminLoginFailures(normalizedEmail);
+      reply.setCookie('admin_refresh_token', result.refreshToken, cookieOptions());
+      reply.status(200).send({ accessToken: result.accessToken, admin: result.admin });
+    } catch (error) {
+      // Ruling P11: so conta para a trava por conta quando a credencial em si
+      // era invalida — um erro de infra depois da senha correta (Prisma,
+      // Redis, auditoria) nao deve travar a conta do admin.
+      if (error instanceof InvalidAdminCredentialsError) {
+        await registerAdminLoginFailure(normalizedEmail);
+      }
+      throw error;
+    }
   }
 
   async refresh(request: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -40,7 +82,7 @@ export class AdminAuthController {
       (token) => request.server.jwt.verify(token),
     );
 
-    reply.setCookie('admin_refresh_token', result.refreshToken, COOKIE_OPTIONS);
+    reply.setCookie('admin_refresh_token', result.refreshToken, cookieOptions());
     reply.status(200).send({ accessToken: result.accessToken });
   }
 
@@ -55,7 +97,7 @@ export class AdminAuthController {
     if (refreshToken) {
       await adminAuthService.logout(refreshToken, (token) => request.server.jwt.verify(token));
     }
-    reply.clearCookie('admin_refresh_token', { path: COOKIE_OPTIONS.path });
+    reply.clearCookie('admin_refresh_token', { path: cookieOptions().path });
     reply.status(200).send({ message: 'Logout realizado' });
   }
 }

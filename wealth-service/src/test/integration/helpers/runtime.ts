@@ -21,10 +21,16 @@ export async function startIntegrationRuntime(): Promise<IntegrationRuntime> {
   }
 
   jest.resetModules();
-  const [{ app }, { prisma }] = await Promise.all([
+  const [{ app }, { prisma }, { redis }] = await Promise.all([
     import('../../../app'),
     import('../../../lib/prisma'),
+    import('../../../lib/redis'),
   ]);
+
+  // ioredis com lazyConnect: garante conexao antes do primeiro flushdb.
+  await redis.connect().catch(() => {
+    // ja conectado
+  });
 
   await app.ready();
   runtime = { app, prisma };
@@ -41,12 +47,26 @@ export async function resetIntegrationDatabase(prisma: PrismaClient): Promise<vo
     prisma.investment.deleteMany(),
     prisma.financing.deleteMany(),
   ]);
+
+  try {
+    const { redis } = await import('../../../lib/redis');
+    await redis.flushdb();
+  } catch {
+    // Redis pode nao estar inicializado se o app falhou ao importar.
+  }
 }
 
 export async function stopIntegrationRuntime(): Promise<void> {
   if (!runtime) return;
   const { app, prisma } = runtime;
   runtime = null;
+
+  try {
+    const { redis } = await import('../../../lib/redis');
+    redis.disconnect();
+  } catch {
+    // ignore
+  }
 
   await prisma.$disconnect();
   await app.close();

@@ -18,6 +18,7 @@ import {
 import { env } from './config/env';
 import { setLogger } from './lib/logger-instance';
 import { redis } from './lib/redis';
+import { isUserRevoked } from './lib/token-revocation';
 import { logContextPlugin } from './middlewares/log-context';
 import { requestLoggerPlugin } from './middlewares/request-logger';
 import { billingRoutes } from './modules/billing/billing.routes';
@@ -64,14 +65,31 @@ app.register(jwt, {
   sign: { expiresIn: '15m' },
 });
 
+// Achado 7 (pentest 2026-09-26): passa a lista direto para @fastify/cors, sem
+// reimplementar o wildcard manualmente com `origin: true` (que ecoa qualquer
+// Origin recebido). @fastify/cors ja trata "*" dentro do array como global;
+// `src/config/env.ts` recusa o boot se CORS_ORIGIN incluir "*" em producao,
+// forcando uma allowlist explicita ali. /webhooks/payments nao e afetado: e
+// uma chamada server-to-server do gateway de pagamento, sem header Origin, e
+// o CORS so se aplica a requisicoes de navegador.
 const corsOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);
 
 app.decorate('authenticate', async (request: any, reply: any) => {
   try {
     await request.jwtVerify();
     const decoded = request.user as any;
+    const sub = decoded.sub || decoded.id;
+
+    // Achado 7 do pentest 2026-09-26 (extensão, fase 4c): rejeita access tokens
+    // de contas soft-deletadas (mesma marca `revoked_user:{userId}` checada em
+    // core-finance-service, wealth-service e ai-service).
+    if (await isUserRevoked(sub)) {
+      reply.status(401).send({ message: 'Unauthorized' });
+      return;
+    }
+
     request.user = {
-      sub: decoded.sub || decoded.id,
+      sub,
       email: decoded.email,
       planType: decoded.planType,
     };
@@ -81,14 +99,15 @@ app.decorate('authenticate', async (request: any, reply: any) => {
 });
 
 app.register(cors, {
-  origin: corsOrigins.includes('*') ? true : corsOrigins,
+  origin: corsOrigins,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
 });
 
 app.register(rateLimit, {
   global: false,
-  // Em testes de integração, desativamos o rate limit para não bloquear a suíte.
-  allowList: env.NODE_ENV === 'integration-test' ? () => true : undefined,
+  // Achado 13 (pentest 2026-09-26): o bypass so depende deste flag explicito, nunca
+  // de NODE_ENV diretamente (ver src/config/env.ts).
+  allowList: env.RATE_LIMIT_DISABLED ? () => true : undefined,
 });
 
 app.register(swagger, {

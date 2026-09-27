@@ -7,6 +7,8 @@ let app: FastifyInstance;
 let prisma: PrismaClient;
 
 const serviceHeader = internalServiceHeader('core-finance-service');
+// by-email so e chamado, na producao, por billing-service e admin-service.
+const byEmailServiceHeader = internalServiceHeader('billing-service');
 
 beforeAll(async () => {
   ({ app, prisma } = await startIntegrationRuntime());
@@ -26,7 +28,7 @@ describe('Jornada: endpoints internos com service token', () => {
     const res = await app.inject({
       method: 'GET',
       url: `/internal/users/by-email?email=${encodeURIComponent(user.email)}`,
-      headers: serviceHeader,
+      headers: byEmailServiceHeader,
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ id: user.userId, email: user.email });

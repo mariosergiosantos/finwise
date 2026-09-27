@@ -22,6 +22,17 @@ import { redis } from './redis';
  * incondicionalmente por conta propria — apenas deixa de aplicar a trava por
  * conta (o rate limit por IP continua valendo). Mesmo trade-off de
  * token-revocation.ts: disponibilidade antes de uma defesa em profundidade.
+ *
+ * Trade-off aceito (Ruling P11, rodada 1 da Fase 5): uma trava por conta e, por
+ * natureza, um vetor de negacao de servico — quem conhece (ou adivinha) um
+ * e-mail pode manter a conta travada repetindo senhas erradas. Mitigado por:
+ * teto de 30 min (LOGIN_LOCKOUT_MAX_SECONDS, nunca bloqueio permanente); o
+ * rate limit por IP continua ativo em paralelo; e nenhuma resposta (400 de
+ * credencial invalida vs. 429 de trava) revela se a conta existe — o
+ * controller chama `registerLoginFailure` tanto para e-mail inexistente
+ * quanto para senha errada de conta real. Mitigacao futura (backlog, fora
+ * desta fase): notificar o dono da conta por e-mail quando a trava disparar,
+ * e CAPTCHA apos N falhas.
  */
 export const LOGIN_LOCKOUT_THRESHOLD = 5;
 export const LOGIN_LOCKOUT_WINDOW_SECONDS = 15 * 60;

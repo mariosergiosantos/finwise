@@ -20,6 +20,19 @@ import { redis } from './redis';
  * bloco de 5 falhas ate o teto de 30 min. Fail-open: uma falha no Redis nunca
  * bloqueia nem libera login incondicionalmente — so deixa de aplicar a trava
  * por conta.
+ *
+ * Trade-off aceito (Ruling P11, rodada 1 da Fase 5): uma trava por conta e, por
+ * natureza, um vetor de negacao de servico — quem conhece (ou adivinha) um
+ * e-mail de admin pode manter a conta travada repetindo senhas erradas.
+ * Mitigado por: teto de 30 min (ADMIN_LOGIN_LOCKOUT_MAX_SECONDS, nunca
+ * bloqueio permanente); o rate limit por IP continua ativo em paralelo; e
+ * nenhuma resposta (401 de credencial invalida vs. 429 de trava) revela se a
+ * conta existe — `AdminAuthController.login` registra a falha tanto para
+ * e-mail inexistente/inativo quanto para senha errada de conta real (nunca
+ * para erro de infra pos-autenticacao, ver InvalidAdminCredentialsError em
+ * admin-auth.service.ts). Mitigacao futura (backlog, fora desta fase):
+ * notificar o dono da conta por e-mail quando a trava disparar, e CAPTCHA
+ * apos N falhas.
  */
 export const ADMIN_LOGIN_LOCKOUT_THRESHOLD = 5;
 export const ADMIN_LOGIN_LOCKOUT_WINDOW_SECONDS = 15 * 60;

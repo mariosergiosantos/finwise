@@ -17,7 +17,10 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
       REDIS_URL: redis://financas-redis:6379
-      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      # Revisao final do pentest 2026-09-26 (I1): so o finwise-hub (via
+      # gateway, :8080) chama este servico por navegador -- default alinhado
+      # ao dos outros servicos, nao mais '*'.
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
       AUTH_SERVICE_URL: http://host.docker.internal:3001
       NOTIFICATION_SERVICE_URL: http://host.docker.internal:3006
       PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}

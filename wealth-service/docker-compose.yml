@@ -18,7 +18,10 @@ services:
       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/wealth_db
       REDIS_URL: redis://financas-redis:6379
       JWT_SECRET: ${JWT_SECRET}
-      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      # Revisao final do pentest 2026-09-26 (I1): so o finwise-hub (via
+      # gateway, :8080) chama este servico por navegador -- default alinhado
+      # ao dos outros servicos, nao mais '*'.
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
       INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
       BILLING_SERVICE_URL: http://host.docker.internal:3003
     extra_hosts:

@@ -45,4 +45,55 @@ describe('env config', () => {
 
     errorSpy.mockRestore();
   });
+
+  describe('RATE_LIMIT_DISABLED (achado 13)', () => {
+    it('defaults to false when unset', () => {
+      process.env = { ...originalEnv };
+      delete process.env.RATE_LIMIT_DISABLED;
+
+      let envModule: typeof import('./env');
+      jest.isolateModules(() => {
+        envModule = require('./env');
+      });
+
+      expect(envModule!.env.RATE_LIMIT_DISABLED).toBe(false);
+    });
+
+    it('accepts RATE_LIMIT_DISABLED=true outside production', () => {
+      process.env = { ...originalEnv, NODE_ENV: 'integration-test', RATE_LIMIT_DISABLED: 'true' };
+
+      let envModule: typeof import('./env');
+      jest.isolateModules(() => {
+        envModule = require('./env');
+      });
+
+      expect(envModule!.env.RATE_LIMIT_DISABLED).toBe(true);
+    });
+
+    it('refuses to boot when RATE_LIMIT_DISABLED=true with NODE_ENV=production', () => {
+      process.env = { ...originalEnv, NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'true' };
+
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      expect(() => {
+        jest.isolateModules(() => {
+          require('./env');
+        });
+      }).toThrow('Invalid environment variables.');
+
+      errorSpy.mockRestore();
+    });
+
+    it('allows NODE_ENV=production when RATE_LIMIT_DISABLED is false', () => {
+      process.env = { ...originalEnv, NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'false' };
+
+      let envModule: typeof import('./env');
+      jest.isolateModules(() => {
+        envModule = require('./env');
+      });
+
+      expect(envModule!.env.NODE_ENV).toBe('production');
+      expect(envModule!.env.RATE_LIMIT_DISABLED).toBe(false);
+    });
+  });
 });

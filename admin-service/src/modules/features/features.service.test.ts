@@ -16,76 +16,93 @@ import { logAdminAction } from '../../lib/audit';
 import { FeaturesService } from './features.service';
 
 const service = new FeaturesService();
-const admin = { id: 'admin-1', role: 'SUPERADMIN' };
+const client = billingClient as jest.Mocked<typeof billingClient>;
+const admin = { id: 'admin-uuid', role: 'SUPERADMIN' };
+
+const mockFeature = {
+  id: 'feature-uuid-1',
+  key: 'ai_categorization',
+  label: 'Categorização por IA',
+  description: null,
+  type: 'BOOLEAN' as const,
+  unit: null,
+  sortOrder: 0,
+  createdAt: '2024-01-01T00:00:00.000Z',
+  updatedAt: '2024-01-01T00:00:00.000Z',
+};
 
 beforeEach(() => jest.clearAllMocks());
 
 describe('FeaturesService.list', () => {
-  it('delega ao billingClient.listFeatures', async () => {
-    const features = [{ id: 'f1', key: 'transactions_per_month' }];
-    (billingClient.listFeatures as jest.Mock).mockResolvedValue(features);
-
+  it('retorna lista de features via billing-client', async () => {
+    client.listFeatures.mockResolvedValue([mockFeature]);
     const result = await service.list(admin);
-
-    expect(billingClient.listFeatures).toHaveBeenCalledWith(admin);
-    expect(result).toEqual(features);
+    expect(result).toEqual([mockFeature]);
+    expect(client.listFeatures).toHaveBeenCalledWith(admin);
   });
 });
 
 describe('FeaturesService.create', () => {
-  it('cria a feature via billingClient e registra auditoria', async () => {
-    const feature = { id: 'f1', key: 'transactions_per_month' };
-    (billingClient.createFeature as jest.Mock).mockResolvedValue(feature);
-    const data = { key: 'transactions_per_month', label: 'Transações', type: 'LIMIT' as const };
-
-    const result = await service.create(data, admin, '127.0.0.1');
-
-    expect(billingClient.createFeature).toHaveBeenCalledWith(data, admin);
+  it('cria feature e registra audit log', async () => {
+    client.createFeature.mockResolvedValue(mockFeature);
+    const result = await service.create(
+      { key: 'ai_categorization', label: 'Categorização por IA', type: 'BOOLEAN' },
+      admin,
+      '127.0.0.1',
+    );
+    expect(result).toEqual(mockFeature);
+    expect(client.createFeature).toHaveBeenCalledWith(
+      { key: 'ai_categorization', label: 'Categorização por IA', type: 'BOOLEAN' },
+      admin,
+    );
     expect(logAdminAction).toHaveBeenCalledWith({
       adminId: admin.id,
       action: 'feature.created',
       targetType: 'Feature',
-      targetId: feature.id,
-      payload: { key: feature.key },
+      targetId: mockFeature.id,
+      payload: { key: mockFeature.key },
       ipAddress: '127.0.0.1',
     });
-    expect(result).toEqual(feature);
   });
 });
 
 describe('FeaturesService.update', () => {
-  it('atualiza a feature via billingClient e registra auditoria', async () => {
-    const feature = { id: 'f1', key: 'transactions_per_month' };
-    (billingClient.updateFeature as jest.Mock).mockResolvedValue(feature);
-    const data = { label: 'Novo rótulo' };
-
-    const result = await service.update('f1', data, admin, '127.0.0.1');
-
-    expect(billingClient.updateFeature).toHaveBeenCalledWith('f1', data, admin);
+  it('atualiza feature e registra audit log', async () => {
+    const updated = { ...mockFeature, label: 'IA de categorização' };
+    client.updateFeature.mockResolvedValue(updated);
+    const result = await service.update('feature-uuid-1', { label: 'IA de categorização' }, admin, '127.0.0.1');
+    expect(result).toEqual(updated);
+    expect(client.updateFeature).toHaveBeenCalledWith(
+      'feature-uuid-1',
+      { label: 'IA de categorização' },
+      admin,
+    );
     expect(logAdminAction).toHaveBeenCalledWith({
       adminId: admin.id,
       action: 'feature.updated',
       targetType: 'Feature',
-      targetId: 'f1',
-      payload: data,
+      targetId: 'feature-uuid-1',
+      payload: { label: 'IA de categorização' },
       ipAddress: '127.0.0.1',
     });
-    expect(result).toEqual(feature);
+  });
+
+  it('propaga erro do billing-client', async () => {
+    client.updateFeature.mockRejectedValue(Object.assign(new Error('Feature não encontrada'), { statusCode: 404 }));
+    await expect(service.update('missing', { label: 'x' }, admin)).rejects.toMatchObject({ statusCode: 404 });
   });
 });
 
 describe('FeaturesService.remove', () => {
-  it('remove a feature via billingClient e registra auditoria', async () => {
-    (billingClient.deleteFeature as jest.Mock).mockResolvedValue(undefined);
-
-    await service.remove('f1', admin, '127.0.0.1');
-
-    expect(billingClient.deleteFeature).toHaveBeenCalledWith('f1', admin);
+  it('remove feature e registra audit log', async () => {
+    client.deleteFeature.mockResolvedValue(undefined);
+    await service.remove('feature-uuid-1', admin, '127.0.0.1');
+    expect(client.deleteFeature).toHaveBeenCalledWith('feature-uuid-1', admin);
     expect(logAdminAction).toHaveBeenCalledWith({
       adminId: admin.id,
       action: 'feature.deleted',
       targetType: 'Feature',
-      targetId: 'f1',
+      targetId: 'feature-uuid-1',
       ipAddress: '127.0.0.1',
     });
   });

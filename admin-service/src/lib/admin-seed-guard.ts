@@ -17,13 +17,19 @@ export function assertAdminSeedCredentialsAllowed(params: {
   email: string;
   password: string;
 }): void {
-  const usesDefaultCredentials =
-    params.email === DEFAULT_ADMIN_SEED_EMAIL && params.password === DEFAULT_ADMIN_SEED_PASSWORD;
+  // Lote final (achado 1, pentest 2026-09-26): a senha padrão sozinha já é a
+  // credencial pública documentada (README, este repositório) — um email
+  // customizado não a torna segura. A trava original só bloqueava a
+  // combinação exata email+senha padrão; agora a senha padrão sozinha já
+  // basta para recusar o seed em produção. O email padrão sozinho (com uma
+  // senha forte e única de verdade) continua permitido: o que importa é a
+  // senha não ser a conhecida.
+  const usesDefaultPassword = params.password === DEFAULT_ADMIN_SEED_PASSWORD;
 
-  if (usesDefaultCredentials && params.nodeEnv === 'production') {
+  if (usesDefaultPassword && params.nodeEnv === 'production') {
     throw new Error(
-      `Seed recusado: NODE_ENV=production não pode criar o admin com as credenciais padrão ` +
-        `(${DEFAULT_ADMIN_SEED_EMAIL}). Defina ADMIN_SEED_EMAIL e ADMIN_SEED_PASSWORD com valores ` +
+      `Seed recusado: NODE_ENV=production não pode criar o admin com a senha padrão ` +
+        `(usada por ${DEFAULT_ADMIN_SEED_EMAIL}). Defina ADMIN_SEED_EMAIL e ADMIN_SEED_PASSWORD com valores ` +
         'fortes e únicos antes de rodar o seed em produção.',
     );
   }

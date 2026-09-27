@@ -2,6 +2,14 @@ jest.mock('../lib/billing-service.client', () => ({
   billingServiceClient: { hasFeatureAccess: jest.fn(), getFamilyMembership: jest.fn() },
 }));
 
+// verifyJWT consulta o Redis (token-revocation) antes do preHandler de feature gate;
+// sem este mock, cada requisicao tenta conectar num Redis real inexistente no
+// ambiente de teste, com retries cada vez mais lentos ate estourar o timeout do
+// Jest (visto em rate-limit.test.ts, que ja mockava isto pelo mesmo motivo).
+jest.mock('../lib/token-revocation', () => ({
+  isUserRevoked: jest.fn().mockResolvedValue(false),
+}));
+
 jest.mock('../lib/prisma', () => ({
   prisma: {
     investment: { findMany: jest.fn(), count: jest.fn() },

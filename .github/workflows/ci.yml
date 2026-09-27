@@ -364,7 +364,8 @@ jobs:
     if: needs.changes.outputs.frontends != '[]'
     permissions:
       contents: read
-      security-events: write
+      security-events: write   # upload do SARIF
+      actions: read            # upload-sarif consulta a telemetria da propria run
     strategy:
       fail-fast: false
       matrix:

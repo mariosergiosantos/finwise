@@ -9,7 +9,12 @@ import { internalSubscriptionParamsSchema } from './internal-subscriptions.schem
 
 // Chamadores reais (grep de `signInternalToken('billing-service')` em
 // */src/lib/billing-service.client.ts) — ver fase-2-report.md.
-const SUBSCRIPTION_READERS = ['ai-service', 'core-finance-service', 'wealth-service'];
+// Revisao final (pentest 2026-09-26, achado C2): auth-service chama esta rota
+// em getBillingSnapshot() (auth-service/src/lib/billing-service.client.ts) para
+// montar o claim planType do access token e o /auth/me; a omissao original
+// fazia esse 403 cair no fallback FREE do auth (current-plan.ts), rebaixando
+// silenciosamente todo usuario PRO/FAMILY.
+const SUBSCRIPTION_READERS = ['ai-service', 'auth-service', 'core-finance-service', 'wealth-service'];
 
 // Lote final (achado 2, pentest 2026-09-26): /family tem allowlist propria e
 // mais estreita — so core-finance-service e wealth-service de fato chamam

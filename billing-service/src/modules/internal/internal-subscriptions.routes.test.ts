@@ -46,7 +46,10 @@ describe('GET /internal/subscriptions/:userId/features — allowlist de emissor'
     expect(response.statusCode).toBe(403);
   });
 
-  it.each(['ai-service', 'core-finance-service', 'wealth-service'])(
+  // Revisao final (achado C2): auth-service chama /features em
+  // getBillingSnapshot() para montar o claim planType do access token e o
+  // /auth/me — a omissao original derrubava todo usuario PRO/FAMILY para FREE.
+  it.each(['ai-service', 'auth-service', 'core-finance-service', 'wealth-service'])(
     'allows %s (issuer in the allowlist) through the guard',
     async (issuer) => {
       (billingService.getSubscriptionInfo as jest.Mock).mockResolvedValue({
@@ -113,6 +116,16 @@ describe('GET /internal/subscriptions/:userId/family — allowlist de emissor', 
       method: 'GET',
       url: `/internal/subscriptions/${userId}/family`,
       headers: internalServiceHeader('ai-service'),
+    });
+
+    expect(response.statusCode).toBe(403);
+  });
+
+  it('rejects auth-service on /family (only calls /features)', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: `/internal/subscriptions/${userId}/family`,
+      headers: internalServiceHeader('auth-service'),
     });
 
     expect(response.statusCode).toBe(403);

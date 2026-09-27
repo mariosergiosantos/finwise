@@ -3,6 +3,7 @@ import { adminAuthService } from './admin-auth.service';
 import { LoginInput } from './admin-auth.schema';
 import { AdminJwtPayload } from '../../middlewares/verify-admin-jwt';
 import { env } from '../../config/env';
+import { isAdminLoginLocked, registerAdminLoginFailure, clearAdminLoginFailures } from '../../lib/login-lockout';
 
 /**
  * Achado 14a do pentest 2026-09-26: o `maxAge` do cookie de refresh estava
@@ -33,16 +34,34 @@ export class AdminAuthController {
   async login(request: FastifyRequest<{ Body: LoginInput }>, reply: FastifyReply): Promise<void> {
     const { email, password } = request.body;
     const ipAddress = request.ip ?? undefined;
+    const normalizedEmail = email.trim().toLowerCase();
 
-    const result = await adminAuthService.login(
-      email,
-      password,
-      (payload, opts) => reply.jwtSign(payload, opts ?? { expiresIn: '8h' }),
-      ipAddress,
-    );
+    // Achado 13 (pentest 2026-09-26): o rate limit de /admin/auth/login e por IP;
+    // sem um contador por conta, um invasor distribuido (varios IPs) tenta senhas
+    // ilimitadas contra a mesma conta de admin. A trava por conta e checada antes
+    // de tocar no service (banco/bcrypt).
+    const lockedForSeconds = await isAdminLoginLocked(normalizedEmail);
+    if (lockedForSeconds !== null) {
+      reply.header('Retry-After', String(lockedForSeconds));
+      reply.status(429).send({ message: 'Muitas tentativas. Tente novamente mais tarde.' });
+      return;
+    }
 
-    reply.setCookie('admin_refresh_token', result.refreshToken, cookieOptions());
-    reply.status(200).send({ accessToken: result.accessToken, admin: result.admin });
+    try {
+      const result = await adminAuthService.login(
+        email,
+        password,
+        (payload, opts) => reply.jwtSign(payload, opts ?? { expiresIn: '8h' }),
+        ipAddress,
+      );
+
+      await clearAdminLoginFailures(normalizedEmail);
+      reply.setCookie('admin_refresh_token', result.refreshToken, cookieOptions());
+      reply.status(200).send({ accessToken: result.accessToken, admin: result.admin });
+    } catch (error) {
+      await registerAdminLoginFailure(normalizedEmail);
+      throw error;
+    }
   }
 
   async refresh(request: FastifyRequest, reply: FastifyReply): Promise<void> {

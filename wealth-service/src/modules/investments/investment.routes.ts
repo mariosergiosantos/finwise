@@ -3,6 +3,7 @@ import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { scopeQuerySchema } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
+import { DATA_ROUTE_RATE_LIMIT } from '../../lib/rate-limit-policies';
 import { idParamSchema } from '../../lib/schemas';
 import { checkFeature } from '../../middlewares/check-feature';
 import { verifyJWT } from '../../middlewares/verify-jwt';
@@ -23,6 +24,7 @@ export async function investmentRoutes(app: FastifyInstance) {
   typedApp.get(
     '/',
     {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
       schema: {
         tags: ['Investments'],
         summary: 'Listar investimentos',
@@ -36,6 +38,7 @@ export async function investmentRoutes(app: FastifyInstance) {
   typedApp.get(
     '/summary',
     {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
       schema: {
         tags: ['Investments'],
         summary: 'Resumo de investimentos',
@@ -49,6 +52,7 @@ export async function investmentRoutes(app: FastifyInstance) {
   typedApp.get(
     '/:id',
     {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
       schema: {
         tags: ['Investments'],
         summary: 'Buscar investimento por ID',
@@ -62,6 +66,7 @@ export async function investmentRoutes(app: FastifyInstance) {
   typedApp.post(
     '/',
     {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
       schema: {
         tags: ['Investments'],
         summary: 'Criar investimento',
@@ -75,6 +80,7 @@ export async function investmentRoutes(app: FastifyInstance) {
   typedApp.put(
     '/:id',
     {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
       schema: {
         tags: ['Investments'],
         summary: 'Atualizar investimento',
@@ -89,6 +95,7 @@ export async function investmentRoutes(app: FastifyInstance) {
   typedApp.delete(
     '/:id',
     {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
       schema: {
         tags: ['Investments'],
         summary: 'Excluir investimento',

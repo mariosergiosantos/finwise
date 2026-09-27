@@ -72,6 +72,9 @@ app.register(cors, {
 
 app.register(rateLimit, {
   global: false,
+  // Em testes de integração, desativamos o rate limit para não bloquear a suíte
+  // (mesmo mecanismo de core-finance-service e billing-service).
+  allowList: env.NODE_ENV === 'integration-test' ? () => true : undefined,
 });
 
 app.register(swagger, {

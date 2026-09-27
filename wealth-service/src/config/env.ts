@@ -4,7 +4,11 @@ import { z } from 'zod';
 dotenv.config({ quiet: true });
 
 const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  // 'integration-test': suite de integração via Podman/WireMock (ver
+  // scripts/test-integration-podman.sh); desativa o allowList do rate limit
+  // abaixo em src/app.ts, mesmo mecanismo já usado em core-finance-service e
+  // billing-service (achado 14b do pentest 2026-09-26).
+  NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
   PORT: z.coerce.number().default(3005),
   DATABASE_URL: z.url(),
   JWT_SECRET: z.string().min(32),

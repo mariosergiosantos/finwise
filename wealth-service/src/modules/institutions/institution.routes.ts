@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
+import { DATA_ROUTE_RATE_LIMIT } from '../../lib/rate-limit-policies';
 import { checkFeature } from '../../middlewares/check-feature';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { InstitutionController } from './institution.controller';
@@ -24,6 +25,7 @@ export async function institutionRoutes(app: FastifyInstance) {
   typedApp.get(
     '/',
     {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
       schema: {
         tags: ['Institutions'],
         summary: 'Listar instituições',
@@ -36,6 +38,7 @@ export async function institutionRoutes(app: FastifyInstance) {
   typedApp.post(
     '/',
     {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
       schema: {
         tags: ['Institutions'],
         summary: 'Criar instituição',
@@ -49,6 +52,7 @@ export async function institutionRoutes(app: FastifyInstance) {
   typedApp.put(
     '/:id',
     {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
       schema: {
         tags: ['Institutions'],
         summary: 'Atualizar instituição',
@@ -63,6 +67,7 @@ export async function institutionRoutes(app: FastifyInstance) {
   typedApp.delete(
     '/:id',
     {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
       schema: {
         tags: ['Institutions'],
         summary: 'Excluir instituição',
@@ -77,6 +82,7 @@ export async function institutionRoutes(app: FastifyInstance) {
   typedApp.post(
     '/:id/products',
     {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
       schema: {
         tags: ['Institutions'],
         summary: 'Adicionar produto à instituição',
@@ -91,6 +97,7 @@ export async function institutionRoutes(app: FastifyInstance) {
   typedApp.put(
     '/:id/products/:productId',
     {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
       schema: {
         tags: ['Institutions'],
         summary: 'Atualizar produto de instituição',
@@ -105,6 +112,7 @@ export async function institutionRoutes(app: FastifyInstance) {
   typedApp.delete(
     '/:id/products/:productId',
     {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
       schema: {
         tags: ['Institutions'],
         summary: 'Excluir produto de instituição',

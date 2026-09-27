@@ -14,9 +14,10 @@ const booleanFromEnv = z.preprocess((value) => {
 const envSchema = z
   .object({
     // 'integration-test': suite de integração via Podman/WireMock (ver
-    // scripts/test-integration-podman.sh); desativa o allowList do rate limit
-    // abaixo em src/app.ts, mesmo mecanismo já usado em core-finance-service e
-    // billing-service (achado 14b do pentest 2026-09-26).
+    // scripts/test-integration-podman.sh) e container de E2E (ver
+    // e2e/README.md). Não desativa mais o rate limit sozinho — ver o
+    // comentário de RATE_LIMIT_DISABLED abaixo (achado 13 do pentest
+    // 2026-09-26, Ruling P11).
     NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
     PORT: z.coerce.number().default(3005),
     DATABASE_URL: z.url(),

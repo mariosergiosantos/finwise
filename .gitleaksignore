@@ -2,12 +2,13 @@
 # segredos reais (verificado achado a achado antes de silenciar — ver
 # docs/security/pentest-2026-09-26/RELATORIO.md, achado 15).
 #
-# O achado 15 (a71c43c2:.env:jwt:2) fica de FORA deste arquivo de
-# proposito: e um segredo real do historico (anon key do Supabase),
-# ainda pendente de decisao sobre rotacionar. Gitleaks deve continuar
-# a reprovar nele ate essa decisao ser tomada.
-#
 # Formato: <commit>:<file>:<rule>:<start-line> (fingerprint do gitleaks).
+#
+# achado 15 (Supabase anon key, .env, commit a71c43c2): confirmado com o
+# dono do repositorio (2026-09-27) que o projeto Supabase referenciado
+# nao existe mais — a chave e inerte. Nao ha rotacao possivel para um
+# projeto que foi removido, entao o achado fica silenciado aqui.
+a71c43c2aa3baf54f1aa4878c50dac2a7b69dac9:.env:jwt:2
 0f67acdffc739de43c7e10c3a39afaf46ce6fb80:scripts/test-integration-podman.js:generic-api-key:13
 0f67acdffc739de43c7e10c3a39afaf46ce6fb80:scripts/test-integration-podman.sh:generic-api-key:19
 1b7e176580d517d8eaa54d05413034db13470bad:scripts/test-integration-podman.cmd:generic-api-key:14

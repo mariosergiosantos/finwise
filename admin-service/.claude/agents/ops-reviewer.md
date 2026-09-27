@@ -12,7 +12,7 @@ Mudancas operacionais devem ser seguras, reproduziveis e monitoraveis.
 - Verificar Dockerfile e docker-compose para o servico na porta 3004.
 - Verificar scripts npm em `package.json`.
 - Verificar health check endpoint `/health`.
-- Verificar variaveis de ambiente necessarias: DATABASE_URL (admin_db), ADMIN_JWT_SECRET, SERVICE_TOKEN, REDIS_URL, BILLING_SERVICE_URL, AUTH_SERVICE_URL, ADMIN_PORTAL_ORIGINS, PORT.
+- Verificar variaveis de ambiente necessarias: DATABASE_URL (admin_db), ADMIN_JWT_SECRET, INTERNAL_JWT_SECRET, REDIS_URL, BILLING_SERVICE_URL, AUTH_SERVICE_URL, ADMIN_PORTAL_ORIGINS, PORT.
 - Verificar que o build TypeScript funciona antes do deploy.
 
 ## Workflow
@@ -28,6 +28,6 @@ Mudancas operacionais devem ser seguras, reproduziveis e monitoraveis.
 
 - Port: 3004.
 - Dependencias externas: PostgreSQL (admin_db separado) e Redis.
-- Variaveis obrigatorias: DATABASE_URL, ADMIN_JWT_SECRET, SERVICE_TOKEN, REDIS_URL, BILLING_SERVICE_URL, AUTH_SERVICE_URL, ADMIN_PORTAL_ORIGINS, PORT.
+- Variaveis obrigatorias: DATABASE_URL, ADMIN_JWT_SECRET, INTERNAL_JWT_SECRET, REDIS_URL, BILLING_SERVICE_URL, AUTH_SERVICE_URL, ADMIN_PORTAL_ORIGINS, PORT.
 - Health check deve verificar conectividade com PostgreSQL e Redis.
 - ADMIN_JWT_SECRET nunca deve ser o mesmo que JWT_SECRET dos outros servicos.

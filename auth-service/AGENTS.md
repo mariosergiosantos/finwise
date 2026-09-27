@@ -132,7 +132,8 @@ Convencoes locais:
 - Valide input de requisicoes com Zod na fronteira da rota.
 - Valide variaveis de ambiente em `src/config/env.ts` e mantenha `.env.example` alinhado.
 - JWT_SECRET e REFRESH_TOKEN_SECRET devem ter no minimo 32 caracteres.
-- SERVICE_TOKEN para autenticacao entre microservicos deve ter no minimo 16 caracteres.
+- Autenticacao entre microservicos usa JWT interno de curta duracao (INTERNAL_JWT_SECRET, minimo 32
+  caracteres) com claims iss/aud/exp, verificado por verifyServiceToken — nao um token estatico.
 - Retorne erros concisos para o cliente; mantenha diagnosticos detalhados nos logs fora de producao.
 
 ## Politica de Contexto

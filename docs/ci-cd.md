@@ -91,7 +91,6 @@ POSTGRES_USER=postgres
 POSTGRES_PASSWORD=<senha forte>
 
 JWT_SECRET=<mínimo 32 caracteres>
-SERVICE_TOKEN=<mínimo 16 caracteres>
 INTERNAL_JWT_SECRET=<mínimo 32 caracteres>
 ADMIN_JWT_SECRET=<mínimo 32, DIFERENTE do JWT_SECRET>
 

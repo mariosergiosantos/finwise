@@ -18,7 +18,7 @@ Revise mudancas operacionais com foco em confiabilidade e seguranca de build.
 ## Workflow
 
 1. Verifique Dockerfile para builds multi-stage.
-2. Verifique variaveis obrigatorias: DATABASE_URL, JWT_SECRET, SERVICE_TOKEN, REDIS_URL, GEMINI_API_KEY.
+2. Verifique variaveis obrigatorias: DATABASE_URL, JWT_SECRET, INTERNAL_JWT_SECRET, REDIS_URL, GEMINI_API_KEY.
 3. Confirme que `npm run build` e `npm test` passam apos mudancas.
 4. Verifique que OLLAMA_HOST e opcional com fallback adequado.
 5. Verifique que workers sao inicializados em `server.ts`.

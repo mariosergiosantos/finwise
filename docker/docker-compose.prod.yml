@@ -9,7 +9,7 @@
 #   IMAGE_TAG       tag imutável da release (ex.: sha-a1b2c3d)
 #   GHCR_OWNER      owner/repo em minúsculas (ex.: mariosergiosantos/financas)
 #   POSTGRES_*      credenciais do banco
-#   JWT_SECRET, SERVICE_TOKEN, ADMIN_JWT_SECRET, SMTP_*, PAYMENT_*  etc.
+#   JWT_SECRET, INTERNAL_JWT_SECRET, ADMIN_JWT_SECRET, SMTP_*, PAYMENT_*  etc.
 #
 # Uso:
 #   docker compose -f docker-compose.prod.yml pull
@@ -34,7 +34,6 @@ x-backend-env: &backend-env
   NODE_ENV: production
   REDIS_URL: redis://redis:6379
   JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env do host}
-  SERVICE_TOKEN: ${SERVICE_TOKEN:?defina SERVICE_TOKEN no .env do host}
   INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET:?defina INTERNAL_JWT_SECRET no .env do host}
   CORS_ORIGIN: ${CORS_ORIGIN:-https://localhost}
   # URLs internas: os serviços se resolvem pelo DNS da rede do compose.
@@ -316,7 +315,8 @@ volumes:
 #   edge     gateway + quem ele expõe (APIs públicas e frontends). É a única
 #            rede que o nginx enxerga.
 #   backend  internal: sem rota para fora do host. Chamadas entre serviços
-#            (SERVICE_TOKEN / INTERNAL_JWT), Postgres e Redis vivem só aqui.
+#            (JWT interno assinado com INTERNAL_JWT_SECRET), Postgres e Redis
+#            vivem só aqui.
 #   egress   saída para a internet de quem não está na `edge` mas precisa
 #            dela (hoje: notification-service -> SMTP).
 #

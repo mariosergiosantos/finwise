@@ -22,6 +22,6 @@ Mudancas operacionais devem ser seguras, reproduziveis e monitoraveis.
 - Sem Redis neste servico (wealth-service e stateless).
 - Sem workers ou filas.
 - Dependencia externa: apenas PostgreSQL.
-- Variaveis obrigatorias: DATABASE_URL, JWT_SECRET, SERVICE_TOKEN, CORS_ORIGIN, PORT.
+- Variaveis obrigatorias: DATABASE_URL, JWT_SECRET, INTERNAL_JWT_SECRET, CORS_ORIGIN, PORT.
 - Health check deve verificar conectividade com o banco de dados.
 - Build TypeScript deve ser livre de erros antes de qualquer deploy.

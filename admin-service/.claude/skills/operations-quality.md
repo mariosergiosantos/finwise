@@ -20,7 +20,7 @@ Mudancas operacionais devem ser seguras, reproduziveis e monitoraveis.
 
 - Port: 3004.
 - Dependencias externas: PostgreSQL (admin_db separado) e Redis.
-- Variaveis obrigatorias: DATABASE_URL, ADMIN_JWT_SECRET, SERVICE_TOKEN, REDIS_URL, BILLING_SERVICE_URL, AUTH_SERVICE_URL, ADMIN_PORTAL_ORIGINS, PORT.
+- Variaveis obrigatorias: DATABASE_URL, ADMIN_JWT_SECRET, INTERNAL_JWT_SECRET, REDIS_URL, BILLING_SERVICE_URL, AUTH_SERVICE_URL, ADMIN_PORTAL_ORIGINS, PORT.
 - Health check deve verificar conectividade com PostgreSQL e Redis.
 - ADMIN_JWT_SECRET nunca deve ser igual ao JWT_SECRET dos outros servicos.
 - Build TypeScript deve ser livre de erros antes de qualquer deploy.

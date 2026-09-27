@@ -11,7 +11,7 @@ Antes de commitar, confirme:
 - Cache em camadas e consultado antes de chamar IA?
 - Workers fazem XACK somente apos processamento e persistencia bem-sucedidos?
 - Endpoints internos usam `verifyServiceToken` (nunca JWT de usuario)?
-- Nenhum log registra prompts de IA brutos, respostas completas de IA ou SERVICE_TOKEN?
+- Nenhum log registra prompts de IA brutos, respostas completas de IA ou o JWT interno?
 - Variaveis de ambiente novas estao validadas em `src/config/env.ts`?
 - Testes cobrem os caminhos de negacao (IA falha, JSON invalido, Redis down, service token incorreto)?
 - `npm test` passa sem erros?

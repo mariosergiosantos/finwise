@@ -20,4 +20,4 @@ Mudancas operacionais devem manter confiabilidade e seguranca de build.
 
 - Port padrao: 3001.
 - Rede Docker: `finwise_net` (externa).
-- Variaveis obrigatorias: DATABASE_URL, JWT_SECRET, SERVICE_TOKEN, REDIS_URL.
+- Variaveis obrigatorias: DATABASE_URL, JWT_SECRET, INTERNAL_JWT_SECRET, REDIS_URL.

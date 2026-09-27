@@ -60,6 +60,26 @@ describe('app.authenticate', () => {
   });
 });
 
+describe('access token lifetime (achado 7, pentest 2026-09-26 — Fase 4B minor)', () => {
+  // Regressão: ACCESS_TOKEN_TTL_SECONDS (token-revocation.ts) é a fonte única
+  // tanto do `expiresIn` assinado aqui quanto do TTL da marca `revoked_user:{id}`
+  // no Redis. Se um dos dois divergir do outro (ex.: alguém muda um sem o outro),
+  // a marca de revogação expira antes do token, e um token pós-soft-delete
+  // volta a ser aceito depois desse desalinhamento — daí o valor exato importa.
+  it('signs access tokens with a 900s (15min) lifetime', () => {
+    const token = app.jwt.sign({
+      sub: 'b24635a8-0d1c-4a7e-835f-3fe4de4224d1',
+      email: 'lifetime@example.com',
+      planType: 'FREE',
+    });
+
+    const decoded = app.jwt.decode<{ iat: number; exp: number }>(token);
+
+    expect(decoded).not.toBeNull();
+    expect(decoded!.exp - decoded!.iat).toBe(900);
+  });
+});
+
 describe('rate limit atrás do gateway', () => {
   // Toda requisição chega pelo nginx: o socket é sempre o IP do gateway. O
   // cliente real é o último elemento do X-Forwarded-For, que o gateway anexa.

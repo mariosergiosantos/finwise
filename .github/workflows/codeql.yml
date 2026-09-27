@@ -32,8 +32,6 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
-      security-events: write
-      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -45,7 +43,26 @@ jobs:
           # padrão de segurança — útil num código que até agora não tinha lint.
           queries: security-and-quality
 
+      # `upload: never` porque este repositório não tem Code scanning
+      # habilitado (Settings -> Security) — com o valor padrão (`always`) o
+      # step de análise falha tentando publicar no Security tab, mesmo tendo
+      # achado zero. `output` grava o SARIF em disco para o upload-artifact
+      # abaixo publicar em vez do Security tab.
       - name: Analisar
         uses: github/codeql-action/analyze@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
         with:
           category: '/language:javascript-typescript'
+          upload: never
+          # O upload do banco CodeQL usa o mesmo armazenamento do Code
+          # scanning — mesma feature desabilitada, mesmo motivo do `upload:
+          # never` acima.
+          upload-database: false
+          output: codeql-results
+
+      - name: Publicar relatório do scan (artifact)
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: codeql-javascript-typescript
+          path: codeql-results
+          retention-days: 30

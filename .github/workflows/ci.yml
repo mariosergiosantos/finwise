@@ -148,8 +148,6 @@ jobs:
     if: needs.changes.outputs.services != '[]'
     permissions:
       contents: read
-      security-events: write   # upload do SARIF
-      actions: read            # upload-sarif consulta a telemetria da propria run
     strategy:
       fail-fast: false   # um serviço quebrado não esconde o estado dos outros
       matrix:
@@ -192,14 +190,18 @@ jobs:
           exit-code: '1'
           ignore-unfixed: true   # CVE sem correção publicada não é acionável
 
-      - name: Publicar scan no Security tab
-        uses: github/codeql-action/upload-sarif@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
+      # O Security tab exige "Code scanning" habilitado no repositório
+      # (Settings -> Security), o que este repo nao tem; upload-sarif so
+      # falha ali (mesmo com actions:read). O gate real ja e o exit-code do
+      # Trivy acima — isto aqui e so o relatorio, entao publicamos como
+      # artifact em vez de tentar o Security tab.
+      - name: Publicar relatório do scan (artifact)
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          sarif_file: 'trivy-${{ matrix.service }}.sarif'
-          # Categoria distinta por projeto: sem isso o relatório de um serviço
-          # sobrescreve o do anterior e só o último fica visível.
-          category: 'trivy-fs-${{ matrix.service }}'
+          name: trivy-${{ matrix.service }}
+          path: trivy-${{ matrix.service }}.sarif
+          retention-days: 30
 
       # O gate de 90% vem do coverageThreshold do próprio jest.config.js — o
       # Jest sai com código 1 sozinho, sem script extra no workflow.
@@ -364,8 +366,6 @@ jobs:
     if: needs.changes.outputs.frontends != '[]'
     permissions:
       contents: read
-      security-events: write   # upload do SARIF
-      actions: read            # upload-sarif consulta a telemetria da propria run
     strategy:
       fail-fast: false
       matrix:
@@ -395,12 +395,15 @@ jobs:
           exit-code: '1'
           ignore-unfixed: true
 
-      - name: Publicar scan no Security tab
-        uses: github/codeql-action/upload-sarif@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
+      # Ver comentário equivalente no job ci-service: Security tab exige
+      # Code scanning habilitado (não está), então publicamos como artifact.
+      - name: Publicar relatório do scan (artifact)
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          sarif_file: 'trivy-${{ matrix.app }}.sarif'
-          category: 'trivy-fs-${{ matrix.app }}'
+          name: trivy-${{ matrix.app }}
+          path: trivy-${{ matrix.app }}.sarif
+          retention-days: 30
 
       - name: Build (Vite/TypeScript)
         run: npm run build

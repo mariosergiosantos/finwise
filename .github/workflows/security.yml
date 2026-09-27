@@ -61,13 +61,8 @@ jobs:
     name: 'CVEs — ${{ matrix.project }}'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # upload-sarif consulta a API de telemetria da run (GET workflow-runs) além
-    # de gravar o SARIF; sem actions:read essa chamada falha com "Resource not
-    # accessible by integration" e derruba o job nos 9 projetos do matrix.
     permissions:
       contents: read
-      security-events: write
-      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -96,12 +91,17 @@ jobs:
           # do estoque de vulnerabilidades. O gate bloqueante é o do CI.
           exit-code: '0'
 
-      - name: Publicar no Security tab
-        uses: github/codeql-action/upload-sarif@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
+      # Security tab exige Code scanning habilitado no repositório
+      # (Settings -> Security), o que este repo não tem — upload-sarif só
+      # falha ali. Publicamos o relatório como artifact para não perder a
+      # visibilidade que este workflow existe para dar.
+      - name: Publicar relatório do scan (artifact)
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          sarif_file: 'trivy-${{ matrix.project }}.sarif'
-          category: 'scheduled-${{ matrix.project }}'
+          name: trivy-${{ matrix.project }}
+          path: trivy-${{ matrix.project }}.sarif
+          retention-days: 30
 
   # ══════════════════════════════════════════════════════════════════════════
   # Configuração do próprio pipeline.

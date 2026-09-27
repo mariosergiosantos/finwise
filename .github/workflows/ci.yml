@@ -149,6 +149,7 @@ jobs:
     permissions:
       contents: read
       security-events: write   # upload do SARIF
+      actions: read            # upload-sarif consulta a telemetria da propria run
     strategy:
       fail-fast: false   # um serviço quebrado não esconde o estado dos outros
       matrix:
@@ -165,8 +166,14 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       # O Prisma Client é gerado, não versionado: sem ele o tsc não encontra os
-      # tipos do banco e tudo abaixo falha.
+      # tipos do banco e tudo abaixo falha. `generate` não conecta no banco —
+      # so precisa de uma DATABASE_URL sintaticamente valida para o
+      # prisma.config.ts carregar (core-finance-service usa o helper `env()`
+      # do prisma/config, que lanca se a variavel nao existir; nao era
+      # coberto porque o job `changes` falhava antes de qualquer coisa rodar).
       - name: Gerar Prisma Client
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/placeholder
         run: npx prisma generate
 
       - name: Typecheck (tsc --noEmit)
@@ -271,7 +278,14 @@ jobs:
           project: ${{ matrix.service }}
           node-version: ${{ env.NODE_VERSION }}
 
+      # Mesmo motivo do job ci-service: `generate` não conecta no banco, só
+      # precisa de uma DATABASE_URL sintaticamente válida para o
+      # prisma.config.ts carregar (core-finance-service usa `env()`, que
+      # lança se a variável não existir). A URL real de teste vem depois, no
+      # passo "Carregar variáveis de integração".
       - name: Gerar Prisma Client
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/placeholder
         run: npx prisma generate
 
       - name: Subir dependências de infraestrutura

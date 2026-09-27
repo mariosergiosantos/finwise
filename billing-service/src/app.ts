@@ -65,6 +65,13 @@ app.register(jwt, {
   sign: { expiresIn: '15m' },
 });
 
+// Achado 7 (pentest 2026-09-26): passa a lista direto para @fastify/cors, sem
+// reimplementar o wildcard manualmente com `origin: true` (que ecoa qualquer
+// Origin recebido). @fastify/cors ja trata "*" dentro do array como global;
+// `src/config/env.ts` recusa o boot se CORS_ORIGIN incluir "*" em producao,
+// forcando uma allowlist explicita ali. /webhooks/payments nao e afetado: e
+// uma chamada server-to-server do gateway de pagamento, sem header Origin, e
+// o CORS so se aplica a requisicoes de navegador.
 const corsOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);
 
 app.decorate('authenticate', async (request: any, reply: any) => {
@@ -92,7 +99,7 @@ app.decorate('authenticate', async (request: any, reply: any) => {
 });
 
 app.register(cors, {
-  origin: corsOrigins.includes('*') ? true : corsOrigins,
+  origin: corsOrigins,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
 });
 

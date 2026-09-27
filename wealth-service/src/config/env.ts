@@ -44,6 +44,20 @@ const envSchema = z
         message: 'RATE_LIMIT_DISABLED nao pode ser true quando NODE_ENV=production.',
       });
     }
+
+    // Achado 7 (pentest 2026-09-26): CORS_ORIGIN=* liberava investimentos,
+    // financiamentos e instituicoes para qualquer origem via CORS sem
+    // necessidade. @fastify/cors trata "*" dentro do array de origens como
+    // wildcard global — a unica forma de garantir uma allowlist explicita em
+    // producao e recusar o boot.
+    const corsOrigins = value.CORS_ORIGIN.split(',').map((origin) => origin.trim());
+    if (value.NODE_ENV === 'production' && corsOrigins.includes('*')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CORS_ORIGIN'],
+        message: 'CORS_ORIGIN nao pode ser (ou incluir) * quando NODE_ENV=production; defina uma allowlist explicita de origens.',
+      });
+    }
   });
 
 const parsed = envSchema.safeParse(process.env);

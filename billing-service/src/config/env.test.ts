@@ -69,8 +69,38 @@ describe('env (RATE_LIMIT_DISABLED — achado 13)', () => {
   });
 
   it('allows NODE_ENV=production when RATE_LIMIT_DISABLED is false', () => {
-    const env = loadEnvWith({ NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'false' });
+    const env = loadEnvWith({
+      NODE_ENV: 'production',
+      RATE_LIMIT_DISABLED: 'false',
+      CORS_ORIGIN: 'https://app.example.com',
+    });
     expect(env.NODE_ENV).toBe('production');
     expect(env.RATE_LIMIT_DISABLED).toBe(false);
+  });
+});
+
+describe('env (CORS_ORIGIN — achado 7)', () => {
+  it('accepts CORS_ORIGIN=* outside production', () => {
+    const env = loadEnvWith({ NODE_ENV: 'development', CORS_ORIGIN: '*' });
+    expect(env.CORS_ORIGIN).toBe('*');
+  });
+
+  it('refuses to boot when CORS_ORIGIN=* with NODE_ENV=production', () => {
+    expectEnvToThrowWith({ NODE_ENV: 'production', CORS_ORIGIN: '*' });
+  });
+
+  it('refuses to boot when CORS_ORIGIN includes * alongside real origins in production', () => {
+    expectEnvToThrowWith({
+      NODE_ENV: 'production',
+      CORS_ORIGIN: 'https://app.example.com,*',
+    });
+  });
+
+  it('allows an explicit allowlist in production', () => {
+    const env = loadEnvWith({
+      NODE_ENV: 'production',
+      CORS_ORIGIN: 'https://app.example.com,https://admin.example.com',
+    });
+    expect(env.CORS_ORIGIN).toBe('https://app.example.com,https://admin.example.com');
   });
 });

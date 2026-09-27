@@ -29,25 +29,37 @@ const envSchema = z
     PAYMENT_WEBHOOK_SECRET: z.string().default(''),
     PAYMENT_SUCCESS_URL: z.url(),
     PAYMENT_CANCEL_URL: z.url(),
+    // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
+    // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
+    // staging/producao desligava o rate limit inteiro, sem nenhum aviso. Agora o
+    // bypass depende deste flag explicito, que este schema recusa combinar com
+    // NODE_ENV=production (ver superRefine abaixo).
+    RATE_LIMIT_DISABLED: booleanFromEnv.default(false),
   })
   .superRefine((value, ctx) => {
-    if (!value.PAYMENTS_ENABLED) {
-      return;
+    if (value.PAYMENTS_ENABLED) {
+      if (!value.PAYMENT_API_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYMENT_API_KEY'],
+          message: 'PAYMENT_API_KEY e obrigatorio quando PAYMENTS_ENABLED=true.',
+        });
+      }
+
+      if (!value.PAYMENT_WEBHOOK_SECRET) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYMENT_WEBHOOK_SECRET'],
+          message: 'PAYMENT_WEBHOOK_SECRET e obrigatorio quando PAYMENTS_ENABLED=true.',
+        });
+      }
     }
 
-    if (!value.PAYMENT_API_KEY) {
+    if (value.RATE_LIMIT_DISABLED && value.NODE_ENV === 'production') {
       ctx.addIssue({
         code: 'custom',
-        path: ['PAYMENT_API_KEY'],
-        message: 'PAYMENT_API_KEY e obrigatorio quando PAYMENTS_ENABLED=true.',
-      });
-    }
-
-    if (!value.PAYMENT_WEBHOOK_SECRET) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['PAYMENT_WEBHOOK_SECRET'],
-        message: 'PAYMENT_WEBHOOK_SECRET e obrigatorio quando PAYMENTS_ENABLED=true.',
+        path: ['RATE_LIMIT_DISABLED'],
+        message: 'RATE_LIMIT_DISABLED nao pode ser true quando NODE_ENV=production.',
       });
     }
   });

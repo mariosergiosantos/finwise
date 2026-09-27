@@ -230,10 +230,15 @@ jobs:
           REMOTE_DIR: ${{ vars.DEPLOY_DIR }}
         run: |
           set -euo pipefail
+          # shellcheck disable=SC2029
+          # REMOTE_DIR vem de vars.DEPLOY_DIR (config do repositório, não input
+          # de usuário) — a expansão client-side aqui é intencional: o valor
+          # entra no comando remoto já resolvido, como nas linhas abaixo.
           ssh "${SSH_USER}@${SSH_HOST}" "mkdir -p '${REMOTE_DIR}/docker' '${REMOTE_DIR}/scripts'"
           scp docker/docker-compose.prod.yml "${SSH_USER}@${SSH_HOST}:${REMOTE_DIR}/docker/"
           scp -r docker/nginx "${SSH_USER}@${SSH_HOST}:${REMOTE_DIR}/docker/"
           scp scripts/deploy-remote.sh scripts/smoke-test.sh "${SSH_USER}@${SSH_HOST}:${REMOTE_DIR}/scripts/"
+          # shellcheck disable=SC2029
           ssh "${SSH_USER}@${SSH_HOST}" "chmod +x '${REMOTE_DIR}/scripts/'*.sh"
 
       # O script remoto guarda a tag anterior, aplica as migrations, sobe a
@@ -250,6 +255,11 @@ jobs:
           GATEWAY_URL: ${{ vars.GATEWAY_INTERNAL_URL }}
         run: |
           set -euo pipefail
+          # shellcheck disable=SC2029
+          # IMAGE_TAG/GHCR_OWNER/REGISTRY_TOKEN/GATEWAY_URL vem de outputs do
+          # job e de vars/secrets do repositório (não input de usuário) — a
+          # expansão client-side aqui é intencional, para que o comando remoto
+          # receba os valores já resolvidos por este run.
           ssh "${SSH_USER}@${SSH_HOST}" \
             "IMAGE_TAG='${IMAGE_TAG}' \
              GHCR_OWNER='${GHCR_OWNER}' \

@@ -61,9 +61,13 @@ jobs:
     name: 'CVEs — ${{ matrix.project }}'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # upload-sarif consulta a API de telemetria da run (GET workflow-runs) além
+    # de gravar o SARIF; sem actions:read essa chamada falha com "Resource not
+    # accessible by integration" e derruba o job nos 9 projetos do matrix.
     permissions:
       contents: read
       security-events: write
+      actions: read
     strategy:
       fail-fast: false
       matrix:

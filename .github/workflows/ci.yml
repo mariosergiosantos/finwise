@@ -39,6 +39,13 @@ jobs:
     name: Detectar projetos afetados
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # dorny/paths-filter cai no fallback da API REST (listFiles) quando o
+    # checkout raso não tem o commit-base local para diff; esse fallback exige
+    # pull-requests:read, que o workflow não concedia — toda execução em PR
+    # falhava com "Resource not accessible by integration".
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       services: ${{ steps.set.outputs.services }}
       frontends: ${{ steps.set.outputs.frontends }}

@@ -21,7 +21,7 @@ Revise autenticacao entre servicos, escopo de endpoints, logs e controles de cus
 
 - Endpoints internos: apenas `verifyServiceToken`; nunca aceitem JWT de usuario.
 - Endpoints publicos: JWT de usuario quando expostos para clientes externos.
-- Logs: nunca incluir prompts brutos de IA, respostas completas de IA ou SERVICE_TOKEN.
-- Variaveis obrigatorias: DATABASE_URL, JWT_SECRET, SERVICE_TOKEN, REDIS_URL, GEMINI_API_KEY.
+- Logs: nunca incluir prompts brutos de IA, respostas completas de IA ou o JWT interno.
+- Variaveis obrigatorias: DATABASE_URL, JWT_SECRET, INTERNAL_JWT_SECRET, REDIS_URL, GEMINI_API_KEY.
 - Variaveis opcionais: OLLAMA_HOST, OLLAMA_MODEL, AI_PROVIDERS.
 - Erros ao cliente: mensagens concisos; detalhes tecnicos apenas em logs fora de producao.

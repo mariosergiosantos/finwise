@@ -76,6 +76,32 @@ describe('POST /internal/categorize — allowlist de emissor', () => {
 
     expect(response.statusCode).toBe(200);
   });
+
+  // Revisao final (achado I3): o schema tinha max(200) em transactions; um
+  // upload real maior caia inteiro no fallback "Outros" do client. Contrato:
+  // >200 itens continua sendo aceito e processado.
+  it('accepts a batch larger than 200 transactions (contract)', async () => {
+    (billingFeatureGateClient.hasFeatureAccess as jest.Mock).mockResolvedValue(true);
+    (getInternalUserConsent as jest.Mock).mockResolvedValue({ aiProcessing: true });
+
+    const transactions = Array.from({ length: 250 }, (_, i) => ({
+      description: `TRANSACAO ${i}`,
+      amount: -10,
+    }));
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/internal/categorize',
+      payload: {
+        userId,
+        transactions,
+        categories: [{ id: 'cat-1', name: 'Alimentação' }],
+      },
+      headers: internalServiceHeader('core-finance-service'),
+    });
+
+    expect(response.statusCode).toBe(200);
+  });
 });
 
 describe('GET /internal/categorize/stats — allowlist de emissor', () => {

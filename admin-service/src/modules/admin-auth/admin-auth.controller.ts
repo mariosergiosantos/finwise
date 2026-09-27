@@ -1,5 +1,5 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
-import { adminAuthService } from './admin-auth.service';
+import { adminAuthService, InvalidAdminCredentialsError } from './admin-auth.service';
 import { LoginInput } from './admin-auth.schema';
 import { AdminJwtPayload } from '../../middlewares/verify-admin-jwt';
 import { env } from '../../config/env';
@@ -59,7 +59,12 @@ export class AdminAuthController {
       reply.setCookie('admin_refresh_token', result.refreshToken, cookieOptions());
       reply.status(200).send({ accessToken: result.accessToken, admin: result.admin });
     } catch (error) {
-      await registerAdminLoginFailure(normalizedEmail);
+      // Ruling P11: so conta para a trava por conta quando a credencial em si
+      // era invalida — um erro de infra depois da senha correta (Prisma,
+      // Redis, auditoria) nao deve travar a conta do admin.
+      if (error instanceof InvalidAdminCredentialsError) {
+        await registerAdminLoginFailure(normalizedEmail);
+      }
       throw error;
     }
   }

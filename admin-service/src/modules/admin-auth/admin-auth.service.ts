@@ -9,6 +9,23 @@ function refreshKey(jti: string): string {
   return `admin:refresh:${jti}`;
 }
 
+/**
+ * Ruling P11 (rodada 1 da Fase 5, revisao do achado 13): a trava de login por
+ * conta (login-lockout.ts) so deve contar tentativas com credencial invalida
+ * (usuario inexistente/inativo, senha errada) — nunca erros de infraestrutura
+ * que aconteçam DEPOIS da senha ja ter sido validada (Prisma, Redis do refresh
+ * token, log de auditoria). Uma classe dedicada deixa o controller discriminar
+ * via `instanceof` em vez de um catch generico que contaria qualquer falha.
+ */
+export class InvalidAdminCredentialsError extends Error {
+  statusCode = 401;
+
+  constructor(message = 'Credenciais inválidas') {
+    super(message);
+    this.name = 'InvalidAdminCredentialsError';
+  }
+}
+
 export class AdminAuthService {
   async login(
     email: string,
@@ -19,12 +36,12 @@ export class AdminAuthService {
     const admin = await adminPrisma.adminUser.findUnique({ where: { email } });
 
     if (!admin || !admin.isActive) {
-      throw Object.assign(new Error('Credenciais inválidas'), { statusCode: 401 });
+      throw new InvalidAdminCredentialsError();
     }
 
     const passwordMatch = await bcrypt.compare(password, admin.passwordHash);
     if (!passwordMatch) {
-      throw Object.assign(new Error('Credenciais inválidas'), { statusCode: 401 });
+      throw new InvalidAdminCredentialsError();
     }
 
     await adminPrisma.adminUser.update({

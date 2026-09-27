@@ -44,7 +44,7 @@ Thumbs.db
 .claude/scheduled_tasks.lock
 
 # ── Superpowers (workspace local de execução de planos) ─────────────────────
-.superpowers/
+#.superpowers/
 
 # ── Playwright (e2e/) ───────────────────────────────────────────────────────
 e2e/test-results/

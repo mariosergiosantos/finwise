@@ -32,6 +32,11 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
+      # A analyze faz uma chamada de telemetria (GET workflow-runs) mesmo com
+      # upload:never — ela não é o upload em si, então sobrevive sem
+      # security-events:write, mas precisa de actions:read ou o job termina
+      # em "configuration error" apesar do scan e do artifact terem ido bem.
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

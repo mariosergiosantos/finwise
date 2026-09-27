@@ -8,13 +8,21 @@ jest.mock('./auth.service', () => ({
   },
 }));
 
+jest.mock('../../lib/login-lockout', () => ({
+  isLoginLocked: jest.fn().mockResolvedValue(null),
+  registerLoginFailure: jest.fn().mockResolvedValue(undefined),
+  clearLoginFailures: jest.fn().mockResolvedValue(undefined),
+}));
+
 import { authService } from './auth.service';
+import { isLoginLocked, registerLoginFailure, clearLoginFailures } from '../../lib/login-lockout';
 import { AuthController } from './auth.controller';
 
 function createReply() {
   return {
     status: jest.fn().mockReturnThis(),
     send: jest.fn().mockReturnThis(),
+    header: jest.fn().mockReturnThis(),
     jwtSign: jest.fn().mockResolvedValue('mock-access-token'),
     setCookie: jest.fn().mockReturnThis(),
     clearCookie: jest.fn().mockReturnThis(),
@@ -70,6 +78,49 @@ describe('AuthController.login', () => {
 
     expect(reply.status).toHaveBeenCalledWith(400);
     expect(reply.setCookie).not.toHaveBeenCalled();
+  });
+
+  it('registra a falha por conta quando as credenciais sao invalidas (achado 13)', async () => {
+    (authService.loginUser as jest.Mock).mockResolvedValue({ invalidCredentials: true });
+    const reply = createReply();
+    const request = createRequest({ body: { email: 'X@X.com', password: 'wrong' } });
+
+    await AuthController.login(request as any, reply as any);
+
+    expect(registerLoginFailure).toHaveBeenCalledWith('x@x.com');
+    expect(clearLoginFailures).not.toHaveBeenCalled();
+  });
+
+  it('limpa o contador de falhas apos login bem-sucedido (achado 13)', async () => {
+    (authService.loginUser as jest.Mock).mockResolvedValue({
+      userId: 'user-1',
+      email: 'user@test.com',
+      refreshToken: 'raw-refresh-token',
+    });
+    (authService.buildAccessTokenClaims as jest.Mock).mockResolvedValue({
+      sub: 'user-1',
+      email: 'user@test.com',
+      planType: 'FREE',
+    });
+    const reply = createReply();
+    const request = createRequest({ body: { email: 'user@test.com', password: 'pass' } });
+
+    await AuthController.login(request as any, reply as any);
+
+    expect(clearLoginFailures).toHaveBeenCalledWith('user@test.com');
+    expect(registerLoginFailure).not.toHaveBeenCalled();
+  });
+
+  it('retorna 429 com Retry-After quando a conta esta travada, sem consultar o banco (achado 13)', async () => {
+    (isLoginLocked as jest.Mock).mockResolvedValueOnce(42);
+    const reply = createReply();
+    const request = createRequest({ body: { email: 'locked@test.com', password: 'wrong' } });
+
+    await AuthController.login(request as any, reply as any);
+
+    expect(reply.header).toHaveBeenCalledWith('Retry-After', '42');
+    expect(reply.status).toHaveBeenCalledWith(429);
+    expect(authService.loginUser).not.toHaveBeenCalled();
   });
 });
 

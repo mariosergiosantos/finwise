@@ -6,6 +6,17 @@ jest.mock('./lib/prisma', () => ({
   },
 }));
 
+// Achado 13 (pentest 2026-09-26): a trava de login por conta (login-lockout.ts) tem
+// sua propria suite (src/lib/login-lockout.test.ts) com Redis mockado. Mockamos aqui
+// tambem para nao depender de um Redis real neste teste unitario de app inteiro, e
+// para nao misturar a trava por conta (chave por e-mail) com o teste abaixo, que
+// verifica isoladamente a chave por IP do rate limit do fastify/rate-limit.
+jest.mock('./lib/login-lockout', () => ({
+  isLoginLocked: jest.fn().mockResolvedValue(null),
+  registerLoginFailure: jest.fn().mockResolvedValue(undefined),
+  clearLoginFailures: jest.fn().mockResolvedValue(undefined),
+}));
+
 import { app } from './app';
 import { prisma } from './lib/prisma';
 

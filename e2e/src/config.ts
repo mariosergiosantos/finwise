@@ -9,7 +9,10 @@ export const config = {
   gatewayUrl: process.env.GATEWAY_URL ?? 'http://localhost:9000',
   adminApiUrl: process.env.ADMIN_API_URL ?? 'http://localhost:4001',
   adminEmail: process.env.ADMIN_EMAIL ?? 'admin@finwise.local',
-  adminPassword: process.env.ADMIN_PASSWORD ?? 'Admin@123456',
+  // Achado I4 (revisao final do pentest 2026-09-26): o fallback espelha o
+  // e2e/.env.example, nao mais a senha publica padrao do seed (recusada
+  // pelo admin-service em NODE_ENV=production).
+  adminPassword: process.env.ADMIN_PASSWORD ?? 'E2e-Admin-Str0ng!2026',
   mailpitApiUrl: process.env.MAILPIT_API_URL ?? 'http://localhost:8025',
   emailDomain: process.env.E2E_EMAIL_DOMAIN ?? 'e2e.finwise.test',
   checkoutSuccessUrl: process.env.CHECKOUT_SUCCESS_URL ?? 'http://localhost:8080/settings?checkout=success',

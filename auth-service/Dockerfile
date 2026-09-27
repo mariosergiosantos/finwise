@@ -26,6 +26,13 @@ RUN npm run prisma:generate
 
 COPY --from=build /app/build ./build
 
+# prisma/seed.ts nao e compilado (roda via tsx, ver dependencies/tsx acima) e
+# importa direto de `../src/lib/prisma` -- a imagem so trazia `build/`, entao
+# `npm run seed` falhava com MODULE_NOT_FOUND em qualquer imagem real, tsx
+# ausente incluido (achado durante o reteste do pentest 2026-09-26, achado
+# I4, 2026-09-27).
+COPY --from=build /app/src ./src
+
 EXPOSE 3001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

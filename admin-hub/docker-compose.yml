@@ -8,4 +8,11 @@ services:
     container_name: admin-hub
     ports:
       - '8081:8080'
+    environment:
+      # Revisao final do pentest 2026-09-26 (I2): a CSP builda com
+      # connect-src 'self', mas este container chama a API em
+      # VITE_ADMIN_API_URL (:4001), cross-origin -- sem esta origem extra o
+      # navegador bloqueia toda chamada, incluindo o login. Ajuste junto se
+      # mudar VITE_ADMIN_API_URL.
+      CSP_EXTRA_CONNECT_SRC: ${CSP_EXTRA_CONNECT_SRC:-http://localhost:4001}
     restart: unless-stopped

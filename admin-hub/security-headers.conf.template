@@ -12,8 +12,17 @@
 # nao tem upload de imagem), API em mesma origem sob /admin em producao
 # (VITE_ADMIN_API_URL=/ no build de CD). HSTS e ignorada pelo navegador em
 # HTTP puro, entao e seguro deixa-la sempre presente.
+#
+# connect-src (revisao final do pentest 2026-09-26, achado I2): este arquivo
+# e um template processado pelo proprio entrypoint da imagem nginx
+# (envsubst em /docker-entrypoint.d/, saida em /etc/nginx via
+# NGINX_ENVSUBST_OUTPUT_DIR no Dockerfile) porque o container de dev
+# (docker-compose.yml, :8081) compila com VITE_ADMIN_API_URL cross-origin
+# (:4001) -- sem uma origem extra aqui o navegador bloqueia toda chamada de
+# API, incluindo o login. Em producao ($CSP_EXTRA_CONNECT_SRC vazio, API na
+# mesma origem) o resultado e identico ao 'self' original.
 add_header X-Frame-Options "DENY" always;
 add_header X-Content-Type-Options "nosniff" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' ${CSP_EXTRA_CONNECT_SRC}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;

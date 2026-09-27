@@ -87,18 +87,34 @@ describe('GET /internal/subscriptions/:userId/family — allowlist de emissor', 
     expect(response.statusCode).toBe(403);
   });
 
-  it('allows an issuer in the allowlist through the guard', async () => {
-    (familyService.getActiveMembership as jest.Mock).mockResolvedValue({
-      familyGroupId: null,
-      memberIds: [userId],
-    });
+  it.each(['core-finance-service', 'wealth-service'])(
+    'allows %s (issuer in the allowlist) through the guard',
+    async (issuer) => {
+      (familyService.getActiveMembership as jest.Mock).mockResolvedValue({
+        familyGroupId: null,
+        memberIds: [userId],
+      });
 
+      const response = await app.inject({
+        method: 'GET',
+        url: `/internal/subscriptions/${userId}/family`,
+        headers: internalServiceHeader(issuer),
+      });
+
+      expect(response.statusCode).toBe(200);
+    },
+  );
+
+  // Lote final (achado 2, pentest 2026-09-26): so core-finance-service e
+  // wealth-service chamam /family de fato (grep em */src/lib/billing-service.client.ts).
+  // ai-service so consulta /features — nao precisa estar nesta allowlist.
+  it('rejects ai-service on /family even though it is allowed on /features', async () => {
     const response = await app.inject({
       method: 'GET',
       url: `/internal/subscriptions/${userId}/family`,
-      headers: internalServiceHeader('core-finance-service'),
+      headers: internalServiceHeader('ai-service'),
     });
 
-    expect(response.statusCode).toBe(200);
+    expect(response.statusCode).toBe(403);
   });
 });

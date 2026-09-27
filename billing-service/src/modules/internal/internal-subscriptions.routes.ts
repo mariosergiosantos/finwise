@@ -11,6 +11,12 @@ import { internalSubscriptionParamsSchema } from './internal-subscriptions.schem
 // */src/lib/billing-service.client.ts) — ver fase-2-report.md.
 const SUBSCRIPTION_READERS = ['ai-service', 'core-finance-service', 'wealth-service'];
 
+// Lote final (achado 2, pentest 2026-09-26): /family tem allowlist propria e
+// mais estreita — so core-finance-service e wealth-service de fato chamam
+// esta rota (grep em */src/lib/billing-service.client.ts); ai-service so usa
+// /features para feature gates e nao precisa de dados de grupo familiar.
+const FAMILY_READERS = ['core-finance-service', 'wealth-service'];
+
 export async function internalSubscriptionsRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
 
@@ -51,6 +57,6 @@ export async function internalSubscriptionsRoutes(app: FastifyInstance) {
         }),
       },
     },
-    preHandler: [verifyServiceToken, requireInternalIssuer(SUBSCRIPTION_READERS)],
+    preHandler: [verifyServiceToken, requireInternalIssuer(FAMILY_READERS)],
   }, InternalSubscriptionsController.getFamily);
 }

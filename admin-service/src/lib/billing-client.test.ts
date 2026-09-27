@@ -104,12 +104,28 @@ describe('billingClient', () => {
       billingClient.getUserSubscription('u1', admin),
       billingClient.overrideSubscription('u1', body, admin),
       billingClient.applyCouponToUser('u1', body, admin),
+      billingClient.listFeatures(admin),
+      billingClient.createFeature(body, admin),
+      billingClient.updateFeature('f1', body, admin),
+      billingClient.deleteFeature('f1', admin),
     ]);
     const urls = (global.fetch as jest.Mock).mock.calls.map((c) => `${c[1].method} ${c[0]}`);
     expect(urls).toContain('PATCH http://billing.test/internal/admin/plans/p1/status');
     expect(urls).toContain('PUT http://billing.test/internal/admin/plans/p1/features');
     expect(urls).toContain('POST http://billing.test/internal/admin/users/u1/subscription/override');
     expect(urls).toContain('GET http://billing.test/internal/admin/coupons/CODE/usage');
+    expect(urls).toContain('GET http://billing.test/internal/admin/features');
+    expect(urls).toContain('POST http://billing.test/internal/admin/features');
+    expect(urls).toContain('PUT http://billing.test/internal/admin/features/f1');
+    expect(urls).toContain('DELETE http://billing.test/internal/admin/features/f1');
+  });
+
+  it('listFeatures sem admin não envia headers de acting admin', async () => {
+    mockFetch({ status: 200, ok: true, json: async () => [{ id: 'f1' }] });
+    const result = await billingClient.listFeatures();
+    expect(result).toEqual([{ id: 'f1' }]);
+    const [, opts] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(opts.headers['X-Acting-Admin-Id']).toBeUndefined();
   });
 
   it('getBillingMetrics inclui months na query string quando informado', async () => {

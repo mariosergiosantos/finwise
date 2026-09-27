@@ -12,9 +12,14 @@ jest.mock('../../lib/admin-prisma', () => ({
   adminPrisma: { adminAuditLog: { findMany: jest.fn(), count: jest.fn() } },
 }));
 
+jest.mock('../../lib/auth-service.client', () => ({
+  resolveUserIdFromEmail: jest.fn(),
+}));
+
 import { billingClient } from '../../lib/billing-client';
 import { logAdminAction } from '../../lib/audit';
 import { adminPrisma } from '../../lib/admin-prisma';
+import { resolveUserIdFromEmail } from '../../lib/auth-service.client';
 import { AdminUsersService } from './admin-users.service';
 
 const service = new AdminUsersService();
@@ -27,6 +32,20 @@ describe('AdminUsersService', () => {
     (billingClient.getUserSubscription as jest.Mock).mockResolvedValue({ id: 's1' });
     expect(await service.getUserSubscription('user-1', admin)).toEqual({ id: 's1' });
     expect(billingClient.getUserSubscription).toHaveBeenCalledWith('user-1', admin);
+  });
+
+  it('getUserSubscription resolve e-mail para userId antes de consultar', async () => {
+    (resolveUserIdFromEmail as jest.Mock).mockResolvedValue('user-resolved-1');
+    (billingClient.getUserSubscription as jest.Mock).mockResolvedValue({ id: 's1' });
+    expect(await service.getUserSubscription('user@example.com', admin)).toEqual({ id: 's1' });
+    expect(resolveUserIdFromEmail).toHaveBeenCalledWith('user@example.com');
+    expect(billingClient.getUserSubscription).toHaveBeenCalledWith('user-resolved-1', admin);
+  });
+
+  it('getUserSubscription lança 404 quando e-mail não resolve para nenhum usuário', async () => {
+    (resolveUserIdFromEmail as jest.Mock).mockResolvedValue(null);
+    await expect(service.getUserSubscription('missing@example.com', admin)).rejects.toMatchObject({ statusCode: 404 });
+    expect(billingClient.getUserSubscription).not.toHaveBeenCalled();
   });
 
   it('overrideSubscription delega e registra auditoria', async () => {

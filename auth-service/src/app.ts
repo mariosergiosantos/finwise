@@ -115,8 +115,9 @@ app.register(multipart, {
 
 app.register(rateLimit, {
   global: false,
-  // Em testes de integração, desativamos o rate limit para não bloquear a suíte.
-  allowList: env.NODE_ENV === 'integration-test' ? () => true : undefined,
+  // Achado 13 (pentest 2026-09-26): o bypass so depende deste flag explicito, nunca
+  // de NODE_ENV diretamente (ver src/config/env.ts).
+  allowList: env.RATE_LIMIT_DISABLED ? () => true : undefined,
   errorResponseBuilder: function (_request, context) {
     return {
       statusCode: 429,

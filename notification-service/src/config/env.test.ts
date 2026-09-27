@@ -119,3 +119,25 @@ describe('env (Twilio/SMS/WhatsApp flags)', () => {
     });
   });
 });
+
+describe('env (RATE_LIMIT_DISABLED — achado 13)', () => {
+  it('defaults to false when unset', () => {
+    const env = loadEnvWith({});
+    expect(env.RATE_LIMIT_DISABLED).toBe(false);
+  });
+
+  it('accepts RATE_LIMIT_DISABLED=true outside production', () => {
+    const env = loadEnvWith({ NODE_ENV: 'integration-test', RATE_LIMIT_DISABLED: 'true' });
+    expect(env.RATE_LIMIT_DISABLED).toBe(true);
+  });
+
+  it('refuses to boot when RATE_LIMIT_DISABLED=true with NODE_ENV=production', () => {
+    expectEnvToThrowWith({ NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'true' });
+  });
+
+  it('allows NODE_ENV=production when RATE_LIMIT_DISABLED is false', () => {
+    const env = loadEnvWith({ NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'false' });
+    expect(env.NODE_ENV).toBe('production');
+    expect(env.RATE_LIMIT_DISABLED).toBe(false);
+  });
+});

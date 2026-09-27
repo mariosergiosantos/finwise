@@ -55,7 +55,9 @@ app.register(cors, {
 
 app.register(rateLimit, {
   global: false,
-  allowList: env.NODE_ENV === 'integration-test' ? () => true : undefined,
+  // Achado 13 (pentest 2026-09-26): o bypass so depende deste flag explicito, nunca
+  // de NODE_ENV diretamente (ver src/config/env.ts).
+  allowList: env.RATE_LIMIT_DISABLED ? () => true : undefined,
 });
 
 app.register(swagger, {

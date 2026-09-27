@@ -14,6 +14,7 @@ podman compose -f "$COMPOSE_FILE" up -d --wait
 
 export INTEGRATION_EXTERNAL_SERVICES=true
 export NODE_ENV=integration-test
+export RATE_LIMIT_DISABLED=true
 export DATABASE_URL="postgresql://postgres:postgres@localhost:5434/notification_integration?schema=public"
 export REDIS_URL="redis://localhost:6381"
 export INTERNAL_JWT_SECRET="integration-internal-jwt-secret-0123456789ab"

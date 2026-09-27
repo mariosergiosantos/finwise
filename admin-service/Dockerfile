@@ -1,5 +1,4 @@
-# node:22-alpine
-FROM node@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS builder
+FROM node:22-alpine@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS builder
 
 WORKDIR /app
 ENV DATABASE_URL=postgresql://postgres:postgres@localhost:5432/build_db
@@ -15,8 +14,7 @@ COPY prisma.config.ts ./prisma.config.ts
 RUN npm run prisma:generate
 RUN npm run build
 
-# node:22-alpine
-FROM node@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS runner
+FROM node:22-alpine@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS runner
 
 WORKDIR /app
 ENV NODE_ENV=production

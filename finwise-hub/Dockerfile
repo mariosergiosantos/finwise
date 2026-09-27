@@ -1,5 +1,6 @@
 # Stage 1: Build
-FROM node:22-alpine AS build
+# node:22-alpine
+FROM node@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS build
 
 WORKDIR /app
 
@@ -15,7 +16,8 @@ COPY . .
 RUN npm run build
 
 # Stage 2: Serve (nginx unprivileged: roda como uid 101, sem root)
-FROM nginxinc/nginx-unprivileged:alpine
+# nginxinc/nginx-unprivileged:alpine
+FROM nginxinc/nginx-unprivileged@sha256:6a23acdfca2b9cfbcec61419e3f1426bcbedb91362f2f19306a8567423bb4612
 
 # Copia a config do nginx
 COPY nginx.conf /etc/nginx/conf.d/default.conf

@@ -1,0 +1,454 @@
+# Review package: d2b09b6..a4d8ba0
+
+## Commits
+a4d8ba0 fix(ai-service): validate /internal/categorize body and fix rollback docs
+
+## Files changed
+ .../migration.sql                                  | 51 +++++++++++++-----
+ ai-service/prisma/schema.prisma                    | 13 +++--
+ .../categorization.controller.test.ts              | 61 +++++++++++++++++++++-
+ .../categorization/categorization.controller.ts    | 18 ++++++-
+ .../categorization/categorization.routes.test.ts   |  6 ++-
+ .../categorization/categorization.routes.ts        |  7 ++-
+ .../test/integration/ai-cache-isolation.test.ts    | 11 +++-
+ .../src/test/integration/helpers/wiremock.ts       | 13 +++--
+ 8 files changed, 148 insertions(+), 32 deletions(-)
+
+## Diff
+diff --git a/ai-service/prisma/migrations/20260926190000_add_user_id_to_ai_cache/migration.sql b/ai-service/prisma/migrations/20260926190000_add_user_id_to_ai_cache/migration.sql
+index f00d1a6..9d7b2ff 100644
+--- a/ai-service/prisma/migrations/20260926190000_add_user_id_to_ai_cache/migration.sql
++++ b/ai-service/prisma/migrations/20260926190000_add_user_id_to_ai_cache/migration.sql
+@@ -1,29 +1,52 @@
+ -- Achado 8 (pentest 2026-09-26): TransactionCache e CompanyIntelligence nao tinham
+ -- isolamento por usuario, permitindo que a categorizacao de IA de um tenant
+ -- vazasse para outro com a mesma descricao normalizada.
+ --
+--- Migracao aditiva (expand/contract): a coluna user_id e NULLABLE de proposito.
+--- O rollback do CD reverte a IMAGEM, nunca o banco — a imagem anterior continua
+--- lendo/escrevendo essas tabelas sem conhecer user_id, então a coluna nao pode
+--- ser NOT NULL nesta fase. Linhas legadas (user_id NULL) simplesmente deixam de
+--- casar nas buscas agora escopadas por usuario e sao expiradas pelo cleanup()
+--- ja existente (TransactionCacheService.cleanup).
++-- Migracao aditiva: a coluna user_id e NULLABLE. O rollback do CD reverte a
++-- IMAGEM, nunca o banco, entao a coluna nao pode virar NOT NULL nesta fase
++-- (a imagem antiga nao a preenche).
+ --
+--- Nota sobre as DROP INDEX abaixo: remover a constraint de unicidade da coluna
+--- antiga NAO impede a imagem anterior (pre-migracao) de continuar lendo e
+--- escrevendo essas tabelas — ela nunca dependeu da unicidade em si, apenas das
+--- colunas transaction_hash/raw_description, que continuam presentes e com os
+--- mesmos nomes. Um upsert feito pela imagem antiga passaria a poder criar mais
+--- de uma linha para o mesmo hash/descricao (uma por user_id distinto), o que é
+--- um efeito colateral aceitavel (apenas cache redundante), nunca um erro de
+--- leitura/escrita — por isso a mudanca e segura em expand/contract.
++-- MODO DE ROLLBACK DEGRADADO (aceito conscientemente, nao "seguro" sem ressalva):
++-- as DROP INDEX abaixo removem a unique de coluna unica antiga
++-- (transaction_hash / raw_description). Se a imagem ANTERIOR a este commit for
++-- reativada por rollback contra um banco ja migrado:
++--   - Escrita: o upsert dela (`prisma.transactionCache.upsert({ where: {
++--     transactionHash } }, ...)`) vira, no client antigo, um
++--     `INSERT ... ON CONFLICT ("transaction_hash") DO UPDATE`. Sem a unique
++--     dessa coluna, o Postgres rejeita com 42P10 (invalid_column_reference).
++--     Esse erro e engolido pelos `.catch(() => {})` (fire-and-forget) e pelo
++--     try/catch do fallback de CNAE em categorization.service.ts — a imagem
++--     antiga continua respondendo 200, mas PARA DE PERSISTIR escrita no cache,
++--     silenciosamente.
++--   - Leitura: `getExact`/`getSimilar` da imagem antiga continuam fazendo
++--     SELECT so por transaction_hash/description (ela nao sabe que user_id
++--     existe), entao voltam a poder casar com a linha de QUALQUER usuario que
++--     tenha esse hash — ou seja, a leitura cross-tenant do achado 8 REABRE
++--     durante o tempo em que a imagem antiga estiver no ar pos-rollback.
++-- Decisao registrada: aceitar esse modo degradado. Manter a unique de coluna
++-- unica antiga quebraria a imagem NOVA (que grava pela chave composta
++-- userId+hash), e um hash "salgado" por usuario nao resolve o mesmo problema
++-- em CompanyIntelligence (o achado real e a ausencia de escopo por usuario,
++-- nao o formato da chave). Rollback deste commit especifico deve ser tratado
++-- como uma janela de degradacao curta e monitorada, nao como "sem efeito".
++--
++-- Pendente (contract futuro, fora desta migracao): apos confirmar que nenhuma
++-- imagem antiga esta mais em producao, uma migracao de contrato deve rodar
++-- `DELETE FROM transaction_cache WHERE user_id IS NULL` e o mesmo para
++-- company_intelligence, seguido de `ALTER COLUMN user_id SET NOT NULL` nas
++-- duas tabelas. Nao ha job/worker que expire essas linhas legadas hoje —
++-- `TransactionCacheService.cleanup()` existe mas nao tem scheduler/worker que
++-- o invoque, e mesmo se tivesse, cobre so transaction_cache (nao
++-- company_intelligence). Ate essa migracao de contrato rodar, linhas com
++-- user_id NULL apenas ficam invisiveis as buscas escopadas (nunca mais
++-- combinam com um userId real), sem serem removidas.
+ 
+ -- AlterTable: adiciona a coluna de isolamento por usuario (aditivo, nullable)
+ ALTER TABLE "transaction_cache" ADD COLUMN "user_id" UUID;
+ ALTER TABLE "company_intelligence" ADD COLUMN "user_id" UUID;
+ 
+ -- CreateIndex: novas chaves de unicidade compostas (usuario + hash/descricao)
+ CREATE UNIQUE INDEX "transaction_cache_user_id_transaction_hash_key" ON "transaction_cache"("user_id", "transaction_hash");
+ CREATE UNIQUE INDEX "company_intelligence_user_id_raw_description_key" ON "company_intelligence"("user_id", "raw_description");
+ 
+ -- DropIndex: remove as uniques de coluna unica antigas, agora substituidas pelas compostas acima
+diff --git a/ai-service/prisma/schema.prisma b/ai-service/prisma/schema.prisma
+index c133c6e..2eaf8c2 100644
+--- a/ai-service/prisma/schema.prisma
++++ b/ai-service/prisma/schema.prisma
+@@ -1,42 +1,47 @@
+ generator client {
+   provider   = "prisma-client-js"
+   engineType = "client"
+ }
+ 
+ datasource db {
+   provider = "postgresql"
+ }
+ 
+ /// Cache de categorizações de transações — evita chamadas repetidas à IA
+-/// Escopado por usuário (userId): linhas legadas com userId nulo não casam mais
+-/// em buscas escopadas e são expiradas pelo cleanup() existente.
++/// Escopado por usuário (userId, nullable/aditivo — ver migration.sql de
++/// 20260926190000 para o modo de rollback degradado aceito). Linhas legadas
++/// com userId nulo apenas deixam de casar em buscas escopadas; nenhum job
++/// as remove hoje (cleanup() existe mas não tem scheduler). Uma migração de
++/// contrato futura (DELETE + SET NOT NULL) está pendente, não implementada.
+ model TransactionCache {
+   id              String   @id @default(uuid()) @db.Uuid
+   userId          String?  @map("user_id") @db.Uuid
+   transactionHash String   @map("transaction_hash") @db.VarChar(64)
+   description     String   @db.VarChar(255)
+   category        String   @db.VarChar(100)
+   subCategory     String?  @map("sub_category") @db.VarChar(100)
+   confidence      Decimal  @db.Decimal(5, 4)
+   lastUsedAt      DateTime @default(now()) @map("last_used_at")
+   createdAt       DateTime @default(now()) @map("created_at")
+ 
+   @@unique([userId, transactionHash])
+   @@index([transactionHash])
+   @@index([lastUsedAt])
+   @@map("transaction_cache")
+ }
+ 
+ /// Inteligência de empresas — cache de CNAE/categoria por descrição de transação
+-/// Escopado por usuário (userId): linhas legadas com userId nulo não casam mais
+-/// em buscas escopadas e são expiradas pelo cleanup() existente.
++/// Escopado por usuário (userId, nullable/aditivo — ver migration.sql de
++/// 20260926190000 para o modo de rollback degradado aceito). Linhas legadas
++/// com userId nulo apenas deixam de casar em buscas escopadas; não há job de
++/// limpeza para esta tabela hoje. Migração de contrato futura pendente.
+ model CompanyIntelligence {
+   id             String   @id @default(uuid()) @db.Uuid
+   userId         String?  @map("user_id") @db.Uuid
+   rawDescription String   @map("raw_description") @db.VarChar(255)
+   companyName    String?  @map("company_name") @db.VarChar(255)
+   cnpj           String?  @db.VarChar(18)
+   cnae           String?  @db.VarChar(100)
+   category       String   @db.VarChar(100)
+   subCategory    String?  @map("sub_category") @db.VarChar(100)
+   confidence     Decimal  @db.Decimal(5, 4)
+diff --git a/ai-service/src/modules/categorization/categorization.controller.test.ts b/ai-service/src/modules/categorization/categorization.controller.test.ts
+index 3fd87f2..10602eb 100644
+--- a/ai-service/src/modules/categorization/categorization.controller.test.ts
++++ b/ai-service/src/modules/categorization/categorization.controller.test.ts
+@@ -6,29 +6,34 @@ jest.mock('../../lib/auth-service.client', () => ({
+   getInternalUserConsent: jest.fn(),
+ }));
+ 
+ jest.mock('./categorization.service', () => ({
+   categorizationService: {
+     extractTransactionsFromText: jest.fn(),
+     categorizeTransactionsBatch: jest.fn(),
+   },
+ }));
+ 
++import { billingFeatureGateClient } from '../../lib/billing-service.client';
+ import { getInternalUserConsent } from '../../lib/auth-service.client';
+-import { extractTransactionsHandler } from './categorization.controller';
++import { categorizeSyncHandler, extractTransactionsHandler } from './categorization.controller';
+ import { categorizationService } from './categorization.service';
+ 
+ const getConsent = getInternalUserConsent as jest.Mock;
+ const extract = categorizationService.extractTransactionsFromText as jest.Mock;
++const hasFeatureAccess = billingFeatureGateClient.hasFeatureAccess as jest.Mock;
++const categorizeBatch = categorizationService.categorizeTransactionsBatch as jest.Mock;
+ 
+ const USER_ID = '11111111-1111-4111-8111-111111111111';
+ const EXTRACTED = [{ description: 'PADARIA PAORAO', amount: -25.5, date: '2026-05-10' }];
++const SAMPLE_TRANSACTIONS = [{ description: 'PADARIA', amount: -100 }];
++const SAMPLE_CATEGORIES = [{ id: 'cat-1', name: 'Alimentação' }];
+ 
+ function makeReply() {
+   const reply: any = {};
+   reply.status = jest.fn(() => reply);
+   reply.send = jest.fn(() => reply);
+   return reply;
+ }
+ 
+ function makeRequest(body: unknown) {
+   return { body, log: { error: jest.fn(), warn: jest.fn(), info: jest.fn() } } as any;
+@@ -77,10 +82,64 @@ describe('extractTransactionsHandler (POST /internal/extract)', () => {
+     const reply = makeReply();
+ 
+     await extractTransactionsHandler(makeRequest({ userId: USER_ID, text: 'Extrato: PADARIA PAORAO 25,50' }), reply);
+ 
+     expect(getConsent).toHaveBeenCalledWith(USER_ID);
+     expect(extract).toHaveBeenCalledWith('Extrato: PADARIA PAORAO 25,50');
+     expect(reply.status).toHaveBeenCalledWith(200);
+     expect(reply.send).toHaveBeenCalledWith({ transactions: EXTRACTED });
+   });
+ });
++
++describe('categorizeSyncHandler (POST /internal/categorize)', () => {
++  beforeEach(() => {
++    jest.resetAllMocks();
++    hasFeatureAccess.mockResolvedValue(true);
++    getConsent.mockResolvedValue({ aiProcessing: true });
++    categorizeBatch.mockResolvedValue([]);
++  });
++
++  it('responde 400 sem userId e não chama billing, consentimento nem categorização (achado 8 — userId undefined vazaria o filtro do Prisma)', async () => {
++    const reply = makeReply();
++
++    await categorizeSyncHandler(makeRequest({ transactions: SAMPLE_TRANSACTIONS, categories: SAMPLE_CATEGORIES }), reply);
++
++    expect(reply.status).toHaveBeenCalledWith(400);
++    expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({ message: 'Validation Error' }));
++    expect(hasFeatureAccess).not.toHaveBeenCalled();
++    expect(getConsent).not.toHaveBeenCalled();
++    expect(categorizeBatch).not.toHaveBeenCalled();
++  });
++
++  it('responde 400 quando userId não é um UUID', async () => {
++    const reply = makeReply();
++
++    await categorizeSyncHandler(
++      makeRequest({ userId: 'nao-e-uuid', transactions: SAMPLE_TRANSACTIONS, categories: SAMPLE_CATEGORIES }),
++      reply,
++    );
++
++    expect(reply.status).toHaveBeenCalledWith(400);
++    expect(categorizeBatch).not.toHaveBeenCalled();
++  });
++
++  it('responde 400 sem transactions/categories', async () => {
++    const reply = makeReply();
++
++    await categorizeSyncHandler(makeRequest({ userId: USER_ID, transactions: [], categories: [] }), reply);
++
++    expect(reply.status).toHaveBeenCalledWith(400);
++    expect(categorizeBatch).not.toHaveBeenCalled();
++  });
++
++  it('categoriza quando o payload é válido', async () => {
++    const reply = makeReply();
++
++    await categorizeSyncHandler(
++      makeRequest({ userId: USER_ID, transactions: SAMPLE_TRANSACTIONS, categories: SAMPLE_CATEGORIES }),
++      reply,
++    );
++
++    expect(categorizeBatch).toHaveBeenCalledWith(SAMPLE_TRANSACTIONS, USER_ID, SAMPLE_CATEGORIES);
++    expect(reply.status).toHaveBeenCalledWith(200);
++  });
++});
+diff --git a/ai-service/src/modules/categorization/categorization.controller.ts b/ai-service/src/modules/categorization/categorization.controller.ts
+index 8036767..ef93cf4 100644
+--- a/ai-service/src/modules/categorization/categorization.controller.ts
++++ b/ai-service/src/modules/categorization/categorization.controller.ts
+@@ -1,28 +1,42 @@
+ import type { FastifyReply, FastifyRequest } from 'fastify';
+ import { enforceAiConsent } from '../../lib/ai-consent';
+ import { getInternalUserConsent } from '../../lib/auth-service.client';
+ import { billingFeatureGateClient } from '../../lib/billing-service.client';
+ import { FEATURE_KEYS } from '../../lib/feature-keys';
+ import { categorizationService } from './categorization.service';
+-import { extractRequestSchema, type CategorizeSyncRequest, type ExtractRequest } from './categorization.schema';
++import {
++  categorizeSyncRequestSchema,
++  extractRequestSchema,
++  type CategorizeSyncRequest,
++  type ExtractRequest,
++} from './categorization.schema';
+ 
+ /**
+  * POST /internal/categorize
+  * Endpoint síncrono de categorização — chamado diretamente por serviços internos.
+  * Verifica consentimento de IA e feature gate antes de processar.
+  */
+ export async function categorizeSyncHandler(
+   request: FastifyRequest<{ Body: CategorizeSyncRequest }>,
+   reply: FastifyReply,
+ ) {
+-  const { userId, transactions, categories } = request.body;
++  // Validado aqui, e não no schema da rota, para o verifyServiceToken/requireInternalIssuer
++  // responderem 401/403 antes (mesmo padrão de extractTransactionsHandler). Sem isso, um
++  // userId ausente/invalido chega ao findMany do Prisma como `userId: undefined`, que o
++  // Prisma trata como "sem filtro" — reabrindo a leitura cross-tenant do achado 8.
++  const parsed = categorizeSyncRequestSchema.safeParse(request.body);
++  if (!parsed.success) {
++    return reply.status(400).send({ message: 'Validation Error', errors: parsed.error.issues });
++  }
++
++  const { userId, transactions, categories } = parsed.data;
+ 
+   // 1. Verificar feature gate AI_CATEGORIZATION
+   try {
+     const hasAccess = await billingFeatureGateClient.hasFeatureAccess(userId, FEATURE_KEYS.AI_CATEGORIZATION);
+     if (!hasAccess) {
+       return reply.status(402).send({ message: 'AI categorization not available on current plan.' });
+     }
+   } catch (err) {
+     request.log.warn({ err, userId }, 'Billing service unavailable — skipping feature gate check');
+     // fail-open: permite processar se o billing estiver indisponível
+diff --git a/ai-service/src/modules/categorization/categorization.routes.test.ts b/ai-service/src/modules/categorization/categorization.routes.test.ts
+index 1e95ffb..26cbb80 100644
+--- a/ai-service/src/modules/categorization/categorization.routes.test.ts
++++ b/ai-service/src/modules/categorization/categorization.routes.test.ts
+@@ -54,21 +54,25 @@ describe('POST /internal/categorize — allowlist de emissor', () => {
+     expect(response.statusCode).toBe(403);
+   });
+ 
+   it('allows the allowed issuer (core-finance-service) through the guard', async () => {
+     (billingFeatureGateClient.hasFeatureAccess as jest.Mock).mockResolvedValue(true);
+     (getInternalUserConsent as jest.Mock).mockResolvedValue({ aiProcessing: true });
+ 
+     const response = await app.inject({
+       method: 'POST',
+       url: '/internal/categorize',
+-      payload: { userId, transactions: [], categories: [] },
++      payload: {
++        userId,
++        transactions: [{ description: 'PADARIA', amount: -100 }],
++        categories: [{ id: 'cat-1', name: 'Alimentação' }],
++      },
+       headers: internalServiceHeader('core-finance-service'),
+     });
+ 
+     expect(response.statusCode).toBe(200);
+   });
+ });
+ 
+ describe('GET /internal/categorize/stats — allowlist de emissor', () => {
+   it('rejects the request when x-service-token is missing (401)', async () => {
+     const response = await app.inject({ method: 'GET', url: '/internal/categorize/stats' });
+diff --git a/ai-service/src/modules/categorization/categorization.routes.ts b/ai-service/src/modules/categorization/categorization.routes.ts
+index 40ed97f..1466767 100644
+--- a/ai-service/src/modules/categorization/categorization.routes.ts
++++ b/ai-service/src/modules/categorization/categorization.routes.ts
+@@ -3,24 +3,23 @@ import { verifyServiceToken } from '../../middlewares/verify-service-token';
+ import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
+ import { categorizeSyncHandler, categorizationStatsHandler, extractTransactionsHandler } from './categorization.controller';
+ 
+ // Unico chamador real hoje (grep de `signInternalToken('ai-service')` em
+ // core-finance-service/src/lib/ai-service.client.ts). /categorize/stats nao tem
+ // chamador HTTP conhecido (so testes) — restrito ao mesmo dono por ser o unico
+ // consumidor real deste servico; ver fase-2-report.md.
+ const AI_SERVICE_READERS = ['core-finance-service'];
+ 
+ export async function categorizationRoutes(app: FastifyInstance) {
+-  // TODO(validacao): `categorizeSyncRequestSchema` existe em categorization.schema.ts
+-  // mas nao esta ligado a esta rota — o corpo chega ao handler sem validacao em
+-  // runtime, apenas tipado. Ligar exige decidir o comportamento para payload
+-  // invalido (hoje seguiria adiante), por isso nao foi alterado junto do CI.
++  // `categorizeSyncRequestSchema` é validado dentro de `categorizeSyncHandler`
++  // (safeParse, 400 em payload inválido) — mesmo padrão de `extractTransactionsHandler` —
++  // e não no `schema` do Fastify, para o preHandler (token/issuer) responder antes.
+   app.post('/categorize', {
+     preHandler: [verifyServiceToken, requireInternalIssuer(AI_SERVICE_READERS)],
+     schema: {
+       tags: ['Internal - Categorization'],
+       summary: 'Categoriza transações financeiras com IA (síncrono)',
+       description: 'Endpoint service-to-service. Verifica consentimento e feature gate antes de processar.',
+       security: [{ serviceToken: [] }],
+     },
+     handler: categorizeSyncHandler,
+   });
+diff --git a/ai-service/src/test/integration/ai-cache-isolation.test.ts b/ai-service/src/test/integration/ai-cache-isolation.test.ts
+index 992f2e7..c10fe02 100644
+--- a/ai-service/src/test/integration/ai-cache-isolation.test.ts
++++ b/ai-service/src/test/integration/ai-cache-isolation.test.ts
+@@ -124,34 +124,41 @@ describe('Jornada: isolamento do cache de IA por usuário (achado 8)', () => {
+     const resA = await app.inject({
+       method: 'POST',
+       url: '/internal/categorize',
+       headers: internalServiceHeader(),
+       payload: { userId: userA, transactions, categories: sampleCategories },
+     });
+     expect(resA.statusCode).toBe(200);
+     const targetResultA = resA.json().results.find((r: any) => r.description === targetDescription);
+     expect(targetResultA.categoryName).toBe('Alimentação');
+ 
++    // Marcador exclusivo do prompt INDIVIDUAL (tryDirectCategorization): "Especialista em
++    // Classificacao..." abre tanto o prompt individual quanto o de lote (mesma frase nos
++    // dois), então sozinho ele não prova qual dos dois foi chamado. "Estabelecimento/Descricao:"
++    // só existe no prompt individual — combinado com a descrição-alvo, identifica exatamente
++    // a chamada que queremos provar (ou não) que aconteceu.
++    const individualPromptMarkers = ['Estabelecimento/Descricao:', targetDescription];
++
+     // Nenhuma chamada de IA individual foi feita para A (cache exato resolveu direto).
+-    const individualCallsBeforeB = await countAiGenerateRequestsContaining(AI, 'Especialista em Classificacao Transacional Financeira');
++    const individualCallsBeforeB = await countAiGenerateRequestsContaining(AI, individualPromptMarkers);
+ 
+     const resB = await app.inject({
+       method: 'POST',
+       url: '/internal/categorize',
+       headers: internalServiceHeader(),
+       payload: { userId: userB, transactions, categories: sampleCategories },
+     });
+     expect(resB.statusCode).toBe(200);
+     const targetResultB = resB.json().results.find((r: any) => r.description === targetDescription);
+ 
+     // B não herda a categoria cacheada por A para o hash idêntico.
+     expect(targetResultB.categoryName).not.toBe('Alimentação');
+ 
+-    const individualCallsAfterB = await countAiGenerateRequestsContaining(AI, 'Especialista em Classificacao Transacional Financeira');
++    const individualCallsAfterB = await countAiGenerateRequestsContaining(AI, individualPromptMarkers);
+     expect(individualCallsAfterB).toBeGreaterThan(individualCallsBeforeB);
+ 
+     // A linha de cache de A continua intacta e é a única para este hash.
+     const cacheRows = await prisma.transactionCache.findMany({ where: { transactionHash: hash } });
+     const rowForA = cacheRows.find((r) => r.userId === userA);
+     expect(rowForA?.category).toBe('Alimentação');
+   });
+ });
+diff --git a/ai-service/src/test/integration/helpers/wiremock.ts b/ai-service/src/test/integration/helpers/wiremock.ts
+index 88a16f1..6501c59 100644
+--- a/ai-service/src/test/integration/helpers/wiremock.ts
++++ b/ai-service/src/test/integration/helpers/wiremock.ts
+@@ -187,31 +187,36 @@ export async function stubAiInsightsResponse(baseUrl: string, marker: string, it
+  * teste). Mesma prioridade do stub genérico de categorização — o WireMock
+  * desempata pelo mapping mais recente, então este stub mais específico vence
+  * quando registrado depois de `registerAiServiceStubs`.
+  */
+ export async function stubAiCategorizationResponse(baseUrl: string, marker: string, items: unknown): Promise<void> {
+   await postMapping(baseUrl, aiGenerateMapping(marker, JSON.stringify(items)));
+ }
+ 
+ /**
+  * Conta quantas chamadas reais foram feitas ao provedor de IA (ollama /api/generate)
+- * cujo corpo contém `marker` — usado para provar que a IA foi (ou não foi) chamada
+- * de novo para um usuário, em vez de servir um cache de outro tenant (achado 8).
++ * cujo corpo contém TODOS os `markers` (AND) — usado para provar que a IA foi (ou não
++ * foi) chamada de novo para um usuário, em vez de servir um cache de outro tenant
++ * (achado 8). Aceita mais de um marcador para distinguir prompts que compartilham uma
++ * frase comum (ex.: o prompt individual e o de lote começam com a mesma abertura) —
++ * combine um trecho exclusivo do prompt (ex.: "Estabelecimento/Descricao:", que só
++ * existe no prompt individual) com a descrição-alvo do teste.
+  */
+-export async function countAiGenerateRequestsContaining(baseUrl: string, marker: string): Promise<number> {
++export async function countAiGenerateRequestsContaining(baseUrl: string, markers: string | string[]): Promise<number> {
++  const markerList = Array.isArray(markers) ? markers : [markers];
+   const res = await fetch(`${baseUrl}/__admin/requests/find`, {
+     method: 'POST',
+     headers: { 'Content-Type': 'application/json' },
+     body: JSON.stringify({
+       method: 'POST',
+       urlPath: '/api/generate',
+-      bodyPatterns: [{ contains: marker }],
++      bodyPatterns: markerList.map((marker) => ({ contains: marker })),
+     }),
+   });
+   if (!res.ok) {
+     throw new Error(`WireMock requests/find falhou: ${res.status} ${await res.text()}`);
+   }
+   const body = (await res.json()) as { requests: unknown[] };
+   return body.requests.length;
+ }
+ 
+ /** Consentimento só para `userId`; prioridade 1 vence o stub genérico (aiProcessing=true). */

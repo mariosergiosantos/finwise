@@ -1,0 +1,1478 @@
+# Review package: 2a9932e..d2b09b6
+
+## Commits
+d2b09b6 fix(notification-service): restrict /internal/notifications to real senders (achado 2/3/4)
+337274b fix(ai-service): restrict every /internal/* route to real callers (achado 2/3/4)
+137edc4 fix(core-finance-service): restrict /internal/sync/analytics-context and validate userId (achado 2/3/4)
+bf5561f fix(billing-service): restrict /internal/subscriptions/* to real callers (achado 2/3/4)
+0221e65 fix(auth-service): restrict /internal/users/* routes to real callers (achado 2/3/4)
+
+## Files changed
+ .../middlewares/require-internal-issuer.test.ts    |  63 ++++++++++++
+ .../src/middlewares/require-internal-issuer.ts     |  21 ++++
+ .../categorization/categorization.routes.test.ts   | 111 +++++++++++++++++++++
+ .../categorization/categorization.routes.ts        |  13 ++-
+ .../financial-insight.routes.test.ts               |  96 ++++++++++++++++++
+ .../financial-insights/financial-insight.routes.ts |   9 +-
+ .../src/modules/insights/insights.routes.test.ts   |  96 ++++++++++++++++++
+ ai-service/src/modules/insights/insights.routes.ts |  11 +-
+ .../middlewares/require-internal-issuer.test.ts    |  63 ++++++++++++
+ .../src/middlewares/require-internal-issuer.ts     |  21 ++++
+ .../modules/internal/internal-users.routes.test.ts | 110 ++++++++++++++++++++
+ .../src/modules/internal/internal-users.routes.ts  |  19 +++-
+ .../test/integration/internal-endpoints.test.ts    |   4 +-
+ .../internal/internal-subscriptions.routes.test.ts | 104 +++++++++++++++++++
+ .../internal/internal-subscriptions.routes.ts      |   9 +-
+ .../modules/internal/internal-sync.routes.test.ts  |  80 +++++++++++++++
+ .../src/modules/internal/internal-sync.routes.ts   |  25 ++++-
+ notification-service/src/app.test.ts               |  29 +++++-
+ .../middlewares/require-internal-issuer.test.ts    |  63 ++++++++++++
+ .../src/middlewares/require-internal-issuer.ts     |  21 ++++
+ .../modules/notifications/notifications.routes.ts  |  12 ++-
+ 21 files changed, 956 insertions(+), 24 deletions(-)
+
+## Diff
+diff --git a/ai-service/src/middlewares/require-internal-issuer.test.ts b/ai-service/src/middlewares/require-internal-issuer.test.ts
+new file mode 100644
+index 0000000..1d0558c
+--- /dev/null
++++ b/ai-service/src/middlewares/require-internal-issuer.test.ts
+@@ -0,0 +1,63 @@
++import { requireInternalIssuer } from './require-internal-issuer';
++
++function makeReply() {
++  const reply: any = {};
++  reply.status = jest.fn(() => reply);
++  reply.send = jest.fn(() => reply);
++  return reply;
++}
++
++function makeRequest(internalCaller?: string) {
++  return {
++    internalCaller,
++    method: 'POST',
++    url: '/internal/admin/categories',
++    log: { warn: jest.fn() },
++  } as any;
++}
++
++describe('requireInternalIssuer', () => {
++  it('permite quando o emissor esta na allowlist', async () => {
++    const guard = requireInternalIssuer(['admin-service']);
++    const request = makeRequest('admin-service');
++    const reply = makeReply();
++
++    await guard(request, reply);
++
++    expect(reply.status).not.toHaveBeenCalled();
++  });
++
++  it('retorna 403 quando request.internalCaller esta ausente', async () => {
++    const guard = requireInternalIssuer(['admin-service']);
++    const request = makeRequest(undefined);
++    const reply = makeReply();
++
++    await guard(request, reply);
++
++    expect(request.log.warn).toHaveBeenCalled();
++    expect(reply.status).toHaveBeenCalledWith(403);
++    expect(reply.send).toHaveBeenCalledWith({
++      message: 'Forbidden: caller not authorized for this internal route.',
++    });
++  });
++
++  it('retorna 403 quando o emissor nao esta na allowlist', async () => {
++    const guard = requireInternalIssuer(['admin-service']);
++    const request = makeRequest('ai-service');
++    const reply = makeReply();
++
++    await guard(request, reply);
++
++    expect(reply.status).toHaveBeenCalledWith(403);
++  });
++
++  it('aceita allowlist com multiplos emissores', async () => {
++    const guard = requireInternalIssuer(['admin-service', 'auth-service']);
++    const request = makeRequest('auth-service');
++    const reply = makeReply();
++
++    await guard(request, reply);
++
++    expect(reply.status).not.toHaveBeenCalled();
++  });
++});
+diff --git a/ai-service/src/middlewares/require-internal-issuer.ts b/ai-service/src/middlewares/require-internal-issuer.ts
+new file mode 100644
+index 0000000..2927402
+--- /dev/null
++++ b/ai-service/src/middlewares/require-internal-issuer.ts
+@@ -0,0 +1,21 @@
++import { FastifyReply, FastifyRequest } from 'fastify';
++
++/**
++ * Restringe uma rota interna a um conjunto de servicos emissores permitidos (`iss` do
++ * JWT interno). Deve ser encadeado APOS `verifyServiceToken` (que popula
++ * `request.internalCaller`). Usado nas rotas administrativas mais sensiveis, onde o
++ * `verifyServiceToken` sozinho (que aceita qualquer emissor valido) nao e suficiente.
++ */
++export function requireInternalIssuer(allowedIssuers: string[]) {
++  return async (request: FastifyRequest, reply: FastifyReply) => {
++    const issuer = request.internalCaller;
++
++    if (!issuer || !allowedIssuers.includes(issuer)) {
++      request.log.warn(
++        { method: request.method, url: request.url, issuer: issuer ?? null },
++        'Internal caller not authorized for this route',
++      );
++      return reply.status(403).send({ message: 'Forbidden: caller not authorized for this internal route.' });
++    }
++  };
++}
+diff --git a/ai-service/src/modules/categorization/categorization.routes.test.ts b/ai-service/src/modules/categorization/categorization.routes.test.ts
+new file mode 100644
+index 0000000..1e95ffb
+--- /dev/null
++++ b/ai-service/src/modules/categorization/categorization.routes.test.ts
+@@ -0,0 +1,111 @@
++jest.mock('../../lib/billing-service.client', () => ({
++  billingFeatureGateClient: { hasFeatureAccess: jest.fn() },
++}));
++
++jest.mock('../../lib/auth-service.client', () => ({
++  getInternalUserConsent: jest.fn(),
++}));
++
++jest.mock('./categorization.service', () => ({
++  categorizationService: {
++    extractTransactionsFromText: jest.fn(),
++    categorizeTransactionsBatch: jest.fn(),
++  },
++}));
++
++import { app } from '../../app';
++import { billingFeatureGateClient } from '../../lib/billing-service.client';
++import { getInternalUserConsent } from '../../lib/auth-service.client';
++import { internalServiceHeader } from '../../test/integration/helpers/auth';
++
++const userId = '11111111-1111-4111-8111-111111111111';
++
++beforeAll(async () => {
++  await app.ready();
++});
++
++afterEach(() => {
++  jest.clearAllMocks();
++});
++
++afterAll(async () => {
++  await app.close();
++});
++
++describe('POST /internal/categorize — allowlist de emissor', () => {
++  it('rejects the request when x-service-token is missing (401)', async () => {
++    const response = await app.inject({
++      method: 'POST',
++      url: '/internal/categorize',
++      payload: { userId, transactions: [], categories: [] },
++    });
++
++    expect(response.statusCode).toBe(401);
++  });
++
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'POST',
++      url: '/internal/categorize',
++      payload: { userId, transactions: [], categories: [] },
++      headers: internalServiceHeader('billing-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++
++  it('allows the allowed issuer (core-finance-service) through the guard', async () => {
++    (billingFeatureGateClient.hasFeatureAccess as jest.Mock).mockResolvedValue(true);
++    (getInternalUserConsent as jest.Mock).mockResolvedValue({ aiProcessing: true });
++
++    const response = await app.inject({
++      method: 'POST',
++      url: '/internal/categorize',
++      payload: { userId, transactions: [], categories: [] },
++      headers: internalServiceHeader('core-finance-service'),
++    });
++
++    expect(response.statusCode).toBe(200);
++  });
++});
++
++describe('GET /internal/categorize/stats — allowlist de emissor', () => {
++  it('rejects the request when x-service-token is missing (401)', async () => {
++    const response = await app.inject({ method: 'GET', url: '/internal/categorize/stats' });
++
++    expect(response.statusCode).toBe(401);
++  });
++
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: '/internal/categorize/stats',
++      headers: internalServiceHeader('billing-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++});
++
++describe('POST /internal/extract — allowlist de emissor', () => {
++  it('rejects the request when x-service-token is missing (401)', async () => {
++    const response = await app.inject({
++      method: 'POST',
++      url: '/internal/extract',
++      payload: { userId, text: 'compra padaria 10 reais' },
++    });
++
++    expect(response.statusCode).toBe(401);
++  });
++
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'POST',
++      url: '/internal/extract',
++      payload: { userId, text: 'compra padaria 10 reais' },
++      headers: internalServiceHeader('billing-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++});
+diff --git a/ai-service/src/modules/categorization/categorization.routes.ts b/ai-service/src/modules/categorization/categorization.routes.ts
+index 736c6d2..40ed97f 100644
+--- a/ai-service/src/modules/categorization/categorization.routes.ts
++++ b/ai-service/src/modules/categorization/categorization.routes.ts
+@@ -1,40 +1,47 @@
+ import type { FastifyInstance } from 'fastify';
+ import { verifyServiceToken } from '../../middlewares/verify-service-token';
++import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
+ import { categorizeSyncHandler, categorizationStatsHandler, extractTransactionsHandler } from './categorization.controller';
+ 
++// Unico chamador real hoje (grep de `signInternalToken('ai-service')` em
++// core-finance-service/src/lib/ai-service.client.ts). /categorize/stats nao tem
++// chamador HTTP conhecido (so testes) — restrito ao mesmo dono por ser o unico
++// consumidor real deste servico; ver fase-2-report.md.
++const AI_SERVICE_READERS = ['core-finance-service'];
++
+ export async function categorizationRoutes(app: FastifyInstance) {
+   // TODO(validacao): `categorizeSyncRequestSchema` existe em categorization.schema.ts
+   // mas nao esta ligado a esta rota — o corpo chega ao handler sem validacao em
+   // runtime, apenas tipado. Ligar exige decidir o comportamento para payload
+   // invalido (hoje seguiria adiante), por isso nao foi alterado junto do CI.
+   app.post('/categorize', {
+-    preHandler: [verifyServiceToken],
++    preHandler: [verifyServiceToken, requireInternalIssuer(AI_SERVICE_READERS)],
+     schema: {
+       tags: ['Internal - Categorization'],
+       summary: 'Categoriza transações financeiras com IA (síncrono)',
+       description: 'Endpoint service-to-service. Verifica consentimento e feature gate antes de processar.',
+       security: [{ serviceToken: [] }],
+     },
+     handler: categorizeSyncHandler,
+   });
+ 
+   app.get('/categorize/stats', {
+-    preHandler: [verifyServiceToken],
++    preHandler: [verifyServiceToken, requireInternalIssuer(AI_SERVICE_READERS)],
+     schema: {
+       tags: ['Internal - Categorization'],
+       summary: 'Estatísticas do cache de categorização',
+       security: [{ serviceToken: [] }],
+     },
+     handler: categorizationStatsHandler,
+   });
+ 
+   app.post('/extract', {
+-    preHandler: [verifyServiceToken],
++    preHandler: [verifyServiceToken, requireInternalIssuer(AI_SERVICE_READERS)],
+     schema: {
+       tags: ['Internal - Categorization'],
+       summary: 'Extrai transações de texto livre com IA',
+       security: [{ serviceToken: [] }],
+     },
+     handler: extractTransactionsHandler,
+   });
+ }
+diff --git a/ai-service/src/modules/financial-insights/financial-insight.routes.test.ts b/ai-service/src/modules/financial-insights/financial-insight.routes.test.ts
+new file mode 100644
+index 0000000..e94f131
+--- /dev/null
++++ b/ai-service/src/modules/financial-insights/financial-insight.routes.test.ts
+@@ -0,0 +1,96 @@
++jest.mock('../../lib/auth-service.client', () => ({
++  getInternalUserConsent: jest.fn(),
++}));
++
++jest.mock('./financial-insight.service', () => ({
++  financialInsightsService: { generate: jest.fn(), getRecent: jest.fn() },
++}));
++
++import { app } from '../../app';
++import { getInternalUserConsent } from '../../lib/auth-service.client';
++import { financialInsightsService } from './financial-insight.service';
++import { internalServiceHeader } from '../../test/integration/helpers/auth';
++
++const userId = '11111111-1111-4111-8111-111111111111';
++
++beforeAll(async () => {
++  await app.ready();
++});
++
++afterEach(() => {
++  jest.clearAllMocks();
++});
++
++afterAll(async () => {
++  await app.close();
++});
++
++describe('POST /internal/financial-insights — allowlist de emissor', () => {
++  it('rejects the request when x-service-token is missing (401)', async () => {
++    const response = await app.inject({
++      method: 'POST',
++      url: '/internal/financial-insights',
++      payload: { userId, context: {} },
++    });
++
++    expect(response.statusCode).toBe(401);
++  });
++
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'POST',
++      url: '/internal/financial-insights',
++      payload: { userId, context: {} },
++      headers: internalServiceHeader('billing-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++
++  it('allows the allowed issuer (core-finance-service) through the guard', async () => {
++    (getInternalUserConsent as jest.Mock).mockResolvedValue({ aiProcessing: true });
++    (financialInsightsService.generate as jest.Mock).mockResolvedValue([]);
++
++    const response = await app.inject({
++      method: 'POST',
++      url: '/internal/financial-insights',
++      payload: { userId, context: {} },
++      headers: internalServiceHeader('core-finance-service'),
++    });
++
++    expect(response.statusCode).toBe(200);
++  });
++});
++
++describe('GET /internal/financial-insights — allowlist de emissor', () => {
++  it('rejects the request when x-service-token is missing (401)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/financial-insights?userId=${userId}`,
++    });
++
++    expect(response.statusCode).toBe(401);
++  });
++
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/financial-insights?userId=${userId}`,
++      headers: internalServiceHeader('billing-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++
++  it('allows the allowed issuer (core-finance-service) through the guard', async () => {
++    (financialInsightsService.getRecent as jest.Mock).mockResolvedValue([]);
++
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/financial-insights?userId=${userId}`,
++      headers: internalServiceHeader('core-finance-service'),
++    });
++
++    expect(response.statusCode).toBe(200);
++  });
++});
+diff --git a/ai-service/src/modules/financial-insights/financial-insight.routes.ts b/ai-service/src/modules/financial-insights/financial-insight.routes.ts
+index 9aa2d02..3bbe30e 100644
+--- a/ai-service/src/modules/financial-insights/financial-insight.routes.ts
++++ b/ai-service/src/modules/financial-insights/financial-insight.routes.ts
+@@ -1,25 +1,30 @@
+ import type { FastifyInstance } from 'fastify';
+ import { verifyServiceToken } from '../../middlewares/verify-service-token';
++import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
+ import { generateFinancialInsightsHandler, getFinancialInsightsHandler } from './financial-insight.controller';
+ 
++// Unico chamador real (grep de `signInternalToken('ai-service')` em
++// core-finance-service/src/lib/ai-service.client.ts).
++const FINANCIAL_INSIGHTS_READERS = ['core-finance-service'];
++
+ export async function financialInsightsRoutes(app: FastifyInstance) {
+   app.post('/financial-insights', {
+-    preHandler: [verifyServiceToken],
++    preHandler: [verifyServiceToken, requireInternalIssuer(FINANCIAL_INSIGHTS_READERS)],
+     schema: {
+       tags: ['Internal - Financial Insights'],
+       summary: 'Gera insights financeiros personalizados com IA',
+       security: [{ serviceToken: [] }],
+     },
+     handler: generateFinancialInsightsHandler,
+   });
+ 
+   app.get('/financial-insights', {
+-    preHandler: [verifyServiceToken],
++    preHandler: [verifyServiceToken, requireInternalIssuer(FINANCIAL_INSIGHTS_READERS)],
+     schema: {
+       tags: ['Internal - Financial Insights'],
+       summary: 'Lista insights financeiros recentes de um usuário',
+       security: [{ serviceToken: [] }],
+     },
+     handler: getFinancialInsightsHandler,
+   });
+ }
+diff --git a/ai-service/src/modules/insights/insights.routes.test.ts b/ai-service/src/modules/insights/insights.routes.test.ts
+new file mode 100644
+index 0000000..636c2b5
+--- /dev/null
++++ b/ai-service/src/modules/insights/insights.routes.test.ts
+@@ -0,0 +1,96 @@
++jest.mock('../../lib/auth-service.client', () => ({
++  getInternalUserConsent: jest.fn(),
++}));
++
++jest.mock('./insights.service', () => ({
++  insightsService: { generateInsight: jest.fn(), getRecentInsights: jest.fn() },
++}));
++
++import { app } from '../../app';
++import { getInternalUserConsent } from '../../lib/auth-service.client';
++import { insightsService } from './insights.service';
++import { internalServiceHeader } from '../../test/integration/helpers/auth';
++
++const userId = '11111111-1111-4111-8111-111111111111';
++
++beforeAll(async () => {
++  await app.ready();
++});
++
++afterEach(() => {
++  jest.clearAllMocks();
++});
++
++afterAll(async () => {
++  await app.close();
++});
++
++describe('POST /internal/insights — allowlist de emissor', () => {
++  it('rejects the request when x-service-token is missing (401)', async () => {
++    const response = await app.inject({
++      method: 'POST',
++      url: '/internal/insights',
++      payload: { userId, type: 'budget_alert', context: {} },
++    });
++
++    expect(response.statusCode).toBe(401);
++  });
++
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'POST',
++      url: '/internal/insights',
++      payload: { userId, type: 'budget_alert', context: {} },
++      headers: internalServiceHeader('billing-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++
++  it('allows the allowed issuer (core-finance-service) through the guard', async () => {
++    (getInternalUserConsent as jest.Mock).mockResolvedValue({ aiProcessing: true });
++    (insightsService.generateInsight as jest.Mock).mockResolvedValue({ id: userId });
++
++    const response = await app.inject({
++      method: 'POST',
++      url: '/internal/insights',
++      payload: { userId, type: 'budget_alert', context: {} },
++      headers: internalServiceHeader('core-finance-service'),
++    });
++
++    expect(response.statusCode).toBe(201);
++  });
++});
++
++describe('GET /internal/insights — allowlist de emissor', () => {
++  it('rejects the request when x-service-token is missing (401)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/insights?userId=${userId}`,
++    });
++
++    expect(response.statusCode).toBe(401);
++  });
++
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/insights?userId=${userId}`,
++      headers: internalServiceHeader('billing-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++
++  it('allows the allowed issuer (core-finance-service) through the guard', async () => {
++    (insightsService.getRecentInsights as jest.Mock).mockResolvedValue([]);
++
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/insights?userId=${userId}`,
++      headers: internalServiceHeader('core-finance-service'),
++    });
++
++    expect(response.statusCode).toBe(200);
++  });
++});
+diff --git a/ai-service/src/modules/insights/insights.routes.ts b/ai-service/src/modules/insights/insights.routes.ts
+index 09ee2ca..2a86b01 100644
+--- a/ai-service/src/modules/insights/insights.routes.ts
++++ b/ai-service/src/modules/insights/insights.routes.ts
+@@ -1,26 +1,33 @@
+ import type { FastifyInstance } from 'fastify';
+ import { verifyServiceToken } from '../../middlewares/verify-service-token';
++import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
+ import { generateInsightHandler, getInsightsHandler } from './insights.controller';
+ 
++// Sem chamador HTTP conhecido hoje (nenhum */src/lib/*ai-service.client.ts* usa
++// /internal/insights; parece superado por /internal/financial-insights). Restrito
++// ao unico consumidor real deste servico (core-finance-service) como dono mais
++// plausivel — ver fase-2-report.md (deviation).
++const INSIGHTS_READERS = ['core-finance-service'];
++
+ export async function insightsRoutes(app: FastifyInstance) {
+   app.post('/insights', {
+-    preHandler: [verifyServiceToken],
++    preHandler: [verifyServiceToken, requireInternalIssuer(INSIGHTS_READERS)],
+     schema: {
+       tags: ['Internal - Insights'],
+       summary: 'Gera um insight financeiro com IA',
+       description: 'Endpoint service-to-service. Verifica consentimento antes de processar.',
+       security: [{ serviceToken: [] }],
+     },
+     handler: generateInsightHandler,
+   });
+ 
+   app.get('/insights', {
+-    preHandler: [verifyServiceToken],
++    preHandler: [verifyServiceToken, requireInternalIssuer(INSIGHTS_READERS)],
+     schema: {
+       tags: ['Internal - Insights'],
+       summary: 'Lista insights recentes de um usuário',
+       security: [{ serviceToken: [] }],
+     },
+     handler: getInsightsHandler,
+   });
+ }
+diff --git a/auth-service/src/middlewares/require-internal-issuer.test.ts b/auth-service/src/middlewares/require-internal-issuer.test.ts
+new file mode 100644
+index 0000000..1d0558c
+--- /dev/null
++++ b/auth-service/src/middlewares/require-internal-issuer.test.ts
+@@ -0,0 +1,63 @@
++import { requireInternalIssuer } from './require-internal-issuer';
++
++function makeReply() {
++  const reply: any = {};
++  reply.status = jest.fn(() => reply);
++  reply.send = jest.fn(() => reply);
++  return reply;
++}
++
++function makeRequest(internalCaller?: string) {
++  return {
++    internalCaller,
++    method: 'POST',
++    url: '/internal/admin/categories',
++    log: { warn: jest.fn() },
++  } as any;
++}
++
++describe('requireInternalIssuer', () => {
++  it('permite quando o emissor esta na allowlist', async () => {
++    const guard = requireInternalIssuer(['admin-service']);
++    const request = makeRequest('admin-service');
++    const reply = makeReply();
++
++    await guard(request, reply);
++
++    expect(reply.status).not.toHaveBeenCalled();
++  });
++
++  it('retorna 403 quando request.internalCaller esta ausente', async () => {
++    const guard = requireInternalIssuer(['admin-service']);
++    const request = makeRequest(undefined);
++    const reply = makeReply();
++
++    await guard(request, reply);
++
++    expect(request.log.warn).toHaveBeenCalled();
++    expect(reply.status).toHaveBeenCalledWith(403);
++    expect(reply.send).toHaveBeenCalledWith({
++      message: 'Forbidden: caller not authorized for this internal route.',
++    });
++  });
++
++  it('retorna 403 quando o emissor nao esta na allowlist', async () => {
++    const guard = requireInternalIssuer(['admin-service']);
++    const request = makeRequest('ai-service');
++    const reply = makeReply();
++
++    await guard(request, reply);
++
++    expect(reply.status).toHaveBeenCalledWith(403);
++  });
++
++  it('aceita allowlist com multiplos emissores', async () => {
++    const guard = requireInternalIssuer(['admin-service', 'auth-service']);
++    const request = makeRequest('auth-service');
++    const reply = makeReply();
++
++    await guard(request, reply);
++
++    expect(reply.status).not.toHaveBeenCalled();
++  });
++});
+diff --git a/auth-service/src/middlewares/require-internal-issuer.ts b/auth-service/src/middlewares/require-internal-issuer.ts
+new file mode 100644
+index 0000000..2927402
+--- /dev/null
++++ b/auth-service/src/middlewares/require-internal-issuer.ts
+@@ -0,0 +1,21 @@
++import { FastifyReply, FastifyRequest } from 'fastify';
++
++/**
++ * Restringe uma rota interna a um conjunto de servicos emissores permitidos (`iss` do
++ * JWT interno). Deve ser encadeado APOS `verifyServiceToken` (que popula
++ * `request.internalCaller`). Usado nas rotas administrativas mais sensiveis, onde o
++ * `verifyServiceToken` sozinho (que aceita qualquer emissor valido) nao e suficiente.
++ */
++export function requireInternalIssuer(allowedIssuers: string[]) {
++  return async (request: FastifyRequest, reply: FastifyReply) => {
++    const issuer = request.internalCaller;
++
++    if (!issuer || !allowedIssuers.includes(issuer)) {
++      request.log.warn(
++        { method: request.method, url: request.url, issuer: issuer ?? null },
++        'Internal caller not authorized for this route',
++      );
++      return reply.status(403).send({ message: 'Forbidden: caller not authorized for this internal route.' });
++    }
++  };
++}
+diff --git a/auth-service/src/modules/internal/internal-users.routes.test.ts b/auth-service/src/modules/internal/internal-users.routes.test.ts
+index 45097d1..fb2f3dd 100644
+--- a/auth-service/src/modules/internal/internal-users.routes.test.ts
++++ b/auth-service/src/modules/internal/internal-users.routes.test.ts
+@@ -52,32 +52,142 @@ describe('GET /internal/users/:id/notification-preferences', () => {
+         emailEnabled: true,
+         smsEnabled: false,
+         whatsappEnabled: false,
+         pushEnabled: false,
+         updatedAt: null,
+       },
+     });
+   });
+ });
+ 
++describe('GET /internal/users/by-email — allowlist de emissor', () => {
++  it('rejects the request when x-service-token is missing (401)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: '/internal/users/by-email?email=user@example.com',
++    });
++
++    expect(response.statusCode).toBe(401);
++  });
++
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: '/internal/users/by-email?email=user@example.com',
++      headers: internalServiceHeader('ai-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++
++  it('allows an issuer in the allowlist to proceed past the guard', async () => {
++    (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
++
++    const response = await app.inject({
++      method: 'GET',
++      url: '/internal/users/by-email?email=user@example.com',
++      headers: internalServiceHeader('billing-service'),
++    });
++
++    expect(response.statusCode).not.toBe(403);
++    expect(response.statusCode).not.toBe(401);
++  });
++});
++
++describe('GET /internal/users/:id — allowlist de emissor', () => {
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/users/${userId}`,
++      headers: internalServiceHeader('ai-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++
++  it('allows an issuer in the allowlist to proceed past the guard', async () => {
++    (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
++
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/users/${userId}`,
++      headers: internalServiceHeader('core-finance-service'),
++    });
++
++    expect(response.statusCode).not.toBe(403);
++    expect(response.statusCode).not.toBe(401);
++  });
++});
++
++describe('GET /internal/users/:id/consent — allowlist de emissor', () => {
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/users/${userId}/consent`,
++      headers: internalServiceHeader('billing-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++
++  it('allows an issuer in the allowlist to proceed past the guard', async () => {
++    (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
++
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/users/${userId}/consent`,
++      headers: internalServiceHeader('ai-service'),
++    });
++
++    expect(response.statusCode).not.toBe(403);
++    expect(response.statusCode).not.toBe(401);
++  });
++});
++
++describe('GET /internal/users/:id/notification-preferences — allowlist de emissor', () => {
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: userId });
++    (prisma.notificationPreference.findUnique as jest.Mock).mockResolvedValue(null);
++
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/users/${userId}/notification-preferences`,
++      headers: internalServiceHeader('ai-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++});
++
+ describe('POST /internal/users/batch', () => {
+ 
+   it('rejects the request when x-service-token is missing (401)', async () => {
+     const response = await app.inject({
+       method: 'POST',
+       url: '/internal/users/batch',
+       payload: { ids: [userId] },
+     });
+ 
+     expect(response.statusCode).toBe(401);
+   });
+ 
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'POST',
++      url: '/internal/users/batch',
++      payload: { ids: [userId] },
++      headers: internalServiceHeader('core-finance-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++
+   it('rejects more than 10 ids (400)', async () => {
+     const response = await app.inject({
+       method: 'POST',
+       url: '/internal/users/batch',
+       payload: { ids: Array.from({ length: 11 }, () => userId) },
+       headers: internalServiceHeader('billing-service'),
+     });
+ 
+     expect(response.statusCode).toBe(400);
+   });
+diff --git a/auth-service/src/modules/internal/internal-users.routes.ts b/auth-service/src/modules/internal/internal-users.routes.ts
+index 827692c..ed6bb3e 100644
+--- a/auth-service/src/modules/internal/internal-users.routes.ts
++++ b/auth-service/src/modules/internal/internal-users.routes.ts
+@@ -1,63 +1,72 @@
+ import type { FastifyInstance } from 'fastify';
+ import { ZodTypeProvider } from 'fastify-type-provider-zod';
+ import { verifyServiceToken } from '../../middlewares/verify-service-token';
++import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
+ import { InternalUsersController } from './internal-users.controller';
+ import {
+   internalUserByEmailQuerySchema,
+   internalUserParamsSchema,
+   internalUsersBatchBodySchema,
+ } from './internal-users.schema';
+ 
++// Allowlists derivadas dos chamadores reais (grep de `signInternalToken('auth-service')`
++// nos clientes HTTP de cada servico) — ver fase-2-report.md para o detalhamento.
++const BY_EMAIL_READERS = ['billing-service', 'admin-service'];
++const USERS_BATCH_READERS = ['billing-service'];
++const USER_BY_ID_READERS = ['billing-service', 'core-finance-service'];
++const USER_CONSENT_READERS = ['core-finance-service', 'ai-service'];
++const NOTIFICATION_PREFERENCES_READERS = ['billing-service', 'core-finance-service'];
++
+ export async function internalUsersRoutes(app: FastifyInstance) {
+   const typedApp = app.withTypeProvider<ZodTypeProvider>();
+ 
+   typedApp.get('/by-email', {
+     schema: {
+       tags: ['Internal'],
+       summary: 'Obter snapshot interno do usuario por e-mail',
+       description: 'Endpoint interno protegido por X-Service-Token para lookup de usuário por e-mail.',
+       querystring: internalUserByEmailQuerySchema,
+     },
+-    preHandler: [verifyServiceToken],
++    preHandler: [verifyServiceToken, requireInternalIssuer(BY_EMAIL_READERS)],
+   }, InternalUsersController.getByEmail);
+ 
+   typedApp.post('/batch', {
+     schema: {
+       tags: ['Internal'],
+       summary: 'Obter snapshots publicos de varios usuarios',
+       description: 'Endpoint interno protegido por X-Service-Token. Retorna id, e-mail e nome de exibicao de ate 10 usuarios ativos (ex.: rotular membros de grupo familiar).',
+       body: internalUsersBatchBodySchema,
+     },
+-    preHandler: [verifyServiceToken],
++    preHandler: [verifyServiceToken, requireInternalIssuer(USERS_BATCH_READERS)],
+   }, InternalUsersController.getBatch);
+ 
+   typedApp.get('/:id', {
+     schema: {
+       tags: ['Internal'],
+       summary: 'Obter snapshot interno do usuario',
+       description: 'Endpoint interno protegido por X-Service-Token para verificacao de conta excluida.',
+       params: internalUserParamsSchema,
+     },
+-    preHandler: [verifyServiceToken],
++    preHandler: [verifyServiceToken, requireInternalIssuer(USER_BY_ID_READERS)],
+   }, InternalUsersController.getById);
+ 
+   typedApp.get('/:id/consent', {
+     schema: {
+       tags: ['Internal'],
+       summary: 'Obter consentimentos internos do usuario',
+       description: 'Endpoint interno protegido por X-Service-Token para servicos que dependem de consentimento.',
+       params: internalUserParamsSchema,
+     },
+-    preHandler: [verifyServiceToken],
++    preHandler: [verifyServiceToken, requireInternalIssuer(USER_CONSENT_READERS)],
+   }, InternalUsersController.getConsent);
+ 
+   typedApp.get('/:id/notification-preferences', {
+     schema: {
+       tags: ['Internal'],
+       summary: 'Obter preferencias de notificacao internas do usuario',
+       description: 'Endpoint interno protegido por X-Service-Token para servicos que disparam notificacoes.',
+       params: internalUserParamsSchema,
+     },
+-    preHandler: [verifyServiceToken],
++    preHandler: [verifyServiceToken, requireInternalIssuer(NOTIFICATION_PREFERENCES_READERS)],
+   }, InternalUsersController.getNotificationPreferences);
+ }
+diff --git a/auth-service/src/test/integration/internal-endpoints.test.ts b/auth-service/src/test/integration/internal-endpoints.test.ts
+index e645bf6..72a8009 100644
+--- a/auth-service/src/test/integration/internal-endpoints.test.ts
++++ b/auth-service/src/test/integration/internal-endpoints.test.ts
+@@ -1,39 +1,41 @@
+ import type { FastifyInstance } from 'fastify';
+ import type { PrismaClient } from '@prisma/client';
+ import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
+ import { internalServiceHeader, registerUser } from './helpers/auth';
+ 
+ let app: FastifyInstance;
+ let prisma: PrismaClient;
+ 
+ const serviceHeader = internalServiceHeader('core-finance-service');
++// by-email so e chamado, na producao, por billing-service e admin-service.
++const byEmailServiceHeader = internalServiceHeader('billing-service');
+ 
+ beforeAll(async () => {
+   ({ app, prisma } = await startIntegrationRuntime());
+ });
+ 
+ afterAll(async () => {
+   await stopIntegrationRuntime();
+ });
+ 
+ beforeEach(async () => {
+   await resetIntegrationDatabase(prisma);
+ });
+ 
+ describe('Jornada: endpoints internos com service token', () => {
+   it('busca usuário por e-mail com token de serviço válido', async () => {
+     const user = await registerUser(app);
+     const res = await app.inject({
+       method: 'GET',
+       url: `/internal/users/by-email?email=${encodeURIComponent(user.email)}`,
+-      headers: serviceHeader,
++      headers: byEmailServiceHeader,
+     });
+     expect(res.statusCode).toBe(200);
+     expect(res.json()).toMatchObject({ id: user.userId, email: user.email });
+   });
+ 
+   it('rejeita sem token de serviço (401)', async () => {
+     const user = await registerUser(app);
+     const res = await app.inject({
+       method: 'GET',
+       url: `/internal/users/by-email?email=${encodeURIComponent(user.email)}`,
+diff --git a/billing-service/src/modules/internal/internal-subscriptions.routes.test.ts b/billing-service/src/modules/internal/internal-subscriptions.routes.test.ts
+new file mode 100644
+index 0000000..8f20499
+--- /dev/null
++++ b/billing-service/src/modules/internal/internal-subscriptions.routes.test.ts
+@@ -0,0 +1,104 @@
++jest.mock('../billing/billing.service', () => ({
++  billingService: { getSubscriptionInfo: jest.fn() },
++}));
++
++jest.mock('../billing/family.service', () => ({
++  familyService: { getActiveMembership: jest.fn() },
++}));
++
++import { randomUUID } from 'node:crypto';
++import { app } from '../../app';
++import { billingService } from '../billing/billing.service';
++import { familyService } from '../billing/family.service';
++import { internalServiceHeader } from '../../test/integration/helpers/auth';
++
++const userId = randomUUID();
++
++beforeAll(async () => {
++  await app.ready();
++});
++
++afterEach(() => {
++  jest.clearAllMocks();
++});
++
++afterAll(async () => {
++  await app.close();
++});
++
++describe('GET /internal/subscriptions/:userId/features — allowlist de emissor', () => {
++  it('rejects the request when x-service-token is missing (401)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/subscriptions/${userId}/features`,
++    });
++
++    expect(response.statusCode).toBe(401);
++  });
++
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/subscriptions/${userId}/features`,
++      headers: internalServiceHeader('admin-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++
++  it.each(['ai-service', 'core-finance-service', 'wealth-service'])(
++    'allows %s (issuer in the allowlist) through the guard',
++    async (issuer) => {
++      (billingService.getSubscriptionInfo as jest.Mock).mockResolvedValue({
++        planType: 'FREE',
++        effectivePlanType: 'FREE',
++        status: 'ACTIVE',
++        features: [],
++      });
++
++      const response = await app.inject({
++        method: 'GET',
++        url: `/internal/subscriptions/${userId}/features`,
++        headers: internalServiceHeader(issuer),
++      });
++
++      expect(response.statusCode).toBe(200);
++    },
++  );
++});
++
++describe('GET /internal/subscriptions/:userId/family — allowlist de emissor', () => {
++  it('rejects the request when x-service-token is missing (401)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/subscriptions/${userId}/family`,
++    });
++
++    expect(response.statusCode).toBe(401);
++  });
++
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/subscriptions/${userId}/family`,
++      headers: internalServiceHeader('admin-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++
++  it('allows an issuer in the allowlist through the guard', async () => {
++    (familyService.getActiveMembership as jest.Mock).mockResolvedValue({
++      familyGroupId: null,
++      memberIds: [userId],
++    });
++
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/subscriptions/${userId}/family`,
++      headers: internalServiceHeader('core-finance-service'),
++    });
++
++    expect(response.statusCode).toBe(200);
++  });
++});
+diff --git a/billing-service/src/modules/internal/internal-subscriptions.routes.ts b/billing-service/src/modules/internal/internal-subscriptions.routes.ts
+index 27caa2e..d281532 100644
+--- a/billing-service/src/modules/internal/internal-subscriptions.routes.ts
++++ b/billing-service/src/modules/internal/internal-subscriptions.routes.ts
+@@ -1,18 +1,23 @@
+ import type { FastifyInstance } from 'fastify';
+ import { SubscriptionStatus } from '@prisma/client';
+ import { z } from 'zod';
+ import { ZodTypeProvider } from 'fastify-type-provider-zod';
+ import { verifyServiceToken } from '../../middlewares/verify-service-token';
++import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
+ import { InternalSubscriptionsController } from './internal-subscriptions.controller';
+ import { internalSubscriptionParamsSchema } from './internal-subscriptions.schema';
+ 
++// Chamadores reais (grep de `signInternalToken('billing-service')` em
++// */src/lib/billing-service.client.ts) — ver fase-2-report.md.
++const SUBSCRIPTION_READERS = ['ai-service', 'core-finance-service', 'wealth-service'];
++
+ export async function internalSubscriptionsRoutes(app: FastifyInstance) {
+   const typedApp = app.withTypeProvider<ZodTypeProvider>();
+ 
+   typedApp.get('/:userId/features', {
+     schema: {
+       tags: ['Internal'],
+       summary: 'Obter snapshot interno de features',
+       description: 'Endpoint interno protegido por X-Service-Token para consulta de feature gate.',
+       params: internalSubscriptionParamsSchema,
+       response: {
+@@ -22,30 +27,30 @@ export async function internalSubscriptionsRoutes(app: FastifyInstance) {
+           effectivePlanType: z.enum(['FREE', 'PRO', 'FAMILY']),
+           status: z.nativeEnum(SubscriptionStatus),
+           features: z.array(z.object({
+             featureKey: z.string(),
+             limit: z.number().nullable(),
+           })),
+           generatedAt: z.string(),
+         }),
+       },
+     },
+-    preHandler: [verifyServiceToken],
++    preHandler: [verifyServiceToken, requireInternalIssuer(SUBSCRIPTION_READERS)],
+   }, InternalSubscriptionsController.getFeatures);
+ 
+   typedApp.get('/:userId/family', {
+     schema: {
+       tags: ['Internal'],
+       summary: 'Obter integrantes ativos do grupo familiar',
+       description: 'Endpoint interno protegido por X-Service-Token. Retorna o dono e os membros ativos do grupo do usuário enquanto o dono estiver no plano Família; caso contrário, apenas o próprio usuário.',
+       params: internalSubscriptionParamsSchema,
+       response: {
+         200: z.object({
+           userId: z.string().uuid(),
+           familyGroupId: z.string().uuid().nullable(),
+           memberIds: z.array(z.string().uuid()),
+         }),
+       },
+     },
+-    preHandler: [verifyServiceToken],
++    preHandler: [verifyServiceToken, requireInternalIssuer(SUBSCRIPTION_READERS)],
+   }, InternalSubscriptionsController.getFamily);
+ }
+diff --git a/core-finance-service/src/modules/internal/internal-sync.routes.test.ts b/core-finance-service/src/modules/internal/internal-sync.routes.test.ts
+new file mode 100644
+index 0000000..b78530f
+--- /dev/null
++++ b/core-finance-service/src/modules/internal/internal-sync.routes.test.ts
+@@ -0,0 +1,80 @@
++const buildInsightsContextMock = jest.fn();
++
++jest.mock('../analytics/analytics.service', () => ({
++  AnalyticsService: jest.fn().mockImplementation(() => ({
++    buildInsightsContext: buildInsightsContextMock,
++  })),
++}));
++
++import { randomUUID } from 'node:crypto';
++import { app } from '../../app';
++import { internalServiceHeader } from '../../test/integration/helpers/auth';
++
++const userId = randomUUID();
++
++beforeAll(async () => {
++  await app.ready();
++});
++
++afterEach(() => {
++  jest.clearAllMocks();
++});
++
++afterAll(async () => {
++  await app.close();
++});
++
++describe('GET /internal/sync/analytics-context', () => {
++  it('rejects the request when x-service-token is missing (401)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/sync/analytics-context?userId=${userId}`,
++    });
++
++    expect(response.statusCode).toBe(401);
++  });
++
++  it('rejects an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/sync/analytics-context?userId=${userId}`,
++      headers: internalServiceHeader('core-finance-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++
++  it('allows the allowed issuer (ai-service) through the guard', async () => {
++    buildInsightsContextMock.mockResolvedValue({ ok: true });
++
++    const response = await app.inject({
++      method: 'GET',
++      url: `/internal/sync/analytics-context?userId=${userId}`,
++      headers: internalServiceHeader('ai-service'),
++    });
++
++    expect(response.statusCode).toBe(200);
++    expect(buildInsightsContextMock).toHaveBeenCalledWith(userId);
++  });
++
++  it('rejects a non-UUID userId (400) instead of reaching the service', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: '/internal/sync/analytics-context?userId=not-a-uuid',
++      headers: internalServiceHeader('ai-service'),
++    });
++
++    expect(response.statusCode).toBe(400);
++    expect(buildInsightsContextMock).not.toHaveBeenCalled();
++  });
++
++  it('rejects a missing userId (400)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: '/internal/sync/analytics-context',
++      headers: internalServiceHeader('ai-service'),
++    });
++
++    expect(response.statusCode).toBe(400);
++  });
++});
+diff --git a/core-finance-service/src/modules/internal/internal-sync.routes.ts b/core-finance-service/src/modules/internal/internal-sync.routes.ts
+index 0f46232..74184d0 100644
+--- a/core-finance-service/src/modules/internal/internal-sync.routes.ts
++++ b/core-finance-service/src/modules/internal/internal-sync.routes.ts
+@@ -1,16 +1,31 @@
+ import { FastifyInstance } from 'fastify';
++import { ZodTypeProvider } from 'fastify-type-provider-zod';
++import { z } from 'zod';
+ import { AnalyticsService } from '../analytics/analytics.service';
+ import { verifyServiceToken } from '../../middlewares/verify-service-token';
++import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
++
++// Unico chamador real hoje (grep de `signInternalToken('core-finance-service')` em
++// */src/lib/core-finance-service.client.ts): ai-service, para montar contexto de insights.
++const ANALYTICS_CONTEXT_READERS = ['ai-service'];
++
++const analyticsContextQuerySchema = z.object({
++  userId: z.string().uuid(),
++});
+ 
+ export async function internalSyncRoutes(app: FastifyInstance) {
++  const typedApp = app.withTypeProvider<ZodTypeProvider>();
++
+   // ─── Analytics Context (used by ai-service to generate insights) ────────────
+-  app.get('/analytics-context', { preHandler: [verifyServiceToken] }, async (request, reply) => {
+-    const { userId } = request.query as { userId?: string };
+-    if (!userId) {
+-      return reply.status(400).send({ message: 'userId query param is required' });
+-    }
++  typedApp.get('/analytics-context', {
++    schema: {
++      querystring: analyticsContextQuerySchema,
++    },
++    preHandler: [verifyServiceToken, requireInternalIssuer(ANALYTICS_CONTEXT_READERS)],
++  }, async (request, reply) => {
++    const { userId } = request.query;
+     const service = new AnalyticsService();
+     const context = await service.buildInsightsContext(userId);
+     return reply.send(context);
+   });
+ }
+diff --git a/notification-service/src/app.test.ts b/notification-service/src/app.test.ts
+index 87d390c..a52c6ba 100644
+--- a/notification-service/src/app.test.ts
++++ b/notification-service/src/app.test.ts
+@@ -1,22 +1,26 @@
+ jest.mock('./modules/notifications/notifications.service', () => ({
+   notificationService: {
+     createNotification: jest.fn(),
+     getNotification: jest.fn(),
+   },
+ }));
+ 
+ import { app } from './app';
+ import { notificationService } from './modules/notifications/notifications.service';
+-import { signInternalToken } from './lib/internal-jwt';
++import { internalServiceHeader } from './test/integration/helpers/auth';
+ 
+-const validServiceHeader = { 'x-service-token': signInternalToken('notification-service') };
++// core-finance-service e um dos emissores reais permitidos em /internal/notifications
++// (ver notifications.routes.ts). Antes, este header era autoassinado como
++// 'notification-service' — um emissor que nunca chama a si mesmo em producao —,
++// o que só funcionava por o guard de allowlist ainda não existir.
++const validServiceHeader = internalServiceHeader('core-finance-service');
+ 
+ // Nenhuma rota atual do servico aceita corpo opcional (o unico POST exige schema com campos
+ // obrigatorios), mas o parser e uma configuracao da app inteira: uma rota de teste basta pra
+ // provar que ele nao rejeita corpo vazio antes mesmo de chegar no handler. Registrada aqui, no
+ // escopo do modulo — antes de qualquer `app.inject` (que deixa a instancia pronta e trava
+ // novas rotas) e antes do `app.close()` no `afterAll` de baixo.
+ app.post('/__test-empty-body', async (request, reply) => {
+   reply.send({ receivedBody: request.body });
+ });
+ 
+@@ -32,20 +36,41 @@ describe('app routes', () => {
+   it('rejects internal notification creation without service token', async () => {
+     const response = await app.inject({
+       method: 'POST',
+       url: '/internal/notifications',
+       payload: { channel: 'EMAIL', recipient: 'user@test.com', subject: 'Hi', body: 'Body' },
+     });
+ 
+     expect(response.statusCode).toBe(401);
+   });
+ 
++  it('rejects an issuer outside the allowlist (403) even with a valid internal JWT', async () => {
++    const response = await app.inject({
++      method: 'POST',
++      url: '/internal/notifications',
++      headers: internalServiceHeader('ai-service'),
++      payload: { channel: 'EMAIL', recipient: 'user@test.com', subject: 'Hi', body: 'Body' },
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++
++  it('rejects GET notification status from an issuer outside the allowlist (403)', async () => {
++    const response = await app.inject({
++      method: 'GET',
++      url: '/internal/notifications/35c8ac1f-455d-4bf4-8d69-5c0f8cb28484',
++      headers: internalServiceHeader('ai-service'),
++    });
++
++    expect(response.statusCode).toBe(403);
++  });
++
+   it('queues a valid notification request', async () => {
+     (notificationService.createNotification as jest.Mock).mockResolvedValue({
+       id: '35c8ac1f-455d-4bf4-8d69-5c0f8cb28484',
+       status: 'QUEUED',
+     });
+ 
+     const response = await app.inject({
+       method: 'POST',
+       url: '/internal/notifications',
+       headers: validServiceHeader,
+diff --git a/notification-service/src/middlewares/require-internal-issuer.test.ts b/notification-service/src/middlewares/require-internal-issuer.test.ts
+new file mode 100644
+index 0000000..1d0558c
+--- /dev/null
++++ b/notification-service/src/middlewares/require-internal-issuer.test.ts
+@@ -0,0 +1,63 @@
++import { requireInternalIssuer } from './require-internal-issuer';
++
++function makeReply() {
++  const reply: any = {};
++  reply.status = jest.fn(() => reply);
++  reply.send = jest.fn(() => reply);
++  return reply;
++}
++
++function makeRequest(internalCaller?: string) {
++  return {
++    internalCaller,
++    method: 'POST',
++    url: '/internal/admin/categories',
++    log: { warn: jest.fn() },
++  } as any;
++}
++
++describe('requireInternalIssuer', () => {
++  it('permite quando o emissor esta na allowlist', async () => {
++    const guard = requireInternalIssuer(['admin-service']);
++    const request = makeRequest('admin-service');
++    const reply = makeReply();
++
++    await guard(request, reply);
++
++    expect(reply.status).not.toHaveBeenCalled();
++  });
++
++  it('retorna 403 quando request.internalCaller esta ausente', async () => {
++    const guard = requireInternalIssuer(['admin-service']);
++    const request = makeRequest(undefined);
++    const reply = makeReply();
++
++    await guard(request, reply);
++
++    expect(request.log.warn).toHaveBeenCalled();
++    expect(reply.status).toHaveBeenCalledWith(403);
++    expect(reply.send).toHaveBeenCalledWith({
++      message: 'Forbidden: caller not authorized for this internal route.',
++    });
++  });
++
++  it('retorna 403 quando o emissor nao esta na allowlist', async () => {
++    const guard = requireInternalIssuer(['admin-service']);
++    const request = makeRequest('ai-service');
++    const reply = makeReply();
++
++    await guard(request, reply);
++
++    expect(reply.status).toHaveBeenCalledWith(403);
++  });
++
++  it('aceita allowlist com multiplos emissores', async () => {
++    const guard = requireInternalIssuer(['admin-service', 'auth-service']);
++    const request = makeRequest('auth-service');
++    const reply = makeReply();
++
++    await guard(request, reply);
++
++    expect(reply.status).not.toHaveBeenCalled();
++  });
++});
+diff --git a/notification-service/src/middlewares/require-internal-issuer.ts b/notification-service/src/middlewares/require-internal-issuer.ts
+new file mode 100644
+index 0000000..2927402
+--- /dev/null
++++ b/notification-service/src/middlewares/require-internal-issuer.ts
+@@ -0,0 +1,21 @@
++import { FastifyReply, FastifyRequest } from 'fastify';
++
++/**
++ * Restringe uma rota interna a um conjunto de servicos emissores permitidos (`iss` do
++ * JWT interno). Deve ser encadeado APOS `verifyServiceToken` (que popula
++ * `request.internalCaller`). Usado nas rotas administrativas mais sensiveis, onde o
++ * `verifyServiceToken` sozinho (que aceita qualquer emissor valido) nao e suficiente.
++ */
++export function requireInternalIssuer(allowedIssuers: string[]) {
++  return async (request: FastifyRequest, reply: FastifyReply) => {
++    const issuer = request.internalCaller;
++
++    if (!issuer || !allowedIssuers.includes(issuer)) {
++      request.log.warn(
++        { method: request.method, url: request.url, issuer: issuer ?? null },
++        'Internal caller not authorized for this route',
++      );
++      return reply.status(403).send({ message: 'Forbidden: caller not authorized for this internal route.' });
++    }
++  };
++}
+diff --git a/notification-service/src/modules/notifications/notifications.routes.ts b/notification-service/src/modules/notifications/notifications.routes.ts
+index af0594a..5e3aba1 100644
+--- a/notification-service/src/modules/notifications/notifications.routes.ts
++++ b/notification-service/src/modules/notifications/notifications.routes.ts
+@@ -1,39 +1,47 @@
+ import type { FastifyInstance } from 'fastify';
+ import { z } from 'zod';
+ import { verifyServiceToken } from '../../middlewares/verify-service-token';
++import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
+ import { createNotificationController, getNotificationController } from './notifications.controller';
+ import { createNotificationBodySchema, notificationParamsSchema } from './notifications.schema';
+ 
++// Chamadores reais (grep de `signInternalToken('notification-service')` em
++// */src/lib/notification-service.client.ts): core-finance-service, billing-service
++// e auth-service. GET /:id nao tem chamador HTTP conhecido (so testes) — restrito
++// aos mesmos emissores de POST, ja que quem enfileira a notificacao e quem
++// consultaria o status dela. Ver fase-2-report.md.
++const NOTIFICATION_SENDERS = ['core-finance-service', 'billing-service', 'auth-service'];
++
+ export async function notificationRoutes(app: FastifyInstance) {
+   app.post(
+     '/notifications',
+     {
+-      preHandler: verifyServiceToken,
++      preHandler: [verifyServiceToken, requireInternalIssuer(NOTIFICATION_SENDERS)],
+       schema: {
+         tags: ['InternalNotifications'],
+         summary: 'Queue a notification for asynchronous delivery',
+         body: createNotificationBodySchema,
+         response: {
+           202: z.object({
+             notificationId: z.string().uuid(),
+             status: z.string(),
+           }),
+         },
+       },
+     },
+     createNotificationController,
+   );
+ 
+   app.get(
+     '/notifications/:id',
+     {
+-      preHandler: verifyServiceToken,
++      preHandler: [verifyServiceToken, requireInternalIssuer(NOTIFICATION_SENDERS)],
+       schema: {
+         tags: ['InternalNotifications'],
+         summary: 'Get notification delivery status',
+         params: notificationParamsSchema,
+       },
+     },
+     getNotificationController,
+   );
+ }

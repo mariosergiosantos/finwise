@@ -1,0 +1,929 @@
+# Review package: 5ef3b6d..98fad2a
+
+## Commits
+98fad2a fix(core-finance): bound pagination page/limit against DoS and 500s (achado 10)
+7f36c77 fix(core-finance): closes category IDOR in budgets, goals and category tree (achados 5, 9, 12)
+
+## Files changed
+ .../src/lib/category-ownership.test.ts             | 34 +++++++++++
+ core-finance-service/src/lib/category-ownership.ts | 26 +++++++++
+ core-finance-service/src/lib/schemas.test.ts       | 33 +++++++++++
+ core-finance-service/src/lib/schemas.ts            |  4 +-
+ .../modules/budgets/budget.service.family.test.ts  |  2 +
+ .../src/modules/budgets/budget.service.test.ts     | 16 ++++++
+ .../src/modules/budgets/budget.service.ts          |  3 +
+ .../modules/categories/category.service.test.ts    | 33 +++++++++++
+ .../src/modules/categories/category.service.ts     |  5 ++
+ .../src/modules/goals/goal.service.test.ts         | 44 +++++++++++++++
+ .../src/modules/goals/goal.service.ts              |  3 +
+ .../src/test/integration/budgets.test.ts           | 44 +++++++++++++++
+ .../src/test/integration/categories.test.ts        | 41 ++++++++++++++
+ .../src/test/integration/goals.test.ts             | 65 ++++++++++++++++++++++
+ .../src/test/integration/transactions.test.ts      | 30 ++++++++++
+ 15 files changed, 381 insertions(+), 2 deletions(-)
+
+## Diff
+diff --git a/core-finance-service/src/lib/category-ownership.test.ts b/core-finance-service/src/lib/category-ownership.test.ts
+new file mode 100644
+index 0000000..c42e590
+--- /dev/null
++++ b/core-finance-service/src/lib/category-ownership.test.ts
+@@ -0,0 +1,34 @@
++jest.mock('./prisma', () => ({
++  prisma: { category: { count: jest.fn() } },
++}));
++
++import { prisma } from './prisma';
++import { assertCategoryOwnedBy } from './category-ownership';
++
++const count = prisma.category.count as jest.Mock;
++
++describe('assertCategoryOwnedBy', () => {
++  beforeEach(() => jest.resetAllMocks());
++
++  it('nao consulta o banco quando nenhuma categoria foi informada', async () => {
++    await expect(assertCategoryOwnedBy('user-1', [null, undefined])).resolves.toBeUndefined();
++    expect(count).not.toHaveBeenCalled();
++  });
++
++  it('aceita categorias do sistema ou do proprio usuario, ignorando repeticoes', async () => {
++    count.mockResolvedValue(1);
++
++    await expect(assertCategoryOwnedBy('user-1', ['c1', 'c1', null])).resolves.toBeUndefined();
++    expect(count).toHaveBeenCalledWith({
++      where: { id: { in: ['c1'] }, OR: [{ isSystem: true }, { userId: 'user-1' }] },
++    });
++  });
++
++  it('recusa com 400 quando alguma categoria pertence a outro usuario', async () => {
++    count.mockResolvedValue(1);
++
++    await expect(assertCategoryOwnedBy('user-1', ['c1', 'categoria-do-parceiro'])).rejects.toMatchObject({
++      statusCode: 400,
++    });
++  });
++});
+diff --git a/core-finance-service/src/lib/category-ownership.ts b/core-finance-service/src/lib/category-ownership.ts
+new file mode 100644
+index 0000000..6abcdb6
+--- /dev/null
++++ b/core-finance-service/src/lib/category-ownership.ts
+@@ -0,0 +1,26 @@
++import { prisma } from './prisma';
++
++/**
++ * Garante que todas as categorias referenciadas sao do sistema ou pertencem ao usuario.
++ * Necessario porque ids de categoria (em orcamentos, metas e como `parentId` de outra
++ * categoria) chegam do cliente e nao podem apontar para uma categoria privada de outro
++ * usuario (IDOR).
++ */
++export async function assertCategoryOwnedBy(
++  userId: string,
++  categoryIds: Array<string | null | undefined>,
++): Promise<void> {
++  const ids = [...new Set(categoryIds.filter((id): id is string => Boolean(id)))];
++
++  if (ids.length === 0) {
++    return;
++  }
++
++  const owned = await prisma.category.count({
++    where: { id: { in: ids }, OR: [{ isSystem: true }, { userId }] },
++  });
++
++  if (owned !== ids.length) {
++    throw Object.assign(new Error('Categoria informada não encontrada.'), { statusCode: 400 });
++  }
++}
+diff --git a/core-finance-service/src/lib/schemas.test.ts b/core-finance-service/src/lib/schemas.test.ts
+new file mode 100644
+index 0000000..85a9f32
+--- /dev/null
++++ b/core-finance-service/src/lib/schemas.test.ts
+@@ -0,0 +1,33 @@
++import { paginationSchema } from './schemas';
++
++describe('paginationSchema', () => {
++  it('aplica defaults quando nao informado', () => {
++    expect(paginationSchema.parse({})).toEqual({ page: 1, limit: 20 });
++  });
++
++  it('aceita valores validos dentro dos limites', () => {
++    expect(paginationSchema.parse({ page: 3, limit: 50 })).toEqual({ page: 3, limit: 50 });
++    expect(paginationSchema.parse({ page: '3', limit: '100' })).toEqual({ page: 3, limit: 100 });
++  });
++
++  it('rejeita limit acima do teto (999999999)', () => {
++    expect(() => paginationSchema.parse({ limit: 999999999 })).toThrow();
++  });
++
++  it('rejeita limit negativo', () => {
++    expect(() => paginationSchema.parse({ limit: -1 })).toThrow();
++  });
++
++  it('rejeita page 0', () => {
++    expect(() => paginationSchema.parse({ page: 0 })).toThrow();
++  });
++
++  it('rejeita page negativo', () => {
++    expect(() => paginationSchema.parse({ page: -1 })).toThrow();
++  });
++
++  it('rejeita page/limit nao inteiros', () => {
++    expect(() => paginationSchema.parse({ page: 1.5 })).toThrow();
++    expect(() => paginationSchema.parse({ limit: 10.5 })).toThrow();
++  });
++});
+diff --git a/core-finance-service/src/lib/schemas.ts b/core-finance-service/src/lib/schemas.ts
+index c559a7f..6716117 100644
+--- a/core-finance-service/src/lib/schemas.ts
++++ b/core-finance-service/src/lib/schemas.ts
+@@ -1,15 +1,15 @@
+ import { z } from 'zod';
+ 
+ export const paginationSchema = z.object({
+-  page: z.coerce.number().optional().default(1).describe('Numero da pagina'),
+-  limit: z.coerce.number().optional().default(20).describe('Quantidade de itens por pagina'),
++  page: z.coerce.number().int().min(1).default(1).describe('Numero da pagina'),
++  limit: z.coerce.number().int().min(1).max(100).default(20).describe('Quantidade de itens por pagina'),
+ });
+ 
+ export const idParamSchema = z.object({
+   id: z.string().uuid().describe('ID unico (UUID) do recurso'),
+ });
+ 
+ export const dateStringSchema = z.string()
+   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato de data invalido (esperado YYYY-MM-DD)')
+   .describe('Data no formato YYYY-MM-DD');
+ 
+diff --git a/core-finance-service/src/modules/budgets/budget.service.family.test.ts b/core-finance-service/src/modules/budgets/budget.service.family.test.ts
+index cfa48b1..8ca3bbf 100644
+--- a/core-finance-service/src/modules/budgets/budget.service.family.test.ts
++++ b/core-finance-service/src/modules/budgets/budget.service.family.test.ts
+@@ -1,13 +1,14 @@
+ jest.mock('../../lib/prisma', () => ({
+   prisma: {
+     budget: { findMany: jest.fn(), findUnique: jest.fn(), count: jest.fn(), upsert: jest.fn() },
++    category: { count: jest.fn() },
+   },
+ }));
+ 
+ jest.mock('../../lib/billing-service.client', () => ({
+   billingFeatureGateClient: { getFeatureLimit: jest.fn() },
+ }));
+ 
+ import type { DataScope } from '../../lib/data-scope';
+ import { prisma } from '../../lib/prisma';
+ import { BudgetService } from './budget.service';
+@@ -22,20 +23,21 @@ describe('BudgetService (visão familiar)', () => {
+     (prisma.budget.findMany as jest.Mock).mockResolvedValue([]);
+ 
+     await service.list(family);
+ 
+     expect(prisma.budget.findMany).toHaveBeenCalledWith(expect.objectContaining({
+       where: { OR: [{ userId: 'me' }, { userId: { in: ['partner'] }, sharedWithFamily: true }] },
+     }));
+   });
+ 
+   it('grava a flag de compartilhamento no create e so a altera no update quando informada', async () => {
++    (prisma.category.count as jest.Mock).mockResolvedValue(1);
+     (prisma.budget.findUnique as jest.Mock).mockResolvedValue({ id: 'b1' });
+     (prisma.budget.upsert as jest.Mock).mockResolvedValue({ id: 'b1', monthlyLimit: '500', category: null });
+ 
+     await service.upsert('me', { categoryId: 'c1', monthlyLimit: 500, month: 9, year: 2026, sharedWithFamily: true });
+     await service.upsert('me', { categoryId: 'c1', monthlyLimit: 600, month: 9, year: 2026 });
+ 
+     const [first, second] = (prisma.budget.upsert as jest.Mock).mock.calls.map(([args]) => args);
+     expect(first.create).toMatchObject({ sharedWithFamily: true });
+     expect(first.update).toEqual({ monthlyLimit: 500, sharedWithFamily: true });
+     expect(second.create).toMatchObject({ sharedWithFamily: false });
+diff --git a/core-finance-service/src/modules/budgets/budget.service.test.ts b/core-finance-service/src/modules/budgets/budget.service.test.ts
+index b2524bf..71650d3 100644
+--- a/core-finance-service/src/modules/budgets/budget.service.test.ts
++++ b/core-finance-service/src/modules/budgets/budget.service.test.ts
+@@ -1,19 +1,22 @@
+ jest.mock('../../lib/prisma', () => ({
+   prisma: {
+     budget: {
+       findMany: jest.fn(),
+       findUnique: jest.fn(),
+       count: jest.fn(),
+       upsert: jest.fn(),
+       delete: jest.fn(),
+     },
++    category: {
++      count: jest.fn(),
++    },
+   },
+ }));
+ 
+ jest.mock('../../lib/billing-service.client', () => ({
+   billingFeatureGateClient: {
+     getFeatureLimit: jest.fn(),
+   },
+ }));
+ 
+ import { Prisma } from '@prisma/client';
+@@ -42,20 +45,33 @@ describe('BudgetService', () => {
+         where: { userId: 'user-1' },
+         orderBy: { category: { name: 'asc' } },
+         include: { category: true },
+       });
+       expect(result[0].monthlyLimit).toBe(1000.5);
+       expect(typeof result[0].monthlyLimit).toBe('number');
+     });
+   });
+ 
+   describe('upsert', () => {
++    beforeEach(() => {
++      (prisma.category.count as jest.Mock).mockResolvedValue(1);
++    });
++
++    it('rejeita com 400 quando a categoria pertence a outro usuario', async () => {
++      (prisma.category.count as jest.Mock).mockResolvedValue(0);
++
++      await expect(
++        service.upsert('user-1', { categoryId: 'categoria-de-outro', monthlyLimit: 300 }),
++      ).rejects.toMatchObject({ statusCode: 400 });
++      expect(prisma.budget.upsert).not.toHaveBeenCalled();
++    });
++
+     it('usa mês/ano atuais quando não informados', async () => {
+       (prisma.budget.findUnique as jest.Mock).mockResolvedValue({ id: 'b1' });
+       (prisma.budget.upsert as jest.Mock).mockResolvedValue({ id: 'b1', monthlyLimit: '500', category: null });
+ 
+       const now = new Date();
+       await service.upsert('user-1', { categoryId: 'c1', monthlyLimit: 500 });
+ 
+       const whereKey = (prisma.budget.findUnique as jest.Mock).mock.calls[0][0].where.userId_categoryId_month_year;
+       expect(whereKey.month).toBe(now.getMonth() + 1);
+       expect(whereKey.year).toBe(now.getFullYear());
+diff --git a/core-finance-service/src/modules/budgets/budget.service.ts b/core-finance-service/src/modules/budgets/budget.service.ts
+index 75af3bd..1bb0def 100644
+--- a/core-finance-service/src/modules/budgets/budget.service.ts
++++ b/core-finance-service/src/modules/budgets/budget.service.ts
+@@ -1,12 +1,13 @@
+ import { Prisma } from '@prisma/client';
+ import { billingFeatureGateClient } from '../../lib/billing-service.client';
++import { assertCategoryOwnedBy } from '../../lib/category-ownership';
+ import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
+ import { FEATURE_KEYS } from '../../lib/feature-keys';
+ import { prisma } from '../../lib/prisma';
+ 
+ type BudgetWithCategory = Awaited<ReturnType<typeof prisma.budget.findMany>>[number] & {
+   category: { id: string; name: string } | null;
+ };
+ 
+ export interface MappedBudget {
+   id: string;
+@@ -44,20 +45,22 @@ export class BudgetService {
+   async upsert(
+     userId: string,
+     data: {
+       categoryId: string;
+       monthlyLimit: number;
+       month?: number | null;
+       year?: number | null;
+       sharedWithFamily?: boolean;
+     },
+   ): Promise<MappedBudget | LimitReachedResult> {
++    await assertCategoryOwnedBy(userId, [data.categoryId]);
++
+     const now = new Date();
+     const budgetMonth = data.month ?? now.getMonth() + 1;
+     const budgetYear = data.year ?? now.getFullYear();
+ 
+     const existing = await prisma.budget.findUnique({
+       where: {
+         userId_categoryId_month_year: {
+           userId,
+           categoryId: data.categoryId,
+           month: budgetMonth,
+diff --git a/core-finance-service/src/modules/categories/category.service.test.ts b/core-finance-service/src/modules/categories/category.service.test.ts
+index 247be47..69d4fb4 100644
+--- a/core-finance-service/src/modules/categories/category.service.test.ts
++++ b/core-finance-service/src/modules/categories/category.service.test.ts
+@@ -1,18 +1,19 @@
+ jest.mock('../../lib/prisma', () => ({
+   prisma: {
+     category: {
+       findMany: jest.fn(),
+       findFirst: jest.fn(),
+       create: jest.fn(),
+       update: jest.fn(),
+       delete: jest.fn(),
++      count: jest.fn(),
+     },
+     userCategoryVisibility: {
+       findMany: jest.fn(),
+       upsert: jest.fn(),
+     },
+     transaction: {
+       count: jest.fn(),
+     },
+   },
+ }));
+@@ -68,20 +69,39 @@ describe('CategoryService', () => {
+       (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'c1', children: [] });
+       await service.findById('c1', 'user-1');
+       expect(prisma.category.findFirst).toHaveBeenCalledWith({
+         where: { id: 'c1', OR: [{ isSystem: true }, { userId: 'user-1' }] },
+         include: { children: true },
+       });
+     });
+   });
+ 
+   describe('create', () => {
++    beforeEach(() => {
++      (prisma.category.count as jest.Mock).mockResolvedValue(1);
++    });
++
++    it('nao valida posse quando parentId nao informado', async () => {
++      (prisma.category.create as jest.Mock).mockResolvedValue({ id: 'new' });
++      await service.create({ name: 'Nova' }, 'user-1');
++      expect(prisma.category.count).not.toHaveBeenCalled();
++    });
++
++    it('rejeita com 400 quando parentId pertence a outro usuario', async () => {
++      (prisma.category.count as jest.Mock).mockResolvedValue(0);
++
++      await expect(
++        service.create({ name: 'Filha', parentId: 'categoria-de-outro' }, 'user-1'),
++      ).rejects.toMatchObject({ statusCode: 400 });
++      expect(prisma.category.create).not.toHaveBeenCalled();
++    });
++
+     it('aplica defaults null e isSystem false', async () => {
+       (prisma.category.create as jest.Mock).mockResolvedValue({ id: 'new' });
+       await service.create({ name: 'Nova' }, 'user-1');
+       expect(prisma.category.create).toHaveBeenCalledWith({
+         data: {
+           name: 'Nova',
+           parentId: null,
+           ruleType: null,
+           transactionType: null,
+           icon: null,
+@@ -102,20 +122,33 @@ describe('CategoryService', () => {
+         parentId: 'p1',
+         ruleType: 'ESSENTIAL',
+         transactionType: 'expense',
+         icon: 'i',
+         color: '#fff',
+       });
+     });
+   });
+ 
+   describe('update', () => {
++    beforeEach(() => {
++      (prisma.category.count as jest.Mock).mockResolvedValue(1);
++    });
++
++    it('rejeita com 400 quando novo parentId pertence a outro usuario', async () => {
++      (prisma.category.count as jest.Mock).mockResolvedValue(0);
++
++      await expect(
++        service.update('c1', { parentId: 'categoria-de-outro' }, 'user-1'),
++      ).rejects.toMatchObject({ statusCode: 400 });
++      expect(prisma.category.update).not.toHaveBeenCalled();
++    });
++
+     it('inclui apenas campos definidos no data', async () => {
+       (prisma.category.update as jest.Mock).mockResolvedValue({ id: 'c1' });
+       await service.update('c1', { name: 'Novo', color: '#000' }, 'user-1');
+       expect(prisma.category.update).toHaveBeenCalledWith({
+         where: { id: 'c1', userId: 'user-1', isSystem: false },
+         data: { name: 'Novo', color: '#000' },
+       });
+     });
+ 
+     it('permite definir parentId como null explicitamente', async () => {
+diff --git a/core-finance-service/src/modules/categories/category.service.ts b/core-finance-service/src/modules/categories/category.service.ts
+index 0329eac..9b0fd7f 100644
+--- a/core-finance-service/src/modules/categories/category.service.ts
++++ b/core-finance-service/src/modules/categories/category.service.ts
+@@ -1,10 +1,11 @@
++import { assertCategoryOwnedBy } from '../../lib/category-ownership';
+ import { prisma } from '../../lib/prisma';
+ 
+ type ExistingCategory = {
+   id: string;
+   name: string;
+   parent_id: string | null;
+ };
+ 
+ export class CategoryService {
+   async findTree(userId: string) {
+@@ -44,20 +45,22 @@ export class CategoryService {
+     data: {
+       name: string;
+       parentId?: string | null;
+       ruleType?: 'ESSENTIAL' | 'LIFESTYLE' | 'FINANCIAL_GOALS' | null;
+       transactionType?: 'income' | 'expense' | null;
+       icon?: string | null;
+       color?: string | null;
+     },
+     userId: string,
+   ) {
++    await assertCategoryOwnedBy(userId, [data.parentId]);
++
+     return prisma.category.create({
+       data: {
+         name: data.name,
+         parentId: data.parentId ?? null,
+         ruleType: data.ruleType ?? null,
+         transactionType: data.transactionType ?? null,
+         icon: data.icon ?? null,
+         color: data.color ?? null,
+         userId,
+         isSystem: false,
+@@ -70,20 +73,22 @@ export class CategoryService {
+     data: {
+       name?: string;
+       parentId?: string | null;
+       ruleType?: 'ESSENTIAL' | 'LIFESTYLE' | 'FINANCIAL_GOALS' | null;
+       transactionType?: 'income' | 'expense' | null;
+       icon?: string | null;
+       color?: string | null;
+     },
+     userId: string,
+   ) {
++    await assertCategoryOwnedBy(userId, [data.parentId]);
++
+     return prisma.category.update({
+       where: { id, userId, isSystem: false },
+       data: {
+         ...(data.name !== undefined && { name: data.name }),
+         ...(data.parentId !== undefined && { parentId: data.parentId }),
+         ...(data.ruleType !== undefined && { ruleType: data.ruleType }),
+         ...(data.transactionType !== undefined && { transactionType: data.transactionType }),
+         ...(data.icon !== undefined && { icon: data.icon }),
+         ...(data.color !== undefined && { color: data.color }),
+       },
+diff --git a/core-finance-service/src/modules/goals/goal.service.test.ts b/core-finance-service/src/modules/goals/goal.service.test.ts
+index f04a59a..b4b4924 100644
+--- a/core-finance-service/src/modules/goals/goal.service.test.ts
++++ b/core-finance-service/src/modules/goals/goal.service.test.ts
+@@ -22,34 +22,39 @@ jest.mock('../../lib/prisma', () => ({
+     transaction: {
+       findMany: jest.fn(),
+     },
+   },
+ }));
+ 
+ jest.mock('../../lib/account-ownership', () => ({
+   assertAccountsOwnedBy: jest.fn().mockResolvedValue(undefined),
+ }));
+ 
++jest.mock('../../lib/category-ownership', () => ({
++  assertCategoryOwnedBy: jest.fn().mockResolvedValue(undefined),
++}));
++
+ jest.mock('../../lib/billing-service.client', () => ({
+   billingFeatureGateClient: {
+     getFeatureLimit: jest.fn(),
+   },
+ }));
+ 
+ jest.mock('../../lib/notify-user', () => ({
+   notifyUser: jest.fn().mockResolvedValue(undefined),
+ }));
+ 
+ import { Prisma } from '@prisma/client';
+ import { prisma } from '../../lib/prisma';
+ import { billingFeatureGateClient } from '../../lib/billing-service.client';
+ import { notifyUser } from '../../lib/notify-user';
++import { assertCategoryOwnedBy } from '../../lib/category-ownership';
+ import { GoalService } from './goal.service';
+ 
+ const service = new GoalService();
+ const getFeatureLimit = billingFeatureGateClient.getFeatureLimit as jest.Mock;
+ 
+ const now = new Date('2026-09-10T12:00:00Z');
+ 
+ function baseGoal(overrides: Record<string, unknown> = {}) {
+   return {
+     id: 'g1',
+@@ -311,20 +316,40 @@ describe('GoalService', () => {
+         orderBy: { contributedAt: 'desc' },
+       });
+       if ('notFound' in result) throw new Error('nao deveria ser notFound');
+       expect(result.currentAmount).toBe(1000);
+       expect(result.contributions).toHaveLength(1);
+       expect(result.contributions[0].amount).toBe(1000);
+     });
+   });
+ 
+   describe('create', () => {
++    it('valida a posse da categoria informada antes de criar', async () => {
++      getFeatureLimit.mockResolvedValue(null);
++      (prisma.goal.create as jest.Mock).mockResolvedValue(baseGoal());
++
++      await service.create('user-1', { name: 'X', targetAmount: 100, categoryId: 'cat-1' });
++
++      expect(assertCategoryOwnedBy).toHaveBeenCalledWith('user-1', ['cat-1']);
++    });
++
++    it('propaga o erro 400 quando a categoria pertence a outro usuario', async () => {
++      (assertCategoryOwnedBy as jest.Mock).mockRejectedValueOnce(
++        Object.assign(new Error('Categoria informada não encontrada.'), { statusCode: 400 }),
++      );
++
++      await expect(
++        service.create('user-1', { name: 'X', targetAmount: 100, categoryId: 'categoria-de-outro' }),
++      ).rejects.toMatchObject({ statusCode: 400 });
++      expect(prisma.goal.create).not.toHaveBeenCalled();
++    });
++
+     it('cria meta quando limite nao definido (ilimitado)', async () => {
+       getFeatureLimit.mockResolvedValue(null);
+       (prisma.goal.create as jest.Mock).mockResolvedValue(baseGoal());
+ 
+       const result = await service.create('user-1', { name: 'Reserva de emergencia', targetAmount: 10000 });
+ 
+       expect(prisma.goal.count).not.toHaveBeenCalled();
+       expect(prisma.goal.create).toHaveBeenCalledWith({
+         data: {
+           userId: 'user-1',
+@@ -372,20 +397,39 @@ describe('GoalService', () => {
+       (prisma.goal.create as jest.Mock).mockResolvedValue(baseGoal());
+ 
+       const result = await service.create('user-1', { name: 'X', targetAmount: 100 });
+ 
+       expect(prisma.goal.create).toHaveBeenCalled();
+       expect(result).toMatchObject({ name: 'Reserva de emergencia' });
+     });
+   });
+ 
+   describe('update', () => {
++    it('valida a posse da categoria informada antes de atualizar', async () => {
++      (prisma.goal.update as jest.Mock).mockResolvedValue(baseGoal());
++
++      await service.update('user-1', 'g1', { categoryId: 'cat-1' });
++
++      expect(assertCategoryOwnedBy).toHaveBeenCalledWith('user-1', ['cat-1']);
++    });
++
++    it('propaga o erro 400 quando a categoria pertence a outro usuario', async () => {
++      (assertCategoryOwnedBy as jest.Mock).mockRejectedValueOnce(
++        Object.assign(new Error('Categoria informada não encontrada.'), { statusCode: 400 }),
++      );
++
++      await expect(
++        service.update('user-1', 'g1', { categoryId: 'categoria-de-outro' }),
++      ).rejects.toMatchObject({ statusCode: 400 });
++      expect(prisma.goal.update).not.toHaveBeenCalled();
++    });
++
+     it('atualiza todos os campos quando fornecidos', async () => {
+       (prisma.goal.update as jest.Mock).mockResolvedValue(baseGoal());
+ 
+       const startDate = new Date('2026-01-05');
+       const targetDate = new Date('2026-11-30');
+ 
+       await service.update('user-1', 'g1', {
+         name: 'Novo nome',
+         description: 'desc',
+         type: 'debt_payoff',
+diff --git a/core-finance-service/src/modules/goals/goal.service.ts b/core-finance-service/src/modules/goals/goal.service.ts
+index dcae282..b601e25 100644
+--- a/core-finance-service/src/modules/goals/goal.service.ts
++++ b/core-finance-service/src/modules/goals/goal.service.ts
+@@ -1,13 +1,14 @@
+ import { Prisma } from '@prisma/client';
+ import { billingFeatureGateClient } from '../../lib/billing-service.client';
+ import { assertAccountsOwnedBy } from '../../lib/account-ownership';
++import { assertCategoryOwnedBy } from '../../lib/category-ownership';
+ import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
+ import { FEATURE_KEYS } from '../../lib/feature-keys';
+ import { prisma } from '../../lib/prisma';
+ import { GoalAlertService } from './goal-alert.service';
+ 
+ type GoalRecord = Awaited<ReturnType<typeof prisma.goal.findMany>>[number];
+ type ContributionRecord = Awaited<ReturnType<typeof prisma.goalContribution.findMany>>[number];
+ 
+ export interface MappedGoal {
+   id: string;
+@@ -158,20 +159,21 @@ export class GoalService {
+     const contributions = await prisma.goalContribution.findMany({
+       where: { userId: goal.userId, goalId: id },
+       orderBy: { contributedAt: 'desc' },
+     });
+ 
+     return { ...withProgress, contributions: contributions.map(mapContribution) };
+   }
+ 
+   async create(userId: string, data: CreateGoalInput): Promise<GoalWithProgress | LimitReachedResult> {
+     await assertAccountsOwnedBy(userId, [data.accountId]);
++    await assertCategoryOwnedBy(userId, [data.categoryId]);
+ 
+     const goalLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.GOALS_ACTIVE);
+ 
+     if (goalLimit !== undefined && goalLimit !== null) {
+       const currentCount = await prisma.goal.count({ where: { userId, status: 'active' } });
+ 
+       if (currentCount >= goalLimit) {
+         return {
+           limitReached: true,
+           current: currentCount,
+@@ -197,20 +199,21 @@ export class GoalService {
+         sharedWithFamily: data.sharedWithFamily ?? false,
+       },
+     });
+ 
+     const [withProgress] = await this.attachProgress(userId, [goal]);
+     return withProgress;
+   }
+ 
+   async update(userId: string, id: string, data: UpdateGoalInput): Promise<GoalWithProgress | { notFound: true }> {
+     await assertAccountsOwnedBy(userId, [data.accountId]);
++    await assertCategoryOwnedBy(userId, [data.categoryId]);
+ 
+     try {
+       const goal = await prisma.goal.update({
+         where: { id, userId },
+         data: {
+           ...(data.name !== undefined ? { name: data.name } : {}),
+           ...(data.description !== undefined ? { description: data.description } : {}),
+           ...(data.type !== undefined ? { type: data.type as Prisma.GoalUpdateInput['type'] } : {}),
+           ...(data.targetAmount !== undefined ? { targetAmount: data.targetAmount } : {}),
+           ...(data.startDate !== undefined ? { startDate: data.startDate } : {}),
+diff --git a/core-finance-service/src/test/integration/budgets.test.ts b/core-finance-service/src/test/integration/budgets.test.ts
+index 6658c26..13dc01c 100644
+--- a/core-finance-service/src/test/integration/budgets.test.ts
++++ b/core-finance-service/src/test/integration/budgets.test.ts
+@@ -130,20 +130,64 @@ describe('Jornada: orcamentos (list/upsert/delete + limit gate)', () => {
+       url: `/budgets/${created.id}`,
+       headers: authHeader(user.token),
+     });
+     expect(missing.statusCode).toBe(404);
+   });
+ 
+   it('exige autenticacao (401 sem token)', async () => {
+     const res = await app.inject({ method: 'GET', url: '/budgets' });
+     expect(res.statusCode).toBe(401);
+   });
++
++  it('rejeita upsert com categoria privada de outro usuario (IDOR)', async () => {
++    await seedSystemCategories(prisma);
++    const owner = makeUser(app);
++    const intruder = makeUser(app);
++    await stubBillingFeatures(WIREMOCK_URL, intruder.userId, proFeatures());
++    const privateCategory = await prisma.category.create({
++      data: { name: 'Categoria Privada do Dono', userId: owner.userId, isSystem: false },
++    });
++
++    const res = await app.inject({
++      method: 'POST',
++      url: '/budgets/upsert',
++      headers: authHeader(intruder.token),
++      payload: { categoryId: privateCategory.id, monthlyLimit: 500, month: 5, year: 2026 },
++    });
++    expect(res.statusCode).toBe(400);
++    expect(await prisma.budget.count({ where: { userId: intruder.userId } })).toBe(0);
++  });
++
++  it('aceita upsert com categoria de sistema ou propria do usuario', async () => {
++    const cats = await seedSystemCategories(prisma);
++    const user = makeUser(app);
++    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
++    const ownCategory = await prisma.category.create({
++      data: { name: 'Minha Categoria', userId: user.userId, isSystem: false },
++    });
++
++    const systemRes = await app.inject({
++      method: 'POST',
++      url: '/budgets/upsert',
++      headers: authHeader(user.token),
++      payload: { categoryId: cats.parentId, monthlyLimit: 500, month: 5, year: 2026 },
++    });
++    expect(systemRes.statusCode).toBe(200);
++
++    const ownRes = await app.inject({
++      method: 'POST',
++      url: '/budgets/upsert',
++      headers: authHeader(user.token),
++      payload: { categoryId: ownCategory.id, monthlyLimit: 300, month: 6, year: 2026 },
++    });
++    expect(ownRes.statusCode).toBe(200);
++  });
+ });
+ 
+ describe('Jornada: alerta de orcamento estourado por e-mail', () => {
+   function txPayload(categoryId: string, subCategoryId: string, overrides: Record<string, unknown> = {}) {
+     return {
+       description: 'Gasto',
+       amount: 60,
+       type: 'expense',
+       categoryId,
+       subCategoryId,
+diff --git a/core-finance-service/src/test/integration/categories.test.ts b/core-finance-service/src/test/integration/categories.test.ts
+index 59e8103..96156fa 100644
+--- a/core-finance-service/src/test/integration/categories.test.ts
++++ b/core-finance-service/src/test/integration/categories.test.ts
+@@ -78,20 +78,61 @@ describe('Jornada: CRUD de categoria customizada', () => {
+ 
+     const deleted = await app.inject({
+       method: 'DELETE',
+       url: `/categories/${id}`,
+       headers: authHeader(user.token),
+     });
+     expect(deleted.statusCode).toBe(204);
+     expect(await prisma.category.count({ where: { id } })).toBe(0);
+   });
+ 
++  it('rejeita criacao com parentId de categoria privada de outro usuario (IDOR)', async () => {
++    const owner = makeUser(app);
++    const intruder = makeUser(app);
++    const privateCategory = await prisma.category.create({
++      data: { name: 'Categoria Privada do Dono', userId: owner.userId, isSystem: false },
++    });
++
++    const res = await app.inject({
++      method: 'POST',
++      url: '/categories',
++      headers: authHeader(intruder.token),
++      payload: { name: 'Filha invasora', parentId: privateCategory.id },
++    });
++    expect(res.statusCode).toBe(400);
++    expect(await prisma.category.count({ where: { userId: intruder.userId } })).toBe(0);
++  });
++
++  it('aceita criacao com parentId de categoria de sistema ou propria do usuario', async () => {
++    const cats = await seedSystemCategories(prisma);
++    const user = makeUser(app);
++    const ownParent = await prisma.category.create({
++      data: { name: 'Meu Pai', userId: user.userId, isSystem: false },
++    });
++
++    const withSystemParent = await app.inject({
++      method: 'POST',
++      url: '/categories',
++      headers: authHeader(user.token),
++      payload: { name: 'Filha de sistema', parentId: cats.parentId },
++    });
++    expect(withSystemParent.statusCode).toBe(201);
++
++    const withOwnParent = await app.inject({
++      method: 'POST',
++      url: '/categories',
++      headers: authHeader(user.token),
++      payload: { name: 'Filha propria', parentId: ownParent.id },
++    });
++    expect(withOwnParent.statusCode).toBe(201);
++  });
++
+   it('rejeita exclusao de categoria de sistema (403)', async () => {
+     const cats = await seedSystemCategories(prisma);
+     const user = makeUser(app);
+ 
+     const res = await app.inject({
+       method: 'DELETE',
+       url: `/categories/${cats.parentId}`,
+       headers: authHeader(user.token),
+     });
+     expect(res.statusCode).toBe(403);
+diff --git a/core-finance-service/src/test/integration/goals.test.ts b/core-finance-service/src/test/integration/goals.test.ts
+index 0788c59..d75db40 100644
+--- a/core-finance-service/src/test/integration/goals.test.ts
++++ b/core-finance-service/src/test/integration/goals.test.ts
+@@ -112,20 +112,85 @@ describe('Jornada: criar e listar metas com progresso', () => {
+     });
+     expect(secondAttempt.statusCode).toBe(201);
+   });
+ 
+   it('exige autenticacao (401 sem token)', async () => {
+     const res = await app.inject({ method: 'GET', url: '/goals' });
+     expect(res.statusCode).toBe(401);
+   });
+ });
+ 
++describe('Jornada: seguranca - categoryId de outro usuario (IDOR)', () => {
++  it('rejeita create com categoria privada de outro usuario', async () => {
++    const owner = makeUser(app);
++    const intruder = makeUser(app);
++    await stubBillingFeatures(WIREMOCK_URL, intruder.userId, proFeatures());
++    const privateCategory = await prisma.category.create({
++      data: { name: 'Categoria Privada do Dono', userId: owner.userId, isSystem: false },
++    });
++
++    const res = await app.inject({
++      method: 'POST',
++      url: '/goals',
++      headers: authHeader(intruder.token),
++      payload: { name: 'Meta invasora', targetAmount: 1000, categoryId: privateCategory.id },
++    });
++    expect(res.statusCode).toBe(400);
++    expect(await prisma.goal.count({ where: { userId: intruder.userId } })).toBe(0);
++  });
++
++  it('rejeita update com categoria privada de outro usuario', async () => {
++    const owner = makeUser(app);
++    const intruder = makeUser(app);
++    const privateCategory = await prisma.category.create({
++      data: { name: 'Categoria Privada do Dono', userId: owner.userId, isSystem: false },
++    });
++    const goal = await prisma.goal.create({
++      data: { userId: intruder.userId, name: 'Minha meta', type: 'savings', targetAmount: 1000 },
++    });
++
++    const res = await app.inject({
++      method: 'PUT',
++      url: `/goals/${goal.id}`,
++      headers: authHeader(intruder.token),
++      payload: { categoryId: privateCategory.id },
++    });
++    expect(res.statusCode).toBe(400);
++    expect((await prisma.goal.findUnique({ where: { id: goal.id } }))?.categoryId).toBeNull();
++  });
++
++  it('aceita create e update com categoria de sistema ou propria do usuario', async () => {
++    const cats = await seedSystemCategories(prisma);
++    const user = makeUser(app);
++    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
++    const ownCategory = await prisma.category.create({
++      data: { name: 'Minha Categoria', userId: user.userId, isSystem: false },
++    });
++
++    const created = await app.inject({
++      method: 'POST',
++      url: '/goals',
++      headers: authHeader(user.token),
++      payload: { name: 'Meta com categoria de sistema', targetAmount: 1000, categoryId: cats.parentId },
++    });
++    expect(created.statusCode).toBe(201);
++
++    const updated = await app.inject({
++      method: 'PUT',
++      url: `/goals/${created.json().id}`,
++      headers: authHeader(user.token),
++      payload: { categoryId: ownCategory.id },
++    });
++    expect(updated.statusCode).toBe(200);
++  });
++});
++
+ describe('Jornada: aportes manuais e conclusao automatica', () => {
+   it('registra aporte, atualiza progresso e conclui automaticamente ao atingir o alvo', async () => {
+     const user = makeUser(app);
+     const goal = await prisma.goal.create({
+       data: { userId: user.userId, name: 'Reserva', type: 'savings', targetAmount: 1000 },
+     });
+ 
+     const partial = await app.inject({
+       method: 'POST',
+       url: `/goals/${goal.id}/contributions`,
+diff --git a/core-finance-service/src/test/integration/transactions.test.ts b/core-finance-service/src/test/integration/transactions.test.ts
+index 9a215d5..e50e313 100644
+--- a/core-finance-service/src/test/integration/transactions.test.ts
++++ b/core-finance-service/src/test/integration/transactions.test.ts
+@@ -144,20 +144,50 @@ describe('Jornada: listar, filtrar e resumir transacoes', () => {
+ 
+     const onlyIncome = await app.inject({
+       method: 'GET',
+       url: '/transactions?type=income',
+       headers: authHeader(user.token),
+     });
+     expect(onlyIncome.json().data).toHaveLength(1);
+     expect(onlyIncome.json().data[0].description).toBe('Salario');
+   });
+ 
++  it.each([
++    ['limit=999999999', '?limit=999999999'],
++    ['limit=-1', '?limit=-1'],
++    ['page=0', '?page=0'],
++    ['page=-1', '?page=-1'],
++  ])('rejeita paginacao invalida com 400 (%s)', async (_label, query) => {
++    const user = makeUser(app);
++
++    const res = await app.inject({
++      method: 'GET',
++      url: `/transactions${query}`,
++      headers: authHeader(user.token),
++    });
++    expect(res.statusCode).toBe(400);
++  });
++
++  it('aceita paginacao valida nos limites (200)', async () => {
++    const cats = await seedSystemCategories(prisma);
++    const user = makeUser(app);
++    await seedTwo(user.userId, cats.parentId);
++
++    const res = await app.inject({
++      method: 'GET',
++      url: '/transactions?page=1&limit=100',
++      headers: authHeader(user.token),
++    });
++    expect(res.statusCode).toBe(200);
++    expect(res.json().meta).toMatchObject({ page: 1, limit: 100 });
++  });
++
+   it('summary consolida totais e breakdown por categoria', async () => {
+     const cats = await seedSystemCategories(prisma);
+     const user = makeUser(app);
+     await seedTwo(user.userId, cats.parentId);
+ 
+     const res = await app.inject({
+       method: 'GET',
+       url: '/transactions/summary?month=5&year=2026',
+       headers: authHeader(user.token),
+     });

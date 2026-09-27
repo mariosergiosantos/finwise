@@ -16,15 +16,19 @@ async function main() {
   const email = process.env.ADMIN_SEED_EMAIL ?? DEFAULT_ADMIN_SEED_EMAIL;
   const password = process.env.ADMIN_SEED_PASSWORD ?? DEFAULT_ADMIN_SEED_PASSWORD;
 
-  // Achado 1 do pentest 2026-09-26: recusa (lança, saída != 0 via .catch abaixo)
-  // criar o admin com as credenciais públicas padrão em NODE_ENV=production.
-  assertAdminSeedCredentialsAllowed({ nodeEnv: process.env.NODE_ENV, email, password });
-
+  // Idempotência primeiro (revisão final do pentest 2026-09-26, achado I4):
+  // reexecutar o seed depois que o admin já existe não deve exigir uma senha
+  // forte de novo — nada é criado, então a trava abaixo não tem o que
+  // proteger. A trava roda apenas no caminho que efetivamente cria o admin.
   const existing = await prisma.adminUser.findUnique({ where: { email } });
   if (existing) {
     console.log(`Admin já existe: ${email}`);
     return;
   }
+
+  // Achado 1 do pentest 2026-09-26: recusa (lança, saída != 0 via .catch abaixo)
+  // criar o admin com as credenciais públicas padrão em NODE_ENV=production.
+  assertAdminSeedCredentialsAllowed({ nodeEnv: process.env.NODE_ENV, email, password });
 
   const passwordHash = await bcrypt.hash(password, 12);
 

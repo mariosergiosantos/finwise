@@ -88,6 +88,18 @@ tudo. Suba cada serviço com `podman compose` (nunca `docker-compose`).
    faz isso, via `--env-file=.env`), então rodá-lo no host fica sem
    `DATABASE_URL`; dentro do container a variável já vem de `environment:` no
    compose.
+
+   O container roda com `NODE_ENV=production` fixo (passo 5), e desde a
+   revisão final do pentest 2026-09-26 (achado I4) o seed recusa a senha
+   pública padrão (`Admin@123456`) nesse ambiente. Passe uma senha forte via
+   `ADMIN_SEED_PASSWORD` e use a **mesma** senha em `ADMIN_PASSWORD` no
+   `e2e/.env` do passo 7 — o `e2e/.env.example` já traz os dois valores
+   combinando:
+   ```powershell
+   podman exec -e ADMIN_SEED_PASSWORD=<a mesma senha do e2e/.env> admin-service npm run seed
+   ```
+   Reexecutar o comando depois que o admin já existe é seguro (idempotente):
+   o seed encontra o registro e não chega a validar a senha.
 7. `cp e2e/.env.example e2e/.env` e preencha `STRIPE_SECRET_KEY` com a mesma `sk_test_`.
 8. Migration do wealth: em produção o CD roda `migrate deploy` de todos os
    serviços antes de subir qualquer container, então a ordem

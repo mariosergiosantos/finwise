@@ -13,9 +13,14 @@ jest.mock('./categorization.service', () => ({
   },
 }));
 
+jest.mock('../../lib/transaction-cache.service', () => ({
+  transactionCacheService: { getStats: jest.fn() },
+}));
+
 import { app } from '../../app';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { getInternalUserConsent } from '../../lib/auth-service.client';
+import { transactionCacheService } from '../../lib/transaction-cache.service';
 import { internalServiceHeader } from '../../test/integration/helpers/auth';
 
 const userId = '11111111-1111-4111-8111-111111111111';
@@ -88,6 +93,27 @@ describe('GET /internal/categorize/stats — allowlist de emissor', () => {
     });
 
     expect(response.statusCode).toBe(403);
+  });
+
+  // Lote final (achado 2, pentest 2026-09-26): faltava o caminho feliz — so
+  // havia cobertura de 401/403, nunca do 200 real com o payload de estatisticas.
+  it('returns the cache stats for an allowed issuer (200)', async () => {
+    (transactionCacheService.getStats as jest.Mock).mockResolvedValue({
+      totalCached: 42,
+      topCategories: [{ category: 'Alimentação', count: 10 }],
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/internal/categorize/stats',
+      headers: internalServiceHeader('core-finance-service'),
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      totalCached: 42,
+      topCategories: [{ category: 'Alimentação', count: 10 }],
+    });
   });
 });
 

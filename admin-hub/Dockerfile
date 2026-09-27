@@ -16,7 +16,9 @@ RUN npm run build
 # nginxinc/nginx-unprivileged:alpine
 FROM nginxinc/nginx-unprivileged@sha256:6a23acdfca2b9cfbcec61419e3f1426bcbedb91362f2f19306a8567423bb4612
 
+# Copia a config do nginx e o snippet de cabecalhos de seguranca (achado 8)
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY security-headers.conf /etc/nginx/security-headers.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 
 EXPOSE 8080

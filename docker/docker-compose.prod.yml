@@ -99,9 +99,19 @@ services:
       # CIDRs (separados por espaço) dos proxies à frente do gateway cujo
       # X-Forwarded-For é confiável — ex.: o proxy TLS do host. Veja realip.conf.
       GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:-}
+      # Confirma que a lista vazia acima é intencional (nginx exposto direto,
+      # sem LB/CDN na frente). Sem isso, um operador que esqueceu de definir
+      # GATEWAY_TRUSTED_PROXIES atrás de um LB faz todo o tráfego cair no
+      # mesmo IP de rate limit (achado 15/3) sem nenhum aviso — preferimos
+      # falhar o start (fail-safe) a herdar esse fail-open em silêncio.
+      GATEWAY_NO_TRUSTED_PROXIES: ${GATEWAY_NO_TRUSTED_PROXIES:-}
     command: >
       /bin/sh -c
-      "export NGINX_LOCAL_RESOLVERS=$$(awk '/^nameserver / {print $$2; exit}' /etc/resolv.conf)
+      "if [ -z \"$$GATEWAY_TRUSTED_PROXIES\" ] && [ -z \"$$GATEWAY_NO_TRUSTED_PROXIES\" ]; then
+        echo 'GATEWAY_TRUSTED_PROXIES esta vazio. Se ha um load balancer/CDN na frente do gateway, defina os CIDRs dele no .env do host. Se o gateway fica exposto direto (sem LB), defina GATEWAY_NO_TRUSTED_PROXIES=true para confirmar que isso e intencional.' >&2
+        exit 1
+      fi
+      && export NGINX_LOCAL_RESOLVERS=$$(awk '/^nameserver / {print $$2; exit}' /etc/resolv.conf)
       && envsubst '$$NGINX_LOCAL_RESOLVERS' < /etc/nginx/financas/nginx.prod.conf > /etc/nginx/conf.d/default.conf
       && for cidr in $$GATEWAY_TRUSTED_PROXIES; do printf 'set_real_ip_from %s; ' $$cidr; done > /etc/nginx/realip-trusted.conf
       && exec nginx -g 'daemon off;'"

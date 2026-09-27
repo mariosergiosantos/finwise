@@ -161,6 +161,15 @@ serviço enxergar o cliente real. A cadeia é esta:
    Sem isso, todos os clientes dividem o mesmo limite. Por exemplo: 3
    cadastros por hora no sistema inteiro.
 
+   O gateway agora recusa subir se `GATEWAY_TRUSTED_PROXIES` estiver vazio e
+   ninguém confirmou que isso é intencional (fail-safe em vez de fail-open,
+   achado 15/3 do pentest 2026-09-26). Se o deploy expõe o nginx direto,
+   sem LB/CDN na frente, defina no `.env` do host:
+
+   ```env
+   GATEWAY_NO_TRUSTED_PROXIES=true
+   ```
+
 ### 4. Branch protection em `main`
 
 ```bash

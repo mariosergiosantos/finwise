@@ -3,7 +3,3 @@ build
 coverage
 .env
 *.log
-.stryker-tmp
-.stryker-tmp-pilot
-stryker.pilot.json
-reports/mutation

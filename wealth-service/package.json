@@ -11,6 +11,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
     "test:coverage": "jest --coverage",
+    "test:mutation": "stryker run",
     "test": "jest",
     "test:integration": "bash scripts/test-integration-podman.sh",
     "test:integration:ci": "jest --config jest.integration.config.js --runInBand",

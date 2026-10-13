@@ -17,7 +17,13 @@ const envSchema = z
     BILLING_SERVICE_URL: z.string().url('BILLING_SERVICE_URL inválida').default('http://localhost:3003'),
     CORE_FINANCE_SERVICE_URL: z.string().url('CORE_FINANCE_SERVICE_URL inválida').default('http://localhost:3002'),
     AUTH_SERVICE_URL: z.string().url('AUTH_SERVICE_URL inválida').default('http://localhost:3001'),
-    INTERNAL_JWT_SECRET: z.string().min(32, 'INTERNAL_JWT_SECRET deve ter ao menos 32 caracteres'),
+    // Achado I5 (pentest 2026-09-26): antes um unico INTERNAL_JWT_SECRET (HMAC) era
+    // compartilhado pelos 7 servicos — quem o tivesse forjava qualquer `iss`. Agora
+    // cada servico assina com a propria chave privada Ed25519 (JWK). admin-service
+    // nunca recebe chamadas internas (so chama), entao so precisa da chave privada —
+    // sem mapa de chaves publicas de emissores confiados. Ver `src/lib/internal-jwt.ts`
+    // e `scripts/generate-internal-keys.mjs` na raiz do repo.
+    INTERNAL_JWT_PRIVATE_KEY: z.string().min(1, 'INTERNAL_JWT_PRIVATE_KEY e obrigatorio'),
     ADMIN_PORTAL_ORIGINS: z.string().default('http://localhost:8081'),
     ADMIN_REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
     REDIS_URL: z.string().url('REDIS_URL inválida').default('redis://localhost:6379'),

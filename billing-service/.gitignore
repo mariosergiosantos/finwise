@@ -8,6 +8,8 @@ build/
 dist/
 *.log
 coverage
+.stryker-tmp
+reports/mutation
 
 /src/generated/prisma
 

@@ -1,5 +1,15 @@
-jest.mock('../config/env', () => ({ env: { INTERNAL_JWT_SECRET: 'internal-jwt-secret-for-unit-tests-0123456789' } }));
+import { generateKeyPairSync, verify } from 'node:crypto';
 
+const { publicKey: mockPublicKey, privateKey: mockPrivateKey } = generateKeyPairSync('ed25519', {
+  publicKeyEncoding: { format: 'jwk' },
+  privateKeyEncoding: { format: 'jwk' },
+});
+
+jest.mock('../config/env', () => ({
+  env: { INTERNAL_JWT_PRIVATE_KEY: JSON.stringify(mockPrivateKey) },
+}));
+
+import { createPublicKey } from 'node:crypto';
 import { signInternalToken } from './internal-jwt';
 
 describe('signInternalToken', () => {
@@ -20,14 +30,18 @@ describe('signInternalToken', () => {
     expect(payload.exp).toBeGreaterThan(payload.iat);
   });
 
-  it('assina com HS256 usando INTERNAL_JWT_SECRET', () => {
-    const { createHmac } = require('node:crypto');
+  it('assina com Ed25519 usando INTERNAL_JWT_PRIVATE_KEY (achado I5)', () => {
     const token = signInternalToken('core-finance-service');
     const [header, body, signature] = token.split('.');
-    const expected = createHmac('sha256', 'internal-jwt-secret-for-unit-tests-0123456789')
-      .update(`${header}.${body}`)
-      .digest('base64url');
+    const publicKeyObject = createPublicKey({ key: mockPublicKey, format: 'jwk' });
 
-    expect(signature).toBe(expected);
+    const signatureValid = verify(
+      null,
+      Buffer.from(`${header}.${body}`),
+      publicKeyObject,
+      Buffer.from(signature, 'base64url'),
+    );
+
+    expect(signatureValid).toBe(true);
   });
 });

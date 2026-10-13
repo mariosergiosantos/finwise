@@ -1,5 +1,18 @@
-jest.mock('../config/env', () => ({ env: { INTERNAL_JWT_SECRET: 'internal-jwt-secret-for-unit-tests-0123456789' } }));
+import { generateKeyPairSync } from 'node:crypto';
 
+const { publicKey: mockPublicKey, privateKey: mockPrivateKey } = generateKeyPairSync('ed25519', {
+  publicKeyEncoding: { format: 'jwk' },
+  privateKeyEncoding: { format: 'jwk' },
+});
+
+jest.mock('../config/env', () => ({
+  env: {
+    INTERNAL_JWT_PRIVATE_KEY: JSON.stringify(mockPrivateKey),
+    INTERNAL_JWT_PUBLIC_KEYS: JSON.stringify({ 'billing-service': mockPublicKey }),
+  },
+}));
+
+import { createPrivateKey, sign } from 'node:crypto';
 import { signInternalToken, verifyInternalToken } from './internal-jwt';
 
 describe('internal-jwt', () => {
@@ -46,13 +59,22 @@ describe('internal-jwt', () => {
       expect(verifyInternalToken('quatro.partes.demais.aqui')).toBeNull();
     });
 
+    it('rejeita iss desconhecido, sem chave publica confiavel (achado I5)', () => {
+      const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' })).toString('base64url');
+      const body = Buffer.from(
+        JSON.stringify({ iss: 'servico-desconhecido', aud: 'billing-service', iat: 0, exp: 9999999999 }),
+      ).toString('base64url');
+      const keyObject = createPrivateKey({ key: mockPrivateKey, format: 'jwk' });
+      const signature = sign(null, Buffer.from(`${header}.${body}`), keyObject).toString('base64url');
+
+      expect(verifyInternalToken(`${header}.${body}.${signature}`)).toBeNull();
+    });
+
     it('rejeita corpo que nao decodifica para JSON valido', () => {
-      const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+      const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' })).toString('base64url');
       const body = Buffer.from('nao-e-json').toString('base64url');
-      const { createHmac } = require('node:crypto');
-      const signature = createHmac('sha256', 'internal-jwt-secret-for-unit-tests-0123456789')
-        .update(`${header}.${body}`)
-        .digest('base64url');
+      const keyObject = createPrivateKey({ key: mockPrivateKey, format: 'jwk' });
+      const signature = sign(null, Buffer.from(`${header}.${body}`), keyObject).toString('base64url');
 
       expect(verifyInternalToken(`${header}.${body}.${signature}`)).toBeNull();
     });

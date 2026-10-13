@@ -110,7 +110,7 @@ ai-service (background)
   -> Publica resultados de volta nas streams
 
 notification-service (background)
-  -> REST interno: /internal/notifications com JWT interno (INTERNAL_JWT_SECRET)
+  -> REST interno: /internal/notifications com JWT interno (chave privada Ed25519 por servico)
   -> Redis Streams: consome notifications.delivery_requests
   -> SMTP generico (v1) / adapters preparados para SMS, WhatsApp e push
 ```
@@ -119,10 +119,10 @@ notification-service (background)
 
 | Direcao | Mecanismo | Uso |
 |---|---|---|
-| HTTP sincrono | REST + JWT interno (header `x-service-token`, `INTERNAL_JWT_SECRET`) | auth-service <-> billing-service <-> core-finance-service |
+| HTTP sincrono | REST + JWT interno (header `x-service-token`, chave privada Ed25519 por servico) | auth-service <-> billing-service <-> core-finance-service |
 | Redis Streams | XADD/XREADGROUP | billing -> cache invalidation (todos); ai-service workers |
 | HTTP sincrono | REST + ADMIN_JWT | admin-hub -> admin-service |
-| HTTP interno | JWT interno (`x-service-token`, `INTERNAL_JWT_SECRET`) | admin-service -> billing-service (planos) |
+| HTTP interno | JWT interno (`x-service-token`, chave privada Ed25519 por servico) | admin-service -> billing-service (planos) |
 | HTTP interno + Redis Streams | REST + JWT interno (`x-service-token`) + XADD/XREADGROUP | servicos -> notification-service -> providers de notificacao |
 
 ## Configuracao de Ambiente
@@ -132,7 +132,10 @@ notification-service (background)
 ```env
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/<nome_db>
 JWT_SECRET=<min 32 chars>
-INTERNAL_JWT_SECRET=<min 32 chars>
+# Achado I5 (pentest 2026-09-26): chave Ed25519 propria por servico, nao mais um
+# INTERNAL_JWT_SECRET compartilhado. Gere com scripts/generate-internal-keys.mjs.
+INTERNAL_JWT_PRIVATE_KEY=<jwk-privada-ed25519-deste-servico>
+INTERNAL_JWT_PUBLIC_KEYS=<json-mapa-servico-para-jwk-publica-dos-emissores-confiados>
 REDIS_URL=redis://localhost:6379
 ```
 

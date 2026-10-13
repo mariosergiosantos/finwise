@@ -3,8 +3,9 @@ import { verifyInternalToken } from '../lib/internal-jwt';
 
 /**
  * Middleware para autenticacao de chamadas service-to-service.
- * Verifica o header x-service-token: deve ser um JWT interno assinado com
- * `INTERNAL_JWT_SECRET`, com `aud` igual a este servico e nao expirado.
+ * Verifica o header x-service-token: deve ser um JWT interno assinado com a chave
+ * privada Ed25519 do `iss` reivindicado (achado I5), com `aud` igual a este servico e
+ * nao expirado.
  */
 export async function verifyServiceToken(request: FastifyRequest, reply: FastifyReply) {
   const header = request.headers['x-service-token'];

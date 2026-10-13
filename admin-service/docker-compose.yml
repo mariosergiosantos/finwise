@@ -10,7 +10,9 @@ services:
       ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET}
       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/admin_db
       REDIS_URL: redis://financas-redis:6379
-      INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET}
+      # Achado I5 (pentest 2026-09-26): chave Ed25519 propria deste servico. Gere com
+      # `node scripts/generate-internal-keys.mjs` na raiz do repo.
+      INTERNAL_JWT_PRIVATE_KEY: ${ADMIN_SERVICE_INTERNAL_JWT_PRIVATE_KEY}
       BILLING_SERVICE_URL: http://billing-service:3003
       CORE_FINANCE_SERVICE_URL: http://core-finance-service:3002
       AUTH_SERVICE_URL: http://auth-service:3001

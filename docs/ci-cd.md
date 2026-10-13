@@ -112,6 +112,8 @@ SMTP_FROM=FinWise <no-reply@exemplo.com>
 
 PAYMENTS_ENABLED=false
 GEMINI_API_KEY=<opcional>
+OPENROUTER_API_KEY=<opcional>
+ANTHROPIC_API_KEY=<opcional>
 ```
 
 `ADMIN_JWT_SECRET` precisa ser diferente do `JWT_SECRET`: é o que impede um

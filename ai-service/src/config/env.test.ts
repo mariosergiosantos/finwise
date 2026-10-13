@@ -13,12 +13,24 @@ const BASE_ENV = {
   OLLAMA_HOST: 'http://localhost:11434',
 };
 
+const AI_KEYS = [
+  'AI_PROVIDERS',
+  'GEMINI_MODEL',
+  'OPENROUTER_API_KEY',
+  'OPENROUTER_MODEL',
+  'OPENROUTER_BASE_URL',
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_MODEL',
+  'ANTHROPIC_BASE_URL',
+  'OLLAMA_MODEL',
+];
+
 function loadEnvWith(overrides: Record<string, string | undefined>): typeof import('./env').env {
   let loadedEnv!: typeof import('./env').env;
 
   const previousEnv = { ...process.env };
   Object.keys(process.env).forEach((key) => {
-    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED') {
+    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED' || AI_KEYS.includes(key)) {
       delete process.env[key];
     }
   });
@@ -35,7 +47,7 @@ function loadEnvWith(overrides: Record<string, string | undefined>): typeof impo
 function expectEnvToThrowWith(overrides: Record<string, string | undefined>): void {
   const previousEnv = { ...process.env };
   Object.keys(process.env).forEach((key) => {
-    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED') {
+    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED' || AI_KEYS.includes(key)) {
       delete process.env[key];
     }
   });
@@ -72,5 +84,48 @@ describe('env (RATE_LIMIT_DISABLED — achado 13)', () => {
     const env = loadEnvWith({ NODE_ENV: 'production', RATE_LIMIT_DISABLED: 'false' });
     expect(env.NODE_ENV).toBe('production');
     expect(env.RATE_LIMIT_DISABLED).toBe(false);
+  });
+});
+
+describe('env (provedores de IA)', () => {
+  it('usa os defaults de modelo e a ordem gemini,ollama', () => {
+    const env = loadEnvWith({});
+    expect(env.AI_PROVIDERS).toBe('gemini,ollama');
+    expect(env.GEMINI_MODEL).toBe('gemini-flash-lite-latest');
+    expect(env.OPENROUTER_MODEL).toBe('google/gemini-2.5-flash');
+    expect(env.ANTHROPIC_MODEL).toBe('claude-haiku-4-5-20251001');
+    expect(env.OLLAMA_MODEL).toBe('llama3');
+  });
+
+  it('aceita os quatro provedores com suas credenciais e modelos customizados', () => {
+    const env = loadEnvWith({
+      AI_PROVIDERS: 'anthropic,openrouter,gemini,ollama',
+      ANTHROPIC_API_KEY: 'a',
+      ANTHROPIC_MODEL: 'claude-sonnet-5-5',
+      OPENROUTER_API_KEY: 'o',
+      OPENROUTER_MODEL: 'anthropic/claude-sonnet-4',
+    });
+    expect(env.ANTHROPIC_MODEL).toBe('claude-sonnet-5-5');
+    expect(env.OPENROUTER_MODEL).toBe('anthropic/claude-sonnet-4');
+  });
+
+  it('recusa provedor listado sem a chave correspondente', () => {
+    expectEnvToThrowWith({ AI_PROVIDERS: 'anthropic,ollama' });
+    expectEnvToThrowWith({ AI_PROVIDERS: 'openrouter,ollama' });
+  });
+
+  it('recusa provedor desconhecido', () => {
+    expectEnvToThrowWith({ AI_PROVIDERS: 'gemini,foo' });
+  });
+
+  it('nao exige GEMINI_API_KEY nem OLLAMA_HOST quando fora da lista', () => {
+    const env = loadEnvWith({
+      AI_PROVIDERS: 'anthropic',
+      ANTHROPIC_API_KEY: 'a',
+      GEMINI_API_KEY: undefined,
+      OLLAMA_HOST: undefined,
+    });
+    expect(env.GEMINI_API_KEY).toBeUndefined();
+    expect(env.OLLAMA_HOST).toBeUndefined();
   });
 });

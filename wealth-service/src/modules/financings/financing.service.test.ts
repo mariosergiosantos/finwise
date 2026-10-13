@@ -196,6 +196,33 @@ describe('FinancingService', () => {
     });
   });
 
+  it('should accumulate byType totals across multiple financings of the same type', async () => {
+    prismaMock.financing.findMany.mockResolvedValue([
+      {
+        totalAmount: '1000',
+        outstandingAmount: '400',
+        monthlyPayment: '100',
+        type: 'personal',
+        installmentsTotal: 10,
+        installmentsPaid: 6,
+      },
+      {
+        totalAmount: '300',
+        outstandingAmount: '150',
+        monthlyPayment: '30',
+        type: 'personal',
+        installmentsTotal: 10,
+        installmentsPaid: 5,
+      },
+    ]);
+
+    const result = await service.summary('user-1');
+
+    expect(result.byType).toEqual({
+      personal: { total: 1300, outstanding: 550, monthly: 130 },
+    });
+  });
+
   it('should mark financing as paid_off on last installment', async () => {
     prismaMock.financing.findFirst.mockResolvedValue({
       id: 'fin-1',
@@ -248,6 +275,59 @@ describe('FinancingService', () => {
       }),
     );
     expect(result).toMatchObject({ status: 'paid_off', outstandingAmount: 0 });
+  });
+
+  it('should keep status active and floor outstanding at zero when the installment overpays the remaining balance', async () => {
+    prismaMock.financing.findFirst.mockResolvedValue({
+      id: 'fin-1',
+      userId: 'user-1',
+      name: 'Carro',
+      type: 'vehicle',
+      institution: 'Banco',
+      totalAmount: '1000',
+      outstandingAmount: '50',
+      monthlyPayment: '100',
+      interestRate: '1.2',
+      installmentsTotal: 10,
+      installmentsPaid: 5,
+      startDate: new Date('2026-01-01'),
+      endDate: null,
+      status: 'active',
+      description: null,
+      createdAt: new Date('2026-01-01'),
+      updatedAt: new Date('2026-01-01'),
+    });
+    prismaMock.financing.update.mockResolvedValue({
+      id: 'fin-1',
+      userId: 'user-1',
+      name: 'Carro',
+      type: 'vehicle',
+      institution: 'Banco',
+      totalAmount: '1000',
+      outstandingAmount: '0',
+      monthlyPayment: '100',
+      interestRate: '1.2',
+      installmentsTotal: 10,
+      installmentsPaid: 6,
+      startDate: new Date('2026-01-01'),
+      endDate: null,
+      status: 'active',
+      description: null,
+      createdAt: new Date('2026-01-01'),
+      updatedAt: new Date('2026-01-01'),
+    });
+
+    await service.payInstallment('fin-1', 'user-1');
+
+    expect(prismaMock.financing.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          installmentsPaid: 6,
+          outstandingAmount: 0,
+          status: 'active',
+        }),
+      }),
+    );
   });
 
   it('should return notFound when financing is not active', async () => {

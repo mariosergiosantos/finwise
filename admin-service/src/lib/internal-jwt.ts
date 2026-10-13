@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createPrivateKey, sign } from 'node:crypto';
 import { env } from '../config/env';
 
 const SERVICE_NAME = 'admin-service';
@@ -8,23 +8,23 @@ function base64url(input: string): string {
   return Buffer.from(input).toString('base64url');
 }
 
+const privateKey = createPrivateKey({ key: JSON.parse(env.INTERNAL_JWT_PRIVATE_KEY), format: 'jwk' });
+
 /**
  * Assina um JWT interno de curta duracao para autenticar chamadas service-to-service.
- * Substitui o antigo `SERVICE_TOKEN` estatico: o token carrega `iss` (identidade do
- * emissor), `aud` (destino pretendido) e expira em poucos segundos.
+ * Achado I5 (pentest 2026-09-26): assina com a chave privada Ed25519 deste servico —
+ * nao mais um HMAC com segredo compartilhado pelos 7 servicos.
  *
  * `admin-service` nunca recebe chamadas internas de outros servicos (so chama), entao
  * este modulo so precisa da funcao de assinar — sem `verifyInternalToken`.
  */
 export function signInternalToken(audience: string): string {
   const now = Math.floor(Date.now() / 1000);
-  const header = base64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const header = base64url(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' }));
   const body = base64url(
     JSON.stringify({ iss: SERVICE_NAME, aud: audience, iat: now, exp: now + TOKEN_TTL_SECONDS }),
   );
-  const signature = createHmac('sha256', env.INTERNAL_JWT_SECRET)
-    .update(`${header}.${body}`)
-    .digest('base64url');
+  const signature = sign(null, Buffer.from(`${header}.${body}`), privateKey).toString('base64url');
 
   return `${header}.${body}.${signature}`;
 }

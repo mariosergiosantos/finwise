@@ -134,8 +134,10 @@ Convencoes locais:
 
 - Nao registre em log prompts de IA brutos, tokens ou respostas completas de IA.
 - Valide variaveis de ambiente em `src/config/env.ts`.
-- Autenticacao entre microservicos usa JWT interno de curta duracao (INTERNAL_JWT_SECRET) com claims
-  iss/aud/exp, verificado por verifyServiceToken — nao um token estatico comparado.
+- Autenticacao entre microservicos usa JWT interno de curta duracao, assinado com a chave privada
+  Ed25519 propria deste servico (INTERNAL_JWT_PRIVATE_KEY) e verificado contra o mapa de chaves
+  publicas confiadas (INTERNAL_JWT_PUBLIC_KEYS) com claims iss/aud/exp, via verifyServiceToken — nao
+  mais um HMAC com segredo compartilhado pelos 7 servicos (achado I5, pentest 2026-09-26).
 - Endpoints publicos (JWT) vs. internos (JWT interno service-to-service) claramente separados.
 
 ## Politica de Contexto

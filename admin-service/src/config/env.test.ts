@@ -6,7 +6,7 @@ const BASE_ENV = {
   BILLING_SERVICE_URL: 'http://localhost:3003',
   CORE_FINANCE_SERVICE_URL: 'http://localhost:3002',
   AUTH_SERVICE_URL: 'http://localhost:3001',
-  INTERNAL_JWT_SECRET: 'test-internal-jwt-secret-0123456789012345',
+  INTERNAL_JWT_PRIVATE_KEY: '{"kty":"OKP","crv":"Ed25519","x":"test","d":"test"}',
   ADMIN_PORTAL_ORIGINS: 'http://localhost:8081',
   REDIS_URL: 'redis://localhost:6379',
 };

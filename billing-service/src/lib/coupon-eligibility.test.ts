@@ -94,6 +94,15 @@ describe('evaluateCouponEligibility', () => {
     });
   });
 
+  it('accepts a promotion that starts at this exact instant', () => {
+    const now = new Date();
+    const coupon = buildCoupon({ promotion: { ...buildCoupon().promotion, startsAt: now } });
+    expect(evaluateCouponEligibility(coupon, false, { ...baseInput, now })).toEqual({
+      success: true,
+      discountAmount: 5.98,
+    });
+  });
+
   it('rejects when the promotion already expired', () => {
     const coupon = buildCoupon({
       promotion: { ...buildCoupon().promotion, expiresAt: new Date(Date.now() - 1_000) },
@@ -102,6 +111,25 @@ describe('evaluateCouponEligibility', () => {
       success: false,
       reason: 'A promoção associada ao cupom expirou.',
       statusCode: 422,
+    });
+  });
+
+  it('accepts a promotion that expires at this exact instant (not yet expired)', () => {
+    const now = new Date();
+    const coupon = buildCoupon({ promotion: { ...buildCoupon().promotion, expiresAt: now } });
+    expect(evaluateCouponEligibility(coupon, false, { ...baseInput, now })).toEqual({
+      success: true,
+      discountAmount: 5.98,
+    });
+  });
+
+  it('accepts a coupon whose promotion has a future expiry date set', () => {
+    const coupon = buildCoupon({
+      promotion: { ...buildCoupon().promotion, expiresAt: new Date(Date.now() + 86_400_000) },
+    });
+    expect(evaluateCouponEligibility(coupon, false, baseInput)).toEqual({
+      success: true,
+      discountAmount: 5.98,
     });
   });
 
@@ -114,12 +142,37 @@ describe('evaluateCouponEligibility', () => {
     });
   });
 
+  it('accepts a coupon that expires at this exact instant (not yet expired)', () => {
+    const now = new Date();
+    const coupon = buildCoupon({ expiresAt: now });
+    expect(evaluateCouponEligibility(coupon, false, { ...baseInput, now })).toEqual({
+      success: true,
+      discountAmount: 5.98,
+    });
+  });
+
+  it('accepts a coupon with a future expiry date set', () => {
+    const coupon = buildCoupon({ expiresAt: new Date(Date.now() + 86_400_000) });
+    expect(evaluateCouponEligibility(coupon, false, baseInput)).toEqual({
+      success: true,
+      discountAmount: 5.98,
+    });
+  });
+
   it('rejects a coupon restricted to another user', () => {
     const coupon = buildCoupon({ restrictedToUserId: 'other-user' });
     expect(evaluateCouponEligibility(coupon, false, baseInput)).toEqual({
       success: false,
       reason: 'Este cupom é nominal.',
       statusCode: 403,
+    });
+  });
+
+  it('accepts a coupon restricted to the requesting user', () => {
+    const coupon = buildCoupon({ restrictedToUserId: baseInput.userId });
+    expect(evaluateCouponEligibility(coupon, false, baseInput)).toEqual({
+      success: true,
+      discountAmount: 5.98,
     });
   });
 

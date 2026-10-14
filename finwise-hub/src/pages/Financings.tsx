@@ -38,7 +38,7 @@ import { InstitutionNameInput } from "@/components/institutions/InstitutionNameI
 import { useAuth } from "@/hooks/useAuth";
 import { useFinancings, useCreateFinancing, useDeleteFinancing, useFinancingsSummary, usePayFinancingInstallment } from "@/hooks/useFinancings";
 import { useToast } from "@/hooks/use-toast";
-import { formatCurrency } from "@/lib/utils";
+import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { isUpgradeRequiredError } from "@/lib/plan-gate";
 
@@ -78,6 +78,7 @@ function getStatusColor(status: string) {
 }
 
 export default function Financings() {
+  const formatCurrency = useFormatCurrency();
   const { user } = useAuth();
   
   const [page, setPage] = useState(1);

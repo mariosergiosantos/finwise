@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 import { Wallet, Sparkles, Lightbulb, AlertTriangle, ArrowUpRight, ArrowDownRight, Building2, TrendingUp, RefreshCw, Landmark, Target } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-import { formatCurrency } from "@/lib/utils";
+import { useFormatCurrency, useValuesVisibility } from "@/hooks/useValuesVisibility";
 import { Badge } from "@/components/ui/badge";
 import { useDashboardData } from "@/hooks/useDashboard";
 import { useBudgets, useBudgetSpending } from "@/hooks/useBudgets";
@@ -69,6 +69,7 @@ function SummaryCard({ title, value, change, changeType, icon: Icon, loading }: 
 }
 
 function BudgetProgressItem({ category, limit, spent }: { category: string; limit: number; spent: number }) {
+  const formatCurrency = useFormatCurrency();
   const percentage = limit > 0 ? Math.round((spent / limit) * 100) : 0;
   const getColor = () => {
     if (percentage >= 100) return 'bg-negative';
@@ -99,6 +100,7 @@ function BudgetProgressItem({ category, limit, spent }: { category: string; limi
 }
 
 function InsightCard({ insight }: { insight: Insight }) {
+  const formatCurrency = useFormatCurrency();
   const getIcon = () => {
     switch (insight.type) {
       case 'saving': return Sparkles;
@@ -135,6 +137,7 @@ function InsightCard({ insight }: { insight: Insight }) {
 
 interface TooltipEntry { value: number }
 const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?: TooltipEntry[]; label?: string }) => {
+  const formatCurrency = useFormatCurrency();
   if (active && payload && payload.length) {
     return (
       <div className="bg-card border rounded-lg p-3 shadow-lg">
@@ -148,6 +151,8 @@ const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?:
 };
 
 export default function Dashboard() {
+  const formatCurrency = useFormatCurrency();
+  const { hidden } = useValuesVisibility();
   const { data: dashData, isLoading: dashLoading } = useDashboardData();
   const { data: budgetsData, isLoading: budgetsLoading } = useBudgets();
   const { data: spending } = useBudgetSpending();
@@ -269,7 +274,7 @@ export default function Dashboard() {
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="hsl(220, 13%, 91%)" />
                     <XAxis dataKey="month" tick={{ fontSize: 12 }} stroke="hsl(220, 9%, 46%)" />
-                    <YAxis tick={{ fontSize: 12 }} stroke="hsl(220, 9%, 46%)" tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
+                    <YAxis tick={{ fontSize: 12 }} stroke="hsl(220, 9%, 46%)" tickFormatter={(v) => hidden ? "" : `${(v / 1000).toFixed(0)}k`} />
                     <Tooltip content={<CustomTooltip />} />
                     <Area type="monotone" dataKey="income" stroke="hsl(160, 84%, 39%)" fillOpacity={1} fill="url(#incomeGrad)" strokeWidth={2} />
                     <Area type="monotone" dataKey="expenses" stroke="hsl(217, 71%, 25%)" fillOpacity={1} fill="url(#expenseGrad)" strokeWidth={2} />

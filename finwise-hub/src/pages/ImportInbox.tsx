@@ -10,7 +10,8 @@ import {
   AlertCircle, Sparkles, RotateCcw, Brain, FileUp, X, CheckCircle2, Trash2, ShieldCheck
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
+import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { useState, useEffect, useCallback, useRef, type DragEvent, type ChangeEvent } from "react";
 import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
@@ -37,6 +38,7 @@ import {
 type ReviewItem = ParsedTransaction & { id: string };
 
 export default function ImportInbox() {
+  const formatCurrency = useFormatCurrency();
   const bulkCreate = useBulkCreateTransactions();
   const createImportedFile = useCreateImportedFile();
   const { data: files, isLoading: isLoadingHistory } = useImportedFiles();

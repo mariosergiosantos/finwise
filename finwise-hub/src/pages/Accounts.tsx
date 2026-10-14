@@ -40,7 +40,7 @@ import {
   type AccountType,
 } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
-import { formatCurrency } from "@/lib/utils";
+import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 
 const typeIcons: Record<AccountType, React.ElementType> = {
   checking: Landmark,
@@ -59,6 +59,7 @@ const emptyForm = {
 };
 
 export default function Accounts() {
+  const formatCurrency = useFormatCurrency();
   const [showArchived, setShowArchived] = useState(false);
   const { data: accounts, isLoading } = useAccounts(showArchived);
   const { data: summary, isLoading: summaryLoading } = useAccountsSummary();

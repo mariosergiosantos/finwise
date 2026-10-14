@@ -22,7 +22,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { UtensilsCrossed, Home, Car, Gamepad2, Heart, GraduationCap, Zap, Pencil, Check, Plus, Trash2 } from "lucide-react";
-import { formatCurrency } from "@/lib/utils";
+import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { useState } from "react";
 import { useBudgets, useBudgetSpending, useUpsertBudget, useDeleteBudget } from "@/hooks/useBudgets";
 import { useFlatCategories } from "@/hooks/useUserCategories";
@@ -39,6 +39,7 @@ function getIconForCategory(category: string) {
 }
 
 export default function Budgets() {
+  const formatCurrency = useFormatCurrency();
   const now = new Date();
   const currentMonth = now.getMonth() + 1;
   const currentYear = now.getFullYear();

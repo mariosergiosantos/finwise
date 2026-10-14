@@ -2,8 +2,10 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { AppFooter } from "@/components/AppFooter";
 import { DataScopeSelector } from "@/components/DataScopeSelector";
-import { Bell, Search, Settings, LogOut } from "lucide-react";
+import { Bell, Eye, EyeOff, Search, Settings, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useValuesVisibility } from "@/hooks/useValuesVisibility";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,6 +25,8 @@ interface AppLayoutProps {
 export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
+  const { hidden, toggle } = useValuesVisibility();
+  const visibilityLabel = hidden ? "Mostrar valores financeiros" : "Ocultar valores financeiros";
   const avatarUrl = user?.profile?.avatarUrl;
   const displayName = user?.profile?.displayName;
   const initials = user?.email
@@ -44,6 +48,23 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
             </div>
             <div className="flex items-center gap-2">
               <DataScopeSelector />
+              <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground"
+                    onClick={toggle}
+                    aria-pressed={hidden}
+                    aria-label={visibilityLabel}
+                  >
+                    {hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{visibilityLabel}</TooltipContent>
+              </Tooltip>
+              </TooltipProvider>
               <Button variant="ghost" size="icon" className="text-muted-foreground">
                 <Search className="h-4 w-4" />
               </Button>

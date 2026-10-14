@@ -54,7 +54,7 @@ import {
 import { useOwnAccounts } from "@/hooks/useAccounts";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { useToast } from "@/hooks/use-toast";
-import { formatCurrency } from "@/lib/utils";
+import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 
 const typeIcons: Record<GoalType, React.ElementType> = {
   savings: PiggyBank,
@@ -101,6 +101,7 @@ function getStatusColor(goal: Goal) {
 }
 
 export default function Goals() {
+  const formatCurrency = useFormatCurrency();
   const { data: goals, isLoading } = useGoals();
   const { data: summary, isLoading: summaryLoading } = useGoalsSummary();
   const { data: accounts = [] } = useOwnAccounts();

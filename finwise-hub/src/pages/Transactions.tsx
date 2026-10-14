@@ -20,7 +20,8 @@ import {
   PaginationPrevious,
 } from "@/components/ui/pagination";
 import { Plus, Search, Filter, ArrowUpRight, ArrowDownRight, Pencil } from "lucide-react";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
+import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
 import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
@@ -351,6 +352,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
 }
 
 export default function Transactions() {
+  const formatCurrency = useFormatCurrency();
   const deleteTx = useDeleteTransaction();
   const { toast } = useToast();
   const [search, setSearch] = useState('');

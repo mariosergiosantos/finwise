@@ -10,19 +10,23 @@ test('FREE nao acessa investimentos e financiamentos', async ({ novaSessao }) =>
   expect((await api.get(s, '/financings')).status()).toBe(402);
 });
 
-test('instituicoes e produtos', async ({ novaSessao }) => {
+// Instituicao agora mora no core-finance-service e vale para o plano FREE: ela agrupa as
+// contas e cartoes ("Banco E2E" -> conta corrente + cartao), sem a entidade "produto".
+test('instituicao agrupa contas e cartoes no plano FREE', async ({ novaSessao }) => {
   const s = await novaSessao();
-  await ativarTrialPro(s);
   const banco = { name: 'Banco E2E', sigla: 'BE', color: '#0055AA' };
 
   const criada = await lerJson<{ id: string }>(await api.post(s, '/institutions', banco), 201);
   const duplicada = await api.post(s, '/institutions', banco);
   expect(duplicada.status()).toBe(409);
-  expect(await duplicada.json()).toEqual({ message: 'Institution already exists for this user' });
+  expect(await duplicada.json()).toEqual({ message: 'Ja existe uma instituicao com este nome.' });
 
-  await esperarStatus(await api.post(s, `/institutions/${criada.id}/products`, { type: 'broker', nickname: 'Corretora E2E' }), 201);
-  const lista = await lerJson<{ id: string; products: unknown[] }[]>(await api.get(s, '/institutions'), 200);
-  expect(lista.find((i) => i.id === criada.id)?.products).toHaveLength(1);
+  await esperarStatus(await api.post(s, '/accounts', { name: 'Cartao E2E', type: 'credit_card', institutionId: criada.id }), 201);
+
+  const contas = await lerJson<{ name: string; institution: { id: string; name: string } | null }[]>(await api.get(s, '/accounts'), 200);
+  expect(contas.find((c) => c.name === 'Cartao E2E')?.institution).toMatchObject({ id: criada.id, name: 'Banco E2E' });
+
+  expect((await api.delete(s, `/institutions/${criada.id}`)).status()).toBe(409);
 });
 
 test('investimentos e resumo', async ({ novaSessao }) => {

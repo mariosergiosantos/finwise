@@ -19,6 +19,12 @@ vi.mock("@/hooks/useAccounts", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
   return { ...actual, useCreateAccount: vi.fn(), useAccounts: vi.fn(() => ({ data: [] })), useOwnAccounts: vi.fn(() => ({ data: [] })) };
 });
+vi.mock("@/hooks/useInstitutions", () => ({
+  useInstitutions: () => ({ data: [], isLoading: false }),
+  useCreateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
 vi.mock("@/hooks/useTransactions", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useTransactions")>("@/hooks/useTransactions");
   return { ...actual, useCreateTransaction: vi.fn() };
@@ -78,7 +84,7 @@ describe("passo de conta", () => {
     fireEvent.click(screen.getByRole("button", { name: "Criar conta" }));
 
     await waitFor(() => expect(onStepCompleted).toHaveBeenCalledWith("account"));
-    expect(mutateAsync).toHaveBeenCalledWith({ name: "Nubank", type: "checking", initialBalance: 1250.5 });
+    expect(mutateAsync).toHaveBeenCalledWith({ name: "Nubank", type: "checking", institutionId: null, initialBalance: 1250.5 });
   });
 
   it("trata saldo vazio como zero", async () => {
@@ -90,7 +96,7 @@ describe("passo de conta", () => {
     fireEvent.click(screen.getByRole("button", { name: "Criar conta" }));
 
     await waitFor(() =>
-      expect(mutateAsync).toHaveBeenCalledWith({ name: "Carteira", type: "checking", initialBalance: 0 }),
+      expect(mutateAsync).toHaveBeenCalledWith({ name: "Carteira", type: "checking", institutionId: null, initialBalance: 0 }),
     );
   });
 

@@ -16,6 +16,12 @@ import Accounts from "@/pages/Accounts";
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }));
+vi.mock("@/hooks/useInstitutions", () => ({
+  useInstitutions: () => ({ data: [], isLoading: false }),
+  useCreateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useAccounts", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");

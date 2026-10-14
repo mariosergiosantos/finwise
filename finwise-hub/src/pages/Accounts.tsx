@@ -21,8 +21,12 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Landmark, PiggyBank, CreditCard, Banknote, Wallet, Plus, Pencil, Trash2, Archive, ArchiveRestore } from "lucide-react";
-import { useState } from "react";
+import { Landmark, PiggyBank, CreditCard, Banknote, Wallet, Plus, Pencil, Trash2, Archive, ArchiveRestore, Building2 } from "lucide-react";
+import { InstitutionAvatar } from "@/components/institutions/InstitutionAvatar";
+import { InstitutionDialog } from "@/components/institutions/InstitutionDialog";
+import { InstitutionSelect } from "@/components/institutions/InstitutionSelect";
+import { useInstitutions, type Institution } from "@/hooks/useInstitutions";
+import { Fragment, useState } from "react";
 import {
   useAccounts,
   useAccountsSummary,
@@ -49,7 +53,7 @@ const typeIcons: Record<AccountType, React.ElementType> = {
 const emptyForm = {
   name: "",
   type: "checking" as AccountType,
-  institutionName: "",
+  institutionId: null as string | null,
   initialBalance: "",
   sharedWithFamily: false,
 };
@@ -58,6 +62,7 @@ export default function Accounts() {
   const [showArchived, setShowArchived] = useState(false);
   const { data: accounts, isLoading } = useAccounts(showArchived);
   const { data: summary, isLoading: summaryLoading } = useAccountsSummary();
+  const { data: ownInstitutions = [] } = useInstitutions();
   const createAccount = useCreateAccount();
   const updateAccount = useUpdateAccount();
   const archiveAccount = useArchiveAccount();
@@ -69,9 +74,26 @@ export default function Accounts() {
   const [showForm, setShowForm] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [formData, setFormData] = useState(emptyForm);
+  const [editingInstitution, setEditingInstitution] = useState<Institution | null>(null);
 
   const loading = isLoading || summaryLoading;
   const balanceByAccountId = new Map((summary?.accounts ?? []).map((a) => [a.id, a.balance]));
+
+  // Contas agrupadas pela instituição (o banco); as sem instituição ficam por último.
+  const groupedAccounts = (() => {
+    const groups = new Map<string, { key: string; institution: Account["institution"]; accounts: Account[] }>();
+    for (const account of accounts ?? []) {
+      const key = account.institutionId ?? "none";
+      const group = groups.get(key) ?? { key, institution: account.institution ?? null, accounts: [] };
+      group.accounts.push(account);
+      groups.set(key, group);
+    }
+    return [...groups.values()].sort((a, b) => {
+      if (a.key === "none") return 1;
+      if (b.key === "none") return -1;
+      return (a.institution?.name ?? "").localeCompare(b.institution?.name ?? "");
+    });
+  })();
 
   const openCreateForm = () => {
     setEditingAccount(null);
@@ -84,7 +106,7 @@ export default function Accounts() {
     setFormData({
       name: account.name,
       type: account.type,
-      institutionName: account.institutionName ?? "",
+      institutionId: account.institutionId ?? null,
       initialBalance: String(account.initialBalance).replace(".", ","),
       sharedWithFamily: account.sharedWithFamily ?? false,
     });
@@ -100,7 +122,7 @@ export default function Accounts() {
     const payload = {
       name: formData.name.trim(),
       type: formData.type,
-      institutionName: formData.institutionName.trim() || null,
+      institutionId: formData.institutionId,
       initialBalance: formData.initialBalance
         ? parseFloat(formData.initialBalance.replace(",", "."))
         : 0,
@@ -153,7 +175,7 @@ export default function Accounts() {
   };
 
   return (
-    <AppLayout title="Contas" subtitle="Suas contas bancárias e cartões em um só lugar">
+    <AppLayout title="Contas" subtitle="Suas instituições, contas e cartões em um só lugar">
       <div className="space-y-6">
         <Card className="animate-fade-in">
           <CardHeader className="pb-2">
@@ -194,7 +216,30 @@ export default function Accounts() {
               Nenhuma conta cadastrada. Clique em "Nova Conta" para começar.
             </div>
           ) : (
-            accounts.map((account) => {
+            groupedAccounts.map((group) => (
+              <Fragment key={group.key}>
+                <div className="col-span-full flex items-center gap-2 pt-2">
+                  {group.institution ? (
+                    <InstitutionAvatar sigla={group.institution.sigla} color={group.institution.color} />
+                  ) : (
+                    <Building2 className="h-5 w-5 text-muted-foreground" />
+                  )}
+                  <h2 className="text-sm font-semibold text-foreground">
+                    {group.institution?.name ?? "Sem instituição"}
+                  </h2>
+                  {group.institution && ownInstitutions.some((i) => i.id === group.institution?.id) && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7 text-muted-foreground hover:text-primary"
+                      aria-label={"Editar instituição " + group.institution.name}
+                      onClick={() => setEditingInstitution(ownInstitutions.find((i) => i.id === group.institution?.id) ?? null)}
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </Button>
+                  )}
+                </div>
+                {group.accounts.map((account) => {
               const Icon = typeIcons[account.type] ?? Wallet;
               const balance = balanceByAccountId.get(account.id) ?? account.initialBalance;
               const readOnly = isReadOnly(account.userId);
@@ -259,17 +304,15 @@ export default function Accounts() {
                       </div>}
                     </div>
 
-                    {account.institutionName && (
-                      <p className="text-xs text-muted-foreground mb-2">{account.institutionName}</p>
-                    )}
-
                     <p className={`text-2xl font-heading font-bold ${balance < 0 ? "text-negative" : "text-foreground"}`}>
                       {formatCurrency(balance)}
                     </p>
                   </CardContent>
                 </Card>
               );
-            })
+                })}
+              </Fragment>
+            ))
           )}
         </div>
       </div>
@@ -287,7 +330,7 @@ export default function Accounts() {
               <Label>Nome</Label>
               <Input
                 className="mt-1"
-                placeholder="Ex.: Nubank"
+                placeholder="Ex.: Cartão Roxo"
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               />
@@ -304,12 +347,11 @@ export default function Accounts() {
               </Select>
             </div>
             <div>
-              <Label>Instituição (opcional)</Label>
-              <Input
-                className="mt-1"
-                placeholder="Ex.: Nu Pagamentos"
-                value={formData.institutionName}
-                onChange={(e) => setFormData({ ...formData, institutionName: e.target.value })}
+              <Label htmlFor="account-institution">Instituição (opcional)</Label>
+              <InstitutionSelect
+                id="account-institution"
+                value={formData.institutionId}
+                onChange={(institutionId) => setFormData({ ...formData, institutionId })}
               />
             </div>
             <div>
@@ -350,6 +392,11 @@ export default function Accounts() {
           </div>
         </SheetContent>
       </Sheet>
+      <InstitutionDialog
+        open={editingInstitution !== null}
+        onOpenChange={(open) => { if (!open) setEditingInstitution(null); }}
+        institution={editingInstitution}
+      />
     </AppLayout>
   );
 }

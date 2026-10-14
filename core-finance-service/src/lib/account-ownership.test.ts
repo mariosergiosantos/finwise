@@ -1,9 +1,9 @@
 jest.mock('./prisma', () => ({
-  prisma: { account: { count: jest.fn() } },
+  prisma: { account: { count: jest.fn() }, institution: { count: jest.fn() } },
 }));
 
 import { prisma } from './prisma';
-import { assertAccountsOwnedBy } from './account-ownership';
+import { assertAccountsOwnedBy, assertInstitutionOwnedBy } from './account-ownership';
 
 const count = prisma.account.count as jest.Mock;
 
@@ -26,5 +26,30 @@ describe('assertAccountsOwnedBy', () => {
     count.mockResolvedValue(1);
 
     await expect(assertAccountsOwnedBy('user-1', ['a1', 'conta-do-parceiro'])).rejects.toMatchObject({ statusCode: 400 });
+  });
+});
+
+describe('assertInstitutionOwnedBy', () => {
+  const institutionCount = prisma.institution.count as jest.Mock;
+
+  beforeEach(() => jest.resetAllMocks());
+
+  it('nao consulta o banco sem instituicao', async () => {
+    await expect(assertInstitutionOwnedBy('user-1', null)).resolves.toBeUndefined();
+    await expect(assertInstitutionOwnedBy('user-1', undefined)).resolves.toBeUndefined();
+    expect(institutionCount).not.toHaveBeenCalled();
+  });
+
+  it('aceita instituicao do proprio usuario', async () => {
+    institutionCount.mockResolvedValue(1);
+
+    await expect(assertInstitutionOwnedBy('user-1', 'i1')).resolves.toBeUndefined();
+    expect(institutionCount).toHaveBeenCalledWith({ where: { userId: 'user-1', id: 'i1' } });
+  });
+
+  it('recusa com 400 quando a instituicao e de outro usuario', async () => {
+    institutionCount.mockResolvedValue(0);
+
+    await expect(assertInstitutionOwnedBy('user-1', 'i-alheia')).rejects.toMatchObject({ statusCode: 400 });
   });
 });

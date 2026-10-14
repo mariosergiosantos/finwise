@@ -46,6 +46,12 @@ vi.mock("@/components/ui/alert-dialog", () => ({
   ),
 }));
 
+vi.mock("@/hooks/useInstitutions", () => ({
+  useInstitutions: () => ({ data: [], isLoading: false }),
+  useCreateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useFinancings");
 vi.mock("@/hooks/use-toast");

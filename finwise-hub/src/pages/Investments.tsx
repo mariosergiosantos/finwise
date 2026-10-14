@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/pagination";
 import { TrendingUp, TrendingDown, Plus, Trash2, Wallet, Building2, Percent, Pencil } from "lucide-react";
 import { useState } from "react";
+import { InstitutionNameInput } from "@/components/institutions/InstitutionNameInput";
 import { useAuth } from "@/hooks/useAuth";
 import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary, type Investment } from "@/hooks/useInvestments";
 import { useToast } from "@/hooks/use-toast";
@@ -524,7 +525,7 @@ export default function Investments() {
             </div>
             <div>
               <Label>Instituição</Label>
-              <Input placeholder="Ex: Banco do Brasil" className="mt-1" value={formData.institution} onChange={e => setFormData({ ...formData, institution: e.target.value })} />
+              <InstitutionNameInput value={formData.institution} onChange={institution => setFormData({ ...formData, institution })} />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>

@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/pagination";
 import { Home, Car, GraduationCap, User, CircleDollarSign, Plus, Trash2, Building2, Calendar, CheckCircle } from "lucide-react";
 import { useState } from "react";
+import { InstitutionNameInput } from "@/components/institutions/InstitutionNameInput";
 import { useAuth } from "@/hooks/useAuth";
 import { useFinancings, useCreateFinancing, useDeleteFinancing, useFinancingsSummary, usePayFinancingInstallment } from "@/hooks/useFinancings";
 import { useToast } from "@/hooks/use-toast";
@@ -459,7 +460,7 @@ export default function Financings() {
             </div>
             <div>
               <Label>Instituição *</Label>
-              <Input placeholder="Ex: Banco do Brasil" className="mt-1" value={formData.institution} onChange={e => setFormData({ ...formData, institution: e.target.value })} />
+              <InstitutionNameInput value={formData.institution} onChange={institution => setFormData({ ...formData, institution })} />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>

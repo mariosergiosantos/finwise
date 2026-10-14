@@ -48,6 +48,7 @@ describe('AccountService (visão familiar)', () => {
         OR: [{ userId: 'me' }, { userId: { in: ['partner'] }, sharedWithFamily: true }],
         archivedAt: null,
       },
+      include: expect.any(Object),
       orderBy: { name: 'asc' },
     });
   });
@@ -79,7 +80,7 @@ describe('AccountService (visão familiar)', () => {
     await service.create('me', { name: 'Casa', sharedWithFamily: true });
     await service.update('me', 'a1', { sharedWithFamily: false });
 
-    expect(prisma.account.create).toHaveBeenCalledWith({ data: expect.objectContaining({ sharedWithFamily: true }) });
+    expect(prisma.account.create).toHaveBeenCalledWith({ include: expect.any(Object), data: expect.objectContaining({ sharedWithFamily: true }) });
     expect(prisma.account.update).toHaveBeenCalledWith(expect.objectContaining({
       data: { sharedWithFamily: false },
     }));

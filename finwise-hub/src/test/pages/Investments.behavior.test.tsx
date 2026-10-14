@@ -55,6 +55,12 @@ vi.mock("recharts", () => ({
   Legend: () => null,
 }));
 
+vi.mock("@/hooks/useInstitutions", () => ({
+  useInstitutions: () => ({ data: [], isLoading: false }),
+  useCreateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useInvestments");
 vi.mock("@/hooks/use-toast");

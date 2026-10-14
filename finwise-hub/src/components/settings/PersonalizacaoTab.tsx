@@ -1,6 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CategoryPanel } from "./CategoryPanel";
-import { InstitutionPanel } from "./InstitutionPanel";
 
 export function PersonalizacaoTab() {
   return (
@@ -14,18 +13,6 @@ export function PersonalizacaoTab() {
         </CardHeader>
         <CardContent>
           <CategoryPanel />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Instituições</CardTitle>
-          <CardDescription>
-            Gerencie as instituições financeiras usadas em investimentos e financiamentos.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <InstitutionPanel />
         </CardContent>
       </Card>
     </div>

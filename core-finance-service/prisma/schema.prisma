@@ -118,12 +118,33 @@ model ImportedFile {
   @@map("imported_files")
 }
 
+// Instituicao (banco/emissor): agrupa as contas e cartoes do usuario. A conta e o "produto".
+model Institution {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid @map("user_id")
+  name      String   @db.VarChar(100)
+  sigla     String   @db.VarChar(3)
+  color     String   @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  accounts Account[]
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@map("institutions")
+}
+
 model Account {
   id              String      @id @default(uuid()) @db.Uuid
   userId          String      @db.Uuid @map("user_id")
   name            String
   type            AccountType @default(other)
+  // Deprecado: substituido por institutionId. Removido na fase de contract.
   institutionName String?     @map("institution_name")
+  // SetNull: excluir a instituicao nunca apaga a conta (o service ainda bloqueia com 409).
+  institutionId   String?     @db.Uuid @map("institution_id")
+  institution     Institution? @relation(fields: [institutionId], references: [id], onDelete: SetNull)
   color           String?     @db.VarChar(20)
   initialBalance  Decimal     @default(0) @db.Decimal(12, 2) @map("initial_balance")
   // Visao familiar: transacoes desta conta ficam visiveis (somente leitura) para o grupo.
@@ -138,6 +159,7 @@ model Account {
   @@index([userId])
   @@index([userId, archivedAt])
   @@index([userId, sharedWithFamily])
+  @@index([institutionId])
   @@map("accounts")
 }
 

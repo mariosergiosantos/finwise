@@ -2,16 +2,24 @@ import { Prisma } from '@prisma/client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { asScope, ownedScopeWhere, scopeUserIds, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
+import { assertInstitutionOwnedBy } from '../../lib/account-ownership';
 import { prisma } from '../../lib/prisma';
 
-type AccountRecord = Awaited<ReturnType<typeof prisma.account.findMany>>[number];
+const institutionInclude = {
+  institution: { select: { id: true, name: true, sigla: true, color: true } },
+} satisfies Prisma.AccountInclude;
+
+type AccountRecord = Prisma.AccountGetPayload<{ include: typeof institutionInclude }>;
 
 export interface MappedAccount {
   id: string;
   userId: string;
   name: string;
   type: string;
+  institutionId: string | null;
+  // Derivado da instituicao (ou do texto legado) para manter compatibilidade com clientes antigos.
   institutionName: string | null;
+  institution: { id: string; name: string; sigla: string; color: string } | null;
   color: string | null;
   initialBalance: number;
   sharedWithFamily: boolean;
@@ -39,7 +47,7 @@ export interface LimitReachedResult {
 export interface CreateAccountInput {
   name: string;
   type?: string;
-  institutionName?: string | null;
+  institutionId?: string | null;
   color?: string | null;
   initialBalance?: number;
   sharedWithFamily?: boolean;
@@ -48,13 +56,18 @@ export interface CreateAccountInput {
 export type UpdateAccountInput = Partial<CreateAccountInput>;
 
 function mapAccount(account: AccountRecord): MappedAccount {
-  return { ...account, initialBalance: Number(account.initialBalance) };
+  return {
+    ...account,
+    institutionName: account.institution?.name ?? account.institutionName,
+    initialBalance: Number(account.initialBalance),
+  };
 }
 
 export class AccountService {
   async list(userIdOrScope: string | DataScope, includeArchived: boolean): Promise<MappedAccount[]> {
     const accounts = await prisma.account.findMany({
       where: { ...ownedScopeWhere(asScope(userIdOrScope)), ...(includeArchived ? {} : { archivedAt: null }) },
+      include: institutionInclude,
       orderBy: { name: 'asc' },
     });
 
@@ -80,12 +93,15 @@ export class AccountService {
       }
     }
 
+    await assertInstitutionOwnedBy(userId, data.institutionId);
+
     const account = await prisma.account.create({
+      include: institutionInclude,
       data: {
         userId,
         name: data.name,
         type: (data.type ?? 'other') as Prisma.AccountCreateInput['type'],
-        institutionName: data.institutionName ?? null,
+        institutionId: data.institutionId ?? null,
         color: data.color ?? null,
         initialBalance: data.initialBalance ?? 0,
         sharedWithFamily: data.sharedWithFamily ?? false,
@@ -100,13 +116,16 @@ export class AccountService {
     id: string,
     data: UpdateAccountInput,
   ): Promise<MappedAccount | { notFound: true }> {
+    await assertInstitutionOwnedBy(userId, data.institutionId);
+
     try {
       const account = await prisma.account.update({
         where: { id, userId },
+        include: institutionInclude,
         data: {
           ...(data.name !== undefined ? { name: data.name } : {}),
           ...(data.type !== undefined ? { type: data.type as Prisma.AccountUpdateInput['type'] } : {}),
-          ...(data.institutionName !== undefined ? { institutionName: data.institutionName } : {}),
+          ...(data.institutionId !== undefined ? { institutionId: data.institutionId } : {}),
           ...(data.color !== undefined ? { color: data.color } : {}),
           ...(data.initialBalance !== undefined ? { initialBalance: data.initialBalance } : {}),
           ...(data.sharedWithFamily !== undefined ? { sharedWithFamily: data.sharedWithFamily } : {}),
@@ -126,6 +145,7 @@ export class AccountService {
     try {
       const account = await prisma.account.update({
         where: { id, userId },
+        include: institutionInclude,
         data: { archivedAt: new Date() },
       });
 
@@ -142,6 +162,7 @@ export class AccountService {
     try {
       const account = await prisma.account.update({
         where: { id, userId },
+        include: institutionInclude,
         data: { archivedAt: null },
       });
 
@@ -182,6 +203,7 @@ export class AccountService {
     const scope = asScope(userIdOrScope);
     const accounts = await prisma.account.findMany({
       where: { ...ownedScopeWhere(scope), archivedAt: null },
+      include: institutionInclude,
       orderBy: { name: 'asc' },
     });
 

@@ -1,16 +1,20 @@
 import { env } from '../config/env';
 import { geminiModel } from './gemini';
 import { ollamaClient, OLLAMA_MODEL } from './ollama';
+import { openrouterClient } from './openrouter';
+import { anthropicClient } from './anthropic';
+
+export const AI_PROVIDER_NAMES = ['anthropic', 'openrouter', 'gemini', 'ollama'] as const;
 
 export interface AIResponse {
   text: string;
-  provider: 'gemini' | 'ollama';
+  provider: AIProvider['name'];
   durationMs: number;
 }
 
 export interface AIProvider {
   generate(prompt: string, options?: { format?: 'json' }): Promise<string>;
-  name: 'gemini' | 'ollama';
+  name: (typeof AI_PROVIDER_NAMES)[number];
 }
 
 type AIProviderName = AIProvider['name'];
@@ -21,6 +25,22 @@ class GeminiProvider implements AIProvider {
   async generate(prompt: string): Promise<string> {
     const result = await geminiModel.generateContent(prompt);
     return result.response.text();
+  }
+}
+
+class OpenRouterProvider implements AIProvider {
+  name = 'openrouter' as const;
+
+  generate(prompt: string, options?: { format?: 'json' }): Promise<string> {
+    return openrouterClient.generate(prompt, options);
+  }
+}
+
+class AnthropicProvider implements AIProvider {
+  name = 'anthropic' as const;
+
+  generate(prompt: string, options?: { format?: 'json' }): Promise<string> {
+    return anthropicClient.generate(prompt, options);
   }
 }
 
@@ -44,6 +64,8 @@ class OllamaProvider implements AIProvider {
 }
 
 const providerFactories: Record<AIProviderName, () => AIProvider> = {
+  anthropic: () => new AnthropicProvider(),
+  openrouter: () => new OpenRouterProvider(),
   gemini: () => new GeminiProvider(),
   ollama: () => new OllamaProvider(),
 };
@@ -52,7 +74,7 @@ function resolveProviders(): AIProvider[] {
   const configured = (process.env.AI_PROVIDERS || 'gemini,ollama')
     .split(',')
     .map((provider) => provider.trim().toLowerCase())
-    .filter((provider): provider is AIProviderName => provider === 'gemini' || provider === 'ollama');
+    .filter((provider): provider is AIProviderName => (AI_PROVIDER_NAMES as readonly string[]).includes(provider));
 
   const providers = configured.map((provider) => providerFactories[provider]());
   return providers.length > 0 ? providers : [new GeminiProvider(), new OllamaProvider()];

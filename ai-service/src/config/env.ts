@@ -11,6 +11,14 @@ const booleanFromEnv = z.preprocess((value) => {
   return value;
 }, z.boolean());
 
+// docker-compose repassa `${VAR:-}` como string vazia quando a variavel nao esta definida;
+// para credenciais opcionais, vazio equivale a ausente (o superRefine abaixo continua
+// exigindo a chave dos provedores listados em AI_PROVIDERS).
+const optionalString = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().min(1).optional(),
+);
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
@@ -29,12 +37,24 @@ const envSchema = z
     AUTH_SERVICE_URL: z.url(),
     BILLING_SERVICE_URL: z.url(),
     CORE_FINANCE_SERVICE_URL: z.url(),
-    GEMINI_API_KEY: z.string().min(1),
-    OLLAMA_HOST: z.string().min(1),
-    OLLAMA_MODEL: z.string().min(1).default('llama3'),
+    // Ordem de tentativa dos provedores de IA (o primeiro que responder vence).
+    // Mantenha `ollama` por ultimo para ele servir de fallback local.
     AI_PROVIDERS: z.string().min(1).default('gemini,ollama'),
-    // Timeout por provedor em AIAdapter.generate (bug 14). Gemini 25s + fallback
-    // Ollama 25s = 50s, abaixo dos 60s que o gateway agora espera em /ai-insights.
+    // Cada provedor listado em AI_PROVIDERS exige sua credencial (ver superRefine).
+    // O modelo de cada um troca so editando a variavel *_MODEL correspondente.
+    GEMINI_API_KEY: optionalString,
+    GEMINI_MODEL: z.string().min(1).default('gemini-flash-lite-latest'),
+    OPENROUTER_API_KEY: optionalString,
+    OPENROUTER_MODEL: z.string().min(1).default('google/gemini-2.5-flash'),
+    OPENROUTER_BASE_URL: z.url().default('https://openrouter.ai/api/v1'),
+    ANTHROPIC_API_KEY: optionalString,
+    ANTHROPIC_MODEL: z.string().min(1).default('claude-haiku-4-5-20251001'),
+    ANTHROPIC_BASE_URL: z.url().default('https://api.anthropic.com'),
+    OLLAMA_HOST: optionalString,
+    OLLAMA_MODEL: z.string().min(1).default('llama3'),
+    // Timeout por provedor em AIAdapter.generate (bug 14). Com N provedores o pior
+    // caso e N x timeout; o gateway espera 60s em /ai-insights, entao ajuste este
+    // valor se listar mais de dois provedores.
     AI_PROVIDER_TIMEOUT_MS: z.coerce.number().int().positive().default(25000),
     // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
     // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
@@ -44,6 +64,30 @@ const envSchema = z
     RATE_LIMIT_DISABLED: booleanFromEnv.default(false),
   })
   .superRefine((value, ctx) => {
+    const requiredByProvider: Record<string, keyof typeof value> = {
+      gemini: 'GEMINI_API_KEY',
+      openrouter: 'OPENROUTER_API_KEY',
+      anthropic: 'ANTHROPIC_API_KEY',
+      ollama: 'OLLAMA_HOST',
+    };
+
+    for (const name of value.AI_PROVIDERS.split(',').map((item) => item.trim().toLowerCase())) {
+      const requiredKey = requiredByProvider[name];
+      if (!requiredKey) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['AI_PROVIDERS'],
+          message: `Provedor de IA desconhecido: "${name}". Validos: ${Object.keys(requiredByProvider).join(', ')}.`,
+        });
+      } else if (!value[requiredKey]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [requiredKey],
+          message: `${requiredKey} e obrigatoria quando "${name}" esta em AI_PROVIDERS.`,
+        });
+      }
+    }
+
     if (value.RATE_LIMIT_DISABLED && value.NODE_ENV === 'production') {
       ctx.addIssue({
         code: 'custom',

@@ -9,6 +9,16 @@ jest.mock('./ollama', () => ({
   OLLAMA_MODEL: 'llama3',
 }));
 
+const openrouterGenerate = jest.fn();
+jest.mock('./openrouter', () => ({
+  openrouterClient: { generate: (...a: unknown[]) => openrouterGenerate(...a) },
+}));
+
+const anthropicGenerate = jest.fn();
+jest.mock('./anthropic', () => ({
+  anthropicClient: { generate: (...a: unknown[]) => anthropicGenerate(...a) },
+}));
+
 import { AIAdapter, getAIAdapter, aiAdapter } from './ai-adapter';
 
 beforeEach(() => {
@@ -57,6 +67,35 @@ describe('resolveProviders', () => {
     geminiGenerate.mockResolvedValue({ response: { text: () => 'ok' } });
     await new AIAdapter().generate('p');
     expect(geminiGenerate).toHaveBeenCalled();
+  });
+});
+
+describe('novos providers (anthropic, openrouter)', () => {
+  it('respeita a ordem de AI_PROVIDERS e usa o primeiro que responde', async () => {
+    process.env.AI_PROVIDERS = 'anthropic,openrouter,gemini,ollama';
+    anthropicGenerate.mockResolvedValue('ok claude');
+    const result = await new AIAdapter().generate('p', { format: 'json' });
+    expect(result).toMatchObject({ text: 'ok claude', provider: 'anthropic' });
+    expect(anthropicGenerate).toHaveBeenCalledWith('p', { format: 'json' });
+    expect(openrouterGenerate).not.toHaveBeenCalled();
+  });
+
+  it('cai em cascata até o ollama', async () => {
+    process.env.AI_PROVIDERS = 'anthropic,openrouter,gemini,ollama';
+    anthropicGenerate.mockRejectedValue(new Error('a'));
+    openrouterGenerate.mockRejectedValue(new Error('r'));
+    geminiGenerate.mockRejectedValue(new Error('g'));
+    ollamaGenerate.mockResolvedValue({ response: 'ok ollama' });
+    const result = await new AIAdapter().generate('p');
+    expect(result).toMatchObject({ text: 'ok ollama', provider: 'ollama' });
+  });
+
+  it('usa openrouter quando é o primeiro da lista', async () => {
+    process.env.AI_PROVIDERS = 'openrouter,ollama';
+    openrouterGenerate.mockResolvedValue('ok router');
+    const result = await new AIAdapter().generate('p');
+    expect(result).toMatchObject({ text: 'ok router', provider: 'openrouter' });
+    expect(geminiGenerate).not.toHaveBeenCalled();
   });
 });
 

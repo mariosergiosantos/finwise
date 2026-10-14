@@ -38,6 +38,8 @@ npx prisma studio        # Abre o Prisma Studio
 
 Os thresholds de cobertura estao definidos em `jest.config.js`. Nao os duplique aqui.
 
+Os scripts de teste rodam o Jest com `node --experimental-vm-modules` (o `@fastify/cookie` >= 11.1 usa `import()` dinamico). Use `npm test`/`npm run test:coverage`; `npx jest` puro falha sem a flag.
+
 ## Padrao de Engenharia
 
 Todo novo desenvolvimento deve seguir Clean Code e SOLID de forma pragmatica.

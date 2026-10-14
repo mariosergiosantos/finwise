@@ -28,10 +28,10 @@ Cada subprojeto possui seu proprio `AGENTS.md` e estrutura `.agents/` ou `.claud
 - `wealth-service/` - Microservico de patrimonio (PORT 3005). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Zod + Jest.
   Leia `wealth-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
 
-- `admin-service/` - Microservico administrativo (PORT 3004). Node.js + TypeScript + Fastify 5 + PostgreSQL (admin_db) + Prisma + Redis + Zod + Jest.
+- `admin-service/` - Microservico administrativo (PORT 4001). Node.js + TypeScript + Fastify 5 + PostgreSQL (admin_db) + Prisma + Redis + Zod + Jest.
   Leia `admin-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
 
-- `ai-service/` - Microservico de IA: categorizacao e insights (PORT variavel). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest + Gemini/Ollama.
+- `ai-service/` - Microservico de IA: categorizacao e insights (PORT 3004). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest + Gemini/Ollama.
   Leia `ai-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
 
 - `notification-service/` - Microservico interno de notificacoes (PORT 3006). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest + SMTP.
@@ -57,10 +57,16 @@ cd auth-service && npm run dev      # :3001
 cd billing-service && npm run dev   # :3003
 cd core-finance-service && npm run dev  # :3002
 cd wealth-service && npm run dev    # :3005
-cd admin-service && npm run dev     # :3004
-cd ai-service && npm run dev        # (porta via PORT env var)
+cd admin-service && npm run dev     # :4001
+cd ai-service && npm run dev        # :3004
 cd notification-service && npm run dev  # :3006
 ```
+
+> **`npm run dev` no host nao passa pelo gateway.** O Nginx (`:9000`) faz proxy para nomes de
+> container na rede `finwise_net` (`auth-service:3001`, ...), que nao resolvem para processos do host
+> (resultado: 502). O `finwise-hub` (`VITE_API_URL=http://localhost:9000`) so funciona de ponta a ponta
+> com os servicos em container: `./scripts/start-stack.sh --build`. Veja `docs/stack-runtime.md`.
+> O `admin-hub` fala direto com o `admin-service` (`:4001`) e nao depende do gateway.
 
 Apenas na primeira execucao (por servico):
 
@@ -100,7 +106,7 @@ Browser (finwise-hub :8080)
 
 Browser (admin-hub :8081)
   -> api.ts (admin token, refresh automatico)
-       -> admin-service (:3004) - admins, planos, promocoes, auditoria
+       -> admin-service (:4001) - admins, planos, promocoes, auditoria
             -> billing-service (:3003) - gestao de planos via HTTP interno
             -> auth-service (:3001) - gestao de usuarios via HTTP interno
 
@@ -175,7 +181,7 @@ NOTIFICATION_MAX_ATTEMPTS=3
 VITE_API_URL=http://localhost:9000
 
 # admin-hub
-VITE_ADMIN_API_URL=http://localhost:3004
+VITE_ADMIN_API_URL=http://localhost:4001
 ```
 
 ## Pontos Chave de Integracao

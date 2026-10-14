@@ -20,9 +20,9 @@ Prompts e JSON de IA devem ser robustos, validados e sem dados sensiveis.
 
 ## Regras Locais
 
-- Nunca chame `gemini.ts` ou `ollama.ts` diretamente dos modulos ou workers.
+- Nunca chame `gemini.ts`, `ollama.ts`, `openrouter.ts` ou `anthropic.ts` diretamente dos modulos ou workers.
 - JSON de IA e nao confiavel; sempre valide.
 - Cache deve ser checado antes de chamar IA para evitar chamadas desnecessarias.
 - Prompts nao devem conter senhas, tokens ou dados pessoais completos.
-- Fallback Gemini -> Ollama e gerenciado pelo `aiAdapter`; nao implemente manualmente.
+- Fallback entre provedores (ordem em `AI_PROVIDERS`, modelo em `*_MODEL`) e gerenciado pelo `aiAdapter`; nao implemente manualmente.
 - Em workers: em caso de falha total de IA, nao fazer XACK; permitir retry.

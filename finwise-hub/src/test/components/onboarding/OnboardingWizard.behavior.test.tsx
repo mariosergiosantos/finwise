@@ -7,14 +7,6 @@ import { useUpsertBudget } from "@/hooks/useBudgets";
 import { useUserCategories, useFlatCategories } from "@/hooks/useUserCategories";
 import { useToast } from "@/hooks/use-toast";
 
-vi.mock("@/components/ui/sheet", () => ({
-  Sheet: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SheetContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SheetHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SheetTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
-  SheetDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
-}));
-
 vi.mock("@/hooks/useAccounts", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
   return { ...actual, useCreateAccount: vi.fn(), useAccounts: vi.fn(() => ({ data: [] })), useOwnAccounts: vi.fn(() => ({ data: [] })) };

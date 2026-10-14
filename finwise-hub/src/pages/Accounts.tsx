@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { FormDialog } from "@/components/ui/form-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -318,15 +318,15 @@ export default function Accounts() {
         </div>
       </div>
 
-      <Sheet open={showForm} onOpenChange={setShowForm}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle className="font-heading">{editingAccount ? "Editar Conta" : "Nova Conta"}</SheetTitle>
-            <SheetDescription>
-              {editingAccount ? "Atualize os dados da conta" : "Cadastre uma conta bancária ou cartão"}
-            </SheetDescription>
-          </SheetHeader>
-          <div className="mt-6 space-y-4">
+      <FormDialog
+        open={showForm}
+        onOpenChange={setShowForm}
+        title={editingAccount ? "Editar Conta" : "Nova Conta"}
+        description={editingAccount ? "Atualize os dados da conta" : "Cadastre uma conta bancária ou cartão"}
+        onSubmit={handleSubmit}
+        submitLabel={editingAccount ? "Salvar Alterações" : "Criar Conta"}
+        submitting={createAccount.isPending || updateAccount.isPending}
+      >
             <div>
               <Label>Nome</Label>
               <Input
@@ -381,18 +381,7 @@ export default function Accounts() {
                 </div>
               </div>
             )}
-            <Button
-              className="w-full mt-4"
-              onClick={handleSubmit}
-              disabled={createAccount.isPending || updateAccount.isPending}
-            >
-              {createAccount.isPending || updateAccount.isPending
-                ? "Salvando..."
-                : editingAccount ? "Salvar Alterações" : "Criar Conta"}
-            </Button>
-          </div>
-        </SheetContent>
-      </Sheet>
+      </FormDialog>
       <InstitutionDialog
         open={editingInstitution !== null}
         onOpenChange={(open) => { if (!open) setEditingInstitution(null); }}

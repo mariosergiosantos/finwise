@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Plus, KeyRound } from "lucide-react";
 
@@ -45,10 +45,14 @@ function CreateAdminDialog({ open, onOpenChange }: { open: boolean; onOpenChange
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>Novo Administrador</DialogTitle></DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Novo Administrador"
+      onSubmit={handleSubmit(onSubmit)}
+      submitLabel="Criar"
+      submitting={createMutation.isPending}
+    >
           <div className="space-y-1">
             <Label>E-mail</Label>
             <Input type="email" {...register("email")} />
@@ -69,13 +73,7 @@ function CreateAdminDialog({ open, onOpenChange }: { open: boolean; onOpenChange
               </SelectContent>
             </Select>
           </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-            <Button type="submit" disabled={createMutation.isPending}>Criar</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }
 
@@ -103,22 +101,21 @@ function ResetPasswordDialog({
   };
 
   return (
-    <Dialog open={!!admin} onOpenChange={open => !open && onClose()}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>Redefinir Senha — {admin?.email}</DialogTitle></DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <FormDialog
+      open={!!admin}
+      onOpenChange={open => !open && onClose()}
+      size="sm"
+      title={`Redefinir Senha — ${admin?.email ?? ""}`}
+      onSubmit={handleSubmit(onSubmit)}
+      submitLabel="Redefinir"
+      submitting={resetMutation.isPending}
+    >
           <div className="space-y-1">
             <Label>Nova Senha</Label>
             <Input type="password" {...register("newPassword")} />
             {errors.newPassword && <p className="text-xs text-negative">{errors.newPassword.message}</p>}
           </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>Cancelar</Button>
-            <Button type="submit" disabled={resetMutation.isPending}>Redefinir</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }
 

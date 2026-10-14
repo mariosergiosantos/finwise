@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { DateInput } from "@/components/ui/date-input";
 import {
   AlertDialog,
@@ -376,15 +376,15 @@ export default function Goals() {
         </div>
       </div>
 
-      <Sheet open={showForm} onOpenChange={setShowForm}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle className="font-heading">{editingGoal ? "Editar Meta" : "Nova Meta"}</SheetTitle>
-            <SheetDescription>
-              {editingGoal ? "Atualize os dados da meta" : "Defina um objetivo financeiro com prazo"}
-            </SheetDescription>
-          </SheetHeader>
-          <div className="mt-6 space-y-4">
+      <FormDialog
+        open={showForm}
+        onOpenChange={setShowForm}
+        title={editingGoal ? "Editar Meta" : "Nova Meta"}
+        description={editingGoal ? "Atualize os dados da meta" : "Defina um objetivo financeiro com prazo"}
+        onSubmit={handleSubmit}
+        submitLabel={editingGoal ? "Salvar Alterações" : "Criar Meta"}
+        submitting={createGoal.isPending || updateGoal.isPending}
+      >
             <div>
               <Label>Nome</Label>
               <Input
@@ -475,28 +475,18 @@ export default function Goals() {
                 </div>
               </div>
             )}
-            <Button
-              className="w-full mt-4"
-              onClick={handleSubmit}
-              disabled={createGoal.isPending || updateGoal.isPending}
-            >
-              {createGoal.isPending || updateGoal.isPending
-                ? "Salvando..."
-                : editingGoal ? "Salvar Alterações" : "Criar Meta"}
-            </Button>
-          </div>
-        </SheetContent>
-      </Sheet>
+      </FormDialog>
 
-      <Sheet open={!!contributingGoal} onOpenChange={(open) => !open && setContributingGoal(null)}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle className="font-heading">Novo Aporte</SheetTitle>
-            <SheetDescription>
-              {contributingGoal ? `Registrar aporte em "${contributingGoal.name}"` : ""}
-            </SheetDescription>
-          </SheetHeader>
-          <div className="mt-6 space-y-4">
+      <FormDialog
+        open={!!contributingGoal}
+        onOpenChange={(open) => !open && setContributingGoal(null)}
+        size="sm"
+        title="Novo Aporte"
+        description={contributingGoal ? `Registrar aporte em "${contributingGoal.name}"` : undefined}
+        onSubmit={handleAddContribution}
+        submitLabel="Registrar Aporte"
+        submitting={addContribution.isPending}
+      >
             <div>
               <Label>Valor (R$)</Label>
               <Input
@@ -525,16 +515,7 @@ export default function Goals() {
                 onChange={(e) => setContributionForm({ ...contributionForm, note: e.target.value })}
               />
             </div>
-            <Button
-              className="w-full mt-4"
-              onClick={handleAddContribution}
-              disabled={addContribution.isPending}
-            >
-              {addContribution.isPending ? "Salvando..." : "Registrar Aporte"}
-            </Button>
-          </div>
-        </SheetContent>
-      </Sheet>
+      </FormDialog>
     </AppLayout>
   );
 }

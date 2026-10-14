@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { Search } from "lucide-react";
 
 function UserSubscriptionPanel({ userId }: { userId: string }) {
@@ -89,10 +89,15 @@ function UserSubscriptionPanel({ userId }: { userId: string }) {
         </RoleGate>
       </CardContent>
 
-      <Dialog open={overrideOpen} onOpenChange={setOverrideOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Trocar Plano</DialogTitle></DialogHeader>
-          <form onSubmit={overrideForm.handleSubmit(handleOverride)} className="space-y-4">
+      <FormDialog
+        open={overrideOpen}
+        onOpenChange={setOverrideOpen}
+        size="sm"
+        title="Trocar Plano"
+        onSubmit={overrideForm.handleSubmit(handleOverride)}
+        submitLabel="Confirmar"
+        submitting={overrideMutation.isPending}
+      >
             <div className="space-y-1">
               <Label>Novo Plano</Label>
               <Select onValueChange={v => overrideForm.setValue("planId", v)}>
@@ -108,29 +113,22 @@ function UserSubscriptionPanel({ userId }: { userId: string }) {
               <Label>Motivo</Label>
               <Input {...overrideForm.register("reason")} placeholder="Desconto comercial, suporte técnico..." />
             </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setOverrideOpen(false)}>Cancelar</Button>
-              <Button type="submit" disabled={overrideMutation.isPending}>Confirmar</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      </FormDialog>
 
-      <Dialog open={couponOpen} onOpenChange={setCouponOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Aplicar Cupom</DialogTitle></DialogHeader>
-          <form onSubmit={couponForm.handleSubmit(handleCoupon)} className="space-y-4">
+      <FormDialog
+        open={couponOpen}
+        onOpenChange={setCouponOpen}
+        size="sm"
+        title="Aplicar Cupom"
+        onSubmit={couponForm.handleSubmit(handleCoupon)}
+        submitLabel="Aplicar"
+        submitting={applyCouponMutation.isPending}
+      >
             <div className="space-y-1">
               <Label>Código do Cupom</Label>
               <Input {...couponForm.register("code")} placeholder="PROMO2025" />
             </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setCouponOpen(false)}>Cancelar</Button>
-              <Button type="submit" disabled={applyCouponMutation.isPending}>Aplicar</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      </FormDialog>
     </Card>
   );
 }

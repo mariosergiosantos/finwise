@@ -12,7 +12,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
@@ -101,16 +101,42 @@ export function InstitutionDialog({ open, onOpenChange, institution, onSaved }: 
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle className="font-heading">{institution ? "Editar instituição" : "Nova instituição"}</DialogTitle>
-          <DialogDescription>
-            A instituição agrupa suas contas e cartões, como o Nubank com a conta e o cartão.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-4">
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      size="sm"
+      title={institution ? "Editar instituição" : "Nova instituição"}
+      description="A instituição agrupa suas contas e cartões, como o Nubank com a conta e o cartão."
+      onSubmit={handleSave}
+      submitLabel="Salvar"
+      submitting={isPending}
+      destructiveAction={
+        institution && (
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button type="button" variant="outline" size="icon" aria-label="Excluir instituição" className="text-destructive hover:text-destructive">
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Excluir instituição</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Tem certeza que deseja excluir <strong>{institution.name}</strong>? Instituições com contas
+                  vinculadas não podem ser excluídas — mova ou exclua as contas antes.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                <AlertDialogAction className="bg-destructive hover:bg-destructive/90" onClick={handleDelete}>
+                  Excluir
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )
+      }
+    >
           <div className="space-y-1.5">
             <Label htmlFor="institution-name">Nome</Label>
             <Input
@@ -162,38 +188,6 @@ export function InstitutionDialog({ open, onOpenChange, institution, onSaved }: 
             </div>
           )}
 
-          <div className="flex gap-2 pt-1">
-            <Button onClick={handleSave} disabled={isPending} className="flex-1">
-              {isPending ? "Salvando..." : "Salvar"}
-            </Button>
-            <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-            {institution && (
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button variant="outline" size="icon" aria-label="Excluir instituição" className="text-destructive hover:text-destructive">
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Excluir instituição</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      Tem certeza que deseja excluir <strong>{institution.name}</strong>? Instituições com contas
-                      vinculadas não podem ser excluídas — mova ou exclua as contas antes.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                    <AlertDialogAction className="bg-destructive hover:bg-destructive/90" onClick={handleDelete}>
-                      Excluir
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            )}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }

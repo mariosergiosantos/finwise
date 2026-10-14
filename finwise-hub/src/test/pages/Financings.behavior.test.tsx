@@ -16,14 +16,6 @@ vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }));
 
-vi.mock("@/components/ui/sheet", () => ({
-  Sheet: ({ open, children }: { open: boolean; children: React.ReactNode }) => (open ? <div>{children}</div> : null),
-  SheetContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SheetHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SheetTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
-  SheetDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
-}));
-
 vi.mock("@/components/ui/alert-dialog", () => ({
   AlertDialog: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   AlertDialogTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -119,7 +111,7 @@ describe("Financings page — behavior", () => {
   });
 
   it("creates a financing from the form", async () => {
-    const { container } = render(
+    render(
       <MemoryRouter>
         <Financings />
       </MemoryRouter>,
@@ -133,7 +125,7 @@ describe("Financings page — behavior", () => {
     fireEvent.change(screen.getAllByPlaceholderText("0,00")[2], { target: { value: "1200" } });
     fireEvent.change(screen.getAllByPlaceholderText("0,00")[3], { target: { value: "9,5" } });
     fireEvent.change(screen.getByPlaceholderText("48"), { target: { value: "120" } });
-    fireEvent.change(container.querySelectorAll("input")[9], { target: { value: "2036-01-10" } });
+    fireEvent.change(screen.getByRole("dialog").querySelectorAll("input")[9], { target: { value: "2036-01-10" } });
 
     fireEvent.click(screen.getByRole("button", { name: /Criar Financiamento/i }));
 

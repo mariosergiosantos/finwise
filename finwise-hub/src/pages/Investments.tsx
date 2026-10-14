@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { FormDialog } from "@/components/ui/form-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -499,16 +499,19 @@ export default function Investments() {
         </Card>
       </div>
 
-      <Sheet open={showNew} onOpenChange={(open) => {
-        if (!open) resetForm();
-        setShowNew(open);
-      }}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle className="font-heading">{editingId ? 'Editar Investimento' : 'Novo Investimento'}</SheetTitle>
-            <SheetDescription>{editingId ? 'Altere as informações do seu investimento' : 'Cadastre um novo investimento'}</SheetDescription>
-          </SheetHeader>
-          <div className="mt-6 space-y-4">
+      <FormDialog
+        open={showNew}
+        onOpenChange={(open) => {
+          if (!open) resetForm();
+          setShowNew(open);
+        }}
+        size="lg"
+        title={editingId ? 'Editar Investimento' : 'Novo Investimento'}
+        description={editingId ? 'Altere as informações do seu investimento' : 'Cadastre um novo investimento'}
+        onSubmit={handleSave}
+        submitLabel={editingId ? 'Salvar Alterações' : 'Criar Investimento'}
+        submitting={createInvestment.isPending || updateInvestment.isPending}
+      >
             <div>
               <Label>Nome *</Label>
               <Input placeholder="Ex: CDB Banco X" className="mt-1" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} />
@@ -593,12 +596,7 @@ export default function Investments() {
                 </div>
               </div>
             )}
-            <Button className="w-full mt-4" onClick={handleSave} disabled={createInvestment.isPending || updateInvestment.isPending}>
-              {createInvestment.isPending || updateInvestment.isPending ? 'Salvando...' : editingId ? 'Salvar Alterações' : 'Criar Investimento'}
-            </Button>
-          </div>
-        </SheetContent>
-      </Sheet>
+      </FormDialog>
     </AppLayout>
   );
 }

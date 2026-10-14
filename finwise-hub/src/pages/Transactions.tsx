@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -150,13 +150,15 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
   if (!transaction) return null;
 
   return (
-    <Sheet open={open} onOpenChange={onClose}>
-      <SheetContent>
-        <SheetHeader>
-          <SheetTitle className="font-heading">Editar Transação</SheetTitle>
-          <SheetDescription>Atualize as informações da movimentação</SheetDescription>
-        </SheetHeader>
-        <div className="mt-6 space-y-4">
+    <FormDialog
+      open={open}
+      onOpenChange={onClose}
+      title="Editar Transação"
+      description="Atualize as informações da movimentação"
+      onSubmit={handleSave}
+      submitLabel="Salvar Alterações"
+      submitting={updateTx.isPending}
+    >
           <div>
             <Label>Descrição *</Label>
             <Input placeholder="Ex: Supermercado" className="mt-1" value={desc} onChange={e => setDesc(e.target.value)} />
@@ -223,12 +225,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
               </SelectContent>
             </Select>
           </div>
-          <Button className="w-full mt-4" onClick={handleSave} disabled={updateTx.isPending}>
-            {updateTx.isPending ? 'Salvando...' : 'Salvar Alterações'}
-          </Button>
-        </div>
-      </SheetContent>
-    </Sheet>
+    </FormDialog>
   );
 }
 
@@ -280,13 +277,15 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   };
 
   return (
-    <Sheet open={open} onOpenChange={onClose}>
-      <SheetContent>
-        <SheetHeader>
-          <SheetTitle className="font-heading">Nova Transação</SheetTitle>
-          <SheetDescription>Adicione uma nova movimentação financeira</SheetDescription>
-        </SheetHeader>
-        <div className="mt-6 space-y-4">
+    <FormDialog
+      open={open}
+      onOpenChange={onClose}
+      title="Nova Transação"
+      description="Adicione uma nova movimentação financeira"
+      onSubmit={handleSave}
+      submitLabel="Salvar Transação"
+      submitting={createTx.isPending}
+    >
           <div>
             <Label>Descrição *</Label>
             <Input placeholder="Ex: Supermercado" className="mt-1" value={desc} onChange={e => setDesc(e.target.value)} />
@@ -342,12 +341,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
               </SelectContent>
             </Select>
           </div>
-          <Button className="w-full mt-4" onClick={handleSave} disabled={createTx.isPending}>
-            {createTx.isPending ? 'Salvando...' : 'Salvar Transação'}
-          </Button>
-        </div>
-      </SheetContent>
-    </Sheet>
+    </FormDialog>
   );
 }
 

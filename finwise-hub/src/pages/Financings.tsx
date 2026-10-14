@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { FormDialog } from "@/components/ui/form-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -436,14 +436,16 @@ export default function Financings() {
         </Card>
       </div>
 
-      { }
-      <Sheet open={showNew} onOpenChange={setShowNew}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle className="font-heading">Novo Financiamento</SheetTitle>
-            <SheetDescription>Cadastre um novo financiamento ou empréstimo</SheetDescription>
-          </SheetHeader>
-          <div className="mt-6 space-y-4">
+      <FormDialog
+        open={showNew}
+        onOpenChange={setShowNew}
+        size="lg"
+        title="Novo Financiamento"
+        description="Cadastre um novo financiamento ou empréstimo"
+        onSubmit={handleCreate}
+        submitLabel="Criar Financiamento"
+        submitting={createFinancing.isPending}
+      >
             <div>
               <Label>Nome *</Label>
               <Input placeholder="Ex: Financiamento Casa" className="mt-1" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} />
@@ -531,12 +533,7 @@ export default function Financings() {
                 </div>
               </div>
             )}
-            <Button className="w-full mt-4" onClick={handleCreate} disabled={createFinancing.isPending}>
-              {createFinancing.isPending ? 'Salvando...' : 'Criar Financiamento'}
-            </Button>
-          </div>
-        </SheetContent>
-      </Sheet>
+      </FormDialog>
     </AppLayout>
   );
 }

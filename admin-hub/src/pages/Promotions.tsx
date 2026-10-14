@@ -17,7 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 
@@ -113,12 +113,15 @@ function PromoDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{promo ? "Editar Promoção" : "Nova Promoção"}</DialogTitle>
-        </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      size="lg"
+      title={promo ? "Editar Promoção" : "Nova Promoção"}
+      onSubmit={handleSubmit(onSubmit)}
+      submitLabel={promo ? "Salvar" : "Criar"}
+      submitting={createMutation.isPending || updateMutation.isPending}
+    >
           <div className="space-y-1">
             <Label>Nome</Label>
             <Input {...register("name")} />
@@ -170,15 +173,7 @@ function PromoDialog({
             <Label>Máx. Resgates (opcional)</Label>
             <Input type="number" {...register("maxRedemptions")} placeholder="ilimitado" />
           </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-            <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
-              {promo ? "Salvar" : "Criar"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }
 

@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Plus, Pencil, Layers, Trash2 } from "lucide-react";
 import type { MarketingFeature } from "@/hooks/usePlans";
@@ -95,12 +95,15 @@ function PlanDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{plan ? "Editar Plano" : "Novo Plano"}</DialogTitle>
-        </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      size="lg"
+      title={plan ? "Editar Plano" : "Novo Plano"}
+      onSubmit={handleSubmit(onSubmit)}
+      submitLabel={plan ? "Salvar" : "Criar"}
+      submitting={createMutation.isPending || updateMutation.isPending}
+    >
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label>Nome</Label>
@@ -198,15 +201,7 @@ function PlanDialog({
             ))}
           </div>
 
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-            <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
-              {plan ? "Salvar" : "Criar"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }
 

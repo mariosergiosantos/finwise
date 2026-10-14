@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { FormDialog } from "@/components/ui/form-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -299,13 +299,15 @@ export default function Budgets() {
         </div>
       </div>
 
-      <Sheet open={showNew} onOpenChange={setShowNew}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle className="font-heading">Novo Orçamento</SheetTitle>
-            <SheetDescription>Defina um limite para uma categoria</SheetDescription>
-          </SheetHeader>
-          <div className="mt-6 space-y-4">
+      <FormDialog
+        open={showNew}
+        onOpenChange={setShowNew}
+        title="Novo Orçamento"
+        description="Defina um limite para uma categoria"
+        onSubmit={handleCreateBudget}
+        submitLabel="Criar Orçamento"
+        submitting={upsertBudget.isPending}
+      >
             <div>
               <Label>Categoria</Label>
               <Select value={newCategoryId} onValueChange={setNewCategoryId}>
@@ -330,12 +332,7 @@ export default function Budgets() {
                 </div>
               </div>
             )}
-            <Button className="w-full mt-4" onClick={handleCreateBudget} disabled={upsertBudget.isPending}>
-              {upsertBudget.isPending ? 'Salvando...' : 'Criar Orçamento'}
-            </Button>
-          </div>
-        </SheetContent>
-      </Sheet>
+      </FormDialog>
     </AppLayout>
   );
 }

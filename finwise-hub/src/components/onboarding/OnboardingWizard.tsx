@@ -1,4 +1,4 @@
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { OnboardingStep } from "@/hooks/useAuth";
 import { ONBOARDING_STEP_META } from "./onboarding-steps";
 import { AccountStep } from "./steps/AccountStep";
@@ -20,20 +20,22 @@ export function OnboardingWizard({ step, onClose, onStepCompleted }: OnboardingW
   const meta = ONBOARDING_STEP_META[step];
   const handleDone = () => onStepCompleted(step);
 
+  // Cada passo traz o próprio botão de ação, então o wizard usa o mesmo
+  // contêiner do FormDialog (centralizado, corpo rolável) sem rodapé padrão.
   return (
-    <Sheet open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <SheetContent className="overflow-y-auto">
-        <SheetHeader>
-          <SheetTitle className="font-heading">{meta.heading}</SheetTitle>
-          <SheetDescription>{meta.description}</SheetDescription>
-        </SheetHeader>
-        <div className="mt-6">
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="flex max-h-[90vh] w-[calc(100%-2rem)] flex-col gap-0 p-0 sm:max-w-lg">
+        <DialogHeader className="px-6 pb-4 pr-12 pt-6">
+          <DialogTitle className="font-heading">{meta.heading}</DialogTitle>
+          <DialogDescription>{meta.description}</DialogDescription>
+        </DialogHeader>
+        <div className="flex-1 overflow-y-auto px-6 pb-6">
           {step === "account" && <AccountStep onDone={handleDone} />}
           {step === "categories" && <CategoriesStep onDone={handleDone} />}
           {step === "transaction" && <TransactionStep onDone={handleDone} />}
           {step === "budget" && <BudgetStep onDone={handleDone} />}
         </div>
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   );
 }

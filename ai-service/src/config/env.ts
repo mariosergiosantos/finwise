@@ -11,6 +11,14 @@ const booleanFromEnv = z.preprocess((value) => {
   return value;
 }, z.boolean());
 
+// docker-compose repassa `${VAR:-}` como string vazia quando a variavel nao esta definida;
+// para credenciais opcionais, vazio equivale a ausente (o superRefine abaixo continua
+// exigindo a chave dos provedores listados em AI_PROVIDERS).
+const optionalString = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().min(1).optional(),
+);
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
@@ -34,15 +42,15 @@ const envSchema = z
     AI_PROVIDERS: z.string().min(1).default('gemini,ollama'),
     // Cada provedor listado em AI_PROVIDERS exige sua credencial (ver superRefine).
     // O modelo de cada um troca so editando a variavel *_MODEL correspondente.
-    GEMINI_API_KEY: z.string().min(1).optional(),
+    GEMINI_API_KEY: optionalString,
     GEMINI_MODEL: z.string().min(1).default('gemini-flash-lite-latest'),
-    OPENROUTER_API_KEY: z.string().min(1).optional(),
+    OPENROUTER_API_KEY: optionalString,
     OPENROUTER_MODEL: z.string().min(1).default('google/gemini-2.5-flash'),
     OPENROUTER_BASE_URL: z.url().default('https://openrouter.ai/api/v1'),
-    ANTHROPIC_API_KEY: z.string().min(1).optional(),
+    ANTHROPIC_API_KEY: optionalString,
     ANTHROPIC_MODEL: z.string().min(1).default('claude-haiku-4-5-20251001'),
     ANTHROPIC_BASE_URL: z.url().default('https://api.anthropic.com'),
-    OLLAMA_HOST: z.string().min(1).optional(),
+    OLLAMA_HOST: optionalString,
     OLLAMA_MODEL: z.string().min(1).default('llama3'),
     // Timeout por provedor em AIAdapter.generate (bug 14). Com N provedores o pior
     // caso e N x timeout; o gateway espera 60s em /ai-insights, entao ajuste este

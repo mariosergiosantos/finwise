@@ -129,4 +129,19 @@ describe('env (provedores de IA)', () => {
     expect(env.GEMINI_API_KEY).toBeUndefined();
     expect(env.OLLAMA_HOST).toBeUndefined();
   });
+
+  it('trata credencial vazia (docker-compose repassa ${VAR:-} como "") como ausente fora da lista', () => {
+    const env = loadEnvWith({
+      AI_PROVIDERS: 'gemini,ollama',
+      OPENROUTER_API_KEY: '',
+      ANTHROPIC_API_KEY: '   ',
+    });
+    expect(env.OPENROUTER_API_KEY).toBeUndefined();
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(env.GEMINI_API_KEY).toBe('test-gemini-key');
+  });
+
+  it('continua exigindo a chave de um provedor listado quando ela vem vazia', () => {
+    expectEnvToThrowWith({ AI_PROVIDERS: 'anthropic', ANTHROPIC_API_KEY: '' });
+  });
 });

@@ -4,8 +4,9 @@ Comandos operacionais atualizados para o monorepo `financas`.
 
 ## Subir tudo de uma vez (recomendado)
 
-O script `scripts/start-stack.ps1` sobe a infra, aguarda Postgres/Redis ficarem
-saudaveis e entao sobe cada microservico e frontend na ordem de dependencia:
+Os scripts `scripts/start-stack.ps1` (PowerShell) e `scripts/start-stack.sh` (bash) sobem a
+infra, aguardam Postgres/Redis ficarem saudaveis e entao sobem cada microservico e frontend na
+ordem de dependencia:
 
 ```powershell
 .\scripts\start-stack.ps1            # sobe tudo em background
@@ -13,7 +14,54 @@ saudaveis e entao sobe cada microservico e frontend na ordem de dependencia:
 .\scripts\start-stack.ps1 -Down      # derruba tudo na ordem inversa
 ```
 
+```bash
+./scripts/start-stack.sh               # idem, em bash
+./scripts/start-stack.sh --build
+./scripts/start-stack.sh --down
+```
+
+Antes da primeira subida, defina as variaveis da secao
+[Variaveis de ambiente dos composes](#variaveis-de-ambiente-dos-composes): sem as chaves internas
+os containers caem no boot.
+
 As secoes abaixo descrevem os comandos individuais por tras do script.
+
+## Variaveis de ambiente dos composes
+
+Os `docker-compose.yml` de cada servico declaram `environment:` com interpolacao (`${VAR}`) e nao
+usam `env_file:`. O compose resolve cada `${VAR}` a partir do **ambiente do shell** e, na falta
+dele, do `.env` da pasta do proprio servico. Editar o `.env` nao altera um container ja criado:
+recrie-o (`up -d --force-recreate`).
+
+Obrigatorias (sem elas o container nao sobe):
+
+| Variavel | Usada por | Observacao |
+|---|---|---|
+| `JWT_SECRET` | todos os servicos de usuario | min. 32 chars, **o mesmo valor** em todos |
+| `ADMIN_JWT_SECRET` | admin-service | min. 32 chars, diferente do `JWT_SECRET` |
+| `<SERVICO>_INTERNAL_JWT_PRIVATE_KEY` | cada servico | uma por servico, ex. `AUTH_SERVICE_INTERNAL_JWT_PRIVATE_KEY`; dentro do container vira `INTERNAL_JWT_PRIVATE_KEY` |
+| `INTERNAL_JWT_PUBLIC_KEYS` | todos os 7 backends | mapa servico -> JWK publica, igual em todos |
+
+Gere as chaves Ed25519 de todos os servicos de uma vez (achado I5 do pentest):
+
+```bash
+node scripts/generate-internal-keys.mjs
+```
+
+A saida traz as sete `<SERVICO>_INTERNAL_JWT_PRIVATE_KEY` e o `INTERNAL_JWT_PUBLIC_KEYS`. Nao
+versione esses valores.
+
+**Nomes diferentes no host e no container.** Com `npm run dev` o servico le `INTERNAL_JWT_PRIVATE_KEY`
+(sem prefixo) do proprio `.env`. Ja o compose le a variavel **com prefixo** do servico. Para usar os
+dois modos com a mesma chave, exporte as variaveis com prefixo no shell que roda o
+`start-stack` (ou ponha ambas no `.env`). Valores JSON no `.env` devem ficar entre aspas simples.
+
+Opcionais (default vazio): `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`,
+`SMTP_*`, `PAYMENT_*` e `TWILIO_*`. Uma credencial vazia equivale a ausente; so e exigida a dos
+provedores listados em `AI_PROVIDERS` (ex.: `gemini,ollama` exige `GEMINI_API_KEY` e `OLLAMA_HOST`).
+
+Para trocar o modo de rate limit nos testes integrados, veja `E2E_NODE_ENV` e
+`RATE_LIMIT_DISABLED` em [`e2e/README.md`](../e2e/README.md).
 
 ## Infra raiz
 
@@ -42,8 +90,10 @@ podman compose -f billing-service/docker-compose.yml up -d
 podman compose -f core-finance-service/docker-compose.yml up -d
 podman compose -f wealth-service/docker-compose.yml up -d
 podman compose -f ai-service/docker-compose.yml up -d
+podman compose -f notification-service/docker-compose.yml up -d
 podman compose -f admin-service/docker-compose.yml up -d
 podman compose -f finwise-hub/docker-compose.yml up -d
+podman compose -f admin-hub/docker-compose.yml up -d
 ```
 
 ## Aplicacoes via npm run dev
@@ -62,6 +112,13 @@ cd finwise-hub && npm run dev
 
 Nesse modo, os `.env.example` mantem valores `localhost` como referencia base.
 
+**Limitacao:** o gateway Nginx (`:9000`) faz proxy para nomes de container na rede `finwise_net`
+(`auth-service:3001`, ...). Processos rodando no host nao sao alcancaveis por ele e qualquer rota
+responde 502. Portanto o `finwise-hub` (que usa `VITE_API_URL=http://localhost:9000`) so funciona de
+ponta a ponta com os servicos em container; `npm run dev` no host serve para desenvolver um servico
+isolado, chamando-o direto na porta dele. O `admin-hub` usa `VITE_ADMIN_API_URL=http://localhost:4001`
+e nao passa pelo gateway.
+
 ## Endpoints esperados
 
 - `http://localhost:3001/health` - auth-service
@@ -69,8 +126,12 @@ Nesse modo, os `.env.example` mantem valores `localhost` como referencia base.
 - `http://localhost:3003/health` - billing-service
 - `http://localhost:3004/health` - ai-service
 - `http://localhost:3005/health` - wealth-service
+- `http://localhost:3006/health` - notification-service
+- `http://localhost:4001/health` - admin-service
 - `http://localhost:9000/health` - nginx gateway
 - `http://localhost:8080` - finwise-hub
+- `http://localhost:8081` - admin-hub
+- `http://localhost:8025` - Mailpit (UI)
 
 ## Regras de roteamento atuais
 
@@ -98,3 +159,41 @@ podman compose -f ai-service/docker-compose.yml stop
 podman compose -f admin-service/docker-compose.yml stop
 podman compose -f finwise-hub/docker-compose.yml stop
 ```
+
+## Smoke test
+
+`scripts/smoke-test.sh` atravessa o gateway como um cliente real e e usado pelo CD no deploy. Ele foi
+escrito para o gateway de **producao**: API sob `/api` e frontends atras do Nginx (hosts `app.*` e
+`admin.*`, ver `docker/nginx/nginx.prod.conf`). Contra o gateway de dev (`:9000`) ele falha de
+proposito, porque la a API nao tem o prefixo `/api` e os frontends ficam em `:8080`/`:8081`.
+
+No dev, as verificacoes equivalentes sao:
+
+| O que | Chamada | Esperado |
+|---|---|---|
+| gateway | `GET :9000/health` | 200 |
+| auth / core / wealth / ai roteados | `GET :9000/me/consents`, `/transactions`, `/investments`, `/ai-insights` | 200, 401 ou 403 |
+| billing roteado | `GET :9000/plans` | 200, 401 ou 403 |
+| `/internal` bloqueado | `GET :9000/internal/users` | 404 |
+| rota sem dono | `GET :9000/rota-inexistente` | 404 |
+| frontends | `GET :8080/`, `:8080/transactions`, `:8081/` | 200 |
+| admin-service | `GET :4001/admin/dashboard/metrics` | 200, 401 ou 403 |
+| health de cada backend | `GET :3001`..`:3006` e `:4001` em `/health` | 200 |
+
+502 em qualquer rota do gateway significa upstream fora do ar ou fora da rede `finwise_net`.
+
+## Podman no Windows (WSL)
+
+- **Maquina:** pode haver mais de uma (`podman machine list`). Use a que existe no WSL
+  (`wsl -l -v`) e torne-a padrao com `podman system connection default <nome>`. A memoria de uma
+  maquina WSL e gerida pelo WSL (`.wslconfig`), nao por `podman machine set --memory`.
+- **Conexao rootful:** o `podman compose` cria os containers pela conexao `*-root`. O `podman ps`
+  simples (rootless) nao os lista; use `podman --connection <maquina>-root ps`.
+- **Porta publicada responde vazio/000 mesmo com o container saudavel:** pode sobrar uma regra DNAT
+  antiga da porta apontando para o IP de um container que nao existe mais (o IP e reaproveitado por
+  outro container). Confira dentro da VM:
+  ```bash
+  wsl -d <maquina> -u root -- iptables -t nat -S | grep <porta>
+  ```
+  Se houver duas regras `DNAT` para a mesma porta, remova a antiga (a primeira aponta para o IP
+  errado) com `iptables -t nat -D <cadeia> <mesma regra>`. Recriar so o container nao resolve.

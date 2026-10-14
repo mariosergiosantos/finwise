@@ -289,6 +289,29 @@ divergência aí normalmente significa porta conflitando com outro container do
 runner, ou o `docker run` daquele serviço não subiu — o passo *Logs dos
 containers* imprime a saída de cada um em caso de falha.
 
+### O `npm ci` falha com "lock file ... does not satisfy"
+
+O `package-lock.json` ficou fora de sincronia com o `package.json`. Acontece depois de mesclar
+PRs do Dependabot que mexem na mesma dependência (ex.: um PR sobe `typescript` para 7 e outro
+fixa `^6`): o merge resolve os dois arquivos sem conflito de texto, mas o resultado não fecha.
+Regenere o lock e valide com uma instalação limpa:
+
+```bash
+cd <serviço> && npm install --package-lock-only && npm ci
+```
+
+Reproduza o CI localmente com `npm ci` (não `npm install`): um `node_modules` antigo esconde o
+problema e os testes passam "por sorte" com versões que o CI nunca instalaria.
+
+### O Jest falha com "A dynamic import callback was invoked without --experimental-vm-modules"
+
+Aparece em `auth-service` e `admin-service`. O `@fastify/cookie` ≥ 11.1 carrega `cookie` com
+`import()` dinâmico, que o Jest em CommonJS só aceita com a flag do Node. Por isso os scripts
+`test`, `test:coverage`, `test:watch` e `test:integration:ci` desses dois serviços chamam
+`node --experimental-vm-modules node_modules/jest/bin/jest.js`. Se rodar o Jest direto
+(`npx jest`), inclua a flag ou use os scripts do `package.json`. O aviso `ExperimentalWarning: VM
+Modules` na saída é esperado.
+
 ### O deploy falhou e o rollback também
 
 Cenário raro: a versão anterior já não subia (imagem removida do registry,

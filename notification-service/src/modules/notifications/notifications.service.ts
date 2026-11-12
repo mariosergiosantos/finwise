@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma';
+import { getLogContext } from '../../lib/logger-instance';
 import { redis } from '../../lib/redis';
 import type { CreateNotificationInput } from './notifications.schema';
 
@@ -21,13 +22,23 @@ export class NotificationService {
     private readonly redisClient: RedisLike = redis as unknown as RedisLike,
   ) {}
 
-  async createNotification(input: CreateNotificationInput) {
+  /**
+   * `requeueIfUndelivered` e usado pelo worker de intake ao reprocessar um pedido
+   * reentregue: se a tentativa anterior gravou a notificacao mas caiu antes de publicar
+   * o pedido de entrega, ela ficaria QUEUED para sempre. Reenfileirar e seguro porque o
+   * worker de entrega ignora notificacoes ja SENT.
+   */
+  async createNotification(input: CreateNotificationInput, options: { requeueIfUndelivered?: boolean } = {}) {
     if (input.idempotencyKey) {
       const existing = await this.db.notification.findUnique({
         where: { idempotencyKey: input.idempotencyKey },
       });
 
-      if (existing) return existing;
+      if (existing) {
+        const neverAttempted = existing.status === 'QUEUED' && !existing.attempts;
+        if (options.requeueIfUndelivered && neverAttempted) await this.enqueueDelivery(existing);
+        return existing;
+      }
     }
 
     const notification = await this.db.notification.create({
@@ -44,6 +55,12 @@ export class NotificationService {
       },
     });
 
+    await this.enqueueDelivery(notification);
+
+    return notification;
+  }
+
+  private async enqueueDelivery(notification: { id: string; channel: string }) {
     await this.redisClient.xadd(
       NOTIFICATION_DELIVERY_STREAM,
       '*',
@@ -53,9 +70,9 @@ export class NotificationService {
       notification.channel,
       'queuedAt',
       new Date().toISOString(),
+      'correlationId',
+      getLogContext().correlationId,
     );
-
-    return notification;
   }
 
   async getNotification(id: string) {

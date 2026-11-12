@@ -33,7 +33,6 @@ const envSchema = z
     BILLING_SERVICE_URL: z.url(),
     AUTH_SERVICE_URL: z.url(),
     IA_SERVICE_URL: z.url(),
-    NOTIFICATION_SERVICE_URL: z.url(),
     // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
     // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
     // staging/producao desligava o rate limit inteiro, sem nenhum aviso. Agora o

@@ -26,7 +26,6 @@ services:
       # ao dos outros servicos, nao mais '*'.
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
       AUTH_SERVICE_URL: http://host.docker.internal:3001
-      NOTIFICATION_SERVICE_URL: http://host.docker.internal:3006
       PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-stripe}
       PAYMENT_API_BASE_URL: ${PAYMENT_API_BASE_URL:-https://api.stripe.com}

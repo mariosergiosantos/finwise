@@ -14,7 +14,6 @@ process.env.CORS_ORIGIN ??= '*';
 process.env.BILLING_SERVICE_URL ??= 'http://localhost:3003';
 process.env.AUTH_SERVICE_URL ??= 'http://localhost:3001';
 process.env.IA_SERVICE_URL ??= 'http://localhost:3004';
-process.env.NOTIFICATION_SERVICE_URL ??= 'http://localhost:3006';
 process.env.GEMINI_API_KEY ??= 'dummykeystring';
 process.env.OLLAMA_HOST ??= 'http://localhost:11434';
 process.env.OLLAMA_MODEL ??= 'llama3';

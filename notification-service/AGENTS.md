@@ -14,7 +14,9 @@ Caminhos principais:
 - `src/server.ts` - Bootstrap HTTP e inicializacao do worker.
 - `src/modules/notifications/` - Contrato interno, controller e service de notificacoes.
 - `src/providers/` - Abstracao de canais e provider SMTP.
+- `src/workers/intake.worker.ts` - Consome `notifications.requests`: pedidos publicados pelos servicos produtores (caminho principal de entrada; substitui a chamada HTTP).
 - `src/workers/delivery.worker.ts` - Consome `notifications.delivery_requests` via Redis Streams.
+- `src/workers/stream-consumer.ts` - Loop compartilhado: consumer group, leitura e reentrega de pendentes (`XAUTOCLAIM`).
 - `src/config/env.ts` - Validacao de variaveis de ambiente.
 - `prisma/schema.prisma` - Auditoria de notificacoes e tentativas.
 
@@ -51,6 +53,7 @@ Antes de editar, carregue a skill de menor escopo relevante em `.claude/skills/`
 - Endpoints internos usam `x-service-token` e `verifyServiceToken`.
 - Controllers ficam finos; regra de negocio fica em services.
 - Envio real passa sempre por `NotificationProviderRegistry`.
-- Redis Streams usam consumer group e processamento at-least-once.
+- Redis Streams usam consumer group e processamento at-least-once; mensagem sem `XACK` e reassumida por `XAUTOCLAIM`.
+- Pedido em `notifications.requests` so e aceito com assinatura Ed25519 valida de um emissor em `NOTIFICATION_SENDERS`; pedido invalido e descartado com `XACK` e log.
 - Nao registre tokens, secrets, conteudo sensivel de mensagem ou credenciais SMTP.
 - Canais ainda nao configurados devem falhar de forma controlada e auditavel.

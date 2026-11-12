@@ -5,10 +5,13 @@ import { createServiceLogger, getLogContext, runWithLogContextAsync } from '../l
 import { prisma } from '../lib/prisma';
 import { NOTIFICATION_DELIVERY_STREAM } from '../modules/notifications/notifications.service';
 import { notificationProviderRegistry, NotificationProviderRegistry } from '../providers/notification-provider.registry';
+import { runStreamConsumer, type StreamConsumerRedis } from './stream-consumer';
 
 const CONSUMER_GROUP = 'notification-service-delivery';
 const CONSUMER_NAME = `delivery-worker-${process.pid}`;
-const BLOCK_MS = 5000;
+// Entrega tem efeito externo (envio real): so reassume uma mensagem pendente depois de
+// folga suficiente para um envio lento terminar, evitando envio em dobro.
+const CLAIM_MIN_IDLE_MS = 5 * 60_000;
 const logger = createServiceLogger('delivery-worker');
 
 type PrismaLike = {
@@ -22,8 +25,6 @@ type PrismaLike = {
 };
 
 type RedisLike = {
-  xgroup: (...args: string[]) => Promise<unknown>;
-  xreadgroup: (...args: string[]) => Promise<Array<[string, Array<[string, string[]]>]> | null>;
   xack: (...args: string[]) => Promise<unknown>;
   xadd: (...args: string[]) => Promise<unknown>;
 };
@@ -40,47 +41,17 @@ const workerRedis = new Redis(env.REDIS_URL, {
   maxRetriesPerRequest: 3,
 });
 
-/* istanbul ignore next: runtime loop; processing behavior is covered via processDeliveryMessage. */
+/* istanbul ignore next: bootstrap de runtime; o processamento e coberto por processDeliveryMessage. */
 export async function startDeliveryWorker(): Promise<void> {
-  await ensureConsumerGroup(workerRedis as unknown as RedisLike);
-  logger.info({ stream: NOTIFICATION_DELIVERY_STREAM, consumerGroup: CONSUMER_GROUP }, 'Worker started');
-
-  while (true) {
-    try {
-      const response = await workerRedis.xreadgroup(
-        'GROUP', CONSUMER_GROUP, CONSUMER_NAME,
-        'COUNT', '5',
-        'BLOCK', String(BLOCK_MS),
-        'STREAMS', NOTIFICATION_DELIVERY_STREAM, '>',
-      ) as Array<[string, Array<[string, string[]]>]> | null;
-
-      if (!response?.length) continue;
-
-      const [, messages] = response[0];
-
-      for (const [messageId, fields] of messages) {
-        await processDeliveryMessage(messageId, fields);
-      }
-    } catch (err: any) {
-      if (err.message?.includes('NOGROUP')) {
-        await ensureConsumerGroup(workerRedis as unknown as RedisLike);
-      } else {
-        logger.error({ err }, 'Read error');
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-    }
-  }
-}
-
-/* istanbul ignore next: exercised only by the runtime worker bootstrap. */
-async function ensureConsumerGroup(redisClient: RedisLike) {
-  try {
-    await redisClient.xgroup('CREATE', NOTIFICATION_DELIVERY_STREAM, CONSUMER_GROUP, '$', 'MKSTREAM');
-  } catch (err: any) {
-    if (!err.message?.includes('BUSYGROUP')) {
-      logger.warn({ err }, 'Consumer group creation failed');
-    }
-  }
+  await runStreamConsumer({
+    redis: workerRedis as unknown as StreamConsumerRedis,
+    stream: NOTIFICATION_DELIVERY_STREAM,
+    group: CONSUMER_GROUP,
+    consumer: CONSUMER_NAME,
+    claimMinIdleMs: CLAIM_MIN_IDLE_MS,
+    logger,
+    handler: (messageId, fields) => processDeliveryMessage(messageId, fields),
+  });
 }
 
 export async function processDeliveryMessage(

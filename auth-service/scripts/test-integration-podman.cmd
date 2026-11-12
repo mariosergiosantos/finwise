@@ -10,7 +10,6 @@ set RATE_LIMIT_DISABLED=true
 set DATABASE_URL=postgresql://postgres:postgres@localhost:5433/auth_integration?schema=public
 set REDIS_URL=redis://localhost:6380
 set BILLING_SERVICE_URL=http://localhost:8088
-set NOTIFICATION_SERVICE_URL=http://localhost:8088
 set JWT_SECRET=integration-jwt-secret-0123456789abcdef
 set INTERNAL_JWT_SECRET=integration-internal-jwt-secret-0123456789ab
 set CORS_ORIGIN=*

@@ -4,13 +4,10 @@ import { verifyServiceToken } from '../../middlewares/verify-service-token';
 import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
 import { createNotificationController, getNotificationController } from './notifications.controller';
 import { createNotificationBodySchema, notificationParamsSchema } from './notifications.schema';
+import { NOTIFICATION_SENDERS } from './notification-senders';
 
-// Chamadores reais (grep de `signInternalToken('notification-service')` em
-// */src/lib/notification-service.client.ts): core-finance-service, billing-service,
-// auth-service e admin-service (e-mails de recuperacao de senha de admins). GET /:id nao tem chamador HTTP conhecido (so testes) — restrito
-// aos mesmos emissores de POST, ja que quem enfileira a notificacao e quem
-// consultaria o status dela. Ver fase-2-report.md.
-const NOTIFICATION_SENDERS = ['core-finance-service', 'billing-service', 'auth-service', 'admin-service'];
+// GET /:id nao tem chamador HTTP conhecido (so testes) — restrito aos mesmos emissores de
+// POST, ja que quem enfileira a notificacao e quem consultaria o status dela.
 
 export async function notificationRoutes(app: FastifyInstance) {
   app.post(

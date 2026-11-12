@@ -27,7 +27,6 @@ const envSchema = z
     REDIS_URL: z.url(),
     CORS_ORIGIN: z.string().min(1),
     AUTH_SERVICE_URL: z.url(),
-    NOTIFICATION_SERVICE_URL: z.url(),
     PAYMENTS_ENABLED: booleanFromEnv.default(false),
     PAYMENT_PROVIDER: z.enum(['stripe', 'mercadopago']).default('stripe'),
     PAYMENT_API_BASE_URL: z.url(),

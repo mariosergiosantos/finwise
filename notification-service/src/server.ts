@@ -1,6 +1,7 @@
 import { app } from './app';
 import { env } from './config/env';
 import { startDeliveryWorker } from './workers/delivery.worker';
+import { startIntakeWorker } from './workers/intake.worker';
 
 async function start() {
   try {
@@ -11,7 +12,10 @@ async function start() {
       startDeliveryWorker().catch((err) => {
         app.log.error(err, '[DeliveryWorker] Fatal error - worker stopped');
       });
-      app.log.info('Redis Stream worker started: notifications.delivery_requests');
+      startIntakeWorker().catch((err) => {
+        app.log.error(err, '[IntakeWorker] Fatal error - worker stopped');
+      });
+      app.log.info('Redis Stream workers started: notifications.requests, notifications.delivery_requests');
     }
   } catch (error) {
     app.log.error(error);

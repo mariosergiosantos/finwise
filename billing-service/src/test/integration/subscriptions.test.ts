@@ -6,7 +6,8 @@ import {
   stopIntegrationRuntime,
 } from './helpers/runtime';
 import { authHeader, makeUser, seedPlans } from './helpers/auth';
-import { findWiremockRequests, stubAuthNotificationPreferences, stubAuthUserById } from './helpers/wiremock';
+import { stubAuthNotificationPreferences, stubAuthUserById } from './helpers/wiremock';
+import { findNotificationRequests } from './helpers/notification-stream';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -110,14 +111,11 @@ describe('Jornada usuário: troca de plano', () => {
     });
     expect(change.statusCode).toBe(200);
 
-    const notificationCalls = await findWiremockRequests(
-      process.env.NOTIFICATION_SERVICE_URL!,
-      '/internal/notifications',
-    );
+    const notificationCalls = await findNotificationRequests();
     const planChangedCall = notificationCalls.find(
-      (c) => c.request.bodyAsJson?.recipient === user.email && c.request.bodyAsJson?.templateKey === 'plan-changed',
+      (c) => c.recipient === user.email && c.templateKey === 'plan-changed',
     );
-    expect(planChangedCall?.request.bodyAsJson).toMatchObject({
+    expect(planChangedCall).toMatchObject({
       templateKey: 'plan-changed',
       recipient: user.email,
     });
@@ -162,14 +160,11 @@ describe('Jornada usuário: trial', () => {
       message: 'Trial de 7 dias do plano Pro ativado com sucesso!',
     });
 
-    const notificationCalls = await findWiremockRequests(
-      process.env.NOTIFICATION_SERVICE_URL!,
-      '/internal/notifications',
-    );
+    const notificationCalls = await findNotificationRequests();
     const trialCall = notificationCalls.find(
-      (c) => c.request.bodyAsJson?.recipient === user.email && c.request.bodyAsJson?.templateKey === 'trial-started',
+      (c) => c.recipient === user.email && c.templateKey === 'trial-started',
     );
-    expect(trialCall?.request.bodyAsJson).toMatchObject({
+    expect(trialCall).toMatchObject({
       templateKey: 'trial-started',
       recipient: user.email,
     });
@@ -213,14 +208,11 @@ describe('Jornada usuário: trial', () => {
     });
     expect(activate.statusCode).toBe(201);
 
-    const notificationCalls = await findWiremockRequests(
-      process.env.NOTIFICATION_SERVICE_URL!,
-      '/internal/notifications',
-    );
+    const notificationCalls = await findNotificationRequests();
     const smsCall = notificationCalls.find(
-      (c) => c.request.bodyAsJson?.channel === 'SMS' && c.request.bodyAsJson?.recipient === phoneNumber,
+      (c) => c.channel === 'SMS' && c.recipient === phoneNumber,
     );
-    expect(smsCall?.request.bodyAsJson).toMatchObject({
+    expect(smsCall).toMatchObject({
       channel: 'SMS',
       recipient: phoneNumber,
       templateKey: 'trial-started',
@@ -228,9 +220,9 @@ describe('Jornada usuário: trial', () => {
     });
 
     const emailCall = notificationCalls.find(
-      (c) => c.request.bodyAsJson?.channel === 'EMAIL' && c.request.bodyAsJson?.recipient === user.email,
+      (c) => c.channel === 'EMAIL' && c.recipient === user.email,
     );
-    expect(emailCall?.request.bodyAsJson).toMatchObject({
+    expect(emailCall).toMatchObject({
       channel: 'EMAIL',
       templateKey: 'trial-started',
     });
@@ -284,11 +276,11 @@ describe('Jornada usuário: trial', () => {
     expect(sub?.planId).toBe(plans.family);
     expect(await prisma.familyGroup.findUnique({ where: { ownerId: user.userId } })).not.toBeNull();
 
-    const notificationCalls = await findWiremockRequests(process.env.NOTIFICATION_SERVICE_URL!, '/internal/notifications');
+    const notificationCalls = await findNotificationRequests();
     const trialCall = notificationCalls.find(
-      (c) => c.request.bodyAsJson?.recipient === user.email && c.request.bodyAsJson?.templateKey === 'trial-started',
+      (c) => c.recipient === user.email && c.templateKey === 'trial-started',
     );
-    expect(trialCall?.request.bodyAsJson).toMatchObject({
+    expect(trialCall).toMatchObject({
       subject: 'Seu trial Família de 7 dias começou',
       templateData: expect.objectContaining({ planName: 'Família' }),
     });

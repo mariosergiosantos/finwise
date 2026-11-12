@@ -73,3 +73,21 @@ export function verifyInternalToken(token: string): InternalTokenPayload | null 
 
   return payload;
 }
+
+/**
+ * Verifica a assinatura Ed25519 destacada de uma mensagem publicada por outro servico
+ * em um Redis Stream. Mensagem em fila nao pode usar o JWT de 90s acima (ela pode ser
+ * consumida bem depois de publicada), entao o emissor assina o proprio conteudo. Mesma
+ * garantia do achado I5: forjar um `issuer` exige a chave privada daquele servico —
+ * acesso de escrita ao Redis, sozinho, nao basta.
+ */
+export function verifyInternalMessage(issuer: string, message: string, signature: string): boolean {
+  const issuerKey = trustedPublicKeys[issuer];
+  if (!issuerKey) return false;
+
+  try {
+    return verify(null, Buffer.from(message), issuerKey, Buffer.from(signature, 'base64url'));
+  } catch {
+    return false;
+  }
+}

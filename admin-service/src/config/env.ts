@@ -17,8 +17,6 @@ const envSchema = z
     BILLING_SERVICE_URL: z.string().url('BILLING_SERVICE_URL inválida').default('http://localhost:3003'),
     CORE_FINANCE_SERVICE_URL: z.string().url('CORE_FINANCE_SERVICE_URL inválida').default('http://localhost:3002'),
     AUTH_SERVICE_URL: z.string().url('AUTH_SERVICE_URL inválida').default('http://localhost:3001'),
-    // E-mails de recuperacao de senha de admin (codigo e aviso de senha alterada).
-    NOTIFICATION_SERVICE_URL: z.string().url('NOTIFICATION_SERVICE_URL inválida').default('http://localhost:3006'),
     // Achado I5 (pentest 2026-09-26): antes um unico INTERNAL_JWT_SECRET (HMAC) era
     // compartilhado pelos 7 servicos — quem o tivesse forjava qualquer `iss`. Agora
     // cada servico assina com a propria chave privada Ed25519 (JWK). admin-service

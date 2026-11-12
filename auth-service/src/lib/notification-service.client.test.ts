@@ -1,81 +1,126 @@
+import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
+
+const { publicKey: mockPublicKey, privateKey: mockPrivateKey } = generateKeyPairSync('ed25519', {
+  publicKeyEncoding: { format: 'jwk' },
+  privateKeyEncoding: { format: 'jwk' },
+});
+
 jest.mock('../config/env', () => ({
-  env: { NOTIFICATION_SERVICE_URL: 'http://notification.test' },
+  env: {
+    INTERNAL_JWT_PRIVATE_KEY: JSON.stringify(mockPrivateKey),
+    INTERNAL_JWT_PUBLIC_KEYS: JSON.stringify({}),
+  },
 }));
 
-jest.mock('./internal-jwt', () => ({
-  signInternalToken: jest.fn(() => 'signed-internal-token'),
-}));
+jest.mock('./redis', () => ({ redis: { xadd: jest.fn() } }));
 
-import { NotificationServiceClient } from './notification-service.client';
+import { NotificationServiceClient, NOTIFICATION_REQUEST_STREAM } from './notification-service.client';
+
+const publisher = { xadd: jest.fn() };
+
+const email = {
+  recipient: 'user@test.com',
+  templateKey: 'welcome',
+  templateData: { displayName: 'Maria' },
+  subject: 'Bem-vindo(a) ao FinWise!',
+  fallbackBody: 'Ola!',
+  idempotencyKey: 'welcome:user-1',
+};
+
+function publishedRequest(call = 0) {
+  const [stream, id, ...fields] = publisher.xadd.mock.calls[call] as string[];
+  const data: Record<string, string> = {};
+  for (let i = 0; i < fields.length; i += 2) data[fields[i]] = fields[i + 1];
+
+  return {
+    stream,
+    id,
+    issuer: data.issuer,
+    signature: data.signature,
+    correlationId: data.correlationId,
+    rawPayload: data.payload,
+    payload: JSON.parse(data.payload),
+  };
+}
 
 beforeEach(() => {
-  global.fetch = jest.fn();
-  jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  jest.resetAllMocks();
+  jest.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
 afterEach(() => {
   jest.restoreAllMocks();
 });
 
-describe('NotificationServiceClient.sendTransactionalEmail', () => {
-  it('calls the notification-service with the expected payload and headers', async () => {
-    (global.fetch as jest.Mock).mockResolvedValue({ ok: true, status: 202 });
+describe('NotificationServiceClient', () => {
+  it('publishes the request to the notification stream instead of calling HTTP', async () => {
+    publisher.xadd.mockResolvedValue('1-0');
 
-    const client = new NotificationServiceClient('http://notification.test');
-    await client.sendTransactionalEmail({
-      recipient: 'user@test.com',
-      templateKey: 'welcome',
-      templateData: { displayName: 'Maria' },
-      subject: 'Bem-vindo(a) ao FinWise!',
-      fallbackBody: 'Ola!',
-      idempotencyKey: 'welcome:user-1',
-    });
+    await new NotificationServiceClient(publisher, 0).sendTransactionalEmail(email);
 
-    const [url, opts] = (global.fetch as jest.Mock).mock.calls[0];
-    expect(String(url)).toContain('/internal/notifications');
-    expect(opts.headers['x-service-token']).toBe('signed-internal-token');
-    expect(opts.headers['x-correlation-id']).toEqual(expect.any(String));
-    const body = JSON.parse(opts.body);
-    expect(body).toMatchObject({
+    const request = publishedRequest();
+    expect(request.stream).toBe(NOTIFICATION_REQUEST_STREAM);
+    expect(request.id).toBe('*');
+    expect(request.issuer).toBe('auth-service');
+    expect(request.correlationId).toEqual(expect.any(String));
+    expect(request.payload).toEqual({
       channel: 'EMAIL',
       recipient: 'user@test.com',
+      subject: 'Bem-vindo(a) ao FinWise!',
+      body: 'Ola!',
       templateKey: 'welcome',
       templateData: { displayName: 'Maria' },
       idempotencyKey: 'welcome:user-1',
     });
   });
 
-  it('swallows a non-ok response instead of throwing', async () => {
-    (global.fetch as jest.Mock).mockResolvedValue({ ok: false, status: 500 });
+  it('signs the stream, issuer and payload with this service private key', async () => {
+    publisher.xadd.mockResolvedValue('1-0');
 
-    const client = new NotificationServiceClient('http://notification.test');
-    await expect(
-      client.sendTransactionalEmail({
-        recipient: 'user@test.com',
-        templateKey: 'welcome',
-        templateData: {},
-        subject: 'Subject',
-        fallbackBody: 'Body',
-        idempotencyKey: 'key-1',
-      }),
-    ).resolves.toBeUndefined();
-    expect(console.warn).toHaveBeenCalled();
+    await new NotificationServiceClient(publisher, 0).sendTransactionalEmail(email);
+
+    const request = publishedRequest();
+    const signedInput = `notifications.requests\nauth-service\n${request.rawPayload}`;
+    const publicKey = createPublicKey({ key: mockPublicKey, format: 'jwk' });
+    expect(verify(null, Buffer.from(signedInput), publicKey, Buffer.from(request.signature, 'base64url'))).toBe(true);
   });
 
-  it('swallows a network error instead of throwing', async () => {
-    (global.fetch as jest.Mock).mockRejectedValue(new Error('network down'));
+  it('publishes the given channel and recipient instead of always EMAIL', async () => {
+    publisher.xadd.mockResolvedValue('1-0');
 
-    const client = new NotificationServiceClient('http://notification.test');
-    await expect(
-      client.sendTransactionalEmail({
-        recipient: 'user@test.com',
-        templateKey: 'welcome',
-        templateData: {},
-        subject: 'Subject',
-        fallbackBody: 'Body',
-        idempotencyKey: 'key-1',
-      }),
-    ).resolves.toBeUndefined();
-    expect(console.warn).toHaveBeenCalled();
+    await new NotificationServiceClient(publisher, 0).sendNotification({
+      ...email,
+      channel: 'SMS',
+      recipient: '+5511999999999',
+    });
+
+    expect(publishedRequest().payload).toMatchObject({ channel: 'SMS', recipient: '+5511999999999' });
+  });
+
+  it('retries the same signed request when publishing fails', async () => {
+    publisher.xadd.mockRejectedValueOnce(new Error('redis down')).mockResolvedValueOnce('1-0');
+
+    await new NotificationServiceClient(publisher, 0).sendTransactionalEmail(email);
+
+    expect(publisher.xadd).toHaveBeenCalledTimes(2);
+    expect(publisher.xadd.mock.calls[1]).toEqual(publisher.xadd.mock.calls[0]);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('logs and does not throw when the request cannot be queued after all attempts', async () => {
+    publisher.xadd.mockRejectedValue('redis down');
+
+    await expect(new NotificationServiceClient(publisher, 0).sendTransactionalEmail(email)).resolves.toBeUndefined();
+
+    expect(publisher.xadd).toHaveBeenCalledTimes(3);
+    expect(console.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the error message of the last failure', async () => {
+    publisher.xadd.mockRejectedValue(new Error('redis down'));
+
+    await new NotificationServiceClient(publisher, 0).sendTransactionalEmail(email);
+
+    expect(console.error).toHaveBeenCalledWith(expect.any(String), 'redis down');
   });
 });

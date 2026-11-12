@@ -4,7 +4,6 @@ const BASE_ENV = {
   DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/auth_test',
   BILLING_SERVICE_URL: 'http://localhost:3003',
   CORE_FINANCE_SERVICE_URL: 'http://localhost:3002',
-  NOTIFICATION_SERVICE_URL: 'http://localhost:3006',
   JWT_SECRET: 'test-jwt-secret-0123456789012345678901',
   INTERNAL_JWT_PRIVATE_KEY: '{"kty":"OKP","crv":"Ed25519","x":"test","d":"test"}',
   INTERNAL_JWT_PUBLIC_KEYS: '{"auth-service":{"kty":"OKP","crv":"Ed25519","x":"test"}}',

@@ -73,7 +73,42 @@ describe('NotificationService', () => {
       'EMAIL',
       'queuedAt',
       expect.any(String),
+      'correlationId',
+      expect.any(String),
     );
+  });
+
+  it('requeues an existing notification that was never attempted when asked to', async () => {
+    const existing = { id: 'existing-id', channel: 'EMAIL', status: 'QUEUED', attempts: 0 };
+    db.notification.findUnique.mockResolvedValue(existing);
+    const service = new NotificationService(db, redis);
+
+    const result = await service.createNotification(
+      { channel: 'EMAIL', recipient: 'user@test.com', subject: 'Hello', body: 'Body', idempotencyKey: 'same-request' },
+      { requeueIfUndelivered: true },
+    );
+
+    expect(result).toBe(existing);
+    expect(db.notification.create).not.toHaveBeenCalled();
+    expect(redis.xadd).toHaveBeenCalledWith(
+      NOTIFICATION_DELIVERY_STREAM, '*', 'notificationId', 'existing-id', 'channel', 'EMAIL',
+      'queuedAt', expect.any(String), 'correlationId', expect.any(String),
+    );
+  });
+
+  it.each([
+    { id: 'sent-id', status: 'SENT', attempts: 1 },
+    { id: 'retrying-id', status: 'QUEUED', attempts: 1 },
+  ])('does not requeue an existing notification already handled by delivery ($status, $attempts attempts)', async (existing) => {
+    db.notification.findUnique.mockResolvedValue(existing);
+    const service = new NotificationService(db, redis);
+
+    await service.createNotification(
+      { channel: 'EMAIL', recipient: 'user@test.com', subject: 'Hello', body: 'Body', idempotencyKey: 'same-request' },
+      { requeueIfUndelivered: true },
+    );
+
+    expect(redis.xadd).not.toHaveBeenCalled();
   });
 
   it('creates a notification without checking idempotency when no key is provided', async () => {

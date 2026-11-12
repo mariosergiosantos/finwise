@@ -8,13 +8,12 @@ import {
 } from './helpers/runtime';
 import { authHeader, internalServiceHeader, makeUser, seedPlans, type FakeUser } from './helpers/auth';
 import {
-  findWiremockRequests,
   resetWiremock,
   stubAuthUserByEmail,
   stubAuthUserById,
   stubAuthUsersBatch,
-  stubNotificationServiceAccept,
 } from './helpers/wiremock';
+import { findNotificationRequests } from './helpers/notification-stream';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -56,7 +55,6 @@ async function setupFamilyOwnerAndInvitee(options: { viaTrial?: boolean } = {}):
     { id: owner.userId, email: owner.email, displayName: 'Dona' },
     { id: invitee.userId, email: invitee.email, displayName: 'Convidado' },
   ]);
-  await stubNotificationServiceAccept(WIREMOCK_URL);
 
   if (options.viaTrial) {
     const trial = await app.inject({
@@ -103,8 +101,8 @@ describe('Jornada usuário: ciclo completo do grupo familiar', () => {
     const { owner, invitee } = setup;
     const memberId = await invite(setup);
 
-    const notifications = await findWiremockRequests(WIREMOCK_URL, '/internal/notifications');
-    expect(notifications.some((entry) => entry.request.bodyAsJson?.templateKey === 'family-invite')).toBe(true);
+    const notifications = await findNotificationRequests();
+    expect(notifications.some((entry) => entry.templateKey === 'family-invite')).toBe(true);
 
     const invites = await app.inject({
       method: 'GET',

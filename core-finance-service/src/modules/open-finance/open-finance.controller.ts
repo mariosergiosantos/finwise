@@ -91,6 +91,49 @@ export class OpenFinanceController {
     return reply.send(await getOpenFinance().service.list(userIdOf(request)));
   }
 
+  static async requestSync(request: FastifyRequest, reply: FastifyReply) {
+    const { id } = idParamsSchema.parse(request.params);
+    const result = await getOpenFinance().service.requestSync(userIdOf(request), id);
+
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: CONNECTION_NOT_FOUND });
+    }
+
+    if ('reconnectRequired' in result) {
+      return reply.status(409).send({
+        message: 'Reconecte o banco para voltar a atualizar.',
+        code: 'OPEN_FINANCE_RECONNECT_REQUIRED',
+      });
+    }
+
+    if ('upgradeRequired' in result) {
+      return reply.status(402).send({
+        message: 'Esta funcionalidade requer um plano superior.',
+        featureKey: FEATURE_KEYS.OPEN_FINANCE_CONNECTIONS,
+      });
+    }
+
+    if ('consentRequired' in result) {
+      return reply.status(403).send({
+        message: 'Autorize o compartilhamento de dados bancarios para atualizar.',
+        code: 'OPEN_FINANCE_CONSENT_REQUIRED',
+      });
+    }
+
+    if ('tooSoon' in result) {
+      return reply
+        .status(429)
+        .header('Retry-After', String(result.retryAfterSeconds))
+        .send({
+          message: 'Esta conexao foi atualizada ha pouco. Tente novamente mais tarde.',
+          code: 'OPEN_FINANCE_SYNC_COOLDOWN',
+          retryAfterSeconds: result.retryAfterSeconds,
+        });
+    }
+
+    return reply.status(202).send({ bankRefresh: result.bankRefresh });
+  }
+
   static async remove(request: FastifyRequest, reply: FastifyReply) {
     const { id } = idParamsSchema.parse(request.params);
     // A validacao da rota ja converteu para boolean: reprocessar aqui rejeitaria o valor.

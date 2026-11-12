@@ -57,6 +57,18 @@ async function protectedRoutes(app: FastifyInstance) {
     },
   }, OpenFinanceController.confirmConnection);
 
+  typedApp.post('/connections/:id/sync', {
+    // Acao humana com cooldown de 1h por conexao no service; aqui so o teto por pessoa.
+    config: { rateLimit: { max: 10, timeWindow: '1 hour' } },
+    schema: {
+      tags: TAGS,
+      summary: 'Pedir atualizacao dos dados do banco agora',
+      security: SECURITY,
+      params: idParamsSchema,
+      body: z.any().optional(),
+    },
+  }, OpenFinanceController.requestSync);
+
   typedApp.delete('/connections/:id', {
     schema: {
       tags: TAGS,

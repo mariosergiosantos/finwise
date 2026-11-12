@@ -1,4 +1,4 @@
-import { Unplug } from "lucide-react";
+import { RefreshCw, Unplug } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,8 +16,11 @@ import {
 import { ConnectBankButton } from "@/components/open-finance/ConnectBankButton";
 import { useToast } from "@/hooks/use-toast";
 import {
+  describeSyncError,
   useDisconnectBank,
   useOpenFinanceConnections,
+  useRefreshWhenSyncEnds,
+  useSyncBank,
   type ConnectionStatus,
   type OpenFinanceConnection,
 } from "@/hooks/useOpenFinance";
@@ -31,10 +34,52 @@ const STATUS: Record<ConnectionStatus, { label: string; variant: "secondary" | "
 };
 
 const RECONNECTABLE: ConnectionStatus[] = ["needs_reconnect", "paused"];
+const SYNCABLE: ConnectionStatus[] = ["active", "error"];
 
-function lastSyncText(lastSyncedAt: string | null): string {
+function lastSyncText({ lastSyncedAt, syncing }: OpenFinanceConnection): string {
+  if (syncing) return "Atualizando…";
   if (!lastSyncedAt) return "Aguardando a primeira atualização";
   return `Atualizado em ${new Date(lastSyncedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}`;
+}
+
+function SyncButton({ connection }: { connection: OpenFinanceConnection }) {
+  const sync = useSyncBank();
+  const { toast } = useToast();
+  const busy = connection.syncing || sync.isPending;
+
+  const handleSync = async () => {
+    try {
+      const { bankRefresh } = await sync.mutateAsync(connection.id);
+      toast(
+        bankRefresh === "requested"
+          ? { title: "Atualização iniciada", description: "Buscando os dados mais recentes no banco. Pode levar alguns minutos." }
+          : { title: "Atualizando com o que já foi recebido", description: "O banco não aceita nova coleta agora." },
+      );
+    } catch (error) {
+      const reason = describeSyncError(error);
+
+      if (reason.kind === "cooldown") {
+        toast({ title: "Atualizado há pouco", description: `Tente novamente em ${reason.retryAfterMinutes} min.` });
+      } else if (reason.kind === "reconnect") {
+        toast({ title: "Reconexão necessária", description: "Reconecte o banco para voltar a atualizar.", variant: "destructive" });
+      } else {
+        toast({ title: "Erro ao atualizar", description: "Tente novamente.", variant: "destructive" });
+      }
+    }
+  };
+
+  return (
+    <Button
+      size="icon"
+      variant="ghost"
+      className="h-7 w-7 text-muted-foreground"
+      aria-label={`Atualizar ${connection.connectorName}`}
+      disabled={busy}
+      onClick={handleSync}
+    >
+      <RefreshCw className={`h-3 w-3 ${busy ? "animate-spin" : ""}`} />
+    </Button>
+  );
 }
 
 function ConnectionRow({ connection }: { connection: OpenFinanceConnection }) {
@@ -58,9 +103,10 @@ function ConnectionRow({ connection }: { connection: OpenFinanceConnection }) {
           <span className="text-sm font-semibold text-foreground">{connection.connectorName}</span>
           <Badge variant={status.variant} className="text-xs">{status.label}</Badge>
         </div>
-        <p className="text-xs text-muted-foreground">{lastSyncText(connection.lastSyncedAt)}</p>
+        <p className="text-xs text-muted-foreground">{lastSyncText(connection)}</p>
       </div>
       <div className="flex items-center gap-1">
+        {SYNCABLE.includes(connection.status) && <SyncButton connection={connection} />}
         {RECONNECTABLE.includes(connection.status) && (
           <ConnectBankButton connectionId={connection.id} label="Reconectar" variant="outline" />
         )}
@@ -100,6 +146,22 @@ function ConnectionRow({ connection }: { connection: OpenFinanceConnection }) {
   );
 }
 
+/** Separado do painel: só existe com conexões, e é aqui que a conclusão da atualização é observada. */
+function ConnectionList({ connections }: { connections: OpenFinanceConnection[] }) {
+  useRefreshWhenSyncEnds(connections);
+
+  return (
+    <CardContent className="space-y-2">
+      {connections.map((connection) => (
+        <ConnectionRow key={connection.id} connection={connection} />
+      ))}
+      <p className="text-xs text-muted-foreground">
+        Já tinha este banco cadastrado à mão? Arquive a conta manual para não contar o saldo duas vezes.
+      </p>
+    </CardContent>
+  );
+}
+
 export function BankConnectionsPanel() {
   const { enabled, connections } = useOpenFinanceConnections();
 
@@ -116,16 +178,7 @@ export function BankConnectionsPanel() {
           <ConnectBankButton />
         </div>
       </CardHeader>
-      {connections.length > 0 && (
-        <CardContent className="space-y-2">
-          {connections.map((connection) => (
-            <ConnectionRow key={connection.id} connection={connection} />
-          ))}
-          <p className="text-xs text-muted-foreground">
-            Já tinha este banco cadastrado à mão? Arquive a conta manual para não contar o saldo duas vezes.
-          </p>
-        </CardContent>
-      )}
+      {connections.length > 0 && <ConnectionList connections={connections} />}
     </Card>
   );
 }

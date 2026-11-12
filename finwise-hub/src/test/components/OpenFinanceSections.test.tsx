@@ -4,18 +4,25 @@ import userEvent from "@testing-library/user-event";
 import { BankConnectionsPanel } from "@/components/open-finance/BankConnectionsPanel";
 import { CardBillsDialog } from "@/components/open-finance/CardBillsDialog";
 import { CommitmentsCard } from "@/components/open-finance/CommitmentsCard";
+import { ApiError } from "@/lib/api";
 
 const mocks = vi.hoisted(() => ({
   connections: vi.fn(),
   disconnect: vi.fn(),
+  sync: vi.fn(),
+  syncPending: false,
+  refreshWhenSyncEnds: vi.fn(),
   bills: vi.fn(),
   commitments: vi.fn(),
   toast: vi.fn(),
 }));
 
-vi.mock("@/hooks/useOpenFinance", () => ({
+vi.mock("@/hooks/useOpenFinance", async (importOriginal) => ({
+  describeSyncError: (await importOriginal<typeof import("@/hooks/useOpenFinance")>()).describeSyncError,
   useOpenFinanceConnections: () => mocks.connections(),
   useDisconnectBank: () => ({ mutateAsync: mocks.disconnect, isPending: false }),
+  useSyncBank: () => ({ mutateAsync: mocks.sync, isPending: mocks.syncPending }),
+  useRefreshWhenSyncEnds: (connections: unknown) => mocks.refreshWhenSyncEnds(connections),
   useCardBills: (id: string | null) => mocks.bills(id),
   useCommitments: (enabled: boolean) => mocks.commitments(enabled),
 }));
@@ -38,10 +45,12 @@ const connection = {
   consentExpiresAt: null,
   pausedAt: null,
   accountsCount: 2,
+  syncing: false,
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.syncPending = false;
   mocks.connections.mockReturnValue({ enabled: true, connections: [connection], isLoading: false });
   mocks.bills.mockReturnValue({ data: [], isLoading: false });
   mocks.commitments.mockReturnValue({ data: { total: 0, months: [] } });
@@ -130,6 +139,101 @@ describe("BankConnectionsPanel", () => {
     await waitFor(() =>
       expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" })),
     );
+  });
+});
+
+describe("BankConnectionsPanel: atualizar agora", () => {
+  const withConnection = (overrides: Record<string, unknown>) =>
+    mocks.connections.mockReturnValue({ enabled: true, connections: [{ ...connection, ...overrides }], isLoading: false });
+  const clickSync = () => userEvent.click(screen.getByRole("button", { name: "Atualizar Nubank" }));
+
+  it("observa a conclusao das atualizacoes da lista", () => {
+    render(<BankConnectionsPanel />);
+
+    expect(mocks.refreshWhenSyncEnds).toHaveBeenCalledWith([connection]);
+  });
+
+  it.each(["active", "error"])("oferece atualizar conexao %s", (status) => {
+    withConnection({ status });
+
+    render(<BankConnectionsPanel />);
+
+    expect(screen.getByRole("button", { name: "Atualizar Nubank" })).toBeEnabled();
+  });
+
+  it.each(["needs_reconnect", "paused", "connecting"])("nao oferece atualizar conexao %s", (status) => {
+    withConnection({ status });
+
+    render(<BankConnectionsPanel />);
+
+    expect(screen.queryByRole("button", { name: "Atualizar Nubank" })).not.toBeInTheDocument();
+  });
+
+  it("mostra atualizando e bloqueia o botao enquanto a coleta roda", () => {
+    withConnection({ syncing: true });
+
+    render(<BankConnectionsPanel />);
+
+    expect(screen.getByText("Atualizando…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Atualizar Nubank" })).toBeDisabled();
+  });
+
+  it("bloqueia o botao enquanto o pedido esta em voo", () => {
+    mocks.syncPending = true;
+
+    render(<BankConnectionsPanel />);
+
+    expect(screen.getByRole("button", { name: "Atualizar Nubank" })).toBeDisabled();
+  });
+
+  it("pede a atualizacao e avisa que comecou", async () => {
+    mocks.sync.mockResolvedValue({ bankRefresh: "requested" });
+    render(<BankConnectionsPanel />);
+
+    await clickSync();
+
+    expect(mocks.sync).toHaveBeenCalledWith("c-1");
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Atualização iniciada" }));
+  });
+
+  it("avisa quando o banco nao aceita nova coleta agora", async () => {
+    mocks.sync.mockResolvedValue({ bankRefresh: "unavailable" });
+    render(<BankConnectionsPanel />);
+
+    await clickSync();
+
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Atualizando com o que já foi recebido" }));
+  });
+
+  it("informa quanto falta no cooldown", async () => {
+    mocks.sync.mockRejectedValue(
+      new ApiError("x", 429, { code: "OPEN_FINANCE_SYNC_COOLDOWN", retryAfterSeconds: 1250 }),
+    );
+    render(<BankConnectionsPanel />);
+
+    await clickSync();
+
+    expect(mocks.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Atualizado há pouco", description: "Tente novamente em 21 min." }),
+    );
+  });
+
+  it("orienta a reconectar quando o backend exige", async () => {
+    mocks.sync.mockRejectedValue(new ApiError("x", 409, { code: "OPEN_FINANCE_RECONNECT_REQUIRED" }));
+    render(<BankConnectionsPanel />);
+
+    await clickSync();
+
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Reconexão necessária", variant: "destructive" }));
+  });
+
+  it("avisa erro generico", async () => {
+    mocks.sync.mockRejectedValue(new Error("rede"));
+    render(<BankConnectionsPanel />);
+
+    await clickSync();
+
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Erro ao atualizar" }));
   });
 });
 

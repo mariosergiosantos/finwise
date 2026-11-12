@@ -1,10 +1,34 @@
+import { useCallback, useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
 const NOT_FOUND = 404;
 const FORBIDDEN = 403;
+const CONFLICT = 409;
+const TOO_MANY_REQUESTS = 429;
 const CONSENT_REQUIRED_CODE = "OPEN_FINANCE_CONSENT_REQUIRED";
+const SYNC_COOLDOWN_CODE = "OPEN_FINANCE_SYNC_COOLDOWN";
+const SYNC_POLL_MS = 10_000;
+
+/** Famílias de query alimentadas pelos dados que chegam do banco. */
+const BANK_DATA_FAMILIES = [
+  "open-finance",
+  "accounts",
+  "accounts-summary",
+  "transactions",
+  "transactions-summary",
+  "investments",
+  "investments-summary",
+  "financings",
+  "financings-summary",
+  "dashboard",
+  "monthly-stats",
+  "analytics-overview",
+  "financial-rule",
+  "budget-variance",
+  "budget-spending",
+];
 
 export type ConnectionStatus = "connecting" | "active" | "needs_reconnect" | "error" | "paused";
 
@@ -17,7 +41,19 @@ export interface OpenFinanceConnection {
   consentExpiresAt: string | null;
   pausedAt: string | null;
   accountsCount: number;
+  /** Atualização pedida pela pessoa e ainda não concluída. */
+  syncing: boolean;
 }
+
+export interface SyncBankResponse {
+  /** `unavailable`: o banco não aceitou nova coleta agora; relemos o que a Pluggy já tinha. */
+  bankRefresh: "requested" | "unavailable";
+}
+
+export type SyncBankError =
+  | { kind: "cooldown"; retryAfterMinutes: number }
+  | { kind: "reconnect" }
+  | { kind: "other" };
 
 export interface ConnectTokenResponse {
   connectToken: string;
@@ -68,6 +104,8 @@ export function useOpenFinanceConnections() {
     queryFn: () => api.get<OpenFinanceConnection[]>("/open-finance/connections"),
     enabled: !!user,
     retry: (failureCount, error) => !isDisabledError(error) && failureCount < 3,
+    // Só consulta de novo enquanto houver atualização em andamento.
+    refetchInterval: (current) => (current.state.data?.some((connection) => connection.syncing) ? SYNC_POLL_MS : false),
   });
 
   return {
@@ -87,11 +125,51 @@ export function useConnectToken() {
 function useInvalidateBankData() {
   const queryClient = useQueryClient();
 
-  return () => {
-    for (const family of ["open-finance", "accounts", "transactions", "investments", "financings"]) {
+  return useCallback(() => {
+    for (const family of BANK_DATA_FAMILIES) {
       queryClient.invalidateQueries({ queryKey: [family] });
     }
-  };
+  }, [queryClient]);
+}
+
+/** Dispara a atualização no backend; a conclusão chega pela listagem de conexões (`syncing`). */
+export function useSyncBank() {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+
+  return useMutation({
+    mutationFn: (connectionId: string) =>
+      api.post<SyncBankResponse>(`/open-finance/connections/${connectionId}/sync`, {}),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.connections(user?.id) }),
+  });
+}
+
+export function describeSyncError(error: unknown): SyncBankError {
+  if (!(error instanceof ApiError)) return { kind: "other" };
+
+  const body = error.body as { code?: string; retryAfterSeconds?: number } | null;
+
+  if (error.status === TOO_MANY_REQUESTS && body?.code === SYNC_COOLDOWN_CODE) {
+    return { kind: "cooldown", retryAfterMinutes: Math.max(1, Math.ceil((body.retryAfterSeconds ?? 60) / 60)) };
+  }
+
+  if (error.status === CONFLICT) return { kind: "reconnect" };
+
+  return { kind: "other" };
+}
+
+/** Quando uma atualização em andamento termina, recarrega o que veio do banco. */
+export function useRefreshWhenSyncEnds(connections: OpenFinanceConnection[]) {
+  const invalidate = useInvalidateBankData();
+  const syncingIds = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const current = new Set(connections.filter((connection) => connection.syncing).map((connection) => connection.id));
+    const finished = [...syncingIds.current].some((id) => !current.has(id));
+
+    syncingIds.current = current;
+    if (finished) invalidate();
+  }, [connections, invalidate]);
 }
 
 export function useConfirmConnection() {

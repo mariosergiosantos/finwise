@@ -28,7 +28,7 @@ jest.mock('../../lib/prisma', () => ({
 
 import { prisma } from '../../lib/prisma';
 import type { PluggyItem, PluggyTransaction } from '../../lib/pluggy.client';
-import { OpenFinanceSyncService } from './open-finance.sync.service';
+import { OpenFinanceSyncService, SyncPendingError } from './open-finance.sync.service';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
@@ -534,6 +534,70 @@ describe('handleEvent', () => {
     await service.handleEvent(event('item/updated'));
 
     expect(deps.pluggy.getItem).toHaveBeenCalledWith('item-1');
+  });
+
+  describe('item/sync-requested', () => {
+    const requestedAt = new Date('2026-11-06T11:58:00.000Z');
+
+    it('com a coleta concluida, rele o item e marca a sincronizacao', async () => {
+      const { service, deps } = buildService();
+      db.openFinanceConnection.findUnique.mockResolvedValue({ ...connection, syncRequestedAt: requestedAt });
+
+      await service.handleEvent(event('item/sync-requested'));
+
+      expect(deps.pluggy.getItem).toHaveBeenCalledTimes(1);
+      expect(deps.pluggy.listAccounts).toHaveBeenCalledWith('item-1');
+      expect(db.openFinanceConnection.update).toHaveBeenCalledWith({
+        where: { id: 'conn-1' },
+        data: expect.objectContaining({ status: 'active', lastSyncedAt: new Date('2026-11-06T12:00:00.000Z') }),
+      });
+    });
+
+    it.each(['UPDATING', 'LOGIN_IN_PROGRESS'])('com a Pluggy ainda em %s, falha para o inbox reagendar', async (status) => {
+      const { service, deps } = buildService();
+      db.openFinanceConnection.findUnique.mockResolvedValue({ ...connection, syncRequestedAt: requestedAt });
+      deps.pluggy.getItem.mockResolvedValue({ ...item, status });
+
+      await expect(service.handleEvent(event('item/sync-requested'))).rejects.toThrow(SyncPendingError);
+      expect(deps.pluggy.listAccounts).not.toHaveBeenCalled();
+    });
+
+    it('nao rele quando o webhook ja sincronizou depois do pedido', async () => {
+      const { service, deps } = buildService();
+      db.openFinanceConnection.findUnique.mockResolvedValue({
+        ...connection,
+        syncRequestedAt: requestedAt,
+        lastSyncedAt: new Date('2026-11-06T11:59:00.000Z'),
+      });
+
+      await service.handleEvent(event('item/sync-requested'));
+
+      expect(deps.pluggy.getItem).not.toHaveBeenCalled();
+    });
+
+    it('ignora conexao removida ou sem pedido registrado', async () => {
+      const { service, deps } = buildService();
+      db.openFinanceConnection.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...connection, syncRequestedAt: null });
+
+      await service.handleEvent(event('item/sync-requested'));
+      await service.handleEvent(event('item/sync-requested'));
+
+      expect(deps.pluggy.getItem).not.toHaveBeenCalled();
+    });
+
+    it('item com erro de login vai para reconexao, como no webhook', async () => {
+      const { service, deps } = buildService();
+      db.openFinanceConnection.findUnique.mockResolvedValue({ ...connection, syncRequestedAt: requestedAt });
+      deps.pluggy.getItem.mockResolvedValue({ ...item, status: 'LOGIN_ERROR', executionStatus: 'INVALID_CREDENTIALS' });
+
+      await service.handleEvent(event('item/sync-requested'));
+
+      expect(db.openFinanceConnection.update).toHaveBeenCalledWith({
+        where: { id: 'conn-1' },
+        data: { status: 'needs_reconnect', lastErrorCode: 'INVALID_CREDENTIALS' },
+      });
+      expect(deps.pluggy.listAccounts).not.toHaveBeenCalled();
+    });
   });
 
   it('transactions/created rele pela API a partir da data do evento', async () => {

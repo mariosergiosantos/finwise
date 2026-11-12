@@ -165,6 +165,11 @@ export class PluggyClient {
     await this.request(`/items/${itemId}`, { method: 'DELETE', allow404: true });
   }
 
+  /** Pede nova coleta no banco. Assincrono: a Pluggy conclui depois e avisa por `item/updated`. */
+  updateItem(itemId: string): Promise<PluggyItem> {
+    return this.request<PluggyItem>(`/items/${itemId}`, { method: 'PATCH', body: {} });
+  }
+
   async disableAutoSync(itemId: string): Promise<void> {
     await this.request(`/items/${itemId}/disable-auto-sync`, { method: 'PATCH' });
   }

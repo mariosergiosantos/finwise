@@ -6,6 +6,8 @@ jest.mock('../../lib/prisma', () => ({
       findMany: jest.fn(),
       count: jest.fn(),
       upsert: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
       delete: jest.fn(),
     },
     openFinanceWebhookEvent: { create: jest.fn() },
@@ -15,11 +17,14 @@ jest.mock('../../lib/prisma', () => ({
 }));
 
 import { prisma } from '../../lib/prisma';
+import { PluggyApiError } from '../../lib/pluggy.client';
 import { OpenFinanceService } from './open-finance.service';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const connection = { id: 'conn-1', userId: USER_ID, itemId: 'item-1', status: 'active' };
+const NOW = new Date('2026-11-11T12:00:00.000Z');
+const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60 * 1000);
 
 function buildService(extraConnectorIds: number[] = []) {
   const deps = {
@@ -28,6 +33,7 @@ function buildService(extraConnectorIds: number[] = []) {
       listOpenFinanceConnectorIds: jest.fn().mockResolvedValue([601, 612]),
       getItem: jest.fn().mockResolvedValue({ id: 'item-1', clientUserId: USER_ID, connector: { id: 612, name: 'Nubank' } }),
       deleteItem: jest.fn().mockResolvedValue(undefined),
+      updateItem: jest.fn().mockResolvedValue({ id: 'item-1', status: 'UPDATING' }),
     },
     consent: jest.fn().mockResolvedValue({ openFinance: true }),
     gate: { getSubscriptionInfo: jest.fn() },
@@ -36,6 +42,7 @@ function buildService(extraConnectorIds: number[] = []) {
       detachPositions: jest.fn().mockResolvedValue(undefined),
     },
     extraConnectorIds,
+    now: () => NOW,
   };
   deps.gate.getSubscriptionInfo.mockResolvedValue({
     status: 'ACTIVE',
@@ -249,6 +256,152 @@ describe('list', () => {
     expect(row).toMatchObject({ id: 'conn-1', connectorName: 'Nubank', accountsCount: 2 });
     expect(row).not.toHaveProperty('itemId');
     expect(db.openFinanceConnection.findMany.mock.calls[0][0].where).toEqual({ userId: USER_ID, status: { not: 'revoked' } });
+  });
+});
+
+describe('requestSync', () => {
+  beforeEach(() => {
+    db.openFinanceConnection.findFirst.mockResolvedValue({ ...connection, syncRequestedAt: null });
+    db.openFinanceConnection.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  it('pede a coleta na Pluggy e agenda a releitura pelo inbox, sem depender do webhook', async () => {
+    const { service, deps } = buildService();
+
+    await expect(service.requestSync(USER_ID, 'conn-1')).resolves.toEqual({ requested: true, bankRefresh: 'requested' });
+
+    expect(deps.pluggy.updateItem).toHaveBeenCalledWith('item-1');
+    expect(db.openFinanceWebhookEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        event: 'item/sync-requested',
+        itemId: 'item-1',
+        payload: {},
+        nextAttemptAt: new Date(NOW.getTime() + 30_000),
+      }),
+    });
+  });
+
+  it('reserva o cooldown com update condicional, escopado pelo usuario', async () => {
+    const { service } = buildService();
+
+    await service.requestSync(USER_ID, 'conn-1');
+
+    expect(db.openFinanceConnection.findFirst).toHaveBeenCalledWith({ where: { id: 'conn-1', userId: USER_ID } });
+    expect(db.openFinanceConnection.updateMany).toHaveBeenCalledWith({
+      where: { id: 'conn-1', userId: USER_ID, OR: [{ syncRequestedAt: null }, { syncRequestedAt: { lt: minutesAgo(60) } }] },
+      data: { syncRequestedAt: NOW },
+    });
+  });
+
+  it('nao atualiza conexao de outro usuario', async () => {
+    const { service, deps } = buildService();
+    db.openFinanceConnection.findFirst.mockResolvedValue(null);
+
+    await expect(service.requestSync(USER_ID, 'conn-x')).resolves.toEqual({ notFound: true });
+    expect(deps.pluggy.updateItem).not.toHaveBeenCalled();
+  });
+
+  it.each(['needs_reconnect', 'paused', 'connecting'])('pede reconexao para conexao %s', async (status) => {
+    const { service, deps } = buildService();
+    db.openFinanceConnection.findFirst.mockResolvedValue({ ...connection, status, syncRequestedAt: null });
+
+    await expect(service.requestSync(USER_ID, 'conn-1')).resolves.toEqual({ reconnectRequired: true });
+    expect(deps.pluggy.updateItem).not.toHaveBeenCalled();
+  });
+
+  it('aceita conexao com instabilidade', async () => {
+    const { service } = buildService();
+    db.openFinanceConnection.findFirst.mockResolvedValue({ ...connection, status: 'error', syncRequestedAt: null });
+
+    await expect(service.requestSync(USER_ID, 'conn-1')).resolves.toMatchObject({ requested: true });
+  });
+
+  it('exige plano com Open Finance', async () => {
+    const { service, deps } = buildService();
+    deps.gate.getSubscriptionInfo.mockResolvedValue({ status: 'ACTIVE', features: [] });
+
+    await expect(service.requestSync(USER_ID, 'conn-1')).resolves.toEqual({ upgradeRequired: true });
+    expect(deps.pluggy.updateItem).not.toHaveBeenCalled();
+  });
+
+  it('nao coleta sem consentimento vigente', async () => {
+    const { service, deps } = buildService();
+    deps.consent.mockResolvedValue({ openFinance: false });
+
+    await expect(service.requestSync(USER_ID, 'conn-1')).resolves.toEqual({ consentRequired: true });
+    expect(db.openFinanceConnection.updateMany).not.toHaveBeenCalled();
+    expect(deps.pluggy.updateItem).not.toHaveBeenCalled();
+  });
+
+  it('respeita o cooldown e informa quanto falta', async () => {
+    const { service, deps } = buildService();
+    db.openFinanceConnection.findFirst.mockResolvedValue({ ...connection, syncRequestedAt: minutesAgo(20) });
+    db.openFinanceConnection.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.requestSync(USER_ID, 'conn-1')).resolves.toEqual({ tooSoon: true, retryAfterSeconds: 40 * 60 });
+    expect(deps.pluggy.updateItem).not.toHaveBeenCalled();
+    expect(db.openFinanceWebhookEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('em corrida perdida sem pedido anterior lido, ainda devolve espera positiva', async () => {
+    const { service } = buildService();
+    db.openFinanceConnection.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.requestSync(USER_ID, 'conn-1')).resolves.toEqual({ tooSoon: true, retryAfterSeconds: 3600 });
+  });
+
+  it.each([400, 409])('com a Pluggy recusando a coleta (%i), rele o que ja foi coletado na hora', async (status) => {
+    const { service, deps } = buildService();
+    deps.pluggy.updateItem.mockRejectedValue(new PluggyApiError(status, 'PATCH /items/item-1'));
+
+    await expect(service.requestSync(USER_ID, 'conn-1')).resolves.toEqual({ requested: true, bankRefresh: 'unavailable' });
+    expect(db.openFinanceWebhookEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ event: 'item/sync-requested', nextAttemptAt: NOW }),
+    });
+  });
+
+  it('em outra falha da Pluggy, devolve o cooldown e propaga o erro', async () => {
+    const { service, deps } = buildService();
+    db.openFinanceConnection.findFirst.mockResolvedValue({ ...connection, syncRequestedAt: minutesAgo(90) });
+    deps.pluggy.updateItem.mockRejectedValue(new PluggyApiError(500, 'PATCH /items/item-1'));
+
+    await expect(service.requestSync(USER_ID, 'conn-1')).rejects.toThrow('respondeu 500');
+    expect(db.openFinanceConnection.update).toHaveBeenCalledWith({
+      where: { id: 'conn-1' },
+      data: { syncRequestedAt: minutesAgo(90) },
+    });
+    expect(db.openFinanceWebhookEvent.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('list: indicador de atualizacao', () => {
+  const row = (overrides: Record<string, unknown>) => ({
+    id: 'conn-1',
+    connectorName: 'Nubank',
+    status: 'active',
+    lastErrorCode: null,
+    lastSyncedAt: minutesAgo(120),
+    syncRequestedAt: null,
+    consentExpiresAt: null,
+    pausedAt: null,
+    _count: { accounts: 1 },
+    ...overrides,
+  });
+
+  it.each([
+    ['sem pedido', {}, false],
+    ['pedido recente sem coleta concluida', { syncRequestedAt: minutesAgo(2) }, true],
+    ['pedido recente e primeira coleta pendente', { syncRequestedAt: minutesAgo(2), lastSyncedAt: null }, true],
+    ['coleta concluida depois do pedido', { syncRequestedAt: minutesAgo(5), lastSyncedAt: minutesAgo(1) }, false],
+    ['pedido antigo demais', { syncRequestedAt: minutesAgo(16) }, false],
+    ['conexao que passou a exigir reconexao', { syncRequestedAt: minutesAgo(2), status: 'needs_reconnect' }, false],
+  ])('%s', async (_label, overrides, expected) => {
+    const { service } = buildService();
+    db.openFinanceConnection.findMany.mockResolvedValue([row(overrides as Record<string, unknown>)]);
+
+    const [connectionRow] = await service.list(USER_ID);
+
+    expect(connectionRow.syncing).toBe(expected);
   });
 });
 

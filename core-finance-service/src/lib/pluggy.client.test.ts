@@ -172,6 +172,14 @@ describe('PluggyClient', () => {
       expect(initOf(fetchImpl, 1).method).toBe('PATCH');
     });
 
+    it('pede nova coleta do item sem alterar credenciais', async () => {
+      const { client, fetchImpl } = buildClient([json({ apiKey: 'k' }), json({ id: 'item-1', status: 'UPDATING' })]);
+
+      await expect(client.updateItem('item-1')).resolves.toMatchObject({ status: 'UPDATING' });
+      expect(urlOf(fetchImpl, 1)).toBe(`${BASE_URL}/items/item-1`);
+      expect(initOf(fetchImpl, 1)).toMatchObject({ method: 'PATCH', body: '{}' });
+    });
+
     it('lista apenas conectores de Open Finance', async () => {
       const { client, fetchImpl } = buildClient([
         json({ apiKey: 'k' }),

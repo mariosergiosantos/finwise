@@ -1,9 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { type ReactNode } from "react";
 import { renderHook, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError, api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import {
+  describeSyncError,
   isConsentRequiredError,
+  useRefreshWhenSyncEnds,
+  useSyncBank,
   useCardBills,
   useCommitments,
   useConfirmConnection,
@@ -23,13 +28,23 @@ const mockUser = { id: "user-1", email: "test@test.com" };
 const connection = {
   id: "c-1",
   connectorName: "Nubank",
-  status: "active",
+  status: "active" as const,
   lastErrorCode: null,
   lastSyncedAt: "2026-11-06T10:00:00.000Z",
   consentExpiresAt: null,
   pausedAt: null,
   accountsCount: 2,
+  syncing: false,
 };
+
+function wrapperWithClient() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+  return { queryClient, invalidate, wrapper };
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -144,6 +159,77 @@ describe("cartoes", () => {
     renderHook(() => useCommitments(false), { wrapper: createWrapper() });
 
     expect(api.get).not.toHaveBeenCalled();
+  });
+});
+
+describe("atualizar agora", () => {
+  it("pede a atualizacao da conexao e recarrega a lista", async () => {
+    vi.mocked(api.post).mockResolvedValue({ bankRefresh: "requested" });
+    const { invalidate, wrapper } = wrapperWithClient();
+
+    const { result } = renderHook(() => useSyncBank(), { wrapper });
+    await expect(result.current.mutateAsync("c-1")).resolves.toEqual({ bankRefresh: "requested" });
+
+    expect(api.post).toHaveBeenCalledWith("/open-finance/connections/c-1/sync", {});
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["open-finance", "connections", "user-1"] });
+  });
+
+  it("consulta de novo enquanto houver atualizacao em andamento", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(api.get)
+        .mockResolvedValueOnce([{ ...connection, syncing: true }])
+        .mockResolvedValue([{ ...connection, syncing: false }]);
+
+      const { result } = renderHook(() => useOpenFinanceConnections(), { wrapper: createWrapper() });
+      await waitFor(() => expect(result.current.connections[0]?.syncing).toBe(true));
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await waitFor(() => expect(result.current.connections[0]?.syncing).toBe(false));
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(api.get).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("recarrega os dados do banco quando a atualizacao termina", () => {
+    const { invalidate, wrapper } = wrapperWithClient();
+    const { rerender } = renderHook(({ list }) => useRefreshWhenSyncEnds(list), {
+      wrapper,
+      initialProps: { list: [{ ...connection, syncing: true }] },
+    });
+
+    expect(invalidate).not.toHaveBeenCalled();
+
+    rerender({ list: [{ ...connection, syncing: false }] });
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["transactions-summary"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["dashboard"] });
+  });
+
+  it("nao recarrega sem atualizacao concluida", () => {
+    const { invalidate, wrapper } = wrapperWithClient();
+    const { rerender } = renderHook(({ list }) => useRefreshWhenSyncEnds(list), {
+      wrapper,
+      initialProps: { list: [connection] },
+    });
+
+    rerender({ list: [{ ...connection, lastSyncedAt: "2026-11-06T11:00:00.000Z" }] });
+
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new ApiError("x", 429, { code: "OPEN_FINANCE_SYNC_COOLDOWN", retryAfterSeconds: 61 }), { kind: "cooldown", retryAfterMinutes: 2 }],
+    [new ApiError("x", 429, { code: "OPEN_FINANCE_SYNC_COOLDOWN" }), { kind: "cooldown", retryAfterMinutes: 1 }],
+    [new ApiError("x", 429, null), { kind: "other" }],
+    [new ApiError("x", 409, { code: "OPEN_FINANCE_RECONNECT_REQUIRED" }), { kind: "reconnect" }],
+    [new ApiError("x", 500, null), { kind: "other" }],
+    [new Error("rede"), { kind: "other" }],
+  ])("classifica o erro de atualizacao %#", (error, expected) => {
+    expect(describeSyncError(error)).toEqual(expected);
   });
 });
 

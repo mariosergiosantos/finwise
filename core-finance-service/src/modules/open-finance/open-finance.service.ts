@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { resolveAccountBalance } from '../../lib/account-balance';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { prisma } from '../../lib/prisma';
-import type { PluggyClient } from '../../lib/pluggy.client';
+import { PluggyApiError, type PluggyClient } from '../../lib/pluggy.client';
 import {
   countConnections,
   getConnectionAllowance,
@@ -11,7 +11,7 @@ import {
 } from './open-finance.allowance';
 
 type ServiceDeps = {
-  pluggy: Pick<PluggyClient, 'createConnectToken' | 'listOpenFinanceConnectorIds' | 'getItem' | 'deleteItem'>;
+  pluggy: Pick<PluggyClient, 'createConnectToken' | 'listOpenFinanceConnectorIds' | 'getItem' | 'deleteItem' | 'updateItem'>;
   gate: AllowanceGate;
   consent(userId: string): Promise<{ openFinance?: boolean } | null>;
   wealth: {
@@ -19,7 +19,17 @@ type ServiceDeps = {
     detachPositions(userId: string, connectionId: string): Promise<void>;
   };
   extraConnectorIds: number[];
+  now?: () => Date;
 };
+
+const SYNC_COOLDOWN_MS = 60 * 60 * 1000;
+const SYNC_INDICATOR_MS = 15 * 60 * 1000;
+// Tempo para a Pluggy coletar antes da primeira checagem; o backoff do inbox cobre o resto.
+const SYNC_FIRST_CHECK_DELAY_MS = 30 * 1000;
+const SYNCABLE_STATUSES = new Set(['active', 'error']);
+// 400 (pedido recusado) e 409 (frequencia minima da Pluggy): o banco nao e consultado agora,
+// mas o que a Pluggy ja coletou ainda pode ser relido.
+const BANK_REFRESH_REFUSED = new Set([400, 409]);
 
 type Disconnectable = { id: string; userId: string; itemId: string };
 
@@ -30,8 +40,20 @@ export type ConnectTokenResult =
   | { limitReached: true; current: number; limit: number; featureKey: string }
   | { notFound: true };
 
+export type SyncRequestResult =
+  | { requested: true; bankRefresh: 'requested' | 'unavailable' }
+  | { tooSoon: true; retryAfterSeconds: number }
+  | { reconnectRequired: true }
+  | { upgradeRequired: true }
+  | { consentRequired: true }
+  | { notFound: true };
+
 export class OpenFinanceService {
-  constructor(private readonly deps: ServiceDeps) {}
+  private readonly now: () => Date;
+
+  constructor(private readonly deps: ServiceDeps) {
+    this.now = deps.now ?? (() => new Date());
+  }
 
   async createConnectToken(userId: string, connectionId?: string): Promise<ConnectTokenResult> {
     if (connectionId) {
@@ -108,6 +130,67 @@ export class OpenFinanceService {
     return connection;
   }
 
+  /**
+   * Atualizacao pedida pela pessoa. A Pluggy proibe atualizacao em lote e o Open Finance limita
+   * coletas por mes, por isso o cooldown. O resultado chega pelo inbox, com ou sem webhook.
+   */
+  async requestSync(userId: string, connectionId: string): Promise<SyncRequestResult> {
+    const connection = await prisma.openFinanceConnection.findFirst({ where: { id: connectionId, userId } });
+    if (!connection) return { notFound: true };
+    if (!SYNCABLE_STATUSES.has(connection.status)) return { reconnectRequired: true };
+    if ((await getConnectionAllowance(this.deps.gate, userId)) === undefined) return { upgradeRequired: true };
+    if (!(await this.hasConsent(userId))) return { consentRequired: true };
+
+    const now = this.now();
+    const cutoff = new Date(now.getTime() - SYNC_COOLDOWN_MS);
+
+    // Condicional para dois cliques simultaneos nao passarem juntos pelo cooldown.
+    const claimed = await prisma.openFinanceConnection.updateMany({
+      where: { id: connection.id, userId, OR: [{ syncRequestedAt: null }, { syncRequestedAt: { lt: cutoff } }] },
+      data: { syncRequestedAt: now },
+    });
+
+    if (claimed.count === 0) {
+      const requestedAt = connection.syncRequestedAt?.getTime() ?? now.getTime();
+      const retryAfterSeconds = Math.max(1, Math.ceil((requestedAt + SYNC_COOLDOWN_MS - now.getTime()) / 1000));
+      return { tooSoon: true, retryAfterSeconds };
+    }
+
+    const bankRefresh = await this.triggerBankRefresh(connection.id, connection.itemId, connection.syncRequestedAt);
+
+    await prisma.openFinanceWebhookEvent.create({
+      data: {
+        eventId: `sync:${randomUUID()}`,
+        event: 'item/sync-requested',
+        itemId: connection.itemId,
+        payload: {},
+        nextAttemptAt: bankRefresh === 'requested' ? new Date(now.getTime() + SYNC_FIRST_CHECK_DELAY_MS) : now,
+      },
+    });
+
+    return { requested: true, bankRefresh };
+  }
+
+  private async triggerBankRefresh(
+    connectionId: string,
+    itemId: string,
+    previousRequestAt: Date | null,
+  ): Promise<'requested' | 'unavailable'> {
+    try {
+      await this.deps.pluggy.updateItem(itemId);
+      return 'requested';
+    } catch (error) {
+      if (error instanceof PluggyApiError && BANK_REFRESH_REFUSED.has(error.status)) return 'unavailable';
+
+      // Falha nossa ou da Pluggy: devolve o cooldown para a pessoa poder tentar de novo.
+      await prisma.openFinanceConnection.update({
+        where: { id: connectionId },
+        data: { syncRequestedAt: previousRequestAt },
+      });
+      throw error;
+    }
+  }
+
   async list(userId: string) {
     const connections = await prisma.openFinanceConnection.findMany({
       where: { userId, status: { not: 'revoked' } },
@@ -124,7 +207,16 @@ export class OpenFinanceService {
       consentExpiresAt: connection.consentExpiresAt,
       pausedAt: connection.pausedAt,
       accountsCount: connection._count.accounts,
+      syncing: this.isSyncing(connection),
     }));
+  }
+
+  /** Pedido ainda sem coleta concluida. Teto de tempo para a UI nao ficar presa se a Pluggy nao responder. */
+  private isSyncing(connection: { status: string; syncRequestedAt: Date | null; lastSyncedAt: Date | null }): boolean {
+    const requestedAt = connection.syncRequestedAt;
+    if (!requestedAt || !SYNCABLE_STATUSES.has(connection.status)) return false;
+    if (connection.lastSyncedAt && connection.lastSyncedAt >= requestedAt) return false;
+    return this.now().getTime() - requestedAt.getTime() < SYNC_INDICATOR_MS;
   }
 
   async remove(userId: string, connectionId: string, keepData: boolean): Promise<{ ok: true } | { notFound: true }> {

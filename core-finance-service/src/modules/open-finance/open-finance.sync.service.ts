@@ -24,6 +24,8 @@ const RECONCILE_BATCH = 100;
 const MAX_AI_TRANSACTIONS_PER_RUN = 30;
 const CONSENT_EXPIRED_CODE = 'CONSENT_EXPIRED';
 const AUTHORIZATION_PENDING_CODE = 'USER_AUTHORIZATION_PENDING';
+/** Coleta ainda rodando na Pluggy: o evento volta ao inbox e e checado de novo. */
+const COLLECTING_STATUSES = new Set(['UPDATING', 'LOGIN_IN_PROGRESS']);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Erros que so se resolvem com a pessoa refazendo a conexao. */
@@ -85,6 +87,13 @@ export type SyncDeps = {
 
 export type InboxEvent = { event: string; itemId: string | null; payload: unknown };
 
+export class SyncPendingError extends Error {
+  constructor() {
+    super('coleta ainda em andamento na Pluggy');
+    this.name = 'SyncPendingError';
+  }
+}
+
 type LocalAccount = { id: string; userId: string };
 type ExistingRow = Prisma.TransactionGetPayload<object>;
 type UpsertOptions = { firstSync: boolean; billIds?: Map<string, string> };
@@ -112,6 +121,8 @@ export class OpenFinanceSyncService {
       case 'item/created':
       case 'item/updated':
         return this.syncItem(itemId);
+      case 'item/sync-requested':
+        return this.completeRequestedSync(itemId);
       case 'item/error':
         return this.handleItemError(itemId);
       case 'item/deleted':
@@ -132,7 +143,23 @@ export class OpenFinanceSyncService {
   }
 
   async syncItem(itemId: string): Promise<void> {
+    await this.syncFromItem(await this.deps.pluggy.getItem(itemId));
+  }
+
+  /** Pedido manual: espera a Pluggy terminar a coleta e entao rele, a menos que o webhook ja tenha feito. */
+  private async completeRequestedSync(itemId: string): Promise<void> {
+    const connection = await prisma.openFinanceConnection.findUnique({ where: { itemId } });
+    if (!connection?.syncRequestedAt) return;
+    if (connection.lastSyncedAt && connection.lastSyncedAt >= connection.syncRequestedAt) return;
+
     const item = await this.deps.pluggy.getItem(itemId);
+    if (COLLECTING_STATUSES.has(item.status)) throw new SyncPendingError();
+
+    await this.syncFromItem(item);
+  }
+
+  private async syncFromItem(item: PluggyItem): Promise<void> {
+    const itemId = item.id;
     const connection = await this.ensureConnection(item);
 
     if (!connection || connection.status === 'revoked') return;

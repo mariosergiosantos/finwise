@@ -22,6 +22,28 @@ Pluggy ── webhook ──> gateway ──> core: valida segredo, grava inbox,
 - A cada 6 horas a reconciliação relê itens sem sincronização há mais de 26 horas e reavalia o
   direito ao plano, porque o fim do trial não gera evento.
 
+### Atualizar agora (botão por conexão)
+
+```text
+POST /open-finance/connections/:id/sync ──> core: cooldown, PATCH /items/{id} na Pluggy,
+                                             grava `item/sync-requested` no inbox (+30s) ──> 202
+worker: item ainda UPDATING/LOGIN_IN_PROGRESS? falha e o backoff reagenda : relê o item (syncItem)
+```
+
+- Ler a API da Pluggy só traz o que ela já coletou; quem busca dado novo no banco é o
+  `PATCH /items/{id}`, que é assíncrono. A Pluggy atualiza sozinha uma vez por dia.
+- Funciona sem webhook: o evento sintético garante a releitura. Se o `item/updated` chegar
+  antes, o evento vira no-op (`lastSyncedAt >= syncRequestedAt`).
+- **Cooldown de 1 hora por conexão** (`syncRequestedAt`, 429 com `Retry-After`). O Open Finance
+  limita coletas por mês por CPF e instituição (ex.: 240 de transações recentes; empréstimos e
+  faturas 1 por dia), e a Pluggy proíbe atualização em lote: o pedido é sempre ação da pessoa.
+- Só `active` e `error`. Em `needs_reconnect`/`paused`/`connecting` a resposta é 409 e a tela
+  oferece "Reconectar", que passa pelo widget.
+- A Pluggy pode recusar a coleta (409 `CLIENT_IS_UPDATING_BEFORE_ALLOWED_FREQUENCY`, ou 400): a
+  resposta é 202 com `bankRefresh: "unavailable"` e só o que a Pluggy já tinha é relido.
+- `GET /connections` expõe `syncing`; o front consulta a cada 10s enquanto for `true` e, ao
+  terminar, invalida contas, transações, resumos e analytics.
+
 ## Regras que não podem quebrar
 
 - **Reconectar reutiliza o item.** Criar outro consome a cota mensal do Open Finance por CPF e
@@ -61,7 +83,7 @@ Pluggy ── webhook ──> gateway ──> core: valida segredo, grava inbox,
    ```
 
    Sem webhook a primeira carga ainda funciona, porque a confirmação do widget grava um evento no
-   inbox. Atualizações posteriores dependem dele ou da reconciliação.
+   inbox. Atualizações posteriores dependem dele, da reconciliação ou do botão "Atualizar".
 
 ### Sandbox
 

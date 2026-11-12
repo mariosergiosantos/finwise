@@ -4,6 +4,7 @@ const mocks = {
     confirmConnection: jest.fn(),
     list: jest.fn(),
     remove: jest.fn(),
+    requestSync: jest.fn(),
     revokeAllForUser: jest.fn(),
   },
   webhook: { receive: jest.fn() },
@@ -211,6 +212,51 @@ describe('rotas de Open Finance', () => {
       const response = await app.inject({ method: 'DELETE', url: `/open-finance/connections/${CONNECTION_ID}` });
 
       expect(response.statusCode).toBe(404);
+    });
+  });
+
+  describe('POST /connections/:id/sync', () => {
+    const sync = () => app.inject({ method: 'POST', url: `/open-finance/connections/${CONNECTION_ID}/sync` });
+
+    it('responde 202 e informa se o banco foi consultado', async () => {
+      mocks.service.requestSync.mockResolvedValue({ requested: true, bankRefresh: 'requested' });
+
+      const response = await sync();
+
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toEqual({ bankRefresh: 'requested' });
+      expect(mocks.service.requestSync).toHaveBeenCalledWith(USER_ID, CONNECTION_ID);
+    });
+
+    it('responde 429 com Retry-After durante o cooldown', async () => {
+      mocks.service.requestSync.mockResolvedValue({ tooSoon: true, retryAfterSeconds: 1200 });
+
+      const response = await sync();
+
+      expect(response.statusCode).toBe(429);
+      expect(response.headers['retry-after']).toBe('1200');
+      expect(response.json()).toMatchObject({ code: 'OPEN_FINANCE_SYNC_COOLDOWN', retryAfterSeconds: 1200 });
+    });
+
+    it.each([
+      [{ notFound: true }, 404, undefined],
+      [{ reconnectRequired: true }, 409, 'OPEN_FINANCE_RECONNECT_REQUIRED'],
+      [{ upgradeRequired: true }, 402, undefined],
+      [{ consentRequired: true }, 403, 'OPEN_FINANCE_CONSENT_REQUIRED'],
+    ])('traduz %o para %i', async (result, status, code) => {
+      mocks.service.requestSync.mockResolvedValue(result);
+
+      const response = await sync();
+
+      expect(response.statusCode).toBe(status);
+      if (code) expect(response.json()).toMatchObject({ code });
+    });
+
+    it('recusa id invalido', async () => {
+      const response = await app.inject({ method: 'POST', url: '/open-finance/connections/nao-uuid/sync' });
+
+      expect(response.statusCode).toBe(400);
+      expect(mocks.service.requestSync).not.toHaveBeenCalled();
     });
   });
 

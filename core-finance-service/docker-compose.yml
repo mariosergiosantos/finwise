@@ -30,6 +30,15 @@ services:
       OLLAMA_HOST: http://host.docker.internal:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3}
       AI_PROVIDERS: ${AI_PROVIDERS:-gemini,ollama}
+      # Open Finance (Pluggy): desligado por padrao, como no compose de producao.
+      OPEN_FINANCE_ENABLED: ${OPEN_FINANCE_ENABLED:-false}
+      PLUGGY_BASE_URL: ${PLUGGY_BASE_URL:-https://api.pluggy.ai}
+      PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
+      PLUGGY_CLIENT_SECRET: ${PLUGGY_CLIENT_SECRET:-}
+      PLUGGY_WEBHOOK_SECRET: ${PLUGGY_WEBHOOK_SECRET:-}
+      PLUGGY_WEBHOOK_SECRET_PREVIOUS: ${PLUGGY_WEBHOOK_SECRET_PREVIOUS:-}
+      OPEN_FINANCE_EXTRA_CONNECTOR_IDS: ${OPEN_FINANCE_EXTRA_CONNECTOR_IDS:-}
+      WEALTH_SERVICE_URL: http://wealth-service:3005
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

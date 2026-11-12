@@ -1,0 +1,679 @@
+jest.mock('../../lib/prisma', () => ({
+  prisma: {
+    openFinanceConnection: {
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+      count: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    openFinanceTombstone: {
+      findMany: jest.fn(),
+      create: jest.fn(),
+      delete: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+    openFinanceWebhookEvent: { deleteMany: jest.fn() },
+    institution: { upsert: jest.fn() },
+    account: { upsert: jest.fn(), findUnique: jest.fn() },
+    creditCardBill: { upsert: jest.fn() },
+    transaction: {
+      findMany: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+  },
+}));
+
+import { prisma } from '../../lib/prisma';
+import type { PluggyItem, PluggyTransaction } from '../../lib/pluggy.client';
+import { OpenFinanceSyncService } from './open-finance.sync.service';
+
+const USER_ID = '11111111-1111-4111-8111-111111111111';
+const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+
+const categories = [
+  { id: 'alimentacao', name: 'Alimentação', parent_id: null },
+  { id: 'supermercado', name: 'Supermercado', parent_id: 'alimentacao' },
+];
+
+const item: PluggyItem = {
+  id: 'item-1',
+  status: 'UPDATED',
+  executionStatus: 'SUCCESS',
+  clientUserId: USER_ID,
+  connector: { id: 612, name: 'Nubank', primaryColor: '820AD1' },
+  consentExpiresAt: null,
+};
+
+const pluggyTx = (overrides: Partial<PluggyTransaction> = {}): PluggyTransaction => ({
+  id: 'tx-1',
+  accountId: 'p-acc',
+  description: 'Supermercado',
+  amount: 75,
+  date: '2026-10-10T00:00:00.000Z',
+  type: 'DEBIT',
+  status: 'POSTED',
+  categoryId: '10000000',
+  providerId: 'prov-1',
+  ...overrides,
+});
+
+const connection = {
+  id: 'conn-1',
+  userId: USER_ID,
+  itemId: 'item-1',
+  status: 'active',
+  lastSyncedAt: new Date('2026-11-01T00:00:00.000Z'),
+};
+
+function buildService(overrides: Record<string, unknown> = {}) {
+  const deps = {
+    pluggy: {
+      getItem: jest.fn().mockResolvedValue(item),
+      listAccounts: jest.fn().mockResolvedValue([]),
+      listBills: jest.fn().mockResolvedValue([]),
+      listTransactions: jest.fn().mockResolvedValue([]),
+      listTransactionsByIds: jest.fn().mockResolvedValue([]),
+      listInvestments: jest.fn().mockResolvedValue([]),
+      listLoans: jest.fn().mockResolvedValue([]),
+      disableAutoSync: jest.fn().mockResolvedValue(undefined),
+      deleteItem: jest.fn().mockResolvedValue(undefined),
+    },
+    consent: jest.fn().mockResolvedValue({ openFinance: true }),
+    wealth: { syncPositions: jest.fn().mockResolvedValue(undefined) },
+    gate: {
+      getFeatureLimit: jest.fn().mockResolvedValue(3),
+      hasFeatureAccess: jest.fn().mockResolvedValue(true),
+      getSubscriptionInfo: jest.fn().mockResolvedValue({
+        status: 'ACTIVE',
+        features: [{ featureKey: 'open_finance_connections', limit: 3 }],
+      }),
+    },
+    categories: { findAll: jest.fn().mockResolvedValue(categories) },
+    ai: { categorize: jest.fn().mockResolvedValue([]) },
+    budgetAlerts: { checkBulk: jest.fn().mockResolvedValue(undefined) },
+    notify: jest.fn().mockResolvedValue(undefined),
+    now: () => new Date('2026-11-06T12:00:00.000Z'),
+    ...overrides,
+  };
+  return { service: new OpenFinanceSyncService(deps as never), deps };
+}
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  db.transaction.findMany.mockResolvedValue([]);
+  db.transaction.create.mockImplementation(async ({ data }) => ({ id: `local-${data.externalId}`, ...data }));
+  db.openFinanceTombstone.findMany.mockResolvedValue([]);
+  db.openFinanceConnection.findUnique.mockResolvedValue(connection);
+  db.openFinanceConnection.count.mockResolvedValue(0);
+  db.institution.upsert.mockResolvedValue({ id: 'inst-1' });
+  db.account.upsert.mockResolvedValue({ id: 'acc-1', type: 'checking' });
+  db.account.findUnique.mockResolvedValue({ id: 'acc-1', userId: USER_ID });
+  db.openFinanceConnection.update.mockResolvedValue(connection);
+});
+
+describe('upsertTransactions', () => {
+  const account = { id: 'acc-1', userId: USER_ID };
+
+  it('cria transacao nova com origem e categoria mapeada', async () => {
+    const { service } = buildService();
+
+    await service.upsertTransactions(account, [pluggyTx()], { firstSync: true });
+
+    expect(db.transaction.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: USER_ID,
+        accountId: 'acc-1',
+        source: 'open_finance',
+        externalId: 'tx-1',
+        categoryId: 'alimentacao',
+        subCategoryId: 'supermercado',
+      }),
+    });
+  });
+
+  it('webhook repetido atualiza a mesma linha em vez de duplicar', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockResolvedValue([
+      { id: 'local-1', externalId: 'tx-1', externalProviderId: 'prov-1', fingerprint: 'f', categoryId: 'alimentacao' },
+    ]);
+
+    await service.upsertTransactions(account, [pluggyTx()], { firstSync: false });
+
+    expect(db.transaction.create).not.toHaveBeenCalled();
+    expect(db.transaction.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('atualiza PENDING para confirmed na mesma linha', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockResolvedValue([
+      { id: 'local-1', externalId: 'tx-1', externalProviderId: 'prov-1', status: 'pending', categoryId: 'alimentacao' },
+    ]);
+
+    await service.upsertTransactions(account, [pluggyTx({ status: 'POSTED' })], { firstSync: false });
+
+    expect(db.transaction.update).toHaveBeenCalledWith({
+      where: { id: 'local-1' },
+      data: expect.objectContaining({ status: 'confirmed' }),
+    });
+  });
+
+  it('reconhece a transacao pelo providerId quando o id da Pluggy muda', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockResolvedValue([
+      { id: 'local-1', externalId: 'tx-antigo', externalProviderId: 'prov-1', categoryId: 'escolhida' },
+    ]);
+
+    await service.upsertTransactions(account, [pluggyTx({ id: 'tx-novo' })], { firstSync: false });
+
+    expect(db.transaction.create).not.toHaveBeenCalled();
+    const { data } = db.transaction.update.mock.calls[0][0];
+    expect(data.externalId).toBe('tx-novo');
+    expect(data).not.toHaveProperty('categoryId');
+  });
+
+  it('reconhece pelo fingerprint quando nao ha providerId', async () => {
+    const { service } = buildService();
+    const { buildFingerprint } = jest.requireActual('./open-finance.mappers');
+    const tx = pluggyTx({ id: 'tx-novo', providerId: null });
+    db.transaction.findMany.mockResolvedValue([
+      { id: 'local-1', externalId: 'tx-antigo', externalProviderId: null, fingerprint: buildFingerprint(tx), categoryId: 'x' },
+    ]);
+
+    await service.upsertTransactions(account, [tx], { firstSync: false });
+
+    expect(db.transaction.create).not.toHaveBeenCalled();
+    expect(db.transaction.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('nao casa duas compras identicas na mesma linha existente', async () => {
+    const { service } = buildService();
+    const { buildFingerprint } = jest.requireActual('./open-finance.mappers');
+    const first = pluggyTx({ id: 'a', providerId: null });
+    const second = pluggyTx({ id: 'b', providerId: null });
+    db.transaction.findMany.mockResolvedValue([
+      { id: 'local-1', externalId: 'antigo', externalProviderId: null, fingerprint: buildFingerprint(first), categoryId: 'x' },
+    ]);
+
+    await service.upsertTransactions(account, [first, second], { firstSync: false });
+
+    expect(db.transaction.update).toHaveBeenCalledTimes(1);
+    expect(db.transaction.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('nao sobrescreve categoria escolhida pelo usuario', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockResolvedValue([
+      { id: 'local-1', externalId: 'tx-1', categoryId: null, categoryLockedAt: new Date() },
+    ]);
+
+    await service.upsertTransactions(account, [pluggyTx()], { firstSync: false });
+
+    expect(db.transaction.update.mock.calls[0][0].data).not.toHaveProperty('categoryId');
+  });
+
+  it('preenche categoria em linha existente ainda sem categoria', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockResolvedValue([{ id: 'local-1', externalId: 'tx-1', categoryId: null, categoryLockedAt: null }]);
+
+    await service.upsertTransactions(account, [pluggyTx()], { firstSync: false });
+
+    expect(db.transaction.update.mock.calls[0][0].data).toMatchObject({ categoryId: 'alimentacao' });
+  });
+
+  it('preserva correcao de excludedFromTotals feita pelo usuario', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockResolvedValue([{ id: 'local-1', externalId: 'tx-1', categoryId: 'x', excludedFromTotals: false }]);
+
+    await service.upsertTransactions(account, [pluggyTx({ operationType: 'PAGAMENTO_FATURA' })], { firstSync: false });
+
+    expect(db.transaction.update.mock.calls[0][0].data).not.toHaveProperty('excludedFromTotals');
+  });
+
+  it('restaura a categoria do tombstone quando a linha volta com id novo', async () => {
+    const { service } = buildService();
+    const lockedAt = new Date('2026-10-01');
+    db.openFinanceTombstone.findMany.mockResolvedValue([
+      { id: 'tomb-1', providerId: 'prov-1', fingerprint: 'x', categoryId: 'escolhida', subCategoryId: 'sub', categoryLockedAt: lockedAt },
+    ]);
+
+    await service.upsertTransactions(account, [pluggyTx({ id: 'tx-novo' })], { firstSync: false });
+
+    expect(db.transaction.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ categoryId: 'escolhida', subCategoryId: 'sub', categoryLockedAt: lockedAt }),
+    });
+    expect(db.openFinanceTombstone.delete).toHaveBeenCalledWith({ where: { id: 'tomb-1' } });
+  });
+
+  it('nao procura tombstones na primeira sincronizacao', async () => {
+    const { service } = buildService();
+
+    await service.upsertTransactions(account, [pluggyTx()], { firstSync: true });
+
+    expect(db.openFinanceTombstone.findMany).not.toHaveBeenCalled();
+  });
+
+  it('usa a IA so para o que ficou sem categoria', async () => {
+    const { service, deps } = buildService();
+    deps.ai.categorize.mockResolvedValue([{ description: 'Loja', amount: 10, categoryId: 'alimentacao', subCategoryId: 'supermercado', categoryName: 'A', confidence: 0.9 }]);
+
+    await service.upsertTransactions(
+      account,
+      [pluggyTx(), pluggyTx({ id: 'tx-2', providerId: 'p2', description: 'Loja', amount: 10, categoryId: null })],
+      { firstSync: false },
+    );
+
+    expect(deps.ai.categorize.mock.calls[0][1]).toHaveLength(1);
+    expect(db.transaction.update).toHaveBeenCalledWith({
+      where: { id: 'local-tx-2' },
+      data: { categoryId: 'alimentacao', subCategoryId: 'supermercado' },
+    });
+  });
+
+  it('nao chama a IA sem a feature', async () => {
+    const { service, deps } = buildService();
+    deps.gate.hasFeatureAccess.mockResolvedValue(false);
+
+    await service.upsertTransactions(account, [pluggyTx({ categoryId: null })], { firstSync: false });
+
+    expect(deps.ai.categorize).not.toHaveBeenCalled();
+  });
+
+  it('segue sem categoria quando a IA falha', async () => {
+    const { service, deps } = buildService();
+    deps.ai.categorize.mockRejectedValue(new Error('fora do ar'));
+
+    await expect(
+      service.upsertTransactions(account, [pluggyTx({ categoryId: null })], { firstSync: false }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('nao dispara alerta de orcamento no historico da primeira sincronizacao', async () => {
+    const { service, deps } = buildService();
+
+    await service.upsertTransactions(account, [pluggyTx()], { firstSync: true });
+
+    expect(deps.budgetAlerts.checkBulk).not.toHaveBeenCalled();
+  });
+
+  it('dispara alerta so para despesa nova que conta nos totais', async () => {
+    const { service, deps } = buildService();
+
+    await service.upsertTransactions(
+      account,
+      [pluggyTx(), pluggyTx({ id: 'fatura', providerId: 'p9', operationType: 'PAGAMENTO_FATURA' })],
+      { firstSync: false },
+    );
+
+    expect(deps.budgetAlerts.checkBulk.mock.calls[0][1]).toHaveLength(1);
+  });
+});
+
+describe('removeTransactions', () => {
+  it('guarda tombstone com a categoria e apaga as linhas', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockResolvedValue([
+      { id: 'local-1', accountId: 'acc-1', externalProviderId: 'prov-1', fingerprint: 'f', categoryId: 'c', subCategoryId: 's', categoryLockedAt: null },
+    ]);
+
+    await service.removeTransactions(USER_ID, ['tx-1']);
+
+    expect(db.openFinanceTombstone.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ accountId: 'acc-1', providerId: 'prov-1', fingerprint: 'f', categoryId: 'c' }),
+    });
+    expect(db.transaction.deleteMany).toHaveBeenCalledWith({
+      where: { userId: USER_ID, source: 'open_finance', externalId: { in: ['tx-1'] } },
+    });
+  });
+
+  it('e idempotente para ids ja removidos', async () => {
+    const { service } = buildService();
+
+    await expect(service.removeTransactions(USER_ID, ['nao-existe'])).resolves.toBeUndefined();
+    expect(db.openFinanceTombstone.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('syncItem', () => {
+  it('sincroniza contas, transacoes e posicoes e marca a conexao como ativa', async () => {
+    const { service, deps } = buildService();
+    deps.pluggy.listAccounts.mockResolvedValue([{ id: 'p-acc', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta', balance: 10 }]);
+    deps.pluggy.listInvestments.mockResolvedValue([{ id: 'inv-1' }]);
+    deps.pluggy.listLoans.mockResolvedValue([{ id: 'loan-1' }]);
+
+    await service.syncItem('item-1');
+
+    expect(db.institution.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId_name: { userId: USER_ID, name: 'Nubank' } },
+    }));
+    expect(db.account.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { externalId: 'p-acc' },
+      create: expect.objectContaining({ userId: USER_ID, connectionId: 'conn-1', sharedWithFamily: false }),
+    }));
+    expect(deps.wealth.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Nubank', [{ id: 'inv-1' }], [{ id: 'loan-1' }]);
+    expect(db.openFinanceConnection.update).toHaveBeenCalledWith({
+      where: { id: 'conn-1' },
+      data: expect.objectContaining({ status: 'active', lastErrorCode: null, pausedAt: null, lastSyncedAt: expect.any(Date) }),
+    });
+  });
+
+  it('busca o historico completo na primeira sincronizacao', async () => {
+    const { service, deps } = buildService();
+    db.openFinanceConnection.findUnique.mockResolvedValue({ ...connection, lastSyncedAt: null });
+    deps.pluggy.listAccounts.mockResolvedValue([{ id: 'p-acc', subtype: 'CHECKING_ACCOUNT', name: 'C', balance: 1 }]);
+
+    await service.syncItem('item-1');
+
+    expect(deps.pluggy.listTransactions).toHaveBeenCalledWith('p-acc', {});
+  });
+
+  it('reabre 7 dias antes da ultima sincronizacao nas seguintes', async () => {
+    const { service, deps } = buildService();
+    deps.pluggy.listAccounts.mockResolvedValue([{ id: 'p-acc', subtype: 'CHECKING_ACCOUNT', name: 'C', balance: 1 }]);
+
+    await service.syncItem('item-1');
+
+    expect(deps.pluggy.listTransactions).toHaveBeenCalledWith('p-acc', { dateFrom: '2026-10-25' });
+  });
+
+  it('sincroniza faturas e liga as transacoes a elas no cartao', async () => {
+    const { service, deps } = buildService();
+    db.account.upsert.mockResolvedValue({ id: 'acc-1', type: 'credit_card' });
+    db.creditCardBill.upsert.mockResolvedValue({ id: 'bill-local', externalId: 'bill-1' });
+    deps.pluggy.listAccounts.mockResolvedValue([{ id: 'p-acc', type: 'CREDIT', subtype: 'CREDIT_CARD', name: 'Visa', balance: 1 }]);
+    deps.pluggy.listBills.mockResolvedValue([{ id: 'bill-1', dueDate: '2026-11-15T00:00:00.000Z', totalAmount: 100 }]);
+    deps.pluggy.listTransactions.mockResolvedValue([pluggyTx({ creditCardMetadata: { billId: 'bill-1' } })]);
+
+    await service.syncItem('item-1');
+
+    expect(db.creditCardBill.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { externalId: 'bill-1' } }));
+    expect(db.transaction.create.mock.calls[0][0].data.billId).toBe('bill-local');
+  });
+
+  it('nao busca faturas em conta corrente', async () => {
+    const { service, deps } = buildService();
+    deps.pluggy.listAccounts.mockResolvedValue([{ id: 'p-acc', subtype: 'CHECKING_ACCOUNT', name: 'C', balance: 1 }]);
+
+    await service.syncItem('item-1');
+
+    expect(deps.pluggy.listBills).not.toHaveBeenCalled();
+  });
+
+  it('cria a conexao pelo clientUserId quando o webhook chega antes do onSuccess', async () => {
+    const { service } = buildService();
+    db.openFinanceConnection.findUnique.mockResolvedValue(null);
+    db.openFinanceConnection.create.mockResolvedValue({ ...connection, lastSyncedAt: null });
+
+    await service.syncItem('item-1');
+
+    expect(db.openFinanceConnection.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ itemId: 'item-1', userId: USER_ID, connectorId: 612, connectorName: 'Nubank' }),
+    });
+  });
+
+  it('apaga o item criado alem do limite do plano, sem registrar a conexao', async () => {
+    const { service, deps } = buildService();
+    db.openFinanceConnection.findUnique.mockResolvedValue(null);
+    db.openFinanceConnection.count.mockResolvedValue(3);
+
+    await service.syncItem('item-1');
+
+    expect(deps.pluggy.deleteItem).toHaveBeenCalledWith('item-1');
+    expect(db.openFinanceConnection.create).not.toHaveBeenCalled();
+    expect(deps.pluggy.listAccounts).not.toHaveBeenCalled();
+  });
+
+  it('nao apaga item de quem esta dentro do limite', async () => {
+    const { service, deps } = buildService();
+    db.openFinanceConnection.findUnique.mockResolvedValue(null);
+    db.openFinanceConnection.create.mockResolvedValue({ ...connection, lastSyncedAt: null });
+    db.openFinanceConnection.count.mockResolvedValue(2);
+
+    await service.syncItem('item-1');
+
+    expect(deps.pluggy.deleteItem).not.toHaveBeenCalled();
+  });
+
+  it('para de coletar quando o consentimento foi retirado', async () => {
+    const { service, deps } = buildService();
+    deps.consent.mockResolvedValue({ openFinance: false });
+
+    await service.syncItem('item-1');
+
+    expect(deps.pluggy.listAccounts).not.toHaveBeenCalled();
+    expect(deps.wealth.syncPositions).not.toHaveBeenCalled();
+    expect(deps.pluggy.disableAutoSync).toHaveBeenCalledWith('item-1');
+  });
+
+  it('nao coleta se nao conseguir verificar o consentimento', async () => {
+    const { service, deps } = buildService();
+    deps.consent.mockRejectedValue(new Error('auth fora'));
+
+    await expect(service.syncItem('item-1')).rejects.toThrow('auth fora');
+    expect(deps.pluggy.listAccounts).not.toHaveBeenCalled();
+  });
+
+  it('ignora item sem clientUserId valido', async () => {
+    const { service, deps } = buildService();
+    db.openFinanceConnection.findUnique.mockResolvedValue(null);
+    deps.pluggy.getItem.mockResolvedValue({ ...item, clientUserId: 'nao-e-uuid' });
+
+    await service.syncItem('item-1');
+
+    expect(db.openFinanceConnection.create).not.toHaveBeenCalled();
+    expect(deps.pluggy.listAccounts).not.toHaveBeenCalled();
+  });
+
+  it('nao sincroniza conexao revogada', async () => {
+    const { service, deps } = buildService();
+    db.openFinanceConnection.findUnique.mockResolvedValue({ ...connection, status: 'revoked' });
+
+    await service.syncItem('item-1');
+
+    expect(deps.pluggy.listAccounts).not.toHaveBeenCalled();
+  });
+
+  it('pausa quando o usuario perdeu o direito, sem ler dados', async () => {
+    const { service, deps } = buildService();
+    deps.gate.getFeatureLimit.mockResolvedValue(undefined);
+
+    await service.syncItem('item-1');
+
+    expect(deps.pluggy.disableAutoSync).toHaveBeenCalledWith('item-1');
+    expect(deps.pluggy.listAccounts).not.toHaveBeenCalled();
+    expect(db.openFinanceConnection.update).toHaveBeenCalledWith({
+      where: { id: 'conn-1' },
+      data: expect.objectContaining({ status: 'paused', pausedAt: expect.any(Date) }),
+    });
+  });
+
+  it('propaga falha do billing para o evento ser reprocessado', async () => {
+    const { service, deps } = buildService();
+    deps.gate.getFeatureLimit.mockRejectedValue(new Error('billing fora'));
+
+    await expect(service.syncItem('item-1')).rejects.toThrow('billing fora');
+    expect(deps.pluggy.disableAutoSync).not.toHaveBeenCalled();
+  });
+
+  it('pede reconexao quando o consentimento expirou', async () => {
+    const { service, deps } = buildService();
+    deps.pluggy.getItem.mockResolvedValue({ ...item, consentExpiresAt: '2026-11-01T00:00:00.000Z' });
+
+    await service.syncItem('item-1');
+
+    expect(deps.pluggy.listAccounts).not.toHaveBeenCalled();
+    expect(db.openFinanceConnection.update).toHaveBeenCalledWith({
+      where: { id: 'conn-1' },
+      data: expect.objectContaining({ status: 'needs_reconnect' }),
+    });
+    expect(deps.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('pede reconexao com item em LOGIN_ERROR', async () => {
+    const { service, deps } = buildService();
+    deps.pluggy.getItem.mockResolvedValue({ ...item, status: 'LOGIN_ERROR', executionStatus: 'INVALID_CREDENTIALS' });
+
+    await service.syncItem('item-1');
+
+    expect(db.openFinanceConnection.update.mock.calls[0][0].data).toMatchObject({
+      status: 'needs_reconnect',
+      lastErrorCode: 'INVALID_CREDENTIALS',
+    });
+  });
+});
+
+describe('handleEvent', () => {
+  const event = (name: string, payload: Record<string, unknown> = {}) => ({ event: name, itemId: 'item-1', payload });
+
+  it('item/updated sincroniza o item', async () => {
+    const { service, deps } = buildService();
+
+    await service.handleEvent(event('item/updated'));
+
+    expect(deps.pluggy.getItem).toHaveBeenCalledWith('item-1');
+  });
+
+  it('transactions/created rele pela API a partir da data do evento', async () => {
+    const { service, deps } = buildService();
+    db.account.findUnique.mockResolvedValue({ id: 'acc-1', userId: USER_ID });
+    deps.pluggy.listTransactions.mockResolvedValue([pluggyTx()]);
+
+    await service.handleEvent(event('transactions/created', { accountId: 'p-acc', transactionsCreatedAtFrom: '2026-11-05T00:00:00.000Z' }));
+
+    expect(deps.pluggy.listTransactions).toHaveBeenCalledWith('p-acc', { createdAtFrom: '2026-11-05T00:00:00.000Z' });
+    expect(db.transaction.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('transactions/updated rele os ids informados', async () => {
+    const { service, deps } = buildService();
+
+    await service.handleEvent(event('transactions/updated', { accountId: 'p-acc', transactionIds: ['tx-1'] }));
+
+    expect(deps.pluggy.listTransactionsByIds).toHaveBeenCalledWith('p-acc', ['tx-1']);
+  });
+
+  it('webhook de transacao nao grava nada sem consentimento', async () => {
+    const { service, deps } = buildService();
+    deps.consent.mockResolvedValue({ openFinance: false });
+    deps.pluggy.listTransactions.mockResolvedValue([pluggyTx()]);
+
+    await service.handleEvent(event('transactions/created', { accountId: 'p-acc', transactionsCreatedAtFrom: 'x' }));
+
+    expect(db.transaction.create).not.toHaveBeenCalled();
+    expect(deps.pluggy.listTransactions).not.toHaveBeenCalled();
+  });
+
+  it('transacao de conta ainda desconhecida sincroniza o item inteiro', async () => {
+    const { service, deps } = buildService();
+    db.account.findUnique.mockResolvedValue(null);
+
+    await service.handleEvent(event('transactions/updated', { accountId: 'p-acc', transactionIds: ['tx-1'] }));
+
+    expect(deps.pluggy.getItem).toHaveBeenCalledWith('item-1');
+    expect(deps.pluggy.listTransactionsByIds).not.toHaveBeenCalled();
+  });
+
+  it('transactions/deleted remove pelo dono da conexao', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockResolvedValue([{ id: 'local-1', accountId: 'acc-1' }]);
+
+    await service.handleEvent(event('transactions/deleted', { transactionIds: ['tx-1'] }));
+
+    expect(db.transaction.deleteMany).toHaveBeenCalledWith({
+      where: { userId: USER_ID, source: 'open_finance', externalId: { in: ['tx-1'] } },
+    });
+  });
+
+  it('item/error de credencial pede reconexao e avisa uma vez', async () => {
+    const { service, deps } = buildService();
+    deps.pluggy.getItem.mockResolvedValue({ ...item, status: 'LOGIN_ERROR', executionStatus: 'INVALID_CREDENTIALS', error: { code: 'INVALID_CREDENTIALS', message: 'x' } });
+
+    await service.handleEvent(event('item/error'));
+    db.openFinanceConnection.findUnique.mockResolvedValue({ ...connection, status: 'needs_reconnect' });
+    await service.handleEvent(event('item/error'));
+
+    expect(deps.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('USER_AUTHORIZATION_PENDING nao e erro', async () => {
+    const { service, deps } = buildService();
+    deps.pluggy.getItem.mockResolvedValue({ ...item, executionStatus: 'USER_AUTHORIZATION_PENDING', error: { code: 'USER_AUTHORIZATION_PENDING', message: 'x' } });
+
+    await service.handleEvent(event('item/error'));
+
+    expect(db.openFinanceConnection.update).not.toHaveBeenCalled();
+    expect(deps.notify).not.toHaveBeenCalled();
+  });
+
+  it('erro temporario marca a conexao sem pedir reconexao', async () => {
+    const { service, deps } = buildService();
+    deps.pluggy.getItem.mockResolvedValue({ ...item, status: 'OUTDATED', executionStatus: 'SITE_NOT_AVAILABLE' });
+
+    await service.handleEvent(event('item/error'));
+
+    expect(db.openFinanceConnection.update.mock.calls[0][0].data).toMatchObject({ status: 'error', lastErrorCode: 'SITE_NOT_AVAILABLE' });
+    expect(deps.notify).not.toHaveBeenCalled();
+  });
+
+  it('item/error sem objeto error usa o executionStatus do item', async () => {
+    const { service, deps } = buildService();
+    deps.pluggy.getItem.mockResolvedValue({ ...item, error: null, executionStatus: 'MERGE_ERROR' });
+
+    await service.handleEvent(event('item/error'));
+
+    expect(db.openFinanceConnection.update.mock.calls[0][0].data).toMatchObject({ lastErrorCode: 'MERGE_ERROR' });
+  });
+
+  it('item/deleted revoga a conexao sem chamar a API', async () => {
+    const { service, deps } = buildService();
+
+    await service.handleEvent(event('item/deleted'));
+
+    expect(deps.pluggy.getItem).not.toHaveBeenCalled();
+    expect(db.openFinanceConnection.update).toHaveBeenCalledWith({ where: { id: 'conn-1' }, data: { status: 'revoked' } });
+  });
+
+  it('ignora eventos sem item conhecido', async () => {
+    const { service } = buildService();
+    db.openFinanceConnection.findUnique.mockResolvedValue(null);
+
+    await expect(service.handleEvent(event('item/deleted'))).resolves.toBeUndefined();
+    await expect(service.handleEvent(event('transactions/deleted', { transactionIds: ['x'] }))).resolves.toBeUndefined();
+  });
+
+  it('ignora evento sem itemId e evento sem interesse', async () => {
+    const { service, deps } = buildService();
+
+    await service.handleEvent({ event: 'item/updated', itemId: null, payload: {} });
+    await service.handleEvent(event('item/login_succeeded'));
+
+    expect(deps.pluggy.getItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('reconcile', () => {
+  it('rele conexoes paradas ha mais de 26 horas e isola falhas', async () => {
+    const { service, deps } = buildService();
+    db.openFinanceConnection.findMany.mockResolvedValue([{ itemId: 'falha' }, { itemId: 'item-1' }]);
+    deps.pluggy.getItem.mockRejectedValueOnce(new Error('falhou')).mockResolvedValue(item);
+
+    await service.reconcile();
+
+    const where = db.openFinanceConnection.findMany.mock.calls[0][0].where;
+    expect(where.OR[0].lastSyncedAt.lt.toISOString()).toBe('2026-11-05T10:00:00.000Z');
+    expect(deps.pluggy.getItem).toHaveBeenCalledTimes(2);
+  });
+
+  it('limpa tombstones e eventos antigos', async () => {
+    const { service } = buildService();
+    db.openFinanceConnection.findMany.mockResolvedValue([]);
+
+    await service.reconcile();
+
+    expect(db.openFinanceTombstone.deleteMany.mock.calls[0][0].where.deletedAt.lt.toISOString()).toBe('2026-10-07T12:00:00.000Z');
+    expect(db.openFinanceWebhookEvent.deleteMany).toHaveBeenCalledTimes(1);
+  });
+});

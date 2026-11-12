@@ -7,6 +7,9 @@ import { useUpsertBudget } from "@/hooks/useBudgets";
 import { useUserCategories, useFlatCategories } from "@/hooks/useUserCategories";
 import { useToast } from "@/hooks/use-toast";
 
+vi.mock("@/hooks/useOpenFinance", () => ({
+  useOpenFinanceConnections: () => ({ enabled: false, connections: [] }),
+}));
 vi.mock("@/hooks/useAccounts", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
   return { ...actual, useCreateAccount: vi.fn(), useAccounts: vi.fn(() => ({ data: [] })), useOwnAccounts: vi.fn(() => ({ data: [] })) };

@@ -27,6 +27,7 @@ import { goalRoutes } from './modules/goals/goal.routes';
 import { categoryRoutes } from './modules/categories/category.routes';
 import { importedFileRoutes } from './modules/imported-files/imported-file.routes';
 import { invoiceRoutes } from './modules/invoices/invoice.routes';
+import { internalOpenFinanceRoutes, openFinanceRoutes } from './modules/open-finance/open-finance.routes';
 import { transactionRoutes } from './modules/transactions/transaction.routes';
 
 export const app = fastify({
@@ -107,6 +108,7 @@ app.register(swagger, {
       { name: 'Budgets', description: 'Gestao de orcamentos' },
       { name: 'Accounts', description: 'Gestao de contas e cartoes' },
       { name: 'Goals', description: 'Gestao de metas financeiras' },
+      { name: 'Open Finance', description: 'Conexoes bancarias via Pluggy' },
       { name: 'Imported Files', description: 'Historico de importacoes financeiras' },
     ],
     components: {
@@ -162,6 +164,12 @@ app.register(invoiceRoutes, { prefix: '/invoices' });
 app.register(analyticsRoutes, { prefix: '/analytics' });
 app.register(internalSyncRoutes, { prefix: '/internal/sync' });
 app.register(internalAdminCategoriesRoutes, { prefix: '/internal/admin/categories' });
+
+// Com a flag desligada as rotas nao existem: o front recebe 404 e nao mostra a funcionalidade.
+if (env.OPEN_FINANCE_ENABLED) {
+  app.register(openFinanceRoutes, { prefix: '/open-finance' });
+  app.register(internalOpenFinanceRoutes, { prefix: '/internal/open-finance' });
+}
 
 app.setErrorHandler((error, _request, reply) => {
   const err = error as any;

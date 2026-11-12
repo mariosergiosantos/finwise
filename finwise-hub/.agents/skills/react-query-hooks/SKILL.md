@@ -39,6 +39,7 @@ Cada arquivo de hook pertence a um único domínio. Um hook **não pode** chamar
 | Onboarding | `useOnboarding.ts` | `/auth/onboarding/*` |
 | Instituições | `useInstitutions.ts` | `/institutions/*` |
 | Família | `useFamily.ts` | `/subscriptions/family*` |
+| Open Finance | `useOpenFinance.ts` | `/open-finance/*` |
 
 **Regra de ouro:** se o hook chama `/categories`, ele pertence a `useUserCategories.ts` — não a `useTransactions.ts` nem a qualquer outro arquivo. Use `useFlatCategories()` de `useUserCategories.ts` em qualquer página que precise de uma lista plana de categorias para dropdowns.
 

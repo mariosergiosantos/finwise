@@ -1,6 +1,7 @@
 import { differenceInDays } from 'date-fns';
 import { Logged } from '../../lib/logger.decorator';
 import type { ContextualLogger } from '../../lib/logger';
+import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
 import { asScope, ownedScopeWhere, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
 import { prisma } from '../../lib/prisma';
 
@@ -54,6 +55,7 @@ export class AnalyticsService {
     const transactions = await prisma.transaction.findMany({
       where: {
         ...transactionScopeWhere(scope),
+        ...COUNTED_IN_TOTALS,
         billingDate: { gte: startDate, lte: endDate },
       },
       select: {
@@ -106,6 +108,7 @@ export class AnalyticsService {
     const transactions = await prisma.transaction.findMany({
       where: {
         ...transactionScopeWhere(asScope(userIdOrScope)),
+        ...COUNTED_IN_TOTALS,
         type: 'expense',
         transactionDate: {
           gte: ninetyDaysAgo,
@@ -191,6 +194,7 @@ export class AnalyticsService {
     const expenses = await prisma.transaction.findMany({
       where: {
         ...transactionScopeWhere(scope),
+        ...COUNTED_IN_TOTALS,
         type: 'expense',
         billingDate: { gte: startDate, lte: endDate },
       },
@@ -226,6 +230,7 @@ export class AnalyticsService {
     const expenses = await prisma.transaction.findMany({
       where: {
         ...transactionScopeWhere(asScope(userIdOrScope)),
+        ...COUNTED_IN_TOTALS,
         type: 'expense',
         billingDate: { gte: startDate, lte: endDate },
       },
@@ -256,6 +261,7 @@ export class AnalyticsService {
       const transactions = await prisma.transaction.findMany({
         where: {
           ...scopeWhere,
+          ...COUNTED_IN_TOTALS,
           billingDate: { gte: startDate, lte: endDate },
         },
         select: { amount: true, type: true },
@@ -288,7 +294,7 @@ export class AnalyticsService {
       this.getSaaSHunter(userId),
       this.getBudgetVariance(userId, month, year),
       prisma.transaction.findMany({
-        where: { userId },
+        where: { userId, ...COUNTED_IN_TOTALS },
         select: {
           description: true,
           amount: true,
@@ -323,7 +329,7 @@ export class AnalyticsService {
 
     const [periodTransactions, rawBudgets, saasAnalysis] = await Promise.all([
       prisma.transaction.findMany({
-        where: { ...transactionScopeWhere(scope), billingDate: { gte: startDate, lte: endDate } },
+        where: { ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS, billingDate: { gte: startDate, lte: endDate } },
         select: {
           amount: true,
           type: true,

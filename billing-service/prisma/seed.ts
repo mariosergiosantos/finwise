@@ -18,6 +18,7 @@ const FEATURE_CATALOG = [
   { id: 'f0000000-0000-4000-8000-000000000007', key: 'accounts_active', label: 'Contas ativas', type: 'LIMIT' as const, unit: 'contas', sortOrder: 7 },
   { id: 'f0000000-0000-4000-8000-000000000008', key: 'goals_active', label: 'Metas ativas', type: 'LIMIT' as const, unit: 'metas', sortOrder: 8 },
   { id: 'f0000000-0000-4000-8000-000000000009', key: 'wealth_management', label: 'Investimentos e financiamentos', type: 'BOOLEAN' as const, unit: null, sortOrder: 9 },
+  { id: 'f0000000-0000-4000-8000-00000000000a', key: 'open_finance_connections', label: 'Conexões bancárias (Open Finance)', type: 'LIMIT' as const, unit: 'conexões', sortOrder: 10 },
 ];
 
 async function seedFeatureCatalog() {
@@ -151,6 +152,7 @@ async function main() {
       { key: 'accounts_active', limit: null },
       { key: 'goals_active', limit: null },
       { key: 'wealth_management', limit: null },
+      { key: 'open_finance_connections', limit: 3 },
     ],
   });
 
@@ -186,6 +188,7 @@ async function main() {
       { key: 'accounts_active', limit: null },
       { key: 'goals_active', limit: null },
       { key: 'wealth_management', limit: null },
+      { key: 'open_finance_connections', limit: 8 },
       { key: 'family_members', limit: 4 },
     ],
   });

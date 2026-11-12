@@ -1,3 +1,4 @@
+import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
 import { Prisma, TransactionStatus, TransactionType } from '@prisma/client';
 import { z } from 'zod';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
@@ -186,7 +187,7 @@ export class TransactionService {
 
   async getAnalytics(userIdOrScope: string | DataScope) {
     const data = await prisma.transaction.findMany({
-      where: transactionScopeWhere(asScope(userIdOrScope)),
+      where: { ...transactionScopeWhere(asScope(userIdOrScope)), ...COUNTED_IN_TOTALS },
       orderBy: { transactionDate: 'desc' },
       take: ANALYTICS_TRANSACTION_LIMIT,
       include: {
@@ -215,7 +216,7 @@ export class TransactionService {
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
     const data = await prisma.transaction.findMany({
-      where: { ...transactionScopeWhere(asScope(userIdOrScope)), transactionDate: { gte: startOfMonth } },
+      where: { ...transactionScopeWhere(asScope(userIdOrScope)), ...COUNTED_IN_TOTALS, transactionDate: { gte: startOfMonth } },
       select: { amount: true, type: true, status: true },
     });
 
@@ -241,7 +242,7 @@ export class TransactionService {
   async summary(userIdOrScope: string | DataScope, filters: z.infer<typeof listTransactionsSchema>) {
     const { category_id, sub_category_id, account_id, status, month, year, search, type } = filters;
 
-    const where: Prisma.TransactionWhereInput = transactionScopeWhere(asScope(userIdOrScope));
+    const where: Prisma.TransactionWhereInput = { ...transactionScopeWhere(asScope(userIdOrScope)), ...COUNTED_IN_TOTALS };
 
     if (year && month) {
       const startDate = new Date(Date.UTC(year, month - 1, 1));
@@ -444,20 +445,26 @@ export class TransactionService {
     const existing = await prisma.transaction.findFirst({ where: { id, userId } });
     if (!existing) return { notFound: true };
 
-    await assertAccountsOwnedBy(userId, [body.accountId]);
+    // Conectada e espelho do banco: so o que e opiniao do usuario pode mudar.
+    const isConnected = existing.source === 'open_finance';
+    const editable = isConnected
+      ? { categoryId: body.categoryId, subCategoryId: body.subCategoryId, excludedFromTotals: body.excludedFromTotals }
+      : body;
 
-    const shouldUpdateCategory = body.categoryId !== undefined || body.subCategoryId !== undefined;
+    await assertAccountsOwnedBy(userId, [editable.accountId]);
+
+    const shouldUpdateCategory = editable.categoryId !== undefined || editable.subCategoryId !== undefined;
     const categoryFields = shouldUpdateCategory
-      ? this.resolveCategoryFields(body, await this.categoryService.findAll(userId))
+      ? this.resolveCategoryFields(editable, await this.categoryService.findAll(userId))
       : undefined;
 
     await this.budgetAlertService.checkUpdate(
       userId,
       {
         categoryId: categoryFields ? categoryFields.categoryId : existing.categoryId,
-        billingDate: body.billingDate !== undefined ? new Date(body.billingDate) : existing.billingDate,
-        amount: body.amount !== undefined ? body.amount : Number(existing.amount),
-        type: body.type ?? existing.type,
+        billingDate: editable.billingDate !== undefined ? new Date(editable.billingDate) : existing.billingDate,
+        amount: editable.amount !== undefined ? editable.amount : Number(existing.amount),
+        type: editable.type ?? existing.type,
       },
       existing.id,
     );
@@ -465,15 +472,17 @@ export class TransactionService {
     const data = await prisma.transaction.update({
       where: { id },
       data: {
-        description: body.description,
-        amount: body.amount,
-        type: body.type,
+        description: editable.description,
+        amount: editable.amount,
+        type: editable.type,
         categoryId: categoryFields?.categoryId,
         subCategoryId: categoryFields?.subCategoryId,
-        transactionDate: body.transactionDate ? new Date(body.transactionDate) : undefined,
-        billingDate: body.billingDate !== undefined ? new Date(body.billingDate) : undefined,
-        status: body.status as TransactionStatus,
-        accountId: body.accountId,
+        transactionDate: editable.transactionDate ? new Date(editable.transactionDate) : undefined,
+        billingDate: editable.billingDate !== undefined ? new Date(editable.billingDate) : undefined,
+        status: editable.status as TransactionStatus,
+        accountId: editable.accountId,
+        excludedFromTotals: editable.excludedFromTotals,
+        categoryLockedAt: isConnected && categoryFields ? new Date() : undefined,
       },
       include: {
         category: { select: { id: true, name: true } },
@@ -489,9 +498,10 @@ export class TransactionService {
     };
   }
 
-  async delete(id: string, userId: string): Promise<{ ok: true } | { notFound: true }> {
+  async delete(id: string, userId: string): Promise<{ ok: true } | { notFound: true } | { readOnly: true }> {
     const existing = await prisma.transaction.findFirst({ where: { id, userId } });
     if (!existing) return { notFound: true };
+    if (existing.source === 'open_finance') return { readOnly: true };
 
     await prisma.transaction.delete({ where: { id } });
     return { ok: true };

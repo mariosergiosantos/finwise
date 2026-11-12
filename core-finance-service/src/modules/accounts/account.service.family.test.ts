@@ -1,6 +1,6 @@
 jest.mock('../../lib/prisma', () => ({
   prisma: {
-    account: { findMany: jest.fn(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
+    account: { findMany: jest.fn(), findUnique: jest.fn(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
     transaction: { findMany: jest.fn() },
   },
 }));

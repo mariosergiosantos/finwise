@@ -22,6 +22,8 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Landmark, PiggyBank, CreditCard, Banknote, Wallet, Plus, Pencil, Trash2, Archive, ArchiveRestore, Building2 } from "lucide-react";
+import { BankConnectionsPanel } from "@/components/open-finance/BankConnectionsPanel";
+import { CardBillsDialog } from "@/components/open-finance/CardBillsDialog";
 import { InstitutionAvatar } from "@/components/institutions/InstitutionAvatar";
 import { InstitutionDialog } from "@/components/institutions/InstitutionDialog";
 import { InstitutionSelect } from "@/components/institutions/InstitutionSelect";
@@ -74,6 +76,7 @@ export default function Accounts() {
 
   const [showForm, setShowForm] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
+  const [billsAccount, setBillsAccount] = useState<Account | null>(null);
   const [formData, setFormData] = useState(emptyForm);
   const [editingInstitution, setEditingInstitution] = useState<Institution | null>(null);
 
@@ -178,6 +181,7 @@ export default function Accounts() {
   return (
     <AppLayout title="Contas" subtitle="Suas instituições, contas e cartões em um só lugar">
       <div className="space-y-6">
+        <BankConnectionsPanel />
         <Card className="animate-fade-in">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between flex-wrap gap-2">
@@ -244,6 +248,7 @@ export default function Accounts() {
               const Icon = typeIcons[account.type] ?? Wallet;
               const balance = balanceByAccountId.get(account.id) ?? account.initialBalance;
               const readOnly = isReadOnly(account.userId);
+              const connected = account.source === "open_finance";
 
               return (
                 <Card key={account.id} className={`animate-fade-in ${account.archivedAt ? "opacity-60" : ""}`}>
@@ -257,6 +262,7 @@ export default function Accounts() {
                           <h3 className="text-sm font-semibold text-foreground">{account.name}</h3>
                           <div className="flex items-center gap-1 flex-wrap">
                             <Badge variant="secondary" className="text-xs">{ACCOUNT_TYPE_LABELS[account.type]}</Badge>
+                            {connected && <Badge variant="outline" className="text-xs">Conectada</Badge>}
                             {account.archivedAt && <Badge variant="outline" className="text-xs">Arquivada</Badge>}
                             {canShare && !readOnly && account.sharedWithFamily && (
                               <Badge variant="outline" className="text-xs">Compartilhada</Badge>
@@ -266,7 +272,7 @@ export default function Accounts() {
                         </div>
                       </div>
                       {!readOnly && <div className="flex gap-1">
-                        <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => openEditForm(account)}>
+                        <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" aria-label="Editar conta" onClick={() => openEditForm(account)}>
                           <Pencil className="h-3 w-3" />
                         </Button>
                         <Button
@@ -277,9 +283,9 @@ export default function Accounts() {
                         >
                           {account.archivedAt ? <ArchiveRestore className="h-3 w-3" /> : <Archive className="h-3 w-3" />}
                         </Button>
-                        <AlertDialog>
+                        {!connected && <AlertDialog>
                           <AlertDialogTrigger asChild>
-                            <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-negative">
+                            <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-negative" aria-label="Excluir conta">
                               <Trash2 className="h-3 w-3" />
                             </Button>
                           </AlertDialogTrigger>
@@ -301,13 +307,18 @@ export default function Accounts() {
                               </AlertDialogAction>
                             </AlertDialogFooter>
                           </AlertDialogContent>
-                        </AlertDialog>
+                        </AlertDialog>}
                       </div>}
                     </div>
 
                     <p className={`text-2xl font-heading font-bold ${balance < 0 ? "text-negative" : "text-foreground"}`}>
                       {formatCurrency(balance)}
                     </p>
+                    {connected && account.type === "credit_card" && (
+                      <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setBillsAccount(account)}>
+                        Ver faturas
+                      </Button>
+                    )}
                   </CardContent>
                 </Card>
               );
@@ -336,36 +347,40 @@ export default function Accounts() {
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               />
             </div>
-            <div>
-              <Label>Tipo</Label>
-              <Select value={formData.type} onValueChange={(value: AccountType) => setFormData({ ...formData, type: value })}>
-                <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {Object.entries(ACCOUNT_TYPE_LABELS).map(([value, label]) => (
-                    <SelectItem key={value} value={value}>{label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label htmlFor="account-institution">Instituição (opcional)</Label>
-              <InstitutionSelect
-                id="account-institution"
-                value={formData.institutionId}
-                onChange={(institutionId) => setFormData({ ...formData, institutionId })}
-              />
-            </div>
-            <div>
-              <Label>Saldo Inicial (R$)</Label>
-              <Input
-                type="text"
-                inputMode="decimal"
-                placeholder="0,00"
-                className="mt-1"
-                value={formData.initialBalance}
-                onChange={(e) => setFormData({ ...formData, initialBalance: e.target.value })}
-              />
-            </div>
+            {editingAccount?.source !== "open_finance" && (
+              <>
+                <div>
+                  <Label>Tipo</Label>
+                  <Select value={formData.type} onValueChange={(value: AccountType) => setFormData({ ...formData, type: value })}>
+                    <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(ACCOUNT_TYPE_LABELS).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>{label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="account-institution">Instituição (opcional)</Label>
+                  <InstitutionSelect
+                    id="account-institution"
+                    value={formData.institutionId}
+                    onChange={(institutionId) => setFormData({ ...formData, institutionId })}
+                  />
+                </div>
+                <div>
+                  <Label>Saldo Inicial (R$)</Label>
+                  <Input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="0,00"
+                    className="mt-1"
+                    value={formData.initialBalance}
+                    onChange={(e) => setFormData({ ...formData, initialBalance: e.target.value })}
+                  />
+                </div>
+              </>
+            )}
             {canShare && (
               <div className="flex items-start gap-3 rounded-lg border p-3">
                 <Switch
@@ -387,6 +402,7 @@ export default function Accounts() {
         onOpenChange={(open) => { if (!open) setEditingInstitution(null); }}
         institution={editingInstitution}
       />
+      <CardBillsDialog account={billsAccount} onClose={() => setBillsAccount(null)} />
     </AppLayout>
   );
 }

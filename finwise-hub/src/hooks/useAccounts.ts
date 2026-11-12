@@ -33,6 +33,11 @@ export interface Account {
   initialBalance: number;
   sharedWithFamily?: boolean;
   archivedAt?: string | null;
+  /** `open_finance`: espelho do banco; tipo e saldo não são editáveis. */
+  source?: "manual" | "open_finance";
+  providerBalanceAt?: string | null;
+  creditLimit?: number | null;
+  availableCreditLimit?: number | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -60,6 +61,42 @@ beforeEach(() => {
   vi.mocked(useUpdateTransaction).mockReturnValue(m());
   vi.mocked(useDeleteTransaction).mockReturnValue(m());
   vi.mocked(useAccounts).mockReturnValue(q([]));
+});
+
+describe("Transactions page — transacoes conectadas", () => {
+  const connected = {
+    ...mockTransactions[0],
+    id: "t3",
+    description: "Compra no banco",
+    source: "open_finance" as const,
+    excludedFromTotals: false,
+  };
+
+  beforeEach(() => {
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [connected], meta: { page: 1, limit: 20, total: 1 } }));
+  });
+
+  it("nao oferece excluir", () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.queryByRole("button", { name: "Excluir transação" })).toBeNull();
+  });
+
+  it("trava os dados do banco e oferece tirar dos totais ao editar", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "Editar transação" }));
+
+    expect(screen.getByPlaceholderText("Ex: Supermercado")).toBeDisabled();
+    expect(screen.getByRole("switch", { name: /não contar nos totais/i })).toBeDefined();
+  });
+
+  it("transacao manual segue editavel e sem a opcao de totais", async () => {
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [mockTransactions[0]], meta: { page: 1, limit: 20, total: 1 } }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "Editar transação" }));
+
+    expect(screen.getByPlaceholderText("Ex: Supermercado")).not.toBeDisabled();
+    expect(screen.queryByRole("switch", { name: /não contar nos totais/i })).toBeNull();
+  });
 });
 
 describe("Transactions page — smoke tests", () => {

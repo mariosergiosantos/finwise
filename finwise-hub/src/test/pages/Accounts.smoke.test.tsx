@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -21,6 +22,13 @@ vi.mock("@/hooks/useInstitutions", () => ({
   useCreateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+vi.mock("@/components/open-finance/BankConnectionsPanel", () => ({
+  BankConnectionsPanel: () => <div data-testid="bank-connections" />,
+}));
+vi.mock("@/components/open-finance/CardBillsDialog", () => ({
+  CardBillsDialog: ({ account }: { account: { name: string } | null }) =>
+    account ? <div>Faturas de {account.name}</div> : null,
 }));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useAccounts", async () => {
@@ -63,6 +71,55 @@ beforeEach(() => {
   vi.mocked(useArchiveAccount).mockReturnValue(m());
   vi.mocked(useUnarchiveAccount).mockReturnValue(m());
   vi.mocked(useDeleteAccount).mockReturnValue(m());
+});
+
+describe("Accounts page — contas conectadas", () => {
+  const connected = {
+    ...mockAccounts[0],
+    id: "a3",
+    name: "Visa Nubank",
+    type: "credit_card",
+    source: "open_finance",
+    connectionId: "c1",
+  };
+
+  beforeEach(() => {
+    vi.mocked(useAccounts).mockReturnValue(q([connected]));
+  });
+
+  it("mostra o painel de bancos", () => {
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+    expect(screen.getByTestId("bank-connections")).toBeDefined();
+  });
+
+  it("identifica a conta conectada", () => {
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+    expect(screen.getByText("Conectada")).toBeDefined();
+  });
+
+  it("nao oferece excluir conta conectada", () => {
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+    expect(screen.queryByRole("button", { name: "Excluir conta" })).toBeNull();
+  });
+
+  it("segue oferecendo excluir conta manual", () => {
+    vi.mocked(useAccounts).mockReturnValue(q(mockAccounts));
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+    expect(screen.getAllByRole("button", { name: "Excluir conta" })).toHaveLength(2);
+  });
+
+  it("abre as faturas do cartao conectado", async () => {
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "Ver faturas" }));
+    expect(screen.getByText("Faturas de Visa Nubank")).toBeDefined();
+  });
+
+  it("nao permite mudar tipo nem saldo no formulario de conta conectada", async () => {
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "Editar conta" }));
+    expect(screen.queryByText("Saldo Inicial (R$)")).toBeNull();
+    expect(screen.queryByText("Tipo")).toBeNull();
+  });
 });
 
 describe("Accounts page — smoke tests", () => {

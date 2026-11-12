@@ -14,6 +14,7 @@ import { useAIInsights, useGenerateAIInsights } from "@/hooks/useAnalytics";
 import { useInvestmentsSummary } from "@/hooks/useInvestments";
 import { useFinancingsSummary } from "@/hooks/useFinancings";
 import { useAccountsSummary } from "@/hooks/useAccounts";
+import { CommitmentsCard } from "@/components/open-finance/CommitmentsCard";
 import { useGoalsSummary } from "@/hooks/useGoals";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { isUpgradeRequiredError } from "@/lib/plan-gate";
@@ -166,7 +167,9 @@ export default function Dashboard() {
   const balance = dashData?.balance ?? 0;
   const investedAmount = investmentsSummary?.totalCurrentValue ?? 0;
   const debtAmount = financingsSummary?.totalDebt ?? 0;
-  const netWorth = balance + investedAmount - debtAmount;
+  // `balance` e o resultado do mes. Com banco conectado existe saldo real, que e o que conta.
+  const hasConnectedAccount = accountsSummary?.accounts.some((account) => account.source === "open_finance") ?? false;
+  const netWorth = (hasConnectedAccount ? accountsSummary?.totalBalance ?? 0 : balance) + investedAmount - debtAmount;
 
   // Investimentos e financiamentos são do plano pago (402 no wealth-service). Sem isto os
   // cards mostravam R$ 0,00, como se o usuário não tivesse patrimônio nem dívidas.
@@ -190,6 +193,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           <OnboardingChecklist />
+          <CommitmentsCard />
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <SummaryCard 
               title="Saldo em Conta" 

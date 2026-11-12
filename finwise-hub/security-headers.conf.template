@@ -21,8 +21,11 @@
 # (:9000) -- sem uma origem extra aqui o navegador bloqueia toda chamada de
 # API, incluindo o login. Em producao ($CSP_EXTRA_CONNECT_SRC vazio, API
 # sob /api na mesma origem) o resultado e identico ao 'self' original.
+#
+# frame-src: o widget de Open Finance da Pluggy abre em iframe proprio. Sem esta
+# diretiva vale `default-src 'self'` e o navegador bloqueia o widget.
 add_header X-Frame-Options "DENY" always;
 add_header X-Content-Type-Options "nosniff" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' ${CSP_EXTRA_CONNECT_SRC}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' ${CSP_EXTRA_CONNECT_SRC}; frame-src https://connect.pluggy.ai; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;

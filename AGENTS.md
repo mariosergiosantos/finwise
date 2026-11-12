@@ -201,6 +201,7 @@ VITE_ADMIN_API_URL=http://localhost:4001
 | Feature gates | `billing-service/src/lib/feature-keys.ts` |
 | Eventos de plano | Redis Stream `billing.plan_updated` |
 | Pedidos de notificacao | Redis Stream `notifications.delivery_requests` |
+| Open Finance (Pluggy) | `core-finance-service/src/modules/open-finance/`, ver `docs/open-finance.md` |
 | Cache invalidation | `auth-service/src/workers/billing-events.worker.ts` |
 | Schema do banco (usuario) | `auth-service/prisma/schema.prisma` |
 | Categorias padrao | `admin-service/src/modules/default-categories/` |

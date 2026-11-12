@@ -20,6 +20,10 @@ export interface Transaction {
   accountId?: string | null;
   /** Nome da conta vinculada (derivado da relação com Account; somente leitura). */
   account?: string;
+  /** `open_finance`: espelho do banco; só categoria e totais são editáveis. */
+  source?: 'manual' | 'open_finance';
+  /** Movimento entre contas próprias, fora de orçamentos e análises. */
+  excludedFromTotals?: boolean;
 }
 
 export interface BulkTransactionInput {

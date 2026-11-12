@@ -84,6 +84,10 @@ export class AccountController {
 
     const result = await accountService.delete(userId, id);
 
+    if ('readOnly' in result) {
+      return reply.status(409).send({ message: 'Conta conectada: desconecte o banco para remove-la.' });
+    }
+
     if ('notFound' in result) {
       return reply.status(404).send({ message: 'Conta nao encontrada.' });
     }

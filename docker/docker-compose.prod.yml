@@ -52,6 +52,7 @@ x-backend-env: &backend-env
   CORE_FINANCE_SERVICE_URL: http://core-finance-service:3002
   BILLING_SERVICE_URL: http://billing-service:3003
   NOTIFICATION_SERVICE_URL: http://notification-service:3006
+  WEALTH_SERVICE_URL: http://wealth-service:3005
 
 services:
   # ══════════════════════════════════════════════════════════════════════════
@@ -168,6 +169,12 @@ services:
       INTERNAL_JWT_PRIVATE_KEY: ${CORE_FINANCE_SERVICE_INTERNAL_JWT_PRIVATE_KEY:?defina CORE_FINANCE_SERVICE_INTERNAL_JWT_PRIVATE_KEY no .env do host}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       AI_PROVIDERS: ${AI_PROVIDERS:-gemini}
+      # Open Finance fica desligado ate haver contrato, termos revisados e LGPD federada.
+      OPEN_FINANCE_ENABLED: ${OPEN_FINANCE_ENABLED:-false}
+      PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
+      PLUGGY_CLIENT_SECRET: ${PLUGGY_CLIENT_SECRET:-}
+      PLUGGY_WEBHOOK_SECRET: ${PLUGGY_WEBHOOK_SECRET:-}
+      PLUGGY_WEBHOOK_SECRET_PREVIOUS: ${PLUGGY_WEBHOOK_SECRET_PREVIOUS:-}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

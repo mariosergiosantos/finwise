@@ -1,0 +1,194 @@
+import type { PluggyAccount, PluggyTransaction } from '../../lib/pluggy.client';
+import {
+  buildFingerprint,
+  institutionStyleFrom,
+  isExcludedFromTotals,
+  mapAccount,
+  mapTransaction,
+  toCalendarDate,
+} from './open-finance.mappers';
+
+const baseTransaction: PluggyTransaction = {
+  id: 'pluggy-1',
+  accountId: 'pluggy-acc',
+  description: 'Supermercado',
+  amount: 75,
+  date: '2026-10-10T00:00:00.000Z',
+  type: 'DEBIT',
+  status: 'POSTED',
+};
+
+const baseAccount: PluggyAccount = {
+  id: 'pluggy-acc',
+  type: 'BANK',
+  subtype: 'CHECKING_ACCOUNT',
+  name: 'Conta Corrente',
+  number: '0001/12345-0',
+  balance: 1200.5,
+};
+
+describe('toCalendarDate', () => {
+  it('mantem o dia de datas sem horario, evitando o bug de -1 dia', () => {
+    expect(toCalendarDate('2026-10-10T00:00:00.000Z').toISOString()).toBe('2026-10-10T00:00:00.000Z');
+  });
+
+  it('converte para o fuso do Brasil quando ha horario', () => {
+    expect(toCalendarDate('2026-10-10T02:30:00.000Z').toISOString()).toBe('2026-10-09T00:00:00.000Z');
+    expect(toCalendarDate('2026-10-10T18:00:00.000Z').toISOString()).toBe('2026-10-10T00:00:00.000Z');
+  });
+});
+
+describe('mapTransaction', () => {
+  it('deriva o tipo de `type`, nunca do sinal do valor', () => {
+    expect(mapTransaction({ ...baseTransaction, amount: -55.9, type: 'DEBIT' })).toMatchObject({
+      type: 'expense',
+      amount: 55.9,
+    });
+    expect(mapTransaction({ ...baseTransaction, amount: 150, type: 'CREDIT' })).toMatchObject({
+      type: 'income',
+      amount: 150,
+    });
+  });
+
+  it('traduz PENDING para pending e POSTED para confirmed', () => {
+    expect(mapTransaction({ ...baseTransaction, status: 'PENDING' }).status).toBe('pending');
+    expect(mapTransaction({ ...baseTransaction, status: 'POSTED' }).status).toBe('confirmed');
+  });
+
+  it('usa a previsao de fatura como billingDate', () => {
+    const mapped = mapTransaction({
+      ...baseTransaction,
+      creditCardMetadata: { billForecastDate: '2026-12', installmentNumber: 2, totalInstallments: 6 },
+    });
+
+    expect(mapped.billingDate.toISOString()).toBe('2026-12-01T00:00:00.000Z');
+    expect(mapped.transactionDate.toISOString()).toBe('2026-10-10T00:00:00.000Z');
+    expect(mapped.installmentNumber).toBe(2);
+    expect(mapped.installmentsTotal).toBe(6);
+  });
+
+  it('usa a data da transacao como billingDate sem previsao de fatura', () => {
+    expect(mapTransaction(baseTransaction).billingDate.toISOString()).toBe('2026-10-10T00:00:00.000Z');
+  });
+
+  it('marca a origem e guarda os identificadores', () => {
+    expect(mapTransaction({ ...baseTransaction, providerId: 'prov-1' })).toMatchObject({
+      source: 'open_finance',
+      externalId: 'pluggy-1',
+      externalProviderId: 'prov-1',
+    });
+  });
+
+  it('nao carrega dados de terceiros do paymentData', () => {
+    const withPayment = {
+      ...baseTransaction,
+      paymentData: { receiver: { documentNumber: { value: '111.111.111-11' } } },
+    } as PluggyTransaction;
+
+    expect(JSON.stringify(mapTransaction(withPayment))).not.toContain('111.111.111-11');
+  });
+});
+
+describe('buildFingerprint', () => {
+  it('e estavel e ignora caixa e espacos da descricao', () => {
+    expect(buildFingerprint({ ...baseTransaction, description: '  SUPERMERCADO ' })).toBe(
+      buildFingerprint(baseTransaction),
+    );
+  });
+
+  it('distingue compras iguais no mesmo dia pela ordem', () => {
+    expect(buildFingerprint({ ...baseTransaction, order: 1 })).not.toBe(buildFingerprint({ ...baseTransaction, order: 2 }));
+  });
+
+  it('ignora o sinal do valor', () => {
+    expect(buildFingerprint({ ...baseTransaction, amount: -75 })).toBe(buildFingerprint(baseTransaction));
+  });
+});
+
+describe('isExcludedFromTotals', () => {
+  it('exclui pagamento de fatura', () => {
+    expect(isExcludedFromTotals({ ...baseTransaction, operationType: 'PAGAMENTO_FATURA' })).toBe(true);
+  });
+
+  it('exclui o debito na conta corrente pela categoria', () => {
+    expect(isExcludedFromTotals({ ...baseTransaction, category: 'Credit card payment' })).toBe(true);
+    expect(isExcludedFromTotals({ ...baseTransaction, category: 'Pagamento com cartão de crédito' })).toBe(true);
+  });
+
+  it('exclui transferencia entre contas da mesma pessoa', () => {
+    expect(isExcludedFromTotals({ ...baseTransaction, categoryId: '04010000' })).toBe(true);
+  });
+
+  it('exclui aplicacao e resgate, mas nao o rendimento', () => {
+    expect(isExcludedFromTotals({ ...baseTransaction, categoryId: '03020000' })).toBe(true);
+    expect(isExcludedFromTotals({ ...baseTransaction, operationType: 'RESGATE_APLIC_FINANCEIRA' })).toBe(true);
+    expect(
+      isExcludedFromTotals({ ...baseTransaction, categoryId: '03060000', operationType: 'RENDIMENTO_APLIC_FINANCEIRA' }),
+    ).toBe(false);
+  });
+
+  it('mantem compras comuns e transferencias a terceiros nos totais', () => {
+    expect(isExcludedFromTotals({ ...baseTransaction, categoryId: '10000000' })).toBe(false);
+    expect(isExcludedFromTotals({ ...baseTransaction, categoryId: '05080000', operationType: 'TED' })).toBe(false);
+  });
+});
+
+describe('mapAccount', () => {
+  it('mapeia conta corrente guardando so os ultimos digitos', () => {
+    expect(mapAccount(baseAccount)).toMatchObject({
+      type: 'checking',
+      providerBalance: 1200.5,
+      lastFour: '3450',
+      creditLimit: null,
+    });
+  });
+
+  it('mapeia poupanca', () => {
+    expect(mapAccount({ ...baseAccount, subtype: 'SAVINGS_ACCOUNT' }).type).toBe('savings');
+  });
+
+  it('mapeia cartao com limite e datas', () => {
+    const mapped = mapAccount({
+      ...baseAccount,
+      type: 'CREDIT',
+      subtype: 'CREDIT_CARD',
+      name: 'Visa Gold',
+      number: '1234',
+      balance: 300,
+      creditData: {
+        creditLimit: 5000,
+        availableCreditLimit: 4700,
+        balanceCloseDate: '2026-11-08',
+        balanceDueDate: '2026-11-17',
+      },
+    });
+
+    expect(mapped).toMatchObject({ type: 'credit_card', providerBalance: 300, creditLimit: 5000, availableCreditLimit: 4700 });
+    expect(mapped.closeDate?.toISOString()).toBe('2026-11-08T00:00:00.000Z');
+    expect(mapped.dueDate?.toISOString()).toBe('2026-11-17T00:00:00.000Z');
+  });
+
+  it('prefere o nome comercial e cai para other em subtipo desconhecido', () => {
+    expect(mapAccount({ ...baseAccount, marketingName: 'GOLD Conta', subtype: 'X' })).toMatchObject({
+      name: 'GOLD Conta',
+      type: 'other',
+    });
+  });
+
+  it('nao quebra sem numero', () => {
+    expect(mapAccount({ ...baseAccount, number: null }).lastFour).toBeNull();
+  });
+});
+
+describe('institutionStyleFrom', () => {
+  it('deriva sigla e cor do conector', () => {
+    expect(institutionStyleFrom({ id: 1, name: 'Itaú Unibanco', primaryColor: 'EC7000' })).toEqual({
+      sigla: 'ITA',
+      color: '#EC7000',
+    });
+  });
+
+  it('usa valores padrao sem cor ou sem caracteres validos', () => {
+    expect(institutionStyleFrom({ id: 1, name: '***' })).toEqual({ sigla: '?', color: '#8B5CF6' });
+  });
+});

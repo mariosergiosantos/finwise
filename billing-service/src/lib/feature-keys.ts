@@ -8,6 +8,7 @@ export const FEATURE_KEYS = {
   INVOICE_PARSING: 'invoice_parsing',
   ADVANCED_ANALYTICS: 'advanced_analytics',
   WEALTH_MANAGEMENT: 'wealth_management',
+  OPEN_FINANCE_CONNECTIONS: 'open_finance_connections',
 } as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[keyof typeof FEATURE_KEYS];

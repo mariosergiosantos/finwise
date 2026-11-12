@@ -1,3 +1,4 @@
+import { COUNTED_IN_TOTALS, resolveAccountBalance } from '../../lib/account-balance';
 import { Prisma } from '@prisma/client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { assertAccountsOwnedBy } from '../../lib/account-ownership';
@@ -478,7 +479,7 @@ export class GoalService {
 
     const balances = new Map<string, number>();
     for (const account of accounts) {
-      balances.set(account.id, Number(account.initialBalance) + (netByAccount.get(account.id) ?? 0));
+      balances.set(account.id, resolveAccountBalance(account, netByAccount.get(account.id) ?? 0));
     }
 
     return balances;
@@ -493,6 +494,7 @@ export class GoalService {
         userId,
         type: transactionType as Prisma.TransactionWhereInput['type'],
         status: 'confirmed',
+        ...COUNTED_IN_TOTALS,
         transactionDate: { gte: goal.startDate, lte: endDate },
         ...(goal.categoryId ? { categoryId: goal.categoryId } : {}),
         ...(goal.accountId ? { accountId: goal.accountId } : {}),

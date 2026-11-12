@@ -39,4 +39,6 @@ export const bulkTransactionSchema = z.object({
   importedFileId: z.string().uuid().optional().nullable().describe('ID do arquivo importado (aplica-se a todas do lote)'),
 });
 
-export const updateTransactionSchema = transactionSchema.partial();
+export const updateTransactionSchema = transactionSchema.partial().extend({
+  excludedFromTotals: z.boolean().optional().describe('Fora dos totais: movimento entre contas proprias'),
+});

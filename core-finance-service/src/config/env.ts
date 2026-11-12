@@ -11,6 +11,10 @@ const booleanFromEnv = z.preprocess((value) => {
   return value;
 }, z.boolean());
 
+// O compose de producao entrega variavel nao definida como string vazia (`${VAR:-}`).
+const optionalFromEnv = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
@@ -36,6 +40,19 @@ const envSchema = z
     // bypass depende deste flag explicito, que este schema recusa combinar com
     // NODE_ENV=production (ver superRefine abaixo).
     RATE_LIMIT_DISABLED: booleanFromEnv.default(false),
+    // Open Finance fica desligado ate existir contrato com a Pluggy, termos revisados e
+    // LGPD federada. Com a flag desligada nenhuma credencial e exigida.
+    OPEN_FINANCE_ENABLED: booleanFromEnv.default(false),
+    PLUGGY_BASE_URL: z.url().default('https://api.pluggy.ai'),
+    PLUGGY_CLIENT_ID: optionalFromEnv(z.string().min(1)),
+    PLUGGY_CLIENT_SECRET: optionalFromEnv(z.string().min(1)),
+    PLUGGY_WEBHOOK_SECRET: optionalFromEnv(z.string().min(32)),
+    // Aceito junto do atual durante a rotacao: um 401 nunca e reentregue pela Pluggy.
+    PLUGGY_WEBHOOK_SECRET_PREVIOUS: optionalFromEnv(z.string().min(32)),
+    // Conectores extras permitidos no widget, separados por virgula. Uso: conector
+    // MeuPluggy (200) para o dono testar com as proprias contas. Nunca em producao.
+    OPEN_FINANCE_EXTRA_CONNECTOR_IDS: z.string().default(''),
+    WEALTH_SERVICE_URL: optionalFromEnv(z.url()),
   })
   .superRefine((value, ctx) => {
     if (value.RATE_LIMIT_DISABLED && value.NODE_ENV === 'production') {
@@ -44,6 +61,18 @@ const envSchema = z
         path: ['RATE_LIMIT_DISABLED'],
         message: 'RATE_LIMIT_DISABLED nao pode ser true quando NODE_ENV=production.',
       });
+    }
+
+    if (value.OPEN_FINANCE_ENABLED) {
+      for (const key of ['PLUGGY_CLIENT_ID', 'PLUGGY_CLIENT_SECRET', 'PLUGGY_WEBHOOK_SECRET', 'WEALTH_SERVICE_URL'] as const) {
+        if (!value[key]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: `${key} e obrigatorio quando OPEN_FINANCE_ENABLED=true.`,
+          });
+        }
+      }
     }
   });
 

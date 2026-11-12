@@ -155,9 +155,11 @@ export class FinancingService {
     userId: string,
     body: FinancingUpdateDto,
   ): Promise<MappedFinancing | { notFound: true }> {
+    const current = await prisma.financing.findFirst({ where: { id, userId }, select: { source: true } });
+
     const result = await prisma.financing.updateMany({
       where: { id, userId },
-      data: {
+      data: current?.source === 'open_finance' ? { sharedWithFamily: body.shared_with_family } : {
         name: body.name,
         type: body.type,
         institution: body.institution,
@@ -183,7 +185,10 @@ export class FinancingService {
     return updated ? mapFinancing(updated) : { notFound: true };
   }
 
-  async delete(id: string, userId: string): Promise<{ ok: true } | { notFound: true }> {
+  async delete(id: string, userId: string): Promise<{ ok: true } | { notFound: true } | { readOnly: true }> {
+    const current = await prisma.financing.findFirst({ where: { id, userId }, select: { source: true } });
+    if (current?.source === 'open_finance') return { readOnly: true };
+
     const result = await prisma.financing.deleteMany({
       where: { id, userId },
     });
@@ -247,13 +252,17 @@ export class FinancingService {
     };
   }
 
-  async payInstallment(id: string, userId: string): Promise<MappedFinancing | { notFound: true }> {
+  async payInstallment(id: string, userId: string): Promise<MappedFinancing | { notFound: true } | { readOnly: true }> {
     const financing = await prisma.financing.findFirst({
       where: { id, userId },
     });
 
     if (!financing || financing.status !== 'active') {
       return { notFound: true };
+    }
+
+    if (financing.source === 'open_finance') {
+      return { readOnly: true };
     }
 
     const installmentsPaid = financing.installmentsPaid + 1;

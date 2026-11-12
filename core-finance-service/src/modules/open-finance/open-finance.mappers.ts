@@ -1,0 +1,141 @@
+import { createHash } from 'node:crypto';
+import type { AccountType, TransactionStatus, TransactionType } from '@prisma/client';
+import type { PluggyAccount, PluggyConnector, PluggyTransaction } from '../../lib/pluggy.client';
+
+const BRAZIL_OFFSET_MS = 3 * 60 * 60 * 1000;
+const DEFAULT_INSTITUTION_COLOR = '#8B5CF6';
+const SAME_PERSON_TRANSFER_PREFIX = '04';
+const INVESTMENTS_PREFIX = '03';
+const INVESTMENT_YIELD_OPERATION = 'RENDIMENTO_APLIC_FINANCEIRA';
+const EXCLUDED_OPERATIONS = new Set(['PAGAMENTO_FATURA', 'RESGATE_APLIC_FINANCEIRA']);
+const CARD_PAYMENT_CATEGORY = /credit card payment|pagamento com cart[aã]o de cr[eé]dito/i;
+
+const ACCOUNT_TYPE_BY_SUBTYPE: Record<string, AccountType> = {
+  CHECKING_ACCOUNT: 'checking',
+  SAVINGS_ACCOUNT: 'savings',
+  CREDIT_CARD: 'credit_card',
+};
+
+export type MappedTransaction = {
+  source: 'open_finance';
+  externalId: string;
+  externalProviderId: string | null;
+  fingerprint: string;
+  description: string;
+  amount: number;
+  type: TransactionType;
+  status: TransactionStatus;
+  transactionDate: Date;
+  billingDate: Date;
+  installmentNumber: number | null;
+  installmentsTotal: number | null;
+  excludedFromTotals: boolean;
+};
+
+export type MappedAccount = {
+  source: 'open_finance';
+  externalId: string;
+  name: string;
+  type: AccountType;
+  providerBalance: number;
+  creditLimit: number | null;
+  availableCreditLimit: number | null;
+  closeDate: Date | null;
+  dueDate: Date | null;
+  lastFour: string | null;
+};
+
+/**
+ * Datas sem horario chegam como meia-noite UTC e sao o proprio dia: converter para GMT-3
+ * as jogaria para o dia anterior. Com horario, o dia que vale e o do Brasil.
+ */
+export function toCalendarDate(isoDate: string): Date {
+  const parsed = new Date(isoDate);
+  const isDateOnly = parsed.getTime() % (24 * 60 * 60 * 1000) === 0;
+  const local = isDateOnly ? parsed : new Date(parsed.getTime() - BRAZIL_OFFSET_MS);
+  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
+}
+
+export function buildFingerprint(transaction: PluggyTransaction): string {
+  const parts = [
+    toCalendarDate(transaction.date).toISOString().slice(0, 10),
+    Math.abs(transaction.amount).toFixed(2),
+    transaction.description.trim().toLowerCase(),
+    String(transaction.order ?? 0),
+  ];
+  return createHash('sha256').update(parts.join('|')).digest('hex');
+}
+
+export function isExcludedFromTotals(transaction: PluggyTransaction): boolean {
+  const { operationType, category, categoryId } = transaction;
+
+  if (operationType === INVESTMENT_YIELD_OPERATION) return false;
+  if (operationType && EXCLUDED_OPERATIONS.has(operationType)) return true;
+  if (category && CARD_PAYMENT_CATEGORY.test(category)) return true;
+
+  return Boolean(categoryId?.startsWith(SAME_PERSON_TRANSFER_PREFIX) || categoryId?.startsWith(INVESTMENTS_PREFIX));
+}
+
+function resolveBillingDate(transaction: PluggyTransaction, transactionDate: Date): Date {
+  const forecast = transaction.creditCardMetadata?.billForecastDate;
+  return forecast ? new Date(`${forecast}-01T00:00:00.000Z`) : transactionDate;
+}
+
+export function mapTransaction(transaction: PluggyTransaction): MappedTransaction {
+  const transactionDate = toCalendarDate(transaction.date);
+
+  return {
+    source: 'open_finance',
+    externalId: transaction.id,
+    externalProviderId: transaction.providerId ?? null,
+    fingerprint: buildFingerprint(transaction),
+    description: transaction.description,
+    // O sinal varia por tipo de conta e diverge entre documentacao e Sandbox; `type` nao.
+    amount: Math.abs(transaction.amount),
+    type: transaction.type === 'CREDIT' ? 'income' : 'expense',
+    status: transaction.status === 'PENDING' ? 'pending' : 'confirmed',
+    transactionDate,
+    billingDate: resolveBillingDate(transaction, transactionDate),
+    installmentNumber: transaction.creditCardMetadata?.installmentNumber ?? null,
+    installmentsTotal: transaction.creditCardMetadata?.totalInstallments ?? null,
+    excludedFromTotals: isExcludedFromTotals(transaction),
+  };
+}
+
+function lastFourDigits(number?: string | null): string | null {
+  const digits = number?.replace(/\D/g, '') ?? '';
+  return digits ? digits.slice(-4) : null;
+}
+
+function optionalDate(value?: string | null): Date | null {
+  return value ? toCalendarDate(value) : null;
+}
+
+export function mapAccount(account: PluggyAccount): MappedAccount {
+  return {
+    source: 'open_finance',
+    externalId: account.id,
+    name: account.marketingName || account.name,
+    type: ACCOUNT_TYPE_BY_SUBTYPE[account.subtype ?? ''] ?? 'other',
+    providerBalance: account.balance,
+    creditLimit: account.creditData?.creditLimit ?? null,
+    availableCreditLimit: account.creditData?.availableCreditLimit ?? null,
+    closeDate: optionalDate(account.creditData?.balanceCloseDate),
+    dueDate: optionalDate(account.creditData?.balanceDueDate),
+    // Numero completo e titular nao sao guardados: nada na aplicacao precisa deles.
+    lastFour: lastFourDigits(account.number),
+  };
+}
+
+export function institutionStyleFrom(connector: PluggyConnector): { sigla: string; color: string } {
+  const letters = connector.name
+    .normalize('NFD')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .slice(0, 3)
+    .toUpperCase();
+
+  return {
+    sigla: letters || '?',
+    color: connector.primaryColor ? `#${connector.primaryColor}` : DEFAULT_INSTITUTION_COLOR,
+  };
+}

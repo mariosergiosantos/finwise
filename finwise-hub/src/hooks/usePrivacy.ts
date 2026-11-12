@@ -8,6 +8,7 @@ export interface ConsentRecord {
   cookiesAnalytics: boolean;
   marketingEmails: boolean;
   aiProcessing: boolean;
+  openFinance?: boolean;
   updatedAt?: string;
 }
 

@@ -5,6 +5,7 @@ export const updateConsentsSchema = z.object({
   cookiesAnalytics: z.boolean().optional().describe('Cookies analiticos'),
   marketingEmails: z.boolean().optional().describe('E-mails de marketing'),
   aiProcessing: z.boolean().optional().describe('Processamento de dados por IA'),
+  openFinance: z.boolean().optional().describe('Compartilhamento de dados bancarios via Open Finance'),
 });
 
 export const downloadParamsSchema = z.object({

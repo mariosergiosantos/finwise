@@ -25,6 +25,9 @@ import Accounts from "@/pages/Accounts";
 import Budgets from "@/pages/Budgets";
 import Transactions from "@/pages/Transactions";
 
+vi.mock("@/hooks/useOpenFinance", () => ({
+  useOpenFinanceConnections: () => ({ enabled: false, connections: [] }),
+}));
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }));

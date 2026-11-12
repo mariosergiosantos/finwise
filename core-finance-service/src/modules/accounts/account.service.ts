@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { resolveAccountBalance } from '../../lib/account-balance';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { asScope, ownedScopeWhere, scopeUserIds, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
@@ -24,6 +25,15 @@ export interface MappedAccount {
   initialBalance: number;
   sharedWithFamily: boolean;
   archivedAt: Date | null;
+  source: string;
+  connectionId: string | null;
+  providerBalance: number | null;
+  providerBalanceAt: Date | null;
+  creditLimit: number | null;
+  availableCreditLimit: number | null;
+  closeDate: Date | null;
+  dueDate: Date | null;
+  lastFour: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -55,11 +65,18 @@ export interface CreateAccountInput {
 
 export type UpdateAccountInput = Partial<CreateAccountInput>;
 
-function mapAccount(account: AccountRecord): MappedAccount {
+function optionalNumber(value: Prisma.Decimal | null | undefined): number | null {
+  return value === null || value === undefined ? null : Number(value);
+}
+
+function mapAccount({ externalId: _externalId, ...account }: AccountRecord): MappedAccount {
   return {
     ...account,
     institutionName: account.institution?.name ?? account.institutionName,
     initialBalance: Number(account.initialBalance),
+    providerBalance: optionalNumber(account.providerBalance),
+    creditLimit: optionalNumber(account.creditLimit),
+    availableCreditLimit: optionalNumber(account.availableCreditLimit),
   };
 }
 
@@ -118,17 +135,24 @@ export class AccountService {
   ): Promise<MappedAccount | { notFound: true }> {
     await assertInstitutionOwnedBy(userId, data.institutionId);
 
+    const existing = await prisma.account.findUnique({ where: { id, userId }, select: { source: true } });
+    // Conectada: tipo, instituicao e saldo vem do banco. Nome, cor e compartilhamento sao do usuario.
+    const fromBank = existing?.source === 'open_finance'
+      ? { type: undefined, institutionId: undefined, initialBalance: undefined }
+      : {};
+    const editable = { ...data, ...fromBank };
+
     try {
       const account = await prisma.account.update({
         where: { id, userId },
         include: institutionInclude,
         data: {
-          ...(data.name !== undefined ? { name: data.name } : {}),
-          ...(data.type !== undefined ? { type: data.type as Prisma.AccountUpdateInput['type'] } : {}),
-          ...(data.institutionId !== undefined ? { institutionId: data.institutionId } : {}),
-          ...(data.color !== undefined ? { color: data.color } : {}),
-          ...(data.initialBalance !== undefined ? { initialBalance: data.initialBalance } : {}),
-          ...(data.sharedWithFamily !== undefined ? { sharedWithFamily: data.sharedWithFamily } : {}),
+          ...(editable.name !== undefined ? { name: editable.name } : {}),
+          ...(editable.type !== undefined ? { type: editable.type as Prisma.AccountUpdateInput['type'] } : {}),
+          ...(editable.institutionId !== undefined ? { institutionId: editable.institutionId } : {}),
+          ...(editable.color !== undefined ? { color: editable.color } : {}),
+          ...(editable.initialBalance !== undefined ? { initialBalance: editable.initialBalance } : {}),
+          ...(editable.sharedWithFamily !== undefined ? { sharedWithFamily: editable.sharedWithFamily } : {}),
         },
       });
 
@@ -175,11 +199,18 @@ export class AccountService {
     }
   }
 
-  async delete(userId: string, id: string): Promise<{ ok: true } | { notFound: true } | { conflict: true }> {
+  async delete(
+    userId: string,
+    id: string,
+  ): Promise<{ ok: true } | { notFound: true } | { conflict: true } | { readOnly: true }> {
     const account = await prisma.account.findUnique({ where: { id, userId } });
 
     if (!account) {
       return { notFound: true };
+    }
+
+    if (account.source === 'open_finance') {
+      return { readOnly: true };
     }
 
     const linkedTransactions = await prisma.transaction.count({ where: { accountId: id, userId } });
@@ -228,7 +259,7 @@ export class AccountService {
 
     const accountsWithBalance: AccountBalance[] = accounts.map((account) => {
       const mapped = mapAccount(account);
-      const balance = mapped.initialBalance + (netByAccount.get(account.id) ?? 0);
+      const balance = resolveAccountBalance(mapped, netByAccount.get(account.id) ?? 0);
       return { ...mapped, balance };
     });
 

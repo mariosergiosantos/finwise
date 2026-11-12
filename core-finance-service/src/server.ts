@@ -1,6 +1,7 @@
 import { app } from './app';
 import { env } from './config/env';
 import { startBillingEventsWorker } from './workers/billing-events.worker';
+import { startOpenFinanceSyncWorker } from './workers/open-finance-sync.worker';
 
 async function bootstrap() {
   try {
@@ -11,6 +12,12 @@ async function bootstrap() {
       startBillingEventsWorker().catch((err) => {
         app.log.error({ err }, '[BillingEventsWorker:core] Worker crashed unexpectedly');
       });
+
+      if (env.OPEN_FINANCE_ENABLED) {
+        startOpenFinanceSyncWorker().catch((err) => {
+          app.log.error({ err }, '[OpenFinanceSyncWorker] Worker crashed unexpectedly');
+        });
+      }
     }
   } catch (error) {
     app.log.error(error);

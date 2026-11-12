@@ -14,8 +14,14 @@ import {
 } from "@/hooks/useAccounts";
 import Accounts from "@/pages/Accounts";
 
+vi.mock("@/hooks/useOpenFinance", () => ({
+  useOpenFinanceConnections: () => ({ enabled: false, connections: [] }),
+}));
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
+}));
+vi.mock("@/components/open-finance/BankConnectionsPanel", () => ({
+  BankConnectionsPanel: () => <div data-testid="bank-connections" />,
 }));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useInstitutions", () => ({

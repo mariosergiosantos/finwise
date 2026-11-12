@@ -66,6 +66,7 @@ model UserConsent {
   cookiesAnalytics  Boolean  @default(false) @map("cookies_analytics")
   marketingEmails   Boolean  @default(false) @map("marketing_emails")
   aiProcessing      Boolean  @default(false) @map("ai_processing")
+  openFinance       Boolean  @default(false) @map("open_finance")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

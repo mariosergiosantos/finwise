@@ -39,3 +39,8 @@ if (typeof Element.prototype.releasePointerCapture === "undefined") {
 if (typeof Element.prototype.scrollIntoView === "undefined") {
   Element.prototype.scrollIntoView = () => {};
 }
+
+// input-otp (campo de 6 caixinhas) consulta document.elementFromPoint, que o jsdom nao implementa.
+if (typeof document.elementFromPoint !== "function") {
+  document.elementFromPoint = () => null;
+}

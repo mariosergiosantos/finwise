@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { TrendingUp } from "lucide-react";
+import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -17,6 +19,8 @@ import {
 } from "@/hooks/usePasswordRecovery";
 
 type Step = "request" | "reset";
+
+const CODE_LENGTH = 6;
 
 export default function ForgotPassword() {
   const [step, setStep] = useState<Step>("request");
@@ -141,18 +145,22 @@ export default function ForgotPassword() {
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="recovery-code">Código</Label>
-                <Input
+                <InputOTP
                   id="recovery-code"
+                  maxLength={CODE_LENGTH}
+                  pattern={REGEXP_ONLY_DIGITS}
                   inputMode="numeric"
                   autoComplete="one-time-code"
-                  placeholder="000000"
-                  maxLength={6}
-                  pattern="\d{6}"
-                  title="Digite os 6 dígitos do código"
                   value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  required
-                />
+                  onChange={setCode}
+                  containerClassName="justify-center"
+                >
+                  <InputOTPGroup>
+                    {Array.from({ length: CODE_LENGTH }, (_, index) => (
+                      <InputOTPSlot key={index} index={index} className="h-12 w-12 text-lg" />
+                    ))}
+                  </InputOTPGroup>
+                </InputOTP>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="recovery-new-password">Nova senha</Label>
@@ -185,7 +193,11 @@ export default function ForgotPassword() {
               )}
             </CardContent>
             <CardFooter className="flex flex-col gap-4">
-              <Button type="submit" className="w-full" disabled={resetPassword.isPending}>
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={resetPassword.isPending || code.length < CODE_LENGTH}
+              >
                 {resetPassword.isPending ? "Redefinindo..." : "Redefinir senha"}
               </Button>
               <Button

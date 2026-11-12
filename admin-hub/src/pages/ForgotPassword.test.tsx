@@ -112,6 +112,18 @@ describe("ForgotPasswordPage", () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
+  it("accepts only digits in the 6-box code", async () => {
+    const user = userEvent.setup();
+    post.mockResolvedValueOnce({ message: "ok", resendAvailableIn: 60 });
+    renderWithProviders(<ForgotPasswordPage />);
+
+    await requestCode(user);
+    const codeInput = await screen.findByLabelText("Código");
+    await user.type(codeInput, "x9y87");
+
+    expect(codeInput).toHaveValue("987");
+  });
+
   it("resets the password and redirects to login", async () => {
     const user = userEvent.setup();
     post.mockResolvedValueOnce({ message: "ok", resendAvailableIn: 60 }).mockResolvedValueOnce({});

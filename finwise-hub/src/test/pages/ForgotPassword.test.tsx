@@ -124,7 +124,7 @@ describe("ForgotPassword page", () => {
     renderPage();
 
     await requestCode();
-    await fillReset("12a3456");
+    await fillReset("123456");
     await userEvent.click(screen.getByRole("button", { name: /^redefinir senha$/i }));
 
     await waitFor(() =>
@@ -135,6 +135,22 @@ describe("ForgotPassword page", () => {
       }),
     );
     expect(mockNavigate).toHaveBeenCalledWith("/auth");
+  });
+
+  it("accepts only digits in the 6-box code and keeps submit disabled until it is complete", async () => {
+    vi.mocked(api.post).mockResolvedValueOnce({ message: "ok", resendAvailableIn: 60 });
+    renderPage();
+
+    await requestCode();
+    const codeInput = await screen.findByLabelText(/código/i);
+    await userEvent.type(codeInput, "ab12");
+
+    expect(codeInput).toHaveValue("12");
+    expect(screen.getByRole("button", { name: /^redefinir senha$/i })).toBeDisabled();
+
+    await userEvent.type(codeInput, "3456");
+    expect(codeInput).toHaveValue("123456");
+    expect(screen.getByRole("button", { name: /^redefinir senha$/i })).toBeEnabled();
   });
 
   it("blocks submission when the passwords do not match", async () => {

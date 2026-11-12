@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
+import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import {
   RESEND_COOLDOWN_SECONDS,
@@ -133,13 +135,29 @@ export default function ForgotPasswordPage() {
               </p>
               <div className="space-y-1">
                 <Label htmlFor="recovery-code">Código</Label>
-                <Input
-                  id="recovery-code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  placeholder="000000"
-                  maxLength={6}
-                  {...resetForm.register("code")}
+                <Controller
+                  control={resetForm.control}
+                  name="code"
+                  defaultValue=""
+                  render={({ field }) => (
+                    <InputOTP
+                      id="recovery-code"
+                      maxLength={6}
+                      pattern={REGEXP_ONLY_DIGITS}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      value={field.value ?? ""}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      containerClassName="justify-center"
+                    >
+                      <InputOTPGroup>
+                        {Array.from({ length: 6 }, (_, index) => (
+                          <InputOTPSlot key={index} index={index} className="h-11 w-11 text-lg" />
+                        ))}
+                      </InputOTPGroup>
+                    </InputOTP>
+                  )}
                 />
                 {resetErrors.code && <p className="text-xs text-negative">{resetErrors.code.message}</p>}
               </div>

@@ -1,6 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { adminAuthService, InvalidAdminCredentialsError } from './admin-auth.service';
-import { LoginInput } from './admin-auth.schema';
+import { ForgotPasswordInput, LoginInput, ResetPasswordInput } from './admin-auth.schema';
 import { AdminJwtPayload } from '../../middlewares/verify-admin-jwt';
 import { env } from '../../config/env';
 import { isAdminLoginLocked, registerAdminLoginFailure, clearAdminLoginFailures } from '../../lib/login-lockout';
@@ -84,6 +84,47 @@ export class AdminAuthController {
 
     reply.setCookie('admin_refresh_token', result.refreshToken, cookieOptions());
     reply.status(200).send({ accessToken: result.accessToken });
+  }
+
+  async forgotPassword(request: FastifyRequest<{ Body: ForgotPasswordInput }>, reply: FastifyReply): Promise<void> {
+    const result = await adminAuthService.requestPasswordReset(request.body.email);
+
+    if ('unavailable' in result) {
+      reply.status(503).send({ message: 'Serviço temporariamente indisponível. Tente novamente em instantes.' });
+      return;
+    }
+
+    if ('limited' in result) {
+      reply.header('Retry-After', String(result.retryAfter));
+      const message = result.reason === 'hourly_limit'
+        ? 'Limite de 5 códigos por hora atingido. Tente novamente mais tarde.'
+        : 'Aguarde para solicitar um novo código.';
+      reply.status(429).send({ message, reason: result.reason, retryAfter: result.retryAfter });
+      return;
+    }
+
+    reply.status(202).send({
+      message: 'Se o e-mail estiver cadastrado, enviaremos um código de recuperação.',
+      resendAvailableIn: result.resendAvailableIn,
+    });
+  }
+
+  async resetPassword(request: FastifyRequest<{ Body: ResetPasswordInput }>, reply: FastifyReply): Promise<void> {
+    const { email, code, newPassword } = request.body;
+    const result = await adminAuthService.resetPasswordWithCode(email, code, newPassword, request.ip ?? undefined);
+
+    if ('unavailable' in result) {
+      reply.status(503).send({ message: 'Serviço temporariamente indisponível. Tente novamente em instantes.' });
+      return;
+    }
+
+    // 400 (nunca 401): o admin-hub trata 401 como sessao expirada.
+    if ('invalidCode' in result) {
+      reply.status(400).send({ message: 'Código inválido ou expirado.' });
+      return;
+    }
+
+    reply.status(204).send();
   }
 
   async getMe(request: FastifyRequest, reply: FastifyReply): Promise<void> {

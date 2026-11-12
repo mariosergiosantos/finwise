@@ -22,6 +22,13 @@ jest.mock('../../lib/redis', () => ({
   },
 }));
 
+jest.mock('../../lib/admin-session-revocation', () => ({
+  adminRefreshKey: (jti: string) => `admin:refresh:${jti}`,
+  trackAdminRefreshToken: jest.fn(),
+  untrackAdminRefreshToken: jest.fn(),
+  revokeAllAdminSessions: jest.fn(),
+}));
+
 jest.mock('crypto', () => ({
   ...jest.requireActual('crypto'),
   randomUUID: jest.fn().mockReturnValue('test-jti-uuid'),
@@ -32,6 +39,7 @@ import { adminPrisma } from '../../lib/admin-prisma';
 import { logAdminAction } from '../../lib/audit';
 import { redis } from '../../lib/redis';
 import bcrypt from 'bcrypt';
+import { trackAdminRefreshToken, untrackAdminRefreshToken } from '../../lib/admin-session-revocation';
 
 const redisMock = redis as jest.Mocked<typeof redis>;
 const mockFindUnique = adminPrisma.adminUser.findUnique as jest.Mock;
@@ -124,6 +132,8 @@ describe('AdminAuthService', () => {
       expect(result).toHaveProperty('accessToken');
       expect(result).toHaveProperty('refreshToken');
       expect(redisMock.del).toHaveBeenCalledWith('admin:refresh:old-jti');
+      expect(untrackAdminRefreshToken).toHaveBeenCalledWith(fakeAdmin.id, 'old-jti');
+      expect(trackAdminRefreshToken).toHaveBeenCalledWith(fakeAdmin.id, 'test-jti-uuid', expect.any(Number));
     });
 
     it('lança 401 se JWT inválido', async () => {
@@ -155,6 +165,13 @@ describe('AdminAuthService', () => {
       verifyFn.mockResolvedValue({ type: 'refresh', jti: 'jti-to-revoke' });
       await service.logout('refresh-token', verifyFn);
       expect(redisMock.del).toHaveBeenCalledWith('admin:refresh:jti-to-revoke');
+      expect(untrackAdminRefreshToken).not.toHaveBeenCalled();
+    });
+
+    it('remove o refresh token do indice do admin', async () => {
+      verifyFn.mockResolvedValue({ sub: fakeAdmin.id, type: 'refresh', jti: 'jti-to-revoke' });
+      await service.logout('refresh-token', verifyFn);
+      expect(untrackAdminRefreshToken).toHaveBeenCalledWith(fakeAdmin.id, 'jti-to-revoke');
     });
 
     it('não lança erro se token inválido', async () => {

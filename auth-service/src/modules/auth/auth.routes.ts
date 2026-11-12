@@ -3,7 +3,9 @@ import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { AuthController } from './auth.controller';
 import {
   changePasswordSchema,
+  forgotPasswordSchema,
   loginSchema,
+  resetPasswordSchema,
   registerSchema,
   updateMeSchema,
 } from './auth.schema';
@@ -78,6 +80,27 @@ export async function authRoutes(app: FastifyInstance) {
     },
     preHandler: [app.authenticate],
   }, AuthController.changePassword);
+
+  typedApp.post('/forgot-password', {
+    config: { rateLimit: { max: 10, timeWindow: '1 hour' } },
+    schema: {
+      tags: ['Auth'],
+      summary: 'Solicitar codigo de recuperacao de senha',
+      description: 'Envia por e-mail um codigo de 6 digitos valido por 30 min. Responde 202 exista ou nao a conta. '
+        + 'Limites por e-mail: 1 envio a cada 60 s e 5 por hora (429 com Retry-After). Rate limit por IP: 10 req/hora.',
+      body: forgotPasswordSchema,
+    },
+  }, AuthController.forgotPassword);
+
+  typedApp.post('/reset-password', {
+    config: { rateLimit: { max: 10, timeWindow: '15 minutes' } },
+    schema: {
+      tags: ['Auth'],
+      summary: 'Redefinir senha com o codigo de recuperacao',
+      description: 'Valida o codigo (uso unico, ate 5 tentativas), troca a senha, encerra as sessoes e envia aviso por e-mail.',
+      body: resetPasswordSchema,
+    },
+  }, AuthController.resetPassword);
 
   typedApp.post('/avatar', {
     config: { rateLimit: { max: 10, timeWindow: '1 hour' } },

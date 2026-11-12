@@ -20,6 +20,7 @@ const Budgets = lazy(() => import("./pages/Budgets"));
 const Accounts = lazy(() => import("./pages/Accounts"));
 const Goals = lazy(() => import("./pages/Goals"));
 const Auth = lazy(() => import("./pages/Auth"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const Investments = lazy(() => import("./pages/Investments"));
 const Financings = lazy(() => import("./pages/Financings"));
@@ -62,6 +63,7 @@ const App = () => (
             <Suspense fallback={<RouteFallback />}>
             <Routes>
             <Route path="/auth" element={<Auth />} />
+            <Route path="/esqueci-senha" element={<ForgotPassword />} />
             <Route path="/landing" element={<LandingPage />} />
             <Route path="/privacidade" element={<PrivacyPolicy />} />
             <Route path="/termos" element={<TermsOfService />} />

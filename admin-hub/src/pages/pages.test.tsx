@@ -934,6 +934,19 @@ describe("admin pages", () => {
     await user.click(screen.getByRole("button", { name: "Entrar" }));
     await waitFor(() => expect(login).toHaveBeenCalledWith("admin@finwise.test", "secret"));
   });
+
+  it("links the login page to password recovery", () => {
+    mockedUseAdminAuth.mockReturnValue({
+      admin: null,
+      loading: false,
+      login: vi.fn(),
+      logout: vi.fn(),
+      refetch: vi.fn(),
+    });
+    renderWithProviders(<LoginPage />);
+
+    expect(screen.getByRole("link", { name: "Esqueci minha senha" })).toHaveAttribute("href", "/esqueci-senha");
+  });
 });
 
 describe("App routing", () => {
@@ -961,6 +974,23 @@ describe("App routing", () => {
     render(<App />);
 
     expect(await screen.findByText("Painel Administrativo")).toBeInTheDocument();
+  });
+
+  it("renders the public password recovery route for anonymous visitors", async () => {
+    resetMocks(null as never);
+    window.history.pushState({}, "", "/esqueci-senha");
+
+    render(<App />);
+
+    expect(await screen.findByText("Recuperar senha")).toBeInTheDocument();
+  });
+
+  it("redirects authenticated password recovery visits to dashboard", async () => {
+    window.history.pushState({}, "", "/esqueci-senha");
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
   });
 
   it("redirects authenticated login visits to dashboard", async () => {

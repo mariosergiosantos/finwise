@@ -44,6 +44,10 @@ vi.mock("@/pages/Auth", () => ({
   default: () => <div>Auth page</div>,
 }));
 
+vi.mock("@/pages/ForgotPassword", () => ({
+  default: () => <div>Forgot password page</div>,
+}));
+
 vi.mock("@/pages/Investments", () => ({
   default: () => <div>Investments page</div>,
 }));
@@ -123,6 +127,21 @@ describe("App routes", () => {
     render(<App />);
 
     expect(await screen.findByText("Auth page")).toBeInTheDocument();
+  });
+
+  it("renders the public password recovery route", async () => {
+    window.history.pushState({}, "", "/esqueci-senha");
+    vi.mocked(useAuth).mockReturnValue({
+      user: null,
+      loading: false,
+      signIn: vi.fn(),
+      signUp: vi.fn(),
+      signOut: vi.fn(),
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText("Forgot password page")).toBeInTheDocument();
   });
 
   it("renders the not-found route", async () => {

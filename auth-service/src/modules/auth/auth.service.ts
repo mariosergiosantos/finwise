@@ -3,6 +3,14 @@ import crypto from 'crypto';
 import { prisma } from '../../lib/prisma';
 import { detectImageType } from '../../lib/file-signature';
 import { notifyUser } from '../../lib/notify-user';
+import { notificationServiceClient } from '../../lib/notification-service.client';
+import {
+  RESET_CODE_TTL_SECONDS,
+  RESET_RESEND_COOLDOWN_SECONDS,
+  consumeResetCode,
+  reserveResetCodeSend,
+  storeResetCode,
+} from '../../lib/password-reset-code';
 import { toOnboardingState, type OnboardingState } from '../onboarding/onboarding.service';
 import { getCurrentPlanInfo, type CurrentPlanInfo } from './current-plan';
 import type { PlanType } from './plan.types';
@@ -21,6 +29,13 @@ export type AccessTokenClaims = {
   email: string;
   planType: PlanType;
 };
+
+export type RequestPasswordResetResult =
+  | { accepted: true; resendAvailableIn: number }
+  | { limited: true; reason: 'cooldown' | 'hourly_limit'; retryAfter: number }
+  | { unavailable: true };
+
+export type ResetPasswordResult = { ok: true } | { invalidCode: true } | { unavailable: true };
 
 export class AuthService {
   private hashToken(token: string): string {
@@ -244,7 +259,96 @@ export class AuthService {
       data: { password: hashedPassword },
     });
 
+    await this.notifyPasswordChanged(user.id, user.email);
+
     return { ok: true };
+  }
+
+  /**
+   * Envia um codigo de recuperacao para o e-mail, se a conta existir e estiver
+   * ativa. Os limites de envio sao aplicados antes da busca do usuario, entao a
+   * resposta e a mesma para e-mails cadastrados ou nao.
+   */
+  async requestPasswordReset(email: string): Promise<RequestPasswordResetResult> {
+    const reservation = await reserveResetCodeSend(email);
+    if (!('ok' in reservation)) return reservation;
+
+    const user = await prisma.user.findUnique({
+      where: { email: email.trim() },
+      include: { profile: true },
+    });
+
+    if (!user || user.deletedAt) {
+      return { accepted: true, resendAvailableIn: RESET_RESEND_COOLDOWN_SECONDS };
+    }
+
+    const stored = await storeResetCode(email, user.id);
+    if ('unavailable' in stored) return stored;
+
+    await notificationServiceClient.sendTransactionalEmail({
+      recipient: user.email,
+      templateKey: 'password-reset-code',
+      templateData: {
+        displayName: user.profile?.displayName ?? user.email.split('@')[0],
+        code: stored.code,
+        expiresInMinutes: RESET_CODE_TTL_SECONDS / 60,
+        product: 'FinWise',
+      },
+      subject: 'Seu codigo de recuperacao de senha - FinWise',
+      fallbackBody: `Seu codigo de recuperacao de senha e ${stored.code}. Ele e valido por 30 minutos.`,
+      idempotencyKey: `password-reset:${user.id}:${crypto.randomUUID()}`,
+    });
+
+    return { accepted: true, resendAvailableIn: RESET_RESEND_COOLDOWN_SECONDS };
+  }
+
+  /**
+   * Troca a senha usando o codigo recebido por e-mail e encerra todas as sessoes
+   * (refresh tokens). Os access tokens ja emitidos expiram sozinhos em 15 min;
+   * `revokeUser` nao e usado aqui porque bloquearia tambem o novo login.
+   */
+  async resetPasswordWithCode(email: string, code: string, newPassword: string): Promise<ResetPasswordResult> {
+    const consumed = await consumeResetCode(email, code);
+    if ('unavailable' in consumed) return consumed;
+    if ('invalid' in consumed) return { invalidCode: true };
+
+    const user = await prisma.user.findUnique({ where: { id: consumed.subjectId } });
+    if (!user || user.deletedAt) return { invalidCode: true };
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: user.id }, data: { password: hashedPassword } }),
+      prisma.refreshToken.updateMany({ where: { userId: user.id, revoked: false }, data: { revoked: true } }),
+    ]);
+
+    await this.notifyPasswordChanged(user.id, user.email);
+
+    return { ok: true };
+  }
+
+  /** Aviso de seguranca: ignora preferencias de notificacao e vai sempre por e-mail. */
+  private async notifyPasswordChanged(userId: string, email: string): Promise<void> {
+    let displayName: string | null | undefined;
+    try {
+      const profile = await prisma.profile.findUnique({ where: { userId } });
+      displayName = profile?.displayName;
+    } catch {
+      // O nome e cosmetico: sem ele o aviso usa o prefixo do e-mail.
+    }
+
+    await notificationServiceClient.sendTransactionalEmail({
+      recipient: email,
+      templateKey: 'password-changed',
+      templateData: {
+        displayName: displayName ?? email.split('@')[0],
+        changedAt: new Date().toISOString(),
+        product: 'FinWise',
+      },
+      subject: 'Sua senha foi alterada - FinWise',
+      fallbackBody: 'A senha da sua conta FinWise foi alterada. Se nao foi voce, entre no sistema e altere sua senha.',
+      idempotencyKey: `password-changed:${userId}:${crypto.randomUUID()}`,
+    });
   }
 
   async uploadAvatar(

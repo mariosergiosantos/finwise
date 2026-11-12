@@ -87,6 +87,11 @@ describe("Auth page — sign in", () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/"));
   });
 
+  it("links to the password recovery page", () => {
+    renderAuth();
+    expect(screen.getByRole("link", { name: /esqueci minha senha/i })).toHaveAttribute("href", "/esqueci-senha");
+  });
+
   it("shows error toast when signIn fails", async () => {
     mockSignIn.mockRejectedValue(new Error("Credenciais inválidas"));
     renderAuth();

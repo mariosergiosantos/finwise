@@ -36,6 +36,7 @@ Cada arquivo de hook pertence a um único domínio. Um hook **não pode** chamar
 | Analytics | `useAnalytics.ts` | `/analytics/*` |
 | Privacidade | `usePrivacy.ts`, `useConsent.ts` | `/auth/export`, `/auth/account`, `/auth/consent*` |
 | Perfil | `useProfile.ts` | `/auth/me`, `/auth/password`, `/auth/avatar` |
+| Recuperação de senha (público) | `usePasswordRecovery.ts` | `/auth/forgot-password`, `/auth/reset-password` |
 | Onboarding | `useOnboarding.ts` | `/auth/onboarding/*` |
 | Instituições | `useInstitutions.ts` | `/institutions/*` |
 | Família | `useFamily.ts` | `/subscriptions/family*` |

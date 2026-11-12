@@ -107,7 +107,12 @@ export default function Auth() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="password-login">Senha</Label>
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="password-login">Senha</Label>
+                    <Link to="/esqueci-senha" className="text-xs text-primary underline">
+                      Esqueci minha senha
+                    </Link>
+                  </div>
                   <Input
                     id="password-login"
                     type="password"

@@ -6,6 +6,10 @@ jest.mock('../../lib/prisma', () => ({
   },
 }));
 
+jest.mock('../../lib/notification-service.client', () => ({
+  notificationServiceClient: { sendTransactionalEmail: jest.fn().mockResolvedValue(undefined) },
+}));
+
 jest.mock('bcrypt', () => ({ hash: jest.fn(), compare: jest.fn() }));
 jest.mock('./current-plan', () => ({ getCurrentPlanInfo: jest.fn() }));
 jest.mock('../../lib/notify-user', () => ({
@@ -144,7 +148,7 @@ describe('changePassword', () => {
   });
 
   it('ok atualiza a senha', async () => {
-    (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', deletedAt: null, password: 'h' });
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', email: 'u1@test.com', deletedAt: null, password: 'h' });
     (bcrypt.compare as jest.Mock).mockResolvedValue(true);
     (bcrypt.hash as jest.Mock).mockResolvedValue('newhash');
     (prisma.user.update as jest.Mock).mockResolvedValue({});

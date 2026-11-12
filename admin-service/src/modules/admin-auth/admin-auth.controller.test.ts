@@ -18,6 +18,8 @@ jest.mock('./admin-auth.service', () => {
       refresh: jest.fn(),
       logout: jest.fn(),
       getMe: jest.fn(),
+      requestPasswordReset: jest.fn(),
+      resetPasswordWithCode: jest.fn(),
     },
     InvalidAdminCredentialsError,
   };
@@ -218,5 +220,80 @@ describe('AdminAuthController.logout', () => {
       expect.any(Function),
     );
     expect(reply.clearCookie).toHaveBeenCalledWith('admin_refresh_token', expect.objectContaining({ path: '/admin/auth' }));
+  });
+});
+
+describe('AdminAuthController.forgotPassword', () => {
+  const controller = new AdminAuthController();
+
+  it('responde 202 com mensagem generica e tempo para reenvio', async () => {
+    (adminAuthService.requestPasswordReset as jest.Mock).mockResolvedValue({ accepted: true, resendAvailableIn: 60 });
+    const reply = createReply();
+
+    await controller.forgotPassword(createRequest({ body: { email: 'a@test.com' } }) as any, reply as any);
+
+    expect(reply.status).toHaveBeenCalledWith(202);
+    expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({ resendAvailableIn: 60 }));
+  });
+
+  it('responde 429 com Retry-After no cooldown e no limite por hora', async () => {
+    (adminAuthService.requestPasswordReset as jest.Mock)
+      .mockResolvedValueOnce({ limited: true, reason: 'cooldown', retryAfter: 20 })
+      .mockResolvedValueOnce({ limited: true, reason: 'hourly_limit', retryAfter: 1800 });
+
+    const first = createReply();
+    await controller.forgotPassword(createRequest({ body: { email: 'a@test.com' } }) as any, first as any);
+    expect(first.header).toHaveBeenCalledWith('Retry-After', '20');
+    expect(first.status).toHaveBeenCalledWith(429);
+    expect(first.send).toHaveBeenCalledWith(expect.objectContaining({ reason: 'cooldown' }));
+
+    const second = createReply();
+    await controller.forgotPassword(createRequest({ body: { email: 'a@test.com' } }) as any, second as any);
+    expect(second.send).toHaveBeenCalledWith(expect.objectContaining({
+      reason: 'hourly_limit',
+      message: expect.stringContaining('5 códigos por hora'),
+    }));
+  });
+
+  it('responde 503 quando o Redis esta indisponivel', async () => {
+    (adminAuthService.requestPasswordReset as jest.Mock).mockResolvedValue({ unavailable: true });
+    const reply = createReply();
+
+    await controller.forgotPassword(createRequest({ body: { email: 'a@test.com' } }) as any, reply as any);
+
+    expect(reply.status).toHaveBeenCalledWith(503);
+  });
+});
+
+describe('AdminAuthController.resetPassword', () => {
+  const controller = new AdminAuthController();
+  const body = { email: 'a@test.com', code: '123456', newPassword: 'NovaSenha1' };
+
+  it('responde 204 e repassa o IP para a auditoria', async () => {
+    (adminAuthService.resetPasswordWithCode as jest.Mock).mockResolvedValue({ ok: true });
+    const reply = createReply();
+
+    await controller.resetPassword(createRequest({ body }) as any, reply as any);
+
+    expect(adminAuthService.resetPasswordWithCode).toHaveBeenCalledWith('a@test.com', '123456', 'NovaSenha1', '127.0.0.1');
+    expect(reply.status).toHaveBeenCalledWith(204);
+  });
+
+  it('responde 400 (nunca 401) para codigo invalido', async () => {
+    (adminAuthService.resetPasswordWithCode as jest.Mock).mockResolvedValue({ invalidCode: true });
+    const reply = createReply();
+
+    await controller.resetPassword(createRequest({ body }) as any, reply as any);
+
+    expect(reply.status).toHaveBeenCalledWith(400);
+  });
+
+  it('responde 503 quando o Redis esta indisponivel', async () => {
+    (adminAuthService.resetPasswordWithCode as jest.Mock).mockResolvedValue({ unavailable: true });
+    const reply = createReply();
+
+    await controller.resetPassword(createRequest({ body }) as any, reply as any);
+
+    expect(reply.status).toHaveBeenCalledWith(503);
   });
 });

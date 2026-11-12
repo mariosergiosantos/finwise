@@ -5,6 +5,8 @@ jest.mock('./auth.service', () => ({
     refreshTokens: jest.fn(),
     revokeRefreshToken: jest.fn(),
     buildAccessTokenClaims: jest.fn(),
+    requestPasswordReset: jest.fn(),
+    resetPasswordWithCode: jest.fn(),
   },
 }));
 
@@ -217,5 +219,82 @@ describe('AuthController.logout', () => {
 
     expect(authService.revokeRefreshToken).not.toHaveBeenCalled();
     expect(reply.clearCookie).toHaveBeenCalledWith('refresh_token', { path: '/auth' });
+  });
+});
+
+describe('AuthController.forgotPassword', () => {
+  it('responde 202 com a mensagem generica e o tempo para reenvio', async () => {
+    (authService.requestPasswordReset as jest.Mock).mockResolvedValue({ accepted: true, resendAvailableIn: 60 });
+    const reply = createReply();
+
+    await AuthController.forgotPassword(createRequest({ body: { email: 'a@test.com' } }) as any, reply as any);
+
+    expect(reply.status).toHaveBeenCalledWith(202);
+    expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({ resendAvailableIn: 60 }));
+  });
+
+  it('responde 429 com Retry-After e motivo no cooldown', async () => {
+    (authService.requestPasswordReset as jest.Mock).mockResolvedValue({ limited: true, reason: 'cooldown', retryAfter: 42 });
+    const reply = createReply();
+
+    await AuthController.forgotPassword(createRequest({ body: { email: 'a@test.com' } }) as any, reply as any);
+
+    expect(reply.header).toHaveBeenCalledWith('Retry-After', '42');
+    expect(reply.status).toHaveBeenCalledWith(429);
+    expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({ reason: 'cooldown', retryAfter: 42 }));
+  });
+
+  it('responde 429 com mensagem do limite por hora', async () => {
+    (authService.requestPasswordReset as jest.Mock).mockResolvedValue({ limited: true, reason: 'hourly_limit', retryAfter: 900 });
+    const reply = createReply();
+
+    await AuthController.forgotPassword(createRequest({ body: { email: 'a@test.com' } }) as any, reply as any);
+
+    expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({
+      reason: 'hourly_limit',
+      message: expect.stringContaining('5 codigos por hora'),
+    }));
+  });
+
+  it('responde 503 quando o Redis esta indisponivel', async () => {
+    (authService.requestPasswordReset as jest.Mock).mockResolvedValue({ unavailable: true });
+    const reply = createReply();
+
+    await AuthController.forgotPassword(createRequest({ body: { email: 'a@test.com' } }) as any, reply as any);
+
+    expect(reply.status).toHaveBeenCalledWith(503);
+  });
+});
+
+describe('AuthController.resetPassword', () => {
+  const body = { email: 'a@test.com', code: '123456', newPassword: 'Nova1234' };
+
+  it('responde 204 quando a senha e redefinida', async () => {
+    (authService.resetPasswordWithCode as jest.Mock).mockResolvedValue({ ok: true });
+    const reply = createReply();
+
+    await AuthController.resetPassword(createRequest({ body }) as any, reply as any);
+
+    expect(authService.resetPasswordWithCode).toHaveBeenCalledWith('a@test.com', '123456', 'Nova1234');
+    expect(reply.status).toHaveBeenCalledWith(204);
+  });
+
+  it('responde 400 (nunca 401) para codigo invalido ou expirado', async () => {
+    (authService.resetPasswordWithCode as jest.Mock).mockResolvedValue({ invalidCode: true });
+    const reply = createReply();
+
+    await AuthController.resetPassword(createRequest({ body }) as any, reply as any);
+
+    expect(reply.status).toHaveBeenCalledWith(400);
+    expect(reply.send).toHaveBeenCalledWith({ message: 'Codigo invalido ou expirado.' });
+  });
+
+  it('responde 503 quando o Redis esta indisponivel', async () => {
+    (authService.resetPasswordWithCode as jest.Mock).mockResolvedValue({ unavailable: true });
+    const reply = createReply();
+
+    await AuthController.resetPassword(createRequest({ body }) as any, reply as any);
+
+    expect(reply.status).toHaveBeenCalledWith(503);
   });
 });

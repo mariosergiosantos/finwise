@@ -1,4 +1,5 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
+import { isAdminTokenRevoked } from '../lib/admin-session-revocation';
 
 export type AdminRole = 'SUPERADMIN' | 'SUPPORT';
 
@@ -6,6 +7,7 @@ export interface AdminJwtPayload {
   sub: string;
   role: AdminRole;
   email: string;
+  iat?: number;
 }
 
 /**
@@ -18,14 +20,20 @@ export async function verifyAdminJWT(
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<void> {
+  let decoded: AdminJwtPayload;
   try {
     await request.jwtVerify();
-    const decoded = request.user as AdminJwtPayload;
-
-    if (!decoded.role || !['SUPERADMIN', 'SUPPORT'].includes(decoded.role)) {
-      return reply.status(403).send({ message: 'Acesso negado: role de admin inválido' });
-    }
+    decoded = request.user as AdminJwtPayload;
   } catch {
+    return reply.status(401).send({ message: 'Token de admin inválido ou expirado' });
+  }
+
+  if (!decoded.role || !['SUPERADMIN', 'SUPPORT'].includes(decoded.role)) {
+    return reply.status(403).send({ message: 'Acesso negado: role de admin inválido' });
+  }
+
+  // Sessoes encerradas apos recuperacao de senha (ver admin-session-revocation.ts).
+  if (await isAdminTokenRevoked(decoded.sub, decoded.iat)) {
     return reply.status(401).send({ message: 'Token de admin inválido ou expirado' });
   }
 }

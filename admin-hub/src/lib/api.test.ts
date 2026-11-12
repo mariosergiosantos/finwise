@@ -82,6 +82,26 @@ describe("api", () => {
     await expect(api.get("/admins")).rejects.toThrow("sem permissao");
   });
 
+  it("exposes status and body of failed responses through ApiError", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      json: () => Promise.resolve({ message: "Aguarde", reason: "cooldown", retryAfter: 30 }),
+    });
+    const { api, ApiError } = await import("./api");
+
+    const error = await api.post("/admin/auth/forgot-password", {}).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 429, body: { reason: "cooldown", retryAfter: 30 }, message: "Aguarde" });
+  });
+
+  it("falls back to a generic message when the error body has none", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: () => Promise.resolve({}) });
+    const { api } = await import("./api");
+
+    await expect(api.get("/admins")).rejects.toThrow("Algo deu errado");
+  });
+
   it("refreshes the token once and retries the original request", async () => {
     fetchMock
       .mockResolvedValueOnce({ ok: false, status: 401, json: () => Promise.resolve({}) })

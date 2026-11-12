@@ -8,6 +8,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 // Páginas carregadas sob demanda (code splitting por rota): cada uma vira um
 // chunk assíncrono próprio, mantendo o bundle inicial enxuto.
 const LoginPage = lazy(() => import("@/pages/Login"));
+const ForgotPasswordPage = lazy(() => import("@/pages/ForgotPassword"));
 const DashboardPage = lazy(() => import("@/pages/Dashboard"));
 const PlansPage = lazy(() => import("@/pages/Plans"));
 const PlanFeaturesPage = lazy(() => import("@/pages/PlanFeatures"));
@@ -43,6 +44,10 @@ function AppRoutes() {
       <Route
         path="/login"
         element={admin ? <Navigate to="/" replace /> : <LoginPage />}
+      />
+      <Route
+        path="/esqueci-senha"
+        element={admin ? <Navigate to="/" replace /> : <ForgotPasswordPage />}
       />
       <Route
         path="/"

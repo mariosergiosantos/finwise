@@ -4,9 +4,20 @@ import crypto from 'crypto';
 jest.mock('../../lib/prisma', () => ({
   prisma: {
     user: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
-    profile: { upsert: jest.fn() },
+    profile: { upsert: jest.fn(), findUnique: jest.fn() },
     refreshToken: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+    $transaction: jest.fn(),
   },
+}));
+jest.mock('../../lib/notification-service.client', () => ({
+  notificationServiceClient: { sendTransactionalEmail: jest.fn().mockResolvedValue(undefined) },
+}));
+jest.mock('../../lib/password-reset-code', () => ({
+  RESET_CODE_TTL_SECONDS: 1800,
+  RESET_RESEND_COOLDOWN_SECONDS: 60,
+  reserveResetCodeSend: jest.fn(),
+  storeResetCode: jest.fn(),
+  consumeResetCode: jest.fn(),
 }));
 
 jest.mock('bcrypt', () => ({ hash: jest.fn(), compare: jest.fn() }));
@@ -18,6 +29,8 @@ jest.mock('../../lib/notify-user', () => ({
 import { prisma } from '../../lib/prisma';
 import { getCurrentPlanInfo } from './current-plan';
 import { notifyUser } from '../../lib/notify-user';
+import { notificationServiceClient } from '../../lib/notification-service.client';
+import { consumeResetCode, reserveResetCodeSend, storeResetCode } from '../../lib/password-reset-code';
 import { AuthService } from './auth.service';
 
 describe('AuthService', () => {
@@ -203,6 +216,7 @@ describe('AuthService', () => {
     it('updates the password when the current password is valid', async () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: 'user-123',
+        email: 'user@test.com',
         password: 'hashed-old',
         deletedAt: null,
       });
@@ -215,6 +229,153 @@ describe('AuthService', () => {
         where: { id: 'user-123' },
         data: { password: 'hashed-new' },
       });
+    });
+
+    it('sends the password-changed notice after a successful change', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'user-123',
+        email: 'maria@test.com',
+        password: 'hashed-old',
+        deletedAt: null,
+      });
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({ displayName: 'Maria' });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-new');
+
+      await service.changePassword('user-123', 'old', 'new');
+
+      expect(notificationServiceClient.sendTransactionalEmail).toHaveBeenCalledWith(expect.objectContaining({
+        recipient: 'maria@test.com',
+        templateKey: 'password-changed',
+        templateData: expect.objectContaining({ displayName: 'Maria', product: 'FinWise' }),
+      }));
+    });
+
+    it('does not send the notice when the current password is wrong', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'user-123', password: 'h', deletedAt: null });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(false);
+
+      await expect(service.changePassword('user-123', 'bad', 'new')).resolves.toEqual({ wrongPassword: true });
+      expect(notificationServiceClient.sendTransactionalEmail).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('requestPasswordReset', () => {
+    it('returns the limit without touching the database when sending is limited', async () => {
+      (reserveResetCodeSend as jest.Mock).mockResolvedValue({ limited: true, reason: 'hourly_limit', retryAfter: 1200 });
+
+      await expect(service.requestPasswordReset('maria@test.com')).resolves.toEqual({
+        limited: true, reason: 'hourly_limit', retryAfter: 1200,
+      });
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('returns unavailable when redis fails to reserve the send', async () => {
+      (reserveResetCodeSend as jest.Mock).mockResolvedValue({ unavailable: true });
+
+      await expect(service.requestPasswordReset('maria@test.com')).resolves.toEqual({ unavailable: true });
+    });
+
+    it('accepts silently for an unknown e-mail without storing a code or sending e-mail', async () => {
+      (reserveResetCodeSend as jest.Mock).mockResolvedValue({ ok: true });
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.requestPasswordReset('ghost@test.com')).resolves.toEqual({ accepted: true, resendAvailableIn: 60 });
+      expect(storeResetCode).not.toHaveBeenCalled();
+      expect(notificationServiceClient.sendTransactionalEmail).not.toHaveBeenCalled();
+    });
+
+    it('accepts silently for a soft-deleted account', async () => {
+      (reserveResetCodeSend as jest.Mock).mockResolvedValue({ ok: true });
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', email: 'x@test.com', deletedAt: new Date() });
+
+      await expect(service.requestPasswordReset('x@test.com')).resolves.toEqual({ accepted: true, resendAvailableIn: 60 });
+      expect(storeResetCode).not.toHaveBeenCalled();
+    });
+
+    it('stores a code and e-mails it for an active account', async () => {
+      (reserveResetCodeSend as jest.Mock).mockResolvedValue({ ok: true });
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'u1', email: 'maria@test.com', deletedAt: null, profile: { displayName: 'Maria' },
+      });
+      (storeResetCode as jest.Mock).mockResolvedValue({ code: '012345' });
+
+      await expect(service.requestPasswordReset(' maria@test.com ')).resolves.toEqual({ accepted: true, resendAvailableIn: 60 });
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { email: 'maria@test.com' }, include: { profile: true } });
+      expect(storeResetCode).toHaveBeenCalledWith(' maria@test.com ', 'u1');
+      expect(notificationServiceClient.sendTransactionalEmail).toHaveBeenCalledWith(expect.objectContaining({
+        recipient: 'maria@test.com',
+        templateKey: 'password-reset-code',
+        templateData: { displayName: 'Maria', code: '012345', expiresInMinutes: 30, product: 'FinWise' },
+      }));
+    });
+
+    it('falls back to the e-mail prefix when the profile has no name', async () => {
+      (reserveResetCodeSend as jest.Mock).mockResolvedValue({ ok: true });
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', email: 'joao@test.com', deletedAt: null, profile: null });
+      (storeResetCode as jest.Mock).mockResolvedValue({ code: '111111' });
+
+      await service.requestPasswordReset('joao@test.com');
+
+      expect(notificationServiceClient.sendTransactionalEmail).toHaveBeenCalledWith(expect.objectContaining({
+        templateData: expect.objectContaining({ displayName: 'joao' }),
+      }));
+    });
+
+    it('returns unavailable when the code cannot be stored', async () => {
+      (reserveResetCodeSend as jest.Mock).mockResolvedValue({ ok: true });
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', email: 'm@test.com', deletedAt: null, profile: null });
+      (storeResetCode as jest.Mock).mockResolvedValue({ unavailable: true });
+
+      await expect(service.requestPasswordReset('m@test.com')).resolves.toEqual({ unavailable: true });
+      expect(notificationServiceClient.sendTransactionalEmail).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resetPasswordWithCode', () => {
+    it('returns invalidCode for a wrong or expired code', async () => {
+      (consumeResetCode as jest.Mock).mockResolvedValue({ invalid: true });
+
+      await expect(service.resetPasswordWithCode('m@test.com', '000000', 'Nova1234')).resolves.toEqual({ invalidCode: true });
+      expect(bcrypt.hash).not.toHaveBeenCalled();
+    });
+
+    it('returns unavailable when redis fails', async () => {
+      (consumeResetCode as jest.Mock).mockResolvedValue({ unavailable: true });
+
+      await expect(service.resetPasswordWithCode('m@test.com', '000000', 'Nova1234')).resolves.toEqual({ unavailable: true });
+    });
+
+    it('returns invalidCode when the account was deleted after the code was issued', async () => {
+      (consumeResetCode as jest.Mock).mockResolvedValue({ subjectId: 'u1' });
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', email: 'm@test.com', deletedAt: new Date() });
+
+      await expect(service.resetPasswordWithCode('m@test.com', '123456', 'Nova1234')).resolves.toEqual({ invalidCode: true });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('updates the password, revokes every refresh token and sends the notice', async () => {
+      (consumeResetCode as jest.Mock).mockResolvedValue({ subjectId: 'u1' });
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', email: 'm@test.com', deletedAt: null });
+      (prisma.profile.findUnique as jest.Mock).mockRejectedValue(new Error('db down'));
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-new');
+      (prisma.user.update as jest.Mock).mockReturnValue('update-op');
+      (prisma.refreshToken.updateMany as jest.Mock).mockReturnValue('revoke-op');
+      (prisma.$transaction as jest.Mock).mockResolvedValue([]);
+
+      await expect(service.resetPasswordWithCode('m@test.com', '123456', 'Nova1234')).resolves.toEqual({ ok: true });
+
+      expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { password: 'hashed-new' } });
+      expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'u1', revoked: false },
+        data: { revoked: true },
+      });
+      expect(prisma.$transaction).toHaveBeenCalledWith(['update-op', 'revoke-op']);
+      expect(notificationServiceClient.sendTransactionalEmail).toHaveBeenCalledWith(expect.objectContaining({
+        recipient: 'm@test.com',
+        templateKey: 'password-changed',
+        templateData: expect.objectContaining({ displayName: 'm' }),
+      }));
     });
   });
 

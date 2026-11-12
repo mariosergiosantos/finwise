@@ -3,7 +3,9 @@ import { authService } from './auth.service';
 import { isLoginLocked, registerLoginFailure, clearLoginFailures } from '../../lib/login-lockout';
 import type {
   changePasswordSchema,
+  forgotPasswordSchema,
   loginSchema,
+  resetPasswordSchema,
   registerSchema,
   updateMeSchema,
 } from './auth.schema';
@@ -152,6 +154,50 @@ export class AuthController {
       return reply.status(400).send({ message: 'Senha atual incorreta.' });
     }
 
+    return reply.status(204).send();
+  }
+
+  static async forgotPassword(
+    request: FastifyRequest<{ Body: typeof forgotPasswordSchema._output }>,
+    reply: FastifyReply,
+  ) {
+    const result = await authService.requestPasswordReset(request.body.email);
+
+    if ('unavailable' in result) {
+      return reply.status(503).send({ message: 'Servico temporariamente indisponivel. Tente novamente em instantes.' });
+    }
+
+    if ('limited' in result) {
+      reply.header('Retry-After', String(result.retryAfter));
+      const message = result.reason === 'hourly_limit'
+        ? 'Limite de 5 codigos por hora atingido. Tente novamente mais tarde.'
+        : 'Aguarde para solicitar um novo codigo.';
+      return reply.status(429).send({ message, reason: result.reason, retryAfter: result.retryAfter });
+    }
+
+    return reply.status(202).send({
+      message: 'Se o e-mail estiver cadastrado, enviaremos um codigo de recuperacao.',
+      resendAvailableIn: result.resendAvailableIn,
+    });
+  }
+
+  static async resetPassword(
+    request: FastifyRequest<{ Body: typeof resetPasswordSchema._output }>,
+    reply: FastifyReply,
+  ) {
+    const { email, code, newPassword } = request.body;
+    const result = await authService.resetPasswordWithCode(email, code, newPassword);
+
+    if ('unavailable' in result) {
+      return reply.status(503).send({ message: 'Servico temporariamente indisponivel. Tente novamente em instantes.' });
+    }
+
+    // 400 (nunca 401): o frontend trata 401 como sessao expirada.
+    if ('invalidCode' in result) {
+      return reply.status(400).send({ message: 'Codigo invalido ou expirado.' });
+    }
+
+    request.log.info('Password reset via recovery code');
     return reply.status(204).send();
   }
 

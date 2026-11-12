@@ -4,6 +4,23 @@ const API_URL = (import.meta.env.VITE_ADMIN_API_URL ?? 'http://localhost:4001').
 
 let accessToken: string | null = null;
 
+/**
+ * Erro de resposta HTTP nao-ok. Herda `message` (o `catch (err: Error)` existente
+ * continua funcionando) e expoe `status`/`body` para quem precisa tratar um codigo
+ * especifico — ex.: 429 dos limites de envio do codigo de recuperacao de senha.
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.body = body;
+  }
+}
+
 export function setAccessToken(token: string | null): void {
   accessToken = token;
 }
@@ -84,7 +101,7 @@ async function request<T>(path: string, options: RequestInit = {}, overrideToken
   const data = await response.json();
 
   if (!response.ok) {
-    throw new Error(data.message || 'Algo deu errado');
+    throw new ApiError(data.message || 'Algo deu errado', response.status, data);
   }
 
   return data as T;

@@ -6,11 +6,11 @@ import { createNotificationController, getNotificationController } from './notif
 import { createNotificationBodySchema, notificationParamsSchema } from './notifications.schema';
 
 // Chamadores reais (grep de `signInternalToken('notification-service')` em
-// */src/lib/notification-service.client.ts): core-finance-service, billing-service
-// e auth-service. GET /:id nao tem chamador HTTP conhecido (so testes) — restrito
+// */src/lib/notification-service.client.ts): core-finance-service, billing-service,
+// auth-service e admin-service (e-mails de recuperacao de senha de admins). GET /:id nao tem chamador HTTP conhecido (so testes) — restrito
 // aos mesmos emissores de POST, ja que quem enfileira a notificacao e quem
 // consultaria o status dela. Ver fase-2-report.md.
-const NOTIFICATION_SENDERS = ['core-finance-service', 'billing-service', 'auth-service'];
+const NOTIFICATION_SENDERS = ['core-finance-service', 'billing-service', 'auth-service', 'admin-service'];
 
 export async function notificationRoutes(app: FastifyInstance) {
   app.post(

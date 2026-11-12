@@ -201,6 +201,9 @@ VITE_ADMIN_API_URL=http://localhost:4001
 | Feature gates | `billing-service/src/lib/feature-keys.ts` |
 | Eventos de plano | Redis Stream `billing.plan_updated` |
 | Pedidos de notificacao | Redis Stream `notifications.delivery_requests` |
+| Recuperacao de senha (usuario) | `auth-service` `POST /auth/forgot-password` e `/auth/reset-password`; Redis `pwd_reset*:{email}` (`src/lib/password-reset-code.ts`); tela `finwise-hub` `/esqueci-senha` |
+| Recuperacao de senha (admin) | `admin-service` `POST /admin/auth/forgot-password` e `/admin/auth/reset-password`; Redis `admin_pwd_reset*:{email}`; sessoes encerradas via `src/lib/admin-session-revocation.ts`; tela `admin-hub` `/esqueci-senha` |
+| Templates de e-mail de senha | `notification-service/src/templates/password-reset-code.template.ts` e `password-changed.template.ts` |
 | Cache invalidation | `auth-service/src/workers/billing-events.worker.ts` |
 | Schema do banco (usuario) | `auth-service/prisma/schema.prisma` |
 | Categorias padrao | `admin-service/src/modules/default-categories/` |

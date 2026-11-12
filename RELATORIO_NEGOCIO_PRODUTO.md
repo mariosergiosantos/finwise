@@ -115,7 +115,7 @@ para medir, mas o dashboard de MRR/churn em si ainda não foi construído (item 
 | 4 | ~~Onboarding guiado~~ | **Concluído em 2026-09-11** — ver histórico de features. |
 | 5 | ~~Metas financeiras (goals)~~ | **Concluído em 2026-09-10** — ver histórico de features. |
 | 6 | Fechar textos legais | `TermsOfService.tsx` tem placeholder pendente de revisão jurídica — bloqueador de lançamento público. |
-| 7 | Importação Open Finance/OFX | Hoje só PDF/CSV via IA; Open Finance é diferencial competitivo relevante no mercado brasileiro. |
+| 7 | Importação Open Finance/OFX | Integração com a Pluggy implementada atrás de `OPEN_FINANCE_ENABLED` (desligada), ver `docs/open-finance.md`. Falta contrato e validação real; OFX segue fora. |
 | 8 | Recorrência automática de transação | Hoje só há *detecção* de assinaturas recorrentes, não lançamento automático de transações fixas. |
 | 9 | Dashboard de métricas de negócio no admin-hub | Agora viável — billing real (item 1) já existe e gera dados de fatura para medir MRR/churn. |
 | 10 | Central de notificação in-app / suporte ao cliente no admin | Nice-to-have, sem urgência imediata. |

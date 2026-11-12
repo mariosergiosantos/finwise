@@ -69,6 +69,10 @@ export class InvestmentController {
     const { id } = idParamSchema.parse(request.params);
     const result = await investmentService.delete(id, request.user.sub);
 
+    if ('readOnly' in result) {
+      return reply.status(409).send({ message: 'Posicao conectada ao banco: atualizada pela sincronizacao.' });
+    }
+
     if ('notFound' in result) {
       return reply.status(404).send({ message: 'Investment not found' });
     }

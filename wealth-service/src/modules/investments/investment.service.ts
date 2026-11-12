@@ -132,9 +132,11 @@ export class InvestmentService {
     userId: string,
     body: InvestmentUpdateDto,
   ): Promise<MappedInvestment | { notFound: true }> {
+    const current = await prisma.investment.findFirst({ where: { id, userId }, select: { source: true } });
+
     const result = await prisma.investment.updateMany({
       where: { id, userId },
-      data: {
+      data: current?.source === 'open_finance' ? { sharedWithFamily: body.shared_with_family } : {
         name: body.name,
         type: body.type,
         institution: body.institution,
@@ -158,7 +160,10 @@ export class InvestmentService {
     return updated ? mapInvestment(updated) : { notFound: true };
   }
 
-  async delete(id: string, userId: string): Promise<{ ok: true } | { notFound: true }> {
+  async delete(id: string, userId: string): Promise<{ ok: true } | { notFound: true } | { readOnly: true }> {
+    const current = await prisma.investment.findFirst({ where: { id, userId }, select: { source: true } });
+    if (current?.source === 'open_finance') return { readOnly: true };
+
     const result = await prisma.investment.deleteMany({
       where: { id, userId },
     });

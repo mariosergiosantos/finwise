@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { FormDialog } from "@/components/ui/form-dialog";
+import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -20,7 +21,8 @@ import {
   PaginationPrevious,
 } from "@/components/ui/pagination";
 import { Plus, Search, Filter, ArrowUpRight, ArrowDownRight, Pencil } from "lucide-react";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
+import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
 import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
@@ -68,6 +70,8 @@ interface DisplayTransaction {
   account: string;
   accountId?: string;
   status: 'confirmed' | 'pending' | 'review';
+  connected: boolean;
+  excludedFromTotals: boolean;
 }
 
 function toDisplay(tx: DbTransaction): DisplayTransaction {
@@ -85,6 +89,8 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     account: tx.account ?? '',
     accountId: tx.accountId ?? undefined,
     status: tx.status === 'review' ? 'review' : tx.status,
+    connected: tx.source === 'open_finance',
+    excludedFromTotals: tx.excludedFromTotals ?? false,
   };
 }
 
@@ -103,9 +109,12 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
   const [date, setDate] = useState('');
   const [accountId, setAccountId] = useState('');
   const [status, setStatus] = useState<'confirmed' | 'pending' | 'review'>('confirmed');
+  const [excludedFromTotals, setExcludedFromTotals] = useState(false);
+  const connected = transaction?.connected ?? false;
 
   useEffect(() => {
     if (transaction) {
+      setExcludedFromTotals(transaction.excludedFromTotals);
       setDesc(transaction.description);
       setAmount(String(transaction.amount).replace('.', ','));
       setType(transaction.type);
@@ -127,6 +136,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
       const subCatObj = cats.find(c => c.id === subCategory);
       await updateTx.mutateAsync({
         id: transaction!.id,
+        ...(connected ? { excludedFromTotals } : {}),
         description: desc,
         amount: parseFloat(amount.replace(',', '.')),
         type,
@@ -149,24 +159,26 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
   if (!transaction) return null;
 
   return (
-    <Sheet open={open} onOpenChange={onClose}>
-      <SheetContent>
-        <SheetHeader>
-          <SheetTitle className="font-heading">Editar Transação</SheetTitle>
-          <SheetDescription>Atualize as informações da movimentação</SheetDescription>
-        </SheetHeader>
-        <div className="mt-6 space-y-4">
+    <FormDialog
+      open={open}
+      onOpenChange={onClose}
+      title="Editar Transação"
+      description="Atualize as informações da movimentação"
+      onSubmit={handleSave}
+      submitLabel="Salvar Alterações"
+      submitting={updateTx.isPending}
+    >
           <div>
             <Label>Descrição *</Label>
-            <Input placeholder="Ex: Supermercado" className="mt-1" value={desc} onChange={e => setDesc(e.target.value)} />
+            <Input placeholder="Ex: Supermercado" className="mt-1" value={desc} disabled={connected} onChange={e => setDesc(e.target.value)} />
           </div>
           <div>
             <Label>Valor (R$) *</Label>
-            <Input type="text" inputMode="decimal" placeholder="0,00" className="mt-1" value={amount} onChange={e => setAmount(e.target.value)} />
+            <Input type="text" inputMode="decimal" placeholder="0,00" className="mt-1" value={amount} disabled={connected} onChange={e => setAmount(e.target.value)} />
           </div>
           <div>
             <Label>Tipo</Label>
-            <Select value={type} onValueChange={v => setType(v as 'income' | 'expense')}>
+            <Select value={type} disabled={connected} onValueChange={v => setType(v as 'income' | 'expense')}>
               <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="income">Receita</SelectItem>
@@ -200,11 +212,11 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
           </div>
           <div>
             <Label>Data</Label>
-            <DateInput className="mt-1" value={date} onChange={e => setDate(e.target.value)} />
+            <DateInput className="mt-1" value={date} disabled={connected} onChange={e => setDate(e.target.value)} />
           </div>
           <div>
             <Label>Conta</Label>
-            <Select value={accountId} onValueChange={setAccountId}>
+            <Select value={accountId} disabled={connected} onValueChange={setAccountId}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
                 {accounts.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
@@ -213,7 +225,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
           </div>
           <div>
             <Label>Status</Label>
-            <Select value={status} onValueChange={v => setStatus(v as 'confirmed' | 'pending' | 'review')}>
+            <Select value={status} disabled={connected} onValueChange={v => setStatus(v as 'confirmed' | 'pending' | 'review')}>
               <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="confirmed">Confirmada</SelectItem>
@@ -222,12 +234,23 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
               </SelectContent>
             </Select>
           </div>
-          <Button className="w-full mt-4" onClick={handleSave} disabled={updateTx.isPending}>
-            {updateTx.isPending ? 'Salvando...' : 'Salvar Alterações'}
-          </Button>
-        </div>
-      </SheetContent>
-    </Sheet>
+          {connected && (
+            <div className="flex items-start gap-3 rounded-lg border p-3">
+              <Switch
+                id="tx-excluded"
+                aria-label="Não contar nos totais"
+                checked={excludedFromTotals}
+                onCheckedChange={setExcludedFromTotals}
+              />
+              <div>
+                <Label htmlFor="tx-excluded">Não contar nos totais</Label>
+                <p className="text-xs text-muted-foreground">
+                  Use para pagamento de fatura e transferência entre suas contas.
+                </p>
+              </div>
+            </div>
+          )}
+    </FormDialog>
   );
 }
 
@@ -279,13 +302,15 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   };
 
   return (
-    <Sheet open={open} onOpenChange={onClose}>
-      <SheetContent>
-        <SheetHeader>
-          <SheetTitle className="font-heading">Nova Transação</SheetTitle>
-          <SheetDescription>Adicione uma nova movimentação financeira</SheetDescription>
-        </SheetHeader>
-        <div className="mt-6 space-y-4">
+    <FormDialog
+      open={open}
+      onOpenChange={onClose}
+      title="Nova Transação"
+      description="Adicione uma nova movimentação financeira"
+      onSubmit={handleSave}
+      submitLabel="Salvar Transação"
+      submitting={createTx.isPending}
+    >
           <div>
             <Label>Descrição *</Label>
             <Input placeholder="Ex: Supermercado" className="mt-1" value={desc} onChange={e => setDesc(e.target.value)} />
@@ -341,16 +366,12 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
               </SelectContent>
             </Select>
           </div>
-          <Button className="w-full mt-4" onClick={handleSave} disabled={createTx.isPending}>
-            {createTx.isPending ? 'Salvando...' : 'Salvar Transação'}
-          </Button>
-        </div>
-      </SheetContent>
-    </Sheet>
+    </FormDialog>
   );
 }
 
 export default function Transactions() {
+  const formatCurrency = useFormatCurrency();
   const deleteTx = useDeleteTransaction();
   const { toast } = useToast();
   const [search, setSearch] = useState('');
@@ -645,11 +666,12 @@ export default function Transactions() {
                               variant="ghost"
                               size="icon"
                               className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                              aria-label="Editar transação"
                               onClick={e => { e.stopPropagation(); setSelectedTx(tx); }}
                             >
                               <Pencil className="h-4 w-4" />
                             </Button>
-                            <AlertDialog>
+                            {!tx.connected && <AlertDialog>
                               <AlertDialogTrigger asChild>
                                 <Button
                                   variant="ghost"
@@ -677,7 +699,7 @@ export default function Transactions() {
                                   </AlertDialogAction>
                                 </AlertDialogFooter>
                               </AlertDialogContent>
-                            </AlertDialog>
+                            </AlertDialog>}
                           </div>}
                         </td>
                       </tr>

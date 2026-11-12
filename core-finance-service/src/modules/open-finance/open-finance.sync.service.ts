@@ -1,0 +1,609 @@
+import type { OpenFinanceConnection, Prisma } from '@prisma/client';
+import { FEATURE_KEYS } from '../../lib/feature-keys';
+import { prisma } from '../../lib/prisma';
+import type { AiCategorizedResult, AiTransaction, ExistingCategory } from '../../lib/ai-service.client';
+import type { NotifyUserEvent } from '../../lib/notify-user';
+import type {
+  PluggyAccount,
+  PluggyBill,
+  PluggyClient,
+  PluggyInvestment,
+  PluggyItem,
+  PluggyLoan,
+  PluggyTransaction,
+} from '../../lib/pluggy.client';
+import { hasRoomForConnection, type AllowanceGate } from './open-finance.allowance';
+import { institutionStyleFrom, mapAccount, mapTransaction, toCalendarDate, type MappedTransaction } from './open-finance.mappers';
+import { resolvePluggyCategory } from './pluggy-category-map';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const RESYNC_OVERLAP_DAYS = 7;
+const STALE_AFTER_MS = 26 * 60 * 60 * 1000;
+const RETENTION_MS = 30 * DAY_MS;
+const RECONCILE_BATCH = 100;
+const MAX_AI_TRANSACTIONS_PER_RUN = 30;
+const CONSENT_EXPIRED_CODE = 'CONSENT_EXPIRED';
+const AUTHORIZATION_PENDING_CODE = 'USER_AUTHORIZATION_PENDING';
+/** Coleta ainda rodando na Pluggy: o evento volta ao inbox e e checado de novo. */
+const COLLECTING_STATUSES = new Set(['UPDATING', 'LOGIN_IN_PROGRESS']);
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Erros que so se resolvem com a pessoa refazendo a conexao. */
+const RECONNECT_CODES = new Set([
+  CONSENT_EXPIRED_CODE,
+  'INVALID_CREDENTIALS',
+  'INVALID_CREDENTIALS_MFA',
+  'USER_INPUT_TIMEOUT',
+  'ACCOUNT_LOCKED',
+  'ACCOUNT_CREDENTIALS_RESET',
+  'ACCOUNT_NEEDS_ACTION',
+  'USER_AUTHORIZATION_NOT_GRANTED',
+  'USER_AUTHORIZATION_REVOKED',
+  'USER_AUTHORIZATION_EXPIRED',
+]);
+
+type PluggyReader = Pick<
+  PluggyClient,
+  | 'getItem'
+  | 'listAccounts'
+  | 'listBills'
+  | 'listTransactions'
+  | 'listTransactionsByIds'
+  | 'listInvestments'
+  | 'listLoans'
+  | 'disableAutoSync'
+  | 'deleteItem'
+>;
+
+export type SyncDeps = {
+  pluggy: PluggyReader;
+  wealth: {
+    syncPositions(
+      userId: string,
+      connectionId: string,
+      institution: string,
+      investments: PluggyInvestment[],
+      loans: PluggyLoan[],
+    ): Promise<void>;
+  };
+  gate: AllowanceGate & {
+    getFeatureLimit(userId: string, featureKey: string): Promise<number | null | undefined>;
+    hasFeatureAccess(userId: string, featureKey: string): Promise<boolean>;
+  };
+  consent(userId: string): Promise<{ openFinance?: boolean } | null>;
+  categories: { findAll(userId: string): Promise<ExistingCategory[]> };
+  ai: {
+    categorize(userId: string, transactions: AiTransaction[], categories: ExistingCategory[]): Promise<AiCategorizedResult[]>;
+  };
+  budgetAlerts: {
+    checkBulk(
+      userId: string,
+      rows: Array<{ categoryId: string | null; billingDate: Date; amount: number; type: string }>,
+    ): Promise<void>;
+  };
+  notify(userId: string, event: NotifyUserEvent): Promise<void>;
+  now?: () => Date;
+};
+
+export type InboxEvent = { event: string; itemId: string | null; payload: unknown };
+
+export class SyncPendingError extends Error {
+  constructor() {
+    super('coleta ainda em andamento na Pluggy');
+    this.name = 'SyncPendingError';
+  }
+}
+
+type LocalAccount = { id: string; userId: string };
+type ExistingRow = Prisma.TransactionGetPayload<object>;
+type UpsertOptions = { firstSync: boolean; billIds?: Map<string, string> };
+type CreatedRow = { id: string; source: PluggyTransaction; mapped: MappedTransaction; categoryId: string | null };
+
+type EventPayload = {
+  accountId?: string;
+  transactionIds?: string[];
+  transactionsCreatedAtFrom?: string;
+};
+
+export class OpenFinanceSyncService {
+  private readonly now: () => Date;
+
+  constructor(private readonly deps: SyncDeps) {
+    this.now = deps.now ?? (() => new Date());
+  }
+
+  async handleEvent({ event, itemId, payload }: InboxEvent): Promise<void> {
+    if (!itemId) return;
+
+    const data = payload as EventPayload;
+
+    switch (event) {
+      case 'item/created':
+      case 'item/updated':
+        return this.syncItem(itemId);
+      case 'item/sync-requested':
+        return this.completeRequestedSync(itemId);
+      case 'item/error':
+        return this.handleItemError(itemId);
+      case 'item/deleted':
+        return this.markRevoked(itemId);
+      case 'transactions/created':
+        return this.refreshTransactions(itemId, data, () =>
+          this.deps.pluggy.listTransactions(data.accountId as string, { createdAtFrom: data.transactionsCreatedAtFrom }),
+        );
+      case 'transactions/updated':
+        return this.refreshTransactions(itemId, data, () =>
+          this.deps.pluggy.listTransactionsByIds(data.accountId as string, data.transactionIds ?? []),
+        );
+      case 'transactions/deleted':
+        return this.handleDeleted(itemId, data.transactionIds ?? []);
+      default:
+        return undefined;
+    }
+  }
+
+  async syncItem(itemId: string): Promise<void> {
+    await this.syncFromItem(await this.deps.pluggy.getItem(itemId));
+  }
+
+  /** Pedido manual: espera a Pluggy terminar a coleta e entao rele, a menos que o webhook ja tenha feito. */
+  private async completeRequestedSync(itemId: string): Promise<void> {
+    const connection = await prisma.openFinanceConnection.findUnique({ where: { itemId } });
+    if (!connection?.syncRequestedAt) return;
+    if (connection.lastSyncedAt && connection.lastSyncedAt >= connection.syncRequestedAt) return;
+
+    const item = await this.deps.pluggy.getItem(itemId);
+    if (COLLECTING_STATUSES.has(item.status)) throw new SyncPendingError();
+
+    await this.syncFromItem(item);
+  }
+
+  private async syncFromItem(item: PluggyItem): Promise<void> {
+    const itemId = item.id;
+    const connection = await this.ensureConnection(item);
+
+    if (!connection || connection.status === 'revoked') return;
+
+    if (this.requiresReconnect(item)) {
+      await this.markNeedsReconnect(connection, this.isConsentExpired(item) ? CONSENT_EXPIRED_CODE : item.executionStatus);
+      return;
+    }
+
+    // Consentimento vale a cada coleta, nao so ao conectar: retirado, nada mais entra.
+    if (!(await this.isEntitled(connection.userId)) || !(await this.hasConsent(connection.userId))) {
+      await this.pause(connection);
+      return;
+    }
+
+    const firstSync = !connection.lastSyncedAt;
+    const institution = await this.upsertInstitution(connection.userId, item);
+    const accounts = await this.deps.pluggy.listAccounts(itemId);
+
+    for (const account of accounts) {
+      await this.syncAccount(connection, institution.id, account, firstSync);
+    }
+
+    const [investments, loans] = await Promise.all([
+      this.deps.pluggy.listInvestments(itemId),
+      this.deps.pluggy.listLoans(itemId),
+    ]);
+    await this.deps.wealth.syncPositions(connection.userId, connection.id, item.connector.name, investments, loans);
+
+    await prisma.openFinanceConnection.update({
+      where: { id: connection.id },
+      data: {
+        status: 'active',
+        institutionId: institution.id,
+        lastErrorCode: null,
+        pausedAt: null,
+        consentExpiresAt: item.consentExpiresAt ? new Date(item.consentExpiresAt) : null,
+        lastSyncedAt: this.now(),
+      },
+    });
+  }
+
+  async upsertTransactions(account: LocalAccount, transactions: PluggyTransaction[], options: UpsertOptions): Promise<void> {
+    if (transactions.length === 0) return;
+
+    const mapped = transactions.map((source) => ({ source, mapped: mapTransaction(source) }));
+    const existing = await this.findExisting(account.id, mapped.map((row) => row.mapped));
+    const claimed = new Set<string>();
+    const categories = await this.deps.categories.findAll(account.userId);
+    const created: CreatedRow[] = [];
+
+    for (const row of mapped) {
+      const match = this.findMatch(existing, row.mapped, claimed);
+      const billId = options.billIds?.get(row.source.creditCardMetadata?.billId ?? '');
+
+      if (match) {
+        claimed.add(match.id);
+        await this.updateExisting(match, row.source, row.mapped, billId, categories);
+      } else {
+        created.push(await this.createNew(account, row.source, row.mapped, billId, categories, options.firstSync));
+      }
+    }
+
+    await this.categorizeWithAi(account.userId, created, categories);
+
+    if (!options.firstSync) {
+      await this.alertBudgets(account.userId, created);
+    }
+  }
+
+  async removeTransactions(userId: string, pluggyIds: string[]): Promise<void> {
+    const rows = await prisma.transaction.findMany({
+      where: { userId, source: 'open_finance', externalId: { in: pluggyIds } },
+    });
+
+    for (const row of rows) {
+      if (!row.accountId) continue;
+
+      await prisma.openFinanceTombstone.create({
+        data: {
+          accountId: row.accountId,
+          providerId: row.externalProviderId,
+          fingerprint: row.fingerprint,
+          categoryId: row.categoryId,
+          subCategoryId: row.subCategoryId,
+          categoryLockedAt: row.categoryLockedAt,
+        },
+      });
+    }
+
+    if (rows.length > 0) {
+      await prisma.transaction.deleteMany({ where: { userId, source: 'open_finance', externalId: { in: pluggyIds } } });
+    }
+  }
+
+  /** Cobre webhook perdido (a Pluggy desiste apos 3 tentativas) e fim de trial, que nao gera evento. */
+  async reconcile(): Promise<void> {
+    const now = this.now().getTime();
+    const stale = await prisma.openFinanceConnection.findMany({
+      where: {
+        status: { in: ['active', 'error', 'connecting'] },
+        OR: [{ lastSyncedAt: { lt: new Date(now - STALE_AFTER_MS) } }, { lastSyncedAt: null }],
+      },
+      select: { itemId: true },
+      take: RECONCILE_BATCH,
+    });
+
+    for (const { itemId } of stale) {
+      await this.syncItem(itemId).catch((error: unknown) => {
+        console.warn(`[OpenFinanceSync] falha ao reconciliar item ${itemId}:`, error instanceof Error ? error.message : error);
+      });
+    }
+
+    const cutoff = new Date(now - RETENTION_MS);
+    await prisma.openFinanceTombstone.deleteMany({ where: { deletedAt: { lt: cutoff } } });
+    await prisma.openFinanceWebhookEvent.deleteMany({ where: { status: 'processed', createdAt: { lt: cutoff } } });
+  }
+
+  private async syncAccount(
+    connection: OpenFinanceConnection,
+    institutionId: string,
+    account: PluggyAccount,
+    firstSync: boolean,
+  ): Promise<void> {
+    const mapped = mapAccount(account);
+    const balanceFields = {
+      providerBalance: mapped.providerBalance,
+      providerBalanceAt: this.now(),
+      creditLimit: mapped.creditLimit,
+      availableCreditLimit: mapped.availableCreditLimit,
+      closeDate: mapped.closeDate,
+      dueDate: mapped.dueDate,
+    };
+
+    const local = await prisma.account.upsert({
+      where: { externalId: account.id },
+      // Nome e compartilhamento ficam como a pessoa definiu.
+      update: { ...balanceFields, connectionId: connection.id, institutionId },
+      create: {
+        ...mapped,
+        ...balanceFields,
+        userId: connection.userId,
+        connectionId: connection.id,
+        institutionId,
+        // Ligar expoe 12 meses de historico ao grupo familiar: sempre decisao explicita.
+        sharedWithFamily: false,
+      },
+    });
+
+    const billIds = mapped.type === 'credit_card' ? await this.syncBills(connection.userId, local.id, account.id) : undefined;
+    const transactions = await this.deps.pluggy.listTransactions(account.id, this.transactionFilters(connection));
+
+    await this.upsertTransactions({ id: local.id, userId: connection.userId }, transactions, { firstSync, billIds });
+  }
+
+  private transactionFilters(connection: OpenFinanceConnection): { dateFrom?: string } {
+    if (!connection.lastSyncedAt) return {};
+
+    const from = new Date(connection.lastSyncedAt.getTime() - RESYNC_OVERLAP_DAYS * DAY_MS);
+    return { dateFrom: from.toISOString().slice(0, 10) };
+  }
+
+  private async syncBills(userId: string, accountId: string, pluggyAccountId: string): Promise<Map<string, string>> {
+    const bills = await this.deps.pluggy.listBills(pluggyAccountId);
+    const ids = new Map<string, string>();
+
+    for (const bill of bills) {
+      const local = await this.upsertBill(userId, accountId, bill);
+      ids.set(bill.id, local.id);
+    }
+
+    return ids;
+  }
+
+  private upsertBill(userId: string, accountId: string, bill: PluggyBill) {
+    const fields = {
+      dueDate: toCalendarDate(bill.dueDate),
+      totalAmount: bill.totalAmount,
+      minimumPayment: bill.minimumPaymentAmount ?? null,
+      financeCharges: (bill.financeCharges ?? []) as unknown as Prisma.InputJsonValue,
+    };
+
+    return prisma.creditCardBill.upsert({
+      where: { externalId: bill.id },
+      update: fields,
+      create: { ...fields, userId, accountId, externalId: bill.id },
+    });
+  }
+
+  private findExisting(accountId: string, rows: MappedTransaction[]): Promise<ExistingRow[]> {
+    const providerIds = rows.flatMap((row) => (row.externalProviderId ? [row.externalProviderId] : []));
+
+    return prisma.transaction.findMany({
+      where: {
+        accountId,
+        OR: [
+          { externalId: { in: rows.map((row) => row.externalId) } },
+          { externalProviderId: { in: providerIds } },
+          { fingerprint: { in: rows.map((row) => row.fingerprint) } },
+        ],
+      },
+    });
+  }
+
+  /** Ordem: id da Pluggy, id da instituicao e, sem ele, os atributos da transacao. */
+  private findMatch(existing: ExistingRow[], row: MappedTransaction, claimed: Set<string>): ExistingRow | undefined {
+    const free = existing.filter((candidate) => !claimed.has(candidate.id));
+
+    return (
+      free.find((candidate) => candidate.externalId === row.externalId) ??
+      free.find((candidate) => row.externalProviderId && candidate.externalProviderId === row.externalProviderId) ??
+      free.find(
+        (candidate) =>
+          !row.externalProviderId && !candidate.externalProviderId && candidate.fingerprint === row.fingerprint,
+      )
+    );
+  }
+
+  private async updateExisting(
+    match: ExistingRow,
+    source: PluggyTransaction,
+    row: MappedTransaction,
+    billId: string | undefined,
+    categories: ExistingCategory[],
+  ): Promise<void> {
+    // excludedFromTotals so e definido na criacao: depois disso a palavra e do usuario.
+    const { excludedFromTotals: _excluded, ...fields } = row;
+    const category = !match.categoryId && !match.categoryLockedAt ? resolvePluggyCategory(source.categoryId, categories) : null;
+
+    await prisma.transaction.update({
+      where: { id: match.id },
+      data: { ...fields, ...(billId ? { billId } : {}), ...(category ?? {}) },
+    });
+  }
+
+  private async createNew(
+    account: LocalAccount,
+    source: PluggyTransaction,
+    row: MappedTransaction,
+    billId: string | undefined,
+    categories: ExistingCategory[],
+    firstSync: boolean,
+  ): Promise<CreatedRow> {
+    // Na primeira sincronizacao nada foi removido ainda, e o historico pode ter milhares de linhas.
+    const tombstone = firstSync ? undefined : await this.findTombstone(account.id, row);
+    const category = tombstone
+      ? { categoryId: tombstone.categoryId, subCategoryId: tombstone.subCategoryId, categoryLockedAt: tombstone.categoryLockedAt }
+      : resolvePluggyCategory(source.categoryId, categories);
+
+    const created = await prisma.transaction.create({
+      data: { ...row, ...(category ?? {}), userId: account.userId, accountId: account.id, billId: billId ?? null },
+    });
+
+    if (tombstone) {
+      await prisma.openFinanceTombstone.delete({ where: { id: tombstone.id } });
+    }
+
+    return { id: created.id, source, mapped: row, categoryId: category?.categoryId ?? null };
+  }
+
+  private async findTombstone(accountId: string, row: MappedTransaction) {
+    const tombstones = await prisma.openFinanceTombstone.findMany({
+      where: {
+        accountId,
+        OR: [...(row.externalProviderId ? [{ providerId: row.externalProviderId }] : []), { fingerprint: row.fingerprint }],
+      },
+    });
+
+    return tombstones[0];
+  }
+
+  private async categorizeWithAi(userId: string, created: CreatedRow[], categories: ExistingCategory[]): Promise<void> {
+    const pending = created.filter((row) => !row.categoryId).slice(0, MAX_AI_TRANSACTIONS_PER_RUN);
+    if (pending.length === 0) return;
+
+    if (!(await this.deps.gate.hasFeatureAccess(userId, FEATURE_KEYS.AI_CATEGORIZATION))) return;
+
+    try {
+      // O ai-service recusa quem nao consentiu com IA; sem categoria a linha segue valida.
+      const results = await this.deps.ai.categorize(
+        userId,
+        pending.map(({ mapped }) => ({
+          description: mapped.description,
+          amount: mapped.amount,
+          type: mapped.type,
+          date: mapped.transactionDate.toISOString().slice(0, 10),
+        })),
+        categories,
+      );
+
+      for (const [index, result] of results.entries()) {
+        const row = pending[index];
+        if (!row || !result.categoryId) continue;
+
+        row.categoryId = result.categoryId;
+        await prisma.transaction.update({
+          where: { id: row.id },
+          data: { categoryId: result.categoryId, subCategoryId: result.subCategoryId ?? null },
+        });
+      }
+    } catch (error) {
+      console.warn('[OpenFinanceSync] categorizacao por IA indisponivel:', error instanceof Error ? error.message : error);
+    }
+  }
+
+  private async alertBudgets(userId: string, created: CreatedRow[]): Promise<void> {
+    const rows = created
+      .filter(({ mapped }) => !mapped.excludedFromTotals)
+      .map(({ mapped, categoryId }) => ({
+        categoryId,
+        billingDate: mapped.billingDate,
+        amount: mapped.amount,
+        type: mapped.type,
+      }));
+
+    if (rows.length > 0) {
+      await this.deps.budgetAlerts.checkBulk(userId, rows);
+    }
+  }
+
+  private async refreshTransactions(
+    itemId: string,
+    data: EventPayload,
+    fetchTransactions: () => Promise<PluggyTransaction[]>,
+  ): Promise<void> {
+    const local = data.accountId
+      ? await prisma.account.findUnique({ where: { externalId: data.accountId }, select: { id: true, userId: true } })
+      : null;
+
+    // syncItem resolve os dois casos: conta ainda desconhecida e coleta que precisa pausar.
+    if (!local || !(await this.hasConsent(local.userId))) {
+      await this.syncItem(itemId);
+      return;
+    }
+
+    await this.upsertTransactions(local, await fetchTransactions(), { firstSync: false });
+  }
+
+  private async handleDeleted(itemId: string, transactionIds: string[]): Promise<void> {
+    const connection = await prisma.openFinanceConnection.findUnique({ where: { itemId } });
+    if (connection) {
+      await this.removeTransactions(connection.userId, transactionIds);
+    }
+  }
+
+  private async handleItemError(itemId: string): Promise<void> {
+    const item = await this.deps.pluggy.getItem(itemId);
+    const connection = await prisma.openFinanceConnection.findUnique({ where: { itemId } });
+    const code = item.error?.code ?? item.executionStatus;
+
+    if (!connection || code === AUTHORIZATION_PENDING_CODE) return;
+
+    if (RECONNECT_CODES.has(code)) {
+      await this.markNeedsReconnect(connection, code);
+      return;
+    }
+
+    await prisma.openFinanceConnection.update({
+      where: { id: connection.id },
+      data: { status: 'error', lastErrorCode: code },
+    });
+  }
+
+  private async markRevoked(itemId: string): Promise<void> {
+    const connection = await prisma.openFinanceConnection.findUnique({ where: { itemId } });
+    if (connection) {
+      await prisma.openFinanceConnection.update({ where: { id: connection.id }, data: { status: 'revoked' } });
+    }
+  }
+
+  private async markNeedsReconnect(connection: OpenFinanceConnection, code: string): Promise<void> {
+    await prisma.openFinanceConnection.update({
+      where: { id: connection.id },
+      data: { status: 'needs_reconnect', lastErrorCode: code },
+    });
+
+    if (connection.status === 'needs_reconnect') return;
+
+    const today = this.now().toISOString().slice(0, 10);
+    await this.deps.notify(connection.userId, {
+      templateKey: 'open-finance-reconnect',
+      templateData: { institution: connection.connectorName },
+      subject: 'Reconecte seu banco no FinWise',
+      fallbackBody: `A conexão com ${connection.connectorName} parou de atualizar. Entre no FinWise e reconecte para manter seus dados em dia.`,
+      idempotencyKey: `open-finance-reconnect:${connection.id}:${today}`,
+    });
+  }
+
+  private async pause(connection: OpenFinanceConnection): Promise<void> {
+    await this.deps.pluggy.disableAutoSync(connection.itemId);
+    await prisma.openFinanceConnection.update({
+      where: { id: connection.id },
+      data: { status: 'paused', pausedAt: this.now() },
+    });
+  }
+
+  private async hasConsent(userId: string): Promise<boolean> {
+    const consent = await this.deps.consent(userId);
+    return Boolean(consent?.openFinance);
+  }
+
+  private async isEntitled(userId: string): Promise<boolean> {
+    const limit = await this.deps.gate.getFeatureLimit(userId, FEATURE_KEYS.OPEN_FINANCE_CONNECTIONS);
+    return limit !== undefined;
+  }
+
+  private isConsentExpired(item: PluggyItem): boolean {
+    return Boolean(item.consentExpiresAt && new Date(item.consentExpiresAt) <= this.now());
+  }
+
+  private requiresReconnect(item: PluggyItem): boolean {
+    return item.status === 'LOGIN_ERROR' || this.isConsentExpired(item);
+  }
+
+  private async ensureConnection(item: PluggyItem): Promise<OpenFinanceConnection | null> {
+    const existing = await prisma.openFinanceConnection.findUnique({ where: { itemId: item.id } });
+    if (existing) return existing;
+
+    // O webhook pode chegar antes do onSuccess, ou o onSuccess nunca disparar. O dono vem
+    // do clientUserId gravado no connect token, emitido so pelo backend.
+    if (!item.clientUserId || !UUID_PATTERN.test(item.clientUserId)) return null;
+
+    if (!(await hasRoomForConnection(this.deps.gate, item.clientUserId))) {
+      await this.deps.pluggy.deleteItem(item.id);
+      return null;
+    }
+
+    return prisma.openFinanceConnection.create({
+      data: {
+        userId: item.clientUserId,
+        itemId: item.id,
+        connectorId: item.connector.id,
+        connectorName: item.connector.name,
+      },
+    });
+  }
+
+  private upsertInstitution(userId: string, item: PluggyItem) {
+    const { name, id: connectorId } = item.connector;
+
+    return prisma.institution.upsert({
+      where: { userId_name: { userId, name } },
+      update: { connectorId },
+      create: { userId, name, connectorId, ...institutionStyleFrom(item.connector) },
+    });
+  }
+}

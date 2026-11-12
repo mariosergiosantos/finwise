@@ -53,6 +53,14 @@ enum FinancingStatus {
   @@map("financing_status")
 }
 
+// Origem do dado. Posicoes de Open Finance sao espelho do banco e nao se editam aqui.
+enum DataSource {
+  manual
+  open_finance
+
+  @@map("data_source")
+}
+
 model Institution {
   id        String               @id @default(uuid()) @db.Uuid
   userId    String               @db.Uuid @map("user_id")
@@ -99,11 +107,20 @@ model Investment {
   description  String?
   // Visao familiar: visivel (somente leitura) para os membros do grupo.
   sharedWithFamily Boolean       @default(false) @map("shared_with_family")
+  source       DataSource       @default(manual)
+  externalId   String?          @unique @map("external_id")
+  // Conexao do core-finance-service; sem FK porque vive em outro banco.
+  connectionId String?          @db.Uuid @map("connection_id")
+  quantity     Decimal?         @db.Decimal(18, 6)
+  unitValue    Decimal?         @map("unit_value") @db.Decimal(14, 4)
+  issuer       String?
+  lastSyncedAt DateTime?        @map("last_synced_at")
   createdAt    DateTime         @default(now()) @map("created_at")
   updatedAt    DateTime         @updatedAt @map("updated_at")
 
   @@index([userId, startDate(sort: Desc)])
   @@index([userId, status])
+  @@index([connectionId])
   @@map("investments")
 }
 
@@ -125,10 +142,18 @@ model Financing {
   description       String?
   // Visao familiar: visivel (somente leitura) para os membros do grupo.
   sharedWithFamily  Boolean         @default(false) @map("shared_with_family")
+  source            DataSource      @default(manual)
+  externalId        String?         @unique @map("external_id")
+  // Conexao do core-finance-service; sem FK porque vive em outro banco.
+  connectionId      String?         @db.Uuid @map("connection_id")
+  // Custo Efetivo Total anual informado pelo banco (0.29 = 29%).
+  cet               Decimal?        @db.Decimal(8, 4)
+  lastSyncedAt      DateTime?       @map("last_synced_at")
   createdAt         DateTime        @default(now()) @map("created_at")
   updatedAt         DateTime        @updatedAt @map("updated_at")
 
   @@index([userId, startDate(sort: Desc)])
   @@index([userId, status])
+  @@index([connectionId])
   @@map("financings")
 }

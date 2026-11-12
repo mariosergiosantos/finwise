@@ -6,7 +6,7 @@ export const accountTypeSchema = z.enum(['checking', 'savings', 'credit_card', '
 export const createAccountSchema = z.object({
   name: z.string().min(1),
   type: accountTypeSchema.optional().default('other'),
-  institutionName: z.string().optional().nullable(),
+  institutionId: z.string().uuid().optional().nullable(),
   color: z.string().optional().nullable(),
   initialBalance: z.number().optional().default(0),
   sharedWithFamily: z.boolean().optional().default(false),

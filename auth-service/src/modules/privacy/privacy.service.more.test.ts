@@ -44,6 +44,7 @@ describe('getConsents', () => {
     (prisma.userConsent.findUnique as jest.Mock).mockResolvedValue(null);
     expect(await service.getConsents('u1')).toEqual({
       cookiesFunctional: false, cookiesAnalytics: false, marketingEmails: false, aiProcessing: false,
+        openFinance: false,
     });
   });
 

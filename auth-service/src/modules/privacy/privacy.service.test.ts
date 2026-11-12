@@ -12,6 +12,10 @@ jest.mock('../../lib/prisma', () => ({
   },
 }));
 
+jest.mock('../../lib/core-finance-service.client', () => ({
+  revokeOpenFinanceConnections: jest.fn(),
+}));
+
 jest.mock('../auth/current-plan', () => ({
   getCurrentPlanInfo: jest.fn(),
 }));
@@ -29,12 +33,66 @@ jest.mock('zlib', () => ({
 import { prisma } from '../../lib/prisma';
 import { getCurrentPlanInfo } from '../auth/current-plan';
 import { PrivacyService } from './privacy.service';
+import { revokeOpenFinanceConnections } from '../../lib/core-finance-service.client';
 
 const mockUserId = 'user-1';
 const mockExportId = '11111111-1111-4111-8111-111111111111';
 
 describe('PrivacyService', () => {
   let service: PrivacyService;
+
+  describe('Open Finance', () => {
+    beforeEach(() => {
+      service = new PrivacyService();
+      jest.clearAllMocks();
+    });
+
+    it('revoga as conexoes bancarias ao excluir a conta', async () => {
+      await service.deleteMe('user-1');
+
+      expect(revokeOpenFinanceConnections).toHaveBeenCalledWith('user-1');
+    });
+
+    it('revoga as conexoes quando o consentimento e retirado', async () => {
+      (prisma.userConsent.findUnique as jest.Mock)
+        .mockResolvedValueOnce({ openFinance: true })
+        .mockResolvedValueOnce({ openFinance: false, updatedAt: new Date() });
+
+      await service.updateConsents('user-1', { openFinance: false }, null, null);
+
+      expect(revokeOpenFinanceConnections).toHaveBeenCalledWith('user-1');
+    });
+
+    it('nao revoga ao mudar outro consentimento', async () => {
+      (prisma.userConsent.findUnique as jest.Mock)
+        .mockResolvedValueOnce({ openFinance: true })
+        .mockResolvedValueOnce({ openFinance: true, updatedAt: new Date() });
+
+      await service.updateConsents('user-1', { marketingEmails: true }, null, null);
+
+      expect(revokeOpenFinanceConnections).not.toHaveBeenCalled();
+    });
+
+    it('expoe o consentimento de Open Finance, desligado por padrao', async () => {
+      (prisma.userConsent.findUnique as jest.Mock).mockResolvedValueOnce(null);
+
+      await expect(service.getConsents('user-1')).resolves.toMatchObject({ openFinance: false });
+    });
+
+    it('le o consentimento de Open Finance gravado', async () => {
+      (prisma.userConsent.findUnique as jest.Mock).mockResolvedValueOnce({
+        cookiesFunctional: false,
+        cookiesAnalytics: false,
+        marketingEmails: false,
+        aiProcessing: false,
+        openFinance: true,
+        updatedAt: new Date(),
+      });
+
+      await expect(service.getConsents('user-1')).resolves.toMatchObject({ openFinance: true });
+    });
+  });
+
 
   beforeEach(() => {
     jest.clearAllMocks();

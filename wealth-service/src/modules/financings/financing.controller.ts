@@ -67,6 +67,10 @@ export class FinancingController {
     const { id } = idParamSchema.parse(request.params);
     const result = await financingService.delete(id, request.user.sub);
 
+    if ('readOnly' in result) {
+      return reply.status(409).send({ message: 'Posicao conectada ao banco: atualizada pela sincronizacao.' });
+    }
+
     if ('notFound' in result) {
       return reply.status(404).send({ message: 'Financing not found' });
     }
@@ -86,6 +90,10 @@ export class FinancingController {
   ) {
     const { id } = idParamSchema.parse(request.params);
     const result = await financingService.payInstallment(id, request.user.sub);
+
+    if ('readOnly' in result) {
+      return reply.status(409).send({ message: 'Posicao conectada ao banco: atualizada pela sincronizacao.' });
+    }
 
     if ('notFound' in result) {
       return reply.status(404).send({ message: 'Financing not found' });

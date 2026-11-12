@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppLayout } from "@/components/AppLayout";
 import { useAuth } from "@/hooks/useAuth";
+import { ValuesVisibilityProvider } from "@/hooks/useValuesVisibility";
 
 vi.mock("@/components/AppSidebar", () => ({
   AppSidebar: () => <div data-testid="app-sidebar" />,
@@ -96,5 +97,34 @@ describe("AppLayout", () => {
     const avatar = screen.getByAltText("Avatar");
     expect(avatar).toBeInTheDocument();
     expect(avatar).toHaveAttribute("src", "data:image/png;base64,abc");
+  });
+
+  it("alterna o modo de ocultar valores financeiros pelo botão do header", () => {
+    localStorage.clear();
+    vi.mocked(useAuth).mockReturnValue({
+      user: { id: "u1", email: "test@test.com" },
+      loading: false,
+      signIn: vi.fn(),
+      signUp: vi.fn(),
+      signOut: vi.fn(),
+    });
+
+    render(
+      <ValuesVisibilityProvider>
+        <MemoryRouter>
+          <AppLayout title="Painel">
+            <div>Conteudo</div>
+          </AppLayout>
+        </MemoryRouter>
+      </ValuesVisibilityProvider>,
+    );
+
+    const hide = screen.getByRole("button", { name: "Ocultar valores financeiros" });
+    expect(hide).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(hide);
+
+    const show = screen.getByRole("button", { name: "Mostrar valores financeiros" });
+    expect(show).toHaveAttribute("aria-pressed", "true");
   });
 });

@@ -1,14 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { useConsent, CONSENT_OPEN_EVENT } from "@/hooks/useConsent";
@@ -46,21 +38,24 @@ export function CookiePreferencesDialog({ open: controlledOpen, onOpenChange }: 
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Preferências de cookies</DialogTitle>
-          <DialogDescription>
-            Escolha quais categorias de cookies e tecnologias semelhantes você autoriza. Você pode alterar isso a
-            qualquer momento.{" "}
-            <Link to="/cookies" className="underline" onClick={() => setOpen(false)}>
-              Saiba mais
-            </Link>
-            .
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-4 py-2">
+    <FormDialog
+      open={open}
+      onOpenChange={setOpen}
+      title="Preferências de cookies"
+      description={
+        <>
+          Escolha quais categorias de cookies e tecnologias semelhantes você autoriza. Você pode alterar isso a
+          qualquer momento.{" "}
+          <Link to="/cookies" className="underline" onClick={() => setOpen(false)}>
+            Saiba mais
+          </Link>
+          .
+        </>
+      }
+      onSubmit={handleSave}
+      submitLabel="Salvar preferências"
+    >
+        <div className="space-y-4">
           <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
             <div className="space-y-1">
               <Label className="text-sm font-medium">Essenciais</Label>
@@ -107,14 +102,6 @@ export function CookiePreferencesDialog({ open: controlledOpen, onOpenChange }: 
             />
           </div>
         </div>
-
-        <DialogFooter className="gap-2 sm:gap-2">
-          <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancelar
-          </Button>
-          <Button onClick={handleSave}>Salvar preferências</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }

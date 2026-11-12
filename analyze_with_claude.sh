@@ -110,7 +110,7 @@ TECH_CONTEXT=$(collect_tech_context)
 
 # Criar prompt para Claude
 cat > "$CLAUDE_PROMPT_FILE" << 'PROMPT_START'
-# 🔍 ANÁLISE DETALHADA DE ALTERAÇÕES GIT - ÚLTIMOS 6 DIAS
+# 🔍 ANÁLISE DETALHADA DE ALTERAÇÕES GIT - ÚLTIMOS 40 DIAS
 
 Você é um engenheiro de software sênior experiente. Analise as alterações do Git abaixo e forneça:
 
@@ -137,7 +137,7 @@ cat >> "$CLAUDE_PROMPT_FILE" << 'PROMPT_CONTINUE'
 
 ---
 
-## 📊 DADOS DO GIT DOS ÚLTIMOS 6 DIAS
+## 📊 DADOS DO GIT DOS ÚLTIMOS 40 DIAS
 
 PROMPT_CONTINUE
 
@@ -151,19 +151,19 @@ PROMPT_CONTINUE
     echo "- **Data da Análise**: $(date)"
     echo ""
     
-    echo "### Git Log - Últimos 6 dias (Oneline):"
+    echo "### Git Log - Últimos 40 dias (Oneline):"
     echo "\`\`\`"
-    git log --since="6 days ago" --oneline --decorate || echo "Nenhum commit encontrado"
+    git log --since="40 days ago" --oneline --decorate || echo "Nenhum commit encontrado"
     echo "\`\`\`"
     echo ""
     
     echo "### Estatísticas Gerais:"
     echo "\`\`\`"
-    echo "Total de commits: $(git log --since='6 days ago' --oneline | wc -l)"
-    echo "Total de arquivos alterados: $(git log --since='6 days ago' --name-only --pretty=format: | sort -u | wc -l)"
+    echo "Total de commits: $(git log --since='40 days ago' --oneline | wc -l)"
+    echo "Total de arquivos alterados: $(git log --since='40 days ago' --name-only --pretty=format: | sort -u | wc -l)"
     echo ""
     echo "Autores:"
-    git log --since="6 days ago" --pretty=format:"%an" | sort | uniq -c | sort -rn
+    git log --since="40 days ago" --pretty=format:"%an" | sort | uniq -c | sort -rn
     echo "\`\`\`"
     echo ""
     
@@ -171,7 +171,7 @@ PROMPT_CONTINUE
     echo ""
     
     COUNTER=1
-    git log --since="6 days ago" --format="%H" | while read COMMIT_HASH; do
+    git log --since="40 days ago" --format="%H" | while read COMMIT_HASH; do
         echo "---"
         echo ""
         echo "## Commit #$COUNTER"
@@ -229,7 +229,7 @@ PROMPT_CONTINUE
     echo "### Análise por Tipo de Arquivo:"
     echo "\`\`\`"
     echo "Extensões alteradas:"
-    git log --since="6 days ago" --name-only --pretty=format: | \
+    git log --since="40 days ago" --name-only --pretty=format: | \
         grep -v '^$' | sed 's/.*\.//' | sort | uniq -c | sort -rn | \
         awk '{printf "  .%s: %d arquivo(s)\n", $2, $1}'
     echo "\`\`\`"
@@ -384,8 +384,8 @@ if [ "$HAS_CLAUDE_MD" = false ] && [ "$HAS_AGENTS_PROJECT" = false ]; then
 fi
 echo ""
 echo -e "${YELLOW}Dados Git:${NC}"
-COMMIT_COUNT=$(git log --since='6 days ago' --oneline | wc -l)
-echo "  ✓ $COMMIT_COUNT commit(s) nos últimos 6 dias"
+COMMIT_COUNT=$(git log --since='40 days ago' --oneline | wc -l)
+echo "  ✓ $COMMIT_COUNT commit(s) nos últimos 40 dias"
 echo "  ✓ Branch: $(git rev-parse --abbrev-ref HEAD)"
 echo ""
 echo -e "${YELLOW}Arquivo gerado:${NC}"

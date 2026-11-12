@@ -25,15 +25,17 @@ import Accounts from "@/pages/Accounts";
 import Budgets from "@/pages/Budgets";
 import Transactions from "@/pages/Transactions";
 
+vi.mock("@/hooks/useOpenFinance", () => ({
+  useOpenFinanceConnections: () => ({ enabled: false, connections: [] }),
+}));
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }));
-vi.mock("@/components/ui/sheet", () => ({
-  Sheet: ({ open, children }: { open: boolean; children: React.ReactNode }) => (open ? <div>{children}</div> : null),
-  SheetContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SheetHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SheetTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
-  SheetDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
+vi.mock("@/hooks/useInstitutions", () => ({
+  useInstitutions: () => ({ data: [], isLoading: false }),
+  useCreateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useDataScope", () => ({ useDataScope: vi.fn() }));
@@ -110,7 +112,7 @@ describe("Visão familiar — Contas", () => {
     render(<MemoryRouter><Accounts /></MemoryRouter>);
 
     fireEvent.click(screen.getByRole("button", { name: /Nova Conta/ }));
-    fireEvent.change(screen.getByPlaceholderText("Ex.: Nubank"), { target: { value: "Casa" } });
+    fireEvent.change(screen.getByPlaceholderText("Ex.: Cartão Roxo"), { target: { value: "Casa" } });
     fireEvent.click(screen.getByRole("switch", { name: /Compartilhar com a família/ }));
     fireEvent.click(screen.getByRole("button", { name: "Criar Conta" }));
 

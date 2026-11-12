@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/hooks/useAuth";
 import { DataScopeProvider } from "@/hooks/useDataScope";
+import { ValuesVisibilityProvider } from "@/hooks/useValuesVisibility";
 import { CookieBanner } from "./components/consent/CookieBanner";
 
 // Páginas carregadas sob demanda (code splitting por rota): cada uma vira um
@@ -52,6 +53,7 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
 
 const App = () => (
   <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+    <ValuesVisibilityProvider>
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <DataScopeProvider>
@@ -156,6 +158,7 @@ const App = () => (
         </DataScopeProvider>
       </AuthProvider>
     </QueryClientProvider>
+    </ValuesVisibilityProvider>
   </ThemeProvider>
 );
 

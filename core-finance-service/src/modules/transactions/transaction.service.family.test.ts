@@ -61,7 +61,7 @@ describe('TransactionService (visão familiar)', () => {
     const analytics = await service.getAnalytics(member);
 
     expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where).toMatchObject(memberWhere);
-    expect((prisma.transaction.findMany as jest.Mock).mock.calls[1][0].where).toEqual(memberWhere);
+    expect((prisma.transaction.findMany as jest.Mock).mock.calls[1][0].where).toEqual({ ...memberWhere, excludedFromTotals: false });
     expect(analytics.data[0]).toMatchObject({ id: 't1', userId: 'partner' });
   });
 });

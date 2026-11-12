@@ -7,6 +7,7 @@ type ConsentSnapshot = {
   cookiesAnalytics: boolean;
   marketingEmails: boolean;
   aiProcessing: boolean;
+  openFinance?: boolean;
   updatedAt: string;
 };
 

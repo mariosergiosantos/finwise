@@ -123,6 +123,10 @@ export class TransactionController {
     const { id } = request.params as { id: string };
     const { sub: userId } = request.user as { sub: string };
     const result = await transactionService.delete(id, userId);
+
+    if ('readOnly' in result) {
+      return reply.status(409).send({ message: 'Transacao conectada ao banco nao pode ser excluida.' });
+    }
     if ('notFound' in result) {
       return reply.status(404).send({ message: 'Transaction not found' });
     }

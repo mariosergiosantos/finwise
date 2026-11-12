@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { FormDialog } from "@/components/ui/form-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,10 +34,11 @@ import {
 } from "@/components/ui/pagination";
 import { Home, Car, GraduationCap, User, CircleDollarSign, Plus, Trash2, Building2, Calendar, CheckCircle } from "lucide-react";
 import { useState } from "react";
+import { InstitutionNameInput } from "@/components/institutions/InstitutionNameInput";
 import { useAuth } from "@/hooks/useAuth";
 import { useFinancings, useCreateFinancing, useDeleteFinancing, useFinancingsSummary, usePayFinancingInstallment } from "@/hooks/useFinancings";
 import { useToast } from "@/hooks/use-toast";
-import { formatCurrency } from "@/lib/utils";
+import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { isUpgradeRequiredError } from "@/lib/plan-gate";
 
@@ -77,6 +78,7 @@ function getStatusColor(status: string) {
 }
 
 export default function Financings() {
+  const formatCurrency = useFormatCurrency();
   const { user } = useAuth();
   
   const [page, setPage] = useState(1);
@@ -434,14 +436,16 @@ export default function Financings() {
         </Card>
       </div>
 
-      { }
-      <Sheet open={showNew} onOpenChange={setShowNew}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle className="font-heading">Novo Financiamento</SheetTitle>
-            <SheetDescription>Cadastre um novo financiamento ou empréstimo</SheetDescription>
-          </SheetHeader>
-          <div className="mt-6 space-y-4">
+      <FormDialog
+        open={showNew}
+        onOpenChange={setShowNew}
+        size="lg"
+        title="Novo Financiamento"
+        description="Cadastre um novo financiamento ou empréstimo"
+        onSubmit={handleCreate}
+        submitLabel="Criar Financiamento"
+        submitting={createFinancing.isPending}
+      >
             <div>
               <Label>Nome *</Label>
               <Input placeholder="Ex: Financiamento Casa" className="mt-1" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} />
@@ -459,7 +463,7 @@ export default function Financings() {
             </div>
             <div>
               <Label>Instituição *</Label>
-              <Input placeholder="Ex: Banco do Brasil" className="mt-1" value={formData.institution} onChange={e => setFormData({ ...formData, institution: e.target.value })} />
+              <InstitutionNameInput value={formData.institution} onChange={institution => setFormData({ ...formData, institution })} />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
@@ -529,12 +533,7 @@ export default function Financings() {
                 </div>
               </div>
             )}
-            <Button className="w-full mt-4" onClick={handleCreate} disabled={createFinancing.isPending}>
-              {createFinancing.isPending ? 'Salvando...' : 'Criar Financiamento'}
-            </Button>
-          </div>
-        </SheetContent>
-      </Sheet>
+      </FormDialog>
     </AppLayout>
   );
 }

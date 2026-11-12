@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { FormDialog } from "@/components/ui/form-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,11 +33,12 @@ import {
 } from "@/components/ui/pagination";
 import { TrendingUp, TrendingDown, Plus, Trash2, Wallet, Building2, Percent, Pencil } from "lucide-react";
 import { useState } from "react";
+import { InstitutionNameInput } from "@/components/institutions/InstitutionNameInput";
 import { useAuth } from "@/hooks/useAuth";
 import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary, type Investment } from "@/hooks/useInvestments";
 import { useToast } from "@/hooks/use-toast";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from "recharts";
-import { formatCurrency } from "@/lib/utils";
+import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { isUpgradeRequiredError } from "@/lib/plan-gate";
 
@@ -64,6 +65,7 @@ const statusOptions = [
 ];
 
 export default function Investments() {
+  const formatCurrency = useFormatCurrency();
   const { user } = useAuth();
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
@@ -497,16 +499,19 @@ export default function Investments() {
         </Card>
       </div>
 
-      <Sheet open={showNew} onOpenChange={(open) => {
-        if (!open) resetForm();
-        setShowNew(open);
-      }}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle className="font-heading">{editingId ? 'Editar Investimento' : 'Novo Investimento'}</SheetTitle>
-            <SheetDescription>{editingId ? 'Altere as informações do seu investimento' : 'Cadastre um novo investimento'}</SheetDescription>
-          </SheetHeader>
-          <div className="mt-6 space-y-4">
+      <FormDialog
+        open={showNew}
+        onOpenChange={(open) => {
+          if (!open) resetForm();
+          setShowNew(open);
+        }}
+        size="lg"
+        title={editingId ? 'Editar Investimento' : 'Novo Investimento'}
+        description={editingId ? 'Altere as informações do seu investimento' : 'Cadastre um novo investimento'}
+        onSubmit={handleSave}
+        submitLabel={editingId ? 'Salvar Alterações' : 'Criar Investimento'}
+        submitting={createInvestment.isPending || updateInvestment.isPending}
+      >
             <div>
               <Label>Nome *</Label>
               <Input placeholder="Ex: CDB Banco X" className="mt-1" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} />
@@ -524,7 +529,7 @@ export default function Investments() {
             </div>
             <div>
               <Label>Instituição</Label>
-              <Input placeholder="Ex: Banco do Brasil" className="mt-1" value={formData.institution} onChange={e => setFormData({ ...formData, institution: e.target.value })} />
+              <InstitutionNameInput value={formData.institution} onChange={institution => setFormData({ ...formData, institution })} />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
@@ -591,12 +596,7 @@ export default function Investments() {
                 </div>
               </div>
             )}
-            <Button className="w-full mt-4" onClick={handleSave} disabled={createInvestment.isPending || updateInvestment.isPending}>
-              {createInvestment.isPending || updateInvestment.isPending ? 'Salvando...' : editingId ? 'Salvar Alterações' : 'Criar Investimento'}
-            </Button>
-          </div>
-        </SheetContent>
-      </Sheet>
+      </FormDialog>
     </AppLayout>
   );
 }

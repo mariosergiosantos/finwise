@@ -3,6 +3,7 @@ import path from 'path';
 import { promisify } from 'util';
 import zlib from 'zlib';
 import { env } from '../../config/env';
+import { revokeOpenFinanceConnections } from '../../lib/core-finance-service.client';
 import { prisma } from '../../lib/prisma';
 import { getCurrentPlanInfo } from '../auth/current-plan';
 import { revokeUser } from '../../lib/token-revocation';
@@ -14,7 +15,7 @@ const exportDir = resolveExportDir(env.EXPORT_DIR);
 const exportRateLimitMs = 24 * 60 * 60 * 1000;
 const exportExpiresMs = 7 * 24 * 60 * 60 * 1000;
 
-const consentFields = ['cookiesFunctional', 'cookiesAnalytics', 'marketingEmails', 'aiProcessing'] as const;
+const consentFields = ['cookiesFunctional', 'cookiesAnalytics', 'marketingEmails', 'aiProcessing', 'openFinance'] as const;
 type ConsentField = (typeof consentFields)[number];
 
 type ConsentResponse = {
@@ -22,6 +23,7 @@ type ConsentResponse = {
   cookiesAnalytics: boolean;
   marketingEmails: boolean;
   aiProcessing: boolean;
+  openFinance: boolean;
   updatedAt?: string;
 };
 
@@ -44,6 +46,7 @@ export class PrivacyService {
         cookiesAnalytics: false,
         marketingEmails: false,
         aiProcessing: false,
+        openFinance: false,
       };
     }
 
@@ -52,6 +55,7 @@ export class PrivacyService {
       cookiesAnalytics: consent.cookiesAnalytics,
       marketingEmails: consent.marketingEmails,
       aiProcessing: consent.aiProcessing,
+      openFinance: consent.openFinance,
       updatedAt: consent.updatedAt.toISOString(),
     };
   }
@@ -68,6 +72,7 @@ export class PrivacyService {
       cookiesAnalytics: existing?.cookiesAnalytics ?? false,
       marketingEmails: existing?.marketingEmails ?? false,
       aiProcessing: existing?.aiProcessing ?? false,
+      openFinance: existing?.openFinance ?? false,
     };
 
     const logEntries: Array<{
@@ -116,11 +121,17 @@ export class PrivacyService {
       throw new Error('Consent record not found after upsert');
     }
 
+    // Retirar o consentimento encerra a coleta no banco, nao so muda uma preferencia.
+    if (existing?.openFinance && !updated.openFinance) {
+      await revokeOpenFinanceConnections(userId);
+    }
+
     return {
       cookiesFunctional: updated.cookiesFunctional,
       cookiesAnalytics: updated.cookiesAnalytics,
       marketingEmails: updated.marketingEmails,
       aiProcessing: updated.aiProcessing,
+      openFinance: updated.openFinance,
       updatedAt: updated.updatedAt.toISOString(),
     };
   }
@@ -295,6 +306,7 @@ export class PrivacyService {
     // Achado 7: revoga o access token em curso (ate 15 min de vida), nao so
     // os refresh tokens. Ver src/lib/token-revocation.ts.
     await revokeUser(userId);
+    await revokeOpenFinanceConnections(userId);
   }
 }
 

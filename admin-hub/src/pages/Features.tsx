@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Plus, Pencil } from "lucide-react";
 
@@ -38,10 +38,15 @@ function FeatureDialog({ open, onOpenChange, feature }: { open: boolean; onOpenC
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>{feature ? "Editar Feature" : "Nova Feature"}</DialogTitle></DialogHeader>
-        <div className="space-y-4">
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={feature ? "Editar Feature" : "Nova Feature"}
+      onSubmit={handleSave}
+      submitLabel={feature ? "Salvar" : "Criar"}
+      submitting={createMutation.isPending || updateMutation.isPending}
+      submitDisabled={!key.trim() || !label.trim()}
+    >
           <div className="space-y-1">
             <Label>Key (identificador do gate)</Label>
             <Input value={key} onChange={e => setKey(e.target.value)} placeholder="ex: ai_categorization" />
@@ -70,15 +75,7 @@ function FeatureDialog({ open, onOpenChange, feature }: { open: boolean; onOpenC
             <Label>Ordem</Label>
             <Input type="number" value={sortOrder} onChange={e => setSortOrder(e.target.value)} />
           </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-          <Button onClick={handleSave} disabled={createMutation.isPending || updateMutation.isPending || !key.trim() || !label.trim()}>
-            {feature ? "Salvar" : "Criar"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }
 

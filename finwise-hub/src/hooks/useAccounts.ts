@@ -13,16 +13,31 @@ export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   other: "Outro",
 };
 
+export interface AccountInstitution {
+  id: string;
+  name: string;
+  sigla: string;
+  color: string;
+}
+
 export interface Account {
   id: string;
   userId: string;
   name: string;
   type: AccountType;
+  institutionId?: string | null;
+  institution?: AccountInstitution | null;
+  /** Derivado da instituição (ou do texto legado); prefira `institution`. */
   institutionName?: string | null;
   color?: string | null;
   initialBalance: number;
   sharedWithFamily?: boolean;
   archivedAt?: string | null;
+  /** `open_finance`: espelho do banco; tipo e saldo não são editáveis. */
+  source?: "manual" | "open_finance";
+  providerBalanceAt?: string | null;
+  creditLimit?: number | null;
+  availableCreditLimit?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -39,7 +54,7 @@ export interface AccountsSummary {
 export interface CreateAccountInput {
   name: string;
   type?: AccountType;
-  institutionName?: string | null;
+  institutionId?: string | null;
   color?: string | null;
   initialBalance?: number;
   sharedWithFamily?: boolean;

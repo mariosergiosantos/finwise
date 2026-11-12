@@ -44,6 +44,7 @@ describe('AccountService', () => {
       const result = await service.list('user-1', false);
 
       expect(prisma.account.findMany).toHaveBeenCalledWith({
+        include: expect.any(Object),
         where: { userId: 'user-1', archivedAt: null },
         orderBy: { name: 'asc' },
       });
@@ -57,6 +58,7 @@ describe('AccountService', () => {
       await service.list('user-1', true);
 
       expect(prisma.account.findMany).toHaveBeenCalledWith({
+        include: expect.any(Object),
         where: { userId: 'user-1' },
         orderBy: { name: 'asc' },
       });
@@ -114,6 +116,7 @@ describe('AccountService', () => {
       const result = await service.update('user-1', 'a1', { name: 'Novo nome' });
 
       expect(prisma.account.update).toHaveBeenCalledWith({
+        include: expect.any(Object),
         where: { id: 'a1', userId: 'user-1' },
         data: { name: 'Novo nome' },
       });
@@ -144,6 +147,7 @@ describe('AccountService', () => {
       await service.archive('user-1', 'a1');
 
       expect(prisma.account.update).toHaveBeenCalledWith({
+        include: expect.any(Object),
         where: { id: 'a1', userId: 'user-1' },
         data: { archivedAt: expect.any(Date) },
       });
@@ -157,6 +161,7 @@ describe('AccountService', () => {
       await service.unarchive('user-1', 'a1');
 
       expect(prisma.account.update).toHaveBeenCalledWith({
+        include: expect.any(Object),
         where: { id: 'a1', userId: 'user-1' },
         data: { archivedAt: null },
       });

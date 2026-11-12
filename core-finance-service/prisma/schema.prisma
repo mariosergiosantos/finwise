@@ -40,6 +40,35 @@ enum AccountType {
   @@map("account_type")
 }
 
+// Origem do dado. Registros de Open Finance sao espelho do banco: valor, data e
+// descricao nao sao editaveis pelo usuario.
+enum DataSource {
+  manual
+  open_finance
+
+  @@map("data_source")
+}
+
+enum OpenFinanceConnectionStatus {
+  connecting
+  active
+  needs_reconnect
+  error
+  paused
+  revoked
+
+  @@map("open_finance_connection_status")
+}
+
+enum OpenFinanceEventStatus {
+  pending
+  processing
+  processed
+  failed
+
+  @@map("open_finance_event_status")
+}
+
 enum GoalType {
   savings
   debt_payoff
@@ -118,26 +147,68 @@ model ImportedFile {
   @@map("imported_files")
 }
 
+// Instituicao (banco/emissor): agrupa as contas e cartoes do usuario. A conta e o "produto".
+model Institution {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid @map("user_id")
+  name      String   @db.VarChar(100)
+  sigla     String   @db.VarChar(3)
+  color     String   @db.VarChar(20)
+  // Conector de origem quando a instituicao veio de uma conexao de Open Finance.
+  connectorId Int?   @map("connector_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  accounts    Account[]
+  connections OpenFinanceConnection[]
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@map("institutions")
+}
+
 model Account {
   id              String      @id @default(uuid()) @db.Uuid
   userId          String      @db.Uuid @map("user_id")
   name            String
   type            AccountType @default(other)
+  // Deprecado: substituido por institutionId. Removido na fase de contract.
   institutionName String?     @map("institution_name")
+  // SetNull: excluir a instituicao nunca apaga a conta (o service ainda bloqueia com 409).
+  institutionId   String?     @db.Uuid @map("institution_id")
+  institution     Institution? @relation(fields: [institutionId], references: [id], onDelete: SetNull)
   color           String?     @db.VarChar(20)
   initialBalance  Decimal     @default(0) @db.Decimal(12, 2) @map("initial_balance")
   // Visao familiar: transacoes desta conta ficam visiveis (somente leitura) para o grupo.
   sharedWithFamily Boolean    @default(false) @map("shared_with_family")
   archivedAt      DateTime?   @map("archived_at")
+  source          DataSource  @default(manual)
+  externalId      String?     @unique @map("external_id")
+  // SetNull: desconectar mantendo os dados preserva a conta como historico.
+  connectionId    String?     @db.Uuid @map("connection_id")
+  connection      OpenFinanceConnection? @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+  // Saldo informado pelo banco; quando presente substitui initialBalance + transacoes.
+  // Cartao: limite utilizado.
+  providerBalance   Decimal?  @db.Decimal(12, 2) @map("provider_balance")
+  providerBalanceAt DateTime? @map("provider_balance_at")
+  creditLimit          Decimal? @db.Decimal(12, 2) @map("credit_limit")
+  availableCreditLimit Decimal? @db.Decimal(12, 2) @map("available_credit_limit")
+  closeDate       DateTime?   @db.Date @map("close_date")
+  dueDate         DateTime?   @db.Date @map("due_date")
+  lastFour        String?     @db.VarChar(4) @map("last_four")
   createdAt       DateTime    @default(now()) @map("created_at")
   updatedAt       DateTime    @updatedAt @map("updated_at")
 
   transactions Transaction[]
   goals        Goal[]
+  bills        CreditCardBill[]
+  tombstones   OpenFinanceTombstone[]
 
   @@index([userId])
   @@index([userId, archivedAt])
   @@index([userId, sharedWithFamily])
+  @@index([institutionId])
+  @@index([connectionId])
   @@map("accounts")
 }
 
@@ -156,8 +227,23 @@ model Transaction {
   createdAt       DateTime          @default(now()) @map("created_at")
   updatedAt       DateTime          @updatedAt @map("updated_at")
   importedFileId  String?           @db.Uuid @map("imported_file_id")
+  source          DataSource        @default(manual)
+  // Id do provedor. Muda quando a instituicao exclui e recria a linha; por isso o
+  // casamento tambem usa externalProviderId e fingerprint.
+  externalId         String?        @unique @map("external_id")
+  externalProviderId String?        @map("external_provider_id")
+  fingerprint        String?        @db.VarChar(64)
+  billId             String?        @db.Uuid @map("bill_id")
+  installmentNumber  Int?           @map("installment_number")
+  installmentsTotal  Int?           @map("installments_total")
+  // Preenchido quando o usuario escolhe a categoria: sincronizacao nao sobrescreve.
+  categoryLockedAt   DateTime?      @map("category_locked_at")
+  // Movimento entre contas proprias (pagamento de fatura, transferencia, aplicacao):
+  // somar em analises contaria o mesmo dinheiro duas vezes.
+  excludedFromTotals Boolean        @default(false) @map("excluded_from_totals")
 
   importedFile ImportedFile? @relation(fields: [importedFileId], references: [id], onDelete: Cascade)
+  bill         CreditCardBill? @relation(fields: [billId], references: [id], onDelete: SetNull)
   category     Category?     @relation("TransactionCategory", fields: [categoryId], references: [id], onDelete: SetNull)
   subCategory  Category?     @relation("TransactionSubCategory", fields: [subCategoryId], references: [id], onDelete: SetNull)
   account      Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
@@ -167,7 +253,97 @@ model Transaction {
   @@index([userId, categoryId])
   @@index([userId, subCategoryId])
   @@index([userId, accountId])
+  @@index([accountId, externalProviderId])
+  @@index([accountId, fingerprint])
+  @@index([billId])
   @@map("transactions")
+}
+
+// Conexao do usuario com uma instituicao (Item da Pluggy). Reconectar reutiliza o mesmo
+// itemId: criar outro item consome a cota mensal do Open Finance por CPF/instituicao.
+model OpenFinanceConnection {
+  id               String                      @id @default(uuid()) @db.Uuid
+  userId           String                      @db.Uuid @map("user_id")
+  itemId           String                      @unique @map("item_id")
+  connectorId      Int                         @map("connector_id")
+  connectorName    String                      @db.VarChar(100) @map("connector_name")
+  // SetNull: excluir a instituicao nao apaga o registro da conexao.
+  institutionId    String?                     @db.Uuid @map("institution_id")
+  institution      Institution?                @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+  status           OpenFinanceConnectionStatus @default(connecting)
+  lastErrorCode    String?                     @db.VarChar(64) @map("last_error_code")
+  consentExpiresAt DateTime?                   @map("consent_expires_at")
+  lastSyncedAt     DateTime?                   @map("last_synced_at")
+  // Pedido manual de atualizacao: cooldown e indicador de "atualizando" na UI.
+  syncRequestedAt  DateTime?                   @map("sync_requested_at")
+  pausedAt         DateTime?                   @map("paused_at")
+  createdAt        DateTime                    @default(now()) @map("created_at")
+  updatedAt        DateTime                    @updatedAt @map("updated_at")
+
+  accounts Account[]
+
+  @@index([userId])
+  @@index([status, lastSyncedAt])
+  @@map("open_finance_connections")
+}
+
+// Inbox duravel de webhooks: o evento so e confirmado a Pluggy depois de gravado aqui,
+// e o worker reprocessa em caso de falha. Guarda apenas identificadores, nunca dados
+// financeiros: o evento e um sinal e os dados sao relidos da API.
+model OpenFinanceWebhookEvent {
+  id            String                 @id @default(uuid()) @db.Uuid
+  eventId       String                 @unique @map("event_id")
+  event         String                 @db.VarChar(64)
+  itemId        String?                @map("item_id")
+  payload       Json
+  status        OpenFinanceEventStatus @default(pending)
+  attempts      Int                    @default(0)
+  nextAttemptAt DateTime               @default(now()) @map("next_attempt_at")
+  processedAt   DateTime?              @map("processed_at")
+  createdAt     DateTime               @default(now()) @map("created_at")
+
+  @@index([status, nextAttemptAt])
+  @@map("open_finance_webhook_events")
+}
+
+// Rastro de transacao removida pelo provedor. A linha pode voltar com outro id
+// (fechamento de fatura); o tombstone permite restaurar a categoria escolhida sem
+// filtrar soft delete em toda leitura de Transaction.
+model OpenFinanceTombstone {
+  id               String    @id @default(uuid()) @db.Uuid
+  accountId        String    @db.Uuid @map("account_id")
+  account          Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  providerId       String?   @map("provider_id")
+  fingerprint      String?   @db.VarChar(64)
+  categoryId       String?   @db.Uuid @map("category_id")
+  subCategoryId    String?   @db.Uuid @map("sub_category_id")
+  categoryLockedAt DateTime? @map("category_locked_at")
+  deletedAt        DateTime  @default(now()) @map("deleted_at")
+
+  @@index([accountId, providerId])
+  @@index([accountId, fingerprint])
+  @@index([deletedAt])
+  @@map("open_finance_tombstones")
+}
+
+model CreditCardBill {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid @map("user_id")
+  accountId      String   @db.Uuid @map("account_id")
+  account        Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  externalId     String   @unique @map("external_id")
+  dueDate        DateTime @db.Date @map("due_date")
+  totalAmount    Decimal  @db.Decimal(12, 2) @map("total_amount")
+  minimumPayment Decimal? @db.Decimal(12, 2) @map("minimum_payment")
+  financeCharges Json?    @map("finance_charges")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  transactions Transaction[]
+
+  @@index([userId, dueDate(sort: Desc)])
+  @@index([accountId, dueDate(sort: Desc)])
+  @@map("credit_card_bills")
 }
 
 model Budget {

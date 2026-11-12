@@ -31,6 +31,12 @@ const CONSENT_ITEMS: ConsentItem[] = [
     description:
       "Permite que faturas e extratos enviados sejam analisados por IA para extração e categorização de transações.",
   },
+  {
+    key: "openFinance",
+    label: "Conexão com bancos (Open Finance)",
+    description:
+      "Permite trazer saldos, transações, faturas, investimentos e empréstimos dos bancos que você conectar. Desligar desconecta os bancos e mantém o histórico já trazido.",
+  },
 ];
 
 export function ConsentManager() {

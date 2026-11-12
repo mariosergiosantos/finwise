@@ -1,3 +1,4 @@
+import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
 import { prisma } from '../../lib/prisma';
 import { notifyUser } from '../../lib/notify-user';
 
@@ -99,6 +100,7 @@ export class BudgetAlertService {
         userId,
         categoryId,
         type: 'expense',
+        ...COUNTED_IN_TOTALS,
         billingDate: { gte: startDate, lte: endDate },
         ...(excludeTransactionId ? { id: { not: excludeTransactionId } } : {}),
       },

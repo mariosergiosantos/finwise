@@ -5,13 +5,18 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { parseCurrencyInput } from "@/lib/utils";
+import { InstitutionSelect } from "@/components/institutions/InstitutionSelect";
+import { ConnectBankButton } from "@/components/open-finance/ConnectBankButton";
+import { useOpenFinanceConnections } from "@/hooks/useOpenFinance";
 import { ACCOUNT_TYPE_LABELS, useCreateAccount, type AccountType } from "@/hooks/useAccounts";
 
 export function AccountStep({ onDone }: { onDone: () => void }) {
   const createAccount = useCreateAccount();
   const { toast } = useToast();
+  const { enabled: canConnectBank } = useOpenFinanceConnections();
   const [name, setName] = useState("");
   const [type, setType] = useState<AccountType>("checking");
+  const [institutionId, setInstitutionId] = useState<string | null>(null);
   const [initialBalance, setInitialBalance] = useState("");
 
   const handleSave = async () => {
@@ -25,6 +30,7 @@ export function AccountStep({ onDone }: { onDone: () => void }) {
       await createAccount.mutateAsync({
         name: name.trim(),
         type,
+        institutionId,
         initialBalance: Number.isNaN(balance) ? 0 : balance,
       });
       toast({ title: "Conta criada!" });
@@ -40,12 +46,18 @@ export function AccountStep({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="space-y-4">
+      {canConnectBank && (
+        <div className="space-y-2">
+          <ConnectBankButton variant="outline" onConnected={onDone} />
+          <p className="text-xs text-muted-foreground">Ou cadastre uma conta manualmente:</p>
+        </div>
+      )}
       <div>
         <Label htmlFor="onboarding-account-name">Nome</Label>
         <Input
           id="onboarding-account-name"
           className="mt-1"
-          placeholder="Ex.: Nubank"
+          placeholder="Ex.: Conta principal"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
@@ -60,6 +72,10 @@ export function AccountStep({ onDone }: { onDone: () => void }) {
             ))}
           </SelectContent>
         </Select>
+      </div>
+      <div>
+        <Label htmlFor="onboarding-account-institution">Instituição (opcional)</Label>
+        <InstitutionSelect id="onboarding-account-institution" value={institutionId} onChange={setInstitutionId} />
       </div>
       <div>
         <Label htmlFor="onboarding-account-balance">Saldo atual (opcional)</Label>

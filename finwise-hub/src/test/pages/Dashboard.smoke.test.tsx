@@ -26,6 +26,9 @@ vi.mock("recharts", () => ({
   Tooltip: () => null,
   ResponsiveContainer: ({ children }: any) => <div>{children}</div>,
 }));
+vi.mock("@/components/open-finance/CommitmentsCard", () => ({
+  CommitmentsCard: () => <div data-testid="commitments" />,
+}));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useDashboard");
 vi.mock("@/hooks/useBudgets");

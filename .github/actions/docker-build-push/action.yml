@@ -120,14 +120,18 @@ runs:
         # dependências do CI, essas sim sob nosso controle.
         exit-code: '0'
 
-    - name: Publicar scan da imagem no Security tab
-      uses: github/codeql-action/upload-sarif@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
+    # O Security tab exige "Code scanning" habilitado no repositório
+    # (Settings -> Security), o que este repo não tem: o upload-sarif falhava
+    # com "Resource not accessible by integration" e, por estar antes do push,
+    # nenhuma imagem do CD chegava a ser publicada. Mesmo contorno de ci.yml,
+    # security.yml e codeql.yml: o relatório vai como artifact.
+    - name: Publicar relatório do scan da imagem (artifact)
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       if: always()
       with:
-        sarif_file: 'trivy-image-${{ inputs.project }}.sarif'
-        # Categoria distinta por projeto: sem isso, o relatório de um serviço
-        # sobrescreve o do anterior e só o último fica visível.
-        category: 'trivy-image-${{ inputs.project }}'
+        name: trivy-image-${{ inputs.project }}
+        path: trivy-image-${{ inputs.project }}.sarif
+        retention-days: 30
 
     # ── Push ──────────────────────────────────────────────────────────────
     # Reaproveita o cache do build anterior, então não recompila: apenas envia
@@ -157,8 +161,13 @@ runs:
 
     # Prova verificável de que esta imagem saiu deste repositório, neste commit,
     # por este workflow — o padrão SLSA de proveniência.
+    #
+    # Artifact attestations só existem para repositório público ou, em privado,
+    # no GitHub Enterprise Cloud. Este repositório é privado, e o passo falharia
+    # depois do push, marcando o job como falho e pulando o deploy. Fica
+    # condicionado à visibilidade: volta a rodar sozinho se o repo for público.
     - name: Atestar proveniência da imagem
-      if: inputs.push == 'true'
+      if: inputs.push == 'true' && github.event.repository.private == false
       uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
       with:
         subject-name: ${{ steps.meta.outputs.base }}

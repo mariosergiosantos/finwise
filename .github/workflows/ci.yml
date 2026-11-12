@@ -187,6 +187,11 @@ jobs:
           format: 'sarif'
           output: 'trivy-${{ matrix.service }}.sarif'
           severity: 'CRITICAL,HIGH'
+          # Sem isto, com format=sarif o trivy-action monta o relatorio com
+          # todas as severidades e o exit-code passa a reprovar MEDIUM/LOW
+          # ("Building SARIF report with all severities" no log), ignorando
+          # o `severity` acima.
+          limit-severities-for-sarif: true
           exit-code: '1'
           ignore-unfixed: true   # CVE sem correção publicada não é acionável
 
@@ -392,6 +397,11 @@ jobs:
           format: 'sarif'
           output: 'trivy-${{ matrix.app }}.sarif'
           severity: 'CRITICAL,HIGH'
+          # Sem isto, com format=sarif o trivy-action monta o relatorio com
+          # todas as severidades e o exit-code passa a reprovar MEDIUM/LOW
+          # ("Building SARIF report with all severities" no log), ignorando
+          # o `severity` acima.
+          limit-severities-for-sarif: true
           exit-code: '1'
           ignore-unfixed: true
 

@@ -201,7 +201,7 @@ jobs:
       # Trivy acima — isto aqui e so o relatorio, entao publicamos como
       # artifact em vez de tentar o Security tab.
       - name: Publicar relatório do scan (artifact)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: trivy-${{ matrix.service }}
@@ -217,7 +217,7 @@ jobs:
         run: npm run build
 
       - name: Guardar relatório de cobertura
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: coverage-${{ matrix.service }}
@@ -408,7 +408,7 @@ jobs:
       # Ver comentário equivalente no job ci-service: Security tab exige
       # Code scanning habilitado (não está), então publicamos como artifact.
       - name: Publicar relatório do scan (artifact)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: trivy-${{ matrix.app }}
@@ -427,7 +427,7 @@ jobs:
         run: npm run test:coverage
 
       - name: Guardar relatório de cobertura
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: coverage-${{ matrix.app }}

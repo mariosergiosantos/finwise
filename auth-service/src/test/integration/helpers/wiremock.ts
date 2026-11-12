@@ -56,30 +56,6 @@ export async function registerBillingSnapshotStub(
   }
 }
 
-export async function stubNotificationServiceAccept(baseUrl: string): Promise<void> {
-  await waitForWiremock(baseUrl);
-
-  const response = await fetch(`${baseUrl}/__admin/mappings`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      request: {
-        method: 'POST',
-        urlPath: '/internal/notifications',
-      },
-      response: {
-        status: 202,
-        headers: { 'Content-Type': 'application/json' },
-        jsonBody: { notificationId: 'stub-notification-id', status: 'QUEUED' },
-      },
-    }),
-  });
-
-  if (!response.ok) {
-    throw new Error(`WireMock mapping falhou: ${response.status} ${await response.text()}`);
-  }
-}
-
 export type WiremockRequest = {
   request: {
     url: string;

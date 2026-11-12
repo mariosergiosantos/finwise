@@ -12,7 +12,7 @@ jest.mock('../config/env', () => ({
   },
 }));
 
-import { signInternalToken, verifyInternalToken } from './internal-jwt';
+import { signInternalToken, verifyInternalMessage, verifyInternalToken } from './internal-jwt';
 
 describe('internal-jwt', () => {
   describe('signInternalToken', () => {
@@ -76,6 +76,21 @@ describe('internal-jwt', () => {
       const signature = sign(null, Buffer.from(`${header}.${body}`), keyObject).toString('base64url');
 
       expect(verifyInternalToken(`${header}.${body}.${signature}`)).toBeNull();
+    });
+  });
+
+  describe('verifyInternalMessage', () => {
+    const signature = sign(null, Buffer.from('conteudo'), createPrivateKey({ key: mockPrivateKey, format: 'jwk' }))
+      .toString('base64url');
+
+    it('aceita a assinatura do emissor sobre a mensagem exata', () => {
+      expect(verifyInternalMessage('notification-service', 'conteudo', signature)).toBe(true);
+    });
+
+    it('rejeita mensagem adulterada, emissor desconhecido e assinatura invalida', () => {
+      expect(verifyInternalMessage('notification-service', 'outro conteudo', signature)).toBe(false);
+      expect(verifyInternalMessage('servico-desconhecido', 'conteudo', signature)).toBe(false);
+      expect(verifyInternalMessage('notification-service', 'conteudo', '')).toBe(false);
     });
   });
 });

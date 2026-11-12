@@ -10,7 +10,7 @@ jest.mock('../config/env', () => ({
 }));
 
 import { createPublicKey } from 'node:crypto';
-import { signInternalToken } from './internal-jwt';
+import { signInternalMessage, signInternalToken } from './internal-jwt';
 
 describe('signInternalToken', () => {
   it('produz um token com 3 partes separadas por ponto', () => {
@@ -43,5 +43,15 @@ describe('signInternalToken', () => {
     );
 
     expect(signatureValid).toBe(true);
+  });
+});
+
+describe('signInternalMessage', () => {
+  it('produz uma assinatura destacada verificavel com a chave publica deste servico', () => {
+    const signature = signInternalMessage('conteudo da mensagem');
+    const publicKey = createPublicKey({ key: mockPublicKey, format: 'jwk' });
+
+    expect(verify(null, Buffer.from('conteudo da mensagem'), publicKey, Buffer.from(signature, 'base64url'))).toBe(true);
+    expect(verify(null, Buffer.from('outro conteudo'), publicKey, Buffer.from(signature, 'base64url'))).toBe(false);
   });
 });

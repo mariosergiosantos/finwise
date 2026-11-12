@@ -116,8 +116,9 @@ ai-service (background)
   -> Publica resultados de volta nas streams
 
 notification-service (background)
-  -> REST interno: /internal/notifications com JWT interno (chave privada Ed25519 por servico)
-  -> Redis Streams: consome notifications.delivery_requests
+  -> Redis Streams: consome notifications.requests (pedidos assinados com Ed25519 pelos servicos
+     produtores) e notifications.delivery_requests (entrega, com retry)
+  -> REST interno: /internal/notifications (JWT interno) segue disponivel para consulta e diagnostico
   -> SMTP generico (v1) / adapters preparados para SMS, WhatsApp e push
 ```
 
@@ -129,7 +130,7 @@ notification-service (background)
 | Redis Streams | XADD/XREADGROUP | billing -> cache invalidation (todos); ai-service workers |
 | HTTP sincrono | REST + ADMIN_JWT | admin-hub -> admin-service |
 | HTTP interno | JWT interno (`x-service-token`, chave privada Ed25519 por servico) | admin-service -> billing-service (planos) |
-| HTTP interno + Redis Streams | REST + JWT interno (`x-service-token`) + XADD/XREADGROUP | servicos -> notification-service -> providers de notificacao |
+| Redis Streams | XADD em `notifications.requests`, pedido assinado com a chave Ed25519 do servico emissor; XREADGROUP + XAUTOCLAIM no consumidor | auth/billing/core-finance/admin-service -> notification-service -> providers de notificacao |
 
 ## Configuracao de Ambiente
 
@@ -200,7 +201,8 @@ VITE_ADMIN_API_URL=http://localhost:4001
 | JWT de admin (emissao) | `admin-service/src/modules/admin-auth/admin-auth.service.ts` |
 | Feature gates | `billing-service/src/lib/feature-keys.ts` |
 | Eventos de plano | Redis Stream `billing.plan_updated` |
-| Pedidos de notificacao | Redis Stream `notifications.delivery_requests` |
+| Pedidos de notificacao (produtores) | Redis Stream `notifications.requests`; cliente em `<servico>/src/lib/notification-service.client.ts`; consumo em `notification-service/src/workers/intake.worker.ts` |
+| Fila de entrega (interna ao notification-service) | Redis Stream `notifications.delivery_requests` |
 | Open Finance (Pluggy) | `core-finance-service/src/modules/open-finance/`, ver `docs/open-finance.md` |
 | Recuperacao de senha (usuario) | `auth-service` `POST /auth/forgot-password` e `/auth/reset-password`; Redis `pwd_reset*:{email}` (`src/lib/password-reset-code.ts`); tela `finwise-hub` `/esqueci-senha` |
 | Recuperacao de senha (admin) | `admin-service` `POST /admin/auth/forgot-password` e `/admin/auth/reset-password`; Redis `admin_pwd_reset*:{email}`; sessoes encerradas via `src/lib/admin-session-revocation.ts`; tela `admin-hub` `/esqueci-senha` |

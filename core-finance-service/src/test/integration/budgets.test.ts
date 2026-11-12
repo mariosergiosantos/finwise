@@ -8,15 +8,14 @@ import {
 } from './helpers/runtime';
 import { authHeader, makeUser, seedSystemCategories } from './helpers/auth';
 import {
-  findWiremockRequests,
   freeFeatures,
   proFeatures,
   resetWiremock,
   stubAuthNotificationPreferences,
   stubAuthUserById,
   stubBillingFeatures,
-  stubNotificationServiceAccept,
 } from './helpers/wiremock';
+import { findNotificationRequests } from './helpers/notification-stream';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -199,9 +198,9 @@ describe('Jornada: alerta de orcamento estourado por e-mail', () => {
   }
 
   async function countBudgetExceededCalls(email: string) {
-    const calls = await findWiremockRequests(process.env.NOTIFICATION_SERVICE_URL!, '/internal/notifications');
+    const calls = await findNotificationRequests();
     return calls.filter(
-      (c) => c.request.bodyAsJson?.recipient === email && c.request.bodyAsJson?.templateKey === 'budget-exceeded',
+      (c) => c.recipient === email && c.templateKey === 'budget-exceeded',
     );
   }
 
@@ -218,7 +217,6 @@ describe('Jornada: alerta de orcamento estourado por e-mail', () => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     });
-    await stubNotificationServiceAccept(WIREMOCK_URL);
 
     await prisma.budget.create({
       data: { userId: user.userId, categoryId: cats.parentId, monthlyLimit: 100, month: 5, year: 2026 },
@@ -265,7 +263,6 @@ describe('Jornada: alerta de orcamento estourado por e-mail', () => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     });
-    await stubNotificationServiceAccept(WIREMOCK_URL);
 
     await prisma.budget.create({
       data: { userId: user.userId, categoryId: cats.parentId, monthlyLimit: 100, month: 5, year: 2026 },
@@ -303,7 +300,6 @@ describe('Jornada: alerta de orcamento estourado por e-mail', () => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     });
-    await stubNotificationServiceAccept(WIREMOCK_URL);
 
     await prisma.budget.create({
       data: { userId: user.userId, categoryId: cats.parentId, monthlyLimit: 100, month: 5, year: 2026 },
@@ -345,7 +341,6 @@ describe('Jornada: alerta de orcamento estourado por e-mail', () => {
       whatsappEnabled: false,
       pushEnabled: false,
     });
-    await stubNotificationServiceAccept(WIREMOCK_URL);
 
     await prisma.budget.create({
       data: { userId: user.userId, categoryId: cats.parentId, monthlyLimit: 100, month: 5, year: 2026 },
@@ -367,15 +362,15 @@ describe('Jornada: alerta de orcamento estourado por e-mail', () => {
     });
     expect(second.statusCode).toBe(201);
 
-    const calls = await findWiremockRequests(process.env.NOTIFICATION_SERVICE_URL!, '/internal/notifications');
+    const calls = await findNotificationRequests();
     const smsCalls = calls.filter(
-      (c) => c.request.bodyAsJson?.channel === 'SMS' && c.request.bodyAsJson?.recipient === phoneNumber,
+      (c) => c.channel === 'SMS' && c.recipient === phoneNumber,
     );
     expect(smsCalls).toHaveLength(1);
-    expect(smsCalls[0].request.bodyAsJson?.idempotencyKey).toMatch(/^budget-exceeded:.*:SMS$/);
+    expect(smsCalls[0].idempotencyKey).toMatch(/^budget-exceeded:.*:SMS$/);
 
     const emailCalls = calls.filter(
-      (c) => c.request.bodyAsJson?.channel === 'EMAIL' && c.request.bodyAsJson?.recipient === email,
+      (c) => c.channel === 'EMAIL' && c.recipient === email,
     );
     expect(emailCalls).toHaveLength(1);
   });

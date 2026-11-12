@@ -8,14 +8,13 @@ import {
 } from './helpers/runtime';
 import { authHeader, makeUser, seedSystemCategories } from './helpers/auth';
 import {
-  findWiremockRequests,
   freeFeatures,
   proFeatures,
   resetWiremock,
   stubAuthUserById,
   stubBillingFeatures,
-  stubNotificationServiceAccept,
 } from './helpers/wiremock';
+import { findNotificationRequests } from './helpers/notification-stream';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -413,9 +412,9 @@ describe('Jornada: excluir meta e seus aportes', () => {
 
 describe('Jornada: alerta de meta atingida por e-mail', () => {
   async function countGoalReachedCalls(email: string) {
-    const calls = await findWiremockRequests(process.env.NOTIFICATION_SERVICE_URL!, '/internal/notifications');
+    const calls = await findNotificationRequests();
     return calls.filter(
-      (c) => c.request.bodyAsJson?.recipient === email && c.request.bodyAsJson?.templateKey === 'goal-reached',
+      (c) => c.recipient === email && c.templateKey === 'goal-reached',
     );
   }
 
@@ -430,7 +429,6 @@ describe('Jornada: alerta de meta atingida por e-mail', () => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     });
-    await stubNotificationServiceAccept(WIREMOCK_URL);
 
     const goal = await prisma.goal.create({
       data: { userId: user.userId, name: 'Reserva de emergencia', type: 'savings', targetAmount: 1000 },
@@ -454,7 +452,7 @@ describe('Jornada: alerta de meta atingida por e-mail', () => {
     expect(final.statusCode).toBe(201);
     const callsAfterCompletion = await countGoalReachedCalls(email);
     expect(callsAfterCompletion).toHaveLength(1);
-    expect(callsAfterCompletion[0].request.bodyAsJson).toMatchObject({
+    expect(callsAfterCompletion[0]).toMatchObject({
       idempotencyKey: `goal-reached:${user.userId}:${goal.id}:EMAIL`,
     });
 
@@ -479,7 +477,6 @@ describe('Jornada: alerta de meta atingida por e-mail', () => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     });
-    await stubNotificationServiceAccept(WIREMOCK_URL);
 
     const goal = await prisma.goal.create({
       data: { userId: user.userId, name: 'Viagem', type: 'savings', targetAmount: 2000 },

@@ -13,6 +13,7 @@ import {
   stubAuthUserById,
   stubPaymentCheckoutSession,
 } from './helpers/wiremock';
+import { findNotificationRequests } from './helpers/notification-stream';
 
 // billing-service não tem cadastro próprio: os usuários vêm do auth-service via JWT.
 const WIREMOCK_URL = process.env.AUTH_SERVICE_URL ?? 'http://localhost:8088';
@@ -395,8 +396,8 @@ describe('Jornada: billing real ligado', () => {
       const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
       expect(subscription?.currentPeriodEnd?.toISOString()).toBe(new Date(periodEnd * 1000).toISOString());
 
-      const notifications = await findWiremockRequests(WIREMOCK_URL, '/internal/notifications');
-      const paymentEmail = notifications.find((r) => r.request.bodyAsJson?.templateKey === 'payment-confirmed');
+      const notifications = await findNotificationRequests();
+      const paymentEmail = notifications.find((r) => r.templateKey === 'payment-confirmed');
       expect(paymentEmail).toBeDefined();
     });
 

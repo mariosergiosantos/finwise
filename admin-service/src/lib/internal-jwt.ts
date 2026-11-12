@@ -1,7 +1,7 @@
 import { createPrivateKey, sign } from 'node:crypto';
 import { env } from '../config/env';
 
-const SERVICE_NAME = 'admin-service';
+export const INTERNAL_SERVICE_NAME = 'admin-service';
 const TOKEN_TTL_SECONDS = 90;
 
 function base64url(input: string): string {
@@ -22,9 +22,19 @@ export function signInternalToken(audience: string): string {
   const now = Math.floor(Date.now() / 1000);
   const header = base64url(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' }));
   const body = base64url(
-    JSON.stringify({ iss: SERVICE_NAME, aud: audience, iat: now, exp: now + TOKEN_TTL_SECONDS }),
+    JSON.stringify({ iss: INTERNAL_SERVICE_NAME, aud: audience, iat: now, exp: now + TOKEN_TTL_SECONDS }),
   );
   const signature = sign(null, Buffer.from(`${header}.${body}`), privateKey).toString('base64url');
 
   return `${header}.${body}.${signature}`;
+}
+
+/**
+ * Assina (Ed25519, assinatura destacada) uma mensagem publicada em um Redis Stream.
+ * Mensagem em fila nao pode usar o JWT de 90s acima — ela pode ser consumida bem depois
+ * de publicada —, entao o proprio conteudo e assinado e o consumidor confere contra a
+ * chave publica deste servico.
+ */
+export function signInternalMessage(message: string): string {
+  return sign(null, Buffer.from(message), privateKey).toString('base64url');
 }

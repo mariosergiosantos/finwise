@@ -286,23 +286,6 @@ export async function stubAuthNotificationPreferences(
   });
 }
 
-// ───────────────────────── notification-service ─────────────────────────
-// POST /internal/notifications -> sempre aceita (202)
-
-export async function stubNotificationServiceAccept(baseUrl: string): Promise<void> {
-  await postMapping(baseUrl, {
-    request: {
-      method: 'POST',
-      urlPath: '/internal/notifications',
-    },
-    response: {
-      status: 202,
-      headers: { 'Content-Type': 'application/json' },
-      jsonBody: { notificationId: 'stub-notification-id', status: 'QUEUED' },
-    },
-  });
-}
-
 export type WiremockRequest = {
   request: {
     url: string;

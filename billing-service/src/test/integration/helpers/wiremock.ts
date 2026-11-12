@@ -197,33 +197,6 @@ export async function stubAuthUsersBatch(
 }
 
 /**
- * Stub do notification-service: POST /internal/notifications sempre aceita (202).
- */
-export async function stubNotificationServiceAccept(baseUrl: string): Promise<void> {
-  await waitForWiremock(baseUrl);
-
-  const response = await fetch(`${baseUrl}/__admin/mappings`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      request: {
-        method: 'POST',
-        urlPath: '/internal/notifications',
-      },
-      response: {
-        status: 202,
-        headers: { 'Content-Type': 'application/json' },
-        jsonBody: { notificationId: 'stub-notification-id', status: 'QUEUED' },
-      },
-    }),
-  });
-
-  if (!response.ok) {
-    throw new Error(`WireMock mapping falhou: ${response.status} ${await response.text()}`);
-  }
-}
-
-/**
  * Stub do gateway de pagamento (formato Stripe): POST /v1/checkout/sessions sempre aceita
  * e devolve uma sessão de checkout fixa — suficiente para testar o fluxo de criação de
  * checkout do billing-service sem depender de uma conta Stripe real.

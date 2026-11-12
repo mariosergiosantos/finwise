@@ -10,7 +10,6 @@ process.env.INTERNAL_JWT_PUBLIC_KEYS ??=
 process.env.REDIS_URL ??= 'redis://localhost:6379';
 process.env.CORS_ORIGIN ??= '*';
 process.env.AUTH_SERVICE_URL ??= 'http://localhost:3001';
-process.env.NOTIFICATION_SERVICE_URL ??= 'http://localhost:3006';
 process.env.PAYMENTS_ENABLED ??= 'false';
 process.env.PAYMENT_PROVIDER ??= 'stripe';
 process.env.PAYMENT_API_BASE_URL ??= 'http://localhost:8088';

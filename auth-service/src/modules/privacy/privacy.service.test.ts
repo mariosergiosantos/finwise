@@ -16,6 +16,14 @@ jest.mock('../../lib/core-finance-service.client', () => ({
   revokeOpenFinanceConnections: jest.fn(),
 }));
 
+// Sem este mock, deleteMe chama o revokeUser real, que dispara o ioredis contra um
+// Redis inexistente: o comando falha (e e engolido), mas o ioredis segue
+// reconectando para sempre e o Jest nunca encerra — o CI do auth-service ficava
+// preso ate o timeout do job.
+jest.mock('../../lib/token-revocation', () => ({
+  revokeUser: jest.fn(),
+}));
+
 jest.mock('../auth/current-plan', () => ({
   getCurrentPlanInfo: jest.fn(),
 }));
@@ -34,6 +42,7 @@ import { prisma } from '../../lib/prisma';
 import { getCurrentPlanInfo } from '../auth/current-plan';
 import { PrivacyService } from './privacy.service';
 import { revokeOpenFinanceConnections } from '../../lib/core-finance-service.client';
+import { revokeUser } from '../../lib/token-revocation';
 
 const mockUserId = 'user-1';
 const mockExportId = '11111111-1111-4111-8111-111111111111';
@@ -50,6 +59,7 @@ describe('PrivacyService', () => {
     it('revoga as conexoes bancarias ao excluir a conta', async () => {
       await service.deleteMe('user-1');
 
+      expect(revokeUser).toHaveBeenCalledWith('user-1');
       expect(revokeOpenFinanceConnections).toHaveBeenCalledWith('user-1');
     });
 

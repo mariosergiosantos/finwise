@@ -1,3 +1,4 @@
+import { createPublicKey, verify as verifySignature } from 'node:crypto';
 import { generateKeyPairSync } from 'node:crypto';
 
 const { publicKey: mockPublicKey, privateKey: mockPrivateKey } = generateKeyPairSync('ed25519', {
@@ -13,7 +14,7 @@ jest.mock('../config/env', () => ({
 }));
 
 import { createPrivateKey, sign } from 'node:crypto';
-import { signInternalToken, verifyInternalToken } from './internal-jwt';
+import { signInternalMessage, signInternalToken, verifyInternalToken } from './internal-jwt';
 
 describe('internal-jwt', () => {
   describe('signInternalToken', () => {
@@ -78,5 +79,15 @@ describe('internal-jwt', () => {
 
       expect(verifyInternalToken(`${header}.${body}.${signature}`)).toBeNull();
     });
+  });
+});
+
+describe('signInternalMessage', () => {
+  it('produz uma assinatura destacada verificavel com a chave publica deste servico', () => {
+    const signature = signInternalMessage('conteudo da mensagem');
+    const publicKey = createPublicKey({ key: mockPublicKey, format: 'jwk' });
+
+    expect(verifySignature(null, Buffer.from('conteudo da mensagem'), publicKey, Buffer.from(signature, 'base64url'))).toBe(true);
+    expect(verifySignature(null, Buffer.from('outro conteudo'), publicKey, Buffer.from(signature, 'base64url'))).toBe(false);
   });
 });

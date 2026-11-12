@@ -10,7 +10,6 @@ const BASE_ENV = {
   BILLING_SERVICE_URL: 'http://localhost:3003',
   AUTH_SERVICE_URL: 'http://localhost:3001',
   IA_SERVICE_URL: 'http://localhost:3004',
-  NOTIFICATION_SERVICE_URL: 'http://localhost:3006',
 };
 
 function loadEnvWith(overrides: Record<string, string | undefined>): typeof import('./env').env {

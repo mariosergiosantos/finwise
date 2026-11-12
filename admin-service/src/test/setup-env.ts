@@ -2,7 +2,6 @@ process.env.ADMIN_JWT_SECRET = 'test-jwt-secret-32-chars-minimum!';
 process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/test_admin';
 process.env.BILLING_SERVICE_URL = 'http://localhost:3003';
 process.env.CORE_FINANCE_SERVICE_URL = 'http://localhost:3002';
-process.env.NOTIFICATION_SERVICE_URL = 'http://localhost:3006';
 // Achado I5: par de teste fixo (nao e segredo de producao) — o mesmo valor e reusado
 // em todos os 7 servicos para simplificar fixtures de teste/integracao. Ver
 // scripts/generate-internal-keys.mjs para gerar pares reais de producao.

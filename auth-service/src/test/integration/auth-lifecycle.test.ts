@@ -3,7 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
 import { registerUser, uniqueEmail } from './helpers/auth';
-import { findWiremockRequests } from './helpers/wiremock';
+import { findNotificationRequests } from './helpers/notification-stream';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -53,12 +53,9 @@ describe('Jornada: cadastro e login', () => {
     const dbUser = await prisma.user.findUnique({ where: { email } });
     expect(dbUser).not.toBeNull();
 
-    const notificationCalls = await findWiremockRequests(
-      process.env.NOTIFICATION_SERVICE_URL!,
-      '/internal/notifications',
-    );
-    const welcomeCall = notificationCalls.find((c) => c.request.bodyAsJson?.recipient === email);
-    expect(welcomeCall?.request.bodyAsJson).toMatchObject({
+    const notificationCalls = await findNotificationRequests();
+    const welcomeCall = notificationCalls.find((c) => c.recipient === email);
+    expect(welcomeCall).toMatchObject({
       channel: 'EMAIL',
       recipient: email,
       templateKey: 'welcome',

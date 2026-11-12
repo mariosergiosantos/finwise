@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
-import { registerBillingSnapshotStub, stubNotificationServiceAccept } from './wiremock';
+import { registerBillingSnapshotStub } from './wiremock';
 
 type IntegrationRuntime = {
   app: FastifyInstance;
@@ -29,7 +29,6 @@ export async function startIntegrationRuntime(): Promise<IntegrationRuntime> {
     ],
   });
 
-  await stubNotificationServiceAccept(process.env.NOTIFICATION_SERVICE_URL!);
 
   jest.resetModules();
   const [{ app }, { prisma }] = await Promise.all([

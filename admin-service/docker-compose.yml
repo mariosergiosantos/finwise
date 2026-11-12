@@ -16,7 +16,6 @@ services:
       BILLING_SERVICE_URL: http://billing-service:3003
       CORE_FINANCE_SERVICE_URL: http://core-finance-service:3002
       AUTH_SERVICE_URL: http://auth-service:3001
-      NOTIFICATION_SERVICE_URL: http://notification-service:3006
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

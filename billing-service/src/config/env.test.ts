@@ -8,7 +8,6 @@ const BASE_ENV = {
   REDIS_URL: 'redis://localhost:6379',
   CORS_ORIGIN: '*',
   AUTH_SERVICE_URL: 'http://localhost:3001',
-  NOTIFICATION_SERVICE_URL: 'http://localhost:3006',
   PAYMENT_API_BASE_URL: 'https://api.stripe.com',
   PAYMENT_SUCCESS_URL: 'http://localhost:8080/settings?checkout=success',
   PAYMENT_CANCEL_URL: 'http://localhost:8080/settings?checkout=cancel',

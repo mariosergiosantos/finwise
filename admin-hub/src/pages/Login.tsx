@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
 import { Button } from "@/components/ui/button";
 import { EnvironmentBar } from "@/components/layout/EnvironmentBar";
+import { Logo } from "@/components/brand/Logo";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -44,8 +45,8 @@ export default function LoginPage() {
       <EnvironmentBar />
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
-          <CardTitle className="text-2xl font-heading">
-            FinWise <span className="font-normal text-environment">Admin</span>
+          <CardTitle className="flex items-center justify-center gap-2 text-2xl font-heading">
+            <Logo />{" "}<span className="font-normal text-environment">Admin</span>
           </CardTitle>
           <CardDescription>Painel Administrativo</CardDescription>
         </CardHeader>

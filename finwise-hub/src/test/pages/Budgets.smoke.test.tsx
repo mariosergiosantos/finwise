@@ -54,4 +54,16 @@ describe("Budgets page — smoke tests", () => {
     render(<MemoryRouter><Budgets /></MemoryRouter>);
     expect(document.body.innerHTML).not.toBe("");
   });
+
+  it("comemora quando todos os orçamentos estão abaixo do ponto de atenção", () => {
+    // Alimentação 350/500 (70%) e Transporte 120/300 (40%).
+    render(<MemoryRouter><Budgets /></MemoryRouter>);
+    expect(screen.getByText("Todos os orçamentos dentro do limite")).toBeInTheDocument();
+  });
+
+  it("não comemora quando algum orçamento passou de 80%", () => {
+    vi.mocked(useBudgetSpending).mockReturnValue(q({ Alimentação: 450, Transporte: 120 }));
+    render(<MemoryRouter><Budgets /></MemoryRouter>);
+    expect(screen.queryByText("Todos os orçamentos dentro do limite")).not.toBeInTheDocument();
+  });
 });

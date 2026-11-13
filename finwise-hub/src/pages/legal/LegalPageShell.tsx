@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
+import { Logo } from "@/components/brand/Logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -16,8 +17,8 @@ export function LegalPageShell({ title, subtitle, updatedAt, children }: LegalPa
     <div className="min-h-screen bg-background">
       <header className="border-b">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-4 md:px-6">
-          <Link to="/" className="font-heading text-base font-semibold tracking-tight text-foreground">
-            FinWise
+          <Link to="/" className="text-base text-foreground">
+            <Logo />
           </Link>
           <Button asChild variant="ghost" size="sm">
             <Link to="/" className="gap-2">

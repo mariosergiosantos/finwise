@@ -1,4 +1,5 @@
 import { Children, type ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -11,6 +12,8 @@ interface StatProps {
   hint?: ReactNode;
   /** `hero` é o número principal da tela: use no máximo um por página. */
   size?: "hero" | "default";
+  /** Ícone discreto antes do rótulo, para reconhecer a métrica de relance. Ignorado no `hero`. */
+  icon?: LucideIcon;
   /** Cor só quando o valor tem sentido financeiro (entrou / saiu). */
   tone?: StatTone;
   loading?: boolean;
@@ -27,12 +30,15 @@ const TONE_CLASS: Record<StatTone, string> = {
  * Métrica com rótulo. Substitui os cards de resumo: a hierarquia vem do tamanho
  * do número (`hero` × `default`), não de caixas, ícones ou cores.
  */
-export function Stat({ label, value, hint, size = "default", tone = "default", loading = false, className }: StatProps) {
+export function Stat({ label, value, hint, icon: Icon, size = "default", tone = "default", loading = false, className }: StatProps) {
   const hero = size === "hero";
 
   return (
     <div className={cn("min-w-0", className)}>
-      <p className={cn("text-muted-foreground", hero ? "text-sm" : "text-xs")}>{label}</p>
+      <p className={cn("flex items-center gap-1.5 text-muted-foreground", hero ? "text-sm" : "text-xs")}>
+        {Icon && !hero && <Icon aria-hidden className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />}
+        {label}
+      </p>
       {loading ? (
         <Skeleton className={cn("mt-2", hero ? "h-11 w-64 max-w-full" : "h-6 w-24")} />
       ) : (

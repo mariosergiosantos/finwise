@@ -2,10 +2,8 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { chartTheme } from "@/lib/chart-theme";
+import { scrollToSection } from "@/lib/utils";
 
-function scrollToPlanos() {
-  document.getElementById("planos")?.scrollIntoView({ behavior: "smooth" });
-}
 
 // Valores de exemplo da prévia, em milhares de reais (entradas, saídas) por mês.
 const PREVIEW_MONTHS = [
@@ -102,7 +100,7 @@ export function HeroSection() {
             <Button asChild size="lg">
               <Link to="/auth?tab=register">Começar grátis</Link>
             </Button>
-            <Button type="button" variant="ghost" size="lg" onClick={scrollToPlanos}>
+            <Button type="button" variant="ghost" size="lg" onClick={() => scrollToSection("planos")}>
               Ver planos
             </Button>
           </div>

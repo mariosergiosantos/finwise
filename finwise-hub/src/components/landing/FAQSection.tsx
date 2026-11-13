@@ -17,7 +17,7 @@ const FAQ_ITEMS = [
     id: "faq-2",
     question: "Meus dados financeiros estão seguros?",
     answer:
-      "Sim. Utilizamos criptografia em trânsito e em repouso. Seus dados nunca são compartilhados com terceiros e você pode solicitar a exclusão completa a qualquer momento (LGPD).",
+      "Todo o tráfego usa HTTPS, as senhas são guardadas com hash e o acesso aos dados é controlado e registrado em auditoria. Não vendemos seus dados: eles só são compartilhados com os operadores necessários para o serviço funcionar, como descrito na Política de Privacidade. E você pode exportar ou excluir tudo a qualquer momento (LGPD).",
   },
   {
     id: "faq-3",

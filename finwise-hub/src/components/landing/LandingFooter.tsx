@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { Logo } from "@/components/brand/Logo";
 
 const LEGAL_LINKS = [
   { label: "Privacidade", to: "/privacidade" },
@@ -10,7 +11,7 @@ export function LandingFooter() {
   return (
     <footer className="border-t">
       <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-6 py-8 md:flex-row md:items-center">
-        <span className="font-heading text-sm font-semibold tracking-tight text-foreground">FinWise</span>
+        <Logo className="text-sm text-foreground" />
 
         <nav className="flex gap-6" aria-label="Links legais">
           {LEGAL_LINKS.map(({ label, to }) => (

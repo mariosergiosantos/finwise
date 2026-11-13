@@ -14,6 +14,7 @@ import {
 import { NavLink } from "@/components/NavLink";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
+import { Logo } from "@/components/brand/Logo";
 import {
   Sidebar,
   SidebarContent,
@@ -68,13 +69,9 @@ export function AppSidebar() {
     <Sidebar collapsible="icon">
       <SidebarHeader className="h-14 justify-center px-4">
         {collapsed ? (
-          <span aria-label="FinWise" className="font-heading text-base font-semibold text-sidebar-accent-foreground">
-            F
-          </span>
+          <Logo variant="mark" className="justify-center" />
         ) : (
-          <span className="font-heading text-base font-semibold tracking-tight text-sidebar-accent-foreground">
-            FinWise
-          </span>
+          <Logo className="text-base text-sidebar-accent-foreground" />
         )}
       </SidebarHeader>
 

@@ -178,3 +178,18 @@
     font-feature-settings: "tnum", "ss01";
   }
 }
+
+/*
+ * Quem pede menos movimento no sistema operacional não vê transições nem animações
+ * (inclui as de abrir/fechar diálogo do tailwindcss-animate) nem rolagem suave.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

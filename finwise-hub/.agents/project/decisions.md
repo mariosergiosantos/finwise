@@ -88,3 +88,15 @@ Decisões que não são óbvias ao ler o código:
   de fontes em `'self'`.
 - **Marca:** "FinWise" em todas as telas (antes o portal dizia "FinIntelligence"). O e-mail do DPO e os campos
   pendentes de revisão jurídica nas páginas legais não foram alterados.
+- **Marca provisória.** Monograma "F" em barras horizontais (`src/components/brand/Logo.tsx`, espelhado no admin) e
+  favicons SVG (portal no verde-petróleo; admin no índigo de ambiente, para distinguir as abas). É uma proposta para
+  ser refinada por design: trocar o desenho mexe só no `Logo.tsx` e nos dois `favicon.svg`.
+- **Afirmações de confiança só com lastro.** A seção "Segurança e privacidade" da landing e o FAQ só dizem o que o
+  sistema faz e a Política de Privacidade declara (HTTPS, hash de senha, consentimento revogável no Open Finance,
+  exportação/exclusão, não venda de dados). Antes, o FAQ prometia criptografia "em repouso" e "nunca compartilhar com
+  terceiros", o que a Política não sustenta. Nova afirmação aqui exige lastro no código ou na Política.
+- **Movimento.** Transições curtas (barras de progresso em 300ms) e nenhuma animação de entrada. `prefers-reduced-motion`
+  é respeitado globalmente em `index.css` e na rolagem da landing (`scrollToSection`).
+- **Reforço positivo agregado.** Selos por orçamento ficam neutros dentro do limite; quando nenhum passa de 80%
+  (mesmo arredondamento da tela, `src/lib/budget-status.ts`), o painel e Orçamentos dizem "Todos os orçamentos dentro
+  do limite".

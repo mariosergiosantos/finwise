@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { Wallet } from "lucide-react";
 import { Stat, StatRow } from "@/components/data/Stat";
 
 describe("Stat", () => {
@@ -35,6 +36,14 @@ describe("Stat", () => {
     expect(screen.getByText("R$ 1")).toHaveClass("text-foreground");
     expect(screen.getByText("R$ 2")).toHaveClass("text-positive");
     expect(screen.getByText("R$ 3")).toHaveClass("text-negative");
+  });
+
+  it("mostra o ícone discreto nas métricas de apoio, mas não no número principal", () => {
+    const { container, rerender } = render(<Stat label="Em conta" value="R$ 1" icon={Wallet} />);
+    expect(container.querySelector("svg.lucide-wallet")).not.toBeNull();
+
+    rerender(<Stat size="hero" label="Patrimônio" value="R$ 1" icon={Wallet} />);
+    expect(container.querySelector("svg.lucide-wallet")).toBeNull();
   });
 
   it("enquanto carrega esconde valor e contexto, mas mantém o rótulo", () => {

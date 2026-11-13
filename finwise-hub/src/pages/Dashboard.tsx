@@ -7,7 +7,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Lock, RefreshCw } from "lucide-react";
+import { Building2, CheckCircle2, Landmark, Lock, RefreshCw, Target, TrendingUp } from "lucide-react";
+import { allBudgetsWithinLimit } from "@/lib/budget-status";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { useFormatCurrency, useValuesVisibility } from "@/hooks/useValuesVisibility";
 import { useDashboardData } from "@/hooks/useDashboard";
@@ -61,7 +62,7 @@ function BudgetProgressItem({ category, limit, spent }: { category: string; limi
       </div>
       <div className="mt-2 flex items-center gap-3">
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-          <div className={cn("h-full rounded-full", fill)} style={{ width: `${Math.min(percentage, 100)}%` }} />
+          <div className={cn("h-full rounded-full transition-[width] duration-300 ease-out", fill)} style={{ width: `${Math.min(percentage, 100)}%` }} />
         </div>
         <span className={cn("num w-10 shrink-0 text-right text-xs font-medium", percentageTone)}>{percentage}%</span>
       </div>
@@ -172,10 +173,12 @@ export default function Dashboard() {
     // O que está mais perto de estourar vem primeiro: é o que pede decisão.
     .sort((a, b) => b.usage - a.usage);
   const visibleBudgets = budgetItems.slice(0, BUDGETS_ON_DASHBOARD);
+  const budgetsHealthy = allBudgetsWithinLimit(budgetItems);
 
   const goalsStat = (
     <Stat
       label="Metas"
+      icon={Target}
       value={formatCurrency(goalsSummary?.totalCurrentAmount ?? 0)}
       hint={`${goalsSummary?.completedCount ?? 0} de ${goalsSummary?.totalGoals ?? 0} metas concluídas`}
       loading={loading}
@@ -230,18 +233,21 @@ export default function Dashboard() {
               <StatRow className="border-t pt-5">
                 <Stat
                   label="Em conta"
+                  icon={Landmark}
                   value={formatCurrency(cashOnHand)}
                   hint={cashHint}
                   loading={loading}
                 />
                 <Stat
                   label="Investimentos"
+                  icon={TrendingUp}
                   value={formatCurrency(investedAmount)}
                   hint={investmentsSummary?.returnPercentage ? `${investmentsSummary.returnPercentage.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% de rendimento` : "Total alocado"}
                   loading={loading}
                 />
                 <Stat
                   label="Dívidas"
+                  icon={Building2}
                   value={formatCurrency(debtAmount)}
                   hint={financingsSummary?.totalMonthlyPayment ? `${formatCurrency(financingsSummary.totalMonthlyPayment)}/mês` : "Saldo devedor"}
                   loading={loading}
@@ -303,7 +309,13 @@ export default function Dashboard() {
               <CardHeader className="flex-row items-start justify-between gap-4 space-y-0">
                 <div>
                   <CardTitle>Orçamentos</CardTitle>
-                  <p className="mt-1 text-sm text-muted-foreground">Mais próximos do limite neste mês</p>
+                  {budgetsHealthy ? (
+                    <p className="mt-1 flex items-center gap-1.5 text-sm text-positive">
+                      <CheckCircle2 aria-hidden className="h-4 w-4 shrink-0" /> Todos os orçamentos dentro do limite
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-sm text-muted-foreground">Mais próximos do limite neste mês</p>
+                  )}
                 </div>
                 {budgetItems.length > 0 && (
                   <Button asChild variant="ghost" size="sm" className="-mr-2 shrink-0 text-muted-foreground">

@@ -40,3 +40,14 @@ export function formatDate(dateStr: string) {
   if (isNaN(date.getTime())) return "Data Inválida";
   return date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
+
+/** O usuário pediu menos movimento nas preferências do sistema (`prefers-reduced-motion`). */
+export function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** Rola até uma seção da página; sem animação quando o usuário pediu menos movimento. */
+export function scrollToSection(id: string): void {
+  document.getElementById(id)?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth" });
+}

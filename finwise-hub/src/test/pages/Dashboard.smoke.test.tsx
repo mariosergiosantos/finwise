@@ -165,6 +165,18 @@ describe("Dashboard page — smoke tests", () => {
     expect(screen.getByRole("link", { name: "Cadastrar" })).toHaveAttribute("href", "/accounts");
   });
 
+  it("mostra a mensagem positiva só quando nenhum orçamento pede atenção", () => {
+    // Mock padrão: Alimentação 350 de 500 (70%).
+    const { unmount } = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(screen.getByText("Todos os orçamentos dentro do limite")).toBeInTheDocument();
+    unmount();
+
+    vi.mocked(useBudgetSpending).mockReturnValue(q({ Alimentação: 420 }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(screen.queryByText("Todos os orçamentos dentro do limite")).not.toBeInTheDocument();
+    expect(screen.getByText("Mais próximos do limite neste mês")).toBeInTheDocument();
+  });
+
   it("mantém os valores de patrimônio quando o plano inclui a feature", () => {
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
 

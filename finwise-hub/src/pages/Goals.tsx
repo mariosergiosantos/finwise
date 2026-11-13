@@ -343,7 +343,7 @@ export default function Goals() {
                       <span className="num text-xs text-muted-foreground">de {formatCurrency(goal.targetAmount)}</span>
                     </div>
                     <div className="h-1.5 rounded-full bg-muted overflow-hidden mb-2">
-                      <div className={`h-full rounded-full ${status.bar}`} style={{ width: `${Math.min(Math.max(goal.percentage, 0), 100)}%` }} />
+                      <div className={`h-full rounded-full transition-[width] duration-300 ease-out ${status.bar}`} style={{ width: `${Math.min(Math.max(goal.percentage, 0), 100)}%` }} />
                     </div>
                     <div className="flex items-center justify-between">
                       <p className="text-xs text-muted-foreground">

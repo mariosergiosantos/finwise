@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EnvironmentBar } from "./EnvironmentBar";
+import { Logo } from "@/components/brand/Logo";
 import type { ReactNode } from "react";
 
 type Role = "SUPERADMIN" | "SUPPORT";
@@ -76,8 +77,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
       <EnvironmentBar />
       <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
         <div className="flex h-14 items-center px-5">
-          <span className="font-heading text-base font-semibold tracking-tight text-sidebar-accent-foreground">
-            FinWise{" "}
+          <span className="inline-flex items-center gap-1 text-base text-sidebar-accent-foreground">
+            <Logo />{" "}
             <span className="ml-1 rounded-md bg-environment px-1.5 py-0.5 align-middle text-[11px] font-medium tracking-normal text-white dark:text-background">
               Admin
             </span>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { Logo } from "@/components/brand/Logo";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -69,7 +70,7 @@ export default function Auth() {
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-background p-4">
-      <span className="mb-8 font-heading text-xl font-semibold tracking-tight text-foreground">FinWise</span>
+      <Logo className="mb-8 text-xl text-foreground" />
 
       <Card className="w-full max-w-md">
         <Tabs defaultValue={defaultTab} className="w-full">

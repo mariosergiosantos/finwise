@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Stat, StatRow } from "@/components/data/Stat";
+import { allBudgetsWithinLimit } from "@/lib/budget-status";
 import { EmptyState } from "@/components/data/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -23,7 +24,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { UtensilsCrossed, Home, Car, Gamepad2, Heart, GraduationCap, Zap, Pencil, Check, Plus, Trash2 } from "lucide-react";
+import { UtensilsCrossed, Home, Car, Gamepad2, Heart, GraduationCap, Zap, Pencil, Check, Plus, Trash2, CheckCircle2 } from "lucide-react";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { useState } from "react";
 import { useBudgets, useBudgetSpending, useUpsertBudget, useDeleteBudget } from "@/hooks/useBudgets";
@@ -104,6 +105,7 @@ export default function Budgets() {
 
   const totalBudgeted = budgetItems.reduce((s, b) => s + b.limit, 0);
   const totalSpent = budgetItems.reduce((s, b) => s + b.spent, 0);
+  const budgetsHealthy = allBudgetsWithinLimit(budgetItems);
 
   const handleSaveEdit = async (_budgetId: string, categoryId: string) => {
     if (!editLimit) { setEditingId(null); return; }
@@ -161,7 +163,16 @@ export default function Budgets() {
               size="hero"
               label="Gasto no mês"
               value={formatCurrency(totalSpent)}
-              hint={`de ${formatCurrency(totalBudgeted)} orçados`}
+              hint={
+                <>
+                  de {formatCurrency(totalBudgeted)} orçados
+                  {budgetsHealthy && (
+                    <span className="mt-1 flex items-center gap-1.5 text-positive">
+                      <CheckCircle2 aria-hidden className="h-4 w-4 shrink-0" /> Todos os orçamentos dentro do limite
+                    </span>
+                  )}
+                </>
+              }
               loading={loading}
             />
             <Button onClick={() => setShowNew(true)} className="gap-2">
@@ -180,7 +191,7 @@ export default function Budgets() {
               value={`Dia ${dayOfMonth} de ${daysInMonth}`}
               hint={
                 <span className="mt-1 block h-1.5 w-full overflow-hidden rounded-full bg-muted" role="presentation">
-                  <span className="block h-full rounded-full bg-muted-foreground/50" style={{ width: `${dailyProgress}%` }} />
+                  <span className="block h-full rounded-full bg-muted-foreground/50 transition-[width] duration-300 ease-out" style={{ width: `${dailyProgress}%` }} />
                 </span>
               }
               loading={loading}
@@ -283,7 +294,7 @@ export default function Budgets() {
                           <span className="num text-xs text-muted-foreground">de {formatCurrency(budget.limit)}</span>
                         </div>
                         <div className="h-1.5 rounded-full bg-muted overflow-hidden mb-2">
-                          <div className={`h-full rounded-full ${status.bar}`} style={{ width: `${Math.min(percentage, 100)}%` }} />
+                          <div className={`h-full rounded-full transition-[width] duration-300 ease-out ${status.bar}`} style={{ width: `${Math.min(percentage, 100)}%` }} />
                         </div>
                         <p className="text-xs text-muted-foreground">
                           {remaining >= 0 ? `Restam ${formatCurrency(remaining)}` : `Excedido em ${formatCurrency(Math.abs(remaining))}`}

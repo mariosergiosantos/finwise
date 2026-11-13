@@ -1,6 +1,7 @@
 import { LandingNav } from "@/components/landing/LandingNav";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { AISection } from "@/components/landing/AISection";
+import { TrustSection } from "@/components/landing/TrustSection";
 import { FeaturesSection } from "@/components/landing/FeaturesSection";
 import { HowItWorksSection } from "@/components/landing/HowItWorksSection";
 import { PricingSection } from "@/components/landing/PricingSection";
@@ -14,6 +15,7 @@ export default function LandingPage() {
       <LandingNav />
       <main>
         <HeroSection />
+        <TrustSection />
         <AISection />
         <FeaturesSection />
         <HowItWorksSection />

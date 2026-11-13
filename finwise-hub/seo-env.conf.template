@@ -1,0 +1,9 @@
+# Processado pelo entrypoint da imagem nginx (envsubst em /docker-entrypoint.d/),
+# como o security-headers.conf.template. Defaults no Dockerfile.
+#
+# SITE_URL       URL pública do app, sem barra final (ex.: https://app.exemplo.com).
+#                Entra no canonical, Open Graph, JSON-LD, sitemap.xml e robots.txt.
+# SEO_INDEXABLE  "true" só em produção. Qualquer outro valor mantém tudo com
+#                X-Robots-Tag: noindex (staging, dev, preview).
+set $site_url "${SITE_URL}";
+set $seo_indexable "${SEO_INDEXABLE}";

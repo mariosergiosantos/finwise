@@ -1,4 +1,5 @@
 import { Lightbulb, Repeat, Scale, TrendingDown, type LucideIcon } from "lucide-react";
+import { Link } from "react-router-dom";
 import { SectionHeading } from "@/components/landing/SectionHeading";
 import { cn } from "@/lib/utils";
 
@@ -55,6 +56,15 @@ export function AISection() {
               </li>
             ))}
           </ul>
+
+          <p className="mt-10 text-sm">
+            <Link
+              to="/funcionalidades/categorizacao-com-ia"
+              className="text-foreground underline underline-offset-4 hover:text-primary"
+            >
+              Como a IA categoriza seus gastos
+            </Link>
+          </p>
         </div>
 
         <div className="self-center rounded-xl border bg-card p-6 sm:p-8">

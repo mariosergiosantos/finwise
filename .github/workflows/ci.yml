@@ -423,6 +423,12 @@ jobs:
       - name: Budget de bundle
         run: npm run budget
 
+      # Só o finwise-hub tem páginas públicas pré-renderizadas: confere h1,
+      # título, description, canonical, JSON-LD e sitemap do HTML gerado.
+      - name: SEO das páginas públicas
+        if: matrix.app == 'finwise-hub'
+        run: npm run seo:check
+
       - name: Testes + cobertura
         run: npm run test:coverage
 

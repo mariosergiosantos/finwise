@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
@@ -10,26 +10,27 @@ import { DataScopeProvider } from "@/hooks/useDataScope";
 import { ValuesVisibilityProvider } from "@/hooks/useValuesVisibility";
 import { CookieBanner } from "./components/consent/CookieBanner";
 import { HomeRoute } from "./components/HomeRoute";
-
-// Páginas carregadas sob demanda (code splitting por rota): cada uma vira um
-// chunk assíncrono próprio, mantendo o bundle inicial enxuto. As páginas com
-// Recharts (Dashboard, Transactions, Analysis, Investments) saem do first paint.
-const Dashboard = lazy(() => import("./pages/Dashboard"));
-const Transactions = lazy(() => import("./pages/Transactions"));
-const ImportInbox = lazy(() => import("./pages/ImportInbox"));
-const Analysis = lazy(() => import("./pages/Analysis"));
-const Budgets = lazy(() => import("./pages/Budgets"));
-const Accounts = lazy(() => import("./pages/Accounts"));
-const Goals = lazy(() => import("./pages/Goals"));
-const Auth = lazy(() => import("./pages/Auth"));
-const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
-const NotFound = lazy(() => import("./pages/NotFound"));
-const Investments = lazy(() => import("./pages/Investments"));
-const Financings = lazy(() => import("./pages/Financings"));
-const Settings = lazy(() => import("./pages/Settings"));
-const PrivacyPolicy = lazy(() => import("./pages/legal/PrivacyPolicy"));
-const TermsOfService = lazy(() => import("./pages/legal/TermsOfService"));
-const CookiePolicy = lazy(() => import("./pages/legal/CookiePolicy"));
+import { RouteMeta } from "./components/seo/RouteMeta";
+import {
+  Accounts,
+  Analysis,
+  Auth,
+  Budgets,
+  CookiePolicy,
+  Dashboard,
+  FeaturePage,
+  FeaturesIndex,
+  Financings,
+  ForgotPassword,
+  Goals,
+  ImportInbox,
+  Investments,
+  NotFound,
+  PrivacyPolicy,
+  Settings,
+  TermsOfService,
+  Transactions,
+} from "./lazy-pages";
 
 const queryClient = new QueryClient();
 
@@ -61,6 +62,7 @@ const App = () => (
           <Toaster />
           <Sonner />
           <BrowserRouter>
+            <RouteMeta />
             <CookieBanner />
             <Suspense fallback={<RouteFallback />}>
             <Routes>
@@ -70,6 +72,8 @@ const App = () => (
             <Route path="/privacidade" element={<PrivacyPolicy />} />
             <Route path="/termos" element={<TermsOfService />} />
             <Route path="/cookies" element={<CookiePolicy />} />
+            <Route path="/funcionalidades" element={<FeaturesIndex />} />
+            <Route path="/funcionalidades/:slug" element={<FeaturePage />} />
             <Route path="/" element={<HomeRoute />} />
             <Route
               path="/dashboard"

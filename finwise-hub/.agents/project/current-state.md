@@ -30,6 +30,11 @@ Este arquivo resume o estado do projeto para agentes. Verifique contra o código
 - Build multi-stage Dockerfile (Node → Nginx) com fallback de roteamento SPA.
 - Workflow CI do GitHub Actions com step de staging.
 
+- **SEO (2026-11-13):** páginas públicas pré-renderizadas no build (`/`, `/funcionalidades`, 7 páginas
+  de funcionalidade, incluindo Open Finance, 3 legais), com título/description por página, canonical, Open Graph, JSON-LD,
+  `sitemap.xml`, 404 real e `noindex` fora de produção (`SEO_INDEXABLE`). Ver
+  `.agents/skills/page-development/references/public-pages.md`.
+
 ## Problemas de Qualidade Conhecidos
 
 - `npm.cmd run lint` falha com dívida existente de `@typescript-eslint/no-explicit-any` em alguns hooks e componentes (o `useAuth.tsx` foi corrigido; dívida remanescente está em outros arquivos).

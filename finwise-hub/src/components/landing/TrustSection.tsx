@@ -6,10 +6,11 @@ import { SectionHeading } from "@/components/landing/SectionHeading";
  * Sinais de confiança. Regra: só entra aqui o que o sistema de fato faz e a Política
  * de Privacidade declara. Nada de selo, certificação ou "regulado por" que não exista.
  */
-const TRUST_ITEMS: { icon: LucideIcon; title: string; description: string }[] = [
+const TRUST_ITEMS: { icon: LucideIcon; title: string; description: string; to?: string }[] = [
   {
     icon: Landmark,
     title: "Open Finance com o seu consentimento",
+    to: "/funcionalidades/open-finance",
     description: "A conexão com o banco só acontece quando você autoriza, e você pode desconectar e revogar o acesso a qualquer momento.",
   },
   {
@@ -40,10 +41,18 @@ export function TrustSection() {
         />
 
         <ul className="mt-12 grid gap-x-10 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
-          {TRUST_ITEMS.map(({ icon: Icon, title, description }) => (
+          {TRUST_ITEMS.map(({ icon: Icon, title, description, to }) => (
             <li key={title} className="border-t pt-6">
               <Icon className="h-5 w-5 text-foreground" strokeWidth={1.75} aria-hidden />
-              <h3 className="mt-4 text-base font-medium text-foreground">{title}</h3>
+              <h3 className="mt-4 text-base font-medium text-foreground">
+                {to ? (
+                  <Link to={to} className="hover:text-primary hover:underline underline-offset-4">
+                    {title}
+                  </Link>
+                ) : (
+                  title
+                )}
+              </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{description}</p>
             </li>
           ))}

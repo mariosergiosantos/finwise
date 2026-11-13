@@ -1,3 +1,6 @@
+import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
+import { scrollToSection } from "@/lib/utils";
 import { LandingNav } from "@/components/landing/LandingNav";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { AISection } from "@/components/landing/AISection";
@@ -10,6 +13,13 @@ import { CTASection } from "@/components/landing/CTASection";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 
 export default function LandingPage() {
+  const { hash } = useLocation();
+
+  // Links `/#secao` (menu, páginas de funcionalidade) chegam aqui com hash.
+  useEffect(() => {
+    if (hash) scrollToSection(decodeURIComponent(hash.slice(1)));
+  }, [hash]);
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <LandingNav />

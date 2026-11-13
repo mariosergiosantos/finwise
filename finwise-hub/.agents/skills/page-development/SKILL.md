@@ -16,6 +16,7 @@ Use ao trabalhar em:
 
 - Páginas importam apenas hooks; não devem chamar `api.*` diretamente.
 - Registre novas rotas em `App.tsx`; adicione entradas na sidebar em `AppSidebar.tsx`.
+- Rota nova precisa entrar em `APP_ROUTE_PATHS` (`src/seo/public-pages.ts`) e no `map $app_route` de `nginx.conf`, senão o nginx responde 404 num F5. Página pública segue `references/public-pages.md`.
 - Use `cn()` de `src/lib/utils.ts` para mesclagem de classes.
 - Use `formatCurrency()` e `formatDate()` de `src/lib/utils.ts`.
 - Novos textos voltados ao usuário em pt-BR.
@@ -29,3 +30,4 @@ Use ao trabalhar em:
 Carregue apenas o que a tarefa precisa:
 
 - Rotas, layout, convenções de UI, Recharts: `references/ui-and-routing.md`
+- Páginas públicas, pré-renderização, SEO (landing, funcionalidades, legais): `references/public-pages.md`

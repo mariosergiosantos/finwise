@@ -31,6 +31,11 @@ export default function CookiePolicy() {
         <li>
           <code>finwise-consent</code> (<code>localStorage</code>): registra suas escolhas nesta tela.
         </li>
+        <li>
+          <code>finwise-session-hint</code> (<code>localStorage</code>): indica apenas que houve login
+          neste navegador, para a página inicial abrir direto no painel. Não contém dados pessoais nem
+          credenciais e é apagado ao sair da conta.
+        </li>
       </ul>
 
       <h3>2.2 Funcionais (opcionais)</h3>

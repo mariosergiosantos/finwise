@@ -229,3 +229,67 @@ describe("evento auth:logout", () => {
     expect(queryClient.getQueryData(["transactions"])).toBeUndefined();
   });
 });
+
+describe("indício de sessão (finwise-session-hint)", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("grava o indício quando a sessão é restaurada e não guarda token nele", async () => {
+    mockedTryRefresh.mockResolvedValue("tok");
+    vi.mocked(api.get).mockResolvedValue({ id: "1", email: "u@t.com" });
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(localStorage.getItem("finwise-session-hint")).toBe("1");
+    expect(localStorage.getItem("finwise-token")).toBeNull();
+  });
+
+  it("apaga o indício quando não há sessão para restaurar", async () => {
+    localStorage.setItem("finwise-session-hint", "1");
+    mockedTryRefresh.mockResolvedValue(null);
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(localStorage.getItem("finwise-session-hint")).toBeNull();
+  });
+
+  it("apaga o indício quando /auth/me falha após o refresh", async () => {
+    localStorage.setItem("finwise-session-hint", "1");
+    mockedTryRefresh.mockResolvedValue("tok");
+    vi.mocked(api.get).mockRejectedValue(new Error("401"));
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(localStorage.getItem("finwise-session-hint")).toBeNull();
+  });
+
+  it("grava no signIn e no signUp e apaga no signOut e no auth:logout", async () => {
+    vi.mocked(api.post).mockResolvedValue({ token: "tok" });
+    vi.mocked(api.get).mockResolvedValue({ id: "1", email: "u@t.com" });
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await result.current.signIn({ email: "u@t.com", password: "x" });
+    });
+    expect(localStorage.getItem("finwise-session-hint")).toBe("1");
+
+    await act(async () => {
+      await result.current.signOut();
+    });
+    expect(localStorage.getItem("finwise-session-hint")).toBeNull();
+
+    await act(async () => {
+      await result.current.signUp({ email: "u@t.com", password: "x" });
+    });
+    expect(localStorage.getItem("finwise-session-hint")).toBe("1");
+
+    act(() => {
+      window.dispatchEvent(new Event("auth:logout"));
+    });
+    expect(localStorage.getItem("finwise-session-hint")).toBeNull();
+  });
+});

@@ -4,7 +4,16 @@
 
 - `Dockerfile` é multi-stage: estágio de build Node.js → estágio de servimento Nginx.
 - Saída do build vai para `dist/`; Nginx a serve como assets estáticos.
-- `nginx.conf` trata o fallback SPA: qualquer caminho não encontrado faz fallback para `index.html`.
+- `npm run build` faz dois builds do Vite (cliente em `dist/`, SSR de `src/prerender/entry.tsx` em
+  `dist-ssr/`) e roda `scripts/prerender.mjs`, que grava o HTML das páginas públicas, `404.html`,
+  `app-shell.html` e `sitemap.xml`, e apaga `dist-ssr/`. `npm run seo:check` valida o resultado.
+- `nginx.conf` não faz mais fallback de tudo para `index.html`: serve o arquivo da página pública,
+  `app-shell.html` para as rotas listadas no `map $app_route` e 404 real para o resto. Rota nova do
+  app precisa entrar nesse map e em `APP_ROUTE_PATHS` (há teste de sincronia).
+- Variáveis de runtime do container: `SITE_URL` (troca o marcador `__SITE_URL__` via `sub_filter`)
+  e `SEO_INDEXABLE` (só `true` em produção; senão `X-Robots-Tag: noindex`). Templates processados
+  pelo envsubst da imagem: `security-headers.conf.template` e `seo-env.conf.template`.
+- Assets com cache longo: só `/assets/` (nome com hash). HTML e arquivos de `public/` revalidam.
 
 ## CI
 

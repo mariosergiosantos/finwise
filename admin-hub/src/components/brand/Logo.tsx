@@ -1,28 +1,17 @@
 import { cn } from "@/lib/utils";
 
 /**
- * Monograma do FinWise: "fw" minúsculo em um traço contínuo. O traço do "f" desce e vira
- * o "w", que termina em alta, como a linha de um gráfico. Usa `currentColor`, então a cor
- * vem da classe de quem usa. O traço é um pouco mais grosso que o da arte de apresentação
- * (5,5) para continuar nítido nos tamanhos de interface (16 a 24 px).
- * Mantenha este arquivo igual em `admin-hub/src/components/brand/Logo.tsx`; o mesmo desenho
- * está em `public/favicon.svg` e nos PNGs de `public/` (gerados a partir dele).
+ * Monograma provisório do FinWise: um "F" desenhado com barras horizontais, como
+ * linhas de um extrato. Usa `currentColor`, então a cor vem da classe de quem usa.
+ * Proposta a ser refinada por design; a troca do desenho fica restrita a este arquivo.
  */
 export function LogoMark({ className }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 48 48"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-      className={className}
-    >
-      <path d="M12 41V16a9 9 0 0 1 9-9h2" />
-      <path d="M5 22H20l5.5 19 5.5-13 5.5 13L43 16" />
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false" className={className}>
+      <rect x="4" y="3" width="4" height="18" rx="1.5" />
+      <rect x="4" y="3" width="16" height="4" rx="1.5" />
+      <rect x="4" y="10.5" width="11" height="4" rx="1.5" />
+      <rect x="17" y="10.5" width="3" height="4" rx="1.5" opacity="0.45" />
     </svg>
   );
 }

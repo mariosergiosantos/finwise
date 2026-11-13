@@ -1,4 +1,7 @@
 import { Link } from "react-router-dom";
+import { Check, Minus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { SectionHeading } from "@/components/landing/SectionHeading";
 import { cn } from "@/lib/utils";
 import { getAllPlans } from "@/lib/plans";
 import { useBillingPlans, formatPrice } from "@/hooks/useBillingPlans";
@@ -27,102 +30,78 @@ export function PricingSection() {
     });
 
   return (
-    <section id="planos" className="px-8 py-20 text-center md:px-16">
-      <span className="inline-block rounded-full border border-[#38B6E8]/20 bg-[#38B6E8]/8 px-4 py-1 text-[11px] font-semibold uppercase tracking-widest text-[#38B6E8]">
-        💰 Planos
-      </span>
-      <h2 className="mb-4 mt-4 font-sans text-[clamp(28px,4vw,40px)] font-extrabold leading-[1.15] tracking-[-1px]">
-        Escolha o plano ideal para você
-      </h2>
-      <p className="mx-auto max-w-[620px] text-base leading-relaxed text-white/50">
-        Comece no gratuito e evolua para um plano com mais automação, IA e colaboração
-        assim que sua rotina pedir mais velocidade e profundidade nas decisões.
-      </p>
+    <section id="planos" className="border-t bg-muted/40">
+      <div className="mx-auto max-w-6xl px-6 py-20 lg:py-24">
+        <SectionHeading
+          eyebrow="Planos"
+          title="Escolha o plano ideal para você"
+          description="Comece no gratuito e mude para um plano com mais automação, IA e colaboração quando a sua rotina pedir."
+        />
 
-      <div className="mt-12 grid items-start gap-4 text-left md:grid-cols-3">
-        {plans.map((plan) => (
-          <div
-            key={plan.key}
-            className={cn(
-              "relative rounded-2xl border p-7",
-              plan.popular
-                ? "border-[#38B6E8]/35 bg-gradient-to-b from-[#1a2744]/90 to-[#2C4E99]/30 shadow-[0_0_40px_rgba(44,78,153,0.2)]"
-                : "border-white/[0.08] bg-white/[0.03]",
-            )}
-          >
-            {plan.popular && (
-              <div className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-gradient-to-r from-[#2C4E99] to-[#38B6E8] px-4 py-1 text-[10px] font-bold uppercase tracking-widest text-white">
-                Mais popular
-              </div>
-            )}
-
-            <p className="mb-2 text-[11px] uppercase tracking-[1.5px] text-white/40">
-              {plan.name}
-            </p>
-            <p className="mb-1 font-sans text-[36px] font-extrabold tracking-[-1px]">
-              {plan.price}
-              <span className="text-sm font-normal text-white/40">{plan.period}</span>
-            </p>
-            <p className="mb-5 border-b border-white/[0.07] pb-5 text-[12px] text-white/35">
-              {plan.description}
-            </p>
-
+        <div className="mt-12 grid items-start gap-6 md:grid-cols-3">
+          {plans.map((plan) => (
             <div
+              key={plan.key}
               className={cn(
-                "mb-6 rounded-xl border p-4",
-                plan.popular
-                  ? "border-[#38B6E8]/20 bg-[#38B6E8]/10"
-                  : "border-white/[0.08] bg-white/[0.02]",
+                "relative rounded-xl border bg-card p-6",
+                plan.popular && "border-primary ring-1 ring-primary",
               )}
             >
-              <p className="text-[11px] font-semibold uppercase tracking-[1.3px] text-white/50">
-                {plan.key === "free" ? "Bom ponto de partida" : "Vantagens do upgrade"}
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-medium text-foreground">{plan.name}</p>
+                {plan.popular && (
+                  <span className="rounded-md bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">
+                    Mais popular
+                  </span>
+                )}
+              </div>
+              <p className="mt-4 text-4xl font-semibold tracking-tight text-foreground">
+                {plan.price}
+                <span className="text-sm font-normal text-muted-foreground">{plan.period}</span>
               </p>
-              <ul className="mt-3 space-y-2">
-                {plan.benefits.map((benefit) => (
-                  <li key={benefit} className="flex items-start gap-2 text-[12px] text-white/75">
-                    <span className="mt-px shrink-0 text-[#28C76F]">✓</span>
-                    <span>{benefit}</span>
+              <p className="mt-2 min-h-10 text-sm text-muted-foreground">{plan.description}</p>
+
+              <Button asChild variant={plan.popular ? "default" : "outline"} className="mt-6 w-full">
+                <Link to="/auth">{plan.ctaLabel}</Link>
+              </Button>
+
+              <div className="mt-6 border-t pt-5">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {plan.key === "free" ? "Bom ponto de partida" : "Vantagens do upgrade"}
+                </p>
+                <ul className="mt-3 space-y-2">
+                  {plan.benefits.map((benefit) => (
+                    <li key={benefit} className="text-sm leading-relaxed text-foreground">
+                      {benefit}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <ul className="mt-5 space-y-2.5 border-t pt-5">
+                {plan.features.map(({ text, included }) => (
+                  <li
+                    key={text}
+                    className={cn(
+                      "flex items-start gap-2.5 text-sm",
+                      included ? "text-foreground" : "text-muted-foreground/70",
+                    )}
+                  >
+                    {included ? (
+                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+                    ) : (
+                      <Minus className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                    )}
+                    <span>
+                      {text}
+                      {!included && <span className="sr-only"> (não incluído)</span>}
+                    </span>
                   </li>
                 ))}
               </ul>
             </div>
-
-            <ul className="mb-6 flex flex-col gap-2.5">
-              {plan.features.map(({ text, included }) => (
-                <li
-                  key={text}
-                  className={cn(
-                    "flex items-start gap-2 text-[12px]",
-                    included ? "text-white/65" : "text-white/25",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "mt-px shrink-0",
-                      included ? "text-[#28C76F]" : "text-white/20",
-                    )}
-                  >
-                    {included ? "✓" : "✕"}
-                  </span>
-                  {text}
-                </li>
-              ))}
-            </ul>
-
-            <Link
-              to="/auth"
-              className={cn(
-                "block w-full rounded-lg py-3 text-center text-[13px] font-bold transition-opacity",
-                plan.popular
-                  ? "bg-gradient-to-r from-[#2C4E99] to-[#38B6E8] text-white shadow-[0_4px_16px_rgba(44,78,153,0.4)] hover:opacity-90"
-                  : "border border-white/15 bg-transparent text-white/70 hover:bg-white/5",
-              )}
-            >
-              {plan.ctaLabel}
-            </Link>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     </section>
   );

@@ -8,7 +8,6 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
-import { TrendingUp } from "lucide-react";
 
 const TERMS_VERSION = "v1";
 
@@ -51,7 +50,7 @@ export default function Auth() {
         termsVersion: TERMS_VERSION,
       });
       toast({
-        title: "Bem-vindo ao FinIntelligence!",
+        title: "Bem-vindo ao FinWise!",
         description: "Sua conta foi criada com sucesso.",
       });
       navigate("/");
@@ -68,14 +67,7 @@ export default function Auth() {
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-background p-4">
-      <div className="flex items-center gap-3 mb-8">
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-          <TrendingUp className="h-6 w-6" />
-        </div>
-        <span className="font-heading text-2xl font-bold text-foreground">
-          FinIntelligence
-        </span>
-      </div>
+      <span className="mb-8 font-heading text-xl font-semibold tracking-tight text-foreground">FinWise</span>
 
       <Card className="w-full max-w-md">
         <Tabs defaultValue="login" className="w-full">

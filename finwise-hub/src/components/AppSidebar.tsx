@@ -5,7 +5,6 @@ import {
   PiggyBank,
   Settings,
   LogOut,
-  TrendingUp,
   BarChart3,
   Wallet,
   Building2,
@@ -20,6 +19,7 @@ import {
   SidebarContent,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -28,16 +28,33 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 
-const navItems = [
-  { title: "Dashboard", url: "/", icon: LayoutDashboard },
-  { title: "Transações", url: "/transactions", icon: ArrowLeftRight },
-  { title: "Contas", url: "/accounts", icon: Landmark },
-  { title: "Análise", url: "/analysis", icon: BarChart3 },
-  { title: "Investimentos", url: "/investments", icon: Wallet },
-  { title: "Financiamentos", url: "/financings", icon: Building2 },
-  { title: "Importar", url: "/import", icon: Upload },
-  { title: "Orçamentos", url: "/budgets", icon: PiggyBank },
-  { title: "Metas", url: "/goals", icon: Target },
+// Agrupado pela intenção de quem usa, não pela ordem em que as telas foram criadas:
+// o que se consulta todo dia fica no topo; planejamento e patrimônio vêm depois.
+const navGroups = [
+  {
+    label: "Dia a dia",
+    items: [
+      { title: "Visão geral", url: "/", icon: LayoutDashboard },
+      { title: "Transações", url: "/transactions", icon: ArrowLeftRight },
+      { title: "Contas", url: "/accounts", icon: Landmark },
+      { title: "Importar", url: "/import", icon: Upload },
+    ],
+  },
+  {
+    label: "Planejar",
+    items: [
+      { title: "Orçamentos", url: "/budgets", icon: PiggyBank },
+      { title: "Metas", url: "/goals", icon: Target },
+      { title: "Análise", url: "/analysis", icon: BarChart3 },
+    ],
+  },
+  {
+    label: "Patrimônio",
+    items: [
+      { title: "Investimentos", url: "/investments", icon: Wallet },
+      { title: "Financiamentos", url: "/financings", icon: Building2 },
+    ],
+  },
 ];
 
 export function AppSidebar() {
@@ -48,52 +65,46 @@ export function AppSidebar() {
   const { signOut } = useAuth();
 
   return (
-    <Sidebar collapsible="icon" className="border-r-0">
-      <SidebarHeader className="p-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary">
-            <TrendingUp className="h-5 w-5 text-sidebar-primary-foreground" />
-          </div>
-          {!collapsed && (
-            <div className="flex flex-col">
-              <span className="font-heading text-base font-bold text-sidebar-foreground">
-                FinIntelligence
-              </span>
-              <span className="text-xs text-sidebar-muted">Gestão Financeira</span>
-            </div>
-          )}
-        </div>
+    <Sidebar collapsible="icon">
+      <SidebarHeader className="h-14 justify-center px-4">
+        {collapsed ? (
+          <span aria-label="FinWise" className="font-heading text-base font-semibold text-sidebar-accent-foreground">
+            F
+          </span>
+        ) : (
+          <span className="font-heading text-base font-semibold tracking-tight text-sidebar-accent-foreground">
+            FinWise
+          </span>
+        )}
       </SidebarHeader>
 
-      <SidebarContent className="px-2">
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {navItems.map((item) => (
-                <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={location.pathname === item.url}
-                    tooltip={item.title}
-                  >
-                    <NavLink
-                      to={item.url}
-                      end
-                      className="rounded-lg transition-colors"
-                      activeClassName="bg-sidebar-accent text-sidebar-primary"
-                    >
-                      <item.icon className="h-4 w-4" />
-                      {!collapsed && <span>{item.title}</span>}
-                    </NavLink>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+      <SidebarContent className="gap-0 px-2">
+        {navGroups.map((group) => (
+          <SidebarGroup key={group.label} className="px-0 py-2">
+            {!collapsed && (
+              <SidebarGroupLabel className="h-7 px-2 text-[11px] font-medium uppercase tracking-wider text-sidebar-muted">
+                {group.label}
+              </SidebarGroupLabel>
+            )}
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {group.items.map((item) => (
+                  <SidebarMenuItem key={item.title}>
+                    <SidebarMenuButton asChild isActive={location.pathname === item.url} tooltip={item.title}>
+                      <NavLink to={item.url} end>
+                        <item.icon className="h-4 w-4" />
+                        {!collapsed && <span>{item.title}</span>}
+                      </NavLink>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
       </SidebarContent>
 
-      <SidebarFooter className="px-2 pb-4">
+      <SidebarFooter className="border-t border-sidebar-border px-2 py-2">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton

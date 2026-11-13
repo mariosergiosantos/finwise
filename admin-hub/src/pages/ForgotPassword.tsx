@@ -95,7 +95,7 @@ export default function ForgotPasswordPage() {
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
           <CardTitle className="text-2xl font-heading">
-            FinWise <span className="text-accent">Admin</span>
+            FinWise <span className="font-normal text-muted-foreground">Admin</span>
           </CardTitle>
           <CardDescription>{step === "request" ? "Recuperar senha" : "Redefinir senha"}</CardDescription>
         </CardHeader>

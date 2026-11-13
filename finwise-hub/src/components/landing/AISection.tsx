@@ -1,155 +1,101 @@
+import { Lightbulb, Repeat, Scale, TrendingDown, type LucideIcon } from "lucide-react";
+import { SectionHeading } from "@/components/landing/SectionHeading";
 import { cn } from "@/lib/utils";
 
-const AI_CARDS = [
+const AI_CARDS: { icon: LucideIcon; title: string; description: string }[] = [
   {
-    icon: "🧠",
+    icon: Lightbulb,
     title: "Insights automáticos",
-    description:
-      "Receba análises semanais sobre seus hábitos de consumo sem precisar configurar nada.",
+    description: "Receba análises semanais sobre seus hábitos de consumo sem precisar configurar nada.",
   },
   {
-    icon: "🔁",
+    icon: Repeat,
     title: "Detecção de assinaturas",
-    description:
-      "A IA identifica cobranças recorrentes como Netflix, Spotify e academia automaticamente.",
+    description: "A IA identifica cobranças recorrentes como streaming, apps e academia automaticamente.",
   },
   {
-    icon: "⚖️",
+    icon: Scale,
     title: "Regra 50-30-20",
-    description:
-      "Veja em tempo real como seus gastos se distribuem entre necessidades, desejos e poupança.",
+    description: "Veja como seus gastos se distribuem entre necessidades, desejos e poupança.",
   },
   {
-    icon: "📉",
+    icon: TrendingDown,
     title: "Variação de orçamento",
-    description:
-      "Alertas inteligentes quando você está se aproximando do limite de qualquer categoria.",
+    description: "Seja avisado quando estiver se aproximando do limite de qualquer categoria.",
   },
 ];
 
+// Exemplo ilustrativo. `over` marca a faixa que passou da referência: é o único
+// caso em que a barra troca de cor.
 const RULE_BARS = [
-  {
-    label: "🏠 Necessidades",
-    percent: 47,
-    limit: 50,
-    fill: "from-[#28C76F] to-[#38C76F]",
-    color: "#28C76F",
-    width: "94%",
-  },
-  {
-    label: "🎉 Desejos",
-    percent: 34,
-    limit: 30,
-    fill: "from-[#FFB64D] to-[#FF8C42]",
-    color: "#FFB64D",
-    width: "100%",
-  },
-  {
-    label: "💰 Poupança",
-    percent: 19,
-    limit: 20,
-    fill: "from-[#38B6E8] to-[#2C4E99]",
-    color: "#38B6E8",
-    width: "95%",
-  },
+  { label: "Necessidades", percent: 47, limit: 50, over: false },
+  { label: "Desejos", percent: 34, limit: 30, over: true },
+  { label: "Poupança", percent: 19, limit: 20, over: false },
 ];
 
 export function AISection() {
   return (
-    <section
-      id="ia"
-      className="px-8 md:px-16 py-20"
-      style={{
-        background:
-          "linear-gradient(180deg, #060B18 0%, #0D1630 60%, #060B18 100%)",
-      }}
-    >
-      {/* Cabeçalho */}
-      <div className="text-center mb-12">
-        <span className="inline-block mb-4 px-4 py-1 rounded-full border border-[#38B6E8]/20 bg-[#38B6E8]/8 text-[#38B6E8] text-[11px] font-semibold tracking-widest uppercase">
-          🤖 Inteligência Artificial
-        </span>
-        <h2 className="font-sans text-[clamp(28px,4vw,40px)] font-extrabold tracking-[-1px] leading-[1.15] mb-4">
-          O seu dinheiro tem um<br />assistente inteligente
-        </h2>
-        <p className="text-white/50 text-base leading-relaxed max-w-[520px] mx-auto">
-          A IA do FinWise Hub trabalha em segundo plano analisando seus padrões
-          financeiros e entregando insights personalizados em tempo real.
-        </p>
-      </div>
+    <section id="ia" className="border-t">
+      <div className="mx-auto grid max-w-6xl gap-12 px-6 py-20 lg:grid-cols-2 lg:gap-16 lg:py-24">
+        <div>
+          <SectionHeading
+            eyebrow="Inteligência artificial"
+            title="Um assistente que lê seus números por você"
+            description="A IA do FinWise acompanha seus padrões financeiros em segundo plano e avisa quando algo muda."
+          />
 
-      {/* Grid IA cards + visual */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-        {/* Cards */}
-        <div className="flex flex-col gap-3">
-          {AI_CARDS.map(({ icon, title, description }) => (
-            <div
-              key={title}
-              className={cn(
-                "flex gap-4 items-start p-5 rounded-xl",
-                "bg-white/[0.04] border border-white/[0.08]",
-                "hover:border-[#38B6E8]/30 transition-colors",
-              )}
-            >
-              <div className="w-9 h-9 shrink-0 flex items-center justify-center rounded-lg bg-[#38B6E8]/12 border border-[#38B6E8]/20 text-base">
-                {icon}
-              </div>
-              <div>
-                <h4 className="text-sm font-semibold mb-1">{title}</h4>
-                <p className="text-[13px] text-white/45 leading-relaxed">{description}</p>
-              </div>
-            </div>
-          ))}
+          <ul className="mt-10 space-y-7">
+            {AI_CARDS.map(({ icon: Icon, title, description }) => (
+              <li key={title} className="flex gap-4">
+                <Icon className="mt-0.5 h-5 w-5 shrink-0 text-foreground" strokeWidth={1.75} aria-hidden />
+                <div>
+                  <h3 className="text-base font-medium text-foreground">{title}</h3>
+                  <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{description}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
 
-        {/* Visual da análise */}
-        <div className="bg-white/[0.03] border border-white/[0.08] rounded-2xl p-6">
-          <p className="text-[11px] uppercase tracking-widest text-white/40 mb-5">
-            Análise 50-30-20 · Maio 2026
-          </p>
+        <div className="self-center rounded-xl border bg-card p-6 sm:p-8">
+          <p className="text-sm font-medium text-foreground">Análise 50-30-20</p>
+          <p className="mt-1 text-sm text-muted-foreground">Exemplo com dados ilustrativos</p>
 
-          {/* Barras */}
-          <div className="flex flex-col gap-4 mb-5">
-            {RULE_BARS.map(({ label, percent, limit, fill, color, width }) => (
+          <div className="mt-6 space-y-5">
+            {RULE_BARS.map(({ label, percent, limit, over }) => (
               <div key={label}>
-                <div className="flex justify-between text-[12px] text-white/50 mb-1.5">
-                  <span>{label}</span>
-                  <span style={{ color }}>
-                    {percent}%{" "}
-                    <span className="text-white/30">/ {limit}%</span>
+                <div className="flex items-baseline justify-between text-sm">
+                  <span className="text-foreground">{label}</span>
+                  <span className="num text-muted-foreground">
+                    <span className={cn("font-medium", over ? "text-warning" : "text-foreground")}>{percent}%</span>
+                    {" "}de {limit}%
                   </span>
                 </div>
-                <div className="h-2 bg-white/[0.07] rounded-full overflow-hidden">
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
                   <div
-                    className={cn("h-full rounded-full bg-gradient-to-r", fill)}
-                    style={{ width }}
+                    className={cn("h-full rounded-full", over ? "bg-warning" : "bg-primary")}
+                    style={{ width: `${Math.min((percent / limit) * 100, 100)}%` }}
                   />
                 </div>
               </div>
             ))}
           </div>
 
-          {/* Insight box */}
-          <div className="bg-[#38B6E8]/7 border border-[#38B6E8]/20 rounded-lg px-4 py-3 text-[12px] text-[#38B6E8] leading-relaxed mb-4">
-            💡 <strong>Insight:</strong> Seus gastos com desejos estão 4% acima do
-            recomendado. Reduzir refeições fora pode economizar ~R$ 240 este mês.
-          </div>
+          <p className="mt-6 border-t pt-5 text-sm leading-relaxed text-muted-foreground">
+            <span className="font-medium text-foreground">Insight.</span> Seus gastos com desejos estão 4 pontos
+            acima do recomendado. Reduzir refeições fora pode economizar cerca de R$ 240 neste mês.
+          </p>
 
-          {/* Métricas extras */}
-          <div className="flex flex-col gap-2">
-            {[
-              { label: "🔁 Assinaturas detectadas", value: "R$ 187/mês", color: "#FFB64D" },
-              { label: "📈 Tendência do mês", value: "↓ 8% vs. abril", color: "#28C76F" },
-            ].map(({ label, value, color }) => (
-              <div
-                key={label}
-                className="flex justify-between items-center bg-white/[0.03] border border-white/[0.07] rounded-lg px-4 py-2.5"
-              >
-                <span className="text-[12px] text-white/60">{label}</span>
-                <span className="text-[13px] font-bold" style={{ color }}>{value}</span>
-              </div>
-            ))}
-          </div>
+          <dl className="mt-5 space-y-3 border-t pt-5 text-sm">
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="text-muted-foreground">Assinaturas detectadas</dt>
+              <dd className="num font-medium text-foreground">R$ 187/mês</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="text-muted-foreground">Gastos em relação ao mês anterior</dt>
+              <dd className="num font-medium text-positive">−8%</dd>
+            </div>
+          </dl>
         </div>
       </div>
     </section>

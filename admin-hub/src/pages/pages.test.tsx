@@ -425,7 +425,7 @@ describe("admin pages", () => {
     renderWithProviders(<DashboardPage />);
 
     expect(screen.getByText("Dashboard")).toBeInTheDocument();
-    expect(screen.getByText((_, node) => node?.textContent === "Bem-vindo, admin@finwise.test")).toBeInTheDocument();
+    expect(screen.getByText("Receita recorrente e base de assinantes")).toBeInTheDocument();
     expect(screen.getByText("plan.created")).toBeInTheDocument();
 
     vi.mocked(useAuditLog).mockReturnValue({ data: { ...auditData, data: [], total: 0 }, isLoading: false } as never);
@@ -436,12 +436,12 @@ describe("admin pages", () => {
   it("renders billing metrics cards with formatted values", () => {
     renderWithProviders(<DashboardPage />);
 
-    expect(screen.getByText("Métricas de Negócio")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Métricas de negócio" })).toBeInTheDocument();
     expect(screen.getByText(/R\$\s*4\.348,10/)).toBeInTheDocument();
     expect(screen.getByText("142")).toBeInTheDocument();
     expect(screen.getByText(/PRO: 120.*FAMILY: 22/)).toBeInTheDocument();
     expect(screen.getByText("18")).toBeInTheDocument();
-    expect(screen.getByText("4.23%")).toBeInTheDocument();
+    expect(screen.getByText("4,23%")).toBeInTheDocument();
     expect(screen.getByText(/4 cancelamento\(s\) agendado\(s\)/)).toBeInTheDocument();
     expect(screen.getByText(/R\$\s*724,11/)).toBeInTheDocument();
   });
@@ -466,7 +466,7 @@ describe("admin pages", () => {
     renderWithProviders(<DashboardPage />);
 
     expect(screen.getByText("Dashboard")).toBeInTheDocument();
-    expect(screen.getByText("Métricas de Negócio")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Métricas de negócio" })).toBeInTheDocument();
   });
 
   it("creates, edits and toggles plans", async () => {

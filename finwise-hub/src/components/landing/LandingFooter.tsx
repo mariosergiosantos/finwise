@@ -8,26 +8,20 @@ const LEGAL_LINKS = [
 
 export function LandingFooter() {
   return (
-    <footer className="flex flex-col md:flex-row items-center justify-between gap-4 px-8 md:px-16 py-8 border-t border-white/[0.07]">
-      <div className="font-sans text-base font-extrabold tracking-tight text-white">
-        Fin<span className="text-[#38B6E8]">Wise</span> Hub
+    <footer className="border-t">
+      <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-6 py-8 md:flex-row md:items-center">
+        <span className="font-heading text-sm font-semibold tracking-tight text-foreground">FinWise</span>
+
+        <nav className="flex gap-6" aria-label="Links legais">
+          {LEGAL_LINKS.map(({ label, to }) => (
+            <Link key={to} to={to} className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+              {label}
+            </Link>
+          ))}
+        </nav>
+
+        <p className="text-sm text-muted-foreground">© {new Date().getFullYear()} FinWise. Todos os direitos reservados.</p>
       </div>
-
-      <nav className="flex gap-6" aria-label="Links legais">
-        {LEGAL_LINKS.map(({ label, to }) => (
-          <Link
-            key={to}
-            to={to}
-            className="text-[12px] text-white/35 hover:text-white/70 transition-colors"
-          >
-            {label}
-          </Link>
-        ))}
-      </nav>
-
-      <p className="text-[12px] text-white/25">
-        © {new Date().getFullYear()} FinWise Hub. Todos os direitos reservados.
-      </p>
     </footer>
   );
 }

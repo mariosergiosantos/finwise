@@ -6,10 +6,10 @@ export function AppFooter() {
   const year = new Date().getFullYear();
 
   return (
-    <footer className="border-t bg-card">
+    <footer className="border-t">
       <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-4 text-xs text-muted-foreground md:flex-row md:items-center md:justify-between md:px-6">
         <p>
-          &copy; {year} FinIntelligence ·{" "}
+          &copy; {year} FinWise ·{" "}
           <a href="mailto:dpo@finintelligence.com.br" className="hover:text-foreground">
             Encarregado (DPO)
           </a>

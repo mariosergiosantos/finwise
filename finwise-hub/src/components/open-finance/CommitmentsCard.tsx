@@ -1,5 +1,5 @@
-import { CalendarClock } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { Stat } from "@/components/data/Stat";
 import { useCommitments, useOpenFinanceConnections } from "@/hooks/useOpenFinance";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 
@@ -14,14 +14,13 @@ export function CommitmentsCard() {
   const [nextMonth] = data.months;
 
   return (
-    <Card className="animate-fade-in">
-      <CardContent className="p-6 flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm text-muted-foreground">Parcelas comprometidas</p>
-          <p className="text-2xl font-bold text-foreground">{formatCurrency(data.total)}</p>
-          <p className="text-xs text-muted-foreground">Próximo mês: {formatCurrency(nextMonth.amount)}</p>
-        </div>
-        <CalendarClock className="h-5 w-5 text-primary" />
+    <Card>
+      <CardContent className="p-5">
+        <Stat
+          label="Parcelas comprometidas"
+          value={formatCurrency(data.total)}
+          hint={`Próximo mês: ${formatCurrency(nextMonth.amount)}`}
+        />
       </CardContent>
     </Card>
   );

@@ -18,8 +18,8 @@ vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }));
 vi.mock("recharts", () => ({
-  AreaChart: ({ children }: any) => <div>{children}</div>,
-  Area: () => null,
+  BarChart: ({ children }: any) => <div>{children}</div>,
+  Bar: () => null,
   XAxis: () => null,
   YAxis: () => null,
   CartesianGrid: () => null,
@@ -119,7 +119,7 @@ describe("Dashboard page — smoke tests", () => {
     expect(document.body.innerHTML).not.toBe("");
   });
 
-  it("mostra 'Disponível nos planos pagos' nos cards de patrimônio quando o plano não inclui (402)", () => {
+  it("mostra um único convite de upgrade no lugar do patrimônio quando o plano não inclui (402)", () => {
     const locked = {
       data: undefined,
       isLoading: false,
@@ -131,10 +131,10 @@ describe("Dashboard page — smoke tests", () => {
 
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
 
-    expect(screen.getAllByText("Disponível nos planos pagos")).toHaveLength(3);
-    const links = screen.getAllByRole("link", { name: "Ver planos" });
-    expect(links).toHaveLength(3);
-    links.forEach((link) => expect(link).toHaveAttribute("href", "/settings?tab=plan"));
+    // Um aviso só, e não um card trancado para cada métrica indisponível.
+    expect(screen.getAllByText("Disponível nos planos pagos")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Ver planos" })).toHaveAttribute("href", "/settings?tab=plan");
+    expect(screen.queryByText("Patrimônio líquido")).not.toBeInTheDocument();
     expect(screen.queryByText("Saldo + Invest - Dívidas")).not.toBeInTheDocument();
     expect(screen.getByText("Saldo em Conta")).toBeInTheDocument();
   });

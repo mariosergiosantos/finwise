@@ -42,7 +42,7 @@ beforeEach(() => {
 describe("Auth page — layout", () => {
   it("renders the app name", () => {
     renderAuth();
-    expect(screen.getByText("FinIntelligence")).toBeInTheDocument();
+    expect(screen.getByText("FinWise")).toBeInTheDocument();
   });
 
   it("renders the Entrar tab by default", () => {

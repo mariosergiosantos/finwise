@@ -98,7 +98,7 @@ export default function AuditLogPage() {
                   <TableCell className="text-xs text-muted-foreground">
                     {new Date(entry.createdAt).toLocaleString("pt-BR")}
                   </TableCell>
-                  <TableCell className="text-xs text-accent">
+                  <TableCell className="text-xs text-muted-foreground">
                     {entry.payload ? "ver payload" : ""}
                   </TableCell>
                 </TableRow>

@@ -1,53 +1,66 @@
+import { Link } from "react-router-dom";
 import { usePlans } from "@/hooks/usePlans";
 import { usePromotions } from "@/hooks/usePromotions";
 import { useAuditLog } from "@/hooks/useAuditLog";
-import { useAdminAuth } from "@/hooks/useAdminAuth";
 import { useBillingMetrics } from "@/hooks/useBillingMetrics";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Stat, StatRow } from "@/components/data/Stat";
+import { EmptyState } from "@/components/data/EmptyState";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Package, Tag, ScrollText, DollarSign, Users, UserCheck, TrendingDown, Gauge } from "lucide-react";
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
+import { chartTheme, formatAxisValue } from "@/lib/chart-theme";
+
+const AUDIT_ROWS_ON_DASHBOARD = 6;
 
 function formatCurrency(value: number): string {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 }
 
+function formatOptionalCurrency(value: number | null | undefined): string {
+  return value === null || value === undefined ? "N/A" : formatCurrency(value);
+}
+
+function formatCount(value: number): string {
+  return value.toLocaleString("pt-BR");
+}
+
 function formatPercent(value: number | null): string {
-  return value === null ? "N/A" : `${value.toFixed(2)}%`;
+  return value === null
+    ? "N/A"
+    : `${value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 }
 
 interface RevenueTooltipEntry { value: number }
 const RevenueTooltip = ({ active, payload, label }: { active?: boolean; payload?: RevenueTooltipEntry[]; label?: string }) => {
   if (active && payload && payload.length) {
     return (
-      <div className="bg-card border rounded-lg p-3 shadow-lg">
-        <p className="text-sm font-semibold text-foreground mb-1">{label}</p>
-        <p className="text-xs text-muted-foreground">Receita: {formatCurrency(payload[0]?.value)}</p>
+      <div className="rounded-md border bg-popover px-3 py-2 text-xs shadow-sm">
+        <p className="font-medium text-foreground">{label}</p>
+        <p className="num mt-1 text-muted-foreground">
+          Receita: <span className="font-medium text-foreground">{formatCurrency(payload[0]?.value)}</span>
+        </p>
       </div>
     );
   }
   return null;
 };
 
-function MetricCard({ title, icon: Icon, loading, children }: {
-  title: string; icon: React.ElementType; loading: boolean; children: React.ReactNode;
-}) {
+function CatalogRow({ label, value, to }: { label: string; value: number; to: string }) {
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between pb-2">
-        <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
-        <Icon size={16} className="text-accent" />
-      </CardHeader>
-      <CardContent>
-        {loading ? <Skeleton className="h-8 w-24" /> : children}
-      </CardContent>
-    </Card>
+    <Link
+      to={to}
+      className="flex items-baseline justify-between gap-4 py-3 text-sm transition-colors first:pt-0 last:pb-0 hover:text-primary"
+    >
+      <span className="text-muted-foreground">{label}</span>
+      <span className="num font-medium text-foreground">{value}</span>
+    </Link>
   );
 }
 
 export default function DashboardPage() {
-  const { admin } = useAdminAuth();
   const { data: plans } = usePlans();
   const { data: promotions } = usePromotions();
   const { data: auditLog } = useAuditLog({ limit: 10 });
@@ -58,137 +71,133 @@ export default function DashboardPage() {
 
   const snapshot = billingMetrics?.snapshot;
   const revenueByMonth = billingMetrics?.revenueByMonth ?? [];
+  const auditEntries = auditLog?.data?.slice(0, AUDIT_ROWS_ON_DASHBOARD) ?? [];
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div>
-        <h1 className="text-2xl font-heading font-semibold">Dashboard</h1>
-        <p className="text-muted-foreground text-sm">Bem-vindo, {admin?.email}</p>
-      </div>
+    <div className="space-y-8">
+      <PageHeader title="Dashboard" description="Receita recorrente e base de assinantes" />
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Planos Ativos</CardTitle>
-            <Package size={16} className="text-accent" />
+      <section aria-label="Métricas de negócio" className="space-y-6">
+        <Stat
+          size="hero"
+          label="Receita recorrente mensal (MRR)"
+          value={formatCurrency(snapshot?.mrr ?? 0)}
+          loading={billingLoading}
+        />
+        <StatRow className="border-t pt-5">
+          <Stat
+            label="Assinantes ativos"
+            value={formatCount(snapshot?.activeSubscribers.total ?? 0)}
+            hint={`PRO: ${snapshot?.activeSubscribers.pro ?? 0} · FAMILY: ${snapshot?.activeSubscribers.family ?? 0}`}
+            loading={billingLoading}
+          />
+          <Stat
+            label="Trials em andamento"
+            value={formatCount(snapshot?.trialSubscribers.total ?? 0)}
+            hint={`PRO: ${snapshot?.trialSubscribers.pro ?? 0} · FAMILY: ${snapshot?.trialSubscribers.family ?? 0}`}
+            loading={billingLoading}
+          />
+          <Stat
+            label={`Churn (${snapshot?.churn.periodDays ?? 30} dias)`}
+            value={formatPercent(snapshot?.churn.ratePercent ?? null)}
+            hint={`${snapshot?.churn.scheduledCancellations ?? 0} cancelamento(s) agendado(s)`}
+            loading={billingLoading}
+          />
+          <Stat
+            label="ARPU"
+            value={formatOptionalCurrency(snapshot?.arpu)}
+            hint="Receita média por assinante"
+            loading={billingLoading}
+          />
+          <Stat
+            label="LTV"
+            value={formatOptionalCurrency(snapshot?.ltv)}
+            hint="Ciclo de vida estimado"
+            loading={billingLoading}
+          />
+        </StatRow>
+      </section>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle>Receita mensal</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Faturas pagas nos últimos {revenueByMonth.length || 6} meses
+            </p>
           </CardHeader>
           <CardContent>
-            <p className="text-3xl font-heading font-bold">{activePlans}</p>
+            {billingLoading ? (
+              <Skeleton className="h-[240px] w-full" />
+            ) : (
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart data={revenueByMonth} margin={{ top: 4, right: 0, left: 0, bottom: 0 }} barCategoryGap="32%">
+                  <CartesianGrid vertical={false} stroke={chartTheme.grid} />
+                  <XAxis dataKey="month" tick={chartTheme.tick} tickLine={false} axisLine={false} tickMargin={8} />
+                  <YAxis
+                    tick={chartTheme.tick}
+                    tickLine={false}
+                    axisLine={false}
+                    width={40}
+                    tickFormatter={formatAxisValue}
+                  />
+                  <Tooltip content={<RevenueTooltip />} cursor={{ fill: chartTheme.cursor }} />
+                  <Bar dataKey="totalPaid" name="Receita" fill={chartTheme.series[0]} radius={[4, 4, 0, 0]} maxBarSize={32} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Promoções Vigentes</CardTitle>
-            <Tag size={16} className="text-accent" />
+          <CardHeader>
+            <CardTitle>Catálogo</CardTitle>
+            <p className="text-sm text-muted-foreground">O que está à venda agora</p>
           </CardHeader>
-          <CardContent>
-            <p className="text-3xl font-heading font-bold">{activePromotions}</p>
+          <CardContent className="divide-y">
+            <CatalogRow label="Planos ativos" value={activePlans} to="/plans" />
+            <CatalogRow label="Promoções vigentes" value={activePromotions} to="/promotions" />
           </CardContent>
         </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Ações Recentes</CardTitle>
-            <ScrollText size={16} className="text-accent" />
-          </CardHeader>
-          <CardContent>
-            <p className="text-3xl font-heading font-bold">{auditLog?.total ?? 0}</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div>
-        <h2 className="text-lg font-heading font-semibold mb-3">Métricas de Negócio</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          <MetricCard title="MRR" icon={DollarSign} loading={billingLoading}>
-            <p className="text-2xl font-heading font-bold">{formatCurrency(snapshot?.mrr ?? 0)}</p>
-            <p className="text-xs text-muted-foreground mt-1">
-              ARPU: {snapshot?.arpu !== null && snapshot?.arpu !== undefined ? formatCurrency(snapshot.arpu) : "N/A"}
-            </p>
-          </MetricCard>
-
-          <MetricCard title="Assinantes Ativos" icon={Users} loading={billingLoading}>
-            <p className="text-2xl font-heading font-bold">{snapshot?.activeSubscribers.total ?? 0}</p>
-            <p className="text-xs text-muted-foreground mt-1">
-              PRO: {snapshot?.activeSubscribers.pro ?? 0} · FAMILY: {snapshot?.activeSubscribers.family ?? 0}
-            </p>
-          </MetricCard>
-
-          <MetricCard title="Trials em Andamento" icon={UserCheck} loading={billingLoading}>
-            <p className="text-2xl font-heading font-bold">{snapshot?.trialSubscribers.total ?? 0}</p>
-            <p className="text-xs text-muted-foreground mt-1">
-              PRO: {snapshot?.trialSubscribers.pro ?? 0} · FAMILY: {snapshot?.trialSubscribers.family ?? 0}
-            </p>
-          </MetricCard>
-
-          <MetricCard title="Churn do Período" icon={TrendingDown} loading={billingLoading}>
-            <p className="text-2xl font-heading font-bold">{formatPercent(snapshot?.churn.ratePercent ?? null)}</p>
-            <p className="text-xs text-muted-foreground mt-1">
-              {snapshot?.churn.scheduledCancellations ?? 0} cancelamento(s) agendado(s) · últimos {snapshot?.churn.periodDays ?? 30} dias
-            </p>
-          </MetricCard>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mt-4">
-          <MetricCard title="LTV" icon={Gauge} loading={billingLoading}>
-            <p className="text-2xl font-heading font-bold">
-              {snapshot?.ltv !== null && snapshot?.ltv !== undefined ? formatCurrency(snapshot.ltv) : "N/A"}
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">Valor do ciclo de vida estimado</p>
-          </MetricCard>
-
-          <Card className="md:col-span-3">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base font-heading">Receita Mensal</CardTitle>
-              <p className="text-xs text-muted-foreground">Faturas pagas nos últimos {revenueByMonth.length || 6} meses</p>
-            </CardHeader>
-            <CardContent>
-              {billingLoading ? (
-                <Skeleton className="h-[220px] w-full" />
-              ) : (
-                <ResponsiveContainer width="100%" height={220}>
-                  <AreaChart data={revenueByMonth} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="revenueGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="hsl(160, 84%, 39%)" stopOpacity={0.3} />
-                        <stop offset="95%" stopColor="hsl(160, 84%, 39%)" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(220, 13%, 91%)" />
-                    <XAxis dataKey="month" tick={{ fontSize: 12 }} stroke="hsl(220, 9%, 46%)" />
-                    <YAxis tick={{ fontSize: 12 }} stroke="hsl(220, 9%, 46%)" tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
-                    <Tooltip content={<RevenueTooltip />} />
-                    <Area type="monotone" dataKey="totalPaid" stroke="hsl(160, 84%, 39%)" fillOpacity={1} fill="url(#revenueGrad)" strokeWidth={2} />
-                  </AreaChart>
-                </ResponsiveContainer>
-              )}
-            </CardContent>
-          </Card>
-        </div>
       </div>
 
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Últimas Ações de Auditoria</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-2">
-            {auditLog?.data?.slice(0, 10).map(entry => (
-              <div key={entry.id} className="flex items-center justify-between text-sm py-1 border-b border-border last:border-0">
-                <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="text-xs font-mono">{entry.action}</Badge>
-                  <span className="text-muted-foreground">{entry.targetType} {entry.targetId?.slice(0, 8)}</span>
-                </div>
-                <span className="text-muted-foreground text-xs">
-                  {new Date(entry.createdAt).toLocaleString("pt-BR")}
-                </span>
-              </div>
-            ))}
-            {!auditLog?.data?.length && (
-              <p className="text-muted-foreground text-sm">Nenhuma ação registrada.</p>
-            )}
+        <CardHeader className="flex-row items-start justify-between gap-4 space-y-0">
+          <div>
+            <CardTitle>Auditoria recente</CardTitle>
+            <p className="mt-1 text-sm text-muted-foreground">Últimas ações registradas no painel</p>
           </div>
+          <Button asChild variant="ghost" size="sm" className="-mr-2 shrink-0 text-muted-foreground">
+            <Link to="/audit-log">Ver tudo{auditLog?.total ? ` (${auditLog.total})` : ""}</Link>
+          </Button>
+        </CardHeader>
+        <CardContent className="px-1 pb-2">
+          {auditEntries.length === 0 ? (
+            <EmptyState title="Nenhuma ação registrada" />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>Ação</TableHead>
+                  <TableHead>Alvo</TableHead>
+                  <TableHead className="text-right">Data</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {auditEntries.map(entry => (
+                  <TableRow key={entry.id}>
+                    <TableCell className="font-mono text-xs text-foreground">{entry.action}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {entry.targetType ?? "—"} {entry.targetId?.slice(0, 8)}
+                    </TableCell>
+                    <TableCell className="num text-right text-xs text-muted-foreground">
+                      {new Date(entry.createdAt).toLocaleString("pt-BR")}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
     </div>

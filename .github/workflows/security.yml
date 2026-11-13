@@ -11,9 +11,6 @@
 name: Segurança (agendada)
 
 on:
-  schedule:
-    # Diariamente às 05:00 UTC (02:00 em Brasília).
-    - cron: '0 5 * * *'
   push:
     branches: [main]
   pull_request:

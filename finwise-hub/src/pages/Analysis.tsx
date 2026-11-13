@@ -2,12 +2,12 @@ import { AppLayout } from "@/components/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Stat } from "@/components/data/Stat";
+import { BreakdownDonut } from "@/components/data/BreakdownDonut";
 import { chartTheme, seriesColor, formatAxisValue } from "@/lib/chart-theme";
 import { formatDate } from "@/lib/utils";
 import { useFormatCurrency, useValuesVisibility } from "@/hooks/useValuesVisibility";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell, Legend
 } from "recharts";
 import { useState, useMemo } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -323,32 +323,13 @@ export default function Analysis() {
               <CardTitle>Gastos por categoria</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="h-[300px] w-full">
+              <div className="min-h-[300px] w-full">
                 {isLoading ? (
-                  <Skeleton className="h-full w-full" />
+                  <Skeleton className="h-[300px] w-full" />
                 ) : categoryData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={categoryData}
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={60}
-                        outerRadius={80}
-                        paddingAngle={2}
-                        stroke="hsl(var(--card))"
-                        dataKey="value"
-                      >
-                        {categoryData.map((_entry, index) => (
-                          <Cell key={`cell-${index}`} fill={seriesColor(index)} />
-                        ))}
-                      </Pie>
-                      <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={tooltipStyle} />
-                      <Legend verticalAlign="bottom" height={36} formatter={(value: string) => <span className="text-xs text-foreground">{value}</span>} iconType="circle" iconSize={8} />
-                    </PieChart>
-                  </ResponsiveContainer>
+                  <BreakdownDonut data={categoryData} formatValue={formatCurrency} label="Gastos por categoria" />
                 ) : (
-                  <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
+                  <div className="h-[300px] flex items-center justify-center text-muted-foreground text-sm">
                     Nenhum gasto encontrado neste período
                   </div>
                 )}

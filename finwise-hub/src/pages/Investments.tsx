@@ -37,10 +37,9 @@ import { InstitutionNameInput } from "@/components/institutions/InstitutionNameI
 import { useAuth } from "@/hooks/useAuth";
 import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary, type Investment } from "@/hooks/useInvestments";
 import { useToast } from "@/hooks/use-toast";
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from "recharts";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
-import { seriesColor } from "@/lib/chart-theme";
+import { BreakdownDonut } from "@/components/data/BreakdownDonut";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { isUpgradeRequiredError } from "@/lib/plan-gate";
@@ -248,18 +247,8 @@ export default function Investments() {
               <CardHeader className="pb-2">
                 <CardTitle>Alocação por instituição</CardTitle>
               </CardHeader>
-              <CardContent className="h-[280px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie data={getInstitutionChartData()} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={2} stroke="hsl(var(--card))" dataKey="value">
-                      {getInstitutionChartData().map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={seriesColor(index)} />
-                      ))}
-                    </Pie>
-                    <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '6px', fontSize: '12px' }} />
-                    <Legend formatter={(value: string) => <span className="text-xs text-foreground">{value}</span>} iconType="circle" iconSize={8} />
-                  </PieChart>
-                </ResponsiveContainer>
+              <CardContent>
+                <BreakdownDonut data={getInstitutionChartData()} formatValue={formatCurrency} label="Alocação por instituição" />
               </CardContent>
             </Card>
 
@@ -267,18 +256,8 @@ export default function Investments() {
               <CardHeader className="pb-2">
                 <CardTitle>Alocação por tipo</CardTitle>
               </CardHeader>
-              <CardContent className="h-[280px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie data={getTypeChartData()} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={2} stroke="hsl(var(--card))" dataKey="value">
-                      {getTypeChartData().map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={seriesColor(index)} />
-                      ))}
-                    </Pie>
-                    <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '6px', fontSize: '12px' }} />
-                    <Legend formatter={(value: string) => <span className="text-xs text-foreground">{value}</span>} iconType="circle" iconSize={8} />
-                  </PieChart>
-                </ResponsiveContainer>
+              <CardContent>
+                <BreakdownDonut data={getTypeChartData()} formatValue={formatCurrency} label="Alocação por tipo" />
               </CardContent>
             </Card>
           </div>

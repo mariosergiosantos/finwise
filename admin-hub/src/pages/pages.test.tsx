@@ -412,6 +412,8 @@ describe("admin layout", () => {
 
     expect(screen.getAllByText((_, node) => node?.textContent === "FinWise Admin").length).toBeGreaterThan(0);
     expect(screen.getByText("Administradores")).toBeInTheDocument();
+    // Sinal de ambiente: o admin precisa ser reconhecível à primeira vista.
+    expect(screen.getByTestId("environment-bar")).toHaveClass("bg-environment");
     const buttons = screen.getAllByRole("button");
     await user.click(buttons[buttons.length - 1]);
     expect(logout).toHaveBeenCalled();
@@ -946,6 +948,7 @@ describe("admin pages", () => {
     renderWithProviders(<LoginPage />);
 
     expect(screen.getByRole("link", { name: "Esqueci minha senha" })).toHaveAttribute("href", "/esqueci-senha");
+    expect(screen.getByTestId("environment-bar")).toBeInTheDocument();
   });
 });
 

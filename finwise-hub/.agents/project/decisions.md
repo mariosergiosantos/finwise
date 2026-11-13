@@ -77,6 +77,13 @@ Decisões que não são óbvias ao ler o código:
   validada para daltonismo e contraste nos dois temas. Categorias nominais usam uma cor só. O tom de
   acento (teal escuro) não passa como cor de série; por isso a série 1 é um teal mais claro. Se mudar uma
   cor, valide de novo a paleta inteira.
+- **Exceção no admin: `--environment` (índigo).** Não é acento: marca o ambiente administrativo (faixa fixa
+  no topo e selo "Admin") para ninguém agir no painel achando que está no portal. Só existe no admin.
+- **Composições (rosca) sempre com rótulo visível** (`BreakdownDonut`): nome, valor e % ao lado. Duas cores da
+  paleta clara ficam abaixo de 3:1 sobre branco, então a cor nunca pode ser o único jeito de ler a fatia. Mais de
+  8 fatias viram "Outros" (`foldBreakdown`), nunca cores repetidas.
+- **Patrimônio líquido usa o saldo das contas** (`/accounts/summary`), nunca o resultado do mês. Sem conta
+  cadastrada, o painel oferece o cadastro em vez de estimar um saldo.
 - **Fonte Geist auto-hospedada** (`@fontsource-variable/geist`): sem Google Fonts, o que também mantém a CSP
   de fontes em `'self'`.
 - **Marca:** "FinWise" em todas as telas (antes o portal dizia "FinIntelligence"). O e-mail do DPO e os campos

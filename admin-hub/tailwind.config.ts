@@ -56,6 +56,7 @@ export default {
         positive: "hsl(var(--positive))",
         negative: "hsl(var(--negative))",
         warning: "hsl(var(--warning))",
+        environment: "hsl(var(--environment))",
         sidebar: {
           DEFAULT: "hsl(var(--sidebar-background))",
           foreground: "hsl(var(--sidebar-foreground))",

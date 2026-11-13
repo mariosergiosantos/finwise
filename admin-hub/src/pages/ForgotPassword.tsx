@@ -6,6 +6,7 @@ import { z } from "zod";
 import { toast } from "sonner";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { Button } from "@/components/ui/button";
+import { EnvironmentBar } from "@/components/layout/EnvironmentBar";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
@@ -92,10 +93,11 @@ export default function ForgotPasswordPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-background">
+      <EnvironmentBar />
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
           <CardTitle className="text-2xl font-heading">
-            FinWise <span className="font-normal text-muted-foreground">Admin</span>
+            FinWise <span className="font-normal text-environment">Admin</span>
           </CardTitle>
           <CardDescription>{step === "request" ? "Recuperar senha" : "Redefinir senha"}</CardDescription>
         </CardHeader>

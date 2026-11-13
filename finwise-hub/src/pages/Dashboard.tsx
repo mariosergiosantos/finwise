@@ -136,10 +136,21 @@ export default function Dashboard() {
   const investedAmount = investmentsSummary?.totalCurrentValue ?? 0;
   const debtAmount = financingsSummary?.totalDebt ?? 0;
   // `balance` e o resultado do mes. Com banco conectado existe saldo real, que e o que conta.
-  const hasConnectedAccount = accountsSummary?.accounts.some((account) => account.source === "open_finance") ?? false;
-  const cashOnHand = hasConnectedAccount ? accountsSummary?.totalBalance ?? 0 : balance;
-  const netWorth = cashOnHand + investedAmount - debtAmount;
+  // Saldo em conta = soma dos saldos das contas (saldo inicial + transações confirmadas, ou o
+  // saldo do banco nas conectadas). O resultado do mês (`balance`) NÃO é saldo: usá-lo aqui fazia
+  // o patrimônio "cair" em todo mês de gasto alto, mesmo sem perda real.
+  const cashOnHand = accountsSummary?.totalBalance ?? 0;
   const accountsCount = accountsSummary?.accounts.length ?? 0;
+  const hasAccounts = accountsCount > 0;
+  const netWorth = cashOnHand + investedAmount - debtAmount;
+  const cashHint = hasAccounts ? (
+    `${accountsCount} conta(s) cadastrada(s)`
+  ) : (
+    <>
+      Nenhuma conta cadastrada.{" "}
+      <Link to="/accounts" className="font-medium text-primary hover:underline">Cadastrar</Link>
+    </>
+  );
 
   // Investimentos e financiamentos são do plano pago (402 no wealth-service). Sem isto o
   // painel mostraria R$ 0,00, como se o usuário não tivesse patrimônio nem dívidas.
@@ -183,18 +194,17 @@ export default function Dashboard() {
                 size="hero"
                 label="Saldo em Conta"
                 value={formatCurrency(cashOnHand)}
-                hint={hasConnectedAccount ? `${accountsCount} conta(s) cadastrada(s)` : "Resultado do mês: entradas menos saídas"}
+                hint={cashHint}
                 loading={loading}
               />
               <StatRow className="border-t pt-5">
-                {!hasConnectedAccount && (
-                  <Stat
-                    label="Contas bancárias"
-                    value={formatCurrency(accountsSummary?.totalBalance ?? 0)}
-                    hint={`${accountsCount} conta(s) cadastrada(s)`}
-                    loading={loading}
-                  />
-                )}
+                <Stat
+                  label="Resultado do mês"
+                  value={formatCurrency(balance)}
+                  tone={balance < 0 ? "negative" : "default"}
+                  hint="Entradas menos saídas"
+                  loading={loading}
+                />
                 {goalsStat}
                 <div className="min-w-0">
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -221,7 +231,7 @@ export default function Dashboard() {
                 <Stat
                   label="Em conta"
                   value={formatCurrency(cashOnHand)}
-                  hint={hasConnectedAccount ? `${accountsCount} conta(s) cadastrada(s)` : "Resultado do mês"}
+                  hint={cashHint}
                   loading={loading}
                 />
                 <Stat

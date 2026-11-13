@@ -14,6 +14,10 @@
  * - `--accent` segue a convencao shadcn: e o cinza de hover, nao uma cor viva.
  *
  * finwise-hub/src/index.css usa os mesmos valores; altere os dois juntos.
+ *
+ * Unica excecao: `--environment` existe so no admin. E o sinal de "voce esta no
+ * painel administrativo" (faixa no topo, selo Admin), para ninguem agir no
+ * ambiente errado com o portal aberto em outra aba. Nao use como acento.
  */
 @layer base {
   :root {
@@ -56,6 +60,8 @@
     --sidebar-border: 200 10% 90%;
     --sidebar-ring: 186 70% 20%;
     --sidebar-muted: 200 6% 46%;
+
+    --environment: 243 75% 59%;
 
     --positive: 152 62% 27%;
     --negative: 4 68% 44%;
@@ -114,6 +120,8 @@
     --sidebar-border: 200 10% 15%;
     --sidebar-ring: 176 42% 56%;
     --sidebar-muted: 200 6% 58%;
+
+    --environment: 243 80% 72%;
 
     --positive: 152 48% 56%;
     --negative: 4 78% 68%;

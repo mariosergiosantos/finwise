@@ -41,3 +41,26 @@ export function formatAxisValue(value: number): string {
   if (Math.abs(value) < 1000) return value.toLocaleString("pt-BR", { maximumFractionDigits: 0 });
   return `${(value / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}k`;
 }
+
+export interface BreakdownItem {
+  name: string;
+  value: number;
+}
+
+/** Nome da fatia que agrupa o que não cabe na paleta. */
+export const OTHERS_LABEL = "Outros";
+
+/**
+ * Prepara uma composição (parte de um todo) para o gráfico: ordena do maior para o
+ * menor, descarta valores zerados ou negativos e, quando há mais itens do que cores
+ * na paleta, junta o excedente em "Outros" — a paleta nunca é reciclada, então duas
+ * fatias nunca dividem a mesma cor.
+ */
+export function foldBreakdown(items: BreakdownItem[], maxSlices: number = chartTheme.series.length): BreakdownItem[] {
+  const sorted = items.filter((item) => item.value > 0).sort((a, b) => b.value - a.value);
+  if (sorted.length <= maxSlices) return sorted;
+
+  const kept = sorted.slice(0, maxSlices - 1);
+  const othersValue = sorted.slice(maxSlices - 1).reduce((sum, item) => sum + item.value, 0);
+  return [...kept, { name: OTHERS_LABEL, value: othersValue }];
+}

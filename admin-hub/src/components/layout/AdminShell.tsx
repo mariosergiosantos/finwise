@@ -16,6 +16,7 @@ import {
   LogOut,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { EnvironmentBar } from "./EnvironmentBar";
 import type { ReactNode } from "react";
 
 type Role = "SUPERADMIN" | "SUPPORT";
@@ -72,11 +73,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen bg-background">
+      <EnvironmentBar />
       <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
         <div className="flex h-14 items-center px-5">
           <span className="font-heading text-base font-semibold tracking-tight text-sidebar-accent-foreground">
             FinWise{" "}
-            <span className="ml-1 rounded-md border border-sidebar-border px-1.5 py-0.5 align-middle text-[11px] font-medium tracking-normal text-sidebar-muted">
+            <span className="ml-1 rounded-md bg-environment px-1.5 py-0.5 align-middle text-[11px] font-medium tracking-normal text-white dark:text-background">
               Admin
             </span>
           </span>

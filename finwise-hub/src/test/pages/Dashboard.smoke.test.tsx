@@ -139,6 +139,32 @@ describe("Dashboard page — smoke tests", () => {
     expect(screen.getByText("Saldo em Conta")).toBeInTheDocument();
   });
 
+  it("calcula o patrimônio com o saldo das contas, e não com o resultado do mês", () => {
+    // Resultado do mês (2.000) diferente do saldo das contas (1.200): o patrimônio tem de usar o saldo.
+    vi.mocked(useAccountsSummary).mockReturnValue(q({
+      totalBalance: 1200,
+      accounts: [{ id: "a1", userId: "u1", name: "Conta", type: "checking", initialBalance: 1200, balance: 1200, source: "manual" }],
+    }));
+    vi.mocked(useInvestmentsSummary).mockReturnValue(q({ totalInvested: 9000, totalCurrentValue: 10000, totalReturns: 1000, returnPercentage: 11.1, byType: {}, byInstitution: {}, count: 1 }));
+    vi.mocked(useFinancingsSummary).mockReturnValue(q({ totalDebt: 3000, totalMonthlyPayment: 500, totalPaid: 0, totalInstallmentsRemaining: 6 }));
+
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    // 1.200 + 10.000 - 3.000 = 8.200 (com o resultado do mês daria 9.000).
+    expect(screen.getByText(/R\$\s*8\.200,00/)).toBeInTheDocument();
+    expect(screen.queryByText(/R\$\s*9\.000,00/)).not.toBeInTheDocument();
+    expect(screen.getByText("1 conta(s) cadastrada(s)")).toBeInTheDocument();
+  });
+
+  it("sem contas cadastradas, oferece o cadastro em vez de inventar um saldo", () => {
+    vi.mocked(useAccountsSummary).mockReturnValue(q({ totalBalance: 0, accounts: [] }));
+
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.getByText(/Nenhuma conta cadastrada/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Cadastrar" })).toHaveAttribute("href", "/accounts");
+  });
+
   it("mantém os valores de patrimônio quando o plano inclui a feature", () => {
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
 

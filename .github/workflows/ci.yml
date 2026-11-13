@@ -60,13 +60,10 @@ jobs:
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
+            # Arquivos globais que, se modificados, afetam TODOS os serviços
             shared: &shared
-              - '.github/**'
-              - 'eslint.config.mjs'
-              - 'package.json'
-              - 'package-lock.json'
-              - '.nvmrc'
-              - 'docker/**'
+              - '.github/**'       # Inclui workflows de CI/CD
+              - 'docker/**'        # Dockerfile e compose files
             auth-service:
               - *shared
               - 'auth-service/**'
@@ -108,6 +105,10 @@ jobs:
           frontends=$(echo "$FILTERS" | jq -c '[ to_entries[]
             | select(.key == "finwise-hub" or .key == "admin-hub")
             | select(.value == "true") | .key ]')
+          
+          # Se nenhum projeto foi alterado, retorna arrays vazios
+          services="${services:-\"[]\"}"
+          frontends="${frontends:-\"[]\"}"
 
           {
             echo "services=$services"
@@ -116,8 +117,12 @@ jobs:
 
           {
             echo "### Projetos afetados"
-            echo "- Serviços: \`$services\`"
-            echo "- Frontends: \`$frontends\`"
+            if [ "$services" = "[]" ] && [ "$frontends" = "[]" ]; then
+              echo "- NENHUM projeto alterado (todos skipped)"
+            else
+              echo "- Serviços: \`$services\`"
+              echo "- Frontends: \`$frontends\`"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ══════════════════════════════════════════════════════════════════════════

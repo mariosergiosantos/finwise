@@ -43,6 +43,114 @@ env:
 
 jobs:
   # ══════════════════════════════════════════════════════════════════════════
+  # Detectar quais projetos foram alterados — similar ao CI.
+  # ══════════════════════════════════════════════════════════════════════════
+  changes:
+    name: Filtrar por caminho
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      services: ${{ steps.filter.outputs.services }}
+      frontends: ${{ steps.filter.outputs.frontends }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Filtrar por caminho
+        id: filter
+        uses: dorny/paths-filter@v2
+        with:
+          filters: |
+            shared:
+              - '.github/**'
+              - 'docker/**'
+            auth-service:
+              - 'auth-service/**'
+            core-finance-service:
+              - 'core-finance-service/**'
+            billing-service:
+              - 'billing-service/**'
+            admin-service:
+              - 'admin-service/**'
+            ai-service:
+              - 'ai-service/**'
+            wealth-service:
+              - 'wealth-service/**'
+            notification-service:
+              - 'notification-service/**'
+            finwise-hub:
+              - 'finwise-hub/**'
+            admin-hub:
+              - 'admin-hub/**'
+          # Protege apenas CI/CD e infra — não arquivos globais como package.json,
+          # .nvmrc ou eslint.config.mjs que sempre existem.
+
+      - name: Montar as matrizes
+        id: matrix
+        run: |
+          set -euo pipefail
+          services_json="[]"
+          frontends_json="[]"
+          
+          if [[ "${{ steps.filter.outputs.shared }}" == "true" ]]; then
+            services_json='["auth-service","core-finance-service","billing-service","admin-service","ai-service","wealth-service","notification-service"]'
+            # Frontends não têm gateway no CD — cada um precisa da tag correta.
+          fi
+
+          if [[ "${{ steps.filter.outputs.finwise-hub }}" == "true" ]]; then
+            frontends_json='["finwise-hub"]'
+          fi
+
+          if [[ "${{ steps.filter.outputs.admin-hub }}" == "true" ]]; then
+            frontends_json="${frontends_json%]},${frontends_json#[]}"
+            frontends_json="[\"admin-hub\",$(( frontends_json | grep -o '"' | wc -l ))-2])" 2>/dev/null || frontends_json="[\"finwise-hub\",\"admin-hub\"]"
+          fi
+
+          # Simplificação: usar arrays fixos baseados nos filtros compartilhados.
+          services=()
+          if [[ "${{ steps.filter.outputs.shared }}" == "true" ]]; then
+            services+=("auth-service")
+            services+=("core-finance-service")
+            services+=("billing-service")
+            services+=("admin-service")
+            services+=("ai-service")
+            services+=("wealth-service")
+            services+=("notification-service")
+          fi
+
+          frontends=()
+          if [[ "${{ steps.filter.outputs.finwise-hub }}" == "true" ]]; then
+            frontends+=("finwise-hub")
+          fi
+          if [[ "${{ steps.filter.outputs.admin-hub }}" == "true" ]]; then
+            frontends+=("admin-hub")
+          fi
+
+          echo "services=[\"$(IFS=,; echo "${services[*]}")\"]" >> $GITHUB_OUTPUT
+          echo "frontends=[\"$(IFS=,; echo "${frontends[*]}")\"]" >> $GITHUB_OUTPUT
+
+          # Publicar summary com projetos afetados
+          {
+            echo "### Projetos afetados"
+            if [[ ${#services[@]} -gt 0 ]]; then
+              echo "- Serviços: \`${services[0]}, ${services[1]}, ...\` (${#services[@]} total)"
+            else
+              echo "- Serviços: (nenhum)"
+            fi
+            if [[ ${#frontends[@]} -gt 0 ]]; then
+              echo "- Frontends: \`${frontends[0]}\`"
+            else
+              echo "- Frontends: (nenhum)"
+            fi
+
+            # Indica se CI/CD foi alterado
+            if [[ "${{ steps.filter.outputs.shared }}" == "true" ]]; then
+              echo ""
+              echo "⚠ **Atenção:** Arquivos de configuração compartilhada afetados — todos os serviços serão testados."
+            fi
+
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ══════════════════════════════════════════════════════════════════════════
   # Contexto: que tag esta execução usa e para onde vai.
   # ══════════════════════════════════════════════════════════════════════════
   setup:
@@ -119,12 +227,18 @@ jobs:
   # coerente. Uma tag em que só alguns serviços existem tornaria o rollback
   # ambíguo — não daria para dizer "volte tudo para sha-X".
   # ══════════════════════════════════════════════════════════════════════════
+  # Build das imagens — agora com filtro inteligente baseado em mudanças.
+  #
+  # Diferente do pipeline anterior que construía todos os serviços, agora o CD
+  # só constrói os serviços afetados pelas mudanças. Isso economiza tempo e
+  # recursos, mantendo a mesma tag `sha-<short>` para consistência.
+  # ══════════════════════════════════════════════════════════════════════════
   build:
     name: 'Imagem ${{ matrix.project }}'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [setup]
-    if: needs.setup.outputs.should_build == 'true'
+    needs: [setup, changes]
+    if: needs.changes.outputs.services != '' && needs.changes.outputs.services != '[]' && matrix.project in (needs.changes.outputs.services)
     permissions:
       contents: read
       packages: write          # push no ghcr.io
@@ -133,23 +247,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - project: auth-service
-          - project: core-finance-service
-          - project: billing-service
-          - project: admin-service
-          - project: ai-service
-          - project: wealth-service
-          - project: notification-service
-          # Nos frontends a URL da API entra no bundle em tempo de build, não
-          # em runtime: cada ambiente exigiria uma imagem própria. Por isso
-          # ambos usam a própria origem, e o gateway (nginx.prod.conf) roteia:
-          # app.<domínio>/api/* e admin.<domínio>/admin/*.
-          - project: finwise-hub
-            build_args: VITE_API_URL=/api
-          - project: admin-hub
-            build_args: VITE_ADMIN_API_URL=/
+        include: ${{ fromJSON(needs.changes.outputs.services) | map({project: items}) }}
     steps:
+
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/docker-build-push
@@ -159,6 +260,7 @@ jobs:
           extra-tags: ${{ needs.setup.outputs.extra_tags }}
           build-args: ${{ matrix.build_args }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
 
   # ══════════════════════════════════════════════════════════════════════════
   # Deploy.

@@ -189,7 +189,10 @@ describe("LandingPage — segurança e privacidade", () => {
 
     const items = within(section).getAllByRole("listitem");
     expect(items).toHaveLength(4);
-    expect(within(section).getByText(/open finance com o seu consentimento/i)).toBeInTheDocument();
+    expect(within(section).getByRole("link", { name: /open finance com o seu consentimento/i })).toHaveAttribute(
+      "href",
+      "/funcionalidades/open-finance",
+    );
     expect(within(section).getByText(/não vendemos seus dados/i)).toBeInTheDocument();
     expect(within(section).getByRole("link", { name: /política de privacidade/i })).toHaveAttribute("href", "/privacidade");
     expect(within(section).getByRole("link", { name: /encarregado/i })).toHaveAttribute("href", expect.stringMatching(/^mailto:/));
@@ -239,6 +242,7 @@ describe("LandingPage — SEO e links internos", () => {
       "/funcionalidades/controle-de-gastos",
       "/funcionalidades/orcamento-pessoal",
       "/funcionalidades/importacao-de-extratos",
+      "/funcionalidades/open-finance",
       "/funcionalidades/metas-financeiras",
       "/funcionalidades/controle-de-investimentos",
       "/funcionalidades/categorizacao-com-ia",

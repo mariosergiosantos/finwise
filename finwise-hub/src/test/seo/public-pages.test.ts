@@ -53,8 +53,14 @@ describe("conteúdo das páginas de funcionalidade", () => {
     expect(JSON.stringify(FEATURE_PAGES)).not.toMatch(/R\$\s?\d/);
   });
 
-  it("não promete Open Finance enquanto a funcionalidade está desligada", () => {
-    expect(JSON.stringify(FEATURE_PAGES)).not.toMatch(/open finance/i);
+  it("Open Finance: deixa claro o consentimento, a revogação e os limites por plano", () => {
+    const page = getFeaturePage("open-finance")!;
+    const text = JSON.stringify(page);
+    expect(text).toMatch(/consentimento/i);
+    expect(text).toMatch(/desconectar/i);
+    expect(page.availability).toMatch(/Pro \(até 3 conexões\)/);
+    expect(page.availability).toMatch(/Família \(até 8 conexões\)/);
+    expect(text).not.toMatch(/regulad[oa]|certificad[oa]|homologad[oa]/i);
   });
 });
 

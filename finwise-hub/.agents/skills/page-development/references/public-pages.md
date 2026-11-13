@@ -36,6 +36,8 @@ rodapé e índice saem dela.
 
 - Só o que o produto faz hoje, no plano certo (mesma regra do `TrustSection`). Sem preços (vêm da
   API), sem avaliações ou selos inventados no JSON-LD.
-- Open Finance fica sem página enquanto `OPEN_FINANCE_ENABLED` estiver desligado.
+- A página `/funcionalidades/open-finance` pressupõe `OPEN_FINANCE_ENABLED=true` em produção. Se a
+  funcionalidade for desligada, remova a entrada de `FEATURE_PAGES` e o link do `TrustSection`.
+  Limites citados (Pro 3, Família 8, teste 1) vêm do seed do billing-service e de `docs/open-finance.md`.
 - Código das páginas públicas roda também no build SSR: nada de `window`, `document` ou
   `localStorage` fora de `useEffect`.

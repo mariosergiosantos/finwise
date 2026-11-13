@@ -7,13 +7,15 @@ import type { FaqItem } from "./faq";
  * Regra de conteúdo, a mesma do `TrustSection`: só entra o que o produto faz hoje,
  * no plano certo. Preços ficam de fora porque vêm da API de billing e podem mudar;
  * limites do plano gratuito seguem o seed do billing-service e `src/lib/plans.ts`.
- * Open Finance não tem página enquanto `OPEN_FINANCE_ENABLED` estiver desligado.
+ * A página de Open Finance pressupõe `OPEN_FINANCE_ENABLED=true` em produção; se a
+ * funcionalidade for desligada, a página sai daqui junto.
  */
 
 export type FeatureSlug =
   | "controle-de-gastos"
   | "orcamento-pessoal"
   | "importacao-de-extratos"
+  | "open-finance"
   | "metas-financeiras"
   | "controle-de-investimentos"
   | "categorizacao-com-ia";
@@ -79,9 +81,9 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
         ],
       },
       {
-        heading: "Menos digitação com importação e IA",
+        heading: "Menos digitação com Open Finance, importação e IA",
         paragraphs: [
-          "Se preferir não lançar tudo à mão, os planos pagos importam extratos em PDF, CSV ou TXT e sugerem a categoria de cada lançamento com inteligência artificial. Você revisa antes de confirmar e mantém o controle sobre o que entra.",
+          "Se preferir não lançar tudo à mão, os planos pagos conectam suas contas e cartões pelo Open Finance, com o seu consentimento, ou importam extratos em PDF, CSV ou TXT. Os lançamentos chegam com categoria sugerida e você mantém o controle sobre o que entra.",
         ],
       },
     ],
@@ -100,7 +102,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
       {
         question: "Preciso conectar minha conta bancária?",
         answer:
-          "Não. Você pode lançar os gastos manualmente ou, nos planos pagos, importar o extrato em PDF, CSV ou TXT exportado pelo seu banco.",
+          "Não. Você pode lançar os gastos manualmente. Nos planos pagos, também pode conectar o banco pelo Open Finance, com o seu consentimento, ou importar o extrato em PDF, CSV ou TXT.",
       },
       {
         question: "Consigo usar o FinWise pelo celular?",
@@ -108,7 +110,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
           "Sim. O FinWise é um aplicativo web responsivo e funciona no navegador do celular ou do computador. Ainda não há aplicativo nativo nas lojas.",
       },
     ],
-    related: ["orcamento-pessoal", "importacao-de-extratos", "categorizacao-com-ia"],
+    related: ["open-finance", "orcamento-pessoal", "categorizacao-com-ia"],
     updatedAt: "2026-11-13",
   },
   {
@@ -232,7 +234,75 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
           "Não. Tudo passa pela caixa de revisão, onde você ajusta o que precisar antes de confirmar.",
       },
     ],
-    related: ["categorizacao-com-ia", "controle-de-gastos", "orcamento-pessoal"],
+    related: ["open-finance", "categorizacao-com-ia", "controle-de-gastos"],
+    updatedAt: "2026-11-13",
+  },
+  {
+    slug: "open-finance",
+    name: "Open Finance",
+    title: "Open Finance: conecte suas contas e cartões | FinWise",
+    description:
+      "Conecte contas, cartões, investimentos e empréstimos pelo Open Finance, com seu consentimento. Os lançamentos chegam sozinhos e já categorizados.",
+    eyebrow: "Open Finance",
+    h1: "Conecte seu banco pelo Open Finance e pare de digitar lançamentos",
+    intro: [
+      "Com o Open Finance, o FinWise busca os dados direto no seu banco, com a sua autorização. Contas, cartões de crédito, investimentos e empréstimos aparecem no painel sem você digitar nem importar arquivo.",
+      "A conexão só acontece quando você autoriza no app do banco, e você pode desconectar e revogar o acesso a qualquer momento.",
+    ],
+    availability:
+      "Disponível nos planos Pro (até 3 conexões) e Família (até 8 conexões). No período de teste, 1 conexão.",
+    sections: [
+      {
+        heading: "O que chega pela conexão",
+        paragraphs: [
+          "Depois de conectar, o FinWise traz o que o banco compartilha pelo Open Finance e mantém tudo atualizado.",
+        ],
+        bullets: [
+          "Contas e saldos, com as transações já categorizadas.",
+          "Cartões de crédito, com faturas fechadas e limite.",
+          "Investimentos, que entram na sua carteira.",
+          "Empréstimos e financiamentos, com as parcelas comprometidas.",
+        ],
+      },
+      {
+        heading: "Atualização automática, com você no controle",
+        paragraphs: [
+          "Os dados são atualizados automaticamente uma vez por dia. Se quiser algo mais recente, use o botão Atualizar da conexão, disponível uma vez por hora. A sincronização nunca desfaz o que você ajustou: a categoria que você corrigiu continua como você deixou.",
+          "Transferências entre as suas próprias contas ficam fora dos totais de receitas e despesas, para não contar o mesmo dinheiro duas vezes.",
+        ],
+      },
+      {
+        heading: "Consentimento e privacidade",
+        paragraphs: [
+          "Você escolhe o banco e autoriza o compartilhamento no próprio app da instituição. Para desconectar, decida se quer manter o histórico (os dados viram lançamentos manuais, que você pode editar) ou apagar tudo. Retirar o consentimento de Open Finance nas configurações de privacidade revoga todas as conexões.",
+          "Guardamos só o necessário para as suas finanças: dados de terceiros que aparecem nos lançamentos, como o documento de quem recebeu um pagamento, não são armazenados.",
+        ],
+      },
+    ],
+    steps: [
+      { title: "Escolha o banco", text: "Na tela de contas, toque em Conectar banco e procure a sua instituição." },
+      { title: "Autorize no app do banco", text: "Confirme o compartilhamento no ambiente do próprio banco." },
+      { title: "Aguarde a primeira carga", text: "Contas, cartões e lançamentos aparecem em alguns minutos." },
+      { title: "Acompanhe sem digitar", text: "O painel se atualiza sozinho todos os dias." },
+    ],
+    faq: [
+      {
+        question: "O Open Finance está no plano gratuito?",
+        answer:
+          "Não. A conexão com bancos faz parte dos planos Pro (até 3 conexões) e Família (até 8 conexões). No período de teste é possível conectar 1 banco.",
+      },
+      {
+        question: "Posso desconectar o banco quando quiser?",
+        answer:
+          "Sim. Você desconecta direto no FinWise e escolhe entre manter o histórico como lançamentos manuais ou apagar os dados daquela conexão.",
+      },
+      {
+        question: "Com que frequência os dados são atualizados?",
+        answer:
+          "Automaticamente uma vez por dia. Você também pode pedir uma atualização pelo botão Atualizar, uma vez por hora por conexão.",
+      },
+    ],
+    related: ["controle-de-gastos", "categorizacao-com-ia", "controle-de-investimentos"],
     updatedAt: "2026-11-13",
   },
   {
@@ -358,7 +428,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
           "Sim. Nos mesmos planos você cadastra financiamentos e empréstimos e acompanha parcelas e saldo devedor.",
       },
     ],
-    related: ["metas-financeiras", "controle-de-gastos", "orcamento-pessoal"],
+    related: ["open-finance", "metas-financeiras", "controle-de-gastos"],
     updatedAt: "2026-11-13",
   },
   {
@@ -378,7 +448,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
       {
         heading: "Categorias sugeridas automaticamente",
         paragraphs: [
-          "Ao importar um extrato, cada lançamento chega com uma categoria sugerida. Você só ajusta o que estiver diferente do seu jeito de organizar.",
+          "Ao importar um extrato ou receber lançamentos pelo Open Finance, cada transação chega com uma categoria sugerida. Você só ajusta o que estiver diferente do seu jeito de organizar.",
         ],
       },
       {
@@ -419,7 +489,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
           "É uma referência de orçamento que destina 50% da renda a necessidades, 30% a desejos e 20% a objetivos financeiros, como poupança e investimentos. O FinWise calcula a sua divisão a partir das transações.",
       },
     ],
-    related: ["importacao-de-extratos", "controle-de-gastos", "orcamento-pessoal"],
+    related: ["open-finance", "importacao-de-extratos", "controle-de-gastos"],
     updatedAt: "2026-11-13",
   },
 ];

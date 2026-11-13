@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
-export default defineConfig(() => ({
+export default defineConfig(({ isSsrBuild }) => ({
   server: {
     host: "::",
     port: 8080,
@@ -17,9 +17,13 @@ export default defineConfig(() => ({
     dedupe: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime", "@tanstack/react-query", "@tanstack/query-core"],
   },
   build: {
-    // Gera dist/.vite/manifest.json, consumido por scripts/check-bundle-budget.mjs.
-    manifest: true,
-    rollupOptions: {
+    // Gera dist/.vite/manifest.json, consumido por scripts/check-bundle-budget.mjs
+    // e por scripts/prerender.mjs (modulepreload do chunk de cada página pública).
+    manifest: !isSsrBuild,
+    // O build SSR (src/prerender/entry.tsx -> dist-ssr/) só serve para gerar o HTML
+    // das páginas públicas; não precisa da pasta public/ nem dos chunks de vendor.
+    copyPublicDir: !isSsrBuild,
+    rollupOptions: isSsrBuild ? {} : {
       output: {
         // Agrupa em chunks de vendor estáveis os pacotes que JÁ fazem parte da
         // carga inicial (providers eager), reduzindo cache invalidation entre

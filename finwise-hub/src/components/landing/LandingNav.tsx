@@ -1,15 +1,17 @@
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { scrollToSection } from "@/lib/utils";
 import { Logo } from "@/components/brand/Logo";
 
+// Links reais (`/#secao`) em vez de botões: buscadores seguem `href`, e o link
+// funciona também a partir das páginas de funcionalidade. A rolagem suave fica com
+// o efeito de hash da `LandingPage`.
 const NAV_LINKS = [
-  { label: "IA", id: "ia" },
-  { label: "Funcionalidades", id: "funcionalidades" },
-  { label: "Como funciona", id: "como-funciona" },
-  { label: "Planos", id: "planos" },
-  { label: "Segurança", id: "seguranca" },
-  { label: "FAQ", id: "faq" },
+  { label: "IA", to: "/#ia" },
+  { label: "Funcionalidades", to: "/funcionalidades" },
+  { label: "Como funciona", to: "/#como-funciona" },
+  { label: "Planos", to: "/#planos" },
+  { label: "Segurança", to: "/#seguranca" },
+  { label: "FAQ", to: "/#faq" },
 ];
 
 export function LandingNav() {
@@ -19,18 +21,16 @@ export function LandingNav() {
         aria-label="Navegação principal"
         className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-6 px-6"
       >
-        <Logo className="text-base text-foreground" />
+        <Link to="/" aria-label="FinWise, página inicial" className="text-base text-foreground">
+          <Logo />
+        </Link>
 
         <ul className="m-0 hidden list-none items-center gap-6 p-0 md:flex">
-          {NAV_LINKS.map(({ label, id }) => (
-            <li key={id}>
-              <button
-                type="button"
-                onClick={() => scrollToSection(id)}
-                className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-              >
+          {NAV_LINKS.map(({ label, to }) => (
+            <li key={to}>
+              <Link to={to} className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                 {label}
-              </button>
+              </Link>
             </li>
           ))}
         </ul>

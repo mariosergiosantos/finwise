@@ -210,6 +210,8 @@ VITE_ADMIN_API_URL=http://localhost:4001
 | Cache invalidation | `auth-service/src/workers/billing-events.worker.ts` |
 | Schema do banco (usuario) | `auth-service/prisma/schema.prisma` |
 | Categorias padrao | `admin-service/src/modules/default-categories/` |
+| Paginas publicas e SEO | Registro em `finwise-hub/src/seo/public-pages.ts`; pre-renderizacao no build (`finwise-hub/scripts/prerender.mjs`); `npm run seo:check` no CI |
+| URL publica e indexacao | `SITE_URL` e `SEO_INDEXABLE` (so `true` em producao) no servico `finwise-hub`; ver `docs/ci-cd.md` secao 3.2 |
 
 ## Orientacao para Agentes
 

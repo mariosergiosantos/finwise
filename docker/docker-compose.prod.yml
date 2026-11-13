@@ -317,6 +317,12 @@ services:
     <<: *service-defaults
     networks: [edge]
     image: ghcr.io/${GHCR_OWNER}/finwise-hub:${IMAGE_TAG:?defina IMAGE_TAG}
+    environment:
+      # SEO (finwise-hub/nginx.conf). SITE_URL entra no canonical, Open Graph,
+      # sitemap e robots.txt; sem ela vale a mesma origem do CORS. SEO_INDEXABLE
+      # libera a indexacao: defina "true" SOMENTE no .env do host de producao.
+      SITE_URL: ${SITE_URL:-${CORS_ORIGIN:-https://localhost}}
+      SEO_INDEXABLE: ${SEO_INDEXABLE:-false}
     healthcheck:
       test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/']
       interval: 30s

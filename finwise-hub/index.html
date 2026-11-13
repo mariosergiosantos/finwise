@@ -2,15 +2,22 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>FinWise</title>
-    <meta name="description" content="Gerenciador de finanças pessoais" />
+    <!-- Antes de qualquer pintura: tema escuro e home de quem já tem sessão (ver public/boot.js). -->
+    <script src="/boot.js"></script>
+    <!-- seo:start (substituído por página em scripts/prerender.mjs) -->
+    <title>FinWise: app de finanças pessoais com IA</title>
+    <meta name="description" content="Controle gastos, orçamentos, metas e investimentos em um só lugar. A IA do FinWise categoriza lançamentos e mostra onde economizar. Comece grátis." />
+    <!-- seo:end -->
+    <!-- O nginx troca o marcador pela URL pública ($SITE_URL). -->
+    <meta name="site-url" content="__SITE_URL__" />
     <meta name="author" content="FinWise" />
-
-    <meta property="og:title" content="FinWise" />
-    <meta property="og:description" content="Gerenciador de finanças pessoais" />
-    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#0f5057" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#101314" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
   </head>
 
   <body>

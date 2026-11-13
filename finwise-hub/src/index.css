@@ -193,3 +193,12 @@
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * Home pré-renderizada (scripts/prerender.mjs) para quem tem indício de sessão
+ * (public/boot.js): o snapshot da landing não aparece, porque o app vai levar ao
+ * dashboard. O React substitui o snapshot inteiro ao montar.
+ */
+html[data-session-hint] [data-snapshot="home"] {
+  visibility: hidden;
+}

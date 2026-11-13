@@ -14,4 +14,7 @@ services:
       # (:9000), cross-origin -- sem esta origem extra o navegador bloqueia
       # toda chamada, incluindo o login. Ajuste junto se mudar VITE_API_URL.
       CSP_EXTRA_CONNECT_SRC: ${CSP_EXTRA_CONNECT_SRC:-http://localhost:9000}
+      # SEO (nginx.conf): URL pública usada no canonical/sitemap; local nunca indexa.
+      SITE_URL: ${SITE_URL:-http://localhost:8080}
+      SEO_INDEXABLE: 'false'
     restart: unless-stopped

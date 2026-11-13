@@ -110,6 +110,12 @@ INTERNAL_JWT_PUBLIC_KEYS=<json-mapa-servico-para-jwk-publica-dos-7-emissores>
 CORS_ORIGIN=https://app.exemplo.com
 ADMIN_PORTAL_ORIGINS=https://admin.exemplo.com
 
+# SEO do finwise-hub (seção 3.2). SITE_URL vira canonical, Open Graph e sitemap;
+# sem ela vale o CORS_ORIGIN. SEO_INDEXABLE=true SOMENTE no host de produção:
+# em staging deixe ausente, e tudo sai com X-Robots-Tag: noindex.
+SITE_URL=https://app.exemplo.com
+SEO_INDEXABLE=true
+
 # Gateway: obrigatório, veja a seção 3.1. Sem uma das duas, o nginx recusa
 # subir e o deploy falha no preflight do deploy-remote.sh.
 # Se há um proxy/LB/CDN na frente do gateway, informe os CIDRs dele:
@@ -197,6 +203,43 @@ serviço enxergar o cliente real. A cadeia é esta:
    GATEWAY_NO_TRUSTED_PROXIES=true
    ```
 
+### 3.2 Host — SEO e indexação
+
+O `finwise-hub` entrega as páginas públicas (`/`, `/funcionalidades`,
+`/funcionalidades/<slug>`, `/privacidade`, `/termos`, `/cookies`) como HTML
+pronto, gerado no build por `scripts/prerender.mjs`. Buscadores e redes
+sociais leem o conteúdo sem executar JavaScript. O nginx do container
+(`finwise-hub/nginx.conf`) completa o resto:
+
+| Situação | Resposta |
+|---|---|
+| Página pública | 200, HTML pré-renderizado |
+| Rota do app (`/dashboard`, `/auth`...) | 200, shell do SPA com `noindex` |
+| Qualquer outra URL | 404 de verdade (`404.html`), não "soft 404" |
+| `/termos/`, `/termos.html`, `/index.html`, `/landing` | 301 para a URL canônica |
+| `sitemap.xml`, `robots.txt` | gerados no build, com a URL do ambiente |
+
+A imagem é a mesma em staging e produção, então o domínio não está no bundle:
+os arquivos saem com o marcador `__SITE_URL__`, que o nginx troca pela
+variável `SITE_URL` em cada resposta. `SEO_INDEXABLE` decide se as páginas
+públicas podem ser indexadas. **Só o `.env` de produção define `true`**; em
+qualquer outro valor (ou ausente) toda resposta HTML leva
+`X-Robots-Tag: noindex, nofollow`, o que mantém staging fora do Google. O
+`admin-hub` responde sempre com `noindex`.
+
+Depois do primeiro deploy de produção com `SEO_INDEXABLE=true`:
+
+1. Confira: `curl -sI https://app.<domínio>/` não deve ter `X-Robots-Tag`, e
+   `curl -s https://app.<domínio>/sitemap.xml` deve listar URLs com o domínio real.
+2. **Google Search Console:** adicione a propriedade de domínio (verificação por
+   registro DNS TXT) e envie `https://app.<domínio>/sitemap.xml`.
+3. **Bing Webmaster Tools:** importe o site do Search Console (ou verifique por
+   DNS) e envie o mesmo sitemap. O Bing também alimenta DuckDuckGo e Yahoo.
+4. Valide a home no [Teste de pesquisa aprimorada (Rich Results)](https://search.google.com/test/rich-results)
+   e no [PageSpeed Insights](https://pagespeed.web.dev/).
+
+Para adicionar uma página pública, veja `finwise-hub/.agents/skills/page-development/references/public-pages.md`.
+
 ### 4. Branch protection em `main`
 
 ```bash
@@ -280,6 +323,14 @@ cd <serviço> && npm audit fix
 
 Se não houver correção publicada, o `ignore-unfixed: true` já teria filtrado —
 então existe versão corrigida disponível. Detalhes no Security tab.
+
+### O CI falhou em "SEO das páginas públicas"
+
+O `npm run seo:check` lista cada problema por arquivo. Os comuns: título com
+mais de 60 caracteres ou description fora de 120–160 em
+`src/seo/public-pages.ts` / `src/content/feature-pages.ts`; página com dois
+`<h1>`; página pública nova sem entrada no registro (e por isso fora do
+sitemap). Rode `npm run build && npm run seo:check` localmente para reproduzir.
 
 ### O teste de integração passa local e falha no CI
 

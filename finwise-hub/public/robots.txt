@@ -1,14 +1,11 @@
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
-
+# O nginx troca __SITE_URL__ pela URL pública do ambiente. Fora de produção
+# (SEO_INDEXABLE diferente de true) todas as respostas HTML levam
+# X-Robots-Tag: noindex, nofollow.
+#
+# As telas logadas ficam liberadas de propósito: elas respondem com noindex, e o
+# buscador precisa conseguir buscá-las para ler essa instrução.
 User-agent: *
 Allow: /
+Disallow: /api/
+
+Sitemap: __SITE_URL__/sitemap.xml

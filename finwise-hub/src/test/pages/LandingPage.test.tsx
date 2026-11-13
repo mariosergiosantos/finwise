@@ -210,6 +210,63 @@ describe("LandingPage — segurança e privacidade", () => {
 
   it("o menu leva à seção de segurança", () => {
     renderLanding();
-    expect(screen.getByRole("button", { name: "Segurança" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Navegação principal" });
+    expect(within(nav).getByRole("link", { name: "Segurança" })).toHaveAttribute("href", "/#seguranca");
+  });
+});
+
+describe("LandingPage — SEO e links internos", () => {
+  it("o menu usa links rastreáveis e leva às funcionalidades", () => {
+    renderLanding();
+    const nav = screen.getByRole("navigation", { name: "Navegação principal" });
+    expect(within(nav).getByRole("link", { name: "Funcionalidades" })).toHaveAttribute("href", "/funcionalidades");
+    expect(within(nav).getByRole("link", { name: "Planos" })).toHaveAttribute("href", "/#planos");
+    expect(within(nav).getByRole("link", { name: /página inicial/i })).toHaveAttribute("href", "/");
+    expect(within(nav).queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("as respostas do FAQ estão no HTML sem precisar abrir a pergunta", () => {
+    renderLanding();
+    expect(screen.getByText(/o plano gratuito é permanente e não expira/i)).toBeInTheDocument();
+  });
+
+  it("o rodapé linka todas as páginas de funcionalidade", () => {
+    renderLanding();
+    const footerNav = screen.getByRole("navigation", { name: "Funcionalidades" });
+    const links = within(footerNav).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/funcionalidades",
+      "/funcionalidades/controle-de-gastos",
+      "/funcionalidades/orcamento-pessoal",
+      "/funcionalidades/importacao-de-extratos",
+      "/funcionalidades/metas-financeiras",
+      "/funcionalidades/controle-de-investimentos",
+      "/funcionalidades/categorizacao-com-ia",
+    ]);
+  });
+
+  it("cards de funcionalidade e a seção de IA levam às páginas dedicadas", () => {
+    renderLanding();
+    expect(screen.getByRole("link", { name: "Orçamentos por categoria" })).toHaveAttribute(
+      "href",
+      "/funcionalidades/orcamento-pessoal",
+    );
+    expect(screen.getByRole("link", { name: /ver todas as funcionalidades/i })).toHaveAttribute("href", "/funcionalidades");
+    expect(screen.getByRole("link", { name: /como a ia categoriza/i })).toHaveAttribute(
+      "href",
+      "/funcionalidades/categorizacao-com-ia",
+    );
+  });
+
+  it("rola até a seção quando a URL chega com hash", () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    render(
+      <MemoryRouter initialEntries={["/#planos"]}>
+        <LandingPage />
+      </MemoryRouter>,
+    );
+    expect(scroll).toHaveBeenCalled();
+    expect(scroll.mock.contexts.some((el) => (el as Element).id === "planos")).toBe(true);
+    scroll.mockRestore();
   });
 });

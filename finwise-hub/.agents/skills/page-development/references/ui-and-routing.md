@@ -2,17 +2,15 @@
 
 ## Rotas
 
-`src/App.tsx` possui o registro de rotas e `ProtectedRoute`.
+`src/App.tsx` possui o registro de rotas e `ProtectedRoute`; os componentes de página vêm de
+`src/lazy-pages.ts`.
 
-- `/auth`: página pública de auth.
-- `/`: dashboard.
-- `/transactions`: transações.
-- `/import`: inbox de importação de notas fiscais.
-- `/analysis`: página de analytics.
-- `/budgets`: orçamentos.
-- `/investments`: investimentos.
-- `/financings`: financiamentos.
-- `*`: not found.
+- Públicas e indexáveis (pré-renderizadas, ver `public-pages.md`): `/` (landing; logado vai para
+  `/dashboard`), `/funcionalidades`, `/funcionalidades/:slug`, `/privacidade`, `/termos`, `/cookies`.
+- Públicas com `noindex`: `/auth`, `/esqueci-senha`.
+- Protegidas: `/dashboard`, `/transactions`, `/import`, `/analysis`, `/budgets`, `/accounts`, `/goals`,
+  `/investments`, `/financings`, `/settings`.
+- `/landing`: redirect para `/`. `*`: not found.
 
 ## Layout
 

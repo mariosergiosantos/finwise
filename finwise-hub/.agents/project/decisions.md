@@ -100,3 +100,31 @@ Decisões que não são óbvias ao ler o código:
 - **Reforço positivo agregado.** Selos por orçamento ficam neutros dentro do limite; quando nenhum passa de 80%
   (mesmo arredondamento da tela, `src/lib/budget-status.ts`), o painel e Orçamentos dizem "Todos os orçamentos dentro
   do limite".
+
+## Páginas públicas pré-renderizadas, montadas sem hidratação
+
+As páginas públicas (landing, funcionalidades, legais) são renderizadas no build
+(`src/prerender/entry.tsx` + `scripts/prerender.mjs`) e servidas como HTML pronto, para
+buscadores e redes sociais lerem o conteúdo sem executar JavaScript. No navegador o React monta
+com `createRoot` e substitui o snapshot, em vez de `hydrateRoot`.
+
+Trade-off: hidratação evitaria recriar o DOM, mas exigiria que o primeiro render do cliente fosse
+idêntico ao do servidor. O `next-themes` injeta um `<script>` inline (bloqueado pela CSP
+`script-src 'self'`), e `CookieBanner`/sessão dependem do navegador, o que geraria divergências.
+Para não piscar, `src/main.tsx` pré-carrega o chunk da rota (`lazyWithPreload`) antes de montar,
+`public/boot.js` aplica o tema antes da primeira pintura e o `HomeRoute` mantém a landing
+enquanto a sessão é verificada. Migrar para SSR/hidratação completa (ex.: framework mode do React
+Router) é o caminho se o conteúdo público crescer muito.
+
+## URL pública e indexação decididas em runtime, não no build
+
+A imagem do `finwise-hub` é a mesma em staging e produção, então o HTML gerado leva o marcador
+`__SITE_URL__`, trocado pelo nginx (`sub_filter`) pelo `SITE_URL` do ambiente. A indexação falha
+fechada: só `SEO_INDEXABLE=true` (definido apenas no `.env` de produção) remove o
+`X-Robots-Tag: noindex`.
+
+## Indício de sessão no localStorage
+
+`finwise-session-hint` é um booleano gravado por `useAuth` ao entrar e apagado ao sair. Não é
+credencial (a sessão continua no cookie httpOnly) e serve só para a home pré-renderizada não
+mostrar a landing a quem será levado ao dashboard. Está declarado na Política de Cookies.

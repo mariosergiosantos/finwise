@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, setAccessToken, tryRefresh } from "@/lib/api";
+import { setSessionHint } from "@/lib/session-hint";
 
 export type OnboardingStep = "account" | "categories" | "transaction" | "budget";
 
@@ -75,9 +76,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         try {
           const userData = await api.get<User>('/auth/me');
           setUser(userData);
+          setSessionHint(true);
         } catch {
           setAccessToken(null);
+          setSessionHint(false);
         }
+      } else {
+        setSessionHint(false);
       }
       setLoading(false);
     });
@@ -86,6 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onLogout = () => {
       setAccessToken(null);
+      setSessionHint(false);
       queryClient.clear();
       setUser(null);
     };
@@ -98,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(token);
     const userData = await api.get<User>('/auth/me');
     setUser(userData);
+    setSessionHint(true);
   };
 
   const signUp = async (credentials: SignUpInput) => {
@@ -105,6 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(token);
     const userData = await api.get<User>('/auth/me');
     setUser(userData);
+    setSessionHint(true);
   };
 
   const refreshUser = async () => {
@@ -119,6 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Continua mesmo se a revogação falhar
     }
     setAccessToken(null);
+    setSessionHint(false);
     queryClient.clear();
     setUser(null);
   };

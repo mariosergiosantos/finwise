@@ -30,6 +30,14 @@ COPY security-headers.conf.template /etc/nginx/templates/security-headers.conf.t
 ENV NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx
 ENV CSP_EXTRA_CONNECT_SRC=""
 
+# SEO (nginx.conf): a URL pública e a permissão de indexar chegam em runtime,
+# porque a mesma imagem e promovida de staging para producao. O padrao falha
+# fechado: sem SEO_INDEXABLE=true, toda resposta HTML sai com noindex.
+COPY html-headers.conf /etc/nginx/html-headers.conf
+COPY seo-env.conf.template /etc/nginx/templates/seo-env.conf.template
+ENV SITE_URL=http://localhost:8080
+ENV SEO_INDEXABLE=false
+
 # Copia os arquivos estaticos do build anterior
 COPY --from=build /app/dist /usr/share/nginx/html
 

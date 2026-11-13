@@ -257,7 +257,7 @@ export default function Investments() {
                       ))}
                     </Pie>
                     <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '6px', fontSize: '12px' }} />
-                    <Legend />
+                    <Legend formatter={(value: string) => <span className="text-xs text-foreground">{value}</span>} iconType="circle" iconSize={8} />
                   </PieChart>
                 </ResponsiveContainer>
               </CardContent>
@@ -276,7 +276,7 @@ export default function Investments() {
                       ))}
                     </Pie>
                     <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '6px', fontSize: '12px' }} />
-                    <Legend />
+                    <Legend formatter={(value: string) => <span className="text-xs text-foreground">{value}</span>} iconType="circle" iconSize={8} />
                   </PieChart>
                 </ResponsiveContainer>
               </CardContent>

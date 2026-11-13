@@ -344,7 +344,7 @@ export default function Analysis() {
                         ))}
                       </Pie>
                       <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={tooltipStyle} />
-                      <Legend verticalAlign="bottom" height={36} />
+                      <Legend verticalAlign="bottom" height={36} formatter={(value: string) => <span className="text-xs text-foreground">{value}</span>} iconType="circle" iconSize={8} />
                     </PieChart>
                   </ResponsiveContainer>
                 ) : (

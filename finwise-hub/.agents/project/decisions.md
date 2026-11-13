@@ -61,3 +61,23 @@ coisas que já fez. As queries de contas e orçamentos já são carregadas pelo 
 as deduplica; só a contagem de transações é uma consulta extra, e apenas enquanto o card está visível.
 
 `dismissedAt` tem precedência absoluta e nunca é revertido: uma vez dispensado, o checklist não volta.
+
+## Sistema visual "neutro com um acento" (portal, admin e landing)
+
+Os três frontends compartilham os mesmos tokens (`src/index.css`; o do admin é espelho do portal).
+Decisões que não são óbvias ao ler o código:
+
+- **Cor só quando significa algo.** O único acento é `primary` (verde-petróleo). `positive` / `negative` /
+  `warning` indicam dinheiro entrando, saindo e alerta, nunca decoração. `accent` é o cinza de hover do
+  shadcn. O admin não tem cor própria: distingue-se pelo selo "Admin" na sidebar.
+- **Hierarquia pelo tamanho.** Cada tela tem no máximo um `Stat size="hero"`, seguido de `StatRow`. Cards de
+  resumo repetidos foram abolidos.
+- **Estado só aparece quando foge do esperado.** Ativo, no limite, em andamento e confirmada ficam sem selo.
+- **Gráficos:** paleta categórica de 8 cores em ORDEM FIXA (`--chart-1..8`, `src/lib/chart-theme.ts`),
+  validada para daltonismo e contraste nos dois temas. Categorias nominais usam uma cor só. O tom de
+  acento (teal escuro) não passa como cor de série; por isso a série 1 é um teal mais claro. Se mudar uma
+  cor, valide de novo a paleta inteira.
+- **Fonte Geist auto-hospedada** (`@fontsource-variable/geist`): sem Google Fonts, o que também mantém a CSP
+  de fontes em `'self'`.
+- **Marca:** "FinWise" em todas as telas (antes o portal dizia "FinIntelligence"). O e-mail do DPO e os campos
+  pendentes de revisão jurídica nas páginas legais não foram alterados.

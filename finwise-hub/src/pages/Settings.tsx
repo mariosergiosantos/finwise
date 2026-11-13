@@ -87,7 +87,7 @@ export default function Settings() {
     <AppLayout title="Configurações" subtitle="Gerencie seus dados pessoais">
       <div className="max-w-4xl mx-auto">
         <Tabs defaultValue={initialTab}>
-          <TabsList className="mb-6">
+          <TabsList className="mb-6 w-full overflow-x-auto">
             <TabsTrigger value="profile" className="flex items-center gap-2">
               <User className="h-4 w-4" />
               Perfil

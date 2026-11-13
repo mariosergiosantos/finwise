@@ -6,6 +6,7 @@ import { z } from "zod";
 import { useUserSubscription, useOverrideSubscription, useApplyCouponToUser } from "@/hooks/useAdminUsers";
 import { usePlans } from "@/hooks/usePlans";
 import { RoleGate } from "@/components/layout/RoleGate";
+import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,6 +15,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FormDialog } from "@/components/ui/form-dialog";
 import { Search } from "lucide-react";
+
+// Cor só para o que pede atenção: assinatura ativa é positiva, atraso é alerta, cancelada é negativa.
+const SUBSCRIPTION_VARIANT: Record<string, "positive" | "warning" | "negative" | "neutral"> = {
+  ACTIVE: "positive",
+  TRIAL: "neutral",
+  PAST_DUE: "warning",
+  CANCELED: "negative",
+  INCOMPLETE: "warning",
+};
 
 function UserSubscriptionPanel({ userId }: { userId: string }) {
   const { data: sub, isLoading } = useUserSubscription(userId);
@@ -56,8 +66,8 @@ function UserSubscriptionPanel({ userId }: { userId: string }) {
     <Card>
       <CardHeader>
         <div className="flex items-center justify-between">
-          <CardTitle className="text-base">Assinatura</CardTitle>
-          <Badge>{sub.status}</Badge>
+          <CardTitle>Assinatura</CardTitle>
+          <Badge variant={SUBSCRIPTION_VARIANT[sub.status] ?? "neutral"}>{sub.status}</Badge>
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -75,7 +85,7 @@ function UserSubscriptionPanel({ userId }: { userId: string }) {
           <p className="text-xs text-muted-foreground mb-1">Features:</p>
           <div className="flex flex-wrap gap-1">
             {sub.features.map(f => (
-              <Badge key={f.featureKey} variant="outline" className="text-xs font-mono">
+              <Badge key={f.featureKey} variant="neutral" className="font-mono">
                 {f.featureKey}: {f.limit ?? "∞"}
               </Badge>
             ))}
@@ -104,7 +114,7 @@ function UserSubscriptionPanel({ userId }: { userId: string }) {
                 <SelectTrigger><SelectValue placeholder="Selecione..." /></SelectTrigger>
                 <SelectContent>
                   {plans?.map(p => (
-                    <SelectItem key={p.id} value={p.id}>{p.name} (R$ {p.price.toFixed(2)})</SelectItem>
+                    <SelectItem key={p.id} value={p.id}>{p.name} ({p.price.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })})</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -138,8 +148,8 @@ export default function UsersPage() {
   const [searchedId, setSearchedId] = useState("");
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <h1 className="text-2xl font-heading font-semibold">Usuários</h1>
+    <div className="space-y-6">
+      <PageHeader title="Usuários" />
 
       <div className="flex gap-2 max-w-md">
         <Input

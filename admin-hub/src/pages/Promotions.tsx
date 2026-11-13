@@ -11,6 +11,9 @@ import {
   type Promotion,
 } from "@/hooks/usePromotions";
 import { RoleGate } from "@/components/layout/RoleGate";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { ListSkeleton } from "@/components/data/ListSkeleton";
+import { EmptyState } from "@/components/data/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,11 +31,11 @@ const STATUS_LABELS: Record<Promotion["status"], string> = {
   EXPIRED: "Expirada",
 };
 
-const STATUS_VARIANT: Record<Promotion["status"], "default" | "secondary" | "outline" | "destructive"> = {
-  DRAFT: "secondary",
-  ACTIVE: "default",
-  PAUSED: "outline",
-  EXPIRED: "destructive",
+const STATUS_VARIANT: Record<Promotion["status"], "neutral" | "positive" | "warning"> = {
+  DRAFT: "neutral",
+  ACTIVE: "positive",
+  PAUSED: "warning",
+  EXPIRED: "neutral",
 };
 
 const promoSchema = z.object({
@@ -196,25 +199,24 @@ export default function PromotionsPage() {
   };
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-heading font-semibold">Promoções</h1>
-        <RoleGate roles={["SUPERADMIN"]}>
+    <div className="space-y-6">
+      <PageHeader title="Promoções" actions={<RoleGate roles={["SUPERADMIN"]}>
           <Button onClick={() => { setEditPromo(undefined); setDialogOpen(true); }} size="sm" className="gap-2">
             <Plus size={16} /> Nova Promoção
           </Button>
-        </RoleGate>
-      </div>
+        </RoleGate>} />
 
       {isLoading ? (
-        <p className="text-muted-foreground text-sm">Carregando...</p>
+        <ListSkeleton />
+      ) : promotions?.length === 0 ? (
+        <EmptyState title="Nenhuma promoção cadastrada" description="Crie uma promoção para gerar cupons de desconto." />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {promotions?.map(promo => (
             <Card key={promo.id}>
               <CardHeader className="pb-2">
                 <div className="flex items-center justify-between">
-                  <CardTitle className="text-base">{promo.name}</CardTitle>
+                  <CardTitle>{promo.name}</CardTitle>
                   <Badge variant={STATUS_VARIANT[promo.status]}>{STATUS_LABELS[promo.status]}</Badge>
                 </div>
               </CardHeader>
@@ -222,7 +224,7 @@ export default function PromotionsPage() {
                 <p className="text-sm text-muted-foreground">{promo.description || "Sem descrição"}</p>
                 <p className="text-sm">
                   Desconto: <strong>
-                    {promo.discountType === "PERCENTAGE" ? `${promo.discountValue}%` : `R$ ${promo.discountValue.toFixed(2)}`}
+                    {promo.discountType === "PERCENTAGE" ? `${promo.discountValue}%` : promo.discountValue.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
                   </strong>
                 </p>
                 <p className="text-xs text-muted-foreground">

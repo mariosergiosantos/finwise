@@ -25,12 +25,12 @@ import {
   type OpenFinanceConnection,
 } from "@/hooks/useOpenFinance";
 
-const STATUS: Record<ConnectionStatus, { label: string; variant: "secondary" | "destructive" | "outline" }> = {
-  connecting: { label: "Conectando", variant: "outline" },
-  active: { label: "Conectado", variant: "secondary" },
-  needs_reconnect: { label: "Reconexão necessária", variant: "destructive" },
-  error: { label: "Com instabilidade", variant: "outline" },
-  paused: { label: "Pausada", variant: "outline" },
+const STATUS: Record<ConnectionStatus, { label: string; variant: "neutral" | "positive" | "warning" | "negative" }> = {
+  connecting: { label: "Conectando", variant: "neutral" },
+  active: { label: "Conectado", variant: "positive" },
+  needs_reconnect: { label: "Reconexão necessária", variant: "negative" },
+  error: { label: "Com instabilidade", variant: "warning" },
+  paused: { label: "Pausada", variant: "neutral" },
 };
 
 const RECONNECTABLE: ConnectionStatus[] = ["needs_reconnect", "paused"];
@@ -101,7 +101,7 @@ function ConnectionRow({ connection }: { connection: OpenFinanceConnection }) {
       <div>
         <div className="flex items-center gap-2">
           <span className="text-sm font-semibold text-foreground">{connection.connectorName}</span>
-          <Badge variant={status.variant} className="text-xs">{status.label}</Badge>
+          <Badge variant={status.variant}>{status.label}</Badge>
         </div>
         <p className="text-xs text-muted-foreground">{lastSyncText(connection)}</p>
       </div>

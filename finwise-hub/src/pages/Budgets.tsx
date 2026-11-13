@@ -219,8 +219,8 @@ export default function Budgets() {
                       <div className="flex items-center gap-3">
                         <Icon className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
                         <div>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <h3 className="text-sm font-medium text-foreground">{budget.category}</h3>
-                          <div className="flex items-center gap-1 flex-wrap">
                             {status.variant && <Badge variant={status.variant}>{status.label}</Badge>}
                             {budget.ownerIds.length > 1
                               ? <Badge variant="neutral">Família</Badge>

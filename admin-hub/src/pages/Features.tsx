@@ -2,6 +2,9 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useFeatures, useCreateFeature, useUpdateFeature, useDeleteFeature, type Feature, type FeatureType } from "@/hooks/useFeatures";
 import { RoleGate } from "@/components/layout/RoleGate";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { ListSkeleton } from "@/components/data/ListSkeleton";
+import { EmptyState } from "@/components/data/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -98,18 +101,17 @@ export default function FeaturesPage() {
   };
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-heading font-semibold">Catálogo de Features</h1>
-        <RoleGate roles={["SUPERADMIN"]}>
+    <div className="space-y-6">
+      <PageHeader title="Catálogo de Features" actions={<RoleGate roles={["SUPERADMIN"]}>
           <Button onClick={() => { setEditFeature(undefined); setDialogOpen(true); }} size="sm" className="gap-2">
             <Plus size={16} /> Nova Feature
           </Button>
-        </RoleGate>
-      </div>
+        </RoleGate>} />
 
       {isLoading ? (
-        <p className="text-muted-foreground text-sm">Carregando...</p>
+        <ListSkeleton />
+      ) : features?.length === 0 ? (
+        <EmptyState title="Nenhuma feature no catálogo" description="Cadastre features para associá-las aos planos." />
       ) : (
         <Table>
           <TableHeader>
@@ -127,7 +129,7 @@ export default function FeaturesPage() {
               <TableRow key={f.id}>
                 <TableCell className="font-mono text-xs">{f.key}</TableCell>
                 <TableCell className="text-sm">{f.label}</TableCell>
-                <TableCell><Badge variant="outline">{f.type === "LIMIT" ? "Numérica" : "Liga/Desliga"}</Badge></TableCell>
+                <TableCell><Badge variant="neutral">{f.type === "LIMIT" ? "Numérica" : "Liga/Desliga"}</Badge></TableCell>
                 <TableCell className="text-sm text-muted-foreground">{f.unit ?? "—"}</TableCell>
                 <TableCell className="text-sm text-muted-foreground">{f.sortOrder}</TableCell>
                 <TableCell>

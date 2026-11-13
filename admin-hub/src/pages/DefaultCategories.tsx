@@ -11,6 +11,8 @@ import {
   type DefaultCategory,
 } from "@/hooks/useDefaultCategories";
 import { RoleGate } from "@/components/layout/RoleGate";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { ListSkeleton } from "@/components/data/ListSkeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -179,7 +181,7 @@ function CategoryRow({
         </td>
         <td className="py-2 px-4">
           {category.ruleType && (
-            <Badge variant="outline" className="text-xs">{category.ruleType}</Badge>
+            <Badge variant="neutral">{category.ruleType}</Badge>
           )}
         </td>
         <td className="py-2 px-4">
@@ -235,22 +237,19 @@ export default function DefaultCategoriesPage() {
   };
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-heading font-semibold">Categorias Padrão</h1>
-        <RoleGate roles={["SUPERADMIN"]}>
+    <div className="space-y-6">
+      <PageHeader title="Categorias Padrão" actions={<RoleGate roles={["SUPERADMIN"]}>
           <Button onClick={() => { setEditCategory(undefined); setDialogOpen(true); }} size="sm" className="gap-2">
             <Plus size={16} /> Nova Categoria
           </Button>
-        </RoleGate>
-      </div>
+        </RoleGate>} />
 
       {isLoading ? (
-        <p className="text-muted-foreground text-sm">Carregando...</p>
+        <ListSkeleton />
       ) : (
         <div className="border border-border rounded-lg overflow-hidden">
           <table className="w-full">
-            <thead className="bg-muted/50">
+            <thead className="border-b">
               <tr>
                 <th className="py-2 px-4 text-xs text-left font-medium text-muted-foreground">Nome</th>
                 <th className="py-2 px-4 text-xs text-left font-medium text-muted-foreground">Tipo</th>

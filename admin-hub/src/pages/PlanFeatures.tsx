@@ -3,6 +3,8 @@ import { useParams, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { usePlan, useReplacePlanFeatures } from "@/hooks/usePlans";
 import { useFeatures } from "@/hooks/useFeatures";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { ListSkeleton } from "@/components/data/ListSkeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -59,21 +61,18 @@ export default function PlanFeaturesPage() {
     }
   };
 
-  if (planLoading || catalogLoading) return <p className="text-muted-foreground text-sm p-6">Carregando...</p>;
+  if (planLoading || catalogLoading) return <ListSkeleton />;
   if (!plan) return <p className="text-muted-foreground text-sm p-6">Plano não encontrado.</p>;
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex items-center gap-3">
-        <Button variant="ghost" size="sm" onClick={() => navigate("/plans")}><ArrowLeft size={16} /></Button>
-        <div>
-          <h1 className="text-2xl font-heading font-semibold">Features — {plan.name}</h1>
-          <p className="text-sm text-muted-foreground">Selecione as features do catálogo que este plano oferece</p>
-        </div>
+    <div className="space-y-6">
+      <div className="flex items-start gap-2">
+        <Button variant="ghost" size="icon" className="-ml-2 text-muted-foreground" aria-label="Voltar para planos" onClick={() => navigate("/plans")}><ArrowLeft size={16} /></Button>
+        <PageHeader title={`Features — ${plan.name}`} description="Selecione as features do catálogo que este plano oferece" />
       </div>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Catálogo</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Catálogo</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           {catalog?.map(feat => {
             const row = rows[feat.id];

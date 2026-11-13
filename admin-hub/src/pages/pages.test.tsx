@@ -583,7 +583,7 @@ describe("admin pages", () => {
     renderWithProviders(<PromotionsPage />);
 
     expect(screen.getByText("Launch")).toBeInTheDocument();
-    expect(screen.getByText("R$ 10.00")).toBeInTheDocument();
+    expect(screen.getByText(/R\$\s*10,00/)).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: /Encerrar/i })[0]);
     await user.click(screen.getByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(promotionMutations.delete).toHaveBeenCalledWith("promo-1"));

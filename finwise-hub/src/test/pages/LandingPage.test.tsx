@@ -62,13 +62,13 @@ describe("LandingPage — CTAs para /auth", () => {
     renderLanding();
     const navCta = screen.getAllByRole("link", { name: /começar grátis/i });
     expect(navCta.length).toBeGreaterThanOrEqual(1);
-    expect(navCta[0]).toHaveAttribute("href", "/auth");
+    expect(navCta[0]).toHaveAttribute("href", "/auth?tab=register");
   });
 
   it("link 'Criar conta grátis' no CTA final aponta para /auth", () => {
     renderLanding();
     const finalCta = screen.getByRole("link", { name: /criar conta grátis/i });
-    expect(finalCta).toHaveAttribute("href", "/auth");
+    expect(finalCta).toHaveAttribute("href", "/auth?tab=register");
   });
 
   it("todos os botões de planos apontam para /auth", () => {
@@ -77,7 +77,7 @@ describe("LandingPage — CTAs para /auth", () => {
       name: /começar grátis|assinar pro|assinar família/i,
     });
     planLinks.forEach((link) => {
-      expect(link).toHaveAttribute("href", "/auth");
+      expect(link).toHaveAttribute("href", "/auth?tab=register");
     });
   });
 });

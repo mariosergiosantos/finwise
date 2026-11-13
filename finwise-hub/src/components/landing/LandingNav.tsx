@@ -41,7 +41,7 @@ export function LandingNav() {
             <Link to="/auth">Entrar</Link>
           </Button>
           <Button asChild size="sm">
-            <Link to="/auth">Começar grátis</Link>
+            <Link to="/auth?tab=register">Começar grátis</Link>
           </Button>
         </div>
       </nav>

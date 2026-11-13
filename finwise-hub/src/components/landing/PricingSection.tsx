@@ -62,7 +62,7 @@ export function PricingSection() {
               <p className="mt-2 min-h-10 text-sm text-muted-foreground">{plan.description}</p>
 
               <Button asChild variant={plan.popular ? "default" : "outline"} className="mt-6 w-full">
-                <Link to="/auth">{plan.ctaLabel}</Link>
+                <Link to="/auth?tab=register">{plan.ctaLabel}</Link>
               </Button>
 
               <div className="mt-6 border-t pt-5">

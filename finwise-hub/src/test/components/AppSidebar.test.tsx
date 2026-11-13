@@ -103,7 +103,7 @@ describe("AppSidebar", () => {
     mockUseSidebar.mockReturnValue({ state: "collapsed" });
 
     render(
-      <MemoryRouter initialEntries={["/"]}>
+      <MemoryRouter initialEntries={["/dashboard"]}>
         <AppSidebar />
       </MemoryRouter>,
     );
@@ -119,7 +119,7 @@ describe("AppSidebar", () => {
     mockUseSidebar.mockReturnValue({ state: "expanded" });
 
     render(
-      <MemoryRouter initialEntries={["/"]}>
+      <MemoryRouter initialEntries={["/dashboard"]}>
         <AppSidebar />
       </MemoryRouter>,
     );

@@ -100,7 +100,7 @@ export function HeroSection() {
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Button asChild size="lg">
-              <Link to="/auth">Começar grátis</Link>
+              <Link to="/auth?tab=register">Começar grátis</Link>
             </Button>
             <Button type="button" variant="ghost" size="lg" onClick={scrollToPlanos}>
               Ver planos

@@ -13,7 +13,7 @@ export function CTASection() {
             </p>
           </div>
           <Button asChild size="lg" variant="secondary" className="shrink-0">
-            <Link to="/auth">Criar conta grátis</Link>
+            <Link to="/auth?tab=register">Criar conta grátis</Link>
           </Button>
         </div>
       </div>

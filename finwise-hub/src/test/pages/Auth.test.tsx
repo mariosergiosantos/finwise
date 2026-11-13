@@ -39,6 +39,17 @@ beforeEach(() => {
   });
 });
 
+describe("Auth page — aba inicial", () => {
+  it("abre a aba Cadastrar quando a URL tem ?tab=register", () => {
+    render(
+      <MemoryRouter initialEntries={["/auth?tab=register"]}>
+        <Auth />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole("tab", { name: /cadastrar/i })).toHaveAttribute("aria-selected", "true");
+  });
+});
+
 describe("Auth page — layout", () => {
   it("renders the app name", () => {
     renderAuth();
@@ -84,7 +95,7 @@ describe("Auth page — sign in", () => {
     await userEvent.type(screen.getByLabelText(/senha/i), "secret");
     await userEvent.click(screen.getByRole("button", { name: /entrar/i }));
 
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/dashboard"));
   });
 
   it("links to the password recovery page", () => {

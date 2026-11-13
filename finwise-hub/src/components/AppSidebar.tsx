@@ -34,7 +34,7 @@ const navGroups = [
   {
     label: "Dia a dia",
     items: [
-      { title: "Visão geral", url: "/", icon: LayoutDashboard },
+      { title: "Visão geral", url: "/dashboard", icon: LayoutDashboard },
       { title: "Transações", url: "/transactions", icon: ArrowLeftRight },
       { title: "Contas", url: "/accounts", icon: Landmark },
       { title: "Importar", url: "/import", icon: Upload },

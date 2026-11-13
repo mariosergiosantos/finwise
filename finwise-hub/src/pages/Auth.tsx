@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,6 +18,8 @@ export default function Auth() {
   const [loading, setLoading] = useState(false);
   const { signIn, signUp } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const defaultTab = searchParams.get("tab") === "register" ? "register" : "login";
   const { toast } = useToast();
 
   const handleSignIn = async (e: React.FormEvent) => {
@@ -26,7 +28,7 @@ export default function Auth() {
     try {
       await signIn({ email, password });
       toast({ title: "Bem-vindo de volta!" });
-      navigate("/");
+      navigate("/dashboard");
     } catch (error: unknown) {
       toast({
         title: "Erro ao entrar",
@@ -53,7 +55,7 @@ export default function Auth() {
         title: "Bem-vindo ao FinWise!",
         description: "Sua conta foi criada com sucesso.",
       });
-      navigate("/");
+      navigate("/dashboard");
     } catch (error: unknown) {
       toast({
         title: "Erro ao criar conta",
@@ -70,7 +72,7 @@ export default function Auth() {
       <span className="mb-8 font-heading text-xl font-semibold tracking-tight text-foreground">FinWise</span>
 
       <Card className="w-full max-w-md">
-        <Tabs defaultValue="login" className="w-full">
+        <Tabs defaultValue={defaultTab} className="w-full">
           <CardHeader>
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="login">Entrar</TabsTrigger>

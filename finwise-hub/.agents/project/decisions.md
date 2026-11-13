@@ -88,9 +88,14 @@ Decisões que não são óbvias ao ler o código:
   de fontes em `'self'`.
 - **Marca:** "FinWise" em todas as telas (antes o portal dizia "FinIntelligence"). O e-mail do DPO e os campos
   pendentes de revisão jurídica nas páginas legais não foram alterados.
-- **Marca provisória.** Monograma "F" em barras horizontais (`src/components/brand/Logo.tsx`, espelhado no admin) e
-  favicons SVG (portal no verde-petróleo; admin no índigo de ambiente, para distinguir as abas). É uma proposta para
-  ser refinada por design: trocar o desenho mexe só no `Logo.tsx` e nos dois `favicon.svg`.
+- **Marca: monograma "fw" em traço único** (opção C do estudo de logos, 2026-11-13). O traço do "f" vira o "w",
+  que termina em alta como a linha de um gráfico; Geist semibold para o nome. O desenho vive em
+  `src/components/brand/Logo.tsx` (espelhado em `admin-hub/src/components/brand/Logo.tsx`; mantenha os dois
+  iguais), em `public/favicon.svg` dos dois hubs (portal verde-petróleo, admin índigo de ambiente) e nos PNGs
+  de `finwise-hub/public/` (`icon-192`, `icon-512`, `apple-touch-icon`, `favicon.ico`, `og-image`), gerados a
+  partir do mesmo traço. Traço 6 em `LogoMark` (5,5 na arte de apresentação) para aguentar 16 a 24 px. Alternativas
+  descartadas: A (F em barras, a marca provisória anterior), B (barras 50-30-20, lembra o ícone de alinhar
+  texto) e D (recibo, perde o F em 16 px). Pendente: busca de anterioridade no INPI antes de divulgar.
 - **Afirmações de confiança só com lastro.** A seção "Segurança e privacidade" da landing e o FAQ só dizem o que o
   sistema faz e a Política de Privacidade declara (HTTPS, hash de senha, consentimento revogável no Open Finance,
   exportação/exclusão, não venda de dados). Antes, o FAQ prometia criptografia "em repouso" e "nunca compartilhar com

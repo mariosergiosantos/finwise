@@ -1,5 +1,8 @@
 import { AppLayout } from "@/components/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Stat } from "@/components/data/Stat";
+import { chartTheme, seriesColor, formatAxisValue } from "@/lib/chart-theme";
 import { formatDate } from "@/lib/utils";
 import { useFormatCurrency, useValuesVisibility } from "@/hooks/useValuesVisibility";
 import {
@@ -9,7 +12,7 @@ import {
 import { useState, useMemo } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
-import { PieChart as PieChartIcon, Landmark, Layers, Target, Repeat, ShieldCheck, AlertCircle, CheckCircle2, XCircle } from "lucide-react";
+import { AlertCircle, CheckCircle2, XCircle } from "lucide-react";
 import { useAnalyticsOverview } from "@/hooks/useAnalytics";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -17,20 +20,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { isUpgradeRequiredError } from "@/lib/plan-gate";
 
-const COLORS = [
-  'hsl(217, 71%, 25%)',
-  'hsl(160, 84%, 39%)',
-  'hsl(215, 25%, 27%)',
-  'hsl(25, 95%, 53%)',
-  'hsl(350, 80%, 60%)',
-  'hsl(280, 65%, 60%)',
-  'hsl(190, 80%, 45%)',
-  'hsl(45, 90%, 50%)',
-];
-
 const HEALTH_STATUS_CONFIG = {
   excellent: { label: 'Excelente', className: 'text-positive' },
-  good:      { label: 'Boa',       className: 'text-primary'  },
+  good:      { label: 'Boa',       className: 'text-foreground' },
   warning:   { label: 'Atenção',   className: 'text-warning'  },
   critical:  { label: 'Crítica',   className: 'text-negative' },
 };
@@ -81,17 +73,39 @@ export default function Analysis() {
     );
   }
 
+  const tooltipStyle = {
+    background: 'hsl(var(--popover))',
+    border: '1px solid hsl(var(--border))',
+    borderRadius: '6px',
+    fontSize: '12px',
+  };
+
+  // As três faixas da regra são categorias (identidade), por isso usam a paleta de
+  // séries em ordem fixa e não as cores de estado (verde/âmbar/vermelho).
+  const ruleBands = rule
+    ? [
+        { label: 'Essencial', target: 50, percent: rule.essentialPercent, amount: rule.essential, color: seriesColor(0) },
+        { label: 'Lifestyle', target: 30, percent: rule.lifestylePercent, amount: rule.lifestyle, color: seriesColor(1) },
+        { label: 'Financeiro', target: 20, percent: rule.savingsPercent, amount: rule.savings, color: seriesColor(2) },
+      ]
+    : [];
+
   return (
     <AppLayout title="Análise Financeira" subtitle="Insights detalhados dos seus gastos e instituições">
-      <div className="space-y-6">
+      <div className="space-y-8">
 
-        {/* Filters */}
-        <Card className="border-primary/20 bg-primary/3">
-          <CardContent className="p-4 flex flex-col sm:flex-row items-end gap-4">
-            <div className="space-y-1.5 flex-1 max-w-[200px]">
-              <Label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Mês</Label>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <Stat
+            size="hero"
+            label="Total de gastos no período"
+            value={formatCurrency(overview?.totalSpent ?? 0)}
+            loading={isLoading}
+          />
+          <div className="flex items-end gap-3">
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Mês</Label>
               <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-                <SelectTrigger className="h-9 bg-background">
+                <SelectTrigger className="h-9 w-[150px]">
                   <SelectValue placeholder="Mês" />
                 </SelectTrigger>
                 <SelectContent>
@@ -101,10 +115,10 @@ export default function Analysis() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5 flex-1 max-w-[120px]">
-              <Label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Ano</Label>
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Ano</Label>
               <Select value={selectedYear} onValueChange={setSelectedYear}>
-                <SelectTrigger className="h-9 bg-background">
+                <SelectTrigger className="h-9 w-[100px]">
                   <SelectValue placeholder="Ano" />
                 </SelectTrigger>
                 <SelectContent>
@@ -114,71 +128,66 @@ export default function Analysis() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="ml-auto text-right">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-0.5">Total de Gastos no Período</p>
-              <p className="text-2xl font-heading font-bold text-negative">
-                {isLoading ? '—' : formatCurrency(overview?.totalSpent ?? 0)}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
-        {/* ── RULE 50-30-20 + HEALTH GOAL ─────────────────────────────── */}
+        {/* ── REGRA 50-30-20 + META DE SAÚDE ───────────────────────────── */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <Card className="md:col-span-2 border-primary/20 shadow-sm animate-fade-in">
+          <Card className="md:col-span-2">
             <CardHeader className="pb-2">
-              <CardTitle className="text-base font-heading flex items-center gap-2">
-                <Target className="h-4 w-4 text-primary" /> Saúde Financeira (Regra 50-30-20)
-              </CardTitle>
+              <CardTitle>Saúde Financeira (Regra 50-30-20)</CardTitle>
             </CardHeader>
             <CardContent>
               {isLoading ? (
-                <div className="h-24 bg-secondary/20 animate-pulse rounded-lg" />
+                <Skeleton className="h-24 w-full" />
               ) : hasIncome && rule ? (
                 <div className="space-y-6">
-                  <div className="grid grid-cols-3 gap-4 text-center">
-                    <div className="space-y-1">
-                      <p className="text-[10px] font-bold uppercase text-muted-foreground">Essencial (50%)</p>
-                      <p className="text-2xl font-bold text-primary">{rule.essentialPercent}%</p>
-                      <p className="text-xs text-muted-foreground">{formatCurrency(rule.essential)}</p>
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-[10px] font-bold uppercase text-muted-foreground">Lifestyle (30%)</p>
-                      <p className="text-2xl font-bold text-warning">{rule.lifestylePercent}%</p>
-                      <p className="text-xs text-muted-foreground">{formatCurrency(rule.lifestyle)}</p>
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-[10px] font-bold uppercase text-muted-foreground">Financeiro (20%)</p>
-                      <p className="text-2xl font-bold text-positive">{rule.savingsPercent}%</p>
-                      <p className="text-xs text-muted-foreground">{formatCurrency(rule.savings)}</p>
-                    </div>
+                  <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-muted">
+                    {ruleBands.map(({ label, percent, color }, i) => (
+                      <div
+                        key={label}
+                        className="h-full"
+                        style={{
+                          width: `${Math.min(
+                            percent,
+                            Math.max(0, 100 - ruleBands.slice(0, i).reduce((sum, band) => sum + band.percent, 0)),
+                          )}%`,
+                          backgroundColor: color,
+                        }}
+                      />
+                    ))}
                   </div>
-                  <div className="flex h-3 w-full rounded-full overflow-hidden bg-secondary">
-                    <div className="bg-primary transition-all duration-500" style={{ width: `${Math.min(rule.essentialPercent, 100)}%` }} />
-                    <div className="bg-warning transition-all duration-500" style={{ width: `${Math.min(rule.lifestylePercent, 100 - rule.essentialPercent)}%` }} />
-                    <div className="bg-positive transition-all duration-500" style={{ width: `${Math.min(rule.savingsPercent, Math.max(0, 100 - rule.essentialPercent - rule.lifestylePercent))}%` }} />
+                  <div className="grid grid-cols-3 gap-4">
+                    {ruleBands.map(({ label, target, percent, amount, color }) => (
+                      <div key={label}>
+                        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                          <span aria-hidden className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
+                          {label} ({target}%)
+                        </p>
+                        <p className="num mt-1 text-2xl font-semibold tracking-tight text-foreground">{percent}%</p>
+                        <p className="num text-xs text-muted-foreground">{formatCurrency(amount)}</p>
+                      </div>
+                    ))}
                   </div>
                 </div>
               ) : (
-                <div className="h-24 flex items-center justify-center text-sm text-muted-foreground">
+                <div className="h-24 flex items-center justify-center text-center text-sm text-muted-foreground">
                   Nenhuma receita registrada para este período — a regra 50-30-20 requer receitas para calcular os percentuais.
                 </div>
               )}
             </CardContent>
           </Card>
 
-          <Card className="border-primary/20 shadow-sm animate-fade-in" style={{ animationDelay: '0.1s' }}>
+          <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-base font-heading flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-primary" /> Meta de Saúde
-              </CardTitle>
+              <CardTitle>Meta de Saúde</CardTitle>
             </CardHeader>
             <CardContent>
               {isLoading ? (
-                <div className="h-24 bg-secondary/20 animate-pulse rounded-lg" />
+                <Skeleton className="h-24 w-full" />
               ) : !hasIncome || !health ? (
                 <div className="flex items-center justify-center h-24">
-                  <p className="text-sm font-medium text-muted-foreground text-center">
+                  <p className="text-sm text-muted-foreground text-center">
                     Registre receitas para avaliar sua saúde financeira.
                   </p>
                 </div>
@@ -186,25 +195,25 @@ export default function Analysis() {
                 <div className="space-y-4">
                   <div className="flex items-end justify-between">
                     <div>
-                      <p className={`text-4xl font-bold ${HEALTH_STATUS_CONFIG[health.status].className}`}>
+                      <p className={`num text-4xl font-semibold tracking-tight ${HEALTH_STATUS_CONFIG[health.status].className}`}>
                         {health.score}
                       </p>
-                      <p className="text-xs text-muted-foreground">/ 100</p>
+                      <p className="text-xs text-muted-foreground">de 100</p>
                     </div>
-                    <Badge variant="outline" className={`${HEALTH_STATUS_CONFIG[health.status].className} border-current`}>
+                    <span className={`text-sm font-medium ${HEALTH_STATUS_CONFIG[health.status].className}`}>
                       {HEALTH_STATUS_CONFIG[health.status].label}
-                    </Badge>
+                    </span>
                   </div>
-                  <div className="space-y-1.5 text-xs">
+                  <div className="space-y-2 border-t pt-4 text-sm">
                     {[
                       { ok: health.details.essentialOk, label: 'Essencial ≤ 50%' },
                       { ok: health.details.lifestyleOk, label: 'Lifestyle ≤ 30%' },
                       { ok: health.details.savingsOk,   label: 'Economia ≥ 20%'  },
                     ].map(({ ok, label }) => (
-                      <div key={label} className="flex items-center gap-1.5">
+                      <div key={label} className="flex items-center gap-2">
                         {ok
-                          ? <CheckCircle2 className="h-3.5 w-3.5 text-positive shrink-0" />
-                          : <XCircle className="h-3.5 w-3.5 text-negative shrink-0" />
+                          ? <CheckCircle2 className="h-4 w-4 text-positive shrink-0" aria-label="Atingida" />
+                          : <XCircle className="h-4 w-4 text-negative shrink-0" aria-label="Não atingida" />
                         }
                         <span className={ok ? 'text-foreground' : 'text-muted-foreground'}>{label}</span>
                       </div>
@@ -216,44 +225,41 @@ export default function Analysis() {
           </Card>
         </div>
 
-        {/* ── SAAS HUNTER & BUDGET VARIANCE ────────────────────────────── */}
+        {/* ── ASSINATURAS & ORÇAMENTO ──────────────────────────────────── */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-          <Card className="lg:col-span-1 shadow-sm border-primary/20">
-            <CardHeader className="pb-2 border-b">
-              <CardTitle className="text-base font-heading flex items-center gap-2">
-                <Repeat className="h-4 w-4 text-primary" /> SaaS Hunter (Assinaturas)
-              </CardTitle>
+          <Card className="lg:col-span-1">
+            <CardHeader className="pb-2">
+              <CardTitle>Assinaturas recorrentes</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
               <div className="max-h-[400px] overflow-auto">
                 {isLoading ? (
-                  <div className="p-4 space-y-4">
-                    {[1, 2, 3].map(i => <div key={i} className="h-10 bg-secondary/20 animate-pulse rounded" />)}
+                  <div className="p-5 pt-2 space-y-4">
+                    {[1, 2, 3].map(i => <Skeleton key={i} className="h-10 w-full" />)}
                   </div>
                 ) : (overview?.saasAnalysis?.length ?? 0) > 0 ? (
-                  <div className="divide-y">
+                  <div className="divide-y border-t">
                     {overview!.saasAnalysis.map((sub, i) => (
-                      <div key={i} className="p-4 hover:bg-muted/50 transition-colors flex items-center justify-between">
-                        <div>
-                          <p className="font-semibold text-sm">{sub.name}</p>
-                          <p className="text-xs text-muted-foreground">Próximo: {formatDate(sub.nextExpectedDate)}</p>
+                      <div key={i} className="px-5 py-3 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-foreground">{sub.name}</p>
+                          <p className="num text-xs text-muted-foreground">Próximo: {formatDate(sub.nextExpectedDate)}</p>
                         </div>
-                        <div className="text-right space-y-1">
-                          <p className="text-sm font-bold">{formatCurrency(sub.lastAmount)}</p>
-                          <Badge
-                            variant={sub.status !== 'active' ? 'destructive' : 'secondary'}
-                            className="text-[10px] h-5"
-                          >
-                            {sub.status === 'increased' && <AlertCircle className="h-3 w-3 mr-1" />}
-                            {sub.status === 'active' ? 'Ativa' : sub.status === 'increased' ? 'Aumentou' : 'Duplicada'}
-                          </Badge>
+                        <div className="shrink-0 space-y-1 text-right">
+                          <p className="num text-sm font-medium text-foreground">{formatCurrency(sub.lastAmount)}</p>
+                          {sub.status !== 'active' && (
+                            <Badge variant={sub.status === 'increased' ? 'warning' : 'negative'}>
+                              {sub.status === 'increased' && <AlertCircle className="h-3 w-3 mr-1" />}
+                              {sub.status === 'increased' ? 'Aumentou' : 'Duplicada'}
+                            </Badge>
+                          )}
                         </div>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <div className="p-8 text-center text-muted-foreground text-sm">
+                  <div className="px-5 pb-8 text-center text-muted-foreground text-sm">
                     Nenhuma assinatura recorrente identificada.
                   </div>
                 )}
@@ -261,41 +267,39 @@ export default function Analysis() {
             </CardContent>
           </Card>
 
-          <Card className="lg:col-span-2 shadow-sm border-primary/20">
-            <CardHeader className="pb-2 border-b">
-              <CardTitle className="text-base font-heading flex items-center gap-2">
-                <Layers className="h-4 w-4 text-primary" /> Acurácia do Orçamento (Variance)
-              </CardTitle>
+          <Card className="lg:col-span-2">
+            <CardHeader className="pb-2">
+              <CardTitle>Orçado x gasto</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
               {isLoading ? (
-                <div className="p-8 space-y-4">
-                  {[1, 2, 3, 4].map(i => <div key={i} className="h-8 bg-secondary/20 animate-pulse rounded" />)}
+                <div className="p-5 pt-2 space-y-4">
+                  {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-8 w-full" />)}
                 </div>
               ) : (overview?.budgetAccuracy?.length ?? 0) > 0 ? (
                 <Table>
                   <TableHeader>
-                    <TableRow className="bg-secondary/10">
-                      <TableHead className="text-[10px] font-bold uppercase">Categoria</TableHead>
-                      <TableHead className="text-[10px] font-bold uppercase text-right">Orçado</TableHead>
-                      <TableHead className="text-[10px] font-bold uppercase text-right">Gasto</TableHead>
-                      <TableHead className="text-[10px] font-bold uppercase text-right">Status</TableHead>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead>Categoria</TableHead>
+                      <TableHead className="text-right">Orçado</TableHead>
+                      <TableHead className="text-right">Gasto</TableHead>
+                      <TableHead className="text-right">Situação</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {overview!.budgetAccuracy.map((v, i) => (
                       <TableRow key={i}>
-                        <TableCell className="font-medium text-sm">{v.category}</TableCell>
-                        <TableCell className="text-right text-xs">{formatCurrency(v.budgetLimit)}</TableCell>
-                        <TableCell className="text-right text-xs font-semibold">{formatCurrency(v.actualSpent)}</TableCell>
+                        <TableCell className="text-sm font-medium text-foreground">{v.category}</TableCell>
+                        <TableCell className="num text-right text-sm text-muted-foreground">{formatCurrency(v.budgetLimit)}</TableCell>
+                        <TableCell className="num text-right text-sm text-foreground">{formatCurrency(v.actualSpent)}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex flex-col items-end gap-1">
-                            <span className={`text-[10px] font-bold ${v.isOverBudget ? 'text-negative' : 'text-positive'}`}>
+                            <span className={`num text-xs ${v.isOverBudget ? 'font-medium text-negative' : 'text-muted-foreground'}`}>
                               {v.isOverBudget
                                 ? `Excesso ${formatCurrency(Math.abs(v.remaining))}`
                                 : `Saldo ${formatCurrency(v.remaining)}`}
                             </span>
-                            <Progress value={Math.min(v.variancePercentage, 100)} className={`h-1 w-20 ${v.isOverBudget ? 'bg-negative/20' : ''}`} />
+                            <Progress value={Math.min(v.variancePercentage, 100)} className={`h-1 w-20 ${v.isOverBudget ? 'bg-negative/20 [&>div]:bg-negative' : ''}`} />
                           </div>
                         </TableCell>
                       </TableRow>
@@ -303,7 +307,7 @@ export default function Analysis() {
                   </TableBody>
                 </Table>
               ) : (
-                <div className="p-12 text-center text-muted-foreground text-sm">
+                <div className="px-5 pb-10 pt-4 text-center text-muted-foreground text-sm">
                   Nenhum orçamento definido para este período.
                 </div>
               )}
@@ -314,19 +318,14 @@ export default function Analysis() {
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
-          {/* Categories Chart */}
-          <Card className="animate-fade-in shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-              <div className="space-y-1">
-                <CardTitle className="text-base font-heading flex items-center gap-2">
-                  <PieChartIcon className="h-4 w-4 text-primary" /> Gastos por Categoria
-                </CardTitle>
-              </div>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle>Gastos por categoria</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="h-[300px] w-full">
                 {isLoading ? (
-                  <div className="h-full w-full bg-secondary/20 animate-pulse rounded-lg" />
+                  <Skeleton className="h-full w-full" />
                 ) : categoryData.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
@@ -336,17 +335,15 @@ export default function Analysis() {
                         cy="50%"
                         innerRadius={60}
                         outerRadius={80}
-                        paddingAngle={5}
+                        paddingAngle={2}
+                        stroke="hsl(var(--card))"
                         dataKey="value"
                       >
                         {categoryData.map((_entry, index) => (
-                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                          <Cell key={`cell-${index}`} fill={seriesColor(index)} />
                         ))}
                       </Pie>
-                      <Tooltip
-                        formatter={(value: number) => formatCurrency(value)}
-                        contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
-                      />
+                      <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={tooltipStyle} />
                       <Legend verticalAlign="bottom" height={36} />
                     </PieChart>
                   </ResponsiveContainer>
@@ -359,38 +356,33 @@ export default function Analysis() {
             </CardContent>
           </Card>
 
-          {/* Subcategories Chart */}
-          <Card className="animate-fade-in shadow-sm transition-all" style={{ animationDelay: '0.1s' }}>
-            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-              <div className="space-y-1">
-                <CardTitle className="text-base font-heading flex items-center gap-2">
-                  <Layers className="h-4 w-4 text-primary" /> Top Subcategorias
-                </CardTitle>
-              </div>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle>Top subcategorias</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="h-[300px] w-full">
                 {isLoading ? (
-                  <div className="h-full w-full bg-secondary/20 animate-pulse rounded-lg" />
+                  <Skeleton className="h-full w-full" />
                 ) : subCategoryData.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart layout="vertical" data={subCategoryData} margin={{ left: 40, right: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="hsl(var(--muted)/0.3)" />
+                      <CartesianGrid horizontal={false} stroke={chartTheme.grid} />
                       <XAxis type="number" hide />
                       <YAxis
                         dataKey="name"
                         type="category"
-                        tick={{ fontSize: 11 }}
+                        tick={{ ...chartTheme.tick, fill: 'hsl(var(--foreground))' }}
                         width={100}
                         axisLine={false}
                         tickLine={false}
                       />
                       <Tooltip
                         formatter={(value: number) => formatCurrency(value)}
-                        cursor={{ fill: 'hsl(var(--primary)/0.05)' }}
-                        contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                        cursor={{ fill: chartTheme.cursor }}
+                        contentStyle={tooltipStyle}
                       />
-                      <Bar dataKey="value" fill="hsl(217, 71%, 25%)" radius={[0, 4, 4, 0]} barSize={20} />
+                      <Bar dataKey="value" fill={chartTheme.series[0]} radius={[0, 4, 4, 0]} barSize={18} />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
@@ -402,30 +394,26 @@ export default function Analysis() {
             </CardContent>
           </Card>
 
-          {/* Institutions Chart */}
-          <Card className="animate-fade-in shadow-sm lg:col-span-2" style={{ animationDelay: '0.2s' }}>
-            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-              <div className="space-y-1">
-                <CardTitle className="text-base font-heading flex items-center gap-2">
-                  <Landmark className="h-4 w-4 text-primary" /> Gastos por Instituição
-                </CardTitle>
-              </div>
+          <Card className="lg:col-span-2">
+            <CardHeader className="pb-2">
+              <CardTitle>Gastos por instituição</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="h-[250px] w-full">
                 {isLoading ? (
-                  <div className="h-full w-full bg-secondary/20 animate-pulse rounded-lg" />
+                  <Skeleton className="h-full w-full" />
                 ) : institutionData.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={institutionData} margin={{ top: 20, right: 20, bottom: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--muted)/0.3)" />
-                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 12 }} />
-                      <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12 }} tickFormatter={(v) => hidden ? "" : `${(v / 1000).toFixed(1)}k`} />
+                      <CartesianGrid vertical={false} stroke={chartTheme.grid} />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={chartTheme.tick} />
+                      <YAxis axisLine={false} tickLine={false} tick={chartTheme.tick} tickFormatter={(v) => hidden ? "" : formatAxisValue(v)} />
                       <Tooltip
                         formatter={(value: number) => formatCurrency(value)}
-                        contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                        cursor={{ fill: chartTheme.cursor }}
+                        contentStyle={tooltipStyle}
                       />
-                      <Bar dataKey="value" fill="hsl(160, 84%, 39%)" radius={[4, 4, 0, 0]} barSize={40} />
+                      <Bar dataKey="value" fill={chartTheme.series[0]} radius={[4, 4, 0, 0]} barSize={36} />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (

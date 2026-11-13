@@ -2,12 +2,14 @@ import { AppLayout } from "@/components/AppLayout";
 import { OwnerBadge } from "@/components/OwnerBadge";
 import { useDataScope } from "@/hooks/useDataScope";
 import { Switch } from "@/components/ui/switch";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Stat } from "@/components/data/Stat";
+import { EmptyState } from "@/components/data/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormDialog } from "@/components/ui/form-dialog";
@@ -87,17 +89,19 @@ const emptyContributionForm = {
   contributedAt: "",
 };
 
+// O estado só ganha selo colorido quando diz algo além do esperado: o caso comum
+// ("em andamento" / "no limite") fica sem selo e com a barra na cor do acento.
 function getStatusColor(goal: Goal) {
   if (goal.status === "completed") {
-    return { bg: "bg-positive/10", text: "text-positive", bar: "bg-positive", label: "Concluída" };
+    return { variant: "positive" as const, bar: "bg-positive", label: "Concluída" };
   }
   if (goal.type === "spending_limit") {
-    if (goal.percentage >= 100) return { bg: "bg-negative/10", text: "text-negative", bar: "bg-negative", label: "Estourado" };
-    if (goal.percentage >= 80) return { bg: "bg-warning/10", text: "text-warning", bar: "bg-warning", label: "Atenção" };
-    return { bg: "bg-positive/10", text: "text-positive", bar: "bg-positive", label: "No limite" };
+    if (goal.percentage >= 100) return { variant: "negative" as const, bar: "bg-negative", label: "Estourado" };
+    if (goal.percentage >= 80) return { variant: "warning" as const, bar: "bg-warning", label: "Atenção" };
+    return { variant: null, bar: "bg-primary", label: "No limite" };
   }
-  if (goal.percentage >= 70) return { bg: "bg-positive/10", text: "text-positive", bar: "bg-positive", label: "Quase lá" };
-  return { bg: "bg-primary/10", text: "text-primary", bar: "bg-primary", label: "Em andamento" };
+  if (goal.percentage >= 70) return { variant: "positive" as const, bar: "bg-positive", label: "Quase lá" };
+  return { variant: null, bar: "bg-primary", label: "Em andamento" };
 }
 
 export default function Goals() {
@@ -239,43 +243,30 @@ export default function Goals() {
   return (
     <AppLayout title="Metas" subtitle="Defina objetivos financeiros e acompanhe o progresso">
       <div className="space-y-6">
-        <Card className="animate-fade-in">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <CardTitle className="text-base font-heading">Metas Ativas</CardTitle>
-                <p className="text-xs text-muted-foreground">Total acumulado nas metas em andamento</p>
-              </div>
-              <Button size="sm" onClick={openCreateForm} className="gap-1">
-                <Plus className="h-3 w-3" /> Nova Meta
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-8 w-40" />
-            ) : (
-              <div className="flex items-baseline gap-3">
-                <p className="text-2xl font-heading font-bold text-foreground">
-                  {formatCurrency(summary?.totalCurrentAmount ?? 0)}
-                </p>
-                <span className="text-xs text-muted-foreground">
-                  {summary?.activeCount ?? 0} ativa(s) · {summary?.completedCount ?? 0} concluída(s)
-                </span>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <Stat
+            size="hero"
+            label="Acumulado nas metas ativas"
+            value={formatCurrency(summary?.totalCurrentAmount ?? 0)}
+            hint={`${summary?.activeCount ?? 0} ativa(s) · ${summary?.completedCount ?? 0} concluída(s)`}
+            loading={loading}
+          />
+          <Button onClick={openCreateForm} className="gap-2">
+            <Plus className="h-4 w-4" /> Nova Meta
+          </Button>
+        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {loading ? (
             Array.from({ length: 3 }).map((_, i) => (
-              <Card key={i}><CardContent className="p-6"><Skeleton className="h-32 w-full" /></CardContent></Card>
+              <Card key={i}><CardContent className="p-5"><Skeleton className="h-32 w-full" /></CardContent></Card>
             ))
           ) : !goals || goals.length === 0 ? (
-            <div className="col-span-full text-center py-8 text-muted-foreground text-sm">
-              Nenhuma meta cadastrada. Clique em "Nova Meta" para começar.
-            </div>
+            <EmptyState
+              className="col-span-full"
+              title="Nenhuma meta cadastrada"
+              description='Clique em "Nova Meta" para começar.'
+            />
           ) : (
             goals.map((goal) => {
               const Icon = typeIcons[goal.type] ?? Target;
@@ -284,21 +275,19 @@ export default function Goals() {
               const readOnly = isReadOnly(goal.userId);
 
               return (
-                <Card key={goal.id} className={`animate-fade-in ${goal.status === "archived" ? "opacity-60" : ""}`}>
-                  <CardContent className="p-6">
+                <Card key={goal.id} className={goal.status === "archived" ? "opacity-60" : ""}>
+                  <CardContent className="p-5">
                     <div className="flex items-start justify-between mb-4">
                       <div className="flex items-center gap-3">
-                        <div className={`h-10 w-10 rounded-xl flex items-center justify-center ${status.bg}`}>
-                          <Icon className={`h-5 w-5 ${status.text}`} />
-                        </div>
+                        <Icon className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
                         <div>
-                          <h3 className="text-sm font-semibold text-foreground">{goal.name}</h3>
+                          <h3 className="text-sm font-medium text-foreground">{goal.name}</h3>
                           <div className="flex items-center gap-1 flex-wrap">
-                            <Badge variant="secondary" className="text-xs">{GOAL_TYPE_LABELS[goal.type]}</Badge>
-                            <Badge variant="secondary" className={`text-xs ${status.text}`}>{status.label}</Badge>
-                            {goal.status === "archived" && <Badge variant="outline" className="text-xs">Arquivada</Badge>}
+                            <Badge variant="neutral">{GOAL_TYPE_LABELS[goal.type]}</Badge>
+                            {status.variant && <Badge variant={status.variant}>{status.label}</Badge>}
+                            {goal.status === "archived" && <Badge variant="neutral">Arquivada</Badge>}
                             {canShare && !readOnly && goal.sharedWithFamily && (
-                              <Badge variant="outline" className="text-xs">Compartilhada</Badge>
+                              <Badge variant="neutral">Compartilhada</Badge>
                             )}
                             <OwnerBadge userId={goal.userId} />
                           </div>
@@ -350,11 +339,11 @@ export default function Goals() {
                     </div>
 
                     <div className="flex justify-between items-baseline mb-2">
-                      <span className="text-2xl font-heading font-bold text-foreground">{formatCurrency(goal.currentAmount)}</span>
-                      <span className="text-xs text-muted-foreground">de {formatCurrency(goal.targetAmount)}</span>
+                      <span className="num text-xl font-semibold tracking-tight text-foreground">{formatCurrency(goal.currentAmount)}</span>
+                      <span className="num text-xs text-muted-foreground">de {formatCurrency(goal.targetAmount)}</span>
                     </div>
-                    <div className="h-2 rounded-full bg-secondary overflow-hidden mb-2">
-                      <div className={`h-full rounded-full transition-all duration-700 ${status.bar}`} style={{ width: `${Math.min(Math.max(goal.percentage, 0), 100)}%` }} />
+                    <div className="h-1.5 rounded-full bg-muted overflow-hidden mb-2">
+                      <div className={`h-full rounded-full ${status.bar}`} style={{ width: `${Math.min(Math.max(goal.percentage, 0), 100)}%` }} />
                     </div>
                     <div className="flex items-center justify-between">
                       <p className="text-xs text-muted-foreground">

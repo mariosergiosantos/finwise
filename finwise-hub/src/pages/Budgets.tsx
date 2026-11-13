@@ -2,11 +2,13 @@ import { AppLayout } from "@/components/AppLayout";
 import { OwnerBadge } from "@/components/OwnerBadge";
 import { Switch } from "@/components/ui/switch";
 import { useDataScope } from "@/hooks/useDataScope";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Stat, StatRow } from "@/components/data/Stat";
+import { EmptyState } from "@/components/data/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormDialog } from "@/components/ui/form-dialog";
@@ -153,78 +155,75 @@ export default function Budgets() {
   return (
     <AppLayout title="Orçamentos" subtitle="Defina e acompanhe seus limites por categoria">
       <div className="space-y-6">
-        <Card className="animate-fade-in">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-base font-heading">Burn Rate Diário</CardTitle>
-                <p className="text-xs text-muted-foreground">Dia {dayOfMonth} de {daysInMonth} — {dailyProgress.toFixed(0)}% do mês</p>
-              </div>
-              <Button size="sm" onClick={() => setShowNew(true)} className="gap-1">
-                <Plus className="h-3 w-3" /> Novo Orçamento
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {loading ? <Skeleton className="h-4 w-full" /> : (
-              <div className="space-y-3">
-                <div className="h-3 rounded-full bg-secondary overflow-hidden">
-                  <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${dailyProgress}%` }} />
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                  <div>
-                    <p className="text-xs text-muted-foreground">Total Orçado</p>
-                    <p className="text-lg font-heading font-bold text-foreground">{formatCurrency(totalBudgeted)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Total Gasto</p>
-                    <p className="text-lg font-heading font-bold text-negative">{formatCurrency(totalSpent)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Gasto Diário Real</p>
-                    <p className="text-lg font-heading font-bold text-warning">{formatCurrency(dayOfMonth > 0 ? totalSpent / dayOfMonth : 0)}</p>
-                  </div>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <section aria-label="Resumo do mês" className="space-y-6">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <Stat
+              size="hero"
+              label="Gasto no mês"
+              value={formatCurrency(totalSpent)}
+              hint={`de ${formatCurrency(totalBudgeted)} orçados`}
+              loading={loading}
+            />
+            <Button onClick={() => setShowNew(true)} className="gap-2">
+              <Plus className="h-4 w-4" /> Novo Orçamento
+            </Button>
+          </div>
+
+          <StatRow className="border-t pt-5">
+            <Stat
+              label="Gasto diário médio"
+              value={formatCurrency(dayOfMonth > 0 ? totalSpent / dayOfMonth : 0)}
+              loading={loading}
+            />
+            <Stat
+              label="Andamento do mês"
+              value={`Dia ${dayOfMonth} de ${daysInMonth}`}
+              hint={
+                <span className="mt-1 block h-1.5 w-full overflow-hidden rounded-full bg-muted" role="presentation">
+                  <span className="block h-full rounded-full bg-muted-foreground/50" style={{ width: `${dailyProgress}%` }} />
+                </span>
+              }
+              loading={loading}
+            />
+          </StatRow>
+        </section>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {loading ? (
             Array.from({ length: 6 }).map((_, i) => (
-              <Card key={i}><CardContent className="p-6"><Skeleton className="h-32 w-full" /></CardContent></Card>
+              <Card key={i}><CardContent className="p-5"><Skeleton className="h-32 w-full" /></CardContent></Card>
             ))
           ) : budgetItems.length === 0 ? (
-            <div className="col-span-full text-center py-8 text-muted-foreground text-sm">
-              Nenhum orçamento definido. Clique em "Novo Orçamento" para começar.
-            </div>
+            <EmptyState
+              className="col-span-full"
+              title="Nenhum orçamento definido"
+              description='Clique em "Novo Orçamento" para começar.'
+            />
           ) : (
             budgetItems.map(budget => {
               const Icon = getIconForCategory(budget.category);
               const percentage = budget.limit > 0 ? Math.round((budget.spent / budget.limit) * 100) : 0;
+              // O estado só ganha cor (e selo) quando pede atenção; dentro do limite fica neutro.
               const getStatusColor = () => {
-                if (percentage >= 100) return { bg: 'bg-negative/10', text: 'text-negative', bar: 'bg-negative', label: 'Estourado' };
-                if (percentage >= 80) return { bg: 'bg-warning/10', text: 'text-warning', bar: 'bg-warning', label: 'Atenção' };
-                return { bg: 'bg-positive/10', text: 'text-positive', bar: 'bg-positive', label: 'No limite' };
+                if (percentage >= 100) return { variant: 'negative' as const, bar: 'bg-negative', label: 'Estourado' };
+                if (percentage >= 80) return { variant: 'warning' as const, bar: 'bg-warning', label: 'Atenção' };
+                return { variant: null, bar: 'bg-primary', label: 'No limite' };
               };
               const status = getStatusColor();
               const remaining = budget.limit - budget.spent;
 
               return (
-                <Card key={budget.id} className="animate-fade-in">
-                  <CardContent className="p-6">
+                <Card key={budget.id}>
+                  <CardContent className="p-5">
                     <div className="flex items-start justify-between mb-4">
                       <div className="flex items-center gap-3">
-                        <div className={`h-10 w-10 rounded-xl flex items-center justify-center ${status.bg}`}>
-                          <Icon className={`h-5 w-5 ${status.text}`} />
-                        </div>
+                        <Icon className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
                         <div>
-                          <h3 className="text-sm font-semibold text-foreground">{budget.category}</h3>
+                          <h3 className="text-sm font-medium text-foreground">{budget.category}</h3>
                           <div className="flex items-center gap-1 flex-wrap">
-                            <Badge variant="secondary" className={`text-xs ${status.text}`}>{status.label}</Badge>
+                            {status.variant && <Badge variant={status.variant}>{status.label}</Badge>}
                             {budget.ownerIds.length > 1
-                              ? <Badge variant="secondary" className="text-[10px] font-normal">Família</Badge>
+                              ? <Badge variant="neutral">Família</Badge>
                               : <OwnerBadge userId={budget.ownerIds[0]} />}
                           </div>
                         </div>
@@ -280,11 +279,11 @@ export default function Budgets() {
                     ) : (
                       <>
                         <div className="flex justify-between items-baseline mb-2">
-                          <span className="text-2xl font-heading font-bold text-foreground">{formatCurrency(budget.spent)}</span>
-                          <span className="text-xs text-muted-foreground">de {formatCurrency(budget.limit)}</span>
+                          <span className="num text-xl font-semibold tracking-tight text-foreground">{formatCurrency(budget.spent)}</span>
+                          <span className="num text-xs text-muted-foreground">de {formatCurrency(budget.limit)}</span>
                         </div>
-                        <div className="h-2 rounded-full bg-secondary overflow-hidden mb-2">
-                          <div className={`h-full rounded-full transition-all duration-700 ${status.bar}`} style={{ width: `${Math.min(percentage, 100)}%` }} />
+                        <div className="h-1.5 rounded-full bg-muted overflow-hidden mb-2">
+                          <div className={`h-full rounded-full ${status.bar}`} style={{ width: `${Math.min(percentage, 100)}%` }} />
                         </div>
                         <p className="text-xs text-muted-foreground">
                           {remaining >= 0 ? `Restam ${formatCurrency(remaining)}` : `Excedido em ${formatCurrency(Math.abs(remaining))}`}

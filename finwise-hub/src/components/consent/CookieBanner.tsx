@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Cookie } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useConsent } from "@/hooks/useConsent";
 import { CookiePreferencesDialog } from "./CookiePreferencesDialog";
@@ -16,13 +15,10 @@ export function CookieBanner() {
           role="dialog"
           aria-live="polite"
           aria-label="Aviso de cookies"
-          className="fixed inset-x-0 bottom-0 z-50 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 shadow-lg"
+          className="fixed inset-x-0 bottom-0 z-50 border-t bg-background"
         >
           <div className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 md:flex-row md:items-center md:justify-between md:px-6">
             <div className="flex items-start gap-3">
-              <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 md:flex">
-                <Cookie className="h-4 w-4 text-primary" />
-              </div>
               <p className="text-sm text-muted-foreground">
                 Usamos cookies essenciais para o funcionamento da plataforma e, com seu consentimento, cookies
                 opcionais para personalização e métricas. Veja a{" "}

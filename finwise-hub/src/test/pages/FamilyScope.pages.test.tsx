@@ -104,7 +104,7 @@ describe("Visão familiar — Contas", () => {
 
     expect(screen.getByText("Parceira")).toBeInTheDocument();
     expect(screen.getByText("Compartilhada")).toBeInTheDocument();
-    const partnerCard = screen.getByText("Conta da casa").closest(".animate-fade-in") as HTMLElement;
+    const partnerCard = screen.getByText("Conta da casa").closest("[data-account-id]") as HTMLElement;
     expect(partnerCard.querySelectorAll("button")).toHaveLength(0);
   });
 

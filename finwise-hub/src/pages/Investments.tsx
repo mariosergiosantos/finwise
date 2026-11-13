@@ -31,13 +31,16 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import { TrendingUp, TrendingDown, Plus, Trash2, Wallet, Building2, Percent, Pencil } from "lucide-react";
+import { Plus, Trash2, Building2, Pencil } from "lucide-react";
 import { useState } from "react";
 import { InstitutionNameInput } from "@/components/institutions/InstitutionNameInput";
 import { useAuth } from "@/hooks/useAuth";
 import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary, type Investment } from "@/hooks/useInvestments";
 import { useToast } from "@/hooks/use-toast";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from "recharts";
+import { Stat, StatRow } from "@/components/data/Stat";
+import { EmptyState } from "@/components/data/EmptyState";
+import { seriesColor } from "@/lib/chart-theme";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { isUpgradeRequiredError } from "@/lib/plan-gate";
@@ -185,15 +188,6 @@ export default function Investments() {
 
   const getTypeLabel = (type: string) => investmentTypes.find(t => t.value === type)?.label || type;
   const getStatusLabel = (status: string) => statusOptions.find(s => s.value === status)?.label || status;
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'active': return 'bg-positive/10 text-positive';
-      case 'redeemed': return 'bg-primary/10 text-primary';
-      case 'matured': return 'bg-muted text-muted-foreground';
-      default: return 'bg-secondary';
-    }
-  };
-
   const getTypeChartData = () => {
     if (!summary?.byType) return [];
     return Object.entries(summary.byType).map(([key, value]) => ({
@@ -209,8 +203,6 @@ export default function Investments() {
       value: value.current,
     })).sort((a, b) => b.value - a.value);
   };
-
-  const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316', '#64748b'];
 
   // Patrimônio é do plano pago: o wealth-service responde 402 para o FREE. Sem isto a
   // tela mostrava a carteira zerada como se o usuário não tivesse investimentos.
@@ -230,98 +222,60 @@ export default function Investments() {
   return (
     <AppLayout title="Investimentos" subtitle="Gerencie seus investimentos e acompanhe a evolução">
       <div className="space-y-6">
-        { }
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4"
-        >
-          <Card className="animate-fade-in"
-          >
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-medium text-muted-foreground">Total Investido</span>
-                <Wallet className="h-4 w-4 text-muted-foreground" />
-              </div>
-              {loading ? <Skeleton className="h-7 w-32 mt-1" /> : <p className="text-2xl font-heading font-bold">{formatCurrency(summary?.totalInvested ?? 0)}</p>}
-            </CardContent>
-          </Card>
-
-          <Card className="animate-fade-in" style={{ animationDelay: '0.1s' }}>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-medium text-muted-foreground">Valor Atual</span>
-                <Building2 className="h-4 w-4 text-muted-foreground" />
-              </div>
-              {loading ? <Skeleton className="h-7 w-32 mt-1" /> : <p className="text-2xl font-heading font-bold">{formatCurrency(summary?.totalCurrentValue ?? 0)}</p>}
-            </CardContent>
-          </Card>
-
-          <Card className="animate-fade-in" style={{ animationDelay: '0.2s' }}>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-medium text-muted-foreground">Rendimento</span>
-                {(summary?.totalReturns ?? 0) >= 0 ? (
-                  <TrendingUp className="h-4 w-4 text-positive" />
-                ) : (
-                  <TrendingDown className="h-4 w-4 text-negative" />
-                )}
-              </div>
-              {loading ? <Skeleton className="h-7 w-32 mt-1" /> : (
-                <div className="flex items-baseline gap-2">
-                  <p className={`text-2xl font-heading font-bold ${(summary?.totalReturns ?? 0) >= 0 ? 'text-positive' : 'text-negative'}`}>
-                    {formatCurrency(summary?.totalReturns ?? 0)}
-                  </p>
-                  {summary && summary.totalInvested > 0 && (
-                    <span className="text-xs text-muted-foreground">({summary.returnPercentage.toFixed(2)}%)</span>
-                  )}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="animate-fade-in" style={{ animationDelay: '0.3s' }}>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-medium text-muted-foreground">Ativos</span>
-                <Percent className="h-4 w-4 text-muted-foreground" />
-              </div>
-              {loading ? <Skeleton className="h-7 w-16 mt-1" /> : <p className="text-2xl font-heading font-bold">{summary?.count ?? 0}</p>}
-            </CardContent>
-          </Card>
-        </div>
+        <section aria-label="Resumo da carteira" className="space-y-6">
+          <Stat
+            size="hero"
+            label="Valor atual da carteira"
+            value={formatCurrency(summary?.totalCurrentValue ?? 0)}
+            hint={`${summary?.count ?? 0} ativo(s)`}
+            loading={loading}
+          />
+          <StatRow className="border-t pt-5">
+            <Stat label="Total investido" value={formatCurrency(summary?.totalInvested ?? 0)} loading={loading} />
+            <Stat
+              label="Rendimento"
+              value={formatCurrency(summary?.totalReturns ?? 0)}
+              tone={(summary?.totalReturns ?? 0) >= 0 ? 'positive' : 'negative'}
+              hint={summary && summary.totalInvested > 0 ? `${summary.returnPercentage.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}% sobre o investido` : undefined}
+              loading={loading}
+            />
+          </StatRow>
+        </section>
 
         {summary && summary.totalCurrentValue > 0 && (
           <div className="grid gap-4 md:grid-cols-2">
-            <Card className="animate-fade-in" style={{ animationDelay: '0.4s' }}>
+            <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-base font-heading">Alocação por Instituição</CardTitle>
+                <CardTitle>Alocação por instituição</CardTitle>
               </CardHeader>
               <CardContent className="h-[280px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie data={getInstitutionChartData()} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
+                    <Pie data={getInstitutionChartData()} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={2} stroke="hsl(var(--card))" dataKey="value">
                       {getInstitutionChartData().map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                        <Cell key={`cell-${index}`} fill={seriesColor(index)} />
                       ))}
                     </Pie>
-                    <Tooltip formatter={(value: number) => formatCurrency(value)} />
+                    <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '6px', fontSize: '12px' }} />
                     <Legend />
                   </PieChart>
                 </ResponsiveContainer>
               </CardContent>
             </Card>
 
-            <Card className="animate-fade-in" style={{ animationDelay: '0.5s' }}>
+            <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-base font-heading">Alocação por Tipo</CardTitle>
+                <CardTitle>Alocação por tipo</CardTitle>
               </CardHeader>
               <CardContent className="h-[280px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie data={getTypeChartData()} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
+                    <Pie data={getTypeChartData()} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={2} stroke="hsl(var(--card))" dataKey="value">
                       {getTypeChartData().map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                        <Cell key={`cell-${index}`} fill={seriesColor(index)} />
                       ))}
                     </Pie>
-                    <Tooltip formatter={(value: number) => formatCurrency(value)} />
+                    <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '6px', fontSize: '12px' }} />
                     <Legend />
                   </PieChart>
                 </ResponsiveContainer>
@@ -333,7 +287,7 @@ export default function Investments() {
         <Card>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-heading">Meus Investimentos</CardTitle>
+              <CardTitle>Meus investimentos</CardTitle>
               <div className="flex items-center gap-3">
                 <Button size="sm" onClick={() => { resetForm(); setShowNew(true); }} className="gap-1">
                   <Plus className="h-3 w-3" /> Novo Investimento
@@ -349,30 +303,29 @@ export default function Investments() {
                 ))}
               </div>
             ) : !investments || investments.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">
-                <p>Nenhum investimento cadastrado</p>
-                <Button className="mt-4" onClick={() => setShowNew(true)}>
-                  Adicionar primeiro investimento
-                </Button>
-              </div>
+              <EmptyState
+                title="Nenhum investimento cadastrado"
+                description="Cadastre seus investimentos para acompanhar rendimento e alocação."
+                action={<Button onClick={() => setShowNew(true)}>Adicionar primeiro investimento</Button>}
+              />
             ) : (
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-2">
+              <div className="divide-y">
                 {investments.map((inv) => {
                   const returns = (inv.currentValue || inv.amount) - inv.amount;
                   const returnPct = inv.amount > 0 ? (returns / inv.amount) * 100 : 0;
                   return (
-                    <Card key={inv.id} className="border">
-                      <CardContent className="p-4">
+                    <div key={inv.id} className="py-5 first:pt-0 last:pb-0">
+                      <div>
                         <div className="flex items-start justify-between mb-2">
                           <div>
-                            <h3 className="font-semibold text-foreground">{inv.name}</h3>
+                            <h3 className="text-sm font-medium text-foreground">{inv.name}</h3>
                             <div className="flex items-center gap-2 mt-1">
-                              <Badge variant="secondary" className="text-xs">{getTypeLabel(inv.type)}</Badge>
-                              <Badge variant="outline" className={`text-xs ${getStatusColor(inv.status)}`}>
-                                {getStatusLabel(inv.status)}
-                              </Badge>
+                              <Badge variant="neutral">{getTypeLabel(inv.type)}</Badge>
+                              {inv.status !== 'active' && (
+                                <Badge variant="neutral">{getStatusLabel(inv.status)}</Badge>
+                              )}
                               {canShare && !isReadOnly(inv.userId) && inv.sharedWithFamily && (
-                                <Badge variant="outline" className="text-xs">Compartilhado</Badge>
+                                <Badge variant="neutral">Compartilhado</Badge>
                               )}
                               <OwnerBadge userId={inv.userId} />
                             </div>
@@ -411,35 +364,35 @@ export default function Investments() {
                         <div className="grid grid-cols-3 gap-4 mt-4">
                           <div>
                             <p className="text-xs text-muted-foreground">Investido</p>
-                            <p className="font-semibold">{formatCurrency(inv.amount)}</p>
+                            <p className="num text-sm text-foreground">{formatCurrency(inv.amount)}</p>
                           </div>
                           <div>
                             <p className="text-xs text-muted-foreground">Atual</p>
-                            <p className="font-semibold">{formatCurrency(inv.currentValue || inv.amount)}</p>
+                            <p className="num text-sm font-medium text-foreground">{formatCurrency(inv.currentValue || inv.amount)}</p>
                           </div>
                           <div>
                             <p className="text-xs text-muted-foreground">Rendimento</p>
-                            <p className={`font-semibold ${returns >= 0 ? 'text-positive' : 'text-negative'}`}>
+                            <p className={`num text-sm ${returns >= 0 ? 'text-positive' : 'text-negative'}`}>
                               {returns >= 0 ? '+' : ''}{formatCurrency(returns)} ({returnPct.toFixed(1)}%)
                             </p>
                           </div>
                         </div>
 
                         {inv.institution && (
-                          <p className="text-xs text-muted-foreground mt-2">
+                          <p className="text-xs text-muted-foreground mt-3">
                             <Building2 className="h-3 w-3 inline mr-1" />
                             {inv.institution}
                           </p>
                         )}
-                      </CardContent>
-                    </Card>
+                      </div>
+                    </div>
                   );
                 })}
               </div>
             )}
 
             {meta && meta.total > 0 && (
-              <div className="pt-4 mt-4 border-t border-secondary/30 flex items-center justify-between">
+              <div className="pt-4 mt-4 border-t flex items-center justify-between">
                 <div className="flex items-center gap-4">
                   <p className="text-sm text-muted-foreground hidden sm:block">
                     Mostrando {((meta.page - 1) * meta.limit) + 1} a {Math.min(meta.page * meta.limit, meta.total)} de {meta.total}

@@ -142,7 +142,7 @@ export default function Settings() {
                         className="h-20 w-20 rounded-full object-cover border-2 border-border"
                       />
                     ) : (
-                      <div className="h-20 w-20 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-2xl font-semibold border-2 border-border">
+                      <div className="h-20 w-20 rounded-full bg-muted flex items-center justify-center text-foreground text-2xl font-semibold border-border">
                         {initials}
                       </div>
                     )}

@@ -168,7 +168,7 @@ export function BankConnectionsPanel() {
   if (!enabled) return null;
 
   return (
-    <Card className="animate-fade-in">
+    <Card>
       <CardHeader>
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div>

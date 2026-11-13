@@ -8,6 +8,6 @@
 export function toSmsText(value: string): string {
   return value
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[  ]/g, ' ');
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u00a0\u202f]/g, ' ');
 }

@@ -12,6 +12,7 @@ describe('openFinanceReconnectTemplate', () => {
 
   it('explica o que a pessoa precisa fazer', () => {
     expect(rendered.text).toMatch(/reconecte/i);
+    expect(rendered.text).toContain('transações');
   });
 
   it('escapa o nome no HTML', () => {

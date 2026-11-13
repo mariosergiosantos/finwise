@@ -4,7 +4,7 @@ describe('familyInviteShortTemplate', () => {
   it('renders a short body with the owner name', () => {
     const result = familyInviteShortTemplate({ ownerName: 'Ana' });
 
-    expect(result.body).toContain('Ana convidou voce');
+    expect(result.body).toContain('Ana convidou você');
     expect(result.body).not.toContain('<');
   });
 });

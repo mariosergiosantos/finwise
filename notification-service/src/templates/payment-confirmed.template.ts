@@ -1,4 +1,6 @@
-import { renderLayout } from './layout';
+import { formatDate, formatMoney } from './email/format';
+import { safeHttpsUrl } from './email/links';
+import { paragraph, renderEmail } from './layout';
 import type { EmailTemplate } from './types';
 
 export type PaymentConfirmedTemplateData = {
@@ -8,26 +10,19 @@ export type PaymentConfirmedTemplateData = {
   hostedInvoiceUrl: string | null;
 };
 
-function formatAmount(amount: number, currency: string): string {
-  return `${currency} ${amount.toFixed(2)}`;
-}
-
 export const paymentConfirmedTemplate: EmailTemplate<PaymentConfirmedTemplateData> = (data) => {
   const subject = 'Pagamento confirmado — FinWise';
-  const formattedAmount = formatAmount(data.amount, data.currency);
-  const linkHtml = data.hostedInvoiceUrl
-    ? `<p><a href="${data.hostedInvoiceUrl}" style="color:#0F62FE;">Ver recibo completo</a></p>`
-    : '';
 
-  const html = renderLayout(
-    subject,
-    `<p>Recebemos seu pagamento de <strong>${formattedAmount}</strong>.</p>
-     <p>Seu acesso está garantido até ${data.periodEnd}.</p>
-     ${linkHtml}`,
-  );
-
-  const text = `Recebemos seu pagamento de ${formattedAmount}. Seu acesso está garantido até ${data.periodEnd}.`
-    + (data.hostedInvoiceUrl ? `\nRecibo: ${data.hostedInvoiceUrl}` : '');
+  const { html, text } = renderEmail({
+    preheader: 'Recebemos o seu pagamento. Seu acesso está garantido.',
+    title: 'Pagamento confirmado',
+    blocks: [
+      paragraph('Recebemos seu pagamento. Seu acesso está garantido até ', { strong: formatDate(data.periodEnd) }, '.'),
+    ],
+    highlight: { label: 'Valor pago', value: formatMoney(data.amount, data.currency) },
+    // O recibo e hospedado fora; so aceitamos https para nao abrir javascript: ou http: no href.
+    cta: { label: 'Ver recibo completo', url: safeHttpsUrl(data.hostedInvoiceUrl) },
+  });
 
   return { subject, html, text };
 };

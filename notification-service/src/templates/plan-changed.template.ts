@@ -1,4 +1,5 @@
-import { renderLayout } from './layout';
+import { formatDate } from './email/format';
+import { paragraph, renderEmail } from './layout';
 import type { EmailTemplate } from './types';
 
 export type PlanChangedTemplateData = {
@@ -13,16 +14,25 @@ export const planChangedTemplate: EmailTemplate<PlanChangedTemplateData> = (data
 
   const directionMessage =
     data.direction === 'upgrade'
-      ? 'Aproveite os novos recursos disponiveis no seu plano!'
+      ? 'Aproveite os novos recursos disponíveis no seu plano!'
       : 'Alguns recursos do plano anterior podem ter sido desabilitados.';
 
-  const html = renderLayout(
-    subject,
-    `<p>Seu plano mudou de <strong>${data.previousPlanName}</strong> para <strong>${data.newPlanName}</strong> em ${data.effectiveDate}.</p>
-     <p>${directionMessage}</p>`,
-  );
-
-  const text = `Seu plano mudou de ${data.previousPlanName} para ${data.newPlanName} em ${data.effectiveDate}.\n${directionMessage}`;
+  const { html, text } = renderEmail({
+    preheader: `Seu plano mudou de ${data.previousPlanName} para ${data.newPlanName}.`,
+    title: 'Seu plano foi atualizado',
+    blocks: [
+      paragraph(
+        'Seu plano mudou de ',
+        { strong: data.previousPlanName },
+        ' para ',
+        { strong: data.newPlanName },
+        ` em ${formatDate(data.effectiveDate)}.`,
+      ),
+      paragraph(directionMessage),
+    ],
+    highlight: { label: 'Novo plano', value: data.newPlanName },
+    cta: { label: 'Ver meu plano', path: '/settings?tab=plan', fallback: ['Veja os detalhes em Configurações > Plano no FinWise.'] },
+  });
 
   return { subject, html, text };
 };

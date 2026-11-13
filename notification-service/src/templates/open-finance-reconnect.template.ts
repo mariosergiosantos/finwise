@@ -1,5 +1,4 @@
-import { renderLayout } from './layout';
-import { escapeHtml } from './family-invite.template';
+import { paragraph, renderEmail } from './layout';
 import type { EmailTemplate } from './types';
 
 export type OpenFinanceReconnectTemplateData = {
@@ -9,13 +8,15 @@ export type OpenFinanceReconnectTemplateData = {
 export const openFinanceReconnectTemplate: EmailTemplate<OpenFinanceReconnectTemplateData> = (data) => {
   const subject = `Reconecte ${data.institution} no FinWise`;
 
-  const html = renderLayout(
-    escapeHtml(subject),
-    `<p>A conexao com <strong>${escapeHtml(data.institution)}</strong> parou de atualizar.</p>
-     <p>Entre no FinWise, abra Contas e reconecte para manter saldos e transacoes em dia.</p>`,
-  );
-
-  const text = `A conexao com ${data.institution} parou de atualizar. Entre no FinWise, abra Contas e reconecte para manter saldos e transacoes em dia.`;
+  const { html, text } = renderEmail({
+    preheader: 'A conexão parou de atualizar. Reconecte para manter saldos e transações em dia.',
+    title: subject,
+    blocks: [
+      paragraph('A conexão com ', { strong: data.institution }, ' parou de atualizar.'),
+      paragraph('Reconecte para manter saldos e transações em dia.'),
+    ],
+    cta: { label: 'Reconectar', path: '/accounts', fallback: ['Entre no FinWise, abra Contas e reconecte.'] },
+  });
 
   return { subject, html, text };
 };

@@ -1,4 +1,5 @@
-import { renderLayout } from './layout';
+import { formatMoney } from './email/format';
+import { paragraph, renderEmail } from './layout';
 import type { EmailTemplate } from './types';
 
 export type GoalReachedTemplateData = {
@@ -6,20 +7,16 @@ export type GoalReachedTemplateData = {
   targetAmount: number;
 };
 
-function formatCurrency(value: number): string {
-  return value.toFixed(2).replace('.', ',');
-}
-
 export const goalReachedTemplate: EmailTemplate<GoalReachedTemplateData> = (data) => {
   const subject = `Meta "${data.goalName}" atingida!`;
 
-  const html = renderLayout(
-    subject,
-    `<p>Parabens! Voce atingiu sua meta <strong>${data.goalName}</strong>.</p>
-     <p>Valor alvo: <strong>R$ ${formatCurrency(data.targetAmount)}</strong>.</p>`,
-  );
-
-  const text = `Parabens! Voce atingiu sua meta ${data.goalName}.\nValor alvo: R$ ${formatCurrency(data.targetAmount)}.`;
+  const { html, text } = renderEmail({
+    preheader: `Parabéns! Você atingiu a meta ${data.goalName}.`,
+    title: subject,
+    blocks: [paragraph('Parabéns! Você atingiu sua meta ', { strong: data.goalName }, '.')],
+    highlight: { label: 'Valor alvo', value: formatMoney(data.targetAmount), tone: 'positive' },
+    cta: { label: 'Ver metas', path: '/goals', fallback: ['Abra Metas no FinWise para definir o próximo objetivo.'] },
+  });
 
   return { subject, html, text };
 };

@@ -38,6 +38,35 @@ describe('EmailNotificationProvider', () => {
     expect(result).toEqual({ provider: 'smtp', messageId: 'smtp-message-id' });
   });
 
+  it('anexa o logo inline (cid) quando o HTML do template o referencia', async () => {
+    const provider = new EmailNotificationProvider();
+
+    await provider.send({
+      id: 'n-logo',
+      channel: 'EMAIL',
+      recipient: 'user@test.com',
+      subject: 'x',
+      body: 'x',
+      templateKey: 'welcome',
+      templateData: { displayName: 'Maria', email: 'maria@test.com' },
+    });
+
+    const sent = sendMail.mock.calls[0][0] as { html: string; attachments: Array<Record<string, unknown>> };
+    expect(sent.html).toContain('src="cid:finwise-logo"');
+    expect(sent.attachments).toHaveLength(1);
+    expect(sent.attachments[0]).toMatchObject({ cid: 'finwise-logo', contentType: 'image/png', contentDisposition: 'inline' });
+    // PNG de verdade (assinatura 89 50 4E 47), nao um base64 truncado.
+    expect((sent.attachments[0].content as Buffer).subarray(0, 4).toString('hex')).toBe('89504e47');
+  });
+
+  it('nao anexa nada quando o e-mail e texto cru, sem template', async () => {
+    const provider = new EmailNotificationProvider();
+
+    await provider.send({ id: 'n-raw', channel: 'EMAIL', recipient: 'user@test.com', subject: 'S', body: 'B' });
+
+    expect(sendMail.mock.calls[0][0]).not.toHaveProperty('attachments');
+  });
+
   it('renders html and text from a known templateKey, ignoring raw subject/body', async () => {
     const provider = new EmailNotificationProvider();
 

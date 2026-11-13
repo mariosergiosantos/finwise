@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useAuditLog, type AuditLogParams } from "@/hooks/useAuditLog";
 import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { ListSkeleton } from "@/components/data/ListSkeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,10 +25,10 @@ export default function AuditLogPage() {
   };
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <h1 className="text-2xl font-heading font-semibold">Auditoria</h1>
+    <div className="space-y-6">
+      <PageHeader title="Auditoria" />
 
-      <div className="flex flex-wrap gap-3 items-end p-4 border border-border rounded-lg bg-card">
+      <div className="flex flex-wrap gap-3 items-end">
         <div className="space-y-1 min-w-[160px]">
           <Label className="text-xs">Ação</Label>
           <Input
@@ -66,7 +68,7 @@ export default function AuditLogPage() {
       </div>
 
       {isLoading ? (
-        <p className="text-muted-foreground text-sm">Carregando...</p>
+        <ListSkeleton />
       ) : (
         <>
           <Table>
@@ -84,7 +86,7 @@ export default function AuditLogPage() {
               {data?.data?.map(entry => (
                 <TableRow key={entry.id} className="cursor-pointer" onClick={() => setExpandedEntry(entry)}>
                   <TableCell>
-                    <Badge variant="outline" className="font-mono text-xs">{entry.action}</Badge>
+                    <Badge variant="neutral" className="font-mono">{entry.action}</Badge>
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {entry.targetType} {entry.targetId ? `#${entry.targetId.slice(0, 8)}` : ""}
@@ -98,7 +100,7 @@ export default function AuditLogPage() {
                   <TableCell className="text-xs text-muted-foreground">
                     {new Date(entry.createdAt).toLocaleString("pt-BR")}
                   </TableCell>
-                  <TableCell className="text-xs text-accent">
+                  <TableCell className="text-xs text-muted-foreground">
                     {entry.payload ? "ver payload" : ""}
                   </TableCell>
                 </TableRow>

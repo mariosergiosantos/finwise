@@ -10,7 +10,7 @@ export default function PrivacyPolicy() {
     >
       <h2>1. Quem somos</h2>
       <p>
-        O FinIntelligence (&quot;FinWise Hub&quot;) é uma plataforma de gestão financeira pessoal operada por{" "}
+        O FinWise é uma plataforma de gestão financeira pessoal operada por{" "}
         <strong>[REVISAR COM JURÍDICO — razão social]</strong>, inscrita no CNPJ{" "}
         <strong>[REVISAR COM JURÍDICO — CNPJ]</strong>, com sede em{" "}
         <strong>[REVISAR COM JURÍDICO — endereço completo]</strong>. Atuamos como{" "}

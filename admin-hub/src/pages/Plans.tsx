@@ -6,6 +6,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { usePlans, useCreatePlan, useUpdatePlan, useTogglePlanStatus, type Plan } from "@/hooks/usePlans";
 import { RoleGate } from "@/components/layout/RoleGate";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { ListSkeleton } from "@/components/data/ListSkeleton";
+import { EmptyState } from "@/components/data/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -217,18 +220,17 @@ export default function PlansPage() {
   };
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-heading font-semibold">Planos</h1>
-        <RoleGate roles={["SUPERADMIN"]}>
+    <div className="space-y-6">
+      <PageHeader title="Planos" actions={<RoleGate roles={["SUPERADMIN"]}>
           <Button onClick={() => { setEditPlan(undefined); setDialogOpen(true); }} size="sm" className="gap-2">
             <Plus size={16} /> Novo Plano
           </Button>
-        </RoleGate>
-      </div>
+        </RoleGate>} />
 
       {isLoading ? (
-        <p className="text-muted-foreground text-sm">Carregando...</p>
+        <ListSkeleton />
+      ) : plans?.length === 0 ? (
+        <EmptyState title="Nenhum plano cadastrado" description="Crie o primeiro plano para disponibilizá-lo aos usuários." />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {plans?.map(plan => (
@@ -255,8 +257,8 @@ function PlanCard({ plan, onEdit, onToggle }: { plan: Plan; onEdit: () => void; 
     <Card>
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between">
-          <CardTitle className="text-base">{plan.name}</CardTitle>
-          <Badge variant={plan.isActive ? "default" : "secondary"}>
+          <CardTitle>{plan.name}</CardTitle>
+          <Badge variant={plan.isActive ? "positive" : "neutral"}>
             {plan.isActive ? "Ativo" : "Inativo"}
           </Badge>
         </div>
@@ -264,11 +266,11 @@ function PlanCard({ plan, onEdit, onToggle }: { plan: Plan; onEdit: () => void; 
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-2xl font-heading font-bold">
-          {plan.price === 0 ? "Grátis" : `R$ ${plan.price.toFixed(2)}`}
+          {plan.price === 0 ? "Grátis" : plan.price.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
         </p>
         {plan.description && <p className="text-sm text-muted-foreground">{plan.description}</p>}
         <p className="text-xs text-muted-foreground">{plan.features.length} feature(s)</p>
-        <div className="flex gap-2 pt-1">
+        <div className="flex items-center gap-2 pt-1">
           <RoleGate roles={["SUPERADMIN"]}>
             <Button variant="outline" size="sm" onClick={onEdit} className="gap-1">
               <Pencil size={13} /> Editar

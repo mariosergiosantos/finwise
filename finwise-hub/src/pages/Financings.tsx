@@ -32,7 +32,9 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import { Home, Car, GraduationCap, User, CircleDollarSign, Plus, Trash2, Building2, Calendar, CheckCircle } from "lucide-react";
+import { Home, Car, GraduationCap, User, CircleDollarSign, Plus, Trash2, Building2 } from "lucide-react";
+import { Stat, StatRow } from "@/components/data/Stat";
+import { EmptyState } from "@/components/data/EmptyState";
 import { useState } from "react";
 import { InstitutionNameInput } from "@/components/institutions/InstitutionNameInput";
 import { useAuth } from "@/hooks/useAuth";
@@ -66,15 +68,6 @@ function getTypeLabel(type: string) {
 
 function getStatusLabel(status: string) {
   return statusOptions.find(s => s.value === status)?.label || status;
-}
-
-function getStatusColor(status: string) {
-  switch (status) {
-    case 'active': return 'bg-warning/10 text-warning';
-    case 'paid_off': return 'bg-positive/10 text-positive';
-    case 'cancelled': return 'bg-muted text-muted-foreground';
-    default: return 'bg-secondary';
-  }
 }
 
 export default function Financings() {
@@ -201,56 +194,25 @@ export default function Financings() {
   return (
     <AppLayout title="Financiamentos" subtitle="Gerencie suas dívidas e acompanhe o progresso">
       <div className="space-y-6">
-        { }
-
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <Card className="animate-fade-in">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-medium text-muted-foreground">Dívida Total</span>
-                <CircleDollarSign className="h-4 w-4 text-negative" />
-              </div>
-              {loading ? <Skeleton className="h-7 w-32 mt-1" /> : <p className="text-2xl font-heading font-bold text-negative">{formatCurrency(summary?.totalDebt ?? 0)}</p>}
-            </CardContent>
-          </Card>
-
-          <Card className="animate-fade-in" style={{ animationDelay: '0.1s' }}>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-medium text-muted-foreground">Parcela Mensal</span>
-                <Calendar className="h-4 w-4 text-muted-foreground" />
-              </div>
-              {loading ? <Skeleton className="h-7 w-32 mt-1" /> : <p className="text-2xl font-heading font-bold">{formatCurrency(summary?.totalMonthlyPayment ?? 0)}</p>}
-            </CardContent>
-          </Card>
-
-          <Card className="animate-fade-in" style={{ animationDelay: '0.2s' }}>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-medium text-muted-foreground">Total Pago</span>
-                <CheckCircle className="h-4 w-4 text-positive" />
-              </div>
-              {loading ? <Skeleton className="h-7 w-32 mt-1" /> : <p className="text-2xl font-heading font-bold text-positive">{formatCurrency(summary?.totalPaid ?? 0)}</p>}
-            </CardContent>
-          </Card>
-
-          <Card className="animate-fade-in" style={{ animationDelay: '0.3s' }}>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-medium text-muted-foreground">Parcelas Restantes</span>
-                <User className="h-4 w-4 text-muted-foreground" />
-              </div>
-              {loading ? <Skeleton className="h-7 w-16 mt-1" /> : <p className="text-2xl font-heading font-bold">{summary?.totalInstallmentsRemaining ?? 0}</p>}
-            </CardContent>
-          </Card>
-        </div>
-
-        { }
+        <section aria-label="Resumo das dívidas" className="space-y-6">
+          <Stat
+            size="hero"
+            label="Dívida total"
+            value={formatCurrency(summary?.totalDebt ?? 0)}
+            hint="Saldo devedor de todos os financiamentos"
+            loading={loading}
+          />
+          <StatRow className="border-t pt-5">
+            <Stat label="Parcela mensal" value={formatCurrency(summary?.totalMonthlyPayment ?? 0)} loading={loading} />
+            <Stat label="Total pago" value={formatCurrency(summary?.totalPaid ?? 0)} loading={loading} />
+            <Stat label="Parcelas restantes" value={summary?.totalInstallmentsRemaining ?? 0} loading={loading} />
+          </StatRow>
+        </section>
 
         <Card>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-heading">Meus Financiamentos</CardTitle>
+              <CardTitle>Meus financiamentos</CardTitle>
               <div className="flex items-center gap-3">
                 <Button size="sm" onClick={() => setShowNew(true)} className="gap-1">
                   <Plus className="h-3 w-3" /> Novo Financiamento
@@ -266,36 +228,35 @@ export default function Financings() {
                 ))}
               </div>
             ) : !financings || financings.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">
-                <p>Nenhum financiamento cadastrado</p>
-                <Button className="mt-4" onClick={() => setShowNew(true)}>
-                  Adicionar primeiro financiamento
-                </Button>
-              </div>
+              <EmptyState
+                title="Nenhum financiamento cadastrado"
+                description="Cadastre seus financiamentos para acompanhar parcelas e saldo devedor."
+                action={<Button onClick={() => setShowNew(true)}>Adicionar primeiro financiamento</Button>}
+              />
             ) : (
-              <div className="space-y-3">
+              <div className="divide-y">
                 {financings.map((fin) => {
                   const progress = fin.installments_total > 0
                     ? (fin.installments_paid / fin.installments_total) * 100
                     : 0;
                   const TypeIcon = getTypeIcon(fin.type);
                   return (
-                    <Card key={fin.id} className="border">
-                      <CardContent className="p-4">
+                    <div key={fin.id} className="py-5 first:pt-0 last:pb-0">
+                      <div>
                         <div className="flex items-start justify-between mb-2">
                           <div className="flex items-center gap-3">
-                            <div className="h-10 w-10 rounded-lg bg-secondary flex items-center justify-center">
-                              <TypeIcon className="h-5 w-5" />
-                            </div>
+                            <TypeIcon className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
                             <div>
-                              <h3 className="font-semibold text-foreground">{fin.name}</h3>
+                              <h3 className="text-sm font-medium text-foreground">{fin.name}</h3>
                               <div className="flex items-center gap-2 mt-1">
-                                <Badge variant="secondary" className="text-xs">{getTypeLabel(fin.type)}</Badge>
-                                <Badge variant="outline" className={`text-xs ${getStatusColor(fin.status)}`}>
-                                  {getStatusLabel(fin.status)}
-                                </Badge>
+                                <Badge variant="neutral">{getTypeLabel(fin.type)}</Badge>
+                                {fin.status !== 'active' && (
+                                  <Badge variant={fin.status === 'paid_off' ? 'positive' : 'neutral'}>
+                                    {getStatusLabel(fin.status)}
+                                  </Badge>
+                                )}
                                 {canShare && !isReadOnly(fin.userId) && fin.sharedWithFamily && (
-                                  <Badge variant="outline" className="text-xs">Compartilhado</Badge>
+                                  <Badge variant="neutral">Compartilhado</Badge>
                                 )}
                                 <OwnerBadge userId={fin.userId} />
                               </div>
@@ -344,39 +305,39 @@ export default function Financings() {
                             <span>{fin.installments_paid} de {fin.installments_total} parcelas</span>
                             <span>{progress.toFixed(0)}%</span>
                           </div>
-                          <Progress value={progress} className="h-2" />
+                          <Progress value={progress} className="h-1.5" />
                         </div>
 
                         <div className="grid grid-cols-3 gap-4">
                           <div>
-                            <p className="text-xs text-muted-foreground">Valor Total</p>
-                            <p className="font-semibold">{formatCurrency(fin.total_amount)}</p>
+                            <p className="text-xs text-muted-foreground">Valor total</p>
+                            <p className="num text-sm text-foreground">{formatCurrency(fin.total_amount)}</p>
                           </div>
                           <div>
-                            <p className="text-xs text-muted-foreground">Saldo Devedor</p>
-                            <p className="font-semibold text-negative">{formatCurrency(fin.outstanding_amount)}</p>
+                            <p className="text-xs text-muted-foreground">Saldo devedor</p>
+                            <p className="num text-sm font-medium text-foreground">{formatCurrency(fin.outstanding_amount)}</p>
                           </div>
                           <div>
                             <p className="text-xs text-muted-foreground">Parcela</p>
-                            <p className="font-semibold">{formatCurrency(fin.monthly_payment)}/mes</p>
+                            <p className="num text-sm text-foreground">{formatCurrency(fin.monthly_payment)}/mês</p>
                           </div>
                         </div>
 
                         {fin.institution && (
-                          <p className="text-xs text-muted-foreground mt-2">
+                          <p className="text-xs text-muted-foreground mt-3">
                             <Building2 className="h-3 w-3 inline mr-1" />
                             {fin.institution}
                           </p>
                         )}
-                      </CardContent>
-                    </Card>
+                      </div>
+                    </div>
                   );
                 })}
               </div>
             )}
 
             {meta && meta.total > 0 && (
-              <div className="pt-4 mt-4 border-t border-secondary/30 flex items-center justify-between">
+              <div className="pt-4 mt-4 border-t flex items-center justify-between">
                 <div className="flex items-center gap-4">
                   <p className="text-sm text-muted-foreground hidden sm:block">
                     Mostrando {((meta.page - 1) * meta.limit) + 1} a {Math.min(meta.page * meta.limit, meta.total)} de {meta.total}

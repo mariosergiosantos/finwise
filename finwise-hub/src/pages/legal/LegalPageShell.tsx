@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, TrendingUp } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import { Logo } from "@/components/brand/Logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -14,13 +15,10 @@ interface LegalPageShellProps {
 export function LegalPageShell({ title, subtitle, updatedAt, children }: LegalPageShellProps) {
   return (
     <div className="min-h-screen bg-background">
-      <header className="border-b bg-card">
+      <header className="border-b">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-4 md:px-6">
-          <Link to="/" className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <TrendingUp className="h-4 w-4" />
-            </div>
-            <span className="font-heading text-lg font-bold text-foreground">FinIntelligence</span>
+          <Link to="/" className="text-base text-foreground">
+            <Logo />
           </Link>
           <Button asChild variant="ghost" size="sm">
             <Link to="/" className="gap-2">

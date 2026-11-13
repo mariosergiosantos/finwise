@@ -5,7 +5,7 @@ export default function CookiePolicy() {
   return (
     <LegalPageShell
       title="Política de Cookies"
-      subtitle="Como usamos cookies e tecnologias semelhantes na plataforma FinIntelligence."
+      subtitle="Como usamos cookies e tecnologias semelhantes na plataforma FinWise."
       updatedAt="14 de maio de 2026"
     >
       <h2>1. O que são cookies</h2>

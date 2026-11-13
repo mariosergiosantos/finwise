@@ -114,6 +114,36 @@ describe("App routes", () => {
     expect(await screen.findByText("Analysis page")).toBeInTheDocument();
   });
 
+  it("renders the dashboard on /dashboard for authenticated users", async () => {
+    window.history.pushState({}, "", "/dashboard");
+    vi.mocked(useAuth).mockReturnValue({
+      user: { id: "u1", email: "user@test.com" },
+      loading: false,
+      signIn: vi.fn(),
+      signUp: vi.fn(),
+      signOut: vi.fn(),
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText("Dashboard page")).toBeInTheDocument();
+  });
+
+  it("redirects unauthenticated users from /dashboard to auth", async () => {
+    window.history.pushState({}, "", "/dashboard");
+    vi.mocked(useAuth).mockReturnValue({
+      user: null,
+      loading: false,
+      signIn: vi.fn(),
+      signUp: vi.fn(),
+      signOut: vi.fn(),
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText("Auth page")).toBeInTheDocument();
+  });
+
   it("renders the auth route directly", async () => {
     window.history.pushState({}, "", "/auth");
     vi.mocked(useAuth).mockReturnValue({

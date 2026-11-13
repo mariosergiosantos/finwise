@@ -30,8 +30,8 @@ describe("PricingSection", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole("link", { name: /começar grátis/i })).toHaveAttribute("href", "/auth");
-    expect(screen.getByRole("link", { name: /assinar pro/i })).toHaveAttribute("href", "/auth");
-    expect(screen.getByRole("link", { name: /assinar família/i })).toHaveAttribute("href", "/auth");
+    expect(screen.getByRole("link", { name: /começar grátis/i })).toHaveAttribute("href", "/auth?tab=register");
+    expect(screen.getByRole("link", { name: /assinar pro/i })).toHaveAttribute("href", "/auth?tab=register");
+    expect(screen.getByRole("link", { name: /assinar família/i })).toHaveAttribute("href", "/auth?tab=register");
   });
 });

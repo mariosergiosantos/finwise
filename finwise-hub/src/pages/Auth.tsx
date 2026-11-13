@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { Logo } from "@/components/brand/Logo";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
-import { TrendingUp } from "lucide-react";
 
 const TERMS_VERSION = "v1";
 
@@ -19,6 +19,8 @@ export default function Auth() {
   const [loading, setLoading] = useState(false);
   const { signIn, signUp } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const defaultTab = searchParams.get("tab") === "register" ? "register" : "login";
   const { toast } = useToast();
 
   const handleSignIn = async (e: React.FormEvent) => {
@@ -27,7 +29,7 @@ export default function Auth() {
     try {
       await signIn({ email, password });
       toast({ title: "Bem-vindo de volta!" });
-      navigate("/");
+      navigate("/dashboard");
     } catch (error: unknown) {
       toast({
         title: "Erro ao entrar",
@@ -51,10 +53,10 @@ export default function Auth() {
         termsVersion: TERMS_VERSION,
       });
       toast({
-        title: "Bem-vindo ao FinIntelligence!",
+        title: "Bem-vindo ao FinWise!",
         description: "Sua conta foi criada com sucesso.",
       });
-      navigate("/");
+      navigate("/dashboard");
     } catch (error: unknown) {
       toast({
         title: "Erro ao criar conta",
@@ -68,17 +70,10 @@ export default function Auth() {
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-background p-4">
-      <div className="flex items-center gap-3 mb-8">
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-          <TrendingUp className="h-6 w-6" />
-        </div>
-        <span className="font-heading text-2xl font-bold text-foreground">
-          FinIntelligence
-        </span>
-      </div>
+      <Logo className="mb-8 text-xl text-foreground" />
 
       <Card className="w-full max-w-md">
-        <Tabs defaultValue="login" className="w-full">
+        <Tabs defaultValue={defaultTab} className="w-full">
           <CardHeader>
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="login">Entrar</TabsTrigger>

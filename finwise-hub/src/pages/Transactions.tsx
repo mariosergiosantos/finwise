@@ -1,7 +1,9 @@
 import { AppLayout } from "@/components/AppLayout";
 import { OwnerBadge } from "@/components/OwnerBadge";
 import { useDataScope } from "@/hooks/useDataScope";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Stat, StatRow } from "@/components/data/Stat";
+import { EmptyState } from "@/components/data/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -20,10 +22,11 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import { Plus, Search, Filter, ArrowUpRight, ArrowDownRight, Pencil } from "lucide-react";
+import { Plus, Search, Pencil } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
+import { chartTheme } from "@/lib/chart-theme";
 import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction } from "@/hooks/useTransactions";
@@ -43,17 +46,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Trash2 } from "lucide-react";
 import { Transaction as DbTransaction } from "@/hooks/useTransactions";
-
-const CATEGORY_COLORS = [
-  'hsl(217, 71%, 45%)',
-  'hsl(160, 60%, 40%)',
-  'hsl(38, 90%, 55%)',
-  'hsl(280, 55%, 55%)',
-  'hsl(10, 75%, 55%)',
-  'hsl(195, 65%, 45%)',
-  'hsl(330, 60%, 55%)',
-  'hsl(90, 50%, 45%)',
-];
 
 // Unified shape used by UI
 interface DisplayTransaction {
@@ -440,15 +432,21 @@ export default function Transactions() {
 
   return (
     <AppLayout title="Transações" subtitle="Gerencie suas movimentações financeiras">
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
-          <div className="flex flex-col sm:flex-row gap-2 flex-1 w-full sm:w-auto">
-            <div className="relative flex-1 max-w-sm">
+      <div className="space-y-6">
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="relative w-full max-w-sm">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input placeholder="Buscar transações..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
             </div>
+            <Button onClick={() => setShowNew(true)} className="shrink-0 gap-2">
+              <Plus className="h-4 w-4" /> Nova Transação
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
             <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-              <SelectTrigger className="w-[140px]">
+              <SelectTrigger className="h-8 w-[130px] text-[13px]">
                 <SelectValue placeholder="Mês" />
               </SelectTrigger>
               <SelectContent>
@@ -460,7 +458,7 @@ export default function Transactions() {
             </Select>
 
             <Select value={selectedYear} onValueChange={setSelectedYear}>
-              <SelectTrigger className="w-[100px]">
+              <SelectTrigger className="h-8 w-[90px] text-[13px]">
                 <SelectValue placeholder="Ano" />
               </SelectTrigger>
               <SelectContent>
@@ -470,13 +468,11 @@ export default function Transactions() {
               </SelectContent>
             </Select>
 
-
             <Select
               value={categoryFilter}
               onValueChange={v => { setCategoryFilter(v); setSubCategoryFilter('all'); }}
             >
-              <SelectTrigger className="w-[160px]">
-                <Filter className="h-3 w-3 mr-1" />
+              <SelectTrigger className="h-8 w-[160px] text-[13px]">
                 <SelectValue placeholder="Categoria" />
               </SelectTrigger>
               <SelectContent>
@@ -487,7 +483,7 @@ export default function Transactions() {
               </SelectContent>
             </Select>
             <Select value={subCategoryFilter} onValueChange={setSubCategoryFilter}>
-              <SelectTrigger className="w-[160px]"><SelectValue placeholder="Subcategoria" /></SelectTrigger>
+              <SelectTrigger className="h-8 w-[170px] text-[13px]"><SelectValue placeholder="Subcategoria" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todas subcategorias</SelectItem>
                 {(categoryFilter === 'all'
@@ -499,7 +495,7 @@ export default function Transactions() {
               </SelectContent>
             </Select>
             <Select value={accountFilter} onValueChange={setAccountFilter}>
-              <SelectTrigger className="w-[140px]"><SelectValue placeholder="Conta" /></SelectTrigger>
+              <SelectTrigger className="h-8 w-[140px] text-[13px]"><SelectValue placeholder="Conta" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todas contas</SelectItem>
                 {accounts.map(a => (
@@ -508,7 +504,7 @@ export default function Transactions() {
               </SelectContent>
             </Select>
             <Select value={typeFilter} onValueChange={setTypeFilter}>
-              <SelectTrigger className="w-[130px]"><SelectValue placeholder="Tipo" /></SelectTrigger>
+              <SelectTrigger className="h-8 w-[120px] text-[13px]"><SelectValue placeholder="Tipo" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todos</SelectItem>
                 <SelectItem value="income">Receitas</SelectItem>
@@ -516,102 +512,77 @@ export default function Transactions() {
               </SelectContent>
             </Select>
           </div>
-          <Button onClick={() => setShowNew(true)} className="gap-2">
-            <Plus className="h-4 w-4" /> Nova Transação
-          </Button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Card className="md:col-span-1 flex flex-col justify-between">
-            <CardContent className="p-4 space-y-4">
-              {loading ? (
-                <>
-                  <Skeleton className="h-12 w-full" />
-                  <Skeleton className="h-12 w-full" />
-                  <Skeleton className="h-12 w-full" />
-                </>
-              ) : (
-                <>
-                  <div>
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Gasto</p>
-                    <p className="text-2xl font-bold text-negative mt-1">{formatCurrency(summary.totalExpenses)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Recebido</p>
-                    <p className="text-xl font-bold text-positive mt-1">{formatCurrency(summary.totalIncome)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Saldo</p>
-                    <p className={`text-xl font-bold mt-1 ${summary.balance >= 0 ? 'text-positive' : 'text-negative'}`}>
-                      {formatCurrency(summary.balance)}
-                    </p>
-                  </div>
-                </>
-              )}
-            </CardContent>
-          </Card>
+        <StatRow>
+          <Stat
+            label="Saldo do período"
+            value={formatCurrency(summary.balance)}
+            tone={summary.balance < 0 ? 'negative' : 'default'}
+            loading={loading}
+          />
+          <Stat label="Total Recebido" value={formatCurrency(summary.totalIncome)} loading={loading} />
+          <Stat label="Total Gasto" value={formatCurrency(summary.totalExpenses)} loading={loading} />
+        </StatRow>
 
-          <Card className="md:col-span-3">
-            <CardContent className="p-4">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">Gastos por Categoria</p>
-              {loading ? (
-                <Skeleton className="h-[180px] w-full mt-3" />
-              ) : summary.categoryBreakdown.length === 0 ? (
-                <p className="text-xs text-muted-foreground py-8 text-center">Sem gastos no período</p>
-              ) : (
-                <ResponsiveContainer width="100%" height={Math.max(180, summary.categoryBreakdown.length * 38)}>
-                  <BarChart
-                    layout="vertical"
-                    data={summary.categoryBreakdown}
-                    margin={{ top: 0, right: 48, left: 8, bottom: 0 }}
-                  >
-                    <CartesianGrid horizontal={false} strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                    <XAxis
-                      type="number"
-                      tickFormatter={v => formatCurrency(v)}
-                      tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      type="category"
-                      dataKey="name"
-                      width={110}
-                      tick={{ fontSize: 11, fill: 'hsl(var(--foreground))' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      cursor={{ fill: 'hsl(var(--secondary))' }}
-                      formatter={(value: number) => [formatCurrency(value), 'Total']}
-                      contentStyle={{
-                        background: 'hsl(var(--card))',
-                        border: '1px solid hsl(var(--border))',
-                        borderRadius: '8px',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Bar dataKey="total" radius={[0, 4, 4, 0]} maxBarSize={28}>
-                      {summary.categoryBreakdown.map((_, i) => (
-                        <Cell key={i} fill={CATEGORY_COLORS[i % CATEGORY_COLORS.length]} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Gastos por categoria</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {loading ? (
+              <Skeleton className="h-[180px] w-full" />
+            ) : summary.categoryBreakdown.length === 0 ? (
+              <EmptyState title="Sem gastos no período" className="py-6" />
+            ) : (
+              <ResponsiveContainer width="100%" height={Math.max(180, summary.categoryBreakdown.length * 38)}>
+                <BarChart
+                  layout="vertical"
+                  data={summary.categoryBreakdown}
+                  margin={{ top: 0, right: 16, left: 8, bottom: 0 }}
+                >
+                  <CartesianGrid horizontal={false} stroke={chartTheme.grid} />
+                  <XAxis
+                    type="number"
+                    tickFormatter={v => formatCurrency(v)}
+                    tick={chartTheme.tick}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="name"
+                    width={110}
+                    tick={{ ...chartTheme.tick, fill: 'hsl(var(--foreground))' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    cursor={{ fill: chartTheme.cursor }}
+                    formatter={(value: number) => [formatCurrency(value), 'Total']}
+                    contentStyle={{
+                      background: 'hsl(var(--popover))',
+                      border: '1px solid hsl(var(--border))',
+                      borderRadius: '6px',
+                      fontSize: '12px',
+                    }}
+                  />
+                  {/* Categorias são nominais: todas as barras na mesma cor (a da série "Saídas"). */}
+                  <Bar dataKey="total" fill={chartTheme.series[1]} radius={[0, 4, 4, 0]} maxBarSize={22} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </CardContent>
+        </Card>
 
         <Card>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
-                  <tr className="border-b bg-secondary/30">
-                    {['Data', 'Descrição', 'Categoria', 'Subcategoria', 'Conta', 'Valor', ''].map(h => (
-                      <th key={h} className="text-left text-xs font-medium text-muted-foreground p-4">{h}</th>
+                  <tr className="border-b">
+                    {['Data', 'Descrição', 'Categoria', 'Conta', 'Valor', ''].map(h => (
+                      <th key={h || 'acoes'} className={`text-xs font-medium text-muted-foreground px-4 py-3 ${h === 'Valor' ? 'text-right' : 'text-left'}`}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -620,47 +591,42 @@ export default function Transactions() {
                     Array.from({ length: 6 }).map((_, i) => (
                       <tr key={i} className="border-b">
                         {Array.from({ length: 6 }).map((_, j) => (
-                          <td key={j} className="p-4"><Skeleton className="h-4 w-full" /></td>
+                          <td key={j} className="px-4 py-3"><Skeleton className="h-4 w-full" /></td>
                         ))}
                       </tr>
                     ))
                   ) : filtered.length === 0 ? (
-                    <tr><td colSpan={7} className="text-center p-8 text-muted-foreground text-sm">Nenhuma transação encontrada</td></tr>
+                    <tr><td colSpan={6}><EmptyState title="Nenhuma transação encontrada" description="Ajuste os filtros ou cadastre uma nova transação." /></td></tr>
                   ) : (
                     filtered.map(tx => (
                       <tr
                         key={tx.id}
-                        className={`border-b hover:bg-secondary/20 transition-colors group ${isReadOnly(tx.userId) ? '' : 'cursor-pointer'}`}
+                        className={`border-b last:border-0 hover:bg-muted/50 transition-colors group ${isReadOnly(tx.userId) ? '' : 'cursor-pointer'}`}
                         onClick={() => { if (!isReadOnly(tx.userId)) setSelectedTx(tx); }}
                       >
-                        <td className="p-4 text-sm text-muted-foreground">{formatDate(tx.date)}</td>
-                        <td className="p-4">
+                        <td className="num whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{formatDate(tx.date)}</td>
+                        <td className="px-4 py-3">
                           <div className="flex items-center gap-2">
-                            <div className={`h-7 w-7 rounded-full flex items-center justify-center shrink-0 ${tx.type === 'income' ? 'bg-positive/10' : 'bg-negative/10'}`}>
-                              {tx.type === 'income' ? <ArrowUpRight className="h-3 w-3 text-positive" /> : <ArrowDownRight className="h-3 w-3 text-negative" />}
-                            </div>
                             <span className="text-sm font-medium text-foreground">{tx.description}</span>
                             <OwnerBadge userId={tx.userId} />
+                            {tx.status !== 'confirmed' && (
+                              <Badge variant={tx.status === 'pending' ? 'neutral' : 'warning'}>
+                                {tx.status === 'pending' ? 'Pendente' : 'Em revisão'}
+                              </Badge>
+                            )}
                           </div>
                         </td>
-                        <td className="p-4">
-                          <Badge variant="secondary" className="text-[10px] font-normal px-1.5 h-4">{tx.category}</Badge>
+                        <td className="px-4 py-3">
+                          <span className="text-sm text-foreground">{tx.category}</span>
+                          {tx.subCategory && <span className="block text-xs text-muted-foreground">{tx.subCategory}</span>}
                         </td>
-                        <td className="p-4">
-                          <span className="text-xs text-muted-foreground">{tx.subCategory || '-'}</span>
-                        </td>
-                        <td className="p-4 text-sm text-muted-foreground">{tx.account || '-'}</td>
-                        <td className="p-4">
-                          <span className={`text-sm font-semibold ${tx.type === 'income' ? 'text-positive' : 'text-negative'}`}>
-                            {tx.type === 'income' ? '+' : '-'}{formatCurrency(tx.amount)}
+                        <td className="px-4 py-3 text-sm text-muted-foreground">{tx.account || '-'}</td>
+                        <td className="num whitespace-nowrap px-4 py-3 text-right">
+                          <span className={`text-sm font-medium ${tx.type === 'income' ? 'text-positive' : 'text-foreground'}`}>
+                            {tx.type === 'income' ? '+' : '−'}{formatCurrency(tx.amount)}
                           </span>
                         </td>
-                        <td className="p-4">
-                          <Badge variant={tx.status === 'confirmed' ? 'secondary' : 'outline'} className="text-xs">
-                            {tx.status === 'confirmed' ? 'Confirmada' : tx.status === 'pending' ? 'Pendente' : 'Em revisão'}
-                          </Badge>
-                        </td>
-                        <td className="p-4 text-right">
+                        <td className="px-4 py-3 text-right">
                           {!isReadOnly(tx.userId) && <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                             <Button
                               variant="ghost"
@@ -677,6 +643,7 @@ export default function Transactions() {
                                   variant="ghost"
                                   size="icon"
                                   className="h-8 w-8 text-muted-foreground hover:text-negative"
+                                  aria-label="Excluir transação"
                                   onClick={e => e.stopPropagation()}
                                 >
                                   <Trash2 className="h-4 w-4" />
@@ -710,7 +677,7 @@ export default function Transactions() {
             </div>
 
             {meta && meta.total > 0 && (
-              <div className="p-4 border-t border-secondary/30 flex items-center justify-between">
+              <div className="px-4 py-3 border-t flex items-center justify-between">
                 <div className="flex items-center gap-4">
                   <p className="text-sm text-muted-foreground hidden sm:block">
                     Mostrando {((meta.page - 1) * meta.limit) + 1} a {Math.min(meta.page * meta.limit, meta.total)} de {meta.total}

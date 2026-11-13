@@ -170,7 +170,7 @@ export function CategoryPanel() {
                     className={cn(
                       "flex items-center justify-between px-2 py-1.5 rounded-md text-sm w-full text-left transition-colors",
                       selectedSystemId === cat.id
-                        ? "bg-primary/10 border border-primary/30"
+                        ? "bg-accent border border-input"
                         : "hover:bg-muted",
                       isHidden(cat.id) && "opacity-40"
                     )}
@@ -195,7 +195,7 @@ export function CategoryPanel() {
                       className={cn(
                         "flex items-center gap-1.5 pl-7 pr-2 py-1.5 rounded-md text-sm w-full text-left transition-colors",
                         !sub.isSystem && selectedUserId === sub.id
-                          ? "bg-primary/10 border border-primary/30"
+                          ? "bg-accent border border-input"
                           : !sub.isSystem ? "hover:bg-muted" : "cursor-default opacity-60"
                       )}
                     >
@@ -225,7 +225,7 @@ export function CategoryPanel() {
                     className={cn(
                       "flex items-center justify-between px-2 py-1.5 rounded-md text-sm w-full text-left transition-colors",
                       selectedUserId === cat.id
-                        ? "bg-primary/10 border border-primary/30"
+                        ? "bg-accent border border-input"
                         : "hover:bg-muted"
                     )}
                   >
@@ -252,7 +252,7 @@ export function CategoryPanel() {
                       className={cn(
                         "flex items-center gap-1.5 pl-7 pr-2 py-1.5 rounded-md text-sm w-full text-left transition-colors",
                         selectedUserId === child.id
-                          ? "bg-primary/10 border border-primary/30"
+                          ? "bg-accent border border-input"
                           : "hover:bg-muted"
                       )}
                     >

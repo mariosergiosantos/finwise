@@ -87,7 +87,7 @@ export default function Settings() {
     <AppLayout title="Configurações" subtitle="Gerencie seus dados pessoais">
       <div className="max-w-4xl mx-auto">
         <Tabs defaultValue={initialTab}>
-          <TabsList className="mb-6">
+          <TabsList className="mb-6 w-full overflow-x-auto">
             <TabsTrigger value="profile" className="flex items-center gap-2">
               <User className="h-4 w-4" />
               Perfil
@@ -142,7 +142,7 @@ export default function Settings() {
                         className="h-20 w-20 rounded-full object-cover border-2 border-border"
                       />
                     ) : (
-                      <div className="h-20 w-20 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-2xl font-semibold border-2 border-border">
+                      <div className="h-20 w-20 rounded-full bg-muted flex items-center justify-center text-foreground text-2xl font-semibold border-border">
                         {initials}
                       </div>
                     )}

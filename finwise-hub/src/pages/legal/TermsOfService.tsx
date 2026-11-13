@@ -5,7 +5,7 @@ export default function TermsOfService() {
   return (
     <LegalPageShell
       title="Termos de Uso"
-      subtitle="Condições gerais de uso da plataforma FinIntelligence."
+      subtitle="Condições gerais de uso da plataforma FinWise."
       updatedAt="14 de maio de 2026"
     >
       <h2>1. Aceitação</h2>
@@ -17,7 +17,7 @@ export default function TermsOfService() {
 
       <h2>2. Descrição do serviço</h2>
       <p>
-        O FinIntelligence é um serviço de gestão financeira pessoal que permite organizar transações,
+        O FinWise é um serviço de gestão financeira pessoal que permite organizar transações,
         orçamentos, financiamentos e investimentos, e oferece auxílio de inteligência artificial para
         categorização de lançamentos a partir de faturas e extratos enviados pelo usuário.
       </p>
@@ -42,7 +42,7 @@ export default function TermsOfService() {
       <h2>5. Conteúdo do usuário</h2>
       <p>
         Os dados financeiros e arquivos enviados permanecem sob sua titularidade. Você concede ao
-        FinIntelligence licença não exclusiva e estritamente necessária para processar e armazenar esse
+        FinWise licença não exclusiva e estritamente necessária para processar e armazenar esse
         conteúdo com a finalidade de prestar o serviço, conforme a{" "}
         <Link to="/privacidade">Política de Privacidade</Link>.
       </p>

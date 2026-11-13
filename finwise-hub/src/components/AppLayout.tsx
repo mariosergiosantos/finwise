@@ -2,7 +2,7 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { AppFooter } from "@/components/AppFooter";
 import { DataScopeSelector } from "@/components/DataScopeSelector";
-import { Bell, Eye, EyeOff, Search, Settings, LogOut } from "lucide-react";
+import { Eye, EyeOff, Settings, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useValuesVisibility } from "@/hooks/useValuesVisibility";
@@ -38,15 +38,17 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
       <div className="min-h-screen flex w-full">
         <AppSidebar />
         <div className="flex-1 flex flex-col min-w-0">
-          <header className="h-16 flex items-center justify-between border-b bg-card px-4 lg:px-6 shrink-0">
-            <div className="flex items-center gap-3">
-              <SidebarTrigger />
-              <div>
-                <h1 className="font-heading text-lg font-semibold text-foreground">{title}</h1>
-                {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
+          <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-background px-4 lg:px-6">
+            <div className="flex min-w-0 items-center gap-2">
+              <SidebarTrigger className="-ml-1 text-muted-foreground" />
+              <div className="flex min-w-0 items-baseline gap-2">
+                <h1 className="truncate font-heading text-[15px] font-semibold text-foreground">{title}</h1>
+                {subtitle && (
+                  <p className="hidden truncate text-sm text-muted-foreground md:block">{subtitle}</p>
+                )}
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1">
               <DataScopeSelector />
               <TooltipProvider>
               <Tooltip>
@@ -65,24 +67,17 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
                 <TooltipContent>{visibilityLabel}</TooltipContent>
               </Tooltip>
               </TooltipProvider>
-              <Button variant="ghost" size="icon" className="text-muted-foreground">
-                <Search className="h-4 w-4" />
-              </Button>
-              <Button variant="ghost" size="icon" className="text-muted-foreground relative">
-                <Bell className="h-4 w-4" />
-                <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-negative" />
-              </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="h-8 w-8 rounded-full overflow-hidden ml-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="ml-1 h-8 w-8 overflow-hidden rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     title={displayName ?? user?.email}
                   >
                     {avatarUrl ? (
                       <img src={avatarUrl} alt="Avatar" className="h-full w-full object-cover" />
                     ) : (
-                      <div className="h-full w-full bg-primary flex items-center justify-center text-primary-foreground text-sm font-semibold">
+                      <div className="flex h-full w-full items-center justify-center bg-muted text-xs font-medium text-foreground">
                         {initials}
                       </div>
                     )}
@@ -107,8 +102,8 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
               </DropdownMenu>
             </div>
           </header>
-          <main className="flex-1 overflow-auto p-4 lg:p-6">
-            {children}
+          <main className="flex-1 px-4 py-6 lg:px-8 lg:py-8">
+            <div className="mx-auto w-full max-w-6xl">{children}</div>
           </main>
           <AppFooter />
         </div>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Check, CreditCard, Crown, Sparkles } from "lucide-react";
+import { Check } from "lucide-react";
 import type { User } from "@/hooks/useAuth";
 import {
   formatPrice,
@@ -140,11 +140,10 @@ export function PlanTab({ user }: PlanTabProps) {
 
   return (
     <div className="space-y-6">
-      <Card className="border-primary/20 bg-gradient-to-br from-primary/5 via-background to-background">
+      <Card>
         <CardHeader className="gap-4 md:flex-row md:items-start md:justify-between">
           <div className="space-y-3">
-            <Badge className="w-fit gap-1.5">
-              <Crown className="h-3.5 w-3.5" />
+            <Badge variant="neutral" className="w-fit">
               Plano atual
             </Badge>
             <div className="space-y-1">
@@ -161,7 +160,7 @@ export function PlanTab({ user }: PlanTabProps) {
             </div>
           </div>
 
-          <div className="rounded-lg border bg-background/80 px-4 py-3 md:min-w-[180px] md:text-right">
+          <div className="rounded-lg border px-4 py-3 md:min-w-[180px] md:text-right">
             <p className="text-3xl font-semibold leading-none">
               {currentPlan.price}
               <span className="ml-1 text-sm font-normal text-muted-foreground">
@@ -177,7 +176,7 @@ export function PlanTab({ user }: PlanTabProps) {
         </CardHeader>
 
         <CardContent className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
-          <div className="rounded-lg border bg-background/80 p-4">
+          <div className="rounded-lg border p-4">
             <p className="text-sm font-medium text-foreground">
               O que você já tem disponível
             </p>
@@ -194,9 +193,8 @@ export function PlanTab({ user }: PlanTabProps) {
             </ul>
           </div>
 
-          <div className="rounded-lg border bg-background/80 p-4">
+          <div className="rounded-lg border p-4">
             <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-              <Sparkles className="h-4 w-4 text-primary" />
               {nextPlan ? `Por que subir para ${nextPlan.name}` : "Tudo liberado no seu plano"}
             </div>
             <ul className="mt-3 space-y-2">
@@ -233,8 +231,7 @@ export function PlanTab({ user }: PlanTabProps) {
               key={plan.key}
               className={cn(
                 "flex h-full flex-col",
-                isCurrentPlan && "border-primary shadow-[0_0_0_1px_hsl(var(--primary)/0.15)]",
-                !isCurrentPlan && plan.popular && "border-primary/40",
+                isCurrentPlan && "border-primary ring-1 ring-primary",
               )}
             >
               <CardHeader className="space-y-4">
@@ -352,7 +349,6 @@ function BillingSection() {
       <CardHeader className="flex-row items-center justify-between gap-4">
         <div className="space-y-1">
           <CardTitle className="flex items-center gap-2 text-lg">
-            <CreditCard className="h-4 w-4 text-primary" />
             Assinatura e cobrança
           </CardTitle>
           <CardDescription>Histórico de faturas da sua assinatura paga.</CardDescription>

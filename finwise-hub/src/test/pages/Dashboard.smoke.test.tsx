@@ -18,8 +18,8 @@ vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }));
 vi.mock("recharts", () => ({
-  AreaChart: ({ children }: any) => <div>{children}</div>,
-  Area: () => null,
+  BarChart: ({ children }: any) => <div>{children}</div>,
+  Bar: () => null,
   XAxis: () => null,
   YAxis: () => null,
   CartesianGrid: () => null,
@@ -119,7 +119,7 @@ describe("Dashboard page — smoke tests", () => {
     expect(document.body.innerHTML).not.toBe("");
   });
 
-  it("mostra 'Disponível nos planos pagos' nos cards de patrimônio quando o plano não inclui (402)", () => {
+  it("mostra um único convite de upgrade no lugar do patrimônio quando o plano não inclui (402)", () => {
     const locked = {
       data: undefined,
       isLoading: false,
@@ -131,12 +131,50 @@ describe("Dashboard page — smoke tests", () => {
 
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
 
-    expect(screen.getAllByText("Disponível nos planos pagos")).toHaveLength(3);
-    const links = screen.getAllByRole("link", { name: "Ver planos" });
-    expect(links).toHaveLength(3);
-    links.forEach((link) => expect(link).toHaveAttribute("href", "/settings?tab=plan"));
+    // Um aviso só, e não um card trancado para cada métrica indisponível.
+    expect(screen.getAllByText("Disponível nos planos pagos")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Ver planos" })).toHaveAttribute("href", "/settings?tab=plan");
+    expect(screen.queryByText("Patrimônio líquido")).not.toBeInTheDocument();
     expect(screen.queryByText("Saldo + Invest - Dívidas")).not.toBeInTheDocument();
     expect(screen.getByText("Saldo em Conta")).toBeInTheDocument();
+  });
+
+  it("calcula o patrimônio com o saldo das contas, e não com o resultado do mês", () => {
+    // Resultado do mês (2.000) diferente do saldo das contas (1.200): o patrimônio tem de usar o saldo.
+    vi.mocked(useAccountsSummary).mockReturnValue(q({
+      totalBalance: 1200,
+      accounts: [{ id: "a1", userId: "u1", name: "Conta", type: "checking", initialBalance: 1200, balance: 1200, source: "manual" }],
+    }));
+    vi.mocked(useInvestmentsSummary).mockReturnValue(q({ totalInvested: 9000, totalCurrentValue: 10000, totalReturns: 1000, returnPercentage: 11.1, byType: {}, byInstitution: {}, count: 1 }));
+    vi.mocked(useFinancingsSummary).mockReturnValue(q({ totalDebt: 3000, totalMonthlyPayment: 500, totalPaid: 0, totalInstallmentsRemaining: 6 }));
+
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    // 1.200 + 10.000 - 3.000 = 8.200 (com o resultado do mês daria 9.000).
+    expect(screen.getByText(/R\$\s*8\.200,00/)).toBeInTheDocument();
+    expect(screen.queryByText(/R\$\s*9\.000,00/)).not.toBeInTheDocument();
+    expect(screen.getByText("1 conta(s) cadastrada(s)")).toBeInTheDocument();
+  });
+
+  it("sem contas cadastradas, oferece o cadastro em vez de inventar um saldo", () => {
+    vi.mocked(useAccountsSummary).mockReturnValue(q({ totalBalance: 0, accounts: [] }));
+
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.getByText(/Nenhuma conta cadastrada/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Cadastrar" })).toHaveAttribute("href", "/accounts");
+  });
+
+  it("mostra a mensagem positiva só quando nenhum orçamento pede atenção", () => {
+    // Mock padrão: Alimentação 350 de 500 (70%).
+    const { unmount } = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(screen.getByText("Todos os orçamentos dentro do limite")).toBeInTheDocument();
+    unmount();
+
+    vi.mocked(useBudgetSpending).mockReturnValue(q({ Alimentação: 420 }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(screen.queryByText("Todos os orçamentos dentro do limite")).not.toBeInTheDocument();
+    expect(screen.getByText("Mais próximos do limite neste mês")).toBeInTheDocument();
   });
 
   it("mantém os valores de patrimônio quando o plano inclui a feature", () => {

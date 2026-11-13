@@ -62,13 +62,11 @@ function ChecklistCard({ completedSteps }: { completedSteps: OnboardingStep[] })
 
   return (
     <>
-      <Card className="border-primary/30 animate-fade-in">
+      <Card>
         <CardHeader className="pb-3">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <CardTitle className="text-base font-heading flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-primary" /> Primeiros passos
-              </CardTitle>
+              <CardTitle>Primeiros passos</CardTitle>
               <p className="text-xs text-muted-foreground mt-1">
                 {allDone
                   ? "Tudo pronto! Seu FinWise já está configurado."

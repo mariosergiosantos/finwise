@@ -1,11 +1,13 @@
 import { AppLayout } from "@/components/AppLayout";
 import { OwnerBadge } from "@/components/OwnerBadge";
 import { useDataScope } from "@/hooks/useDataScope";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Stat } from "@/components/data/Stat";
+import { EmptyState } from "@/components/data/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -182,34 +184,24 @@ export default function Accounts() {
     <AppLayout title="Contas" subtitle="Suas instituições, contas e cartões em um só lugar">
       <div className="space-y-6">
         <BankConnectionsPanel />
-        <Card className="animate-fade-in">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <CardTitle className="text-base font-heading">Saldo em Contas</CardTitle>
-                <p className="text-xs text-muted-foreground">Soma do saldo inicial com as transações confirmadas</p>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-2">
-                  <Switch id="show-archived" checked={showArchived} onCheckedChange={setShowArchived} />
-                  <Label htmlFor="show-archived" className="text-xs text-muted-foreground">Mostrar arquivadas</Label>
-                </div>
-                <Button size="sm" onClick={openCreateForm} className="gap-1">
-                  <Plus className="h-3 w-3" /> Nova Conta
-                </Button>
-              </div>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <Stat
+            size="hero"
+            label="Saldo em contas"
+            value={formatCurrency(summary?.totalBalance ?? 0)}
+            hint="Saldo inicial somado às transações confirmadas"
+            loading={loading}
+          />
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2">
+              <Switch id="show-archived" checked={showArchived} onCheckedChange={setShowArchived} />
+              <Label htmlFor="show-archived" className="text-sm text-muted-foreground">Mostrar arquivadas</Label>
             </div>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-8 w-40" />
-            ) : (
-              <p className="text-2xl font-heading font-bold text-foreground">
-                {formatCurrency(summary?.totalBalance ?? 0)}
-              </p>
-            )}
-          </CardContent>
-        </Card>
+            <Button onClick={openCreateForm} className="gap-2">
+              <Plus className="h-4 w-4" /> Nova Conta
+            </Button>
+          </div>
+        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {loading ? (
@@ -217,9 +209,11 @@ export default function Accounts() {
               <Card key={i}><CardContent className="p-6"><Skeleton className="h-24 w-full" /></CardContent></Card>
             ))
           ) : !accounts || accounts.length === 0 ? (
-            <div className="col-span-full text-center py-8 text-muted-foreground text-sm">
-              Nenhuma conta cadastrada. Clique em "Nova Conta" para começar.
-            </div>
+            <EmptyState
+              className="col-span-full"
+              title="Nenhuma conta cadastrada"
+              description='Clique em "Nova Conta" para começar.'
+            />
           ) : (
             groupedAccounts.map((group) => (
               <Fragment key={group.key}>
@@ -251,21 +245,19 @@ export default function Accounts() {
               const connected = account.source === "open_finance";
 
               return (
-                <Card key={account.id} className={`animate-fade-in ${account.archivedAt ? "opacity-60" : ""}`}>
-                  <CardContent className="p-6">
+                <Card key={account.id} data-account-id={account.id} className={account.archivedAt ? "opacity-60" : ""}>
+                  <CardContent className="p-5">
                     <div className="flex items-start justify-between mb-4">
                       <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-xl flex items-center justify-center bg-primary/10">
-                          <Icon className="h-5 w-5 text-primary" />
-                        </div>
+                        <Icon className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
                         <div>
-                          <h3 className="text-sm font-semibold text-foreground">{account.name}</h3>
+                          <h3 className="text-sm font-medium text-foreground">{account.name}</h3>
                           <div className="flex items-center gap-1 flex-wrap">
-                            <Badge variant="secondary" className="text-xs">{ACCOUNT_TYPE_LABELS[account.type]}</Badge>
-                            {connected && <Badge variant="outline" className="text-xs">Conectada</Badge>}
-                            {account.archivedAt && <Badge variant="outline" className="text-xs">Arquivada</Badge>}
+                            <Badge variant="neutral">{ACCOUNT_TYPE_LABELS[account.type]}</Badge>
+                            {connected && <Badge variant="neutral">Conectada</Badge>}
+                            {account.archivedAt && <Badge variant="neutral">Arquivada</Badge>}
                             {canShare && !readOnly && account.sharedWithFamily && (
-                              <Badge variant="outline" className="text-xs">Compartilhada</Badge>
+                              <Badge variant="neutral">Compartilhada</Badge>
                             )}
                             <OwnerBadge userId={account.userId} />
                           </div>
@@ -311,7 +303,7 @@ export default function Accounts() {
                       </div>}
                     </div>
 
-                    <p className={`text-2xl font-heading font-bold ${balance < 0 ? "text-negative" : "text-foreground"}`}>
+                    <p className={`num text-xl font-semibold tracking-tight ${balance < 0 ? "text-negative" : "text-foreground"}`}>
                       {formatCurrency(balance)}
                     </p>
                     {connected && account.type === "credit_card" && (

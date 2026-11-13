@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import LandingPage from "@/pages/LandingPage";
 
@@ -62,13 +62,13 @@ describe("LandingPage — CTAs para /auth", () => {
     renderLanding();
     const navCta = screen.getAllByRole("link", { name: /começar grátis/i });
     expect(navCta.length).toBeGreaterThanOrEqual(1);
-    expect(navCta[0]).toHaveAttribute("href", "/auth");
+    expect(navCta[0]).toHaveAttribute("href", "/auth?tab=register");
   });
 
   it("link 'Criar conta grátis' no CTA final aponta para /auth", () => {
     renderLanding();
     const finalCta = screen.getByRole("link", { name: /criar conta grátis/i });
-    expect(finalCta).toHaveAttribute("href", "/auth");
+    expect(finalCta).toHaveAttribute("href", "/auth?tab=register");
   });
 
   it("todos os botões de planos apontam para /auth", () => {
@@ -77,7 +77,7 @@ describe("LandingPage — CTAs para /auth", () => {
       name: /começar grátis|assinar pro|assinar família/i,
     });
     planLinks.forEach((link) => {
-      expect(link).toHaveAttribute("href", "/auth");
+      expect(link).toHaveAttribute("href", "/auth?tab=register");
     });
   });
 });
@@ -123,10 +123,8 @@ describe("LandingPage — seção FAQ", () => {
 describe("LandingPage — footer com links legais", () => {
   it("link de Privacidade aponta para /privacidade", () => {
     renderLanding();
-    expect(screen.getByRole("link", { name: /privacidade/i })).toHaveAttribute(
-      "href",
-      "/privacidade",
-    );
+    const legal = screen.getByRole("navigation", { name: "Links legais" });
+    expect(within(legal).getByRole("link", { name: /privacidade/i })).toHaveAttribute("href", "/privacidade");
   });
 
   it("link de Termos de uso aponta para /termos", () => {
@@ -180,5 +178,38 @@ describe("LandingPage — conteúdo das seções", () => {
     expect(screen.getByText(/crie sua conta/i)).toBeInTheDocument();
     expect(screen.getByText(/importe seus dados/i)).toBeInTheDocument();
     expect(screen.getByText(/analise e decida/i)).toBeInTheDocument();
+  });
+});
+
+describe("LandingPage — segurança e privacidade", () => {
+  it("tem a seção #seguranca com os quatro sinais de confiança e o link da política", () => {
+    const { container } = renderLanding();
+    const section = container.querySelector("#seguranca") as HTMLElement;
+    expect(section).not.toBeNull();
+
+    const items = within(section).getAllByRole("listitem");
+    expect(items).toHaveLength(4);
+    expect(within(section).getByText(/open finance com o seu consentimento/i)).toBeInTheDocument();
+    expect(within(section).getByText(/não vendemos seus dados/i)).toBeInTheDocument();
+    expect(within(section).getByRole("link", { name: /política de privacidade/i })).toHaveAttribute("href", "/privacidade");
+    expect(within(section).getByRole("link", { name: /encarregado/i })).toHaveAttribute("href", expect.stringMatching(/^mailto:/));
+  });
+
+  it("não promete o que a Política de Privacidade não declara", () => {
+    const { container } = renderLanding();
+    // Abre a resposta do FAQ sobre segurança (o conteúdo fechado do acordeão não fica no DOM).
+    fireEvent.click(screen.getByText(/dados financeiros estão seguros/i));
+    expect(screen.getByText(/todo o tráfego usa https, as senhas são guardadas com hash e o acesso/i)).toBeInTheDocument();
+
+    const text = container.textContent ?? "";
+    // A política só declara criptografia em trânsito e lista operadores com quem há compartilhamento.
+    expect(text).not.toMatch(/em repouso/i);
+    expect(text).not.toMatch(/nunca são compartilhados/i);
+    expect(text).not.toMatch(/regulad[oa] pelo banco central/i);
+  });
+
+  it("o menu leva à seção de segurança", () => {
+    renderLanding();
+    expect(screen.getByRole("button", { name: "Segurança" })).toBeInTheDocument();
   });
 });

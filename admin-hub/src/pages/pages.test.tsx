@@ -412,6 +412,8 @@ describe("admin layout", () => {
 
     expect(screen.getAllByText((_, node) => node?.textContent === "FinWise Admin").length).toBeGreaterThan(0);
     expect(screen.getByText("Administradores")).toBeInTheDocument();
+    // Sinal de ambiente: o admin precisa ser reconhecível à primeira vista.
+    expect(screen.getByTestId("environment-bar")).toHaveClass("bg-environment");
     const buttons = screen.getAllByRole("button");
     await user.click(buttons[buttons.length - 1]);
     expect(logout).toHaveBeenCalled();
@@ -425,7 +427,7 @@ describe("admin pages", () => {
     renderWithProviders(<DashboardPage />);
 
     expect(screen.getByText("Dashboard")).toBeInTheDocument();
-    expect(screen.getByText((_, node) => node?.textContent === "Bem-vindo, admin@finwise.test")).toBeInTheDocument();
+    expect(screen.getByText("Receita recorrente e base de assinantes")).toBeInTheDocument();
     expect(screen.getByText("plan.created")).toBeInTheDocument();
 
     vi.mocked(useAuditLog).mockReturnValue({ data: { ...auditData, data: [], total: 0 }, isLoading: false } as never);
@@ -436,12 +438,12 @@ describe("admin pages", () => {
   it("renders billing metrics cards with formatted values", () => {
     renderWithProviders(<DashboardPage />);
 
-    expect(screen.getByText("Métricas de Negócio")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Métricas de negócio" })).toBeInTheDocument();
     expect(screen.getByText(/R\$\s*4\.348,10/)).toBeInTheDocument();
     expect(screen.getByText("142")).toBeInTheDocument();
     expect(screen.getByText(/PRO: 120.*FAMILY: 22/)).toBeInTheDocument();
     expect(screen.getByText("18")).toBeInTheDocument();
-    expect(screen.getByText("4.23%")).toBeInTheDocument();
+    expect(screen.getByText("4,23%")).toBeInTheDocument();
     expect(screen.getByText(/4 cancelamento\(s\) agendado\(s\)/)).toBeInTheDocument();
     expect(screen.getByText(/R\$\s*724,11/)).toBeInTheDocument();
   });
@@ -466,7 +468,7 @@ describe("admin pages", () => {
     renderWithProviders(<DashboardPage />);
 
     expect(screen.getByText("Dashboard")).toBeInTheDocument();
-    expect(screen.getByText("Métricas de Negócio")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Métricas de negócio" })).toBeInTheDocument();
   });
 
   it("creates, edits and toggles plans", async () => {
@@ -583,7 +585,7 @@ describe("admin pages", () => {
     renderWithProviders(<PromotionsPage />);
 
     expect(screen.getByText("Launch")).toBeInTheDocument();
-    expect(screen.getByText("R$ 10.00")).toBeInTheDocument();
+    expect(screen.getByText(/R\$\s*10,00/)).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: /Encerrar/i })[0]);
     await user.click(screen.getByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(promotionMutations.delete).toHaveBeenCalledWith("promo-1"));
@@ -946,6 +948,7 @@ describe("admin pages", () => {
     renderWithProviders(<LoginPage />);
 
     expect(screen.getByRole("link", { name: "Esqueci minha senha" })).toHaveAttribute("href", "/esqueci-senha");
+    expect(screen.getByTestId("environment-bar")).toBeInTheDocument();
   });
 });
 

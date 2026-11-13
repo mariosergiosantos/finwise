@@ -1,3 +1,4 @@
+import { SectionHeading } from "@/components/landing/SectionHeading";
 import {
   Accordion,
   AccordionContent,
@@ -10,13 +11,13 @@ const FAQ_ITEMS = [
     id: "faq-1",
     question: "O plano gratuito tem limite de tempo?",
     answer:
-      "Não. O plano gratuito é permanente e não expira. Você pode usar o FinWise Hub gratuitamente para sempre, com as funcionalidades disponíveis no plano.",
+      "Não. O plano gratuito é permanente e não expira. Você pode usar o FinWise gratuitamente para sempre, com as funcionalidades disponíveis no plano.",
   },
   {
     id: "faq-2",
     question: "Meus dados financeiros estão seguros?",
     answer:
-      "Sim. Utilizamos criptografia em trânsito e em repouso. Seus dados nunca são compartilhados com terceiros e você pode solicitar a exclusão completa a qualquer momento (LGPD).",
+      "Todo o tráfego usa HTTPS, as senhas são guardadas com hash e o acesso aos dados é controlado e registrado em auditoria. Não vendemos seus dados: eles só são compartilhados com os operadores necessários para o serviço funcionar, como descrito na Política de Privacidade. E você pode exportar ou excluir tudo a qualquer momento (LGPD).",
   },
   {
     id: "faq-3",
@@ -40,47 +41,29 @@ const FAQ_ITEMS = [
     id: "faq-6",
     question: "Existe aplicativo mobile?",
     answer:
-      "Ainda não. Por enquanto o FinWise Hub é um aplicativo web responsivo, otimizado para uso no navegador de celular ou desktop. O app nativo está no roadmap.",
+      "Ainda não. Por enquanto o FinWise é um aplicativo web responsivo, otimizado para uso no navegador de celular ou desktop. O app nativo está no roadmap.",
   },
 ];
 
 export function FAQSection() {
   return (
-    <section
-      id="faq"
-      className="px-8 md:px-16 py-20 text-center"
-      style={{ background: "linear-gradient(180deg, #060B18, #0A1020)" }}
-    >
-      <span className="inline-block mb-4 px-4 py-1 rounded-full border border-[#38B6E8]/20 bg-[#38B6E8]/8 text-[#38B6E8] text-[11px] font-semibold tracking-widest uppercase">
-        ❓ FAQ
-      </span>
-      <h2 className="font-sans text-[clamp(28px,4vw,40px)] font-extrabold tracking-[-1px] leading-[1.15] mb-4">
-        Perguntas frequentes
-      </h2>
-      <p className="text-white/50 text-base leading-relaxed max-w-[520px] mx-auto mb-10">
-        Tire suas dúvidas sobre o FinWise Hub.
-      </p>
+    <section id="faq" className="border-t">
+      <div className="mx-auto grid max-w-6xl gap-10 px-6 py-20 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:gap-16 lg:py-24">
+        <SectionHeading eyebrow="FAQ" title="Perguntas frequentes" description="O que mais nos perguntam antes de começar." />
 
-      <Accordion
-        type="single"
-        collapsible
-        className="max-w-2xl mx-auto text-left space-y-2"
-      >
-        {FAQ_ITEMS.map(({ id, question, answer }) => (
-          <AccordionItem
-            key={id}
-            value={id}
-            className="bg-white/[0.03] border border-white/[0.07] rounded-xl px-5 overflow-hidden"
-          >
-            <AccordionTrigger className="text-[14px] font-semibold text-white/85 hover:text-white hover:no-underline py-4">
-              {question}
-            </AccordionTrigger>
-            <AccordionContent className="text-[13px] text-white/45 leading-relaxed pb-4">
-              {answer}
-            </AccordionContent>
-          </AccordionItem>
-        ))}
-      </Accordion>
+        <Accordion type="single" collapsible className="border-t">
+          {FAQ_ITEMS.map(({ id, question, answer }) => (
+            <AccordionItem key={id} value={id}>
+              <AccordionTrigger className="py-5 text-left text-base font-medium text-foreground hover:no-underline">
+                {question}
+              </AccordionTrigger>
+              <AccordionContent className="pb-5 text-sm leading-relaxed text-muted-foreground">
+                {answer}
+              </AccordionContent>
+            </AccordionItem>
+          ))}
+        </Accordion>
+      </div>
     </section>
   );
 }

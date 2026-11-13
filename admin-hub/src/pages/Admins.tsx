@@ -5,6 +5,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useAdmins, useCreateAdmin, useUpdateAdmin, useResetAdminPassword, type AdminRecord } from "@/hooks/useAdmins";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { ListSkeleton } from "@/components/data/ListSkeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -140,16 +142,16 @@ export default function AdminsPage() {
   };
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-heading font-semibold">Administradores</h1>
+        <PageHeader title="Administradores" />
         <Button onClick={() => setCreateOpen(true)} size="sm" className="gap-2">
           <Plus size={16} /> Novo Admin
         </Button>
       </div>
 
       {isLoading ? (
-        <p className="text-muted-foreground text-sm">Carregando...</p>
+        <ListSkeleton />
       ) : (
         <Table>
           <TableHeader>
@@ -167,14 +169,14 @@ export default function AdminsPage() {
                 <TableCell className="text-sm font-medium">
                   {a.email}
                   {a.id === currentAdmin?.id && (
-                    <Badge variant="outline" className="ml-2 text-xs">Você</Badge>
+                    <Badge variant="neutral" className="ml-2">Você</Badge>
                   )}
                 </TableCell>
                 <TableCell>
-                  <Badge variant={a.role === "SUPERADMIN" ? "default" : "secondary"}>{a.role}</Badge>
+                  <Badge variant="neutral">{a.role}</Badge>
                 </TableCell>
                 <TableCell>
-                  <Badge variant={a.isActive ? "default" : "destructive"}>
+                  <Badge variant={a.isActive ? "positive" : "negative"}>
                     {a.isActive ? "Ativo" : "Inativo"}
                   </Badge>
                 </TableCell>

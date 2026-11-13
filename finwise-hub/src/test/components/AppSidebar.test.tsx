@@ -20,6 +20,7 @@ vi.mock("@/components/ui/sidebar", async () => {
     SidebarContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     SidebarGroup: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     SidebarGroupContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    SidebarGroupLabel: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     SidebarMenu: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     SidebarMenuItem: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     SidebarMenuButton: ({
@@ -88,8 +89,12 @@ describe("AppSidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: /Sair/i }));
 
     expect(screen.getByTestId("sidebar")).toBeInTheDocument();
-    expect(screen.getByText("FinIntelligence")).toBeInTheDocument();
-    expect(screen.getByText("Dashboard")).toBeInTheDocument();
+    expect(screen.getByText("FinWise")).toBeInTheDocument();
+    expect(screen.getByText("Visão geral")).toBeInTheDocument();
+    // A navegação é agrupada pela intenção de uso.
+    expect(screen.getByText("Dia a dia")).toBeInTheDocument();
+    expect(screen.getByText("Planejar")).toBeInTheDocument();
+    expect(screen.getByText("Patrimônio")).toBeInTheDocument();
     expect(container.querySelector('a[href="/analysis"]')).toHaveAttribute("data-active", "true");
     expect(signOut).toHaveBeenCalled();
   });
@@ -98,13 +103,15 @@ describe("AppSidebar", () => {
     mockUseSidebar.mockReturnValue({ state: "collapsed" });
 
     render(
-      <MemoryRouter initialEntries={["/"]}>
+      <MemoryRouter initialEntries={["/dashboard"]}>
         <AppSidebar />
       </MemoryRouter>,
     );
 
-    expect(screen.queryByText("FinIntelligence")).not.toBeInTheDocument();
-    expect(screen.queryByText("Dashboard")).not.toBeInTheDocument();
+    expect(screen.queryByText("FinWise")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("FinWise")).toBeInTheDocument();
+    expect(screen.queryByText("Visão geral")).not.toBeInTheDocument();
+    expect(screen.queryByText("Dia a dia")).not.toBeInTheDocument();
     expect(screen.queryByText("Sair")).not.toBeInTheDocument();
   });
 
@@ -112,7 +119,7 @@ describe("AppSidebar", () => {
     mockUseSidebar.mockReturnValue({ state: "expanded" });
 
     render(
-      <MemoryRouter initialEntries={["/"]}>
+      <MemoryRouter initialEntries={["/dashboard"]}>
         <AppSidebar />
       </MemoryRouter>,
     );

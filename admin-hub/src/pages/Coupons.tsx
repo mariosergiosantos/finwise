@@ -6,6 +6,9 @@ import { z } from "zod";
 import { useCoupons, useCreateCoupon, useRevokeCoupon, type Coupon } from "@/hooks/useCoupons";
 import { usePromotions } from "@/hooks/usePromotions";
 import { RoleGate } from "@/components/layout/RoleGate";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { ListSkeleton } from "@/components/data/ListSkeleton";
+import { EmptyState } from "@/components/data/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -118,18 +121,17 @@ export default function CouponsPage() {
   };
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-heading font-semibold">Cupons</h1>
-        <RoleGate roles={["SUPERADMIN"]}>
+    <div className="space-y-6">
+      <PageHeader title="Cupons" actions={<RoleGate roles={["SUPERADMIN"]}>
           <Button onClick={() => setDialogOpen(true)} size="sm" className="gap-2">
             <Plus size={16} /> Gerar Cupom
           </Button>
-        </RoleGate>
-      </div>
+        </RoleGate>} />
 
       {isLoading ? (
-        <p className="text-muted-foreground text-sm">Carregando...</p>
+        <ListSkeleton />
+      ) : coupons?.length === 0 ? (
+        <EmptyState title="Nenhum cupom gerado" description="Gere um cupom a partir de uma promoção existente." />
       ) : (
         <Table>
           <TableHeader>
@@ -147,7 +149,7 @@ export default function CouponsPage() {
                 <TableCell className="font-mono text-sm">{coupon.code}</TableCell>
                 <TableCell className="text-sm text-muted-foreground">{promotionName(coupon.promotionId)}</TableCell>
                 <TableCell>
-                  <Badge variant={coupon.isRevoked ? "secondary" : "default"}>
+                  <Badge variant={coupon.isRevoked ? "neutral" : "positive"}>
                     {coupon.isRevoked ? "Revogado" : "Ativo"}
                   </Badge>
                 </TableCell>

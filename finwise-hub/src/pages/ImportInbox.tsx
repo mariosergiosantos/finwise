@@ -6,8 +6,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  Upload, FileText, Check, ArrowUpRight, ArrowDownRight,
-  AlertCircle, Sparkles, RotateCcw, Brain, FileUp, X, CheckCircle2, Trash2, ShieldCheck
+  Upload, FileText, Check,
+  AlertCircle, RotateCcw, Brain, FileUp, X, CheckCircle2, Trash2, ShieldCheck
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { formatDate } from "@/lib/utils";
@@ -20,6 +20,7 @@ import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUplo
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
 import { History, Landmark, Calendar } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import {
@@ -197,9 +198,9 @@ export default function ImportInbox() {
         <div
           role="note"
           aria-label="Aviso de privacidade"
-          className="flex items-start gap-3 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 text-sm"
+          className="flex items-start gap-3 rounded-lg bg-muted/60 px-4 py-3 text-sm"
         >
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <p className="text-muted-foreground">
             Seus arquivos são processados por um modelo de IA exclusivamente para extrair e categorizar
             transações. Nenhum conteúdo é compartilhado para fins de marketing. Veja a{" "}
@@ -212,14 +213,14 @@ export default function ImportInbox() {
 
         {/* ── PRE-REQUISITES: Bank and Period ───────────────────────────── */}
         {!reviewing.length && !saved && (
-          <Card className="border-primary/20 bg-primary/3 p-6 animate-fade-in shadow-sm">
+          <Card className="p-5">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="space-y-2">
-                <Label className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                <Label className="text-xs text-muted-foreground flex items-center gap-1.5">
                   <Landmark className="h-3 w-3" /> Conta
                 </Label>
                 <Select value={selectedAccountId} onValueChange={setSelectedAccountId}>
-                  <SelectTrigger className="bg-background border-primary/20 hover:border-primary/40 transition-all h-11">
+                  <SelectTrigger className="h-9">
                     <SelectValue placeholder="Selecione a conta" />
                   </SelectTrigger>
                   <SelectContent>
@@ -231,11 +232,11 @@ export default function ImportInbox() {
               </div>
 
               <div className="space-y-2">
-                <Label className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                <Label className="text-xs text-muted-foreground flex items-center gap-1.5">
                   <Calendar className="h-3 w-3" /> Mês de Referência
                 </Label>
                 <Select value={refMonth} onValueChange={setRefMonth}>
-                  <SelectTrigger className="bg-background border-primary/20 hover:border-primary/40 transition-all h-11">
+                  <SelectTrigger className="h-9">
                     <SelectValue placeholder="Mês" />
                   </SelectTrigger>
                   <SelectContent>
@@ -247,11 +248,11 @@ export default function ImportInbox() {
               </div>
 
               <div className="space-y-2">
-                <Label className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                <Label className="text-xs text-muted-foreground flex items-center gap-1.5">
                   <Calendar className="h-3 w-3" /> Ano
                 </Label>
                 <Select value={refYear} onValueChange={setRefYear}>
-                  <SelectTrigger className="bg-background border-primary/20 hover:border-primary/40 transition-all h-11">
+                  <SelectTrigger className="h-9">
                     <SelectValue placeholder="Ano" />
                   </SelectTrigger>
                   <SelectContent>
@@ -282,11 +283,11 @@ export default function ImportInbox() {
               tabIndex={0}
               aria-label="Área de upload de fatura"
               className={`
-                relative border-2 border-dashed rounded-2xl transition-all duration-300
-                ${!selectedAccountId ? 'opacity-50 cursor-not-allowed grayscale bg-secondary/20' : 'cursor-pointer'}
+                relative border border-dashed rounded-xl transition-colors
+                ${!selectedAccountId ? 'opacity-50 cursor-not-allowed bg-muted/40' : 'cursor-pointer'}
                 ${isDragging && selectedAccountId
-                  ? 'border-primary bg-primary/8 scale-[1.01] shadow-lg shadow-primary/20'
-                  : 'border-border hover:border-primary/60 hover:bg-primary/3'
+                  ? 'border-primary bg-primary/5'
+                  : 'border-input hover:border-foreground/40 hover:bg-muted/40'
                 }
               `}
               onDragOver={e => {
@@ -298,16 +299,11 @@ export default function ImportInbox() {
               onClick={() => selectedAccountId ? fileInputRef.current?.click() : toast.warning("Atenção", { description: "Selecione a conta antes do upload." })}
               onKeyDown={e => e.key === 'Enter' && selectedAccountId && fileInputRef.current?.click()}
             >
-              <div className="p-16 flex flex-col items-center justify-center text-center gap-4">
-                <div className={`
-                  h-20 w-20 rounded-2xl flex items-center justify-center transition-all duration-300
-                  ${!selectedAccountId ? 'bg-secondary' : isDragging ? 'bg-primary/20 scale-110' : 'bg-primary/10'}
-                `}>
-                  <FileUp className={`h-10 w-10 transition-colors ${!selectedAccountId ? 'text-muted-foreground/40' : isDragging ? 'text-primary' : 'text-primary/70'}`} />
-                </div>
+              <div className="p-14 flex flex-col items-center justify-center text-center gap-4">
+                <FileUp className={`h-8 w-8 transition-colors ${!selectedAccountId ? 'text-muted-foreground/40' : isDragging ? 'text-primary' : 'text-muted-foreground'}`} strokeWidth={1.5} />
 
                 <div>
-                  <h3 className="font-heading text-xl font-semibold text-foreground mb-1">
+                  <h3 className="font-heading text-lg font-medium text-foreground mb-1">
                     {!selectedAccountId ? 'Selecione a conta acima primeiro' : isDragging ? 'Solte o arquivo aqui' : 'Arraste sua fatura aqui'}
                   </h3>
                   <p className="text-sm text-muted-foreground mb-4">
@@ -320,15 +316,15 @@ export default function ImportInbox() {
             <div className="pt-8 space-y-4">
               <div className="flex items-center gap-2 text-muted-foreground">
                 <History className="h-4 w-4" />
-                <h3 className="font-heading font-semibold text-lg">Histórico de Importações</h3>
+                <h3 className="font-heading font-medium text-base">Histórico de Importações</h3>
               </div>
 
               <Card>
                 <CardContent className="p-0">
-                  <div className="rounded-md border">
+                  <div>
                     <Table>
                       <TableHeader>
-                        <TableRow className="bg-secondary/30">
+                        <TableRow className="hover:bg-transparent">
                           <TableHead>Arquivo</TableHead>
                           <TableHead>Mês Referência</TableHead>
                           <TableHead>Instituição</TableHead>
@@ -343,7 +339,7 @@ export default function ImportInbox() {
                           Array.from({ length: 3 }).map((_, i) => (
                             <TableRow key={i}>
                               {Array.from({ length: 6 }).map((_, j) => (
-                                <TableCell key={j} className="h-12 animate-pulse bg-secondary/20" />
+                                <TableCell key={j}><Skeleton className="h-4 w-full" /></TableCell>
                               ))}
                             </TableRow>
                           ))
@@ -355,10 +351,10 @@ export default function ImportInbox() {
                           </TableRow>
                         ) : (
                           files.map((file) => (
-                            <TableRow key={file.id} className="hover:bg-secondary/10 transition-colors">
+                            <TableRow key={file.id}>
                               <TableCell>
                                 <div className="flex items-center gap-2">
-                                  <FileText className="h-4 w-4 text-primary/60" />
+                                  <FileText className="h-4 w-4 text-muted-foreground" />
                                   <span className="font-medium truncate max-w-[150px]" title={file.fileName}>
                                     {file.fileName}
                                   </span>
@@ -379,7 +375,7 @@ export default function ImportInbox() {
                               </TableCell>
                               <TableCell>
                                 <div className="flex items-center gap-2 text-xs">
-                                  <Landmark className="h-3.5 w-3.5 text-primary/60" />
+                                  <Landmark className="h-3.5 w-3.5 text-muted-foreground" />
                                   <span>{file.bank || "Não informado"}</span>
                                 </div>
                               </TableCell>
@@ -390,7 +386,7 @@ export default function ImportInbox() {
                                 {formatCurrency(file.totalAmount || 0)}
                               </TableCell>
                               <TableCell>
-                                <Badge variant="secondary" className="gap-1 bg-positive/10 text-positive border-none hover:bg-positive/20 text-[10px] h-5">
+                                <Badge variant="positive" className="gap-1">
                                   <CheckCircle2 className="h-3 w-3" />
                                   Concluído
                                 </Badge>
@@ -440,19 +436,12 @@ export default function ImportInbox() {
 
         {/* ── STEP 2: Processing ────────────────────────────────────────── */}
         {isProcessing && (
-          <Card className="border-primary/20 bg-primary/3">
+          <Card>
             <CardContent className="p-12 flex flex-col items-center justify-center text-center gap-6">
-              <div className="relative h-20 w-20">
-                <div className="h-20 w-20 rounded-2xl bg-primary/15 flex items-center justify-center">
-                  <Brain className="h-10 w-10 text-primary animate-pulse" />
-                </div>
-                <div className="absolute -top-1 -right-1 h-6 w-6 rounded-full bg-primary flex items-center justify-center">
-                  <Sparkles className="h-3 w-3 text-primary-foreground" />
-                </div>
-              </div>
+              <Brain className="h-8 w-8 text-muted-foreground animate-pulse" strokeWidth={1.5} />
 
               <div className="space-y-1">
-                <h3 className="font-heading text-lg font-semibold text-foreground">
+                <h3 className="font-heading text-lg font-medium text-foreground">
                   {fileName ? `Processando "${fileName}"` : 'Processando fatura...'}
                 </h3>
                 <p className="text-sm text-muted-foreground">
@@ -461,7 +450,7 @@ export default function ImportInbox() {
               </div>
 
               <div className="w-full max-w-sm space-y-2">
-                <Progress value={uploadProgress} className="h-2" />
+                <Progress value={uploadProgress} className="h-1.5" />
                 <div className="flex justify-between text-xs text-muted-foreground">
                   <span>
                     {uploadProgress < 30 ? 'Lendo arquivo...' :
@@ -478,13 +467,11 @@ export default function ImportInbox() {
 
         {/* ── STEP 3: Error ─────────────────────────────────────────────── */}
         {error && (
-          <Card className="border-destructive/30 bg-destructive/5 animate-fade-in">
+          <Card className="border-destructive/40">
             <CardContent className="p-8 flex flex-col items-center justify-center text-center gap-4">
-              <div className="h-14 w-14 rounded-2xl bg-destructive/10 flex items-center justify-center">
-                <AlertCircle className="h-7 w-7 text-destructive" />
-              </div>
+              <AlertCircle className="h-7 w-7 text-destructive" strokeWidth={1.75} />
               <div>
-                <h3 className="font-heading text-base font-semibold text-foreground mb-1">Erro ao processar arquivo</h3>
+                <h3 className="font-heading text-base font-medium text-foreground mb-1">Erro ao processar arquivo</h3>
                 <p className="text-sm text-muted-foreground max-w-md">{error}</p>
               </div>
               <Button variant="outline" onClick={handleReset} className="gap-2">
@@ -496,15 +483,12 @@ export default function ImportInbox() {
 
         {/* ── STEP 4: Review ────────────────────────────────────────────── */}
         {reviewing.length > 0 && !saved && (
-          <Card className="animate-fade-in shadow-sm">
-            <CardHeader className="pb-3 border-b border-border/50">
+          <Card>
+            <CardHeader className="pb-3 border-b">
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                  <div className="h-9 w-9 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                    <Sparkles className="h-4 w-4 text-primary" />
-                  </div>
                   <div>
-                    <CardTitle className="text-base font-heading">Revisão de Transações</CardTitle>
+                    <CardTitle>Revisão de transações</CardTitle>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       {reviewing.length} transações identificadas — confirme ou ajuste a categoria
                     </p>
@@ -529,24 +513,12 @@ export default function ImportInbox() {
             </CardHeader>
 
             <CardContent className="p-0">
-              <div className="divide-y divide-border/40">
-                {reviewing.map((tx, idx) => (
+              <div className="divide-y">
+                {reviewing.map((tx) => (
                   <div
                     key={tx.id}
-                    className="flex items-center gap-4 px-4 py-3 hover:bg-secondary/30 transition-colors group"
-                    style={{ animationDelay: `${idx * 30}ms` }}
+                    className="flex items-center gap-4 px-4 py-3 hover:bg-muted/40 transition-colors group"
                   >
-                    {/* Type icon */}
-                    <div className={`
-                      h-8 w-8 rounded-full flex items-center justify-center shrink-0 transition-transform group-hover:scale-105
-                      ${tx.type === 'income' ? 'bg-positive/10' : 'bg-negative/10'}
-                    `}>
-                      {tx.type === 'income'
-                        ? <ArrowUpRight className="h-4 w-4 text-positive" />
-                        : <ArrowDownRight className="h-4 w-4 text-negative" />
-                      }
-                    </div>
-
                     {/* Description + Date */}
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-foreground truncate">{tx.description}</p>
@@ -556,7 +528,7 @@ export default function ImportInbox() {
                           <Badge
                             variant="outline"
                             className={`text-[10px] h-4 px-1.5 ${tx.confidence >= 0.8 ? 'border-positive/40 text-positive' :
-                                tx.confidence >= 0.5 ? 'border-amber-500/40 text-amber-500' :
+                                tx.confidence >= 0.5 ? 'border-warning/40 text-warning' :
                                   'border-muted-foreground/30 text-muted-foreground'
                               }`}
                           >
@@ -611,9 +583,9 @@ export default function ImportInbox() {
                     </div>
 
                     {/* Amount */}
-                    <span className={`text-sm font-semibold w-28 text-right tabular-nums shrink-0 ${tx.type === 'income' ? 'text-positive' : 'text-negative'
+                    <span className={`num text-sm font-medium w-28 text-right shrink-0 ${tx.type === 'income' ? 'text-positive' : 'text-foreground'
                       }`}>
-                      {tx.type === 'income' ? '+' : '-'}{formatCurrency(tx.amount)}
+                      {tx.type === 'income' ? '+' : '−'}{formatCurrency(tx.amount)}
                     </span>
                   </div>
                 ))}
@@ -624,15 +596,11 @@ export default function ImportInbox() {
 
         {/* ── STEP 5: Success ───────────────────────────────────────────── */}
         {saved && (
-          <Card className="animate-fade-in border-positive/20 bg-positive/3">
+          <Card>
             <CardContent className="p-12 flex flex-col items-center justify-center text-center gap-5">
-              <div className="relative h-20 w-20">
-                <div className="h-20 w-20 rounded-2xl bg-positive/15 flex items-center justify-center">
-                  <Check className="h-10 w-10 text-positive" />
-                </div>
-              </div>
+              <Check className="h-8 w-8 text-positive" strokeWidth={1.75} />
               <div>
-                <h3 className="font-heading text-xl font-semibold text-foreground mb-1">Importação concluída!</h3>
+                <h3 className="font-heading text-lg font-medium text-foreground mb-1">Importação concluída!</h3>
                 <p className="text-sm text-muted-foreground">
                   {reviewing.length} transações salvas e prontas para análise
                 </p>

@@ -96,4 +96,25 @@ describe('SmsNotificationProvider', () => {
       body: 'Body',
     })).rejects.toThrow('Twilio down');
   });
+
+  it('envia o SMS sem acentos para não cair em UCS-2 (70 caracteres por segmento)', async () => {
+    sendTwilioMessage.mockResolvedValue({ sid: 'SM3', status: 'queued' });
+    const provider = new SmsNotificationProvider();
+
+    await provider.send({
+      id: 'n3',
+      channel: 'SMS',
+      recipient: '+15550001111',
+      body: 'x',
+      templateKey: 'goal-reached',
+      templateData: { goalName: 'Reserva de emergência', targetAmount: 1500 },
+    });
+
+    const sent = sendTwilioMessage.mock.calls[0][0] as { body: string };
+    expect(sent.body).toContain('Voce atingiu');
+    expect(sent.body).toContain('emergencia');
+    // Só ASCII: qualquer outro caractere (acento, espaço do R$) joga o SMS para UCS-2.
+    // eslint-disable-next-line no-control-regex
+    expect(/^[\x00-\x7F]*$/.test(sent.body)).toBe(true);
+  });
 });

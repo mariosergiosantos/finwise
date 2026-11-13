@@ -1,4 +1,5 @@
 import { env } from '../config/env';
+import { toSmsText } from '../lib/sms-text';
 import { sendTwilioMessage } from '../lib/twilio-api.client';
 import { resolveShortTextTemplate } from '../templates/short-text/registry';
 import type { NotificationPayload, NotificationProvider, NotificationSendResult } from './notification-provider';
@@ -13,7 +14,7 @@ export class SmsNotificationProvider implements NotificationProvider {
     const result = await sendTwilioMessage({
       to: payload.recipient,
       from: env.TWILIO_SMS_FROM,
-      body,
+      body: toSmsText(body),
     });
 
     return {

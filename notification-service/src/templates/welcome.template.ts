@@ -1,4 +1,4 @@
-import { renderLayout } from './layout';
+import { paragraph, renderEmail } from './layout';
 import type { EmailTemplate } from './types';
 
 export type WelcomeTemplateData = {
@@ -9,14 +9,16 @@ export type WelcomeTemplateData = {
 export const welcomeTemplate: EmailTemplate<WelcomeTemplateData> = (data) => {
   const subject = 'Bem-vindo(a) ao FinWise!';
 
-  const html = renderLayout(
-    subject,
-    `<p>Ola, ${data.displayName}!</p>
-     <p>Sua conta FinWise foi criada com sucesso usando o e-mail <strong>${data.email}</strong>.</p>
-     <p>Acesse sua conta e comece a organizar suas financas.</p>`,
-  );
-
-  const text = `Ola, ${data.displayName}!\n\nSua conta FinWise foi criada com sucesso usando o e-mail ${data.email}.\nAcesse sua conta e comece a organizar suas financas.`;
+  const { html, text } = renderEmail({
+    preheader: 'Sua conta foi criada. Comece organizando suas finanças.',
+    title: subject,
+    blocks: [
+      paragraph(`Olá, ${data.displayName}!`),
+      paragraph('Sua conta FinWise foi criada com sucesso usando o e-mail ', { strong: data.email }, '.'),
+      paragraph('Acesse sua conta e comece a organizar suas finanças.'),
+    ],
+    cta: { label: 'Abrir o FinWise', path: '/dashboard', fallback: ['Acesse o FinWise com esse e-mail para começar.'] },
+  });
 
   return { subject, html, text };
 };

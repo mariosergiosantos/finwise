@@ -15,7 +15,8 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "postinstall": "npm run prisma:generate",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "email:preview": "tsx scripts/preview-emails.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.1",

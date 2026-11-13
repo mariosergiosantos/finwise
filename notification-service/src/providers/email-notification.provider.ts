@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import { env } from '../config/env';
 import { createServiceLogger } from '../lib/logger-instance';
+import { LOGO_CID, LOGO_PNG } from '../templates/email/logo-asset';
 import { resolveEmailTemplate } from '../templates/registry';
 import type { NotificationPayload, NotificationProvider, NotificationSendResult } from './notification-provider';
 
@@ -32,6 +33,10 @@ export class EmailNotificationProvider implements NotificationProvider {
       subject,
       text,
       ...(html ? { html } : {}),
+      // O logo vai embutido (cid:), so quando o HTML o referencia; assim aparece sem hospedagem nem rede.
+      ...(html?.includes(`cid:${LOGO_CID}`)
+        ? { attachments: [{ filename: 'finwise.png', content: LOGO_PNG, cid: LOGO_CID, contentType: 'image/png', contentDisposition: 'inline' as const }] }
+        : {}),
     });
 
     return {

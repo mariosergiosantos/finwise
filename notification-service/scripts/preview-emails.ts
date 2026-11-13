@@ -32,12 +32,15 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
 
 async function main() {
   const { EMAIL_TEMPLATE_REGISTRY } = await import('../src/templates/registry');
+  const { LOGO_CID, LOGO_PNG } = await import('../src/templates/email/logo-asset');
+  // No navegador nao ha anexo cid:; troca por data URI so na previa.
+  const logoDataUri = `data:image/png;base64,${LOGO_PNG.toString('base64')}`;
   mkdirSync(OUT, { recursive: true });
 
   const links: string[] = [];
   for (const [key, data] of Object.entries(SAMPLES)) {
     const { subject, html } = EMAIL_TEMPLATE_REGISTRY[key](data);
-    writeFileSync(join(OUT, `${key}.html`), html);
+    writeFileSync(join(OUT, `${key}.html`), html.replace(`cid:${LOGO_CID}`, logoDataUri));
     links.push(`<li><a href="${key}.html">${key}</a> — ${subject.replace(/</g, '&lt;')}</li>`);
   }
   writeFileSync(join(OUT, 'index.html'), `<!doctype html><meta charset="utf-8"><title>E-mails FinWise</title><ul>${links.join('')}</ul>`);

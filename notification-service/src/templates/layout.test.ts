@@ -17,6 +17,13 @@ describe('renderEmail', () => {
     expect(html).toContain('name="color-scheme"');
   });
 
+  it('mostra o logo "fw" no cabeçalho como imagem embutida, com o nome ao lado para quem bloqueia imagens', () => {
+    const { html } = renderEmail(base);
+
+    expect(html).toContain('<img src="cid:finwise-logo"');
+    expect(html).toMatch(/>FinWise<\/td>/);
+  });
+
   it('escapa título, preheader, blocos e destaque', () => {
     const { html, text } = renderEmail({
       preheader: '<b>pre</b>',

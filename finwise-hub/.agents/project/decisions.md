@@ -110,6 +110,10 @@ Decisões que não são óbvias ao ler o código:
   derivadas dos tokens do portal (`templates/email/tokens.ts`); se a marca mudar, atualize os dois. Template nunca monta
   HTML com dado do usuário: usa `paragraph()` / `note()` / `highlight`, que escapam por padrão. Datas e valores passam
   por `templates/email/format.ts` (fuso de Brasília, BRL com milhar): os produtores mandam ISO cru.
+- **Logo "fw" nos e-mails vai embutido (anexo inline `cid:`)**, não por URL: `templates/email/logo-asset.ts` guarda o PNG
+  (144px, renderizado do `finwise-hub/public/favicon.svg`) e o provider só o anexa quando o HTML o referencia. Aparece sem
+  hospedagem nem `APP_PUBLIC_URL`, e sem pixel externo. Se a marca mudar, regenere o PNG. O nome "FinWise" fica em texto
+  ao lado, para quem bloqueia imagens.
 - **Links nos e-mails dependem de `APP_PUBLIC_URL`** (opcional). Sem ela, o e-mail traz a instrução em texto (`fallback`),
   como antes. URL externa (recibo) só entra se for `https`.
 - **SMS sai sem acentos e sem espaço não separável** (`lib/sms-text.ts`): um caractere fora do GSM-7 faz o SMS inteiro

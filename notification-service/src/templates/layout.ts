@@ -1,6 +1,7 @@
 import { escapeHtml } from './escape-html';
 import { EMAIL_COLORS, EMAIL_FONT_STACK, TONE_COLOR, type EmailTone } from './email/tokens';
 import { appLink } from './email/links';
+import { LOGO_CID } from './email/logo-asset';
 
 /**
  * Layout unico dos e-mails do FinWise, no mesmo sistema visual do portal: fundo neutro,
@@ -142,8 +143,15 @@ export function renderEmail(content: EmailContent): RenderedContent {
         <td align="center">
           <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background-color:${EMAIL_COLORS.card};border:1px solid ${EMAIL_COLORS.border};border-radius:8px;">
             <tr>
-              <td style="padding:28px 32px 8px;font-size:18px;font-weight:600;letter-spacing:-0.2px;color:${EMAIL_COLORS.foreground};">
-                <span style="color:${EMAIL_COLORS.primary};">F</span>inWise
+              <td style="padding:28px 32px 8px;">
+                <table role="presentation" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td style="padding-right:10px;line-height:0;">
+                      <img src="cid:${LOGO_CID}" width="36" height="36" alt="" style="display:block;border:0;border-radius:8px;">
+                    </td>
+                    <td style="font-size:20px;font-weight:600;letter-spacing:-0.3px;color:${EMAIL_COLORS.foreground};">FinWise</td>
+                  </tr>
+                </table>
               </td>
             </tr>
             <tr>

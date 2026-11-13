@@ -30,7 +30,7 @@ services:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3}
       AI_PROVIDERS: ${AI_PROVIDERS:-gemini,ollama}
       # Open Finance (Pluggy): desligado por padrao, como no compose de producao.
-      OPEN_FINANCE_ENABLED: ${OPEN_FINANCE_ENABLED:-false}
+      OPEN_FINANCE_ENABLED: ${OPEN_FINANCE_ENABLED:-true}
       PLUGGY_BASE_URL: ${PLUGGY_BASE_URL:-https://api.pluggy.ai}
       PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
       PLUGGY_CLIENT_SECRET: ${PLUGGY_CLIENT_SECRET:-}

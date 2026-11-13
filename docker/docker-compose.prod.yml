@@ -169,7 +169,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       AI_PROVIDERS: ${AI_PROVIDERS:-gemini}
       # Open Finance fica desligado ate haver contrato, termos revisados e LGPD federada.
-      OPEN_FINANCE_ENABLED: ${OPEN_FINANCE_ENABLED:-false}
+      OPEN_FINANCE_ENABLED: ${OPEN_FINANCE_ENABLED:-true}
       PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
       PLUGGY_CLIENT_SECRET: ${PLUGGY_CLIENT_SECRET:-}
       PLUGGY_WEBHOOK_SECRET: ${PLUGGY_WEBHOOK_SECRET:-}

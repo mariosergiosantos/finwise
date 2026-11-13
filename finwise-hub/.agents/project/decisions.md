@@ -105,6 +105,16 @@ Decisões que não são óbvias ao ler o código:
 - **Reforço positivo agregado.** Selos por orçamento ficam neutros dentro do limite; quando nenhum passa de 80%
   (mesmo arredondamento da tela, `src/lib/budget-status.ts`), o painel e Orçamentos dizem "Todos os orçamentos dentro
   do limite".
+- **E-mails seguem o mesmo sistema visual** (`notification-service/src/templates/layout.ts`): fundo neutro, cartão
+  branco com borda fina, um destaque grande (como o `Stat hero`) e um único botão no acento. As cores são hex
+  derivadas dos tokens do portal (`templates/email/tokens.ts`); se a marca mudar, atualize os dois. Template nunca monta
+  HTML com dado do usuário: usa `paragraph()` / `note()` / `highlight`, que escapam por padrão. Datas e valores passam
+  por `templates/email/format.ts` (fuso de Brasília, BRL com milhar): os produtores mandam ISO cru.
+- **Links nos e-mails dependem de `APP_PUBLIC_URL`** (opcional). Sem ela, o e-mail traz a instrução em texto (`fallback`),
+  como antes. URL externa (recibo) só entra se for `https`.
+- **SMS sai sem acentos e sem espaço não separável** (`lib/sms-text.ts`): um caractere fora do GSM-7 faz o SMS inteiro
+  ir em UCS-2 (70 caracteres por segmento). O `Intl` coloca espaço não separável em "R$ 1.500,00"; sem tratar, o SMS
+  encarecia mesmo sem acento. WhatsApp e e-mail mantêm o texto original.
 
 ## Páginas públicas pré-renderizadas, montadas sem hidratação
 

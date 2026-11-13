@@ -128,6 +128,8 @@ SMTP_PORT=587
 SMTP_USER=<usuário>
 SMTP_PASS=<senha>
 SMTP_FROM=FinWise <no-reply@exemplo.com>
+# Endereco publico do portal (botoes e links dos e-mails). Opcional: vazio = e-mails sem link.
+APP_PUBLIC_URL=https://app.exemplo.com
 
 PAYMENTS_ENABLED=false
 GEMINI_API_KEY=<opcional>

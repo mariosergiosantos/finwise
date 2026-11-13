@@ -29,6 +29,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-FinWise <no-reply@finwise.local>}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:8080}
       NOTIFICATION_WORKERS_ENABLED: ${NOTIFICATION_WORKERS_ENABLED:-true}
       NOTIFICATION_MAX_ATTEMPTS: ${NOTIFICATION_MAX_ATTEMPTS:-3}
       # Twilio (SMS/WhatsApp) — desabilitado por default; habilite via .env com credenciais reais.

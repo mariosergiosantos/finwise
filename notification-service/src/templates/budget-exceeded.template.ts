@@ -1,4 +1,5 @@
-import { renderLayout } from './layout';
+import { formatMoney, formatPeriod } from './email/format';
+import { paragraph, renderEmail } from './layout';
 import type { EmailTemplate } from './types';
 
 export type BudgetExceededTemplateData = {
@@ -9,21 +10,30 @@ export type BudgetExceededTemplateData = {
   year: number;
 };
 
-function formatCurrency(value: number): string {
-  return value.toFixed(2).replace('.', ',');
-}
-
 export const budgetExceededTemplate: EmailTemplate<BudgetExceededTemplateData> = (data) => {
-  const subject = `Orcamento de ${data.categoryName} estourado`;
-  const period = `${String(data.month).padStart(2, '0')}/${data.year}`;
+  const subject = `Orçamento de ${data.categoryName} estourado`;
+  const period = formatPeriod(data.month, data.year);
 
-  const html = renderLayout(
-    subject,
-    `<p>Voce ultrapassou o limite mensal de <strong>R$ ${formatCurrency(data.monthlyLimit)}</strong> na categoria <strong>${data.categoryName}</strong> (${period}).</p>
-     <p>Gasto atual: <strong>R$ ${formatCurrency(data.actualSpent)}</strong>.</p>`,
-  );
-
-  const text = `Voce ultrapassou o limite mensal de R$ ${formatCurrency(data.monthlyLimit)} na categoria ${data.categoryName} (${period}).\nGasto atual: R$ ${formatCurrency(data.actualSpent)}.`;
+  const { html, text } = renderEmail({
+    preheader: `Você passou do limite de ${data.categoryName} em ${period}.`,
+    title: subject,
+    blocks: [
+      paragraph(
+        'Você ultrapassou o limite mensal de ',
+        { strong: formatMoney(data.monthlyLimit) },
+        ' na categoria ',
+        { strong: data.categoryName },
+        ` (${period}).`,
+      ),
+    ],
+    highlight: {
+      label: 'Gasto atual',
+      value: formatMoney(data.actualSpent),
+      hint: `de ${formatMoney(data.monthlyLimit)}`,
+      tone: 'negative',
+    },
+    cta: { label: 'Ver orçamentos', path: '/budgets', fallback: ['Abra Orçamentos no FinWise para ajustar o limite ou revisar os gastos.'] },
+  });
 
   return { subject, html, text };
 };

@@ -9,6 +9,6 @@ type PaymentFailedShortTemplateData = Record<string, unknown>;
 
 export function paymentFailedShortTemplate(_data: PaymentFailedShortTemplateData): { body: string } {
   return {
-    body: 'FinWise: falha ao cobrar sua assinatura. Atualize seu metodo de pagamento para evitar interrupcao do acesso.',
+    body: 'FinWise: falha ao cobrar sua assinatura. Atualize seu método de pagamento para evitar interrupção do acesso.',
   };
 }

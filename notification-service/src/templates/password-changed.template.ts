@@ -1,5 +1,5 @@
-import { escapeHtml } from './escape-html';
-import { renderLayout } from './layout';
+import { formatDateTime } from './email/format';
+import { note, paragraph, renderEmail } from './layout';
 import type { EmailTemplate } from './types';
 
 /** Aviso de seguranca enviado sempre que a senha de uma conta e alterada. */
@@ -10,35 +10,34 @@ export type PasswordChangedTemplateData = {
   product?: string;
 };
 
-function formatChangedAt(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat('pt-BR', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-    timeZone: 'America/Sao_Paulo',
-  }).format(date);
-}
-
 export const passwordChangedTemplate: EmailTemplate<PasswordChangedTemplateData> = (data) => {
   const product = data.product ?? 'FinWise';
   const subject = `Sua senha foi alterada - ${product}`;
-  const when = formatChangedAt(data.changedAt);
+  const when = formatDateTime(data.changedAt);
+  // O link "Esqueci minha senha" existe no portal; o admin tem URL propria e nao e coberto por APP_PUBLIC_URL.
+  const isPortal = product === 'FinWise';
 
-  const html = renderLayout(
-    subject,
-    `<p>Ola, ${escapeHtml(data.displayName)}!</p>
-     <p>A senha da sua conta ${escapeHtml(product)} foi alterada em <strong>${escapeHtml(when)}</strong> (horario de Brasilia).</p>
-     <p>Se foi voce, nenhuma acao e necessaria.</p>
-     <p><strong>Se nao foi voce</strong>, entre no sistema e altere sua senha imediatamente.
-        Caso nao consiga entrar, use a opcao <strong>"Esqueci minha senha"</strong> na tela de login.</p>`,
-  );
-
-  const text = `Ola, ${data.displayName}!\n\n`
-    + `A senha da sua conta ${product} foi alterada em ${when} (horario de Brasilia).\n`
-    + 'Se foi voce, nenhuma acao e necessaria.\n\n'
-    + 'Se nao foi voce, entre no sistema e altere sua senha imediatamente. '
-    + 'Caso nao consiga entrar, use a opcao "Esqueci minha senha" na tela de login.';
+  const { html, text } = renderEmail({
+    preheader: 'A senha da sua conta foi alterada. Se não foi você, aja agora.',
+    title: 'Sua senha foi alterada',
+    blocks: [
+      paragraph(`Olá, ${data.displayName}!`),
+      paragraph(`A senha da sua conta ${product} foi alterada (horário de Brasília).`),
+    ],
+    highlight: { label: 'Alterada em', value: when },
+    closing: [
+      paragraph('Se foi você, nenhuma ação é necessária.'),
+      paragraph(
+        { strong: 'Se não foi você' },
+        ', entre no sistema e altere sua senha imediatamente. Caso não consiga entrar, use a opção ',
+        { strong: '"Esqueci minha senha"' },
+        ' na tela de login.',
+      ),
+      note('Por segurança, este aviso é enviado sempre que a senha muda.'),
+    ],
+    cta: isPortal ? { label: 'Redefinir minha senha', path: '/esqueci-senha' } : undefined,
+    hidePreferences: true,
+  });
 
   return { subject, html, text };
 };

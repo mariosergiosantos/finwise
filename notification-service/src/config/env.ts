@@ -30,6 +30,12 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional().default(''),
   SMTP_PASS: z.string().optional().default(''),
   SMTP_FROM: z.string().min(1),
+  // Endereco publico do portal (ex.: https://app.finwise.com.br), usado nos botoes e links dos
+  // e-mails. Opcional: sem ele os e-mails seguem com a instrucao em texto, sem link.
+  APP_PUBLIC_URL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.url().optional(),
+  ),
   NOTIFICATION_WORKERS_ENABLED: booleanFromEnv.default(true),
   NOTIFICATION_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
   TWILIO_API_BASE_URL: z.url().default('https://api.twilio.com'),

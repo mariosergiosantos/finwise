@@ -233,3 +233,50 @@ aa005e4ba0599c4e20d4e78f288bfc4e69755a18:billing-service/src/config/env.test.ts:
 aa005e4ba0599c4e20d4e78f288bfc4e69755a18:billing-service/src/config/env.test.ts:generic-api-key:6
 aa005e4ba0599c4e20d4e78f288bfc4e69755a18:core-finance-service/src/config/env.test.ts:generic-api-key:5
 aa005e4ba0599c4e20d4e78f288bfc4e69755a18:core-finance-service/src/config/env.test.ts:generic-api-key:6
+
+# Commit d384d2d (2026-11-06): claude_analysis_prompt_20261013_223254.txt e um
+# dump de diffs antigos colado como prompt. Os 33 achados sao fixtures de teste
+# ja presentes no repositorio (.env.integration, jest.setup, scripts
+# test-integration-podman, placeholders de .env.example) e um
+# INTERNAL_JWT_SECRET de setup de teste ja silenciado acima pelo commit
+# aa005e4. Nenhum e segredo real; verificado valor a valor em 2026-11-12, e o
+# dono do repositorio pediu para silenciar.
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:5221
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:5249
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:11242
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:11245
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:24938
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:25556
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:25570
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:25573
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:25609
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:27476
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:27535
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:31220
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:32465
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:32478
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:32969
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:32971
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:32982
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:32984
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:34002
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:34041
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:34043
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:34054
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:34056
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:34474
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:37951
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:37963
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:38213
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:38227
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:38426
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:38473
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:38485
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:40138
+d384d2d978fbaddbecdf56ceae82fa6c56694ac6:claude_analysis_prompt_20261013_223254.txt:generic-api-key:40957
+
+# Commit c559b7c (2026-11-12, PR #57): `const SECRET` em
+# open-finance.webhook.service.test.ts e um segredo de webhook ficticio que o
+# proprio teste configura no servico e reenvia nas chamadas; nao e credencial
+# do Pluggy.
+c559b7ca070c0e5b20464000466ae255e5fcbfe7:core-finance-service/src/modules/open-finance/open-finance.webhook.service.test.ts:generic-api-key:9

@@ -128,7 +128,6 @@ jobs:
     permissions:
       contents: read
       packages: write          # push no ghcr.io
-      security-events: write   # SARIF do scan da imagem
       id-token: write          # assinatura do attestation de proveniência
       attestations: write
     strategy:

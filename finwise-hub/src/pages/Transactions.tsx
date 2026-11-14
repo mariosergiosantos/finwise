@@ -22,14 +22,15 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import { Plus, Search, Pencil } from "lucide-react";
+import { Plus, Search, Pencil, Check, Sparkles } from "lucide-react";
+import { toast as sonnerToast } from "sonner";
 import { formatDate } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { chartTheme } from "@/lib/chart-theme";
 import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction } from "@/hooks/useTransactions";
+import { useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
@@ -64,6 +65,8 @@ interface DisplayTransaction {
   status: 'confirmed' | 'pending' | 'review';
   connected: boolean;
   excludedFromTotals: boolean;
+  /** Sugestão da IA com baixa confiança, ainda não confirmada por você. */
+  needsReview: boolean;
 }
 
 function toDisplay(tx: DbTransaction): DisplayTransaction {
@@ -83,6 +86,7 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     status: tx.status === 'review' ? 'review' : tx.status,
     connected: tx.source === 'open_finance',
     excludedFromTotals: tx.excludedFromTotals ?? false,
+    needsReview: needsReview(tx),
   };
 }
 
@@ -90,6 +94,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
   transaction: DisplayTransaction | null; open: boolean; onClose: () => void;
 }) {
   const updateTx = useUpdateTransaction();
+  const applySimilar = useApplyCategoryToSimilar();
   const { data: cats = [] } = useFlatCategories();
   const { data: accounts = [] } = useOwnAccounts();
   const { toast } = useToast();
@@ -126,8 +131,9 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
     try {
       const catObj = cats.find(c => c.id === category);
       const subCatObj = cats.find(c => c.id === subCategory);
-      await updateTx.mutateAsync({
-        id: transaction!.id,
+      const transactionId = transaction!.id;
+      const result = await updateTx.mutateAsync({
+        id: transactionId,
         ...(connected ? { excludedFromTotals } : {}),
         description: desc,
         amount: parseFloat(amount.replace(',', '.')),
@@ -142,10 +148,33 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
         status,
       });
       toast({ title: "Transação atualizada com sucesso!" });
+      offerApplyToSimilar(transactionId, desc, result?.similarCount ?? 0);
       onClose();
     } catch {
       toast({ title: "Erro ao atualizar transação", variant: "destructive" });
     }
+  };
+
+  // A categoria escolhida já foi memorizada para este estabelecimento; as transações
+  // parecidas só mudam se você confirmar.
+  const offerApplyToSimilar = (id: string, name: string, similarCount: number) => {
+    if (similarCount <= 0) return;
+
+    sonnerToast(`Lembraremos esta categoria para "${name}"`, {
+      description: similarCount === 1
+        ? 'Há 1 transação parecida com outra categoria.'
+        : `Há ${similarCount} transações parecidas com outra categoria.`,
+      duration: 12000,
+      action: {
+        label: similarCount === 1 ? 'Aplicar à outra' : `Aplicar às outras ${similarCount}`,
+        onClick: () => {
+          applySimilar.mutateAsync(id).then(
+            ({ updated }) => sonnerToast.success(updated === 1 ? '1 transação atualizada.' : `${updated} transações atualizadas.`),
+            () => sonnerToast.error('Não foi possível aplicar às transações parecidas.'),
+          );
+        },
+      },
+    });
   };
 
   if (!transaction) return null;
@@ -378,14 +407,18 @@ export default function Transactions() {
 
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
+  // Fila "A revisar": sugestões da IA com baixa confiança, de qualquer período.
+  const [onlyReview, setOnlyReview] = useState(false);
+  const updateTx = useUpdateTransaction();
 
   const { data: backendCategories = [] } = useFlatCategories();
   const { data: accounts = [] } = useAccounts();
   const { isReadOnly } = useDataScope();
-  const { data: dbTransactionsResponse, isLoading } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
+  const { data: dbTransactionsResponse, isLoading } = useTransactions(onlyReview ? 'all' : selectedMonth, onlyReview ? 'all' : selectedYear, page, limit, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter, onlyReview);
   const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
 
   const loading = isLoading || summaryLoading;
+  const reviewCount = summaryResponse?.needsReviewCount ?? 0;
 
   const dbTransactions = dbTransactionsResponse?.data;
   const meta = dbTransactionsResponse?.meta;
@@ -420,6 +453,16 @@ export default function Transactions() {
     };
   }, [filtered, summaryResponse]);
 
+
+  // Confirmar = reenviar a mesma categoria: vira escolha sua e a IA aprende com ela.
+  const handleConfirmCategory = async (tx: DisplayTransaction) => {
+    try {
+      await updateTx.mutateAsync({ id: tx.id, categoryId: tx.categoryId, subCategoryId: tx.subCategoryId });
+      toast({ title: "Categoria confirmada" });
+    } catch {
+      toast({ title: "Erro ao confirmar categoria", variant: "destructive" });
+    }
+  };
 
   const handleDelete = async (id: string) => {
     try {
@@ -511,6 +554,18 @@ export default function Transactions() {
                 <SelectItem value="expense">Despesas</SelectItem>
               </SelectContent>
             </Select>
+            {(reviewCount > 0 || onlyReview) && (
+              <Button
+                variant={onlyReview ? 'default' : 'outline'}
+                size="sm"
+                className="h-8 gap-1.5 text-[13px]"
+                aria-pressed={onlyReview}
+                onClick={() => { setOnlyReview(v => !v); setPage(1); }}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                A revisar{reviewCount > 0 ? ` (${reviewCount})` : ''}
+              </Button>
+            )}
           </div>
         </div>
 
@@ -619,6 +674,7 @@ export default function Transactions() {
                         <td className="px-4 py-3">
                           <span className="text-sm text-foreground">{tx.category}</span>
                           {tx.subCategory && <span className="block text-xs text-muted-foreground">{tx.subCategory}</span>}
+                          {tx.needsReview && <Badge variant="warning" className="mt-1">Sugestão da IA</Badge>}
                         </td>
                         <td className="px-4 py-3 text-sm text-muted-foreground">{tx.account || '-'}</td>
                         <td className="num whitespace-nowrap px-4 py-3 text-right">
@@ -627,7 +683,18 @@ export default function Transactions() {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {!isReadOnly(tx.userId) && <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          {!isReadOnly(tx.userId) && <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                            {tx.needsReview && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-positive hover:text-positive"
+                                aria-label="Confirmar categoria"
+                                onClick={e => { e.stopPropagation(); handleConfirmCategory(tx); }}
+                              >
+                                <Check className="h-4 w-4" />
+                              </Button>
+                            )}
                             <Button
                               variant="ghost"
                               size="icon"

@@ -12,6 +12,8 @@ export interface ParsedTransaction {
   category: string;
   subCategory?: string;
   confidence: number;
+  /** `rule`: regra que você ensinou; `ai`: sugestão da IA; `null`: nada categorizou. */
+  categorySource?: 'ai' | 'rule' | null;
   status: 'review';
 }
 

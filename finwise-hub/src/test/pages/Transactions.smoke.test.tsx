@@ -9,9 +9,19 @@ import {
   useCreateTransaction,
   useUpdateTransaction,
   useDeleteTransaction,
+  useApplyCategoryToSimilar,
+  needsReview,
 } from "@/hooks/useTransactions";
 import { useAccounts } from "@/hooks/useAccounts";
 import Transactions from "@/pages/Transactions";
+import { toast as sonnerToast } from "sonner";
+
+vi.mock("sonner", () => {
+  const toast = Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() });
+  return { toast };
+});
+
+const { needsReview: realNeedsReview } = await vi.importActual<typeof import("@/hooks/useTransactions")>("@/hooks/useTransactions");
 
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
@@ -19,7 +29,13 @@ vi.mock("@/components/AppLayout", () => ({
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useTransactions");
 vi.mock("@/hooks/useUserCategories", () => ({
-  useFlatCategories: () => ({ data: [], isLoading: false }),
+  useFlatCategories: () => ({
+    data: [
+      { id: "cat-a", name: "Alimentação", parentId: null },
+      { id: "sub-a", name: "Supermercado", parentId: "cat-a" },
+    ],
+    isLoading: false,
+  }),
 }));
 vi.mock("@/hooks/useAccounts", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
@@ -60,6 +76,8 @@ beforeEach(() => {
   vi.mocked(useCreateTransaction).mockReturnValue(m());
   vi.mocked(useUpdateTransaction).mockReturnValue(m());
   vi.mocked(useDeleteTransaction).mockReturnValue(m());
+  vi.mocked(useApplyCategoryToSimilar).mockReturnValue(m());
+  vi.mocked(needsReview).mockImplementation(realNeedsReview);
   vi.mocked(useAccounts).mockReturnValue(q([]));
 });
 
@@ -125,5 +143,142 @@ describe("Transactions page — smoke tests", () => {
     );
     render(<MemoryRouter><Transactions /></MemoryRouter>);
     expect(document.body.innerHTML).not.toBe("");
+  });
+});
+
+describe("Transactions page — fila A revisar e aprendizado", () => {
+  const uncertain = {
+    ...mockTransactions[0],
+    id: "t9",
+    description: "Loja Desconhecida",
+    categoryId: "cat-outros",
+    subCategoryId: "sub-outros",
+    categorySource: "ai" as const,
+    categoryConfidence: 0.3,
+  };
+
+  const summaryWith = (needsReviewCount: number) =>
+    q({ totalExpenses: 1, totalIncome: 1, balance: 0, categoryBreakdown: [], needsReviewCount });
+
+  it("não mostra o filtro quando não há nada a revisar", () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.queryByRole("button", { name: /a revisar/i })).toBeNull();
+  });
+
+  it("mostra a contagem e filtra ignorando o período ao ativar", async () => {
+    vi.mocked(useTransactionsSummary).mockReturnValue(summaryWith(3));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    const button = screen.getByRole("button", { name: /a revisar \(3\)/i });
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(button);
+
+    const lastCall = vi.mocked(useTransactions).mock.calls.at(-1)!;
+    expect(lastCall[0]).toBe("all");
+    expect(lastCall[1]).toBe("all");
+    expect(lastCall[9]).toBe(true);
+    expect(screen.getByRole("button", { name: /a revisar \(3\)/i })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("marca a sugestão da IA e confirma com a mesma categoria", async () => {
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [uncertain], meta: { page: 1, limit: 20, total: 1 } }));
+    const update = m();
+    update.mutateAsync.mockResolvedValue({});
+    vi.mocked(useUpdateTransaction).mockReturnValue(update);
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(screen.getByText("Sugestão da IA")).toBeDefined();
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar categoria" }));
+
+    expect(update.mutateAsync).toHaveBeenCalledWith({ id: "t9", categoryId: "cat-outros", subCategoryId: "sub-outros" });
+  });
+
+  it("não oferece confirmar para quem já escolheu ou para confiança alta", () => {
+    vi.mocked(useTransactions).mockReturnValue(q({
+      data: [
+        { ...uncertain, id: "a", categorySource: "user" as const },
+        { ...uncertain, id: "b", categoryConfidence: 0.95 },
+      ],
+      meta: { page: 1, limit: 20, total: 2 },
+    }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(screen.queryByRole("button", { name: "Confirmar categoria" })).toBeNull();
+    expect(screen.queryByText("Sugestão da IA")).toBeNull();
+  });
+
+  it("avisa quando a confirmação falha", async () => {
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [uncertain], meta: { page: 1, limit: 20, total: 1 } }));
+    const update = m();
+    update.mutateAsync.mockRejectedValue(new Error("x"));
+    vi.mocked(useUpdateTransaction).mockReturnValue(update);
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar categoria" }));
+
+    expect(update.mutateAsync).toHaveBeenCalled();
+  });
+
+  describe("ao salvar uma edição", () => {
+    async function editAndSave(similarCount: number | undefined) {
+      const update = m();
+      update.mutateAsync.mockResolvedValue(similarCount === undefined ? undefined : { similarCount });
+      vi.mocked(useUpdateTransaction).mockReturnValue(update);
+      const apply = m();
+      apply.mutateAsync.mockResolvedValue({ updated: 2 });
+      vi.mocked(useApplyCategoryToSimilar).mockReturnValue(apply);
+      vi.mocked(useTransactions).mockReturnValue(q({
+        data: [{ ...mockTransactions[0], categoryId: "cat-a", subCategoryId: "sub-a" }],
+        meta: { page: 1, limit: 20, total: 1 },
+      }));
+
+      render(<MemoryRouter><Transactions /></MemoryRouter>);
+      await userEvent.click(screen.getByRole("button", { name: "Editar transação" }));
+      await userEvent.click(screen.getByRole("button", { name: /salvar/i }));
+      // O salvamento e assincrono: espera o fim da mutation antes de olhar os toasts.
+      await vi.waitFor(() => expect(update.mutateAsync).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return { apply };
+    }
+
+    it("oferece aplicar às parecidas e aplica ao confirmar", async () => {
+      const { apply } = await editAndSave(2);
+
+      const [message, options] = vi.mocked(sonnerToast).mock.calls[0] as [string, { description: string; action: { label: string; onClick: () => void } }];
+      expect(message).toContain("Supermercado");
+      expect(options.description).toBe("Há 2 transações parecidas com outra categoria.");
+      expect(options.action.label).toBe("Aplicar às outras 2");
+
+      options.action.onClick();
+      await vi.waitFor(() => expect(sonnerToast.success).toHaveBeenCalledWith("2 transações atualizadas."));
+      expect(apply.mutateAsync).toHaveBeenCalledWith("t1");
+    });
+
+    it("singular quando só há uma parecida", async () => {
+      await editAndSave(1);
+      const [, options] = vi.mocked(sonnerToast).mock.calls[0] as [string, { description: string; action: { label: string } }];
+      expect(options.description).toBe("Há 1 transação parecida com outra categoria.");
+      expect(options.action.label).toBe("Aplicar à outra");
+    });
+
+    it("não oferece nada quando não há parecidas", async () => {
+      await editAndSave(0);
+      expect(sonnerToast).not.toHaveBeenCalled();
+    });
+
+    it("tolera resposta sem similarCount", async () => {
+      await editAndSave(undefined);
+      expect(sonnerToast).not.toHaveBeenCalled();
+    });
+
+    it("informa quando aplicar às parecidas falha", async () => {
+      const { apply } = await editAndSave(3);
+      apply.mutateAsync.mockRejectedValue(new Error("x"));
+
+      const [, options] = vi.mocked(sonnerToast).mock.calls[0] as [string, { action: { onClick: () => void } }];
+      options.action.onClick();
+
+      await vi.waitFor(() => expect(sonnerToast.error).toHaveBeenCalledWith("Não foi possível aplicar às transações parecidas."));
+    });
   });
 });

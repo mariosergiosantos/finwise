@@ -14,6 +14,8 @@ import {
   useImportedFiles,
   useDeleteImportedFile,
   useCreateImportedFile,
+  useApplyCategoryToSimilar,
+  needsReview,
 } from "@/hooks/useTransactions";
 import { createWrapper } from "@/test/test-utils";
 
@@ -99,7 +101,7 @@ describe("useTransactionsSummary", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(response);
     expect(vi.mocked(api.get)).toHaveBeenCalledWith(
-      "/transactions/summary?month=4&year=2026&category_id=cat-1&type=expense&search=merc&sub_category=sub-1&account_id=acc-1"
+      "/transactions/summary?month=4&year=2026&category_id=cat-1&type=expense&search=merc&sub_category_id=sub-1&account_id=acc-1"
     );
   });
 });
@@ -308,5 +310,61 @@ describe("invalidação do resumo (transactions-summary) após mutações", () =
     await waitFor(() => expect(del.result.current.isSuccess).toBe(true));
 
     await waitFor(() => expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThan(callsBeforeMutation));
+  });
+});
+
+describe("fila A revisar", () => {
+  it("useTransactions pede needs_review e inclui o filtro na query key", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
+
+    const { result } = renderHook(
+      () => useTransactions("all", "all", 1, 20, undefined, undefined, undefined, undefined, undefined, true),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/transactions?page=1&limit=20&needs_review=true");
+  });
+
+  it("converte a confiança (Decimal em string) para número", async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      data: [{ id: "1", categorySource: "ai", categoryConfidence: "0.6200", category: { id: "c", name: "Outros" } }],
+      meta: { page: 1, limit: 20, total: 1 },
+    });
+
+    const { result } = renderHook(() => useTransactions("4", "2026"), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.data[0]).toMatchObject({ categoryConfidence: 0.62, category: "Outros" });
+  });
+
+  it("needsReview: só sugestão da IA abaixo de 0,7", () => {
+    expect(needsReview({ categorySource: "ai", categoryConfidence: 0.4 })).toBe(true);
+    expect(needsReview({ categorySource: "ai", categoryConfidence: null })).toBe(true);
+    expect(needsReview({ categorySource: "ai", categoryConfidence: 0.7 })).toBe(false);
+    expect(needsReview({ categorySource: "user", categoryConfidence: 0.1 })).toBe(false);
+    expect(needsReview({ categorySource: "rule", categoryConfidence: 1 })).toBe(false);
+    expect(needsReview({})).toBe(false);
+  });
+
+  it("useUpdateTransaction devolve similarCount do backend", async () => {
+    vi.mocked(api.put).mockResolvedValue({ id: "1", similarCount: 3 });
+
+    const { result } = renderHook(() => useUpdateTransaction(), { wrapper: createWrapper() });
+    result.current.mutate({ id: "1", categoryId: "c" });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toMatchObject({ similarCount: 3 });
+  });
+
+  it("useApplyCategoryToSimilar chama o endpoint e invalida transações e resumo", async () => {
+    vi.mocked(api.post).mockResolvedValue({ updated: 2 });
+
+    const { result } = renderHook(() => useApplyCategoryToSimilar(), { wrapper: createWrapper() });
+    result.current.mutate("tx-9");
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/transactions/tx-9/apply-category-to-similar", {});
+    expect(result.current.data).toEqual({ updated: 2 });
   });
 });

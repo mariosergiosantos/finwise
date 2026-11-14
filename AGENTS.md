@@ -224,6 +224,9 @@ VITE_ADMIN_API_URL=http://localhost:4001
 | Open Finance (Pluggy) | `core-finance-service/src/modules/open-finance/`, ver `docs/open-finance.md` |
 | Recuperacao de senha (usuario) | `auth-service` `POST /auth/forgot-password` e `/auth/reset-password`; Redis `pwd_reset*:{email}` (`src/lib/password-reset-code.ts`); tela `finwise-hub` `/esqueci-senha` |
 | Recuperacao de senha (admin) | `admin-service` `POST /admin/auth/forgot-password` e `/admin/auth/reset-password`; Redis `admin_pwd_reset*:{email}`; sessoes encerradas via `src/lib/admin-session-revocation.ts`; tela `admin-hub` `/esqueci-senha` |
+| LGPD (exportar e apagar) | `auth-service/src/modules/privacy/` orquestra; cada serviço de dados expõe `/internal/users/:id/export` e `DELETE /internal/users/:id` (notification: `POST /internal/subject-data/export\|purge`); apagamento definitivo em `auth-service/src/modules/privacy/purge.service.ts` + `src/workers/purge.worker.ts`. Novo dado pessoal em qualquer serviço precisa entrar nessas rotas |
+| Confirmação de e-mail | `auth-service` `POST /auth/email-verification/send` e `/confirm`; Redis `email_verify*:{userId}` (`src/lib/email-verification-code.ts`); `emailVerified` em `/auth/me`; template `notification-service/src/templates/email-verification-code.template.ts`; faixa `finwise-hub/src/components/EmailVerificationBanner.tsx` |
+| Exportar transações (CSV) | `core-finance-service` `GET /transactions/export` (`src/lib/csv.ts`, `transaction-csv.ts`); `finwise-hub` `useExportTransactions` + `api.download` |
 | Templates de e-mail de senha | `notification-service/src/templates/password-reset-code.template.ts` e `password-changed.template.ts` |
 | Cache invalidation | `auth-service/src/workers/billing-events.worker.ts` |
 | Schema do banco (usuario) | `auth-service/prisma/schema.prisma` |

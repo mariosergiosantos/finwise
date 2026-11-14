@@ -188,7 +188,53 @@ total); lançamento gerado por regra não esbarra no limite de transações do p
 consumo do mês para os lançamentos manuais; transferência não consome o limite; máximo de 50 regras
 ativas por usuário, primeira data de 12 meses atrás a 24 à frente, 2 a 60 parcelas.
 
-Seguem em aberto: A5, A6 (textos jurídicos dependem de razão social, CNPJ e e-mails reais), A9, B2, B6,
-C7 (editar financiamento), C8 (aporte em meta não vira transação) e a onda 4. A cobertura global do
+Seguem em aberto: A5 e a onda 4 (entregues abaixo), A6 (textos jurídicos dependem de razão social,
+CNPJ e e-mails reais), A9, B2, B6, C7 (editar financiamento) e C8 (aporte em meta não vira
+transação). A cobertura global do
 `finwise-hub` era 84,7% statements / 86,8% lines antes da onda 1 e está em 86,7% / 88,6%: a meta de
 90% continua sendo débito anterior.
+
+## Entrega de 2026-11-14 (Onda 4: retenção e lançamento público)
+
+- **A5, LGPD de verdade (bloqueador de lançamento):** a exportação só trazia o `auth-service` e o
+  "excluir conta" marcava a data de apagamento, mas **nenhum job apagava nada**, nem cancelava a
+  assinatura paga (a pessoa seguia sendo cobrada depois de excluir a conta). Agora:
+  - cada serviço dono de dados (core-finance, billing, wealth, ai e notification) expõe
+    `GET /internal/users/:id/export` e `DELETE /internal/users/:id` (notification usa
+    `POST /internal/subject-data/export|purge` com os e-mails/telefone, pois guarda por destinatário);
+    só o `auth-service` os chama (JWT interno com allowlist de emissor);
+  - a exportação reúne tudo; se **qualquer** serviço falhar, o pedido falha (`failed`, não conta no
+    limite de 24h) em vez de entregar um pacote incompleto;
+  - excluir a conta **cancela a assinatura primeiro**; se o billing não conseguir, responde 503 e a
+    conta **não** é excluída;
+  - `PurgeService` + worker horário: depois de `purgeScheduledAt` apaga em todos os serviços e só então
+    remove o usuário (cascata do auth) e os arquivos de exportação; falha parcial deixa o usuário e
+    tenta de novo na rodada seguinte (as rotas são idempotentes);
+  - **faturas e eventos de pagamento ficam retidos** (obrigação fiscal): precisa de confirmação do
+    jurídico e de constar na Política de Privacidade.
+- **D1, confirmação de e-mail:** `users.email_verified_at` (coluna aditiva), código de 6 dígitos no Redis
+  (hash, uso único, 30 min, 5 tentativas, 60 s entre envios e 5 por hora), enviado já no cadastro;
+  `POST /auth/email-verification/send|confirm` e `emailVerified` em `/auth/me`. No app, uma faixa
+  "Confirme seu e-mail" com diálogo para digitar o código. É **lembrete, não bloqueio**: nada trava por
+  não confirmar. Exigir confirmação (para convites de família, por exemplo) fica como próximo passo.
+  Contas antigas aparecem como não confirmadas e veem o aviso.
+- **D5, Ajuda:** tela `/ajuda` com perguntas sobre o que existe hoje, e cartão "Falar com o suporte"
+  (mailto) **só quando `VITE_SUPPORT_EMAIL` está definido** (build arg novo do `finwise-hub`). Um teste
+  trava os nomes de telas e botões citados no texto.
+- **D7, exportar CSV:** `GET /transactions/export` (BOM UTF-8, `;`, decimal com vírgula, datas
+  dd/MM/aaaa, despesa negativa), com os filtros da lista, em todos os planos, teto de 50.000 linhas,
+  com proteção contra injeção de fórmula. Os filtros de listagem, resumo e exportação passaram a vir de
+  um único helper.
+- **D6, mobile:** em telas estreitas a tabela de 6 colunas vira lista de cartões (ações sempre visíveis,
+  tocar abre a edição) e o cabeçalho de botões quebra linha.
+
+**Mudanças de implantação:** o `auth-service` agora **exige** `WEALTH_SERVICE_URL`, `AI_SERVICE_URL` e
+`NOTIFICATION_SERVICE_URL` (já incluídas em `.env.example`, `docker-compose.yml` e
+`docker/docker-compose.prod.yml`), e passa a chamar os outros serviços: **publique os serviços de dados
+antes do `auth-service`**. A migration de `email_verified_at` é aditiva.
+
+**Decisões por padrão (vale conferir):** canal de suporte é e-mail (sem chat); e-mail não confirmado
+não bloqueia nada; a retenção fiscal de faturas segue a regra geral até o jurídico definir o prazo.
+
+Seguem em aberto: D4 (notificações dentro do app), E (métricas do admin), importação OFX, A6, A9, B2, B6,
+C7 e C8.

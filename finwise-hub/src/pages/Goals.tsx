@@ -56,6 +56,8 @@ import {
 import { useOwnAccounts } from "@/hooks/useAccounts";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { useToast } from "@/hooks/use-toast";
+import { parseCurrencyInput } from "@/lib/utils";
+import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 
 const typeIcons: Record<GoalType, React.ElementType> = {
@@ -117,6 +119,7 @@ export default function Goals() {
   const deleteGoal = useDeleteGoal();
   const addContribution = useAddContribution();
   const { toast } = useToast();
+  const showPlanLimit = usePlanLimitToast();
   const { isReadOnly, canShare } = useDataScope();
 
   const [showForm, setShowForm] = useState(false);
@@ -159,7 +162,7 @@ export default function Goals() {
       name: formData.name.trim(),
       description: formData.description.trim() || null,
       type: formData.type,
-      targetAmount: parseFloat(formData.targetAmount.replace(",", ".")),
+      targetAmount: parseCurrencyInput(formData.targetAmount),
       targetDate: formData.targetDate || null,
       accountId: isManualType(formData.type) ? formData.accountId || null : null,
       categoryId: !isManualType(formData.type) ? formData.categoryId || null : null,
@@ -176,6 +179,7 @@ export default function Goals() {
       }
       setShowForm(false);
     } catch (error: unknown) {
+      if (showPlanLimit(error)) return;
       toast({
         title: editingGoal ? "Erro ao atualizar meta" : "Erro ao criar meta",
         description: error instanceof Error ? error.message : "Tente novamente mais tarde.",
@@ -193,8 +197,8 @@ export default function Goals() {
         await archiveGoal.mutateAsync(goal.id);
         toast({ title: "Meta arquivada!" });
       }
-    } catch {
-      toast({ title: "Erro ao atualizar meta", variant: "destructive" });
+    } catch (error: unknown) {
+      if (!showPlanLimit(error)) toast({ title: "Erro ao atualizar meta", variant: "destructive" });
     }
   };
 
@@ -225,7 +229,7 @@ export default function Goals() {
     try {
       await addContribution.mutateAsync({
         goalId: contributingGoal.id,
-        amount: parseFloat(contributionForm.amount.replace(",", ".")),
+        amount: parseCurrencyInput(contributionForm.amount),
         note: contributionForm.note.trim() || null,
         contributedAt: contributionForm.contributedAt || undefined,
       });

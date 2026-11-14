@@ -16,6 +16,9 @@ import { useState, useEffect, useCallback, useRef, type DragEvent, type ChangeEv
 import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { useOwnAccounts } from "@/hooks/useAccounts";
+import { useAuth } from "@/hooks/useAuth";
+import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
+import { describePlanLimit, hasPlanFeature } from "@/lib/plan-gate";
 import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUpload";
 import { needsReview } from "@/hooks/useTransactions";
 import { toast } from "sonner";
@@ -42,7 +45,14 @@ type ReviewItem = ParsedTransaction & { id: string };
 const isUncertain = (tx: ParsedTransaction) =>
   needsReview({ categorySource: tx.categorySource ?? undefined, categoryConfidence: tx.confidence });
 
+// Ano corrente e os dois anteriores: uma lista fixa deixava o ano novo de fora em janeiro.
+function referenceYears(now = new Date()): number[] {
+  const year = now.getFullYear();
+  return [year - 2, year - 1, year];
+}
+
 export default function ImportInbox() {
+  const { user } = useAuth();
   const formatCurrency = useFormatCurrency();
   const bulkCreate = useBulkCreateTransactions();
   const createImportedFile = useCreateImportedFile();
@@ -189,6 +199,11 @@ export default function ImportInbox() {
       toast.success(`✅ ${txs.length} transações importadas com sucesso!`);
       setSaved(true);
     } catch (err) {
+      const planLimit = describePlanLimit(err);
+      if (planLimit) {
+        toast.error(planLimit.title, { description: planLimit.description });
+        return;
+      }
       toast.error('Erro ao salvar transações', { description: err instanceof Error ? err.message : 'Erro desconhecido' });
     }
   };
@@ -202,6 +217,19 @@ export default function ImportInbox() {
   };
 
   const isProcessing = isUploading || (uploadProgress > 0 && uploadProgress < 100 && reviewing.length === 0 && !error);
+
+  // Importação é paga: mostra o convite antes de a pessoa escolher conta, mês e arquivo,
+  // em vez de deixá-la percorrer o fluxo para só então receber a recusa.
+  if (!hasPlanFeature(user, 'invoice_parsing')) {
+    return (
+      <AppLayout title="Importar Fatura" subtitle="Análise inteligente e categorização automática">
+        <UpgradeRequiredCard
+          title="Importação disponível nos planos pagos"
+          description="Envie extratos e faturas em PDF ou CSV e deixe a IA ler e categorizar os lançamentos. No plano gratuito, cadastre as transações pela tela Transações."
+        />
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout title="Importar Fatura" subtitle="Análise inteligente e categorização automática">
@@ -269,7 +297,7 @@ export default function ImportInbox() {
                     <SelectValue placeholder="Ano" />
                   </SelectTrigger>
                   <SelectContent>
-                    {[2024, 2025, 2026].map(y => (
+                    {referenceYears().map(y => (
                       <SelectItem key={y} value={y.toString()}>{y}</SelectItem>
                     ))}
                   </SelectContent>

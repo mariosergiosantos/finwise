@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import ImportInbox from "@/pages/ImportInbox";
+import { useAuth } from "@/hooks/useAuth";
+import { ApiError } from "@/lib/api";
 
 function renderImportInbox() {
   return render(
@@ -50,6 +52,7 @@ vi.mock("@/components/AppLayout", () => ({
 
 vi.mock("@/hooks/useTransactions");
 vi.mock("@/hooks/useInvoiceUpload");
+vi.mock("@/hooks/useAuth", () => ({ useAuth: vi.fn() }));
 vi.mock("@/hooks/useUserCategories", () => ({
   useFlatCategories: () => ({ data: [], isLoading: false }),
 }));
@@ -71,6 +74,7 @@ describe("ImportInbox page — smoke tests", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(useAuth).mockReturnValue({ user: null } as any);
     vi.mocked(useBulkCreateTransactions).mockReturnValue({
       mutate: vi.fn(),
       mutateAsync: bulkMutateAsync,
@@ -299,6 +303,40 @@ describe("ImportInbox page — smoke tests", () => {
       }),
     );
   });
+  it("no plano sem importação mostra o convite de upgrade em vez do fluxo de upload", () => {
+    vi.mocked(useAuth).mockReturnValue({
+      user: { id: "u1", email: "f@t.com", currentPlan: { features: [{ featureKey: "transactions_per_month", limit: 50 }] } },
+    } as any);
+    renderImportInbox();
+
+    expect(screen.getByText("Importação disponível nos planos pagos")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Ver planos/i })).toHaveAttribute("href", "/settings?tab=plan");
+    expect(screen.queryByLabelText("Selecionar arquivo de fatura")).not.toBeInTheDocument();
+  });
+
+  it("no plano com importação mostra o fluxo normal", () => {
+    vi.mocked(useAuth).mockReturnValue({
+      user: { id: "u1", email: "p@t.com", currentPlan: { features: [{ featureKey: "invoice_parsing", limit: null }] } },
+    } as any);
+    renderImportInbox();
+
+    expect(screen.getByLabelText("Selecionar arquivo de fatura")).toBeInTheDocument();
+    expect(screen.queryByText("Importação disponível nos planos pagos")).not.toBeInTheDocument();
+  });
+
+  it("oferece o ano corrente e os dois anteriores como ano de referência", async () => {
+    renderImportInbox();
+    const year = new Date().getFullYear();
+
+    const yearTrigger = screen.getAllByRole("combobox").find((el) => el.textContent?.includes(String(year)));
+    expect(yearTrigger).toBeDefined();
+    await userEvent.click(yearTrigger!);
+
+    expect(await screen.findByRole("option", { name: String(year - 2) })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: String(year - 1) })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: String(year + 1) })).not.toBeInTheDocument();
+  });
+
   describe("origem da categoria e revisão", () => {
     const base = {
       date: "2026-05-04",
@@ -367,6 +405,26 @@ describe("ImportInbox page — smoke tests", () => {
         }),
         expect.objectContaining({ description: "Padaria da Esquina", categorySource: "rule", categoryConfidence: 1 }),
       ]));
+    });
+
+    it("um 402 do lote vira aviso de limite em português, com o que ainda resta", async () => {
+      createImportedFileMutateAsync.mockResolvedValue({ id: "import-5" });
+      bulkMutateAsync.mockRejectedValue(
+        new ApiError("Esta operacao adicionaria 1 transacoes", 402, {
+          featureKey: "transactions_per_month",
+          current: 50,
+          limit: 50,
+          remaining: 0,
+        }),
+      );
+      withParsed([confident]);
+      renderImportInbox();
+
+      fireEvent.click(await screen.findByRole("button", { name: /Salvar 1/i }));
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Limite do plano atingido", {
+        description: "Seu plano permite 50 transações neste mês e restam 0. Importe menos itens ou faça upgrade para continuar.",
+      }));
     });
 
     it("sem origem não envia campos de sugestão", async () => {

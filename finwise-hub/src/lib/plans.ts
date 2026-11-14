@@ -39,8 +39,8 @@ export const PLAN_DEFINITIONS: Record<PlanKey, PlanDefinition> = {
     features: [
       { text: "Dashboard financeiro", included: true },
       { text: "Até 50 transações/mês", included: true },
-      { text: "3 categorias de orçamento", included: true },
-      { text: "Relatórios mensais básicos", included: true },
+      { text: "Até 3 orçamentos, 2 contas e 2 metas", included: true },
+      { text: "Resumo mensal por categoria", included: true },
       { text: "Importação PDF/CSV", included: false },
       { text: "Insights com IA", included: false },
       { text: "Investimentos e Financiamentos", included: false },
@@ -82,15 +82,14 @@ export const PLAN_DEFINITIONS: Record<PlanKey, PlanDefinition> = {
     benefits: [
       "Adicione até 4 membros e acompanhe a saúde financeira da família em conjunto.",
       "Compartilhe orçamentos e consolide metas sem perder visibilidade por pessoa.",
-      "Use relatórios por membro para identificar hábitos e ajustar decisões mais rápido.",
+      "Alterne entre a visão de cada membro e a da família para ajustar decisões mais rápido.",
     ],
     features: [
       { text: "Tudo do Pro", included: true },
       { text: "Até 4 membros", included: true },
       { text: "Visão financeira consolidada", included: true },
       { text: "Orçamentos compartilhados", included: true },
-      { text: "Relatórios por membro", included: true },
-      { text: "Suporte prioritário", included: true },
+      { text: "Visão por membro", included: true },
     ],
   },
 };

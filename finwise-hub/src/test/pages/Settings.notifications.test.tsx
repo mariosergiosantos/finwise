@@ -71,53 +71,57 @@ describe("Settings — aba Notificações", () => {
     expect(screen.getByRole("tab", { name: /notifica/i })).toBeInTheDocument();
   });
 
-  it("carrega as preferências e mostra os campos ao abrir a aba", async () => {
+  it("carrega as preferências e mostra só o e-mail como canal ativo", async () => {
     renderSettings();
     await userEvent.click(screen.getByRole("tab", { name: /notifica/i }));
 
-    expect(await screen.findByLabelText(/Telefone/i)).toBeInTheDocument();
-    expect(screen.getByLabelText("E-mail")).toBeInTheDocument();
-    expect(screen.getByLabelText("SMS")).toBeInTheDocument();
-    expect(screen.getByLabelText("WhatsApp")).toBeInTheDocument();
+    expect(await screen.findByLabelText("E-mail")).toBeInTheDocument();
     await waitFor(() =>
       expect(api.get).toHaveBeenCalledWith("/auth/me/notification-preferences")
     );
   });
 
-  it("SMS/WhatsApp ficam desabilitados sem telefone salvo", async () => {
+  it("mostra SMS, WhatsApp e Push como \"Em breve\", sem interruptor nem campo de telefone", async () => {
     renderSettings();
     await userEvent.click(screen.getByRole("tab", { name: /notifica/i }));
 
-    await screen.findByLabelText(/Telefone/i);
-    expect(screen.getByLabelText("SMS")).toBeDisabled();
-    expect(screen.getByLabelText("WhatsApp")).toBeDisabled();
+    await screen.findByLabelText("E-mail");
+    expect(screen.getByText("SMS")).toBeInTheDocument();
+    expect(screen.getByText("WhatsApp")).toBeInTheDocument();
+    expect(screen.getByText("Push")).toBeInTheDocument();
+    expect(screen.getAllByText("Em breve")).toHaveLength(3);
+    expect(screen.queryByLabelText("SMS")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("WhatsApp")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Telefone/i)).not.toBeInTheDocument();
   });
 
-  it("permite digitar um telefone válido e salvar as preferências", async () => {
-    vi.mocked(api.put).mockResolvedValue({
-      phoneNumber: "+5511999999999",
-      emailEnabled: true,
-      smsEnabled: false,
-      whatsappEnabled: false,
-      pushEnabled: false,
-      updatedAt: "2026-09-11T00:00:00.000Z",
+  it("salva a preferência de e-mail preservando o que já estava gravado nos outros canais", async () => {
+    vi.mocked(api.get).mockImplementation(async (path: string) => {
+      if (path === "/auth/me/notification-preferences") {
+        return {
+          phoneNumber: "+5511999999999",
+          emailEnabled: true,
+          smsEnabled: true,
+          whatsappEnabled: false,
+          pushEnabled: false,
+          updatedAt: null,
+        };
+      }
+      return {};
     });
+    vi.mocked(api.put).mockResolvedValue({});
 
     renderSettings();
     await userEvent.click(screen.getByRole("tab", { name: /notifica/i }));
 
-    const phoneInput = await screen.findByLabelText(/Telefone/i);
-    await userEvent.type(phoneInput, "+5511999999999");
-
-    const saveButton = screen.getByRole("button", { name: /salvar/i });
-    await waitFor(() => expect(saveButton).not.toBeDisabled());
-    await userEvent.click(saveButton);
+    await userEvent.click(await screen.findByLabelText("E-mail"));
+    await userEvent.click(screen.getByRole("button", { name: /salvar/i }));
 
     await waitFor(() =>
       expect(api.put).toHaveBeenCalledWith("/auth/me/notification-preferences", {
         phoneNumber: "+5511999999999",
-        emailEnabled: true,
-        smsEnabled: false,
+        emailEnabled: false,
+        smsEnabled: true,
         whatsappEnabled: false,
       })
     );

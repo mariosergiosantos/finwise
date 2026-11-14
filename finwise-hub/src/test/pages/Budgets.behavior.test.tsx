@@ -5,6 +5,7 @@ import Budgets from "@/pages/Budgets";
 import { useAuth } from "@/hooks/useAuth";
 import { useBudgets, useBudgetSpending, useDeleteBudget, useUpsertBudget } from "@/hooks/useBudgets";
 import { useToast } from "@/hooks/use-toast";
+import { ApiError } from "@/lib/api";
 
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
@@ -98,6 +99,60 @@ describe("Budgets page — behavior", () => {
       year: null,
     });
     expect(toast).toHaveBeenCalledWith({ title: expect.stringMatching(/atualizado/i) });
+  });
+
+  it("editar o limite com separador de milhar (1.250,50) salva 1250.5", async () => {
+    const { container } = render(
+      <MemoryRouter>
+        <Budgets />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(Array.from(container.querySelectorAll("button"))[1]);
+    fireEvent.change(screen.getByDisplayValue("500"), { target: { value: "1.250,50" } });
+    fireEvent.click(Array.from(container.querySelectorAll("button"))[1]);
+
+    await waitFor(() => expect(upsertMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ monthlyLimit: 1250.5 }),
+    ));
+  });
+
+  it("um 402 de limite ao salvar vira aviso de plano, não \"Erro ao atualizar\"", async () => {
+    upsertMutateAsync.mockRejectedValueOnce(
+      new ApiError("Limite", 402, { featureKey: "budgets_active", current: 3, limit: 3 }),
+    );
+    const { container } = render(
+      <MemoryRouter>
+        <Budgets />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(Array.from(container.querySelectorAll("button"))[1]);
+    fireEvent.change(screen.getByDisplayValue("500"), { target: { value: "600" } });
+    fireEvent.click(Array.from(container.querySelectorAll("button"))[1]);
+
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Limite do plano atingido",
+        description: "Seu plano permite até 3 orçamentos. Faça upgrade para continuar.",
+      }),
+    ));
+    expect(toast).not.toHaveBeenCalledWith({ title: "Erro ao atualizar", variant: "destructive" });
+  });
+
+  it("outros erros ao salvar continuam mostrando a mensagem de erro", async () => {
+    upsertMutateAsync.mockRejectedValueOnce(new Error("Falha de rede"));
+    const { container } = render(
+      <MemoryRouter>
+        <Budgets />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(Array.from(container.querySelectorAll("button"))[1]);
+    fireEvent.change(screen.getByDisplayValue("500"), { target: { value: "600" } });
+    fireEvent.click(Array.from(container.querySelectorAll("button"))[1]);
+
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ title: "Erro ao atualizar", variant: "destructive" }));
   });
 
   it("deletes a budget and shows feedback", async () => {

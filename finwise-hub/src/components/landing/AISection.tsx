@@ -7,7 +7,7 @@ const AI_CARDS: { icon: LucideIcon; title: string; description: string }[] = [
   {
     icon: Lightbulb,
     title: "Insights automáticos",
-    description: "Receba análises semanais sobre seus hábitos de consumo sem precisar configurar nada.",
+    description: "Com um clique, a IA resume seus hábitos de consumo e aponta onde dá para economizar.",
   },
   {
     icon: Repeat,
@@ -22,7 +22,7 @@ const AI_CARDS: { icon: LucideIcon; title: string; description: string }[] = [
   {
     icon: TrendingDown,
     title: "Variação de orçamento",
-    description: "Seja avisado quando estiver se aproximando do limite de qualquer categoria.",
+    description: "Veja quais categorias passaram de 80% do limite e receba um e-mail quando alguma estourar.",
   },
 ];
 
@@ -42,7 +42,7 @@ export function AISection() {
           <SectionHeading
             eyebrow="Inteligência artificial"
             title="Um assistente que lê seus números por você"
-            description="A IA do FinWise acompanha seus padrões financeiros em segundo plano e avisa quando algo muda."
+            description="A IA do FinWise lê os seus lançamentos e mostra para onde o dinheiro está indo."
           />
 
           <ul className="mt-10 space-y-7">

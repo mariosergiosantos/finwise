@@ -30,6 +30,8 @@ import { useState } from "react";
 import { useBudgets, useBudgetSpending, useUpsertBudget, useDeleteBudget } from "@/hooks/useBudgets";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { useToast } from "@/hooks/use-toast";
+import { parseCurrencyInput } from "@/lib/utils";
+import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
 
 const iconMap: Record<string, React.ElementType> = {
   UtensilsCrossed, Home, Car, Gamepad2, Heart, GraduationCap, Zap,
@@ -52,6 +54,7 @@ export default function Budgets() {
   const deleteBudget = useDeleteBudget();
   const { data: categories = [] } = useFlatCategories();
   const { toast } = useToast();
+  const showPlanLimit = usePlanLimitToast();
   const { scope, isReadOnly, canShare } = useDataScope();
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -112,14 +115,14 @@ export default function Budgets() {
     try {
       await upsertBudget.mutateAsync({
         categoryId,
-        monthlyLimit: parseFloat(editLimit.replace(',', '.')),
+        monthlyLimit: parseCurrencyInput(editLimit),
         month: null,
         year: null,
         ...(canShare ? { sharedWithFamily: editShared } : {}),
       });
       toast({ title: "Orçamento atualizado!" });
-    } catch {
-      toast({ title: "Erro ao atualizar", variant: "destructive" });
+    } catch (error: unknown) {
+      if (!showPlanLimit(error)) toast({ title: "Erro ao atualizar", variant: "destructive" });
     }
     setEditingId(null);
   };
@@ -132,7 +135,7 @@ export default function Budgets() {
     try {
       await upsertBudget.mutateAsync({
         categoryId: newCategoryId,
-        monthlyLimit: parseFloat(newLimit.replace(',', '.')),
+        monthlyLimit: parseCurrencyInput(newLimit),
         month: null,
         year: null,
         ...(canShare ? { sharedWithFamily: newShared } : {}),
@@ -140,8 +143,8 @@ export default function Budgets() {
       toast({ title: "Orçamento criado!" });
       setNewCategoryId(''); setNewLimit(''); setNewShared(false);
       setShowNew(false);
-    } catch {
-      toast({ title: "Erro ao criar orçamento", variant: "destructive" });
+    } catch (error: unknown) {
+      if (!showPlanLimit(error)) toast({ title: "Erro ao criar orçamento", variant: "destructive" });
     }
   };
 

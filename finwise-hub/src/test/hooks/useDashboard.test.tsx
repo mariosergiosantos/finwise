@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
-import { useDashboardData } from "@/hooks/useDashboard";
+import { emptyCashFlow, useDashboardData } from "@/hooks/useDashboard";
 import { createWrapper } from "@/test/test-utils";
 
 vi.mock("@/lib/api", () => ({
@@ -64,6 +64,8 @@ describe("useDashboardData", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data?.cashFlow).toHaveLength(6);
     expect(result.current.data?.cashFlow[0].income).toBe(0);
+    // Mesmos rótulos que o backend usa (mês abreviado em pt-BR), terminando no mês corrente.
+    expect(result.current.data?.cashFlow[5].month).toBe(new Date().toLocaleString("pt-BR", { month: "short" }));
   });
 
   it("is disabled when user is null", () => {
@@ -77,5 +79,12 @@ describe("useDashboardData", () => {
 
     const { result } = renderHook(() => useDashboardData(), { wrapper: createWrapper() });
     expect(result.current.fetchStatus).toBe("idle");
+  });
+});
+
+describe("emptyCashFlow", () => {
+  it("monta os 6 meses até o mês informado, em pt-BR, inclusive virando o ano", () => {
+    const months = emptyCashFlow(new Date(2027, 1, 10)).map((m) => m.month);
+    expect(months).toEqual(["set.", "out.", "nov.", "dez.", "jan.", "fev."]);
   });
 });

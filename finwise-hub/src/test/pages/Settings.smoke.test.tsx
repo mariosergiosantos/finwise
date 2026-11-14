@@ -160,3 +160,41 @@ describe("Settings page - smoke tests", () => {
     expect(planMutation.mutateAsync).toHaveBeenCalledWith({ planType: "FAMILY" });
   });
 });
+
+describe("Settings - alterar senha", () => {
+  async function submitPassword(newPassword: string) {
+    const changeMutateAsync = vi.fn().mockResolvedValue({});
+    vi.mocked(useChangePassword).mockReturnValue({ ...mutationMock(), mutateAsync: changeMutateAsync } as any);
+    render(
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("tab", { name: /Seguran/i }));
+    await userEvent.type(screen.getByLabelText("Senha atual"), "Antiga123");
+    await userEvent.type(screen.getByLabelText("Nova senha"), newPassword);
+    await userEvent.type(screen.getByLabelText("Confirmar nova senha"), newPassword);
+    await userEvent.click(screen.getByRole("button", { name: "Alterar senha" }));
+    return changeMutateAsync;
+  }
+
+  it("aplica a mesma regra do cadastro: 8 caracteres, com letra e número", async () => {
+    const mutateAsync = await submitPassword("abc123");
+
+    expect(screen.getByText("A nova senha deve ter no mínimo 8 caracteres, com letra e número.")).toBeInTheDocument();
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("recusa senha sem número antes de chamar a API", async () => {
+    const mutateAsync = await submitPassword("somenteletras");
+
+    expect(screen.getByText("A nova senha deve ter no mínimo 8 caracteres, com letra e número.")).toBeInTheDocument();
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("envia quando a senha atende à regra", async () => {
+    const mutateAsync = await submitPassword("NovaSenha2026");
+
+    expect(mutateAsync).toHaveBeenCalledWith({ currentPassword: "Antiga123", newPassword: "NovaSenha2026" });
+  });
+});

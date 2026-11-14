@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Goals from "@/pages/Goals";
 import { useAuth } from "@/hooks/useAuth";
+import { ApiError } from "@/lib/api";
 import {
   useGoals,
   useGoalsSummary,
@@ -144,6 +145,39 @@ describe("Goals page — behavior", () => {
 
     await waitFor(() => expect(toast).toHaveBeenCalledWith(
       expect.objectContaining({ description: "Limite de 2 metas ativas atingido no plano atual.", variant: "destructive" }),
+    ));
+  });
+
+  it("um 402 de limite vira aviso de plano com atalho para os planos, não erro genérico", async () => {
+    createMutateAsync.mockRejectedValueOnce(
+      new ApiError("Limite", 402, { featureKey: "goals_active", current: 2, limit: 2 }),
+    );
+    render(<MemoryRouter><Goals /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: /Nova Meta/i }));
+    fireEvent.change(screen.getByPlaceholderText("Ex.: Reserva de emergência"), { target: { value: "Carro" } });
+    fireEvent.change(screen.getByPlaceholderText("0,00"), { target: { value: "50000" } });
+    fireEvent.click(screen.getByRole("button", { name: /Criar Meta/i }));
+
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Limite do plano atingido",
+        description: "Seu plano permite até 2 metas ativas. Faça upgrade para continuar.",
+      }),
+    ));
+    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
+  });
+
+  it("entende o valor alvo com separador de milhar (1.250,50)", async () => {
+    render(<MemoryRouter><Goals /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: /Nova Meta/i }));
+    fireEvent.change(screen.getByPlaceholderText("Ex.: Reserva de emergência"), { target: { value: "Viagem" } });
+    fireEvent.change(screen.getByPlaceholderText("0,00"), { target: { value: "1.250,50" } });
+    fireEvent.click(screen.getByRole("button", { name: /Criar Meta/i }));
+
+    await waitFor(() => expect(createMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ targetAmount: 1250.5 }),
     ));
   });
 

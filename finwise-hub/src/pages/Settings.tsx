@@ -66,8 +66,9 @@ export default function Settings() {
 
   async function handleChangePassword() {
     setPasswordError("");
-    if (newPassword.length < 6) {
-      setPasswordError("A nova senha deve ter no mínimo 6 caracteres.");
+    // Mesma regra do auth-service: avisar aqui evita que a pessoa só descubra no envio.
+    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      setPasswordError("A nova senha deve ter no mínimo 8 caracteres, com letra e número.");
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -219,7 +220,7 @@ export default function Settings() {
               <CardHeader>
                 <CardTitle>Alterar senha</CardTitle>
                 <CardDescription>
-                  Use uma senha forte com pelo menos 6 caracteres.
+                  Use uma senha forte com pelo menos 8 caracteres, com letra e número.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -240,7 +241,7 @@ export default function Settings() {
                     type="password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Mínimo 6 caracteres"
+                    placeholder="Mínimo 8 caracteres, com letra e número"
                   />
                 </div>
                 <div className="space-y-2">

@@ -40,6 +40,7 @@ import { InstitutionNameInput } from "@/components/institutions/InstitutionNameI
 import { useAuth } from "@/hooks/useAuth";
 import { useFinancings, useCreateFinancing, useDeleteFinancing, useFinancingsSummary, usePayFinancingInstallment } from "@/hooks/useFinancings";
 import { useToast } from "@/hooks/use-toast";
+import { parseCurrencyInput } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { isUpgradeRequiredError } from "@/lib/plan-gate";
@@ -138,10 +139,10 @@ export default function Financings() {
         name: formData.name,
         type: formData.type,
         institution: formData.institution || null,
-        total_amount: parseFloat(formData.totalAmount.replace(',', '.')),
-        outstanding_amount: formData.outstandingAmount ? parseFloat(formData.outstandingAmount.replace(',', '.')) : parseFloat(formData.totalAmount.replace(',', '.')),
-        monthly_payment: parseFloat(formData.monthlyPayment.replace(',', '.')),
-        interest_rate: formData.interestRate ? parseFloat(formData.interestRate.replace(',', '.')) : null,
+        total_amount: parseCurrencyInput(formData.totalAmount),
+        outstanding_amount: formData.outstandingAmount ? parseCurrencyInput(formData.outstandingAmount) : parseCurrencyInput(formData.totalAmount),
+        monthly_payment: parseCurrencyInput(formData.monthlyPayment),
+        interest_rate: formData.interestRate ? parseCurrencyInput(formData.interestRate) : null,
         installments_total: parseInt(formData.installmentsTotal),
         installments_paid: parseInt(formData.installmentsPaid) || 0,
         start_date: formData.startDate,

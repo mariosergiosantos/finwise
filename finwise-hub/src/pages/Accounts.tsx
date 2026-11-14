@@ -44,6 +44,8 @@ import {
   type AccountType,
 } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
+import { parseCurrencyInput } from "@/lib/utils";
+import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 
 const typeIcons: Record<AccountType, React.ElementType> = {
@@ -74,6 +76,7 @@ export default function Accounts() {
   const unarchiveAccount = useUnarchiveAccount();
   const deleteAccount = useDeleteAccount();
   const { toast } = useToast();
+  const showPlanLimit = usePlanLimitToast();
   const { isReadOnly, canShare } = useDataScope();
 
   const [showForm, setShowForm] = useState(false);
@@ -130,7 +133,7 @@ export default function Accounts() {
       type: formData.type,
       institutionId: formData.institutionId,
       initialBalance: formData.initialBalance
-        ? parseFloat(formData.initialBalance.replace(",", "."))
+        ? parseCurrencyInput(formData.initialBalance)
         : 0,
       ...(canShare ? { sharedWithFamily: formData.sharedWithFamily } : {}),
     };
@@ -145,6 +148,7 @@ export default function Accounts() {
       }
       setShowForm(false);
     } catch (error: unknown) {
+      if (showPlanLimit(error)) return;
       toast({
         title: editingAccount ? "Erro ao atualizar conta" : "Erro ao criar conta",
         description: error instanceof Error ? error.message : "Tente novamente mais tarde.",
@@ -162,7 +166,8 @@ export default function Accounts() {
         await archiveAccount.mutateAsync(account.id);
         toast({ title: "Conta arquivada!" });
       }
-    } catch {
+    } catch (error: unknown) {
+      if (showPlanLimit(error)) return;
       toast({ title: "Erro ao atualizar conta", variant: "destructive" });
     }
   };

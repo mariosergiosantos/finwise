@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/pagination";
 import { Plus, Search, Pencil, Check, Sparkles } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
-import { formatDate } from "@/lib/utils";
+import { formatDate, parseCurrencyInput } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { chartTheme } from "@/lib/chart-theme";
@@ -34,6 +34,7 @@ import { useTransactions, useTransactionsSummary, useCreateTransaction, useUpdat
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
+import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -138,7 +139,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
         id: transactionId,
         ...(connected ? { excludedFromTotals } : {}),
         description: desc,
-        amount: parseFloat(amount.replace(',', '.')),
+        amount: parseCurrencyInput(amount),
         type,
         // So reenvia a categoria se ela mudou: editar valor ou data nao pode virar "confirmacao"
         // de uma sugestao da IA nem criar regra para o estabelecimento.
@@ -287,6 +288,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const { data: cats = [] } = useFlatCategories();
   const { data: accounts = [] } = useOwnAccounts();
   const { toast } = useToast();
+  const showPlanLimit = usePlanLimitToast();
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState('');
   const [type, setType] = useState<'income' | 'expense'>('expense');
@@ -309,7 +311,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
       const subCatObj = cats.find(c => c.id === subCategory);
       await createTx.mutateAsync({
         description: desc,
-        amount: parseFloat(amount.replace(',', '.')),
+        amount: parseCurrencyInput(amount),
         type,
         categoryId: category,
         category: catObj?.name || category,
@@ -323,8 +325,8 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
       toast({ title: "Transação salva com sucesso!" });
       setDesc(''); setAmount(''); setCategory(''); setSubCategory(''); setAccountId('');
       onClose();
-    } catch {
-      toast({ title: "Erro ao salvar transação", variant: "destructive" });
+    } catch (error: unknown) {
+      if (!showPlanLimit(error)) toast({ title: "Erro ao salvar transação", variant: "destructive" });
     }
   };
 

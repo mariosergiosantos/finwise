@@ -176,7 +176,7 @@ describe("LandingPage — conteúdo das seções", () => {
   it("exibe os 3 passos do como funciona", () => {
     renderLanding();
     expect(screen.getByText(/crie sua conta/i)).toBeInTheDocument();
-    expect(screen.getByText(/importe seus dados/i)).toBeInTheDocument();
+    expect(screen.getByText(/registre seus gastos/i)).toBeInTheDocument();
     expect(screen.getByText(/analise e decida/i)).toBeInTheDocument();
   });
 });

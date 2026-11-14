@@ -3,6 +3,17 @@ import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
+/**
+ * Últimos 6 meses zerados, no mesmo formato do `/analytics/summary` (mês abreviado em
+ * pt-BR). Antes era uma lista fixa "Jan…Jun" em inglês, que não batia com o mês corrente.
+ */
+export function emptyCashFlow(now = new Date()): { month: string; income: number; expenses: number }[] {
+  return Array.from({ length: 6 }, (_, i) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - 5 + i, 1);
+    return { month: date.toLocaleString("pt-BR", { month: "short" }), income: 0, expenses: 0 };
+  });
+}
+
 export function useDashboardData() {
   const { user } = useAuth();
   const { scope } = useDataScope();
@@ -17,14 +28,7 @@ export function useDashboardData() {
         income: stats.income_cents / 100, 
         expenses: stats.expenses_cents / 100, 
         balance: stats.balance_cents / 100, 
-        cashFlow: cashFlow.length > 0 ? cashFlow : [
-          { month: "Jan", income: 0, expenses: 0 },
-          { month: "Feb", income: 0, expenses: 0 },
-          { month: "Mar", income: 0, expenses: 0 },
-          { month: "Apr", income: 0, expenses: 0 },
-          { month: "May", income: 0, expenses: 0 },
-          { month: "Jun", income: 0, expenses: 0 },
-        ]
+        cashFlow: cashFlow.length > 0 ? cashFlow : emptyCashFlow(),
       };
     },
     enabled: !!user,

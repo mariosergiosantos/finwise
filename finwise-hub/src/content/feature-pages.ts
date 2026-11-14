@@ -118,7 +118,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
     name: "Orçamento pessoal",
     title: "Orçamento pessoal mensal por categoria | FinWise",
     description:
-      "Defina um limite mensal para cada categoria de gasto e acompanhe quanto já usou. O FinWise avisa quando um orçamento chega a 80% e quando estoura.",
+      "Defina um limite mensal por categoria e acompanhe quanto já usou. O FinWise destaca o orçamento que chega a 80% e avisa por e-mail quando ele estoura.",
     eyebrow: "Orçamento pessoal",
     h1: "Orçamento pessoal mensal que você consegue cumprir",
     intro: [
@@ -453,12 +453,12 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
       },
       {
         heading: "Insights que apontam onde agir",
-        paragraphs: ["A IA acompanha seus padrões em segundo plano e resume o que merece atenção."],
+        paragraphs: ["Quando você pede, a IA lê seus lançamentos e resume o que merece atenção."],
         bullets: [
           "Detecção de assinaturas e cobranças recorrentes, como streaming, apps e academia.",
           "Análise 50-30-20: necessidades, desejos e objetivos financeiros.",
           "Variação de gastos em relação ao mês anterior.",
-          "Aviso quando um orçamento se aproxima do limite.",
+          "Destaque para os orçamentos que passaram de 80% do limite.",
         ],
       },
       {

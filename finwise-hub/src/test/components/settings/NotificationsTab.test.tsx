@@ -44,15 +44,15 @@ beforeEach(() => {
 });
 
 describe("NotificationsTab", () => {
-  it("renderiza o card com o campo de telefone e os switches", () => {
+  it("mostra só o e-mail com interruptor e os demais canais como \"Em breve\"", () => {
     render(<NotificationsTab />);
 
     expect(screen.getByText("Notificações")).toBeInTheDocument();
-    expect(screen.getByLabelText(/Telefone/i)).toBeInTheDocument();
     expect(screen.getByLabelText("E-mail")).toBeInTheDocument();
-    expect(screen.getByLabelText("SMS")).toBeInTheDocument();
-    expect(screen.getByLabelText("WhatsApp")).toBeInTheDocument();
-    expect(screen.getByText(/em breve/i)).toBeInTheDocument();
+    expect(screen.getAllByText("Em breve")).toHaveLength(3);
+    expect(screen.queryByLabelText(/Telefone/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "SMS" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "WhatsApp" })).not.toBeInTheDocument();
   });
 
   it("mostra skeleton enquanto carrega", () => {
@@ -65,85 +65,41 @@ describe("NotificationsTab", () => {
     expect(container.querySelector(".animate-pulse")).toBeTruthy();
   });
 
-  it("desabilita SMS e WhatsApp quando não há telefone salvo", () => {
+  it("começa com o e-mail no estado salvo", () => {
+    mockPreferences({ emailEnabled: false });
     render(<NotificationsTab />);
 
-    expect(screen.getByLabelText("SMS")).toBeDisabled();
-    expect(screen.getByLabelText("WhatsApp")).toBeDisabled();
-    expect(
-      screen.getAllByText(/cadastre e salve um telefone válido/i).length
-    ).toBeGreaterThan(0);
+    expect(screen.getByLabelText("E-mail")).not.toBeChecked();
   });
 
-  it("habilita SMS e WhatsApp quando já há telefone válido salvo", () => {
-    mockPreferences({ phoneNumber: "+5511999999999" });
+  it("salva o e-mail e mantém os outros canais como estavam gravados", async () => {
+    mockPreferences({ phoneNumber: "+5511999999999", smsEnabled: true, whatsappEnabled: true });
     render(<NotificationsTab />);
 
-    expect(screen.getByLabelText("SMS")).not.toBeDisabled();
-    expect(screen.getByLabelText("WhatsApp")).not.toBeDisabled();
-  });
-
-  it("exibe erro amigável e mantém o botão salvar desabilitado para telefone inválido", async () => {
-    render(<NotificationsTab />);
-
-    const phoneInput = screen.getByLabelText(/Telefone/i);
-    await userEvent.type(phoneInput, "11999999999"); // sem "+"
-
-    expect(
-      screen.getByText(/informe um telefone válido no formato internacional/i)
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /salvar/i })).toBeDisabled();
-  });
-
-  it("permite salvar com telefone válido e chama a mutation com os dados atuais", async () => {
-    render(<NotificationsTab />);
-
-    const phoneInput = screen.getByLabelText(/Telefone/i);
-    await userEvent.type(phoneInput, "+5511999999999");
-
-    const saveButton = screen.getByRole("button", { name: /salvar/i });
-    await waitFor(() => expect(saveButton).not.toBeDisabled());
-    await userEvent.click(saveButton);
-
-    await waitFor(() =>
-      expect(mutateAsync).toHaveBeenCalledWith({
-        phoneNumber: "+5511999999999",
-        emailEnabled: true,
-        smsEnabled: false,
-        whatsappEnabled: false,
-      })
-    );
-  });
-
-  it("permite alternar SMS/WhatsApp e salvar quando já há telefone salvo", async () => {
-    mockPreferences({ phoneNumber: "+5511999999999" });
-    render(<NotificationsTab />);
-
-    await userEvent.click(screen.getByLabelText("SMS"));
+    await userEvent.click(screen.getByLabelText("E-mail"));
     await userEvent.click(screen.getByRole("button", { name: /salvar/i }));
 
     await waitFor(() =>
       expect(mutateAsync).toHaveBeenCalledWith({
         phoneNumber: "+5511999999999",
-        emailEnabled: true,
+        emailEnabled: false,
         smsEnabled: true,
-        whatsappEnabled: false,
-      })
+        whatsappEnabled: true,
+      }),
     );
   });
 
-  it("não quebra a tela quando a mutation rejeita (erro tratado pelo hook)", async () => {
-    mutateAsync.mockRejectedValueOnce(new Error("Informe um telefone válido."));
-    mockPreferences({ phoneNumber: "+5511999999999" });
+  it("não quebra quando a mutation falha (o hook já mostra o erro)", async () => {
+    mutateAsync.mockRejectedValueOnce(new Error("falhou"));
     render(<NotificationsTab />);
 
     await userEvent.click(screen.getByRole("button", { name: /salvar/i }));
 
     await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
-    expect(screen.getByText("Notificações")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /salvar/i })).toBeInTheDocument();
   });
 
-  it("desabilita os campos enquanto a mutation está em andamento", () => {
+  it("desabilita o interruptor e o botão enquanto salva", () => {
     vi.mocked(useUpdateNotificationPreferences).mockReturnValue({
       mutate: vi.fn(),
       mutateAsync,
@@ -151,7 +107,7 @@ describe("NotificationsTab", () => {
     } as any);
     render(<NotificationsTab />);
 
-    expect(screen.getByLabelText(/Telefone/i)).toBeDisabled();
+    expect(screen.getByLabelText("E-mail")).toBeDisabled();
     expect(screen.getByRole("button", { name: /salvando/i })).toBeDisabled();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { useDashboardData } from "@/hooks/useDashboard";
@@ -13,6 +13,7 @@ import { useTransactions } from "@/hooks/useTransactions";
 import { useCompleteOnboardingStep, useDismissOnboarding } from "@/hooks/useOnboarding";
 import Dashboard from "@/pages/Dashboard";
 import { ApiError } from "@/lib/api";
+import { useToast } from "@/hooks/use-toast";
 
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
@@ -30,6 +31,8 @@ vi.mock("@/components/open-finance/CommitmentsCard", () => ({
   CommitmentsCard: () => <div data-testid="commitments" />,
 }));
 vi.mock("@/hooks/useAuth");
+vi.mock("@/hooks/use-toast");
+const toast = vi.fn();
 vi.mock("@/hooks/useDashboard");
 vi.mock("@/hooks/useBudgets");
 vi.mock("@/hooks/useAnalytics");
@@ -69,6 +72,7 @@ const mockDashboard = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(useToast).mockReturnValue({ toast } as any);
   vi.mocked(useAuth).mockReturnValue({ user: mockUser, loading: false, signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn() });
   vi.mocked(useDashboardData).mockReturnValue(q(mockDashboard));
   vi.mocked(useBudgets).mockReturnValue(q([
@@ -137,6 +141,34 @@ describe("Dashboard page — smoke tests", () => {
     expect(screen.queryByText("Patrimônio líquido")).not.toBeInTheDocument();
     expect(screen.queryByText("Saldo + Invest - Dívidas")).not.toBeInTheDocument();
     expect(screen.getByText("Saldo em Conta")).toBeInTheDocument();
+  });
+
+  it("no plano sem IA, o card de Insights vira convite de upgrade", () => {
+    vi.mocked(useAuth).mockReturnValue({
+      user: { ...mockUser, currentPlan: { features: [{ featureKey: "transactions_per_month", limit: 50 }] } },
+      loading: false, signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn(),
+    } as any);
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.getByText("Sugestões da IA disponíveis nos planos pagos")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Gerar novos insights" })).not.toBeInTheDocument();
+  });
+
+  it("mostra o erro quando gerar insights falha, em vez de não fazer nada", async () => {
+    const mutate = vi.fn((_vars: unknown, options?: { onError?: (e: Error) => void }) =>
+      options?.onError?.(new Error("Ative o processamento por IA nas configurações de privacidade.")),
+    );
+    vi.mocked(useGenerateAIInsights).mockReturnValue({ mutate, mutateAsync: vi.fn(), isPending: false } as any);
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Gerar novos insights" }));
+
+    expect(mutate).toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Não foi possível gerar os insights",
+      description: "Ative o processamento por IA nas configurações de privacidade.",
+      variant: "destructive",
+    }));
   });
 
   it("calcula o patrimônio com o saldo das contas, e não com o resultado do mês", () => {

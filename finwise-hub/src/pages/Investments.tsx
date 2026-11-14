@@ -37,6 +37,7 @@ import { InstitutionNameInput } from "@/components/institutions/InstitutionNameI
 import { useAuth } from "@/hooks/useAuth";
 import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary, type Investment } from "@/hooks/useInvestments";
 import { useToast } from "@/hooks/use-toast";
+import { parseCurrencyInput } from "@/lib/utils";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
 import { BreakdownDonut } from "@/components/data/BreakdownDonut";
@@ -131,11 +132,11 @@ export default function Investments() {
       name: formData.name,
       type: formData.type,
       institution: formData.institution || null,
-      amount: parseFloat(formData.amount.replace(',', '.')),
-      current_value: formData.currentValue ? parseFloat(formData.currentValue.replace(',', '.')) : null,
+      amount: parseCurrencyInput(formData.amount),
+      current_value: formData.currentValue ? parseCurrencyInput(formData.currentValue) : null,
       start_date: formData.startDate,
       end_date: formData.endDate || null,
-      rate: formData.rate ? parseFloat(formData.rate.replace(',', '.')) : null,
+      rate: formData.rate ? parseCurrencyInput(formData.rate) : null,
       rate_type: formData.rateType || null,
       status: formData.status,
       description: formData.description || null,

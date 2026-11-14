@@ -8,13 +8,13 @@ const STEPS = [
   },
   {
     num: "2",
-    title: "Importe seus dados",
-    description: "Envie extratos em PDF ou CSV do seu banco. A IA lê e categoriza os lançamentos.",
+    title: "Registre seus gastos",
+    description: "Lance as transações ou, nos planos pagos, envie extratos em PDF ou CSV para a IA ler e categorizar.",
   },
   {
     num: "3",
     title: "Analise e decida",
-    description: "Acompanhe os gráficos, leia os insights e ajuste o que fizer sentido para você.",
+    description: "Acompanhe orçamentos e metas e, nos planos pagos, a análise 50-30-20 e os insights da IA.",
   },
 ];
 

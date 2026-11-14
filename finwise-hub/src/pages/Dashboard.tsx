@@ -19,7 +19,10 @@ import { useFinancingsSummary } from "@/hooks/useFinancings";
 import { useAccountsSummary } from "@/hooks/useAccounts";
 import { CommitmentsCard } from "@/components/open-finance/CommitmentsCard";
 import { useGoalsSummary } from "@/hooks/useGoals";
-import { isUpgradeRequiredError } from "@/lib/plan-gate";
+import { hasPlanFeature, isUpgradeRequiredError } from "@/lib/plan-gate";
+import { useAuth } from "@/hooks/useAuth";
+import { useToast } from "@/hooks/use-toast";
+import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { chartTheme, formatAxisValue } from "@/lib/chart-theme";
 import { cn } from "@/lib/utils";
 
@@ -119,6 +122,8 @@ const CashFlowTooltip = ({ active, payload, label }: { active?: boolean; payload
 };
 
 export default function Dashboard() {
+  const { user } = useAuth();
+  const { toast } = useToast();
   const formatCurrency = useFormatCurrency();
   const { hidden } = useValuesVisibility();
   const { data: dashData, isLoading: dashLoading } = useDashboardData();
@@ -163,6 +168,18 @@ export default function Dashboard() {
   const generateInsights = useGenerateAIInsights();
 
   const currentInsights = dbInsights ?? [];
+  // Insights de IA são pagos (402 no ai-service). Sem este aviso o botão "Gerar agora"
+  // falhava em silêncio no plano gratuito.
+  const insightsLocked = !hasPlanFeature(user, "ai_categorization");
+  const handleGenerateInsights = () =>
+    generateInsights.mutate(undefined, {
+      onError: (error) =>
+        toast({
+          title: "Não foi possível gerar os insights",
+          description: error instanceof Error ? error.message : "Tente novamente mais tarde.",
+          variant: "destructive",
+        }),
+    });
 
   const budgetItems = (budgetsData || [])
     .map(b => {
@@ -201,13 +218,6 @@ export default function Dashboard() {
                 loading={loading}
               />
               <StatRow className="border-t pt-5">
-                <Stat
-                  label="Resultado do mês"
-                  value={formatCurrency(balance)}
-                  tone={balance < 0 ? "negative" : "default"}
-                  hint="Entradas menos saídas"
-                  loading={loading}
-                />
                 {goalsStat}
                 <div className="min-w-0">
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -350,6 +360,9 @@ export default function Dashboard() {
           <div className="space-y-6">
             <CommitmentsCard />
 
+            {insightsLocked ? (
+              <UpgradeRequiredCard compact title="Insights" description="Sugestões da IA disponíveis nos planos pagos" />
+            ) : (
             <Card>
               <CardHeader className="flex-row items-start justify-between gap-4 space-y-0">
                 <div>
@@ -360,7 +373,7 @@ export default function Dashboard() {
                   size="icon"
                   variant="ghost"
                   className="-mr-2 -mt-1 h-8 w-8 shrink-0 text-muted-foreground"
-                  onClick={() => generateInsights.mutate()}
+                  onClick={handleGenerateInsights}
                   disabled={generateInsights.isPending}
                   aria-label="Gerar novos insights"
                 >
@@ -382,7 +395,7 @@ export default function Dashboard() {
                   <EmptyState
                     title="Nenhum insight gerado ainda"
                     action={
-                      <Button variant="outline" size="sm" onClick={() => generateInsights.mutate()}>
+                      <Button variant="outline" size="sm" onClick={handleGenerateInsights}>
                         Gerar agora
                       </Button>
                     }
@@ -396,6 +409,7 @@ export default function Dashboard() {
                 )}
               </CardContent>
             </Card>
+            )}
           </div>
         </div>
       </div>

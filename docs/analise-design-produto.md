@@ -1,0 +1,142 @@
+# Análise de design de produto
+
+Data: 2026-11-14
+
+Escopo: `finwise-hub` (todas as páginas, hooks, landing e planos), seed de planos e gates de
+plano no `billing-service`, `core-finance-service`, `wealth-service` e `ai-service`, schema de
+dados do `core-finance-service` e `RELATORIO_NEGOCIO_PRODUTO.md`. Feita por leitura de código,
+sem uso da aplicação rodando.
+
+Resumo: a base funcional é ampla, mas o produto **promete mais do que entrega**, o **plano
+gratuito leva o usuário a becos sem saída** e faltam três conceitos básicos de finanças
+pessoais no Brasil (transferência entre contas, lançamento recorrente e parcelamento manual).
+
+Legenda: **[resolvido]** = corrigido na entrega de 2026-11-14 (Onda 1, ver final do arquivo).
+
+## Achados
+
+### A. Promessa x realidade (quebra de confiança)
+
+| # | O que o produto diz | O que o código faz |
+|---|---|---|
+| A1 **[resolvido: texto]** | Landing: "Receba análises **semanais** sem precisar configurar nada" (`AISection.tsx`) | Não existe agendador de insights no `ai-service`. O insight só nasce quando o usuário clica em "Gerar agora" no painel. |
+| A2 **[resolvido: texto]** | Landing: "Seja avisado quando estiver **se aproximando** do limite" | `budget-alert.service.ts` só avisa quando o limite **já estourou**, e só por e-mail. |
+| A3 **[resolvido]** | Configurações > Notificações oferece SMS e WhatsApp, com campo de telefone | Só e-mail existe; os outros canais lançam `ChannelNotConfiguredError`. O usuário liga o WhatsApp e nunca recebe nada. |
+| A4 **[resolvido: texto]** | Plano Família: "Relatórios por membro", "Suporte prioritário" | Não há tela de relatório por membro (só o seletor de escopo) nem canal de suporte algum no produto. |
+| A5 | "Exporte tudo o que o FinWise guarda" / "exclua a sua conta" (landing, FAQ) | O export só traz dados do `auth-service` (`pendingFederatedDomains` lista core-finance, wealth e ai como pendentes). A exclusão marca `purgeScheduledAt`, mas não há worker que apague. |
+| A6 | Termos, Privacidade e aba Privacidade | Contêm `[REVISAR COM JURÍDICO]` visível ao usuário (razão social, CNPJ, foro, e-mail de suporte). |
+| A7 **[resolvido: texto]** | "Comece em três passos": criar conta grátis → **importar extrato** → analisar | Os passos 2 e 3 (importação, IA, análise) são pagos. Quem segue a landing no plano gratuito trava no passo 2. |
+| A8 | Trial de 7 dias do Pro existe no `billing-service` | Nenhuma tela inicia o trial; o `PlanTab` só mostra os dias restantes. O melhor argumento de conversão está inacessível. |
+| A9 | Página de SEO de Open Finance + bloco "Open Finance com o seu consentimento" | A feature está atrás de `OPEN_FINANCE_ENABLED` (desligada, sem contrato com a Pluggy). |
+
+### B. Plano gratuito e conversão
+
+- **[resolvido]** **B1. Limite atingido vira erro genérico.** Ao bater 50 transações, 3 orçamentos, 2 contas
+  ou 2 metas, a API responde 402, mas `Transactions`, `Budgets`, `Accounts` e `Goals` mostram
+  só "Erro ao salvar…". O usuário não sabe que é limite de plano nem como resolver.
+  `UpgradeRequiredCard` e `isUpgradeRequiredError` já existem, mas só são usados em
+  Análise, Investimentos, Financiamentos e Open Finance.
+- **B2. Sem medidor de uso.** Em lugar nenhum aparece "32 de 50 transações este mês".
+- **[resolvido]** **B3. Limites escondidos.** 2 contas e 2 metas no gratuito não aparecem na tabela de preços.
+- **[resolvido]** **B4. Telas pagas parecem liberadas.** "Importar" mostra o fluxo completo para o gratuito
+  e só falha depois do upload. No painel, "Insights > Gerar agora" falha em silêncio
+  (`useGenerateAIInsights` não trata erro e `useAIInsights` engole o erro com `catch(() => [])`).
+- **B5. Intenção de plano se perde.** Os três botões da tabela de preços ("Assinar Pro",
+  "Assinar Família") levam ao mesmo `/auth?tab=register`; depois do cadastro o usuário cai
+  no gratuito e precisa achar Configurações > Plano por conta própria.
+- **B6. Gratuito é digitação manual pura.** Sem importação e sem IA, o gratuito não mostra o
+  diferencial do produto. Vale liberar uma amostra (ex.: 1 importação por mês) ou o trial.
+- **B7. Downgrade sem regra.** Ao cancelar, investimentos e financiamentos ficam trancados
+  (nem leitura), e o patrimônio líquido do painel muda de composição. Não há tela explicando
+  o que acontece com dados acima do limite.
+
+### C. Modelo de finanças incompleto
+
+- **C1. Não existe transferência.** `TransactionType` só tem `income` e `expense`. Mover
+  dinheiro entre contas ou pagar a fatura do cartão conta como gasto e como receita. O
+  paliativo ("Não contar nos totais") só aparece na edição, não na criação.
+- **C2. Não existe recorrência.** Aluguel, salário e assinaturas precisam ser digitados todo
+  mês. O sistema detecta assinaturas, mas não lança nada sozinho.
+- **C3. Parcelamento só via Open Finance.** `installmentNumber`/`installmentsTotal` existem
+  no schema, mas o formulário manual não permite lançar "10x".
+- **C4. Orçamento mensal tem defeito de modelo.** O onboarding diz "vale para todos os meses
+  até você mudar", mas o orçamento é gravado com mês/ano da criação
+  (`budget.service.ts`, chave `userId_categoryId_month_year`). Consequências:
+  - o e-mail de orçamento estourado só dispara no mês em que o orçamento foi criado;
+  - editar o limite num mês seguinte cria uma segunda linha: card duplicado para a mesma categoria;
+  - no gratuito, essa edição conta como orçamento novo e bate no limite de 3 ("Erro ao atualizar");
+  - não há histórico: não dá para ver como foi o mês passado.
+- **[resolvido]** **C5. Valores digitados errado.** `"1.250,50"` vira `1,25` em Transações, Orçamentos, Contas,
+  Metas, Investimentos e Financiamentos (`replace(',', '.')`). `parseCurrencyInput` em
+  `src/lib/utils.ts` já resolve, mas só o onboarding usa.
+- **C6. Painel sem período.** A Visão geral é sempre o mês atual; não há seletor de mês nem
+  comparação com o mês anterior (a landing promete "comparativos mês a mês").
+- **C7. Financiamento não pode ser editado** (só criar, pagar parcela e excluir).
+  Investimento exige atualizar "valor atual" à mão, sem lembrete.
+- **C8. Aporte em meta não vira transação** nem move saldo de conta: o número da meta e o
+  saldo real andam separados.
+
+### D. Cadastro, conta e retenção
+
+- **D1. Sem verificação de e-mail.** Dá para cadastrar com o e-mail de outra pessoa; convites
+  de família e alertas vão para um endereço não confirmado.
+- **D2. Cadastro mínimo demais.** Sem nome (o avatar usa as 2 primeiras letras do e-mail), sem
+  confirmar senha, sem mostrar/ocultar senha, sem login social, sem 2FA — num app de finanças.
+- **[resolvido]** **D3. Regra de senha inconsistente.** Cadastro diz 8 caracteres; "Alterar senha" diz
+  "Mínimo 6" e o backend exige 8.
+- **D4. Sem notificações dentro do app.** Tudo depende de e-mail. Não há sino, resumo
+  semanal/mensal, nem lembrete para quem parou de lançar.
+- **D5. Sem suporte.** Nenhum "Ajuda", "Fale conosco" ou central de dúvidas no app logado; o
+  admin-hub também não tem módulo de atendimento.
+- **D6. Mobile.** FAQ assume uso no celular, mas Transações é uma tabela de 6 colunas com
+  rolagem horizontal e 6 filtros em linha. Lançar um gasto na rua pede botão rápido e lista em cartões.
+- **D7. Sem exportar transações** (CSV/Excel) e sem importar OFX, o formato que todo banco brasileiro oferece.
+- **[resolvido em parte]** **D8. Detalhes.** Mês em inglês no gráfico vazio (`Feb`, `Apr`, `May` em `useDashboard.ts`);
+  "Resultado do mês" aparece duas vezes no painel do gratuito; Configurações tem 8 abas, com
+  "Aparência" e "Personalização" separadas.
+
+### E. Operação (admin)
+
+- Painel admin sem métricas de negócio (MRR, churn, ativação, conversão de trial).
+- Sem visão de funil: não dá para saber onde os usuários gratuitos travam (ver B1).
+
+---
+
+## Prioridade recomendada
+
+**Onda 1 — parar de quebrar confiança (pequeno, alto retorno)**
+A3, A6, D3, D8, C5, B1, B2, B4, A1/A2/A4/A7 (ajustar o texto à realidade).
+
+**Onda 2 — conversão**
+A8 (botão de trial), B5 (levar o plano escolhido até o checkout), B3, B6, B7.
+
+**Onda 3 — modelo de finanças**
+C4 (orçamento recorrente de verdade), C1 (transferência), C2 (recorrência), C3, C6.
+
+**Onda 4 — retenção e lançamento público**
+D1, D4, D5, A5 (LGPD: bloqueador de lançamento), D6, D7, E.
+
+---
+
+## Entrega de 2026-11-14 (Onda 1)
+
+- Valores em reais: os formulários de Transações, Orçamentos, Contas, Metas, Investimentos e
+  Financiamentos usam `parseCurrencyInput` (`"1.250,50"` passa a valer 1250,50, não 1,25).
+- Limite de plano: um 402 ao criar ou editar transação, orçamento, conta ou meta mostra
+  "Limite do plano atingido", com a quantidade do plano e o botão "Ver planos"
+  (`describePlanLimit` em `src/lib/plan-gate.ts`, `src/hooks/usePlanLimitToast.tsx`). Na
+  importação em lote o aviso diz quantas transações ainda restam.
+- Telas pagas: Importar e o card de Insights mostram o convite de upgrade logo na entrada para
+  quem não tem a feature (`hasPlanFeature`); erro ao gerar insights agora aparece.
+- Notificações: só o e-mail tem interruptor; SMS, WhatsApp e Push aparecem como "Em breve"; o
+  campo de telefone saiu. Os valores já gravados nesses canais são preservados.
+- Textos: landing, páginas de funcionalidade e planos (frontend e seed do billing) não prometem
+  mais análise semanal, aviso antes de estourar, relatórios por membro nem suporte prioritário; o
+  "Comece em três passos" diz o que é pago; o gratuito lista os limites de contas e metas.
+- Detalhes: senha nova exige 8 caracteres com letra e número (igual ao backend); gráfico vazio
+  com meses em pt-BR; "Resultado do mês" sem duplicata no painel do gratuito; ano de referência da
+  importação deixou de ser a lista fixa 2024–2026.
+
+Seguem em aberto: A5, A6 (textos jurídicos dependem de razão social, CNPJ e e-mails reais), A8,
+A9 e as ondas 2 a 4. A cobertura global do `finwise-hub` era 84,7% statements / 86,8% lines antes
+desta entrega e ficou em 85,2% / 87,5%: a meta de 90% continua sendo débito anterior.

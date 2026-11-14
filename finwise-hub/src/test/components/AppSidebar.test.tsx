@@ -127,4 +127,17 @@ describe("AppSidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: /Configurações/i }));
     expect(mockNavigate).toHaveBeenCalledWith("/settings");
   });
+
+  it("navigates to /ajuda when clicking Ajuda", () => {
+    mockUseSidebar.mockReturnValue({ state: "expanded" });
+
+    render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <AppSidebar />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Ajuda/i }));
+    expect(mockNavigate).toHaveBeenCalledWith("/ajuda");
+  });
 });

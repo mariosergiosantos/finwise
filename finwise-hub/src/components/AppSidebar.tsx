@@ -10,6 +10,7 @@ import {
   Building2,
   Landmark,
   Target,
+  HelpCircle,
 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -111,6 +112,16 @@ export function AppSidebar() {
             >
               <Settings className="h-4 w-4" />
               {!collapsed && <span>Configurações</span>}
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              tooltip="Ajuda"
+              isActive={location.pathname === "/ajuda"}
+              onClick={() => navigate("/ajuda")}
+            >
+              <HelpCircle className="h-4 w-4" />
+              {!collapsed && <span>Ajuda</span>}
             </SidebarMenuButton>
           </SidebarMenuItem>
           <SidebarMenuItem>

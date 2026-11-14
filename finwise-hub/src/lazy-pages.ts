@@ -16,6 +16,7 @@ export const NotFound = lazyWithPreload(() => import("./pages/NotFound"));
 export const Investments = lazyWithPreload(() => import("./pages/Investments"));
 export const Financings = lazyWithPreload(() => import("./pages/Financings"));
 export const Settings = lazyWithPreload(() => import("./pages/Settings"));
+export const Help = lazyWithPreload(() => import("./pages/Help"));
 
 // Páginas públicas, que também são pré-renderizadas no build (src/prerender/entry.tsx).
 export const LandingPage = lazyWithPreload(() => import("./pages/LandingPage"));

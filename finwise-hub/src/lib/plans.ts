@@ -176,3 +176,27 @@ export function canStartTrial(user: User | null | undefined): boolean {
     !plan.isFamilyMember
   );
 }
+
+const FREE_LIMIT_LABELS: Array<{ key: string; one: string; many: string; suffix?: string }> = [
+  { key: "transactions_per_month", one: "transação", many: "transações", suffix: " por mês" },
+  { key: "budgets_active", one: "orçamento", many: "orçamentos" },
+  { key: "accounts_active", one: "conta", many: "contas" },
+  { key: "goals_active", one: "meta ativa", many: "metas ativas" },
+];
+
+/** Monta "50 transações por mês, 3 orçamentos, 2 contas e 2 metas ativas" a partir do plano Gratuito. */
+export function describeFreeLimits(
+  features: Array<{ featureKey: string; limit: number | null }> | undefined,
+): string | null {
+  if (!features) return null;
+
+  const parts = FREE_LIMIT_LABELS.flatMap(({ key, one, many, suffix = "" }) => {
+    const limit = features.find((feature) => feature.featureKey === key)?.limit;
+    return typeof limit === "number" ? [`${limit} ${limit === 1 ? one : many}${suffix}`] : [];
+  });
+
+  if (parts.length === 0) return null;
+  if (parts.length === 1) return parts[0];
+  return `${parts.slice(0, -1).join(", ")} e ${parts[parts.length - 1]}`;
+}
+

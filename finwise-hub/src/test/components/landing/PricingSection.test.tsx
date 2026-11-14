@@ -23,7 +23,7 @@ describe("PricingSection", () => {
     expect(screen.getByText(/adicione at/i)).toBeInTheDocument();
   });
 
-  it("keeps plan CTAs pointing to auth", () => {
+  it("leva o plano escolhido no link de cadastro (o Gratuito não leva)", () => {
     render(
       <MemoryRouter>
         <PricingSection />
@@ -31,8 +31,8 @@ describe("PricingSection", () => {
     );
 
     expect(screen.getByRole("link", { name: /começar grátis/i })).toHaveAttribute("href", "/auth?tab=register");
-    expect(screen.getByRole("link", { name: /assinar pro/i })).toHaveAttribute("href", "/auth?tab=register");
-    expect(screen.getByRole("link", { name: /assinar família/i })).toHaveAttribute("href", "/auth?tab=register");
+    expect(screen.getByRole("link", { name: /assinar pro/i })).toHaveAttribute("href", "/auth?tab=register&plan=pro");
+    expect(screen.getByRole("link", { name: /assinar família/i })).toHaveAttribute("href", "/auth?tab=register&plan=family");
   });
 
   it("avisa nos planos pagos que dá para testar 7 dias sem cartão", () => {

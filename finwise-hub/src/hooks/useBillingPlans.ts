@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useAuth, type User } from "@/hooks/useAuth";
 
 export interface MarketingFeature {
@@ -153,7 +153,12 @@ export interface CancelSubscriptionResponse {
   cancelAtPeriodEnd: boolean;
 }
 
-export function useCancelSubscription() {
+export interface CancelSubscriptionOptions {
+  /** Status de erro tratados pela tela, que por isso não ganham o aviso padrão. */
+  silentOn?: number[];
+}
+
+export function useCancelSubscription(options: CancelSubscriptionOptions = {}) {
   const { refreshUser } = useAuth();
   const queryClient = useQueryClient();
 
@@ -165,6 +170,7 @@ export function useCancelSubscription() {
       toast.success("Assinatura marcada para cancelamento ao fim do período vigente.");
     },
     onError: (error: Error) => {
+      if (error instanceof ApiError && options.silentOn?.includes(error.status)) return;
       toast.error(error.message || "Erro ao cancelar assinatura.");
     },
   });

@@ -50,8 +50,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      services: ${{ steps.filter.outputs.services }}
-      frontends: ${{ steps.filter.outputs.frontends }}
+      services: ${{ steps.matrix.outputs.services }}
+      frontends: ${{ steps.matrix.outputs.frontends }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -81,73 +81,70 @@ jobs:
               - 'finwise-hub/**'
             admin-hub:
               - 'admin-hub/**'
-          # Protege apenas CI/CD e infra — não arquivos globais como package.json,
-          # .nvmrc ou eslint.config.mjs que sempre existem.
 
       - name: Montar as matrizes
         id: matrix
         run: |
           set -euo pipefail
-          services_json="[]"
-          frontends_json="[]"
-          
-          if [[ "${{ steps.filter.outputs.shared }}" == "true" ]]; then
-            services_json='["auth-service","core-finance-service","billing-service","admin-service","ai-service","wealth-service","notification-service"]'
-            # Frontends não têm gateway no CD — cada um precisa da tag correta.
-          fi
 
-          if [[ "${{ steps.filter.outputs.finwise-hub }}" == "true" ]]; then
-            frontends_json='["finwise-hub"]'
-          fi
-
-          if [[ "${{ steps.filter.outputs.admin-hub }}" == "true" ]]; then
-            frontends_json="${frontends_json%]},${frontends_json#[]}"
-            frontends_json="[\"admin-hub\",$(( frontends_json | grep -o '"' | wc -l ))-2])" 2>/dev/null || frontends_json="[\"finwise-hub\",\"admin-hub\"]"
-          fi
-
-          # Simplificação: usar arrays fixos baseados nos filtros compartilhados.
           services=()
           if [[ "${{ steps.filter.outputs.shared }}" == "true" ]]; then
-            services+=("auth-service")
-            services+=("core-finance-service")
-            services+=("billing-service")
-            services+=("admin-service")
-            services+=("ai-service")
-            services+=("wealth-service")
-            services+=("notification-service")
+            services=(
+              "auth-service"
+              "core-finance-service"
+              "billing-service"
+              "admin-service"
+              "ai-service"
+              "wealth-service"
+              "notification-service"
+            )
+          else
+            [[ "${{ steps.filter.outputs.auth-service }}" == "true" ]] && services+=("auth-service")
+            [[ "${{ steps.filter.outputs.core-finance-service }}" == "true" ]] && services+=("core-finance-service")
+            [[ "${{ steps.filter.outputs.billing-service }}" == "true" ]] && services+=("billing-service")
+            [[ "${{ steps.filter.outputs.admin-service }}" == "true" ]] && services+=("admin-service")
+            [[ "${{ steps.filter.outputs.ai-service }}" == "true" ]] && services+=("ai-service")
+            [[ "${{ steps.filter.outputs.wealth-service }}" == "true" ]] && services+=("wealth-service")
+            [[ "${{ steps.filter.outputs.notification-service }}" == "true" ]] && services+=("notification-service")
           fi
 
           frontends=()
-          if [[ "${{ steps.filter.outputs.finwise-hub }}" == "true" ]]; then
-            frontends+=("finwise-hub")
-          fi
-          if [[ "${{ steps.filter.outputs.admin-hub }}" == "true" ]]; then
-            frontends+=("admin-hub")
+          [[ "${{ steps.filter.outputs.finwise-hub }}" == "true" ]] && frontends+=("finwise-hub")
+          [[ "${{ steps.filter.outputs.admin-hub }}" == "true" ]] && frontends+=("admin-hub")
+
+          if [[ ${#services[@]} -gt 0 ]]; then
+            services_json=$(printf '%s\n' "${services[@]}" | jq -R . | jq -sc .)
+          else
+            services_json="[]"
           fi
 
-          echo "services=[\"$(IFS=,; echo "${services[*]}")\"]" >> $GITHUB_OUTPUT
-          echo "frontends=[\"$(IFS=,; echo "${frontends[*]}")\"]" >> $GITHUB_OUTPUT
+          if [[ ${#frontends[@]} -gt 0 ]]; then
+            frontends_json=$(printf '%s\n' "${frontends[@]}" | jq -R . | jq -sc .)
+          else
+            frontends_json="[]"
+          fi
+
+          echo "services=${services_json}" >> "$GITHUB_OUTPUT"
+          echo "frontends=${frontends_json}" >> "$GITHUB_OUTPUT"
 
           # Publicar summary com projetos afetados
           {
             echo "### Projetos afetados"
             if [[ ${#services[@]} -gt 0 ]]; then
-              echo "- Serviços: \`${services[0]}, ${services[1]}, ...\` (${#services[@]} total)"
+              echo "- Serviços: \`${services[*]}\` (${#services[@]} total)"
             else
               echo "- Serviços: (nenhum)"
             fi
             if [[ ${#frontends[@]} -gt 0 ]]; then
-              echo "- Frontends: \`${frontends[0]}\`"
+              echo "- Frontends: \`${frontends[*]}\` (${#frontends[@]} total)"
             else
               echo "- Frontends: (nenhum)"
             fi
 
-            # Indica se CI/CD foi alterado
             if [[ "${{ steps.filter.outputs.shared }}" == "true" ]]; then
               echo ""
-              echo "⚠ **Atenção:** Arquivos de configuração compartilhada afetados — todos os serviços serão testados."
+              echo "⚠ **Atenção:** Arquivos de configuração compartilhada afetados — todos os serviços serão construídos."
             fi
-
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ══════════════════════════════════════════════════════════════════════════
@@ -221,24 +218,17 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ══════════════════════════════════════════════════════════════════════════
-  # Build das 9 imagens.
-  #
-  # Aqui não há filtro por mudança: o deploy sobe a stack inteira com uma tag
-  # coerente. Uma tag em que só alguns serviços existem tornaria o rollback
-  # ambíguo — não daria para dizer "volte tudo para sha-X".
-  # ══════════════════════════════════════════════════════════════════════════
-  # Build das imagens — agora com filtro inteligente baseado em mudanças.
-  #
-  # Diferente do pipeline anterior que construía todos os serviços, agora o CD
-  # só constrói os serviços afetados pelas mudanças. Isso economiza tempo e
-  # recursos, mantendo a mesma tag `sha-<short>` para consistência.
+  # Build das imagens — com filtro inteligente baseado em mudanças.
   # ══════════════════════════════════════════════════════════════════════════
   build:
     name: 'Imagem ${{ matrix.project }}'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: [setup, changes]
-    if: needs.changes.outputs.services != '' && needs.changes.outputs.services != '[]' && matrix.project in (needs.changes.outputs.services)
+    if: >-
+      needs.setup.outputs.should_build == 'true' &&
+      needs.changes.outputs.services != '' &&
+      needs.changes.outputs.services != '[]'
     permissions:
       contents: read
       packages: write          # push no ghcr.io
@@ -247,10 +237,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.services).map(s => ({project: s})) }}
+        project: ${{ fromJSON(needs.changes.outputs.services) }}
     steps:
-
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/docker-build-push
@@ -258,9 +246,7 @@ jobs:
           project: ${{ matrix.project }}
           image-tag: ${{ needs.setup.outputs.image_tag }}
           extra-tags: ${{ needs.setup.outputs.extra_tags }}
-          build-args: ${{ matrix.build_args }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-
 
   # ══════════════════════════════════════════════════════════════════════════
   # Deploy.
@@ -332,9 +318,6 @@ jobs:
         run: |
           set -euo pipefail
           # shellcheck disable=SC2029
-          # REMOTE_DIR vem de vars.DEPLOY_DIR (config do repositório, não input
-          # de usuário) — a expansão client-side aqui é intencional: o valor
-          # entra no comando remoto já resolvido, como nas linhas abaixo.
           ssh "${SSH_USER}@${SSH_HOST}" "mkdir -p '${REMOTE_DIR}/docker' '${REMOTE_DIR}/scripts'"
           scp docker/docker-compose.prod.yml "${SSH_USER}@${SSH_HOST}:${REMOTE_DIR}/docker/"
           scp -r docker/nginx "${SSH_USER}@${SSH_HOST}:${REMOTE_DIR}/docker/"
@@ -357,10 +340,6 @@ jobs:
         run: |
           set -euo pipefail
           # shellcheck disable=SC2029
-          # IMAGE_TAG/GHCR_OWNER/REGISTRY_TOKEN/GATEWAY_URL vem de outputs do
-          # job e de vars/secrets do repositório (não input de usuário) — a
-          # expansão client-side aqui é intencional, para que o comando remoto
-          # receba os valores já resolvidos por este run.
           ssh "${SSH_USER}@${SSH_HOST}" \
             "IMAGE_TAG='${IMAGE_TAG}' \
              GHCR_OWNER='${GHCR_OWNER}' \
@@ -402,8 +381,6 @@ jobs:
           tag: v${{ needs.setup.outputs.version }}
           name: v${{ needs.setup.outputs.version }}
           generateReleaseNotes: true
-          # Pré-lançamento enquanto está só em staging; o merge para main é que
-          # marca a promoção a produção.
           prerelease: true
           body: |
             Imagem validada em homologação: `${{ needs.setup.outputs.image_tag }}`

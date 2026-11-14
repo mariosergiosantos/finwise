@@ -12,13 +12,16 @@ let startupTimer: ReturnType<typeof setTimeout> | undefined;
 let running = false;
 
 /** Uma rodada; nunca sobrepoe a anterior e nunca lanca. */
-export async function runPurge(service: Pick<PurgeService, 'runDue'> = purgeService): Promise<void> {
+export async function runPurge(service: Pick<PurgeService, 'runDue' | 'purgeExpiredExports'> = purgeService): Promise<void> {
   if (running) return;
   running = true;
 
   try {
     const { due, purged, failed } = await service.runDue();
     if (due > 0) logger.info({ due, purged, failed }, 'Rodada de apagamento definitivo concluida');
+
+    const expiredExports = await service.purgeExpiredExports();
+    if (expiredExports > 0) logger.info({ expiredExports }, 'Arquivos de exportacao vencidos removidos');
   } catch (error) {
     logger.error({ error: error instanceof Error ? error.message : String(error) }, 'Erro na rodada de apagamento definitivo');
   } finally {

@@ -10,6 +10,9 @@ const BATCH_SIZE = 50;
 
 export type PurgeRunResult = { due: number; purged: number; failed: number };
 
+/** Quantos arquivos de exportacao vencidos por rodada. */
+const EXPIRED_EXPORT_BATCH = 100;
+
 /**
  * Apagamento definitivo das contas excluidas, 30 dias depois do pedido (LGPD, art. 18, VI). Ate
  * hoje a exclusao so marcava `deletedAt` e agendava `purgeScheduledAt`: nenhum job apagava nada.
@@ -42,6 +45,35 @@ export class PurgeService {
     }
 
     return { due: due.length, purged, failed: due.length - purged };
+  }
+
+  /**
+   * Remove do disco os arquivos de exportacao cujo link ja venceu (7 dias). Antes so saiam junto com
+   * a conta: ficavam para sempre, e desde que a exportacao passou a reunir todos os servicos cada
+   * arquivo e um pacote completo dos dados financeiros da pessoa. A linha do pedido fica (so perde o
+   * caminho), porque e ela que alimenta o limite de pedidos por dia.
+   */
+  async purgeExpiredExports(now: Date = new Date()): Promise<number> {
+    const expired = await prisma.dataExportRequest.findMany({
+      where: { filePath: { not: null }, expiresAt: { lt: now } },
+      orderBy: { expiresAt: 'asc' },
+      take: EXPIRED_EXPORT_BATCH,
+      select: { id: true, filePath: true },
+    });
+
+    let removed = 0;
+    for (const request of expired) {
+      try {
+        if (request.filePath) fs.rmSync(request.filePath, { force: true });
+        await prisma.dataExportRequest.update({ where: { id: request.id }, data: { filePath: null, downloadUrl: null } });
+        removed += 1;
+      } catch (error) {
+        // Um arquivo travado nao pode impedir os demais; a proxima rodada tenta de novo.
+        logger.error({ exportId: request.id, error: error instanceof Error ? error.message : String(error) }, 'Falha ao remover exportacao vencida');
+      }
+    }
+
+    return removed;
   }
 
   private async purgeUser(user: {

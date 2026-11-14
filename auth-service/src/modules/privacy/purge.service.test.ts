@@ -1,5 +1,5 @@
 jest.mock('../../lib/prisma', () => ({
-  prisma: { user: { findMany: jest.fn(), deleteMany: jest.fn() } },
+  prisma: { user: { findMany: jest.fn(), deleteMany: jest.fn() }, dataExportRequest: { findMany: jest.fn(), update: jest.fn() } },
 }));
 
 const rmSync = jest.fn();
@@ -111,5 +111,61 @@ describe('PurgeService.runDue', () => {
     db.findMany.mockResolvedValue([]);
     await new PurgeService(DOMAINS).runDue();
     expect(db.findMany).toHaveBeenCalled();
+  });
+});
+
+describe('PurgeService.purgeExpiredExports', () => {
+  const exportDb = prisma.dataExportRequest as unknown as { findMany: jest.Mock; update: jest.Mock };
+
+  beforeEach(() => {
+    exportDb.findMany.mockReset().mockResolvedValue([]);
+    exportDb.update.mockReset().mockResolvedValue({});
+    rmSync.mockReset();
+  });
+
+  it('busca só pedidos com arquivo e link vencido, os mais antigos primeiro', async () => {
+    await new PurgeService(DOMAINS).purgeExpiredExports(NOW);
+
+    expect(exportDb.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { filePath: { not: null }, expiresAt: { lt: NOW } },
+      orderBy: { expiresAt: 'asc' },
+      take: 100,
+    }));
+  });
+
+  it('apaga o arquivo do disco e limpa o caminho, mantendo o pedido (conta no limite diário)', async () => {
+    exportDb.findMany.mockResolvedValue([
+      { id: 'e1', filePath: '/exports/a.json.gz' },
+      { id: 'e2', filePath: '/exports/b.json.gz' },
+    ]);
+
+    const removed = await new PurgeService(DOMAINS).purgeExpiredExports(NOW);
+
+    expect(removed).toBe(2);
+    expect(rmSync).toHaveBeenCalledWith('/exports/a.json.gz', { force: true });
+    expect(rmSync).toHaveBeenCalledWith('/exports/b.json.gz', { force: true });
+    expect(exportDb.update).toHaveBeenCalledWith({ where: { id: 'e1' }, data: { filePath: null, downloadUrl: null } });
+  });
+
+  it('um arquivo que não sai não impede os outros; a rodada seguinte tenta de novo', async () => {
+    exportDb.findMany.mockResolvedValue([
+      { id: 'e1', filePath: '/exports/a.json.gz' },
+      { id: 'e2', filePath: '/exports/b.json.gz' },
+    ]);
+    rmSync.mockImplementationOnce(() => { throw new Error('EBUSY'); });
+
+    const removed = await new PurgeService(DOMAINS).purgeExpiredExports(NOW);
+
+    expect(removed).toBe(1);
+    expect(exportDb.update).toHaveBeenCalledTimes(1);
+    expect(exportDb.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'e2' } }));
+  });
+
+  it('sem vencidos não faz nada e usa a hora atual quando não recebe uma', async () => {
+    const removed = await new PurgeService(DOMAINS).purgeExpiredExports();
+
+    expect(removed).toBe(0);
+    expect(rmSync).not.toHaveBeenCalled();
+    expect(exportDb.findMany.mock.calls[0][0].where.expiresAt.lt).toBeInstanceOf(Date);
   });
 });

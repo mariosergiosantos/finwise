@@ -304,3 +304,42 @@ describe('Jornada: apagamento definitivo depois dos 30 dias', () => {
     expect(await prisma.user.findUnique({ where: { id: user.userId } })).not.toBeNull();
   });
 });
+
+describe('Jornada: exportação vencida sai do disco', () => {
+  async function runExpiry() {
+    const { purgeService } = await import('../../modules/privacy/purge.service');
+    return purgeService.purgeExpiredExports();
+  }
+
+  it('o arquivo com link vencido é apagado, o pedido continua e o download passa a dar 410', async () => {
+    const user = await registerUser(app);
+    const create = await app.inject({ method: 'POST', url: '/me/export', headers: authHeader(user.token) });
+    await waitForExportReady(user.token, create.json().id);
+    const row = await prisma.dataExportRequest.findUniqueOrThrow({ where: { id: create.json().id } });
+    const file = row.filePath as string;
+    expect(fs.existsSync(file)).toBe(true);
+    await prisma.dataExportRequest.update({ where: { id: row.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+
+    expect(await runExpiry()).toBe(1);
+
+    expect(fs.existsSync(file)).toBe(false);
+    const after = await prisma.dataExportRequest.findUniqueOrThrow({ where: { id: row.id } });
+    expect(after.filePath).toBeNull();
+    const download = await app.inject({ method: 'GET', url: `/me/export/download/${row.id}`, headers: authHeader(user.token) });
+    expect(download.statusCode).toBe(410);
+    // O pedido segue valendo para o limite de 1 por dia.
+    const again = await app.inject({ method: 'POST', url: '/me/export', headers: authHeader(user.token) });
+    expect(again.statusCode).toBe(429);
+  });
+
+  it('arquivo dentro do prazo não é tocado', async () => {
+    const user = await registerUser(app);
+    const create = await app.inject({ method: 'POST', url: '/me/export', headers: authHeader(user.token) });
+    await waitForExportReady(user.token, create.json().id);
+    const file = (await prisma.dataExportRequest.findUniqueOrThrow({ where: { id: create.json().id } })).filePath as string;
+
+    expect(await runExpiry()).toBe(0);
+
+    expect(fs.existsSync(file)).toBe(true);
+  });
+});

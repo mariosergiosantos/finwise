@@ -1,13 +1,15 @@
-jest.mock('../modules/privacy/purge.service', () => ({ purgeService: { runDue: jest.fn() } }));
+jest.mock('../modules/privacy/purge.service', () => ({ purgeService: { runDue: jest.fn(), purgeExpiredExports: jest.fn() } }));
 
 import { purgeService } from '../modules/privacy/purge.service';
 import { runPurge, startPurgeWorker, stopPurgeWorker } from './purge.worker';
 
 const runDue = purgeService.runDue as jest.Mock;
+const purgeExpiredExports = purgeService.purgeExpiredExports as jest.Mock;
 
 beforeEach(() => {
   jest.useFakeTimers();
   runDue.mockReset().mockResolvedValue({ due: 0, purged: 0, failed: 0 });
+  purgeExpiredExports.mockReset().mockResolvedValue(0);
 });
 
 afterEach(() => {
@@ -62,5 +64,19 @@ describe('purge worker', () => {
 
     release();
     await first;
+  });
+
+  it('a cada rodada também remove os arquivos de exportação vencidos', async () => {
+    purgeExpiredExports.mockResolvedValueOnce(4);
+
+    await runPurge();
+
+    expect(purgeExpiredExports).toHaveBeenCalledTimes(1);
+  });
+
+  it('uma falha na limpeza de exportações não derruba o processo', async () => {
+    purgeExpiredExports.mockRejectedValueOnce(new Error('disco cheio'));
+
+    await expect(runPurge()).resolves.toBeUndefined();
   });
 });

@@ -247,7 +247,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.services) | map({project: items}) }}
+        include: ${{ fromJSON(needs.changes.outputs.services).map(s => ({project: s})) }}
     steps:
 
 

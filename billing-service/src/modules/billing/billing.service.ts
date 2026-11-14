@@ -62,7 +62,7 @@ const PROVIDER_UNLINK = {
  * editável no admin e pode ter decoração (o seed usa "Pro ✦"), o que quebraria o assunto
  * do e-mail.
  */
-const TRIAL_PLAN_LABEL: Record<TrialPlanType, string> = {
+export const TRIAL_PLAN_LABEL: Record<TrialPlanType, string> = {
   [PlanType.PRO]: 'Pro',
   [PlanType.FAMILY]: 'Família',
 };

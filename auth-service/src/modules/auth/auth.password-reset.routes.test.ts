@@ -88,7 +88,7 @@ describe('POST /auth/reset-password', () => {
     });
 
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toEqual({ message: 'Codigo invalido ou expirado.' });
+    expect(res.json()).toEqual({ message: 'Código inválido ou expirado.' });
   });
 
   it('responde 204 e encerra as sessoes quando o codigo e valido', async () => {

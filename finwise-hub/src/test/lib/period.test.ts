@@ -8,6 +8,7 @@ import {
   nextPeriod,
   periodLabel,
   previousPeriod,
+  yearOptions,
 } from "@/lib/period";
 
 describe("currentPeriod", () => {
@@ -77,5 +78,25 @@ describe("compareWithPrevious", () => {
   it("sem base de comparação não inventa percentual", () => {
     expect(compareWithPrevious(500, 0, 10)).toBe("Sem dados em outubro para comparar");
     expect(compareWithPrevious(0, 0, 10)).toBe("Sem movimento em outubro");
+  });
+});
+
+describe("yearOptions", () => {
+  it("vai do ano atual até 2024, do mais recente para o mais antigo", () => {
+    expect(yearOptions(new Date(2026, 10, 14))).toEqual([2026, 2025, 2024]);
+  });
+
+  it("vira o ano sem ninguém precisar mexer no código", () => {
+    expect(yearOptions(new Date(2027, 0, 5))).toEqual([2027, 2026, 2025, 2024]);
+    expect(yearOptions(new Date(2030, 5, 1))).toEqual([2030, 2029, 2028, 2027, 2026, 2025, 2024]);
+  });
+
+  it("sempre inclui o ano corrente, que é o selecionado por padrão", () => {
+    const now = new Date();
+    expect(yearOptions(now)).toContain(now.getFullYear());
+  });
+
+  it("com relógio anterior ao lançamento, ainda oferece o ano corrente", () => {
+    expect(yearOptions(new Date(2023, 5, 1))).toEqual([2023]);
   });
 });

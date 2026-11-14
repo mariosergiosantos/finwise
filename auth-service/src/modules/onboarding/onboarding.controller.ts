@@ -11,7 +11,7 @@ export class OnboardingController {
     const state = await onboardingService.completeStep(userId, request.params.step);
 
     if (!state) {
-      return reply.status(404).send({ message: 'User not found.' });
+      return reply.status(404).send({ message: 'Usuário não encontrado.' });
     }
 
     return reply.send(state);
@@ -22,7 +22,7 @@ export class OnboardingController {
     const state = await onboardingService.dismiss(userId);
 
     if (!state) {
-      return reply.status(404).send({ message: 'User not found.' });
+      return reply.status(404).send({ message: 'Usuário não encontrado.' });
     }
 
     return reply.send(state);

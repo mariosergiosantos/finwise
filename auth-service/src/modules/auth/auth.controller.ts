@@ -35,7 +35,7 @@ export class AuthController {
     const result = await authService.registerUser(data);
 
     if ('alreadyExists' in result) {
-      return reply.status(400).send({ message: 'User already exists.' });
+      return reply.status(400).send({ message: 'Já existe uma conta com este e-mail.' });
     }
 
     const token = await signAccessToken(reply, result.userId, result.email);
@@ -73,7 +73,7 @@ export class AuthController {
     if ('invalidCredentials' in result || 'accountDeleted' in result) {
       await registerLoginFailure(normalizedEmail);
       request.log.warn({ email }, 'Login failed');
-      return reply.status(400).send({ message: 'Invalid credentials.' });
+      return reply.status(400).send({ message: 'E-mail ou senha incorretos.' });
     }
 
     await clearLoginFailures(normalizedEmail);
@@ -95,11 +95,11 @@ export class AuthController {
 
     if ('invalidToken' in result) {
       request.log.warn('Refresh token invalido, revogado ou expirado');
-      return reply.status(401).send({ message: 'Invalid or expired refresh token.' });
+      return reply.status(401).send({ message: 'Sessão inválida ou expirada. Entre novamente.' });
     }
 
     if ('userNotFound' in result) {
-      return reply.status(401).send({ message: 'User not found.' });
+      return reply.status(401).send({ message: 'Usuário não encontrado.' });
     }
 
     const token = await signAccessToken(reply, result.userId, result.email);
@@ -123,7 +123,7 @@ export class AuthController {
     const userResponse = await authService.getMe(userId);
 
     if (!userResponse) {
-      return reply.status(404).send({ message: 'User not found.' });
+      return reply.status(404).send({ message: 'Usuário não encontrado.' });
     }
 
     return reply.send(userResponse);
@@ -148,7 +148,7 @@ export class AuthController {
     const result = await authService.changePassword(userId, currentPassword, newPassword);
 
     if ('notFound' in result) {
-      return reply.status(404).send({ message: 'User not found.' });
+      return reply.status(404).send({ message: 'Usuário não encontrado.' });
     }
 
     if ('wrongPassword' in result) {
@@ -165,19 +165,19 @@ export class AuthController {
     const result = await authService.requestPasswordReset(request.body.email);
 
     if ('unavailable' in result) {
-      return reply.status(503).send({ message: 'Servico temporariamente indisponivel. Tente novamente em instantes.' });
+      return reply.status(503).send({ message: 'Serviço temporariamente indisponível. Tente novamente em instantes.' });
     }
 
     if ('limited' in result) {
       reply.header('Retry-After', String(result.retryAfter));
       const message = result.reason === 'hourly_limit'
-        ? 'Limite de 5 codigos por hora atingido. Tente novamente mais tarde.'
-        : 'Aguarde para solicitar um novo codigo.';
+        ? 'Limite de 5 códigos por hora atingido. Tente novamente mais tarde.'
+        : 'Aguarde para solicitar um novo código.';
       return reply.status(429).send({ message, reason: result.reason, retryAfter: result.retryAfter });
     }
 
     return reply.status(202).send({
-      message: 'Se o e-mail estiver cadastrado, enviaremos um codigo de recuperacao.',
+      message: 'Se o e-mail estiver cadastrado, enviaremos um código de recuperação.',
       resendAvailableIn: result.resendAvailableIn,
     });
   }
@@ -190,12 +190,12 @@ export class AuthController {
     const result = await authService.resetPasswordWithCode(email, code, newPassword);
 
     if ('unavailable' in result) {
-      return reply.status(503).send({ message: 'Servico temporariamente indisponivel. Tente novamente em instantes.' });
+      return reply.status(503).send({ message: 'Serviço temporariamente indisponível. Tente novamente em instantes.' });
     }
 
     // 400 (nunca 401): o frontend trata 401 como sessao expirada.
     if ('invalidCode' in result) {
-      return reply.status(400).send({ message: 'Codigo invalido ou expirado.' });
+      return reply.status(400).send({ message: 'Código inválido ou expirado.' });
     }
 
     request.log.info('Password reset via recovery code');
@@ -214,7 +214,7 @@ export class AuthController {
     const result = await authService.uploadAvatar(userId, file.mimetype, buffer);
 
     if ('invalidType' in result) {
-      return reply.status(400).send({ message: 'Tipo de arquivo nao suportado. Use JPEG, PNG, GIF ou WebP.' });
+      return reply.status(400).send({ message: 'Tipo de arquivo não suportado. Use JPEG, PNG, GIF ou WebP.' });
     }
 
     if ('tooLarge' in result) {
@@ -228,11 +228,11 @@ export class AuthController {
     const result = await authService.sendEmailVerification((request.user as { sub: string }).sub);
 
     if ('notFound' in result) {
-      return reply.status(404).send({ message: 'Usuario nao encontrado.' });
+      return reply.status(404).send({ message: 'Usuário não encontrado.' });
     }
 
     if ('unavailable' in result) {
-      return reply.status(503).send({ message: 'Servico temporariamente indisponivel. Tente novamente em instantes.' });
+      return reply.status(503).send({ message: 'Serviço temporariamente indisponível. Tente novamente em instantes.' });
     }
 
     if ('alreadyVerified' in result) {
@@ -242,13 +242,13 @@ export class AuthController {
     if ('limited' in result) {
       reply.header('Retry-After', String(result.retryAfter));
       const message = result.reason === 'hourly_limit'
-        ? 'Limite de 5 codigos por hora atingido. Tente novamente mais tarde.'
-        : 'Aguarde para solicitar um novo codigo.';
+        ? 'Limite de 5 códigos por hora atingido. Tente novamente mais tarde.'
+        : 'Aguarde para solicitar um novo código.';
       return reply.status(429).send({ message, reason: result.reason, retryAfter: result.retryAfter });
     }
 
     return reply.status(202).send({
-      message: 'Enviamos um codigo de confirmacao para o seu e-mail.',
+      message: 'Enviamos um código de confirmação para o seu e-mail.',
       resendAvailableIn: result.resendAvailableIn,
     });
   }
@@ -260,16 +260,16 @@ export class AuthController {
     const result = await authService.confirmEmailVerification((request.user as { sub: string }).sub, request.body.code);
 
     if ('notFound' in result) {
-      return reply.status(404).send({ message: 'Usuario nao encontrado.' });
+      return reply.status(404).send({ message: 'Usuário não encontrado.' });
     }
 
     if ('unavailable' in result) {
-      return reply.status(503).send({ message: 'Servico temporariamente indisponivel. Tente novamente em instantes.' });
+      return reply.status(503).send({ message: 'Serviço temporariamente indisponível. Tente novamente em instantes.' });
     }
 
     // 400 (nunca 401): o frontend trata 401 como sessao expirada.
     if ('invalidCode' in result) {
-      return reply.status(400).send({ message: 'Codigo invalido ou expirado.' });
+      return reply.status(400).send({ message: 'Código inválido ou expirado.' });
     }
 
     return reply.status(200).send({ message: 'E-mail confirmado.', emailVerified: true });

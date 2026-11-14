@@ -144,7 +144,7 @@ describe('PrivacyService.deleteMe — cobrança', () => {
 
     await expect(new PrivacyService(DOMAINS).deleteMe('u1')).rejects.toMatchObject({
       statusCode: 503,
-      message: expect.stringContaining('a conta nao foi excluida'),
+      message: expect.stringContaining('a conta não foi excluída'),
     });
 
     expect(db.$transaction).not.toHaveBeenCalled();

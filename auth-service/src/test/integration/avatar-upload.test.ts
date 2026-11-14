@@ -96,7 +96,7 @@ describe('Jornada: upload de avatar (multipart)', () => {
 
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({
-      message: 'Tipo de arquivo nao suportado. Use JPEG, PNG, GIF ou WebP.',
+      message: 'Tipo de arquivo não suportado. Use JPEG, PNG, GIF ou WebP.',
     });
   });
 
@@ -114,7 +114,7 @@ describe('Jornada: upload de avatar (multipart)', () => {
 
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({
-      message: 'Tipo de arquivo nao suportado. Use JPEG, PNG, GIF ou WebP.',
+      message: 'Tipo de arquivo não suportado. Use JPEG, PNG, GIF ou WebP.',
     });
 
     const profile = await prisma.profile.findUnique({ where: { userId: user.userId } });
@@ -134,7 +134,7 @@ describe('Jornada: upload de avatar (multipart)', () => {
 
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({
-      message: 'Tipo de arquivo nao suportado. Use JPEG, PNG, GIF ou WebP.',
+      message: 'Tipo de arquivo não suportado. Use JPEG, PNG, GIF ou WebP.',
     });
   });
 

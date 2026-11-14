@@ -201,7 +201,7 @@ describe('Jornada: excluir a conta encerra a cobranca', () => {
     const del = await app.inject({ method: 'DELETE', url: '/me', headers: authHeader(user.token) });
 
     expect(del.statusCode).toBe(503);
-    expect(del.json().message).toContain('a conta nao foi excluida');
+    expect(del.json().message).toContain('a conta não foi excluída');
     expect((await prisma.user.findUnique({ where: { id: user.userId } }))?.deletedAt).toBeNull();
 
     // Segue usando a conta normalmente.

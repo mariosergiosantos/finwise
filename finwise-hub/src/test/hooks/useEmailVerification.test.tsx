@@ -61,7 +61,7 @@ describe("useConfirmEmail", () => {
   });
 
   it("does not refresh the user when the code is rejected", async () => {
-    vi.mocked(api.post).mockRejectedValue(new Error("Codigo invalido ou expirado."));
+    vi.mocked(api.post).mockRejectedValue(new Error("Código inválido ou expirado."));
     const { result } = renderHook(() => useConfirmEmail(), { wrapper: createWrapper() });
 
     await act(async () => {

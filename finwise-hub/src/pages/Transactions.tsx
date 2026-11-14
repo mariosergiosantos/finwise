@@ -22,7 +22,7 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import { Plus, Search, Pencil, Check, Sparkles } from "lucide-react";
+import { ArrowLeftRight, Plus, Search, Pencil, Check, Sparkles } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
 import { formatDate, parseCurrencyInput } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
@@ -32,6 +32,7 @@ import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
+import { TransferDialog } from "@/components/transactions/TransferDialog";
 import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
 import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
@@ -66,6 +67,8 @@ interface DisplayTransaction {
   status: 'confirmed' | 'pending' | 'review';
   connected: boolean;
   excludedFromTotals: boolean;
+  /** Uma das duas pontas de uma transferência entre contas. */
+  isTransfer: boolean;
   /** Sugestão da IA com baixa confiança, ainda não confirmada por você. */
   needsReview: boolean;
 }
@@ -87,6 +90,7 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     status: tx.status === 'review' ? 'review' : tx.status,
     connected: tx.source === 'open_finance',
     excludedFromTotals: tx.excludedFromTotals ?? false,
+    isTransfer: Boolean(tx.transferGroupId),
     needsReview: needsReview(tx),
   };
 }
@@ -410,6 +414,7 @@ export default function Transactions() {
   const [typeFilter, setTypeFilter] = useState('all');
   const [selectedTx, setSelectedTx] = useState<DisplayTransaction | null>(null);
   const [showNew, setShowNew] = useState(false);
+  const [showTransfer, setShowTransfer] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState<string>(String(new Date().getMonth() + 1));
   const [selectedYear, setSelectedYear] = useState<string>(String(new Date().getFullYear()));
 
@@ -490,9 +495,14 @@ export default function Transactions() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input placeholder="Buscar transações..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
             </div>
-            <Button onClick={() => setShowNew(true)} className="shrink-0 gap-2">
-              <Plus className="h-4 w-4" /> Nova Transação
-            </Button>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button variant="outline" onClick={() => setShowTransfer(true)} className="gap-2">
+                <ArrowLeftRight className="h-4 w-4" /> Transferir
+              </Button>
+              <Button onClick={() => setShowNew(true)} className="gap-2">
+                <Plus className="h-4 w-4" /> Nova Transação
+              </Button>
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -664,14 +674,15 @@ export default function Transactions() {
                     filtered.map(tx => (
                       <tr
                         key={tx.id}
-                        className={`border-b last:border-0 hover:bg-muted/50 transition-colors group ${isReadOnly(tx.userId) ? '' : 'cursor-pointer'}`}
-                        onClick={() => { if (!isReadOnly(tx.userId)) setSelectedTx(tx); }}
+                        className={`border-b last:border-0 hover:bg-muted/50 transition-colors group ${isReadOnly(tx.userId) || tx.isTransfer ? '' : 'cursor-pointer'}`}
+                        onClick={() => { if (!isReadOnly(tx.userId) && !tx.isTransfer) setSelectedTx(tx); }}
                       >
                         <td className="num whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{formatDate(tx.date)}</td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2">
                             <span className="text-sm font-medium text-foreground">{tx.description}</span>
                             <OwnerBadge userId={tx.userId} />
+                            {tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
                             {tx.status !== 'confirmed' && (
                               <Badge variant={tx.status === 'pending' ? 'neutral' : 'warning'}>
                                 {tx.status === 'pending' ? 'Pendente' : 'Em revisão'}
@@ -686,7 +697,7 @@ export default function Transactions() {
                         </td>
                         <td className="px-4 py-3 text-sm text-muted-foreground">{tx.account || '-'}</td>
                         <td className="num whitespace-nowrap px-4 py-3 text-right">
-                          <span className={`text-sm font-medium ${tx.type === 'income' ? 'text-positive' : 'text-foreground'}`}>
+                          <span className={`text-sm font-medium ${tx.type === 'income' && !tx.isTransfer ? 'text-positive' : 'text-foreground'}`}>
                             {tx.type === 'income' ? '+' : '−'}{formatCurrency(tx.amount)}
                           </span>
                         </td>
@@ -703,7 +714,7 @@ export default function Transactions() {
                                 <Check className="h-4 w-4" />
                               </Button>
                             )}
-                            <Button
+                            {!tx.isTransfer && <Button
                               variant="ghost"
                               size="icon"
                               className="h-8 w-8 text-muted-foreground hover:text-foreground"
@@ -711,7 +722,7 @@ export default function Transactions() {
                               onClick={e => { e.stopPropagation(); setSelectedTx(tx); }}
                             >
                               <Pencil className="h-4 w-4" />
-                            </Button>
+                            </Button>}
                             {!tx.connected && <AlertDialog>
                               <AlertDialogTrigger asChild>
                                 <Button
@@ -726,9 +737,11 @@ export default function Transactions() {
                               </AlertDialogTrigger>
                               <AlertDialogContent onClick={e => e.stopPropagation()}>
                                 <AlertDialogHeader>
-                                  <AlertDialogTitle>Excluir Transação</AlertDialogTitle>
+                                  <AlertDialogTitle>{tx.isTransfer ? 'Excluir transferência' : 'Excluir Transação'}</AlertDialogTitle>
                                   <AlertDialogDescription>
-                                    Tem certeza que deseja excluir esta transação? Esta ação não pode ser desfeita.
+                                    {tx.isTransfer
+                                      ? 'A transferência será excluída nas duas contas e os saldos voltam ao que eram. Esta ação não pode ser desfeita.'
+                                      : 'Tem certeza que deseja excluir esta transação? Esta ação não pode ser desfeita.'}
                                   </AlertDialogDescription>
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>
@@ -815,6 +828,7 @@ export default function Transactions() {
 
       <EditTransactionDrawer transaction={selectedTx} open={!!selectedTx} onClose={() => setSelectedTx(null)} />
       <NewTransactionDrawer open={showNew} onClose={() => setShowNew(false)} />
+      <TransferDialog open={showTransfer} onClose={() => setShowTransfer(false)} />
     </AppLayout>
   );
 }

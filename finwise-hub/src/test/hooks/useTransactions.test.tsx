@@ -8,6 +8,7 @@ import {
   useTransactionsSummary,
   useAnalyticsTransactions,
   useCreateTransaction,
+  useCreateTransfer,
   useUpdateTransaction,
   useDeleteTransaction,
   useBulkCreateTransactions,
@@ -130,6 +131,45 @@ describe("useCreateTransaction", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(vi.mocked(api.post)).toHaveBeenCalledWith("/transactions", expect.objectContaining({ amount: 50 }));
+  });
+});
+
+describe("useCreateTransfer", () => {
+  const input = { fromAccountId: "a1", toAccountId: "a2", amount: 400, date: "2026-11-10" };
+
+  it("chama POST /transactions/transfers com os dados da transferência", async () => {
+    vi.mocked(api.post).mockResolvedValue({ transferGroupId: "g1" });
+
+    const { result } = renderHook(() => useCreateTransfer(), { wrapper: createWrapper() });
+    result.current.mutate(input);
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/transactions/transfers", input);
+  });
+
+  it("atualiza transações, resumo, painel e os saldos das contas", async () => {
+    vi.mocked(api.post).mockResolvedValue({ transferGroupId: "g1" });
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    const { result } = renderHook(() => useCreateTransfer(), {
+      wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
+    });
+    result.current.mutate(input);
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    const keys = invalidate.mock.calls.map(([filters]) => (filters as { queryKey: string[] }).queryKey[0]);
+    expect(keys).toEqual(expect.arrayContaining(["transactions", "transactions-summary", "dashboard", "accounts", "accounts-summary"]));
+  });
+
+  it("propaga o erro quando a API recusa", async () => {
+    vi.mocked(api.post).mockRejectedValue(new Error("Escolha duas contas diferentes."));
+
+    const { result } = renderHook(() => useCreateTransfer(), { wrapper: createWrapper() });
+    result.current.mutate(input);
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
   });
 });
 

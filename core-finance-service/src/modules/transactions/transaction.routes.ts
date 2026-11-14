@@ -6,7 +6,7 @@ import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { checkFeature } from '../../middlewares/check-feature';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { TransactionController } from './transaction.controller';
-import { bulkTransactionSchema, listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
+import { bulkTransactionSchema, listTransactionsSchema, transactionSchema, transferSchema, updateTransactionSchema } from './transaction.schema';
 
 export async function transactionRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
@@ -86,6 +86,16 @@ export async function transactionRoutes(app: FastifyInstance) {
       body: bulkTransactionSchema,
     },
   }, TransactionController.bulk);
+
+  typedApp.post('/transfers', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Transferir entre contas',
+      description: 'Move dinheiro entre duas contas proprias: cria a saida e a entrada, fora dos totais. Excluir uma ponta exclui a outra.',
+      security: [{ bearerAuth: [] }],
+      body: transferSchema,
+    },
+  }, TransactionController.transfer);
 
   typedApp.put('/:id', {
     schema: {

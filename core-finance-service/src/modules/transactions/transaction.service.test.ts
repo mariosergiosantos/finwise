@@ -8,6 +8,7 @@ jest.mock('../../lib/prisma', () => ({
       findFirst: jest.fn(),
       update: jest.fn(),
       delete: jest.fn(),
+      deleteMany: jest.fn(),
     },
     importedFile: {
       create: jest.fn(),
@@ -224,6 +225,16 @@ describe('TransactionService.create', () => {
     expect(prisma.transaction.create).not.toHaveBeenCalled();
   });
 
+  it('o limite do mês não conta as pontas de transferência (movimento entre contas não é "transação")', async () => {
+    getFeatureLimit.mockResolvedValue(50);
+    (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1', amount: '50', transactionDate: new Date('2026-05-10') });
+
+    await service.create('user-1', body as any);
+
+    expect((prisma.transaction.count as jest.Mock).mock.calls[0][0].where).toMatchObject({ userId: 'user-1', transferGroupId: null });
+  });
+
   it('cria quando sem limite definido e usa categoryId/subCategoryId válidos', async () => {
     getFeatureLimit.mockResolvedValue(null);
     (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1', amount: '50', transactionDate: new Date('2026-05-10') });
@@ -338,6 +349,13 @@ describe('TransactionService.bulk', () => {
 });
 
 describe('TransactionService.update', () => {
+  it('ponta de transferência não pode ser editada: as duas andam juntas', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1', source: 'manual', transferGroupId: 'g1' });
+
+    expect(await service.update('t1', 'user-1', { amount: 10 } as any)).toEqual({ transferLocked: true });
+    expect(prisma.transaction.update).not.toHaveBeenCalled();
+  });
+
   it('retorna notFound quando transação inexistente', async () => {
     (prisma.transaction.findFirst as jest.Mock).mockResolvedValue(null);
     expect(await service.update('t1', 'user-1', {} as any)).toEqual({ notFound: true });
@@ -416,6 +434,15 @@ describe('TransactionService.delete', () => {
   it('retorna notFound quando inexistente', async () => {
     (prisma.transaction.findFirst as jest.Mock).mockResolvedValue(null);
     expect(await service.delete('t1', 'user-1')).toEqual({ notFound: true });
+  });
+
+  it('excluir uma ponta da transferência exclui as duas, só do próprio usuário', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1', source: 'manual', transferGroupId: 'g1' });
+    (prisma.transaction.deleteMany as jest.Mock).mockResolvedValue({ count: 2 });
+
+    expect(await service.delete('t1', 'user-1')).toEqual({ ok: true });
+    expect(prisma.transaction.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1', transferGroupId: 'g1' } });
+    expect(prisma.transaction.delete).not.toHaveBeenCalled();
   });
 
   it('deleta e retorna ok', async () => {

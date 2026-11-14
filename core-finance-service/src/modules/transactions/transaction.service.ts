@@ -316,7 +316,7 @@ export class TransactionService {
       startOfMonth.setHours(0, 0, 0, 0);
 
       const currentCount = await prisma.transaction.count({
-        where: { userId, createdAt: { gte: startOfMonth } },
+        where: { userId, createdAt: { gte: startOfMonth }, transferGroupId: null },
       });
 
       if (currentCount >= transactionLimit) {
@@ -383,7 +383,7 @@ export class TransactionService {
       startOfMonth.setHours(0, 0, 0, 0);
 
       const currentCount = await prisma.transaction.count({
-        where: { userId, createdAt: { gte: startOfMonth } },
+        where: { userId, createdAt: { gte: startOfMonth }, transferGroupId: null },
       });
 
       const remaining = transactionLimit - currentCount;
@@ -487,9 +487,12 @@ export class TransactionService {
     id: string,
     userId: string,
     body: z.infer<typeof updateTransactionSchema>,
-  ): Promise<any | { notFound: true }> {
+  ): Promise<any | { notFound: true } | { transferLocked: true }> {
     const existing = await prisma.transaction.findFirst({ where: { id, userId } });
     if (!existing) return { notFound: true };
+
+    // As duas pontas da transferencia andam juntas: editar uma deixaria o saldo das contas torto.
+    if (existing.transferGroupId) return { transferLocked: true };
 
     // Conectada e espelho do banco: so o que e opiniao do usuario pode mudar.
     const isConnected = existing.source === 'open_finance';
@@ -613,6 +616,12 @@ export class TransactionService {
     const existing = await prisma.transaction.findFirst({ where: { id, userId } });
     if (!existing) return { notFound: true };
     if (existing.source === 'open_finance') return { readOnly: true };
+
+    // Excluir uma ponta da transferencia exclui a outra: nunca fica um lado so.
+    if (existing.transferGroupId) {
+      await prisma.transaction.deleteMany({ where: { userId, transferGroupId: existing.transferGroupId } });
+      return { ok: true };
+    }
 
     await prisma.transaction.delete({ where: { id } });
     return { ok: true };

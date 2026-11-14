@@ -277,6 +277,9 @@ model Transaction {
   // Movimento entre contas proprias (pagamento de fatura, transferencia, aplicacao):
   // somar em analises contaria o mesmo dinheiro duas vezes.
   excludedFromTotals Boolean        @default(false) @map("excluded_from_totals")
+  // Transferencia entre contas proprias: as duas pontas (saida e entrada) compartilham este id.
+  // Ficam fora dos totais (excludedFromTotals) mas movem o saldo das contas.
+  transferGroupId    String?        @db.Uuid @map("transfer_group_id")
   // Chave normalizada do estabelecimento (ver lib/merchant-key.ts): une "PAG*PADARIA 01/12" e
   // "padaria" para aprender a categoria e aplicar a transacoes semelhantes.
   merchantKey        String?        @db.VarChar(120) @map("merchant_key")
@@ -294,6 +297,7 @@ model Transaction {
   @@index([userId, categoryId])
   @@index([userId, subCategoryId])
   @@index([userId, merchantKey])
+  @@index([transferGroupId])
   @@index([userId, categorySource])
   @@index([userId, accountId])
   @@index([accountId, externalProviderId])

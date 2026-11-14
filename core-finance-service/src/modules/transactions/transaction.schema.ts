@@ -49,3 +49,16 @@ export const bulkTransactionSchema = z.object({
 export const updateTransactionSchema = transactionSchema.partial().extend({
   excludedFromTotals: z.boolean().optional().describe('Fora dos totais: movimento entre contas proprias'),
 });
+
+export const transferSchema = z
+  .object({
+    fromAccountId: z.string().uuid().describe('Conta de onde o dinheiro sai'),
+    toAccountId: z.string().uuid().describe('Conta para onde o dinheiro vai'),
+    amount: z.number().positive().describe('Valor transferido'),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Data da transferencia (YYYY-MM-DD)'),
+    description: z.string().trim().max(120).optional().describe('Observacao opcional'),
+  })
+  .refine((body) => body.fromAccountId !== body.toAccountId, {
+    message: 'Escolha duas contas diferentes.',
+    path: ['toAccountId'],
+  });

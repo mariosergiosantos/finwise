@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
@@ -11,10 +11,13 @@ import {
   useUpdateTransaction,
   useDeleteTransaction,
   useApplyCategoryToSimilar,
+  useExportTransactions,
   needsReview,
 } from "@/hooks/useTransactions";
 import { useAccounts } from "@/hooks/useAccounts";
 import Transactions from "@/pages/Transactions";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { saveBlob } from "@/lib/download";
 import { toast as sonnerToast } from "sonner";
 
 vi.mock("sonner", () => {
@@ -29,6 +32,10 @@ vi.mock("@/components/AppLayout", () => ({
 }));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useTransactions");
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: vi.fn(() => false) }));
+vi.mock("@/lib/download", () => ({ saveBlob: vi.fn() }));
+const toastMock = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: toastMock }), toast: toastMock }));
 vi.mock("@/hooks/useRecurring", () => ({
   useRecurring: () => ({ data: [], isLoading: false }),
   useCreateRecurring: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -85,6 +92,7 @@ beforeEach(() => {
   vi.mocked(useUpdateTransaction).mockReturnValue(m());
   vi.mocked(useDeleteTransaction).mockReturnValue(m());
   vi.mocked(useApplyCategoryToSimilar).mockReturnValue(m());
+  vi.mocked(useExportTransactions).mockReturnValue(m());
   vi.mocked(needsReview).mockImplementation(realNeedsReview);
   vi.mocked(useAccounts).mockReturnValue(q([]));
 });
@@ -122,6 +130,96 @@ describe("Transactions page — transacoes conectadas", () => {
 
     expect(screen.getByPlaceholderText("Ex: Supermercado")).not.toBeDisabled();
     expect(screen.queryByRole("switch", { name: /não contar nos totais/i })).toBeNull();
+  });
+});
+
+describe("Transactions page — exportar CSV", () => {
+  it("exporta com os filtros da tela, entrega o arquivo e avisa", async () => {
+    const blob = new Blob(["csv"]);
+    const mutateAsync = vi.fn().mockResolvedValue({ blob, filename: "finwise-transacoes-2026-11-14.csv" });
+    vi.mocked(useExportTransactions).mockReturnValue({ ...m(), mutateAsync });
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    await userEvent.click(screen.getByRole("button", { name: /exportar csv/i }));
+
+    expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
+      month: String(new Date().getMonth() + 1),
+      year: String(new Date().getFullYear()),
+      category: "all", type: "all", search: "", subCategory: "all", accountId: "all", onlyNeedsReview: false,
+    }));
+    expect(saveBlob).toHaveBeenCalledWith(blob, "finwise-transacoes-2026-11-14.csv");
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Exportação pronta" }));
+  });
+
+  it("avisa quando a exportação falha e não entrega arquivo", async () => {
+    vi.mocked(useExportTransactions).mockReturnValue({ ...m(), mutateAsync: vi.fn().mockRejectedValue(new Error("x")) });
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    await userEvent.click(screen.getByRole("button", { name: /exportar csv/i }));
+
+    expect(saveBlob).not.toHaveBeenCalled();
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Não foi possível exportar", variant: "destructive" }));
+  });
+
+  it("desabilita o botão enquanto exporta", () => {
+    vi.mocked(useExportTransactions).mockReturnValue({ ...m(), isPending: true });
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(screen.getByRole("button", { name: /exportando/i })).toBeDisabled();
+  });
+});
+
+describe("Transactions page — lista em cartões no celular", () => {
+  beforeEach(() => {
+    vi.mocked(useIsMobile).mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    vi.mocked(useIsMobile).mockReturnValue(false);
+  });
+
+  it("troca a tabela por cartões, sem rolagem lateral", () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(screen.queryByRole("table")).toBeNull();
+    const list = screen.getByRole("list", { name: "Transações" });
+    expect(within(list).getByText("Supermercado")).toBeDefined();
+    expect(within(list).getByText("Salário")).toBeDefined();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("tocar no cartão abre a edição", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    await userEvent.click(screen.getByRole("button", { name: "Editar Supermercado" }));
+
+    expect(screen.getByPlaceholderText("Ex: Supermercado")).toBeDefined();
+  });
+
+  it("mostra estado vazio e carregando", () => {
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [], meta: { page: 1, limit: 20, total: 0 } }));
+    const { unmount } = render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.getByText("Nenhuma transação encontrada")).toBeDefined();
+    unmount();
+
+    vi.mocked(useTransactions).mockReturnValue({ data: undefined, isLoading: true, isError: false, error: null } as never);
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.getByRole("list", { name: "Transações" }).querySelectorAll("li").length).toBe(6);
+  });
+
+  it("transferência e transação conectada não abrem edição e a conectada não oferece excluir", () => {
+    vi.mocked(useTransactions).mockReturnValue(q({
+      data: [
+        { ...mockTransactions[0], id: "t9", description: "Pix enviado", transferGroupId: "g1", excludedFromTotals: true },
+        { ...mockTransactions[1], id: "t8", description: "Compra no banco", source: "open_finance" },
+      ],
+      meta: { page: 1, limit: 20, total: 2 },
+    }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(screen.queryByRole("button", { name: "Editar Pix enviado" })).toBeNull();
+    expect(screen.getByText("Transferência")).toBeDefined();
+    expect(screen.getAllByRole("button", { name: "Excluir transação" })).toHaveLength(1);
   });
 });
 

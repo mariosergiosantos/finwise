@@ -761,3 +761,118 @@ describe('Jornada: aprendizado de categoria (regras do usuario)', () => {
     expect(summary.json().needsReviewCount).toBe(1);
   });
 });
+
+describe('Jornada: exportar transacoes em CSV', () => {
+  async function seed(userId: string, parentId: string, extra: Array<Record<string, unknown>> = []) {
+    await prisma.transaction.createMany({
+      data: [
+        {
+          userId, description: 'Mercado', amount: 100, type: 'expense', categoryId: parentId,
+          transactionDate: new Date('2026-05-05'), billingDate: new Date('2026-05-05'), status: 'confirmed',
+        },
+        {
+          userId, description: 'Salario', amount: 5000.5, type: 'income', categoryId: parentId,
+          transactionDate: new Date('2026-05-01'), billingDate: new Date('2026-05-01'), status: 'confirmed',
+        },
+        {
+          userId, description: 'Aluguel junho', amount: 900, type: 'expense', categoryId: parentId,
+          transactionDate: new Date('2026-06-02'), billingDate: new Date('2026-06-02'), status: 'pending',
+        },
+        ...extra,
+      ] as never,
+    });
+  }
+
+  it('baixa um CSV pronto para o Excel, com cabecalho de download', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await seed(user.userId, cats.parentId);
+
+    const res = await app.inject({ method: 'GET', url: '/transactions/export', headers: authHeader(user.token) });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    expect(res.headers['content-disposition']).toMatch(/^attachment; filename="finwise-transacoes-\d{4}-\d{2}-\d{2}\.csv"$/);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body.startsWith('﻿')).toBe(true);
+    const lines = res.body.slice(1).split('\r\n').filter(Boolean);
+    expect(lines).toHaveLength(4); // cabecalho + 3
+    expect(lines[0]).toBe('Data;Competência;Descrição;Categoria;Subcategoria;Conta;Tipo;Valor;Status;Parcela');
+    // Mais recente primeiro; despesa negativa; receita positiva; decimal com virgula.
+    expect(lines[1]).toBe('02/06/2026;02/06/2026;Aluguel junho;Alimentacao;;;Despesa;-900,00;Pendente;');
+    expect(lines[2]).toBe('05/05/2026;05/05/2026;Mercado;Alimentacao;;;Despesa;-100,00;Confirmada;');
+    expect(lines[3]).toBe('01/05/2026;01/05/2026;Salario;Alimentacao;;;Receita;5000,50;Confirmada;');
+  });
+
+  it('respeita os filtros da listagem e ignora a paginacao', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await seed(user.userId, cats.parentId);
+
+    const may = await app.inject({
+      method: 'GET', url: '/transactions/export?year=2026&month=5&page=2&limit=1', headers: authHeader(user.token),
+    });
+    const mayLines = may.body.slice(1).split('\r\n').filter(Boolean);
+    expect(mayLines).toHaveLength(3); // cabecalho + Mercado + Salario (page/limit nao cortam)
+
+    const incomes = await app.inject({ method: 'GET', url: '/transactions/export?type=income', headers: authHeader(user.token) });
+    expect(incomes.body).toContain('Salario');
+    expect(incomes.body).not.toContain('Mercado');
+
+    const search = await app.inject({ method: 'GET', url: '/transactions/export?search=alug', headers: authHeader(user.token) });
+    expect(search.body).toContain('Aluguel junho');
+    expect(search.body).not.toContain('Salario');
+  });
+
+  it('nunca inclui transacoes de outro usuario', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const other = makeUser(app);
+    await seed(user.userId, cats.parentId);
+    await seed(other.userId, cats.parentId, [
+      {
+        userId: other.userId, description: 'Segredo do outro', amount: 1, type: 'expense', categoryId: cats.parentId,
+        transactionDate: new Date('2026-05-09'), billingDate: new Date('2026-05-09'), status: 'confirmed',
+      },
+    ]);
+
+    const res = await app.inject({ method: 'GET', url: '/transactions/export', headers: authHeader(user.token) });
+
+    expect(res.body).not.toContain('Segredo do outro');
+    expect(res.body.slice(1).split('\r\n').filter(Boolean)).toHaveLength(4);
+  });
+
+  it('neutraliza descricao que parece formula (injecao de CSV)', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await seed(user.userId, cats.parentId, [
+      {
+        userId: user.userId, description: '=HYPERLINK("http://mal.example";"clique")', amount: 5, type: 'expense',
+        categoryId: cats.parentId, transactionDate: new Date('2026-06-03'), billingDate: new Date('2026-06-03'), status: 'confirmed',
+      },
+    ]);
+
+    const res = await app.inject({ method: 'GET', url: '/transactions/export', headers: authHeader(user.token) });
+
+    expect(res.body).toContain(`"'=HYPERLINK(""http://mal.example"";""clique"")"`);
+    expect(res.body).not.toMatch(/;=HYPERLINK/);
+  });
+
+  it('funciona no plano gratuito (portabilidade nao e recurso pago)', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures(), 'FREE');
+    await seed(user.userId, cats.parentId);
+
+    const res = await app.inject({ method: 'GET', url: '/transactions/export', headers: authHeader(user.token) });
+
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('exige autenticacao e rejeita filtros invalidos', async () => {
+    const user = makeUser(app);
+
+    expect((await app.inject({ method: 'GET', url: '/transactions/export' })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: '/transactions/export?month=13', headers: authHeader(user.token) })).statusCode).toBe(400);
+  });
+});

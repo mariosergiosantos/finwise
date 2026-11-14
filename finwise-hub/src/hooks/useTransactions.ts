@@ -127,6 +127,42 @@ export function useTransactions(
   });
 }
 
+export interface TransactionExportFilters {
+  month: string;
+  year: string;
+  category?: string;
+  type?: string;
+  search?: string;
+  subCategory?: string;
+  accountId?: string;
+  onlyNeedsReview?: boolean;
+}
+
+/**
+ * Baixa as transações em CSV com os mesmos filtros da lista (sem paginação). Não é uma query:
+ * é uma ação do usuário que devolve um arquivo e não deixa nada em cache.
+ */
+export function useExportTransactions() {
+  const { scope } = useDataScope();
+
+  return useMutation({
+    mutationFn: async (filters: TransactionExportFilters) => {
+      const params = new URLSearchParams();
+      if (filters.month && filters.month !== 'all') params.append('month', filters.month);
+      if (filters.year && filters.year !== 'all') params.append('year', filters.year);
+      if (filters.category && filters.category !== 'all') params.append('category_id', filters.category);
+      if (filters.type && filters.type !== 'all') params.append('type', filters.type);
+      if (filters.search) params.append('search', filters.search);
+      if (filters.subCategory && filters.subCategory !== 'all') params.append('sub_category_id', filters.subCategory);
+      if (filters.accountId && filters.accountId !== 'all') params.append('account_id', filters.accountId);
+      if (filters.onlyNeedsReview) params.append('needs_review', 'true');
+
+      const file = await api.download(withScope(`/transactions/export?${params.toString()}`, scope));
+      return { ...file, filename: file.filename ?? 'finwise-transacoes.csv' };
+    },
+  });
+}
+
 export function useTransactionsSummary(
   month: string,
   year: string,

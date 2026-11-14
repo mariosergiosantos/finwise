@@ -67,6 +67,13 @@ export const HELP_SECTIONS: HelpSection[] = [
         ],
       },
       {
+        id: "exportar-csv",
+        question: "Como levo minhas transações para o Excel?",
+        answer: [
+          "Em Transações, ajuste os filtros (período, categoria, conta...) e clique em “Exportar CSV”. O arquivo sai com o que a lista mostra, já com acentos e valores no formato brasileiro, e abre direto no Excel. Despesas aparecem com sinal negativo. Está disponível em todos os planos.",
+        ],
+      },
+      {
         id: "importar",
         question: "Posso importar o extrato ou a fatura do banco?",
         answer: [

@@ -74,7 +74,7 @@ import { FileParser } from '../../lib/file-parser';
 import { aiServiceClient } from '../../lib/ai-service.client';
 import { categorizationRuleService } from '../categorization/categorization-rule.service';
 import { transactionCategorizer } from '../categorization/transaction-categorizer';
-import { TransactionService } from './transaction.service';
+import { EXPORT_TRANSACTION_LIMIT, TransactionService } from './transaction.service';
 
 const getFeatureLimit = billingFeatureGateClient.getFeatureLimit as jest.Mock;
 const extractText = FileParser.extractTextFromBuffer as jest.Mock;
@@ -102,6 +102,39 @@ beforeEach(() => {
   jest.resetAllMocks();
   mockFindAll.mockResolvedValue(CATEGORIES);
   mockFindAllForCategorization.mockResolvedValue(CATEGORIES);
+});
+
+describe('TransactionService.exportRows', () => {
+  it('usa os mesmos filtros da listagem, sem paginacao, e converte o valor para numero', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+      { description: 'Mercado', amount: '50.50', type: 'expense' },
+    ]);
+
+    const rows = await service.exportRows('user-1', {
+      page: 3, limit: 10, year: 2026, month: 5, category_id: 'cat-alim', type: 'expense', search: 'mercado',
+    } as any);
+
+    const call = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0];
+    expect(call.where).toMatchObject({
+      userId: 'user-1',
+      categoryId: 'cat-alim',
+      type: 'expense',
+      description: { contains: 'mercado', mode: 'insensitive' },
+    });
+    expect(call.where.billingDate.gte).toEqual(new Date(Date.UTC(2026, 4, 1)));
+    expect(call.skip).toBeUndefined();
+    expect(call.take).toBe(EXPORT_TRANSACTION_LIMIT);
+    expect(call.orderBy).toEqual([{ billingDate: 'desc' }, { createdAt: 'desc' }]);
+    expect(rows).toEqual([{ description: 'Mercado', amount: 50.5, type: 'expense' }]);
+  });
+
+  it('inclui transferencias (como a listagem), sem filtro de totais', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+
+    await service.exportRows('user-1', { page: 1, limit: 20 } as any);
+
+    expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where).not.toHaveProperty('excludedFromTotals');
+  });
 });
 
 describe('TransactionService.list', () => {

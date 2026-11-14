@@ -24,6 +24,7 @@ describe("HELP_SECTIONS", () => {
     ["Nova Transação", "pages/Transactions.tsx"],
     ["Transferir", "pages/Transactions.tsx"],
     ["Fixos e parcelas", "pages/Transactions.tsx"],
+    ["Exportar CSV", "pages/Transactions.tsx"],
     ["Todo mês", "pages/Transactions.tsx"],
     ["Parcelado", "pages/Transactions.tsx"],
     ["Cancelar assinatura", "components/settings/PlanTab.tsx"],

@@ -12,6 +12,7 @@ import {
   useUpdateTransaction,
   useDeleteTransaction,
   useApplyCategoryToSimilar,
+  useExportTransactions,
   needsReview,
 } from "@/hooks/useTransactions";
 import { useCreateRecurring } from "@/hooks/useRecurring";
@@ -79,6 +80,7 @@ beforeEach(() => {
   vi.mocked(useUpdateTransaction).mockReturnValue(m());
   vi.mocked(useDeleteTransaction).mockReturnValue(m());
   vi.mocked(useApplyCategoryToSimilar).mockReturnValue(m());
+  vi.mocked(useExportTransactions).mockReturnValue(m());
   vi.mocked(needsReview).mockImplementation(realNeedsReview);
   vi.mocked(useAccounts).mockReturnValue(q([]));
   vi.mocked(useOwnAccounts).mockReturnValue(q([{ id: "acc-1", name: "Conta Corrente", source: "manual" }]));

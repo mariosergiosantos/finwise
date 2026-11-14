@@ -15,6 +15,7 @@ import type { AiTransaction, ExistingCategory } from '../../lib/ai-service.clien
 import { aiServiceClient } from '../../lib/ai-service.client';
 import { categorizationRuleService } from '../categorization/categorization-rule.service';
 import { transactionCategorizer } from '../categorization/transaction-categorizer';
+import type { ExportableTransaction } from './transaction-csv';
 import type { listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
 
 const ANALYTICS_TRANSACTION_LIMIT = 500;
@@ -26,6 +27,36 @@ const NEEDS_REVIEW_WHERE: Prisma.TransactionWhereInput = {
   categorySource: 'ai',
   categoryConfidence: { lt: REVIEW_CONFIDENCE_THRESHOLD },
 };
+
+/** Teto de linhas por exportacao: protege a memoria do servico; acima disso o usuario filtra por periodo. */
+export const EXPORT_TRANSACTION_LIMIT = 50_000;
+
+type ListFilters = z.infer<typeof listTransactionsSchema>;
+
+/** Filtros da listagem, compartilhados por list, summary e export: o que se exporta e o que se ve. */
+function applyListFilters(where: Prisma.TransactionWhereInput, filters: ListFilters): Prisma.TransactionWhereInput {
+  const { category_id, sub_category_id, account_id, status, month, year, search, type, needs_review } = filters;
+
+  if (year && month) {
+    const startDate = new Date(Date.UTC(year, month - 1, 1));
+    const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+    where.billingDate = { gte: startDate, lte: endDate };
+  } else if (year) {
+    const startDate = new Date(Date.UTC(year, 0, 1));
+    const endDate = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
+    where.billingDate = { gte: startDate, lte: endDate };
+  }
+
+  if (category_id) where.categoryId = category_id;
+  if (sub_category_id) where.subCategoryId = sub_category_id;
+  if (account_id) where.accountId = account_id;
+  if (status) where.status = status;
+  if (type) where.type = type;
+  if (search) where.description = { contains: search, mode: 'insensitive' };
+  if (needs_review) Object.assign(where, NEEDS_REVIEW_WHERE);
+
+  return where;
+}
 
 type CategoryInput = {
   categoryId?: string | null;
@@ -149,29 +180,11 @@ export class TransactionService {
     return Boolean(fields.categoryId && fields.subCategoryId);
   }
 
-  async list(userIdOrScope: string | DataScope, filters: z.infer<typeof listTransactionsSchema>) {
-    const { page, limit, category_id, sub_category_id, account_id, status, month, year, search, type, needs_review } = filters;
+  async list(userIdOrScope: string | DataScope, filters: ListFilters) {
+    const { page, limit } = filters;
     const skip = (page - 1) * limit;
 
-    const where: Prisma.TransactionWhereInput = transactionScopeWhere(asScope(userIdOrScope));
-
-    if (year && month) {
-      const startDate = new Date(Date.UTC(year, month - 1, 1));
-      const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
-      where.billingDate = { gte: startDate, lte: endDate };
-    } else if (year) {
-      const startDate = new Date(Date.UTC(year, 0, 1));
-      const endDate = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
-      where.billingDate = { gte: startDate, lte: endDate };
-    }
-
-    if (category_id) where.categoryId = category_id;
-    if (sub_category_id) where.subCategoryId = sub_category_id;
-    if (account_id) where.accountId = account_id;
-    if (status) where.status = status;
-    if (type) where.type = type;
-    if (search) where.description = { contains: search, mode: 'insensitive' };
-    if (needs_review) Object.assign(where, NEEDS_REVIEW_WHERE);
+    const where = applyListFilters(transactionScopeWhere(asScope(userIdOrScope)), filters);
 
     const [data, count] = await Promise.all([
       prisma.transaction.findMany({
@@ -195,6 +208,33 @@ export class TransactionService {
     }));
 
     return { data: result, meta: { page, limit, total: count } };
+  }
+
+  /** Linhas para exportar em CSV: mesmos filtros e mesma ordem da listagem, sem paginacao (ate o teto). */
+  async exportRows(userIdOrScope: string | DataScope, filters: ListFilters): Promise<ExportableTransaction[]> {
+    const where = applyListFilters(transactionScopeWhere(asScope(userIdOrScope)), filters);
+
+    const rows = await prisma.transaction.findMany({
+      where,
+      orderBy: [{ billingDate: 'desc' }, { createdAt: 'desc' }],
+      take: EXPORT_TRANSACTION_LIMIT,
+      select: {
+        description: true,
+        amount: true,
+        type: true,
+        status: true,
+        transactionDate: true,
+        billingDate: true,
+        installmentNumber: true,
+        installmentsTotal: true,
+        transferGroupId: true,
+        category: { select: { name: true } },
+        subCategory: { select: { name: true } },
+        account: { select: { name: true } },
+      },
+    });
+
+    return rows.map((row) => ({ ...row, amount: Number(row.amount) }));
   }
 
   async getAnalytics(userIdOrScope: string | DataScope) {
@@ -267,29 +307,10 @@ export class TransactionService {
     };
   }
 
-  async summary(userIdOrScope: string | DataScope, filters: z.infer<typeof listTransactionsSchema>) {
-    const { category_id, sub_category_id, account_id, status, month, year, search, type, needs_review } = filters;
+  async summary(userIdOrScope: string | DataScope, filters: ListFilters) {
     const scope = asScope(userIdOrScope);
 
-    const where: Prisma.TransactionWhereInput = { ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS };
-
-    if (year && month) {
-      const startDate = new Date(Date.UTC(year, month - 1, 1));
-      const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
-      where.billingDate = { gte: startDate, lte: endDate };
-    } else if (year) {
-      const startDate = new Date(Date.UTC(year, 0, 1));
-      const endDate = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
-      where.billingDate = { gte: startDate, lte: endDate };
-    }
-
-    if (category_id) where.categoryId = category_id;
-    if (sub_category_id) where.subCategoryId = sub_category_id;
-    if (account_id) where.accountId = account_id;
-    if (status) where.status = status;
-    if (type) where.type = type;
-    if (search) where.description = { contains: search, mode: 'insensitive' };
-    if (needs_review) Object.assign(where, NEEDS_REVIEW_WHERE);
+    const where = applyListFilters({ ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS }, filters);
 
     // A fila de revisao e do proprio usuario: itens de outros membros da familia sao so leitura.
     const needsReviewCount = await prisma.transaction.count({

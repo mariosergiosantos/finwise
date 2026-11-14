@@ -212,13 +212,17 @@ export class TransactionService {
   }
 
   /** Linhas para exportar em CSV: mesmos filtros e mesma ordem da listagem, sem paginacao (ate o teto). */
-  async exportRows(userIdOrScope: string | DataScope, filters: ListFilters): Promise<ExportableTransaction[]> {
+  async exportRows(
+    userIdOrScope: string | DataScope,
+    filters: ListFilters,
+  ): Promise<{ rows: ExportableTransaction[]; truncated: boolean }> {
     const where = applyListFilters(transactionScopeWhere(asScope(userIdOrScope)), filters);
 
     const rows = await prisma.transaction.findMany({
       where,
       orderBy: [{ billingDate: 'desc' }, { createdAt: 'desc' }],
-      take: EXPORT_TRANSACTION_LIMIT,
+      // Uma a mais que o teto, so para saber se havia mais (e avisar), sem contar tudo.
+      take: EXPORT_TRANSACTION_LIMIT + 1,
       select: {
         description: true,
         amount: true,
@@ -235,7 +239,11 @@ export class TransactionService {
       },
     });
 
-    return rows.map((row) => ({ ...row, amount: Number(row.amount) }));
+    const truncated = rows.length > EXPORT_TRANSACTION_LIMIT;
+    return {
+      rows: rows.slice(0, EXPORT_TRANSACTION_LIMIT).map((row) => ({ ...row, amount: Number(row.amount) })),
+      truncated,
+    };
   }
 
   async getAnalytics(userIdOrScope: string | DataScope) {

@@ -794,6 +794,7 @@ describe('Jornada: exportar transacoes em CSV', () => {
     expect(res.headers['content-type']).toContain('text/csv');
     expect(res.headers['content-disposition']).toMatch(/^attachment; filename="finwise-transacoes-\d{4}-\d{2}-\d{2}\.csv"$/);
     expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['x-export-truncated']).toBe('false');
     expect(res.body.startsWith('﻿')).toBe(true);
     const lines = res.body.slice(1).split('\r\n').filter(Boolean);
     expect(lines).toHaveLength(4); // cabecalho + 3

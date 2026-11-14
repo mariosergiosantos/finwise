@@ -3,9 +3,11 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { PlanUsageMeter, TransactionsLimitHint } from "@/components/settings/PlanUsageMeter";
 import { usePlanUsage } from "@/hooks/usePlanUsage";
+import { useAuth } from "@/hooks/useAuth";
 import { buildUsageRows } from "@/lib/plan-usage";
 
 vi.mock("@/hooks/usePlanUsage");
+vi.mock("@/hooks/useAuth");
 
 const features = [
   { featureKey: "transactions_per_month", limit: 50 },
@@ -18,7 +20,10 @@ function withUsage(transactionsThisMonth: number, budgetsActive = 1, accountsAct
   vi.mocked(usePlanUsage).mockReturnValue({ rows } as never);
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(useAuth).mockReturnValue({ user: { id: "u1", email: "t@t.com", currentPlan: { planName: "Gratuito" } } } as never);
+});
 
 describe("PlanUsageMeter", () => {
   it("mostra 'X de Y' e uma barra para cada recurso com limite", () => {
@@ -65,6 +70,14 @@ describe("TransactionsLimitHint", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("Você usou 42 das 50 transações deste mês do plano Gratuito.");
     expect(screen.getByRole("link", { name: "Ver planos" })).toHaveAttribute("href", "/settings?tab=plan");
+  });
+
+  it("usa o nome do plano da pessoa, em vez de assumir o Gratuito", () => {
+    vi.mocked(useAuth).mockReturnValue({ user: { id: "u1", email: "t@t.com", currentPlan: { planName: "Pro" } } } as never);
+    withUsage(42);
+    renderHint();
+
+    expect(screen.getByRole("status")).toHaveTextContent("do plano Pro.");
   });
 
   it("no limite, diz que acabou", () => {

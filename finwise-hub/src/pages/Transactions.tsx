@@ -538,7 +538,15 @@ export default function Transactions() {
         onlyNeedsReview: onlyReview,
       });
       saveBlob(file.blob, file.filename);
-      toast({ title: "Exportação pronta", description: "O arquivo CSV foi baixado e abre direto no Excel." });
+      if (file.truncated) {
+        toast({
+          title: "Exportação incompleta",
+          description: "Há mais transações do que cabem em um arquivo (50.000). Filtre por período e exporte de novo para pegar o resto.",
+          variant: "destructive",
+        });
+      } else {
+        toast({ title: "Exportação pronta", description: "O arquivo CSV foi baixado e abre direto no Excel." });
+      }
     } catch {
       toast({ title: "Não foi possível exportar", description: "Tente novamente em instantes.", variant: "destructive" });
     }

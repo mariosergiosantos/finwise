@@ -110,7 +110,7 @@ describe('TransactionService.exportRows', () => {
       { description: 'Mercado', amount: '50.50', type: 'expense' },
     ]);
 
-    const rows = await service.exportRows('user-1', {
+    const { rows, truncated } = await service.exportRows('user-1', {
       page: 3, limit: 10, year: 2026, month: 5, category_id: 'cat-alim', type: 'expense', search: 'mercado',
     } as any);
 
@@ -123,9 +123,28 @@ describe('TransactionService.exportRows', () => {
     });
     expect(call.where.billingDate.gte).toEqual(new Date(Date.UTC(2026, 4, 1)));
     expect(call.skip).toBeUndefined();
-    expect(call.take).toBe(EXPORT_TRANSACTION_LIMIT);
+    expect(call.take).toBe(EXPORT_TRANSACTION_LIMIT + 1);
+    expect(truncated).toBe(false);
     expect(call.orderBy).toEqual([{ billingDate: 'desc' }, { createdAt: 'desc' }]);
     expect(rows).toEqual([{ description: 'Mercado', amount: 50.5, type: 'expense' }]);
+  });
+
+  it('passou do teto: devolve so o teto e avisa que cortou', async () => {
+    const many = Array.from({ length: EXPORT_TRANSACTION_LIMIT + 1 }, (_, i) => ({ description: `t${i}`, amount: '1.00', type: 'expense' }));
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue(many);
+
+    const result = await service.exportRows('user-1', { page: 1, limit: 20 } as any);
+
+    expect(result.truncated).toBe(true);
+    expect(result.rows).toHaveLength(EXPORT_TRANSACTION_LIMIT);
+    expect(result.rows[0].amount).toBe(1);
+  });
+
+  it('exatamente no teto não é corte', async () => {
+    const exact = Array.from({ length: EXPORT_TRANSACTION_LIMIT }, (_, i) => ({ description: `t${i}`, amount: '1.00', type: 'expense' }));
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue(exact);
+
+    expect((await service.exportRows('user-1', { page: 1, limit: 20 } as any)).truncated).toBe(false);
   });
 
   it('inclui transferencias (como a listagem), sem filtro de totais', async () => {

@@ -71,6 +71,8 @@ export interface DownloadedFile {
   blob: Blob;
   /** Nome sugerido pelo servidor (`Content-Disposition`), se vier. */
   filename: string | null;
+  /** O servidor cortou o arquivo no teto de linhas (`X-Export-Truncated: true`). */
+  truncated: boolean;
 }
 
 function filenameFromDisposition(header: string | null): string | null {
@@ -151,6 +153,7 @@ async function request<T>(
     const file: DownloadedFile = {
       blob: await response.blob(),
       filename: filenameFromDisposition(response.headers.get('Content-Disposition')),
+      truncated: response.headers.get('X-Export-Truncated') === 'true',
     };
     return file as T;
   }

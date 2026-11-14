@@ -137,7 +137,7 @@ describe("Transactions page — transacoes conectadas", () => {
 describe("Transactions page — exportar CSV", () => {
   it("exporta com os filtros da tela, entrega o arquivo e avisa", async () => {
     const blob = new Blob(["csv"]);
-    const mutateAsync = vi.fn().mockResolvedValue({ blob, filename: "finwise-transacoes-2026-11-14.csv" });
+    const mutateAsync = vi.fn().mockResolvedValue({ blob, filename: "finwise-transacoes-2026-11-14.csv", truncated: false });
     vi.mocked(useExportTransactions).mockReturnValue({ ...m(), mutateAsync });
     render(<MemoryRouter><Transactions /></MemoryRouter>);
 
@@ -150,6 +150,21 @@ describe("Transactions page — exportar CSV", () => {
     }));
     expect(saveBlob).toHaveBeenCalledWith(blob, "finwise-transacoes-2026-11-14.csv");
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Exportação pronta" }));
+  });
+
+  it("avisa quando o arquivo saiu incompleto (passou do teto) e sugere filtrar por período", async () => {
+    const blob = new Blob(["csv"]);
+    vi.mocked(useExportTransactions).mockReturnValue({
+      ...m(),
+      mutateAsync: vi.fn().mockResolvedValue({ blob, filename: "x.csv", truncated: true }),
+    });
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    await userEvent.click(screen.getByRole("button", { name: /exportar csv/i }));
+
+    expect(saveBlob).toHaveBeenCalledWith(blob, "x.csv");
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Exportação incompleta", variant: "destructive" }));
+    expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Exportação pronta" }));
   });
 
   it("avisa quando a exportação falha e não entrega arquivo", async () => {

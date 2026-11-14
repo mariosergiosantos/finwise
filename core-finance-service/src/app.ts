@@ -77,6 +77,9 @@ const corsOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).fi
 app.register(cors, {
   origin: corsOrigins.includes('*') ? true : corsOrigins,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  // Sem isto o navegador (origem diferente, como no dev) nao deixa o app ler o nome do arquivo
+  // nem o aviso de exportacao truncada.
+  exposedHeaders: ['Content-Disposition', 'X-Export-Truncated'],
 });
 
 app.register(multipart, {

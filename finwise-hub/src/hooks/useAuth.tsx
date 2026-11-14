@@ -46,6 +46,7 @@ interface Credentials {
 }
 
 interface SignUpInput extends Credentials {
+  displayName?: string;
   termsAcceptedAt?: string;
   termsVersion?: string;
 }

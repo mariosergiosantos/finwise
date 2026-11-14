@@ -69,7 +69,7 @@ describe("Auth page — layout", () => {
   it("shows the login form by default", () => {
     renderAuth();
     expect(screen.getByLabelText(/e-mail/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/senha/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^senha$/i)).toBeInTheDocument();
   });
 });
 
@@ -79,7 +79,7 @@ describe("Auth page — sign in", () => {
     renderAuth();
 
     await userEvent.type(screen.getByLabelText(/e-mail/i), "user@test.com");
-    await userEvent.type(screen.getByLabelText(/senha/i), "secret123");
+    await userEvent.type(screen.getByLabelText(/^senha$/i), "secret123");
     await userEvent.click(screen.getByRole("button", { name: /entrar/i }));
 
     await waitFor(() =>
@@ -92,7 +92,7 @@ describe("Auth page — sign in", () => {
     renderAuth();
 
     await userEvent.type(screen.getByLabelText(/e-mail/i), "user@test.com");
-    await userEvent.type(screen.getByLabelText(/senha/i), "secret");
+    await userEvent.type(screen.getByLabelText(/^senha$/i), "secret");
     await userEvent.click(screen.getByRole("button", { name: /entrar/i }));
 
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/dashboard"));
@@ -103,7 +103,7 @@ describe("Auth page — sign in", () => {
     renderAuth("/auth?plan=family");
 
     await userEvent.type(screen.getByLabelText(/e-mail/i), "user@test.com");
-    await userEvent.type(screen.getByLabelText(/senha/i), "secret");
+    await userEvent.type(screen.getByLabelText(/^senha$/i), "secret");
     await userEvent.click(screen.getByRole("button", { name: /entrar/i }));
 
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/settings?tab=plan&plan=family"));
@@ -119,7 +119,7 @@ describe("Auth page — sign in", () => {
     renderAuth();
 
     await userEvent.type(screen.getByLabelText(/e-mail/i), "bad@test.com");
-    await userEvent.type(screen.getByLabelText(/senha/i), "wrongpass");
+    await userEvent.type(screen.getByLabelText(/^senha$/i), "wrongpass");
     await userEvent.click(screen.getByRole("button", { name: /entrar/i }));
 
     await waitFor(() => expect(mockSignIn).toHaveBeenCalled());
@@ -132,7 +132,7 @@ describe("Auth page — sign in", () => {
     renderAuth();
 
     await userEvent.type(screen.getByLabelText(/e-mail/i), "u@t.com");
-    await userEvent.type(screen.getByLabelText(/senha/i), "pass");
+    await userEvent.type(screen.getByLabelText(/^senha$/i), "pass");
 
     const btn = screen.getByRole("button", { name: /entrar/i });
     await userEvent.click(btn);
@@ -182,10 +182,11 @@ describe("Auth page — sign up tab", () => {
     await userEvent.click(screen.getByRole("tab", { name: /cadastrar/i }));
 
     const emailInputs = screen.getAllByLabelText(/e-mail/i);
-    const passwordInputs = screen.getAllByLabelText(/senha/i);
+    const passwordInputs = screen.getAllByLabelText(/^senha$/i);
 
     await userEvent.type(emailInputs[emailInputs.length - 1], "new@test.com");
     await userEvent.type(passwordInputs[passwordInputs.length - 1], "newpass123");
+    await userEvent.type(screen.getByLabelText(/confirmar senha/i), "newpass123");
 
     const checkbox = screen.getByRole("checkbox", { name: /li e aceito/i });
     await userEvent.click(checkbox);
@@ -208,9 +209,10 @@ describe("Auth page — sign up tab", () => {
     renderAuth("/auth?tab=register&plan=pro");
 
     const emailInputs = screen.getAllByLabelText(/e-mail/i);
-    const passwordInputs = screen.getAllByLabelText(/senha/i);
+    const passwordInputs = screen.getAllByLabelText(/^senha$/i);
     await userEvent.type(emailInputs[emailInputs.length - 1], "new@test.com");
     await userEvent.type(passwordInputs[passwordInputs.length - 1], "newpass123");
+    await userEvent.type(screen.getByLabelText(/confirmar senha/i), "newpass123");
     await userEvent.click(screen.getByRole("checkbox", { name: /li e aceito/i }));
     await userEvent.click(screen.getByRole("button", { name: /cadastrar/i }));
 
@@ -222,12 +224,74 @@ describe("Auth page — sign up tab", () => {
     renderAuth("/auth?tab=register&plan=//evil.test");
 
     const emailInputs = screen.getAllByLabelText(/e-mail/i);
-    const passwordInputs = screen.getAllByLabelText(/senha/i);
+    const passwordInputs = screen.getAllByLabelText(/^senha$/i);
     await userEvent.type(emailInputs[emailInputs.length - 1], "new@test.com");
     await userEvent.type(passwordInputs[passwordInputs.length - 1], "newpass123");
+    await userEvent.type(screen.getByLabelText(/confirmar senha/i), "newpass123");
     await userEvent.click(screen.getByRole("checkbox", { name: /li e aceito/i }));
     await userEvent.click(screen.getByRole("button", { name: /cadastrar/i }));
 
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/dashboard"));
+  });
+});
+
+describe("Auth page — cadastro: nome, confirmação e senha visível", () => {
+  async function openRegister() {
+    renderAuth("/auth?tab=register");
+    const emailInputs = screen.getAllByLabelText(/e-mail/i);
+    await userEvent.type(emailInputs[emailInputs.length - 1], "new@test.com");
+  }
+
+  it("envia o nome quando preenchido, sem espaços nas pontas", async () => {
+    mockSignUp.mockResolvedValue(undefined);
+    await openRegister();
+    await userEvent.type(screen.getByLabelText(/como quer ser chamado/i), "  Maria Silva ");
+    await userEvent.type(screen.getByLabelText(/^senha$/i), "newpass123");
+    await userEvent.type(screen.getByLabelText(/confirmar senha/i), "newpass123");
+    await userEvent.click(screen.getByRole("checkbox", { name: /li e aceito/i }));
+    await userEvent.click(screen.getByRole("button", { name: /cadastrar/i }));
+
+    await waitFor(() => expect(mockSignUp).toHaveBeenCalled());
+    expect(mockSignUp.mock.calls[0][0]).toMatchObject({ displayName: "Maria Silva" });
+  });
+
+  it("o nome é opcional: sem ele a chamada não leva displayName", async () => {
+    mockSignUp.mockResolvedValue(undefined);
+    await openRegister();
+    await userEvent.type(screen.getByLabelText(/^senha$/i), "newpass123");
+    await userEvent.type(screen.getByLabelText(/confirmar senha/i), "newpass123");
+    await userEvent.click(screen.getByRole("checkbox", { name: /li e aceito/i }));
+    await userEvent.click(screen.getByRole("button", { name: /cadastrar/i }));
+
+    await waitFor(() => expect(mockSignUp).toHaveBeenCalled());
+    expect(mockSignUp.mock.calls[0][0]).not.toHaveProperty("displayName");
+  });
+
+  it("senhas diferentes: avisa e não cria a conta", async () => {
+    await openRegister();
+    await userEvent.type(screen.getByLabelText(/^senha$/i), "newpass123");
+    await userEvent.type(screen.getByLabelText(/confirmar senha/i), "newpass124");
+    await userEvent.click(screen.getByRole("checkbox", { name: /li e aceito/i }));
+    await userEvent.click(screen.getByRole("button", { name: /cadastrar/i }));
+
+    expect(mockSignUp).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("o botão de olho mostra e oculta a senha digitada", async () => {
+    await openRegister();
+    const password = screen.getByLabelText(/^senha$/i);
+    expect(password).toHaveAttribute("type", "password");
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Mostrar senha" })[0]);
+    expect(password).toHaveAttribute("type", "text");
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Ocultar senha" })[0]);
+    expect(password).toHaveAttribute("type", "password");
+  });
+
+  it("o login também tem o botão de mostrar senha", () => {
+    renderAuth();
+    expect(screen.getByRole("button", { name: "Mostrar senha" })).toBeInTheDocument();
   });
 });

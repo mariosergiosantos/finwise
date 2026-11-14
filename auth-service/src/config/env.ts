@@ -18,6 +18,12 @@ export const envSchema = z
     DATABASE_URL: z.url(),
     BILLING_SERVICE_URL: z.url(),
     CORE_FINANCE_SERVICE_URL: z.url(),
+    // Exportacao e eliminacao de dados (LGPD): o auth-service orquestra todos os servicos que
+    // guardam dado pessoal. Obrigatorias: sem elas a conta nao poderia ser exportada nem apagada
+    // por completo, e um purge parcial seria pior que nenhum.
+    WEALTH_SERVICE_URL: z.url(),
+    AI_SERVICE_URL: z.url(),
+    NOTIFICATION_SERVICE_URL: z.url(),
     JWT_SECRET: z.string().min(32),
     // Achado I5 (pentest 2026-09-26): antes um unico INTERNAL_JWT_SECRET (HMAC) era
     // compartilhado pelos 7 servicos — quem o tivesse forjava qualquer `iss`. Agora

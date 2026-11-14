@@ -78,3 +78,48 @@ export async function findWiremockRequests(baseUrl: string, urlPath: string): Pr
       },
     }));
 }
+
+/**
+ * Rotas internas de dados do usuario no billing-service (exportar, cancelar a cobranca, apagar).
+ * Cada uma responde 200 por padrao; passe um status para simular o servico fora do ar.
+ */
+export async function stubBillingUserData(
+  baseUrl: string,
+  statuses: Partial<{ export: number; cancel: number; purge: number }> = {},
+): Promise<void> {
+  await waitForWiremock(baseUrl);
+
+  const mappings = [
+    { method: 'GET', urlPathPattern: '/internal/users/[^/]+/export', status: statuses.export ?? 200, body: { service: 'billing-service', data: { subscription: { plan: 'PRO' } } } },
+    { method: 'POST', urlPathPattern: '/internal/users/[^/]+/cancel-subscription', status: statuses.cancel ?? 200, body: { service: 'billing-service', cancelled: true } },
+    { method: 'DELETE', urlPathPattern: '/internal/users/[^/]+', status: statuses.purge ?? 200, body: { service: 'billing-service', deleted: { subscriptions: 1 } } },
+  ];
+
+  for (const mapping of mappings) {
+    const response = await fetch(`${baseUrl}/__admin/mappings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        priority: 1,
+        request: { method: mapping.method, urlPathPattern: mapping.urlPathPattern },
+        response: { status: mapping.status, headers: { 'Content-Type': 'application/json' }, jsonBody: mapping.body },
+      }),
+    });
+    if (!response.ok) throw new Error(`Falha ao registrar stub do billing: ${response.status}`);
+  }
+}
+
+/** Quantas chamadas o WireMock recebeu em um caminho (para conferir, por exemplo, o cancelamento). */
+export async function countWiremockRequests(baseUrl: string, method: string, urlPathPattern: string): Promise<number> {
+  const response = await fetch(`${baseUrl}/__admin/requests/count`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ method, urlPathPattern }),
+  });
+  return ((await response.json()) as { count: number }).count;
+}
+
+/** Zera so o historico de requisicoes recebidas (os stubs, inclusive o do snapshot de plano, ficam). */
+export async function clearWiremockRequests(baseUrl: string): Promise<void> {
+  await fetch(`${baseUrl}/__admin/requests`, { method: 'DELETE' });
+}

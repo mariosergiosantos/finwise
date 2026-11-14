@@ -52,6 +52,8 @@ x-backend-env: &backend-env
   CORE_FINANCE_SERVICE_URL: http://core-finance-service:3002
   BILLING_SERVICE_URL: http://billing-service:3003
   WEALTH_SERVICE_URL: http://wealth-service:3005
+  AI_SERVICE_URL: http://ai-service:3007
+  NOTIFICATION_SERVICE_URL: http://notification-service:3006
 
 services:
   # ══════════════════════════════════════════════════════════════════════════

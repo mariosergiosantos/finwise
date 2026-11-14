@@ -5,9 +5,13 @@ import zlib from 'zlib';
 import { env } from '../../config/env';
 import { revokeOpenFinanceConnections } from '../../lib/core-finance-service.client';
 import { prisma } from '../../lib/prisma';
+import { createServiceLogger } from '../../lib/logger-instance';
+import { cancelBillingSubscription, defaultUserDataDomains, exportDomain, type UserDataDomain } from '../../lib/user-data-domains';
 import { getCurrentPlanInfo } from '../auth/current-plan';
 import { revokeUser } from '../../lib/token-revocation';
 import { resolveExportDir } from './resolve-export-dir';
+
+const logger = createServiceLogger('PrivacyService');
 
 const gzip = promisify(zlib.gzip);
 
@@ -36,7 +40,14 @@ type ExportRequestItem = {
   expiresAt?: string | null;
 };
 
+/** Falha de exportacao: um pacote incompleto nunca e entregue como se fosse completo. */
+function exportFailed(domainNames: string[]): Error {
+  return new Error(`Nao foi possivel reunir os dados de: ${domainNames.join(', ')}.`);
+}
+
 export class PrivacyService {
+  constructor(private readonly domains: UserDataDomain[] = defaultUserDataDomains()) {}
+
   async getConsents(userId: string): Promise<ConsentResponse> {
     const consent = await prisma.userConsent.findUnique({ where: { userId } });
 
@@ -194,6 +205,21 @@ export class PrivacyService {
           getCurrentPlanInfo(userId),
         ]);
 
+      // Os demais servicos guardam o grosso dos dados (transacoes, contas, investimentos...). A
+      // exportacao so e valida se TODOS responderem: se algum falhar, o pedido falha e a pessoa
+      // pode pedir de novo (so pedidos pendentes ou prontos contam no limite de 24h).
+      const recipients = [user?.email, notificationPreference?.phoneNumber].filter((value): value is string => Boolean(value));
+      const domainResults = await Promise.allSettled(this.domains.map((domain) => exportDomain(domain, userId, recipients)));
+      const failedDomains = this.domains.filter((_, index) => domainResults[index].status === 'rejected').map((domain) => domain.name);
+
+      if (failedDomains.length > 0) {
+        throw exportFailed(failedDomains);
+      }
+
+      const domainData = Object.fromEntries(
+        this.domains.map((domain, index) => [domain.name, (domainResults[index] as PromiseFulfilledResult<unknown>).value]),
+      );
+
       const exportData = {
         exportedAt: new Date().toISOString(),
         auth: {
@@ -206,7 +232,8 @@ export class PrivacyService {
           currentPlan,
           source: 'billing-service',
         },
-        pendingFederatedDomains: ['core-finance-service', 'wealth-service', 'ai-service'],
+        // Dados de cada servico, sob o nome dele.
+        domains: domainData,
       };
 
       const compressed = await gzip(Buffer.from(JSON.stringify(exportData, null, 2), 'utf-8'));
@@ -289,6 +316,19 @@ export class PrivacyService {
   }
 
   async deleteMe(userId: string): Promise<void> {
+    // A cobranca para ANTES da conta ser marcada como excluida. Se o gateway ou o billing nao
+    // responderem, a exclusao nao acontece e a pessoa e avisada: bem melhor que "excluir" e
+    // continuar cobrando por 30 dias, ate o apagamento definitivo.
+    try {
+      await cancelBillingSubscription(userId);
+    } catch (error) {
+      logger.error({ userId, error: error instanceof Error ? error.message : String(error) }, 'Falha ao cancelar a assinatura ao excluir a conta');
+      throw Object.assign(
+        new Error('Nao foi possivel cancelar a sua assinatura agora, entao a conta nao foi excluida. Tente novamente em instantes.'),
+        { statusCode: 503 },
+      );
+    }
+
     await prisma.$transaction([
       prisma.user.update({
         where: { id: userId },

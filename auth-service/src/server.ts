@@ -1,6 +1,7 @@
 import { app } from './app';
 import { env } from './config/env';
 import { startBillingEventsWorker } from './workers/billing-events.worker';
+import { startPurgeWorker } from './workers/purge.worker';
 
 async function bootstrap() {
   try {
@@ -11,6 +12,8 @@ async function bootstrap() {
       startBillingEventsWorker().catch((err) => {
         app.log.error({ err }, '[BillingEventsWorker:auth] Worker crashed unexpectedly');
       });
+
+      startPurgeWorker();
     }
   } catch (error) {
     app.log.error(error);

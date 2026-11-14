@@ -24,6 +24,13 @@ jest.mock('../../lib/token-revocation', () => ({
   revokeUser: jest.fn(),
 }));
 
+jest.mock('../../lib/user-data-domains', () => ({
+  defaultUserDataDomains: jest.fn(() => []),
+  exportDomain: jest.fn(),
+  purgeDomain: jest.fn(),
+  cancelBillingSubscription: jest.fn().mockResolvedValue({ cancelled: false }),
+}));
+
 jest.mock('../auth/current-plan', () => ({
   getCurrentPlanInfo: jest.fn(),
 }));

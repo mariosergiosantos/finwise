@@ -4,6 +4,9 @@ process.env.DATABASE_URL ??= 'postgresql://postgres:postgres@localhost:5432/auth
 process.env.BILLING_DB_URL ??= 'postgresql://postgres:postgres@localhost:5432/billing_test';
 process.env.BILLING_SERVICE_URL ??= 'http://localhost:3003';
 process.env.CORE_FINANCE_SERVICE_URL ??= 'http://localhost:3002';
+process.env.WEALTH_SERVICE_URL ??= 'http://localhost:3005';
+process.env.AI_SERVICE_URL ??= 'http://localhost:3004';
+process.env.NOTIFICATION_SERVICE_URL ??= 'http://localhost:3006';
 process.env.AUTH_SERVICE_URL ??= 'http://localhost:3001';
 process.env.JWT_SECRET ??= 'test-jwt-secret-01234567890123456789';
 // Achado I5: par de teste fixo (nao e segredo de producao) — o mesmo valor e reusado

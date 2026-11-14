@@ -14,8 +14,9 @@
 name: CD
 
 on:
-  push:
-    branches: [main, 'release/**']
+  pull_request:
+    branches: [main]
+    types: [closed]
   workflow_dispatch:
     inputs:
       environment:

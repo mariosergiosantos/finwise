@@ -6,15 +6,26 @@ import { assertAccountsOwnedBy } from '../../lib/account-ownership';
 import { asScope, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { FileParser } from '../../lib/file-parser';
+import { merchantKey } from '../../lib/merchant-key';
 import { prisma } from '../../lib/prisma';
 import { BudgetAlertService } from '../budgets/budget-alert.service';
 import { CategoryService } from '../categories/category.service';
 import { InvoiceParserService } from '../invoices/invoice.parser.service';
 import type { AiTransaction, ExistingCategory } from '../../lib/ai-service.client';
 import { aiServiceClient } from '../../lib/ai-service.client';
+import { categorizationRuleService } from '../categorization/categorization-rule.service';
+import { transactionCategorizer } from '../categorization/transaction-categorizer';
 import type { listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
 
 const ANALYTICS_TRANSACTION_LIMIT = 500;
+
+/** Abaixo disso a sugestao da IA entra na fila "A revisar". */
+export const REVIEW_CONFIDENCE_THRESHOLD = 0.7;
+
+const NEEDS_REVIEW_WHERE: Prisma.TransactionWhereInput = {
+  categorySource: 'ai',
+  categoryConfidence: { lt: REVIEW_CONFIDENCE_THRESHOLD },
+};
 
 type CategoryInput = {
   categoryId?: string | null;
@@ -139,7 +150,7 @@ export class TransactionService {
   }
 
   async list(userIdOrScope: string | DataScope, filters: z.infer<typeof listTransactionsSchema>) {
-    const { page, limit, category_id, sub_category_id, account_id, status, month, year, search, type } = filters;
+    const { page, limit, category_id, sub_category_id, account_id, status, month, year, search, type, needs_review } = filters;
     const skip = (page - 1) * limit;
 
     const where: Prisma.TransactionWhereInput = transactionScopeWhere(asScope(userIdOrScope));
@@ -160,6 +171,7 @@ export class TransactionService {
     if (status) where.status = status;
     if (type) where.type = type;
     if (search) where.description = { contains: search, mode: 'insensitive' };
+    if (needs_review) Object.assign(where, NEEDS_REVIEW_WHERE);
 
     const [data, count] = await Promise.all([
       prisma.transaction.findMany({
@@ -240,9 +252,10 @@ export class TransactionService {
   }
 
   async summary(userIdOrScope: string | DataScope, filters: z.infer<typeof listTransactionsSchema>) {
-    const { category_id, sub_category_id, account_id, status, month, year, search, type } = filters;
+    const { category_id, sub_category_id, account_id, status, month, year, search, type, needs_review } = filters;
+    const scope = asScope(userIdOrScope);
 
-    const where: Prisma.TransactionWhereInput = { ...transactionScopeWhere(asScope(userIdOrScope)), ...COUNTED_IN_TOTALS };
+    const where: Prisma.TransactionWhereInput = { ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS };
 
     if (year && month) {
       const startDate = new Date(Date.UTC(year, month - 1, 1));
@@ -260,6 +273,12 @@ export class TransactionService {
     if (status) where.status = status;
     if (type) where.type = type;
     if (search) where.description = { contains: search, mode: 'insensitive' };
+    if (needs_review) Object.assign(where, NEEDS_REVIEW_WHERE);
+
+    // A fila de revisao e do proprio usuario: itens de outros membros da familia sao so leitura.
+    const needsReviewCount = await prisma.transaction.count({
+      where: { userId: scope.requesterId, ...NEEDS_REVIEW_WHERE },
+    });
 
     const data = await prisma.transaction.findMany({
       where,
@@ -286,7 +305,7 @@ export class TransactionService {
       .map(([name, total]) => ({ name, total }))
       .sort((a, b) => b.total - a.total);
 
-    return { totalExpenses, totalIncome, balance, categoryBreakdown };
+    return { totalExpenses, totalIncome, balance, categoryBreakdown, needsReviewCount };
   }
 
   async create(userId: string, body: z.infer<typeof transactionSchema>): Promise<any | LimitReachedResult> {
@@ -335,6 +354,8 @@ export class TransactionService {
         billingDate,
         status: body.status as TransactionStatus,
         accountId: body.accountId,
+        merchantKey: merchantKey(body.description),
+        ...(categoryFields.categoryId ? { categorySource: 'user' as const } : {}),
       },
       include: {
         category: { select: { id: true, name: true } },
@@ -392,6 +413,7 @@ export class TransactionService {
     type TransactionData = Prisma.TransactionCreateManyInput;
 
     const validRows: TransactionData[] = [];
+    const corrections: Array<{ description: string; type: TransactionType; categoryId: string; subCategoryId: string | null }> = [];
     let validationError: ValidationErrorResult | undefined;
 
     for (let index = 0; index < transactions.length; index++) {
@@ -406,6 +428,26 @@ export class TransactionService {
         break;
       }
 
+      // Escolha igual a sugestao: mantem a origem (ai/rule) e a confianca. Diferente: correcao do
+      // usuario, que alem de gravar a origem `user` vira regra para o estabelecimento.
+      // Sugestao sem categoria (IA fora do ar: "Outros" sem id) nao e uma sugestao real: a origem
+      // e a confianca baixa ficam, a linha segue em "A revisar" e nada e aprendido.
+      const hadSuggestion = Boolean(transaction.categorySource && transaction.suggestedCategoryId);
+      const acceptedSuggestion = hadSuggestion
+        && transaction.suggestedCategoryId === categoryFields.categoryId
+        && (transaction.suggestedSubCategoryId ?? null) === categoryFields.subCategoryId;
+      const emptySuggestion = Boolean(transaction.categorySource) && !transaction.suggestedCategoryId;
+      const keepsSuggestion = acceptedSuggestion || emptySuggestion;
+
+      if (hadSuggestion && !acceptedSuggestion) {
+        corrections.push({
+          description: transaction.description,
+          type: transaction.type as TransactionType,
+          categoryId: categoryFields.categoryId as string,
+          subCategoryId: categoryFields.subCategoryId,
+        });
+      }
+
       validRows.push({
         userId,
         description: transaction.description,
@@ -418,6 +460,9 @@ export class TransactionService {
         status: transaction.status as TransactionStatus,
         accountId: transaction.accountId,
         importedFileId: importedFileId || transaction.importedFileId,
+        merchantKey: merchantKey(transaction.description),
+        categorySource: keepsSuggestion ? transaction.categorySource : 'user',
+        categoryConfidence: keepsSuggestion ? transaction.categoryConfidence ?? null : null,
       });
     }
 
@@ -434,6 +479,7 @@ export class TransactionService {
     );
 
     const data = await prisma.transaction.createMany({ data: validRows });
+    await this.learnFromCorrections(userId, corrections);
     return { count: data.count };
   }
 
@@ -483,6 +529,8 @@ export class TransactionService {
         accountId: editable.accountId,
         excludedFromTotals: editable.excludedFromTotals,
         categoryLockedAt: isConnected && categoryFields ? new Date() : undefined,
+        merchantKey: editable.description !== undefined ? merchantKey(editable.description) : undefined,
+        ...(categoryFields?.categoryId ? { categorySource: 'user' as const, categoryConfidence: null } : {}),
       },
       include: {
         category: { select: { id: true, name: true } },
@@ -491,11 +539,74 @@ export class TransactionService {
       },
     });
 
+    const similarCount = categoryFields?.categoryId
+      ? await this.learnAndCountSimilar(userId, data, categoryFields.categoryId, categoryFields.subCategoryId)
+      : 0;
+
     return {
       ...data,
       amount: Number(data.amount),
       date: data.transactionDate,
+      similarCount,
     };
+  }
+
+  /**
+   * A categoria escolhida vira regra do estabelecimento (so Pro/Familia) e devolve quantas outras
+   * transacoes do mesmo estabelecimento ainda estao com outra categoria. Nunca falha a edicao.
+   */
+  private async learnAndCountSimilar(
+    userId: string,
+    transaction: { id: string; description: string; type: TransactionType; merchantKey: string | null },
+    categoryId: string,
+    subCategoryId: string | null,
+  ): Promise<number> {
+    try {
+      const learned = await transactionCategorizer.learn(userId, {
+        description: transaction.description,
+        type: transaction.type,
+        categoryId,
+        subCategoryId,
+      });
+      if (!learned) return 0;
+
+      return await categorizationRuleService.countSimilar(
+        userId, learned.merchantKey, transaction.type, transaction.id, { categoryId, subCategoryId },
+      );
+    } catch (error) {
+      console.warn('[Transactions] aprendizado de categoria falhou:', error instanceof Error ? error.message : error);
+      return 0;
+    }
+  }
+
+  private async learnFromCorrections(
+    userId: string,
+    corrections: Array<{ description: string; type: TransactionType; categoryId: string; subCategoryId: string | null }>,
+  ): Promise<void> {
+    // Mesma chave e tipo no lote: vale a ultima escolha.
+    const latest = new Map(corrections.map((item) => [`${item.type}|${merchantKey(item.description)}`, item]));
+
+    try {
+      await transactionCategorizer.learnMany(userId, [...latest.values()]);
+    } catch (error) {
+      console.warn('[Transactions] aprendizado de categoria falhou:', error instanceof Error ? error.message : error);
+    }
+  }
+
+  /** Aplica a categoria da transacao `id` as outras do mesmo estabelecimento (exceto as definidas pelo usuario). */
+  async applyCategoryToSimilar(id: string, userId: string): Promise<{ updated: number } | { notFound: true } | { noCategory: true }> {
+    const existing = await prisma.transaction.findFirst({ where: { id, userId } });
+    if (!existing) return { notFound: true };
+    if (!existing.categoryId || !existing.merchantKey) return { noCategory: true };
+
+    const updated = await categorizationRuleService.applyToSimilar(
+      userId,
+      existing.merchantKey,
+      existing.type,
+      existing.id,
+      { categoryId: existing.categoryId, subCategoryId: existing.subCategoryId },
+    );
+    return { updated };
   }
 
   async delete(id: string, userId: string): Promise<{ ok: true } | { notFound: true } | { readOnly: true }> {
@@ -546,12 +657,21 @@ export class TransactionService {
     }
 
     const categories = await this.categoryService.findAll(userId);
-
-    const categorized = await aiServiceClient.categorize(
+    const outputs = await transactionCategorizer.categorize(
       userId,
-      extractedTransactions,
-      categories,
+      extractedTransactions.map((transaction) => ({
+        description: transaction.description,
+        amount: transaction.amount,
+        type: (transaction.type ?? 'expense') as TransactionType,
+        date: transaction.date,
+      })),
+      await this.categoryService.findAllForCategorization(userId),
     );
+    const categorized = extractedTransactions.map((transaction, index) => ({
+      ...transaction,
+      type: transaction.type ?? 'expense',
+      ...outputs[index],
+    }));
 
     const importedFile = await prisma.importedFile.create({
       data: {
@@ -595,6 +715,9 @@ export class TransactionService {
             categoryId: categoryFields.categoryId,
             subCategoryId: categoryFields.subCategoryId,
             importedFileId: importedFile.id,
+            merchantKey: merchantKey(transaction.description),
+            categorySource: transaction.source,
+            categoryConfidence: transaction.source ? transaction.confidence : null,
           },
         });
 

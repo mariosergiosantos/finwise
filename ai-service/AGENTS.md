@@ -12,16 +12,17 @@ Caminhos principais:
 
 - `src/app.ts` - App Fastify, plugins, handler global de erros, registro de rotas.
 - `src/server.ts` - Bootstrap HTTP com inicializacao de workers.
-- `src/modules/categorization/` - Categorizacao de transacoes com cache em camadas.
+- `src/modules/categorization/` - Categorizacao de transacoes em lote: cache do usuario -> IA em blocos -> "Outros".
 - `src/modules/insights/` - Geracao de insights financeiros via IA.
 - `src/modules/financial-insights/` - Insights financeiros personalizados (publico + interno).
 - `src/workers/categorization.worker.ts` - Consome requests de categorizacao do Redis Stream.
 - `src/workers/insights.worker.ts` - Consome `ai.insights_requests`, processa com IA.
 - `src/lib/ai-adapter.ts` - Abstracao Anthropic/OpenRouter/Gemini/LM Studio com failover automatico.
-- `src/lib/transaction-cache.service.ts` - Cache de categorizacoes em camadas.
+- `src/lib/transaction-cache.service.ts` - Cache de categorizacoes por usuario (chave = `merchantKey` + tipo).
+- `src/lib/merchant-key.ts` - `merchantKey` e `sanitizeForAi`; espelhado em `core-finance-service/src/lib/merchant-key.ts` (mantenha os dois iguais).
 - `src/lib/` - Infraestrutura: Prisma, Redis, logger, AI adapter, clientes de servicos.
 - `src/config/env.ts` - Validacao de variaveis de ambiente na inicializacao.
-- `prisma/schema.prisma` - TransactionCache, CompanyIntelligence, AiInsight, FinancialInsight.
+- `prisma/schema.prisma` - TransactionCache, AiInsight, FinancialInsight (`CompanyIntelligence` e legado, sem escrita).
 - `src/middlewares/verify-service-token.ts` - Autenticacao service-to-service.
 
 ## Comandos
@@ -52,7 +53,8 @@ Regra operacional:
 - Acesso ao provedor de IA deve passar por `aiAdapter.generate`; nunca chame clientes diretamente.
 - Trate JSON de IA como nao confiavel. Extraia defensivamente e valide com Zod antes de usar.
 - Workers devem usar consumer groups Redis para processamento distribuido resiliente.
-- Cache em camadas deve ser verificado antes de qualquer chamada de IA.
+- O cache do usuario deve ser verificado antes de qualquer chamada de IA; so respostas com confianca >= 0,7 sao memorizadas.
+- Descricoes de extrato so saem para o provedor de IA depois de `sanitizeForAi` (CPF, CNPJ, e-mail, telefone, contas).
 
 ## Roteamento de Skills
 
@@ -118,7 +120,7 @@ Convencoes locais:
 
 - Acesso ao provedor de IA deve passar por `aiAdapter.generate`; nunca chame clientes diretamente.
 - Trate JSON de IA como nao confiavel; extraia defensivamente e valide com Zod.
-- Cache em camadas: verifique `TransactionCache` e `CompanyIntelligence` antes de chamar IA.
+- Cache: verifique `TransactionCache` (uma consulta por lote, `getMany`) antes de chamar IA. A IA recebe blocos de `AI_CATEGORIZATION_CHUNK_SIZE` itens e responde por codigo de subcategoria, nunca por UUID.
 - Workers usam XREADGROUP para garantir processamento at-least-once.
 - Endpoints publicos (usuario JWT) e internos (service token) sao separados.
 - Endpoints internos usam `verifyServiceToken`.

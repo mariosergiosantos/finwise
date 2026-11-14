@@ -30,6 +30,9 @@ model TransactionCache {
   @@map("transaction_cache")
 }
 
+/// LEGADO — nenhum codigo grava ou le esta tabela desde que o fallback CNAE
+/// (IA "lembrando" CNPJ/CNAE) saiu do fluxo de categorizacao. Mantida porque
+/// migrations sao aditivas (expand/contract); remover so numa migracao de contrato.
 /// Inteligência de empresas — cache de CNAE/categoria por descrição de transação
 /// Escopado por usuário (userId, nullable/aditivo — ver migration.sql de
 /// 20260926190000 para o modo de rollback degradado aceito). Linhas legadas

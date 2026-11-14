@@ -12,6 +12,7 @@ export const listTransactionsSchema = paginationSchema.extend({
   status: z.enum(['pending', 'confirmed', 'review']).optional().describe('Filtrar por status da transacao'),
   search: z.string().optional().describe('Busca por descricao'),
   type: z.enum(['income', 'expense']).optional().describe('Filtrar por tipo da transacao'),
+  needs_review: z.enum(['true']).optional().describe('Somente sugestoes da IA com baixa confianca, ainda nao confirmadas'),
 });
 
 export const uploadTransactionSchema = z.object({});
@@ -32,6 +33,12 @@ export const transactionSchema = z.object({
 const bulkTransactionItemSchema = transactionSchema.extend({
   categoryId: z.string().uuid().describe('UUID da categoria importada'),
   subCategoryId: z.string().uuid().describe('UUID da subcategoria importada'),
+  // Eco da sugestao recebida em /invoices/parse. Se a escolha final for igual a sugestao, a origem
+  // e a confianca sao mantidas; se for diferente, e uma correcao do usuario (e vira regra).
+  suggestedCategoryId: z.string().uuid().nullable().optional().describe('Categoria sugerida pela IA/regra'),
+  suggestedSubCategoryId: z.string().uuid().nullable().optional().describe('Subcategoria sugerida pela IA/regra'),
+  categorySource: z.enum(['ai', 'rule', 'provider']).optional().describe('Origem da sugestao'),
+  categoryConfidence: z.number().min(0).max(1).optional().describe('Confianca da sugestao'),
 });
 
 export const bulkTransactionSchema = z.object({

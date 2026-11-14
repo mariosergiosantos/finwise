@@ -119,6 +119,20 @@ export class TransactionController {
     return reply.send(result);
   }
 
+  static async applyCategoryToSimilar(request: FastifyRequest, reply: FastifyReply) {
+    const { id } = request.params as { id: string };
+    const { sub: userId } = request.user as { sub: string };
+    const result = await transactionService.applyCategoryToSimilar(id, userId);
+
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'Transaction not found' });
+    }
+    if ('noCategory' in result) {
+      return reply.status(409).send({ message: 'A transacao precisa ter categoria para ser aplicada as semelhantes.' });
+    }
+    return reply.send(result);
+  }
+
   static async delete(request: FastifyRequest, reply: FastifyReply) {
     const { id } = request.params as { id: string };
     const { sub: userId } = request.user as { sub: string };

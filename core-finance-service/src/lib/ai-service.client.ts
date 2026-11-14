@@ -13,6 +13,8 @@ export interface AiCategory {
   id: string;
   name: string;
   parent_id?: string | null;
+  /** Tipo que a categoria aceita; ausente = serve para receita e despesa. */
+  transaction_type?: 'income' | 'expense' | null;
 }
 
 export interface AiCategorizedResult {
@@ -47,6 +49,9 @@ export interface AiFinancialInsight {
 export class AiServiceClient {
   private readonly baseUrl: string;
   private readonly timeoutMs = 15_000;
+  // Categorizacao em blocos: um extrato grande vira varias chamadas de IA no ai-service
+  // (ate AI_CATEGORIZATION_CONCURRENCY em paralelo). O gateway espera 60s nessas rotas.
+  private readonly categorizeTimeoutMs = 45_000;
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
@@ -66,7 +71,7 @@ export class AiServiceClient {
           'x-correlation-id': getLogContext().correlationId,
         },
         body: JSON.stringify({ userId, transactions, categories }),
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: AbortSignal.timeout(this.categorizeTimeoutMs),
       });
 
       if (!response.ok) {
@@ -83,6 +88,7 @@ export class AiServiceClient {
       return transactions.map((t) => ({
         ...t,
         categoryName: 'Outros',
+        subCategoryName: 'Outros/Não Classificado',
         confidence: 0,
       }));
     }

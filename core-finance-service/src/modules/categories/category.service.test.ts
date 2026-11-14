@@ -28,6 +28,32 @@ describe('CategoryService', () => {
     jest.resetAllMocks();
   });
 
+  describe('findAllForCategorization', () => {
+    it('inclui o tipo aceito e remove categorias ocultas e subs de pai oculto', async () => {
+      (prisma.category.findMany as jest.Mock).mockResolvedValue([
+        { id: 'p1', name: 'Alimentação', parentId: null, transactionType: 'expense' },
+        { id: 's1', name: 'Restaurante', parentId: 'p1', transactionType: 'expense' },
+        { id: 'p2', name: 'Lazer', parentId: null, transactionType: 'expense' },
+        { id: 's2', name: 'Cinema', parentId: 'p2', transactionType: 'expense' },
+        { id: 's3', name: 'Jogos', parentId: 'p1', transactionType: null },
+        { id: 'p3', name: 'Outros', parentId: null, transactionType: null },
+      ]);
+      (prisma.userCategoryVisibility.findMany as jest.Mock).mockResolvedValue([{ categoryId: 'p2' }, { categoryId: 's3' }]);
+
+      const result = await service.findAllForCategorization('user-1');
+
+      expect(prisma.userCategoryVisibility.findMany).toHaveBeenCalledWith({
+        where: { userId: 'user-1', hidden: true },
+        select: { categoryId: true },
+      });
+      expect(result).toEqual([
+        { id: 'p1', name: 'Alimentação', parent_id: null, transaction_type: 'expense' },
+        { id: 's1', name: 'Restaurante', parent_id: 'p1', transaction_type: 'expense' },
+        { id: 'p3', name: 'Outros', parent_id: null, transaction_type: null },
+      ]);
+    });
+  });
+
   describe('findTree', () => {
     it('agrupa filhos sob seus pais e inclui categorias de sistema e do usuário', async () => {
       (prisma.category.findMany as jest.Mock).mockResolvedValue([

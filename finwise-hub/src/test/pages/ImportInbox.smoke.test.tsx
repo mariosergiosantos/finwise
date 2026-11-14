@@ -16,6 +16,7 @@ import {
   useCreateImportedFile,
   useDeleteImportedFile,
   useImportedFiles,
+  needsReview,
 } from "@/hooks/useTransactions";
 import { useInvoiceUpload } from "@/hooks/useInvoiceUpload";
 import { useOwnAccounts } from "@/hooks/useAccounts";
@@ -57,6 +58,8 @@ vi.mock("@/hooks/useAccounts", async () => {
   return { ...actual, useOwnAccounts: vi.fn() };
 });
 
+const { needsReview: realNeedsReview } = await vi.importActual<typeof import("@/hooks/useTransactions")>("@/hooks/useTransactions");
+
 const q = (data: unknown, isLoading = false) =>
   ({ data, isLoading, isError: false, error: null } as any);
 
@@ -78,6 +81,7 @@ describe("ImportInbox page — smoke tests", () => {
       mutateAsync: createImportedFileMutateAsync,
       isPending: false,
     } as any);
+    vi.mocked(needsReview).mockImplementation(realNeedsReview);
     vi.mocked(useImportedFiles).mockReturnValue(q([]));
     vi.mocked(useDeleteImportedFile).mockReturnValue({
       mutate: deleteMutate,
@@ -294,5 +298,89 @@ describe("ImportInbox page — smoke tests", () => {
         ]),
       }),
     );
+  });
+  describe("origem da categoria e revisão", () => {
+    const base = {
+      date: "2026-05-04",
+      type: "expense" as const,
+      categoryId: "a1000000-0000-4000-8000-000000000001",
+      subCategoryId: "b1000000-0000-4000-8000-000000000002",
+      category: "Alimentacao",
+      subCategory: "Supermercado",
+      status: "review" as const,
+    };
+    const confident = { ...base, description: "Mercado Certo", amount: 10, confidence: 0.95, categorySource: "ai" as const };
+    const doubtful = { ...base, description: "Loja Duvidosa", amount: 20, confidence: 0.3, categorySource: "ai" as const };
+    const learned = { ...base, description: "Padaria da Esquina", amount: 5, confidence: 1, categorySource: "rule" as const };
+
+    function withParsed(parsedTransactions: any[]) {
+      vi.mocked(useInvoiceUpload).mockReturnValue({
+        upload: vi.fn(), isUploading: false, parsedTransactions, fileName: "f.csv", error: null, reset: resetUpload,
+      });
+    }
+
+    it("mostra as sugestões duvidosas da IA primeiro, marcadas como Revisar", () => {
+      withParsed([confident, doubtful]);
+      renderImportInbox();
+
+      const names = screen.getAllByText(/Mercado Certo|Loja Duvidosa/).map((el) => el.textContent);
+      expect(names).toEqual(["Loja Duvidosa", "Mercado Certo"]);
+      expect(screen.getAllByText("Revisar")).toHaveLength(1);
+      expect(screen.getByText("IA 30%")).toBeInTheDocument();
+      expect(screen.getByText("IA 95%")).toBeInTheDocument();
+    });
+
+    it("regra do usuário aparece como tal, sem selo de IA nem de revisão", () => {
+      withParsed([learned]);
+      renderImportInbox();
+
+      expect(screen.getByText("Você já categorizou assim")).toBeInTheDocument();
+      expect(screen.queryByText(/^IA /)).toBeNull();
+      expect(screen.queryByText("Revisar")).toBeNull();
+    });
+
+    it("sem origem (nada categorizou) não mostra selo", () => {
+      withParsed([{ ...confident, categorySource: null, confidence: 0 }]);
+      renderImportInbox();
+
+      expect(screen.queryByText(/^IA /)).toBeNull();
+      expect(screen.queryByText("Você já categorizou assim")).toBeNull();
+    });
+
+    it("ao salvar devolve a sugestão (id, origem e confiança) para o backend decidir se é correção", async () => {
+      createImportedFileMutateAsync.mockResolvedValue({ id: "import-3" });
+      bulkMutateAsync.mockResolvedValue({ count: 2 });
+      withParsed([doubtful, learned]);
+      renderImportInbox();
+
+      fireEvent.click(await screen.findByRole("button", { name: /Salvar 2/i }));
+      await waitFor(() => expect(bulkMutateAsync).toHaveBeenCalled());
+
+      const sent = bulkMutateAsync.mock.calls[0][0].transactions;
+      expect(sent).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          description: "Loja Duvidosa",
+          suggestedCategoryId: base.categoryId,
+          suggestedSubCategoryId: base.subCategoryId,
+          categorySource: "ai",
+          categoryConfidence: 0.3,
+        }),
+        expect.objectContaining({ description: "Padaria da Esquina", categorySource: "rule", categoryConfidence: 1 }),
+      ]));
+    });
+
+    it("sem origem não envia campos de sugestão", async () => {
+      createImportedFileMutateAsync.mockResolvedValue({ id: "import-4" });
+      bulkMutateAsync.mockResolvedValue({ count: 1 });
+      withParsed([{ ...confident, categorySource: null }]);
+      renderImportInbox();
+
+      fireEvent.click(await screen.findByRole("button", { name: /Salvar 1/i }));
+      await waitFor(() => expect(bulkMutateAsync).toHaveBeenCalled());
+
+      const [sent] = bulkMutateAsync.mock.calls[0][0].transactions;
+      expect(sent).not.toHaveProperty("categorySource");
+      expect(sent).not.toHaveProperty("suggestedCategoryId");
+    });
   });
 });

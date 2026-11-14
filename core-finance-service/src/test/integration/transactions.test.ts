@@ -592,3 +592,113 @@ describe('Jornada: upload direto de extrato (bugs 5 e 9)', () => {
     expect(await prisma.transaction.count({ where: { userId: user.userId } })).toBe(0);
   });
 });
+
+describe('Jornada: aprendizado de categoria (regras do usuario)', () => {
+  const ST = (userId: string) => ({ userId });
+
+  async function seedRow(userId: string, description: string, over: Record<string, unknown> = {}) {
+    const { merchantKey } = await import('../../lib/merchant-key');
+    return prisma.transaction.create({
+      data: { userId, description, amount: 10, type: 'expense', merchantKey: merchantKey(description), ...over },
+    });
+  }
+
+  it('corrigir a categoria cria a regra, informa as semelhantes e "aplicar" so mexe no que o usuario nao definiu', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+
+    const target = await seedRow(user.userId, 'Padaria Aprendizado', { categoryId: cats.outrosId, subCategoryId: cats.outrosSubId, categorySource: 'ai', categoryConfidence: 0.3 });
+    const similarAi = await seedRow(user.userId, 'PAG*Padaria Aprendizado 02/03', { categoryId: cats.outrosId, subCategoryId: cats.outrosSubId, categorySource: 'ai', categoryConfidence: 0.3 });
+    const similarUser = await seedRow(user.userId, 'padaria aprendizado', { categoryId: cats.outrosId, subCategoryId: cats.outrosSubId, categorySource: 'user' });
+    const other = await seedRow(user.userId, 'Outro Lugar Qualquer', { categoryId: cats.outrosId, subCategoryId: cats.outrosSubId });
+
+    const put = await app.inject({
+      method: 'PUT',
+      url: `/transactions/${target.id}`,
+      headers: authHeader(user.token),
+      payload: { categoryId: cats.parentId, subCategoryId: cats.subId },
+    });
+    expect(put.statusCode).toBe(200);
+    expect(put.json()).toMatchObject({ similarCount: 1 });
+
+    const edited = await prisma.transaction.findUnique({ where: { id: target.id } });
+    expect(edited).toMatchObject({ categorySource: 'user', categoryId: cats.parentId });
+    const rule = await prisma.categorizationRule.findFirst({ where: ST(user.userId) });
+    expect(rule).toMatchObject({ merchantKey: 'padaria aprendizado', type: 'expense', categoryId: cats.parentId, subCategoryId: cats.subId });
+
+    const apply = await app.inject({
+      method: 'POST',
+      url: `/transactions/${target.id}/apply-category-to-similar`,
+      headers: authHeader(user.token),
+    });
+    expect(apply.statusCode).toBe(200);
+    expect(apply.json()).toEqual({ updated: 1 });
+
+    expect(await prisma.transaction.findUnique({ where: { id: similarAi.id } })).toMatchObject({
+      categoryId: cats.parentId, categorySource: 'rule',
+    });
+    // Definida pelo proprio usuario e outro estabelecimento: intactas.
+    expect((await prisma.transaction.findUnique({ where: { id: similarUser.id } }))?.categoryId).toBe(cats.outrosId);
+    expect((await prisma.transaction.findUnique({ where: { id: other.id } }))?.categoryId).toBe(cats.outrosId);
+  });
+
+  it('plano sem ai_categorization nao aprende: sem regra e sem semelhantes', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures());
+    const target = await seedRow(user.userId, 'Padaria Free', { categoryId: cats.outrosId, subCategoryId: cats.outrosSubId });
+
+    const put = await app.inject({
+      method: 'PUT',
+      url: `/transactions/${target.id}`,
+      headers: authHeader(user.token),
+      payload: { categoryId: cats.parentId, subCategoryId: cats.subId },
+    });
+
+    expect(put.statusCode).toBe(200);
+    expect(put.json()).toMatchObject({ similarCount: 0 });
+    expect(await prisma.categorizationRule.count({ where: ST(user.userId) })).toBe(0);
+
+    const apply = await app.inject({
+      method: 'POST',
+      url: `/transactions/${target.id}/apply-category-to-similar`,
+      headers: authHeader(user.token),
+    });
+    expect(apply.statusCode).toBe(402);
+  });
+
+  it('aplicar as semelhantes nunca altera transacoes de outro usuario', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const owner = makeUser(app);
+    const stranger = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, owner.userId, proFeatures());
+
+    const mine = await seedRow(owner.userId, 'Padaria Isolada', { categoryId: cats.parentId, subCategoryId: cats.subId, categorySource: 'user' });
+    const theirs = await seedRow(stranger.userId, 'Padaria Isolada', { categoryId: cats.outrosId, subCategoryId: cats.outrosSubId });
+
+    const apply = await app.inject({
+      method: 'POST',
+      url: `/transactions/${mine.id}/apply-category-to-similar`,
+      headers: authHeader(owner.token),
+    });
+
+    expect(apply.json()).toEqual({ updated: 0 });
+    expect((await prisma.transaction.findUnique({ where: { id: theirs.id } }))?.categoryId).toBe(cats.outrosId);
+  });
+
+  it('filtro needs_review e needsReviewCount cobrem so sugestoes de IA com baixa confianca', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const base = { categoryId: cats.outrosId, subCategoryId: cats.outrosSubId };
+    await seedRow(user.userId, 'Duvida Baixa', { ...base, categorySource: 'ai', categoryConfidence: 0.4 });
+    await seedRow(user.userId, 'Certeza Alta', { ...base, categorySource: 'ai', categoryConfidence: 0.95 });
+    await seedRow(user.userId, 'Escolha Do Usuario', { ...base, categorySource: 'user' });
+
+    const list = await app.inject({ method: 'GET', url: '/transactions?needs_review=true', headers: authHeader(user.token) });
+    expect(list.json().data.map((t: { description: string }) => t.description)).toEqual(['Duvida Baixa']);
+
+    const summary = await app.inject({ method: 'GET', url: '/transactions/summary', headers: authHeader(user.token) });
+    expect(summary.json().needsReviewCount).toBe(1);
+  });
+});

@@ -14,6 +14,7 @@ Caminhos principais:
 - `src/server.ts` - Bootstrap HTTP.
 - `src/modules/transactions/` - CRUD de transacoes, categorizacao por IA.
 - `src/modules/categories/` - CRUD de categorias hierarquicas.
+- `src/modules/categorization/` - Regras aprendidas do usuario, `TransactionCategorizer` (regras -> IA) e manutencao em segundo plano.
 - `src/modules/budgets/` - CRUD de orcamentos mensais por categoria.
 - `src/modules/imported-files/` - Historico e gestao de importacoes.
 - `src/modules/invoices/` - Parse de faturas PDF com IA.

@@ -204,6 +204,7 @@ VITE_ADMIN_API_URL=http://localhost:4001
 | Eventos de plano | Redis Stream `billing.plan_updated` |
 | Pedidos de notificacao (produtores) | Redis Stream `notifications.requests`; cliente em `<servico>/src/lib/notification-service.client.ts`; consumo em `notification-service/src/workers/intake.worker.ts` |
 | Fila de entrega (interna ao notification-service) | Redis Stream `notifications.delivery_requests` |
+| Regras de categorização (aprendizado) | `core-finance-service/src/modules/categorization/` (regras → IA); `merchantKey` espelhado em `ai-service/src/lib/merchant-key.ts` e `core-finance-service/src/lib/merchant-key.ts` (mantenha iguais) |
 | Open Finance (Pluggy) | `core-finance-service/src/modules/open-finance/`, ver `docs/open-finance.md` |
 | Recuperacao de senha (usuario) | `auth-service` `POST /auth/forgot-password` e `/auth/reset-password`; Redis `pwd_reset*:{email}` (`src/lib/password-reset-code.ts`); tela `finwise-hub` `/esqueci-senha` |
 | Recuperacao de senha (admin) | `admin-service` `POST /admin/auth/forgot-password` e `/admin/auth/reset-password`; Redis `admin_pwd_reset*:{email}`; sessoes encerradas via `src/lib/admin-session-revocation.ts`; tela `admin-hub` `/esqueci-senha` |

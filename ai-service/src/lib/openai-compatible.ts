@@ -28,7 +28,7 @@ export interface OpenAICompatibleConfig {
 }
 
 export interface OpenAICompatibleClient {
-  generate(prompt: string, options?: { format?: 'json'; timeoutMs?: number }): Promise<string>;
+  generate(prompt: string, options?: { format?: 'json'; temperature?: number; timeoutMs?: number }): Promise<string>;
 }
 
 function errorMessage(body: ChatCompletionResponse | undefined): string {
@@ -61,6 +61,7 @@ export function createOpenAICompatibleClient(config: OpenAICompatibleConfig): Op
             model,
             messages,
             stream: false,
+            ...(options?.temperature !== undefined ? { temperature: options.temperature } : {}),
             ...(wantsJson && config.jsonMode === 'response_format' ? { response_format: { type: 'json_object' } } : {}),
           }),
           signal: AbortSignal.timeout(options?.timeoutMs ?? env.AI_PROVIDER_TIMEOUT_MS),

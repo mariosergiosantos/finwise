@@ -54,6 +54,14 @@ describe('lmstudioClient', () => {
     await lmstudioClient.generate('p');
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).messages).toEqual([{ role: 'user', content: 'p' }]);
   });
+
+  it('repassa temperature quando informada e omite quando ausente', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ choices: [{ message: { content: 'ok' } }] }));
+    await lmstudioClient.generate('p', { format: 'json', temperature: 0 });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).temperature).toBe(0);
+    await lmstudioClient.generate('p');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).not.toHaveProperty('temperature');
+  });
 });
 
 describe('createOpenAICompatibleClient', () => {

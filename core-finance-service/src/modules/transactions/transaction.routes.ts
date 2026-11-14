@@ -97,6 +97,18 @@ export async function transactionRoutes(app: FastifyInstance) {
     },
   }, TransactionController.update);
 
+  typedApp.post('/:id/apply-category-to-similar', {
+    preHandler: [checkFeature(FEATURE_KEYS.AI_CATEGORIZATION)],
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Aplicar a categoria as transacoes semelhantes',
+      description: '**Requer plano Pro ou Familia.** Aplica a categoria desta transacao as outras do mesmo estabelecimento e tipo, exceto as que o proprio usuario ja definiu.',
+      security: [{ bearerAuth: [] }],
+      params: z.object({ id: z.string().uuid() }),
+      body: z.any().optional(),
+    },
+  }, TransactionController.applyCategoryToSimilar);
+
   typedApp.delete('/:id', {
     schema: {
       tags: ['Transactions'],

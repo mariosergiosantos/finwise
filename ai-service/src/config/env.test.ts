@@ -11,7 +11,7 @@ const BASE_ENV = {
   BILLING_SERVICE_URL: 'http://localhost:3003',
   CORE_FINANCE_SERVICE_URL: 'http://localhost:3002',
   GEMINI_API_KEY: 'test-gemini-key',
-  OLLAMA_HOST: 'http://localhost:11434',
+  LMSTUDIO_BASE_URL: 'http://localhost:1234/v1',
 };
 
 const AI_KEYS = [
@@ -23,7 +23,8 @@ const AI_KEYS = [
   'ANTHROPIC_API_KEY',
   'ANTHROPIC_MODEL',
   'ANTHROPIC_BASE_URL',
-  'OLLAMA_MODEL',
+  'LMSTUDIO_MODEL',
+  'LMSTUDIO_API_KEY',
 ];
 
 function loadEnvWith(overrides: Record<string, string | undefined>): typeof import('./env').env {
@@ -89,50 +90,56 @@ describe('env (RATE_LIMIT_DISABLED — achado 13)', () => {
 });
 
 describe('env (provedores de IA)', () => {
-  it('usa os defaults de modelo e a ordem gemini,ollama', () => {
+  it('usa os defaults de modelo e a ordem gemini,lmstudio', () => {
     const env = loadEnvWith({});
-    expect(env.AI_PROVIDERS).toBe('gemini,ollama');
+    expect(env.AI_PROVIDERS).toBe('gemini,lmstudio');
     expect(env.GEMINI_MODEL).toBe('gemini-flash-lite-latest');
     expect(env.OPENROUTER_MODEL).toBe('google/gemini-2.5-flash');
     expect(env.ANTHROPIC_MODEL).toBe('claude-haiku-4-5-20251001');
-    expect(env.OLLAMA_MODEL).toBe('llama3');
+    expect(env.LMSTUDIO_MODEL).toBe('qwen/qwen3-8b');
+    expect(env.LMSTUDIO_API_KEY).toBeUndefined();
   });
 
   it('aceita os quatro provedores com suas credenciais e modelos customizados', () => {
     const env = loadEnvWith({
-      AI_PROVIDERS: 'anthropic,openrouter,gemini,ollama',
+      AI_PROVIDERS: 'anthropic,openrouter,gemini,lmstudio',
       ANTHROPIC_API_KEY: 'a',
       ANTHROPIC_MODEL: 'claude-sonnet-5-5',
       OPENROUTER_API_KEY: 'o',
       OPENROUTER_MODEL: 'anthropic/claude-sonnet-4',
+      LMSTUDIO_MODEL: 'google/gemma-4-12b',
     });
     expect(env.ANTHROPIC_MODEL).toBe('claude-sonnet-5-5');
+    expect(env.LMSTUDIO_MODEL).toBe('google/gemma-4-12b');
     expect(env.OPENROUTER_MODEL).toBe('anthropic/claude-sonnet-4');
   });
 
   it('recusa provedor listado sem a chave correspondente', () => {
-    expectEnvToThrowWith({ AI_PROVIDERS: 'anthropic,ollama' });
-    expectEnvToThrowWith({ AI_PROVIDERS: 'openrouter,ollama' });
+    expectEnvToThrowWith({ AI_PROVIDERS: 'anthropic,lmstudio' });
+    expectEnvToThrowWith({ AI_PROVIDERS: 'openrouter,lmstudio' });
+    expectEnvToThrowWith({ AI_PROVIDERS: 'lmstudio', LMSTUDIO_BASE_URL: '' });
+    expectEnvToThrowWith({ AI_PROVIDERS: 'lmstudio', LMSTUDIO_BASE_URL: 'nao-e-url' });
   });
 
-  it('recusa provedor desconhecido', () => {
+  it('recusa provedor desconhecido (inclusive o antigo ollama)', () => {
     expectEnvToThrowWith({ AI_PROVIDERS: 'gemini,foo' });
+    expectEnvToThrowWith({ AI_PROVIDERS: 'gemini,ollama' });
   });
 
-  it('nao exige GEMINI_API_KEY nem OLLAMA_HOST quando fora da lista', () => {
+  it('nao exige GEMINI_API_KEY nem LMSTUDIO_BASE_URL quando fora da lista', () => {
     const env = loadEnvWith({
       AI_PROVIDERS: 'anthropic',
       ANTHROPIC_API_KEY: 'a',
       GEMINI_API_KEY: undefined,
-      OLLAMA_HOST: undefined,
+      LMSTUDIO_BASE_URL: undefined,
     });
     expect(env.GEMINI_API_KEY).toBeUndefined();
-    expect(env.OLLAMA_HOST).toBeUndefined();
+    expect(env.LMSTUDIO_BASE_URL).toBeUndefined();
   });
 
   it('trata credencial vazia (docker-compose repassa ${VAR:-} como "") como ausente fora da lista', () => {
     const env = loadEnvWith({
-      AI_PROVIDERS: 'gemini,ollama',
+      AI_PROVIDERS: 'gemini,lmstudio',
       OPENROUTER_API_KEY: '',
       ANTHROPIC_API_KEY: '   ',
     });

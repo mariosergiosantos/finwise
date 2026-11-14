@@ -2,6 +2,7 @@
 
 Criado em: 2026-05-30
 Última revisão: **2026-10-13** (reescrita consolidada; o histórico de revisões anteriores — 06-03, 09-10, 09-23, 09-24 — está resumido na seção "Marcos resolvidos")
+Atualização pontual: **2026-11-14** — fallback local de IA trocado de Ollama para LM Studio (seção 2.2)
 
 Escopo: `finwise-hub`, `admin-hub`, `auth-service`, `billing-service`, `core-finance-service`, `wealth-service`, `admin-service`, `ai-service`, `notification-service`, `docker/`, `.github/workflows/`, `e2e/` e `AGENTS.md` raiz.
 
@@ -43,9 +44,11 @@ A nota "7,5/10" de junho continuava no relatório sem reavaliação. **Reavalia�
 
 ### 2.2 IA
 
-O `ai-service` deixou de ser só Gemini/Ollama. Desde 2026-10-13 há provedores **Anthropic e OpenRouter** (`ai-service/src/lib/anthropic.ts`, `openrouter.ts`) com fallback no `AIAdapter`; `AI_PROVIDERS` (default `gemini,ollama`) exige a credencial de cada provedor listado (validado no `superRefine` de `env.ts`). Há timeout por provedor (25 s) e consentimento de IA obrigatório (`ai-consent.ts`) nos fluxos públicos e internos.
+Provedores do `ai-service`: **Gemini, Anthropic, OpenRouter e LM Studio**, tentados na ordem de `AI_PROVIDERS` (default `gemini,lmstudio`) com fallback no `AIAdapter`. Cada provedor listado exige sua credencial (validado no `superRefine` de `env.ts`). Há timeout por provedor (25 s) e consentimento de IA obrigatório (`ai-consent.ts`) nos fluxos públicos e internos.
 
-> O `AGENTS.md` raiz ainda descreve só "Gemini/Ollama" — atualizar.
+- **Anthropic e OpenRouter** desde 2026-10-13 (`ai-service/src/lib/anthropic.ts`, `openrouter.ts`).
+- **LM Studio** desde 2026-11-14, no lugar do Ollama, como fallback local. Ele expõe uma API compatível com OpenAI (`/v1/chat/completions`), então OpenRouter e LM Studio usam o mesmo cliente `fetch` (`ai-service/src/lib/openai-compatible.ts`); o pacote `ollama` saiu e nenhum SDK entrou. Configuração: `LMSTUDIO_BASE_URL`, `LMSTUDIO_MODEL` (default `qwen/qwen3-8b`; Gemma 4 trocando o id) e `LMSTUDIO_API_KEY` opcional. Como o LM Studio recusa `response_format: json_object`, o JSON é pedido por mensagem de sistema; blocos `<think>` de modelos de raciocínio (Qwen3) são removidos. `ollama` em `AI_PROVIDERS` agora impede o boot (provedor desconhecido). Passo a passo em `docs/stack-runtime.md`.
+- O `core-finance-service` não chama provedor de IA diretamente (delega ao `ai-service`); as variáveis `OLLAMA_*`/`AI_PROVIDERS` que restavam nos arquivos de dev dele foram removidas. O `AGENTS.md` raiz já reflete os provedores atuais.
 
 ### 2.3 Domínio de dados
 
@@ -88,6 +91,7 @@ Ordem cronológica. Detalhes de implementação ficam nos commits/planos citados
 | 2026-10-03/04 | Mutation testing (Stryker) em `billing` e `wealth`; revertido no `core-finance` (parser de fatura é mau alvo) | Ver seção 4 (decisão pendente) |
 | 2026-10-13 | CI quebrado após lote do Dependabot + boot do `ai-service` corrigidos (PR #53); TypeScript 7 no `admin-service` | Pipeline verde após o fix |
 | 2026-10-13 | Provedores de IA Anthropic/OpenRouter | Seção 2.2 |
+| 2026-11-14 | Fallback local de IA: Ollama → LM Studio (API compatível com OpenAI, Qwen3/Gemma 4) | Seção 2.2 |
 
 ### 3.1 Pendências antigas que **deixaram de ser pendências**
 

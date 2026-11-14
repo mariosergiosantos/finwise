@@ -12,7 +12,7 @@ Prompts e JSON de IA devem ser robustos e validados.
 - Verificar que toda chamada de IA passa por `aiAdapter.generate`.
 - Verificar que JSON de IA e tratado como nao confiavel e validado com Zod.
 - Verificar que prompts sao claros, concisos e nao incluem dados sensiveis.
-- Verificar que o fallback (Gemini -> Ollama) funciona corretamente.
+- Verificar que o fallback (Gemini -> LM Studio) funciona corretamente.
 - Verificar cache de categorizacao para evitar chamadas desnecessarias.
 - Verificar feature gate antes de chamadas de IA.
 
@@ -28,7 +28,7 @@ Prompts e JSON de IA devem ser robustos e validados.
 
 ## Regras Locais
 
-- Nunca chamar `gemini.ts` ou `ollama.ts` diretamente dos modulos.
+- Nunca chamar `gemini.ts` ou `lmstudio.ts` diretamente dos modulos.
 - JSON de IA e nao confiavel; sempre valide com Zod.
 - Cache de categorizacao deve ser checado antes de chamar IA.
 - Prompts nao devem conter senhas, tokens ou dados pessoais completos.

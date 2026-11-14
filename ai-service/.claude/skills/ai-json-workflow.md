@@ -20,7 +20,7 @@ Prompts e JSON de IA devem ser robustos, validados e sem dados sensiveis.
 
 ## Regras Locais
 
-- Nunca chame `gemini.ts`, `ollama.ts`, `openrouter.ts` ou `anthropic.ts` diretamente dos modulos ou workers.
+- Nunca chame `gemini.ts`, `lmstudio.ts`, `openrouter.ts` ou `anthropic.ts` diretamente dos modulos ou workers.
 - JSON de IA e nao confiavel; sempre valide.
 - Cache deve ser checado antes de chamar IA para evitar chamadas desnecessarias.
 - Prompts nao devem conter senhas, tokens ou dados pessoais completos.

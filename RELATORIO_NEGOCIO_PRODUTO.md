@@ -63,7 +63,9 @@ entidade estruturada — destes, apenas o texto legal segue em aberto; os demais
 
 - Duas features reais: **categorização automática de transações** (cache em camadas) e **geração de
   insights financeiros**.
-- Gemini como provedor primário, Ollama como fallback.
+- Gemini como provedor primário e LM Studio (modelos locais Qwen3 ou Gemma 4) como fallback;
+  Anthropic e OpenRouter também disponíveis. A ordem é configurável em `AI_PROVIDERS`
+  (atualizado em 2026-11-14: o fallback local era o Ollama).
 - **Sem nenhum provedor configurado**: categorização degrada silenciosamente para "Outros" com
   confiança 0 (sem aviso claro ao usuário); insights simplesmente falham (exceção sobe ao endpoint).
 

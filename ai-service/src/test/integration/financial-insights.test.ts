@@ -4,6 +4,7 @@ import type { PrismaClient } from '@prisma/client';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
 import { internalServiceHeader, bearerHeader, TEST_USER_ID } from './helpers/auth';
 import {
+  aiProviderStubBaseUrl,
   stubAiInsightsResponse,
   stubBillingFailureForUser,
   stubBillingFeaturesForUser,
@@ -13,7 +14,7 @@ import {
 
 // Todos os serviços externos apontam para o mesmo WireMock (.env.integration).
 const BILLING = process.env.BILLING_SERVICE_URL!;
-const AI = process.env.OLLAMA_HOST!;
+const AI = aiProviderStubBaseUrl();
 const AUTH = process.env.AUTH_SERVICE_URL!;
 
 let app: FastifyInstance;

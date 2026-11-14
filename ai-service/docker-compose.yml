@@ -31,9 +31,11 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-4-5-20251001}
       AI_PROVIDER_TIMEOUT_MS: ${AI_PROVIDER_TIMEOUT_MS:-25000}
-      OLLAMA_HOST: http://host.docker.internal:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3}
-      AI_PROVIDERS: ${AI_PROVIDERS:-gemini,ollama}
+      # LM Studio rodando no host: ligue "Serve on Local Network" no servidor dele.
+      LMSTUDIO_BASE_URL: ${LMSTUDIO_BASE_URL:-http://host.docker.internal:1234/v1}
+      LMSTUDIO_MODEL: ${LMSTUDIO_MODEL:-qwen/qwen3-8b}
+      LMSTUDIO_API_KEY: ${LMSTUDIO_API_KEY:-}
+      AI_PROVIDERS: ${AI_PROVIDERS:-gemini,lmstudio}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

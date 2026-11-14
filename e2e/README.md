@@ -45,7 +45,7 @@ tudo. Suba cada serviço com `podman compose` (nunca `docker-compose`).
    `billing-service/.env` no momento em que o container sobe — não há
    `env_file:`. Editar o `.env` sozinho não é suficiente: é preciso recriar o
    container (`--force-recreate`, passo 5) para os novos valores valerem.
-4. `ai-service/.env` com `GEMINI_API_KEY` válida (ou Ollama rodando).
+4. `ai-service/.env` com `GEMINI_API_KEY` válida (ou o LM Studio servindo um modelo, ver `docs/stack-runtime.md`).
 5. Suba os serviços com `podman compose`. `--build` garante que a imagem reflete
    o código atual da branch. Os composes de auth-service, billing-service,
    core-finance-service, ai-service, notification-service e wealth-service
@@ -180,7 +180,7 @@ do ai-service. O histórico completo está em
 
 **Gemini no plano gratuito:** a cota é de 15 requisições por minuto. Rodadas
 seguidas das jornadas com IA estouram a cota e `POST /ai-insights/generate`
-responde 500 (sem Ollama local não há fallback). Espere um minuto entre
+responde 500 (sem LM Studio local não há fallback). Espere um minuto entre
 rodadas ou use `--workers=1`.
 
 ## Troubleshooting

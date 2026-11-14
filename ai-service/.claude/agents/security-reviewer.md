@@ -35,4 +35,4 @@ Formato de resultado:
 - Endpoints publicos: JWT de usuario quando expostos para clientes externos.
 - Logs: nunca incluir prompts brutos de IA, respostas completas de IA ou o JWT interno.
 - Variaveis obrigatorias: DATABASE_URL, JWT_SECRET, INTERNAL_JWT_SECRET, REDIS_URL, GEMINI_API_KEY.
-- Variaveis opcionais: OLLAMA_HOST, OLLAMA_MODEL, AI_PROVIDERS.
+- Variaveis opcionais: LMSTUDIO_BASE_URL, LMSTUDIO_MODEL, AI_PROVIDERS.

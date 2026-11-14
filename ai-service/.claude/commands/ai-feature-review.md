@@ -5,7 +5,7 @@ allowed-tools: Read, Glob, Grep
 
 Revise o fluxo de IA:
 
-- O fluxo usa `aiAdapter.generate` e nao clientes diretos (gemini.ts, ollama.ts)?
+- O fluxo usa `aiAdapter.generate` e nao clientes diretos (gemini.ts, lmstudio.ts)?
 - O cache em camadas (`TransactionCache`, `CompanyIntelligence`) e consultado antes de chamar IA?
 - O prompt nao contem dados sensiveis (tokens, senhas, PII completo)?
 - O JSON retornado pela IA e validado com Zod antes de usar?

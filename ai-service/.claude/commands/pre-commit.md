@@ -6,7 +6,7 @@ allowed-tools: Read, Glob, Grep
 Antes de commitar, confirme:
 
 - O comportamento implementado corresponde ao requisito original?
-- Todas as chamadas de IA passam por `aiAdapter.generate` (sem chamadas diretas a gemini.ts ou ollama.ts)?
+- Todas as chamadas de IA passam por `aiAdapter.generate` (sem chamadas diretas a gemini.ts ou lmstudio.ts)?
 - JSON retornado pela IA e validado com Zod antes de ser usado?
 - Cache em camadas e consultado antes de chamar IA?
 - Workers fazem XACK somente apos processamento e persistencia bem-sucedidos?

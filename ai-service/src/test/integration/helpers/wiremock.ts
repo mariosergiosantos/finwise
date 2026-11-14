@@ -22,18 +22,33 @@ async function postMapping(baseUrl: string, mapping: unknown): Promise<void> {
   }
 }
 
+/** Path do provedor de IA local (LM Studio, API compativel com OpenAI). */
+const AI_CHAT_COMPLETIONS_PATH = '/v1/chat/completions';
+
+/**
+ * Base do WireMock que faz o papel do LM Studio: a origem de `LMSTUDIO_BASE_URL`
+ * (`http://localhost:8088/v1` -> `http://localhost:8088`).
+ */
+export function aiProviderStubBaseUrl(): string {
+  return new URL(process.env.LMSTUDIO_BASE_URL!).origin;
+}
+
 function aiGenerateMapping(marker: string, responseJson: string) {
   return {
     priority: 1,
     request: {
       method: 'POST',
-      urlPath: '/api/generate',
+      urlPath: AI_CHAT_COMPLETIONS_PATH,
       bodyPatterns: [{ contains: marker }],
     },
     response: {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
-      jsonBody: { model: 'llama3', response: responseJson, done: true },
+      jsonBody: {
+        object: 'chat.completion',
+        model: 'qwen/qwen3-8b',
+        choices: [{ index: 0, message: { role: 'assistant', content: responseJson }, finish_reason: 'stop' }],
+      },
     },
   };
 }
@@ -43,7 +58,7 @@ function aiGenerateMapping(marker: string, responseJson: string) {
  * - billing: snapshot com a feature ai_categorization
  * - auth: consentimento com aiProcessing=true
  * - core-finance: contexto de analytics para insights
- * - provedor de IA (ollama /api/generate): respostas determinísticas por tipo de prompt
+ * - provedor de IA (LM Studio /v1/chat/completions): respostas determinísticas por tipo de prompt
  */
 export async function registerAiServiceStubs(baseUrl: string): Promise<void> {
   await waitForWiremock(baseUrl);
@@ -173,7 +188,7 @@ export async function stubBillingFailureForUser(baseUrl: string, userId: string)
 }
 
 /**
- * Resposta da IA (ollama /api/generate) para prompts que contenham `marker`.
+ * Resposta da IA (LM Studio /v1/chat/completions) para prompts que contenham `marker`.
  * Mesma prioridade do stub padrão de insights; o WireMock desempata pelo mapping
  * mais recente, e o marcador único no `context` garante que só o teste dono o use.
  */
@@ -182,7 +197,7 @@ export async function stubAiInsightsResponse(baseUrl: string, marker: string, it
 }
 
 /**
- * Resposta da IA (ollama /api/generate) para a categorização em blocos
+ * Resposta da IA (LM Studio /v1/chat/completions) para a categorização em blocos
  * (`[{ i, c, conf }]`, com `c` = código da subcategoria no prompt), restrita a
  * prompts que contenham `marker` (ex.: uma descrição de transação específica do
  * teste). Mesma prioridade do stub genérico de categorização — o WireMock
@@ -194,7 +209,7 @@ export async function stubAiCategorizationResponse(baseUrl: string, marker: stri
 }
 
 /**
- * Conta quantas chamadas reais foram feitas ao provedor de IA (ollama /api/generate)
+ * Conta quantas chamadas reais foram feitas ao provedor de IA (LM Studio /v1/chat/completions)
  * cujo corpo contém TODOS os `markers` (AND) — usado para provar que a IA foi (ou não
  * foi) chamada de novo para um usuário, em vez de servir um cache de outro tenant
  * (achado 8). Aceita mais de um marcador para distinguir prompts que compartilham uma
@@ -207,7 +222,7 @@ export async function countAiGenerateRequestsContaining(baseUrl: string, markers
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       method: 'POST',
-      urlPath: '/api/generate',
+      urlPath: AI_CHAT_COMPLETIONS_PATH,
       bodyPatterns: markerList.map((marker) => ({ contains: marker })),
     }),
   });

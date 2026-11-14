@@ -58,7 +58,16 @@ dois modos com a mesma chave, exporte as variaveis com prefixo no shell que roda
 
 Opcionais (default vazio): `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`,
 `SMTP_*`, `PAYMENT_*` e `TWILIO_*`. Uma credencial vazia equivale a ausente; so e exigida a dos
-provedores listados em `AI_PROVIDERS` (ex.: `gemini,ollama` exige `GEMINI_API_KEY` e `OLLAMA_HOST`).
+provedores listados em `AI_PROVIDERS` (ex.: `gemini,lmstudio` exige `GEMINI_API_KEY` e `LMSTUDIO_BASE_URL`).
+
+**IA local com LM Studio.** O fallback local do `ai-service` e o LM Studio, consumido pela API
+compativel com OpenAI (`/v1/chat/completions`). No LM Studio: baixe o modelo (ex.: Qwen3 ou
+Gemma 4), carregue-o e ligue o servidor (aba Developer -> Start Server, porta 1234, ou
+`lms server start`). Copie o id do modelo de `lms ls` (ou `GET /v1/models`) para `LMSTUDIO_MODEL`.
+Com `npm run dev` use `LMSTUDIO_BASE_URL=http://localhost:1234/v1`; com o servico em container o
+compose ja usa `http://host.docker.internal:1234/v1`, e o LM Studio precisa de "Serve on Local
+Network" ligado. `LMSTUDIO_API_KEY` so e necessaria se "Require authentication" estiver ativo.
+Modelos locais sao mais lentos: se estourar `AI_PROVIDER_TIMEOUT_MS`, use um modelo menor.
 
 Para trocar o modo de rate limit nos testes integrados, veja `E2E_NODE_ENV` e
 `RATE_LIMIT_DISABLED` em [`e2e/README.md`](../e2e/README.md).
@@ -181,6 +190,46 @@ No dev, as verificacoes equivalentes sao:
 | health de cada backend | `GET :3001`..`:3006` e `:4001` em `/health` | 200 |
 
 502 em qualquer rota do gateway significa upstream fora do ar ou fora da rede `finwise_net`.
+
+## Docker nas sessoes de agente
+
+Nas sessoes de agente na nuvem (Claude Code web) o container tem **Docker** (Engine 29 + Compose v5,
+`docker compose`), nao Podman. Os composes do repo funcionam sem mudanca com `docker compose -f`.
+Validado em 2026-11-14 com os testes de integracao do `ai-service` (29/29).
+
+**1. Subir o daemon** (nao inicia sozinho) com o mirror do Docker Hub. Sem o mirror, o pull anonimo
+do Docker Hub responde `429 Too Many Requests`:
+
+```bash
+mkdir -p /etc/docker
+echo '{ "registry-mirrors": ["https://mirror.gcr.io"] }' > /etc/docker/daemon.json
+nohup dockerd > /tmp/dockerd.log 2>&1 &
+until docker info >/dev/null 2>&1; do sleep 1; done
+```
+
+**2. Testes de integracao de um servico** (equivalente a `npm run test:integration`, que chama
+`podman`). Carregue o `.env.integration` lendo as linhas cruas, como o CI faz. `source` remove as
+aspas do JSON de `INTERNAL_JWT_*` e quebra os testes com erro em `JSON.parse`:
+
+```bash
+cd <servico>
+docker compose -f podman-compose.integration.yml up -d --wait
+while IFS= read -r line; do
+  case "$line" in ''|\#*) continue;; esac
+  export "${line%%=*}=${line#*=}"
+done < .env.integration
+npx prisma migrate deploy
+npx jest --config jest.integration.config.js --runInBand
+docker compose -f podman-compose.integration.yml down -v
+```
+
+**3. Stack completa**: `scripts/start-stack.sh` usa `podman`. Rode os mesmos passos com
+`docker compose` (infra em `docker/docker-compose.yml`, depois o `docker-compose.yml` de cada
+servico).
+
+**Limites do container**: processos dentro dos containers nao passam pelo proxy HTTPS da sessao
+nem confiam no CA dele. `docker build` que baixa pacotes pode precisar de `--network host` e do CA
+em `/root/.ccr/ca-bundle.crt`.
 
 ## Podman no Windows (WSL)
 

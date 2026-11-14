@@ -19,6 +19,11 @@ const optionalString = z.preprocess(
   z.string().min(1).optional(),
 );
 
+const optionalUrl = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.url().optional(),
+);
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'integration-test', 'production']).default('development'),
@@ -38,8 +43,8 @@ const envSchema = z
     BILLING_SERVICE_URL: z.url(),
     CORE_FINANCE_SERVICE_URL: z.url(),
     // Ordem de tentativa dos provedores de IA (o primeiro que responder vence).
-    // Mantenha `ollama` por ultimo para ele servir de fallback local.
-    AI_PROVIDERS: z.string().min(1).default('gemini,ollama'),
+    // Mantenha `lmstudio` por ultimo para ele servir de fallback local.
+    AI_PROVIDERS: z.string().min(1).default('gemini,lmstudio'),
     // Cada provedor listado em AI_PROVIDERS exige sua credencial (ver superRefine).
     // O modelo de cada um troca so editando a variavel *_MODEL correspondente.
     GEMINI_API_KEY: optionalString,
@@ -50,8 +55,12 @@ const envSchema = z
     ANTHROPIC_API_KEY: optionalString,
     ANTHROPIC_MODEL: z.string().min(1).default('claude-haiku-4-5-20251001'),
     ANTHROPIC_BASE_URL: z.url().default('https://api.anthropic.com'),
-    OLLAMA_HOST: optionalString,
-    OLLAMA_MODEL: z.string().min(1).default('llama3'),
+    // LM Studio (API compativel com OpenAI). URL ate o `/v1`: `http://localhost:1234/v1` no
+    // host, `http://host.docker.internal:1234/v1` em container. O modelo e o id de `lms ls`
+    // (ex.: `qwen/qwen3-8b` ou um Gemma 4). A chave so e usada se o servidor exigir token.
+    LMSTUDIO_BASE_URL: optionalUrl,
+    LMSTUDIO_MODEL: z.string().min(1).default('qwen/qwen3-8b'),
+    LMSTUDIO_API_KEY: optionalString,
     // Timeout por provedor em AIAdapter.generate (bug 14). Com N provedores o pior
     // caso e N x timeout; o gateway espera 60s em /ai-insights, entao ajuste este
     // valor se listar mais de dois provedores.
@@ -76,7 +85,7 @@ const envSchema = z
       gemini: 'GEMINI_API_KEY',
       openrouter: 'OPENROUTER_API_KEY',
       anthropic: 'ANTHROPIC_API_KEY',
-      ollama: 'OLLAMA_HOST',
+      lmstudio: 'LMSTUDIO_BASE_URL',
     };
 
     for (const name of value.AI_PROVIDERS.split(',').map((item) => item.trim().toLowerCase())) {

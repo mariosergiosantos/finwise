@@ -8,7 +8,7 @@ Revise a mudanca operacional:
 - O Dockerfile usa multi-stage build e versao fixa do Node LTS?
 - O container roda com usuario nao-root?
 - Todas as variaveis obrigatorias estao documentadas: DATABASE_URL, JWT_SECRET, INTERNAL_JWT_SECRET, REDIS_URL, GEMINI_API_KEY?
-- Variaveis opcionais (OLLAMA_HOST, OLLAMA_MODEL, AI_PROVIDERS) tem defaults adequados?
+- Variaveis opcionais (LMSTUDIO_BASE_URL, LMSTUDIO_MODEL, AI_PROVIDERS) tem defaults adequados?
 - A porta e configurada via variavel PORT (sem porta fixa hardcoded)?
 - O health check `GET /health` responde com status do banco, Redis e workers?
 - Workers sao inicializados e encerrados corretamente em `server.ts`?

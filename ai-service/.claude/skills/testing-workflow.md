@@ -20,7 +20,7 @@ Testes devem ser compactos, deterministas e cobrir comportamentos observaveis.
 
 ## Regras de Mock
 
-- Mock de IA externa atraves de `aiAdapter.generate` (nunca `gemini.ts` ou `ollama.ts`).
+- Mock de IA externa atraves de `aiAdapter.generate` (nunca `gemini.ts` ou `lmstudio.ts`).
 - Mock de Prisma: use `jest.mock('../../lib/prisma')` ou factory de fixtures.
 - Mock de Redis: use jest.mock para evitar dependencias de infraestrutura.
 - Workers: simule mensagens XREADGROUP e verifique que XACK e chamado no sucesso.

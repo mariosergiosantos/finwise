@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { MailWarning, X } from "lucide-react";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { toast } from "sonner";
@@ -37,6 +37,8 @@ function VerificationPrompt({ email }: { email: string }) {
   const send = useSendEmailVerification();
   const confirm = useConfirmEmail();
   const countdown = useCountdown();
+  // O código só é pedido uma vez por sessão ao abrir o diálogo; depois, só pelo botão de reenvio.
+  const requestedOnOpen = useRef(false);
 
   if (dismissed) return null;
 
@@ -57,6 +59,17 @@ function VerificationPrompt({ email }: { email: string }) {
         return;
       }
       toast.error("Não foi possível enviar o código. Tente novamente em instantes.");
+    }
+  };
+
+  // O código sai no cadastro e vale 30 minutos: contas antigas (e contas novas depois desse prazo)
+  // abriam o diálogo sem ter código nenhum. Ao abrir, pedimos um; se acabou de sair um (429 de
+  // intervalo), basta esperar a caixa de entrada.
+  const openDialog = () => {
+    setOpen(true);
+    if (!requestedOnOpen.current) {
+      requestedOnOpen.current = true;
+      void sendCode();
     }
   };
 
@@ -85,7 +98,7 @@ function VerificationPrompt({ email }: { email: string }) {
         <p className="min-w-0 flex-1 text-foreground">
           Confirme seu e-mail para proteger a conta e garantir que os avisos cheguem até você.
         </p>
-        <Button size="sm" className="shrink-0" onClick={() => setOpen(true)}>
+        <Button size="sm" className="shrink-0" onClick={openDialog}>
           Confirmar e-mail
         </Button>
         <Button
@@ -106,7 +119,7 @@ function VerificationPrompt({ email }: { email: string }) {
               <DialogTitle>Confirmar e-mail</DialogTitle>
               <DialogDescription>
                 Digite o código de 6 dígitos que enviamos para <strong>{email}</strong>. Ele vale por 30 minutos.
-                Não achou? Veja o spam ou peça um novo código.
+                Não chegou? Veja o spam ou peça um novo código.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-2">

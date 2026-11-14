@@ -6,6 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 import {
   useCreateFinancing,
   useDeleteFinancing,
+  useUpdateFinancing,
   useFinancings,
   useFinancingsSummary,
   usePayFinancingInstallment,
@@ -44,6 +45,14 @@ vi.mock("@/hooks/useInstitutions", () => ({
   useUpdateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
+// A visão familiar é decidida por useDataScope; aqui cada teste escolhe o que é somente leitura.
+const scopeMock = vi.hoisted(() => ({
+  value: { ownerLabel: () => null, isReadOnly: (_id?: string | null) => false, canShare: false } as Record<string, unknown>,
+}));
+vi.mock("@/hooks/useDataScope", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/useDataScope")>("@/hooks/useDataScope");
+  return { ...actual, useDataScope: () => scopeMock.value };
+});
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useFinancings");
 vi.mock("@/hooks/use-toast");
@@ -55,9 +64,11 @@ describe("Financings page — behavior", () => {
   const createMutateAsync = vi.fn();
   const deleteMutateAsync = vi.fn();
   const payMutateAsync = vi.fn();
+  const updateMutateAsync = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
+    scopeMock.value = { ownerLabel: () => null, isReadOnly: () => false, canShare: false };
     vi.mocked(useAuth).mockReturnValue({
       user: { id: "u1", email: "test@test.com" },
       loading: false,
@@ -76,8 +87,12 @@ describe("Financings page — behavior", () => {
             total_amount: 40000,
             outstanding_amount: 30000,
             monthly_payment: 1200,
+            interest_rate: 11.5,
             installments_total: 36,
             installments_paid: 6,
+            start_date: "2026-01-10T00:00:00.000Z",
+            end_date: "2029-01-10T00:00:00.000Z",
+            description: "Carro da família",
             status: "active",
           },
         ],
@@ -100,6 +115,11 @@ describe("Financings page — behavior", () => {
     vi.mocked(useDeleteFinancing).mockReturnValue({
       mutate: vi.fn(),
       mutateAsync: deleteMutateAsync,
+      isPending: false,
+    } as any);
+    vi.mocked(useUpdateFinancing).mockReturnValue({
+      mutate: vi.fn(),
+      mutateAsync: updateMutateAsync,
       isPending: false,
     } as any);
     vi.mocked(usePayFinancingInstallment).mockReturnValue({
@@ -158,5 +178,81 @@ describe("Financings page — behavior", () => {
     await waitFor(() => expect(deleteMutateAsync).toHaveBeenCalledWith("f1"));
     expect(toast).toHaveBeenCalledWith({ title: expect.stringMatching(/Parcela paga/i) });
     expect(toast).toHaveBeenCalledWith({ title: expect.stringMatching(/exclu/i) });
+  });
+
+  it("edita um financiamento: abre com os dados atuais, salva no PUT e não cria outro", async () => {
+    updateMutateAsync.mockResolvedValue({});
+    render(<MemoryRouter><Financings /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Editar Financiamento Carro" }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Editar Financiamento");
+    expect(screen.getByPlaceholderText("Ex: Financiamento Casa")).toHaveValue("Financiamento Carro");
+    expect(screen.getAllByPlaceholderText("0,00")[0]).toHaveValue("40000");
+    expect(screen.getAllByPlaceholderText("0,00")[1]).toHaveValue("30000");
+    expect(screen.getAllByPlaceholderText("0,00")[3]).toHaveValue("11,5");
+    expect(screen.getByPlaceholderText("48")).toHaveValue(36);
+    expect(screen.getByPlaceholderText("Observações")).toHaveValue("Carro da família");
+
+    // Corrige o saldo devedor com vírgula, como a pessoa digitaria.
+    fireEvent.change(screen.getAllByPlaceholderText("0,00")[1], { target: { value: "28.500,75" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar Alterações" }));
+
+    await waitFor(() => expect(updateMutateAsync).toHaveBeenCalled());
+    expect(updateMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "f1",
+        name: "Financiamento Carro",
+        total_amount: 40000,
+        outstanding_amount: 28500.75,
+        monthly_payment: 1200,
+        interest_rate: 11.5,
+        installments_total: 36,
+        installments_paid: 6,
+        start_date: "2026-01-10",
+        end_date: "2029-01-10",
+        description: "Carro da família",
+      }),
+    );
+    expect(createMutateAsync).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith({ title: expect.stringMatching(/atualizado/i) });
+  });
+
+  it("avisa quando a edição falha e mantém o diálogo aberto", async () => {
+    updateMutateAsync.mockRejectedValue(new Error("x"));
+    render(<MemoryRouter><Financings /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Editar Financiamento Carro" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar Alterações" }));
+
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ title: "Erro ao atualizar financiamento", variant: "destructive" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("depois de editar, 'Novo Financiamento' abre vazio (sem herdar os dados da edição)", async () => {
+    render(<MemoryRouter><Financings /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Editar Financiamento Carro" }));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /Novo Financiamento/i }));
+
+    expect(screen.getByRole("dialog")).toHaveTextContent("Novo Financiamento");
+    expect(screen.getByPlaceholderText("Ex: Financiamento Casa")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Criar Financiamento" })).toBeInTheDocument();
+  });
+
+  it("quem só vê (visão familiar) não tem o botão de editar", () => {
+    vi.mocked(useFinancings).mockReturnValue(
+      q({
+        data: [{ id: "f2", userId: "partner", name: "Do parceiro", type: "personal", total_amount: 1, outstanding_amount: 1, monthly_payment: 1, installments_total: 1, installments_paid: 0, start_date: "2026-01-01", status: "active" }],
+        meta: { page: 1, limit: 20, total: 1 },
+      }),
+    );
+    scopeMock.value = { ...scopeMock.value, isReadOnly: (id?: string | null) => id === "partner" };
+    render(<MemoryRouter><Financings /></MemoryRouter>);
+
+    expect(screen.queryByRole("button", { name: /Editar Do parceiro/ })).toBeNull();
   });
 });

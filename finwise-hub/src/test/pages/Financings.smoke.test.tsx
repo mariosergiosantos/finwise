@@ -7,6 +7,7 @@ import {
   useCreateFinancing,
   useUpdateFinancing,
   useDeleteFinancing,
+  useUpdateFinancing,
   usePayFinancingInstallment,
   useFinancingsSummary,
 } from "@/hooks/useFinancings";
@@ -41,6 +42,7 @@ beforeEach(() => {
   vi.mocked(useCreateFinancing).mockReturnValue(m());
   vi.mocked(useUpdateFinancing).mockReturnValue(m());
   vi.mocked(useDeleteFinancing).mockReturnValue(m());
+  vi.mocked(useUpdateFinancing).mockReturnValue(m());
   vi.mocked(usePayFinancingInstallment).mockReturnValue(m());
 });
 

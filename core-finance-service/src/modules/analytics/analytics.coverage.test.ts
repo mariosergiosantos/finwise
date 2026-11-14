@@ -1,8 +1,11 @@
 jest.mock('../../lib/prisma', () => ({
   prisma: {
     transaction: { findMany: jest.fn() },
-    budget: { findMany: jest.fn() },
   },
+}));
+
+jest.mock('../budgets/effective-budgets', () => ({
+  findEffectiveBudgets: jest.fn(),
 }));
 
 jest.mock('../../lib/logger.decorator', () => ({
@@ -10,11 +13,13 @@ jest.mock('../../lib/logger.decorator', () => ({
 }));
 
 import { prisma } from '../../lib/prisma';
+import { findEffectiveBudgets } from '../budgets/effective-budgets';
 import { AnalyticsService } from './analytics.service';
 
 const service = new AnalyticsService();
 const txFindMany = prisma.transaction.findMany as jest.Mock;
-const budgetFindMany = prisma.budget.findMany as jest.Mock;
+// Os orçamentos vigentes (versão por mês) são testados em effective-budgets.test.ts.
+const budgetFindMany = findEffectiveBudgets as jest.Mock;
 
 beforeEach(() => jest.resetAllMocks());
 

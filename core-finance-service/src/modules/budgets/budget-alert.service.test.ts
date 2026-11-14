@@ -1,6 +1,6 @@
 jest.mock('../../lib/prisma', () => ({
   prisma: {
-    budget: { findUnique: jest.fn() },
+    budget: { findFirst: jest.fn() },
     transaction: { findMany: jest.fn() },
   },
 }));
@@ -17,6 +17,7 @@ const service = new BudgetAlertService();
 
 const BUDGET = {
   monthlyLimit: 500,
+  active: true,
   category: { id: 'cat-alim', name: 'Alimentação' },
 };
 
@@ -27,7 +28,7 @@ beforeEach(() => {
 
 describe('BudgetAlertService.checkCreate', () => {
   it('não notifica quando não há orçamento cadastrado para a categoria/mês', async () => {
-    (prisma.budget.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.budget.findFirst as jest.Mock).mockResolvedValue(null);
 
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
@@ -40,7 +41,7 @@ describe('BudgetAlertService.checkCreate', () => {
   });
 
   it('não notifica quando o gasto permanece dentro do limite', async () => {
-    (prisma.budget.findUnique as jest.Mock).mockResolvedValue(BUDGET);
+    (prisma.budget.findFirst as jest.Mock).mockResolvedValue(BUDGET);
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '100' }]);
 
     await service.checkCreate('user-1', {
@@ -54,7 +55,7 @@ describe('BudgetAlertService.checkCreate', () => {
   });
 
   it('notifica quando a transação faz o gasto ultrapassar o limite pela primeira vez', async () => {
-    (prisma.budget.findUnique as jest.Mock).mockResolvedValue(BUDGET);
+    (prisma.budget.findFirst as jest.Mock).mockResolvedValue(BUDGET);
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '450' }]);
 
     await service.checkCreate('user-1', {
@@ -81,7 +82,7 @@ describe('BudgetAlertService.checkCreate', () => {
   });
 
   it('não notifica de novo quando o orçamento já estava estourado antes da transação', async () => {
-    (prisma.budget.findUnique as jest.Mock).mockResolvedValue(BUDGET);
+    (prisma.budget.findFirst as jest.Mock).mockResolvedValue(BUDGET);
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '600' }]);
 
     await service.checkCreate('user-1', {
@@ -102,7 +103,7 @@ describe('BudgetAlertService.checkCreate', () => {
       type: 'income',
     });
 
-    expect(prisma.budget.findUnique).not.toHaveBeenCalled();
+    expect(prisma.budget.findFirst).not.toHaveBeenCalled();
   });
 
   it('ignora transações sem categoria', async () => {
@@ -113,13 +114,13 @@ describe('BudgetAlertService.checkCreate', () => {
       type: 'expense',
     });
 
-    expect(prisma.budget.findUnique).not.toHaveBeenCalled();
+    expect(prisma.budget.findFirst).not.toHaveBeenCalled();
   });
 });
 
 describe('BudgetAlertService.checkUpdate', () => {
   it('exclui a própria transação da soma antes de decidir a transição', async () => {
-    (prisma.budget.findUnique as jest.Mock).mockResolvedValue(BUDGET);
+    (prisma.budget.findFirst as jest.Mock).mockResolvedValue(BUDGET);
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '400' }]);
 
     await service.checkUpdate(
@@ -140,7 +141,7 @@ describe('BudgetAlertService.checkUpdate', () => {
   });
 
   it('não notifica quando a atualização não muda a categoria estourada', async () => {
-    (prisma.budget.findUnique as jest.Mock).mockResolvedValue(BUDGET);
+    (prisma.budget.findFirst as jest.Mock).mockResolvedValue(BUDGET);
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '600' }]);
 
     await service.checkUpdate(
@@ -155,7 +156,7 @@ describe('BudgetAlertService.checkUpdate', () => {
 
 describe('BudgetAlertService.checkBulk', () => {
   it('agrupa linhas da mesma categoria/mês e notifica só uma vez', async () => {
-    (prisma.budget.findUnique as jest.Mock).mockResolvedValue(BUDGET);
+    (prisma.budget.findFirst as jest.Mock).mockResolvedValue(BUDGET);
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '400' }]);
 
     await service.checkBulk('user-1', [
@@ -173,7 +174,7 @@ describe('BudgetAlertService.checkBulk', () => {
   });
 
   it('não notifica quando o total do lote permanece dentro do limite', async () => {
-    (prisma.budget.findUnique as jest.Mock).mockResolvedValue(BUDGET);
+    (prisma.budget.findFirst as jest.Mock).mockResolvedValue(BUDGET);
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '100' }]);
 
     await service.checkBulk('user-1', [
@@ -189,6 +190,47 @@ describe('BudgetAlertService.checkBulk', () => {
       { categoryId: null, billingDate: new Date('2026-05-05'), amount: 60, type: 'expense' },
     ]);
 
-    expect(prisma.budget.findUnique).not.toHaveBeenCalled();
+    expect(prisma.budget.findFirst).not.toHaveBeenCalled();
+  });
+});
+
+describe('BudgetAlertService — orçamento definido em mês anterior', () => {
+  it('o limite de setembro vale em novembro: estourar em novembro notifica', async () => {
+    (prisma.budget.findFirst as jest.Mock).mockResolvedValue({ ...BUDGET, month: 9, year: 2026 });
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '450' }]);
+
+    await service.checkCreate('user-1', {
+      categoryId: 'cat-alim',
+      billingDate: new Date('2026-11-10'),
+      amount: 100,
+      type: 'expense',
+    });
+
+    // Procura a versão vigente (do mesmo mês para trás), não só a linha de novembro.
+    expect(prisma.budget.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        userId: 'user-1',
+        categoryId: 'cat-alim',
+        OR: [{ year: { lt: 2026 } }, { year: 2026, month: { lte: 11 } }],
+      },
+      orderBy: [{ year: 'desc' }, { month: 'desc' }],
+    }));
+    expect(notifyUser).toHaveBeenCalledWith('user-1', expect.objectContaining({
+      templateKey: 'budget-exceeded',
+      idempotencyKey: 'budget-exceeded:user-1:cat-alim:2026-11',
+    }));
+  });
+
+  it('orçamento excluído (versão inativa) não notifica', async () => {
+    (prisma.budget.findFirst as jest.Mock).mockResolvedValue({ ...BUDGET, active: false });
+
+    await service.checkCreate('user-1', {
+      categoryId: 'cat-alim',
+      billingDate: new Date('2026-11-10'),
+      amount: 9999,
+      type: 'expense',
+    });
+
+    expect(notifyUser).not.toHaveBeenCalled();
   });
 });

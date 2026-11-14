@@ -397,6 +397,9 @@ model Budget {
   month        Int
   year         Int
   sharedWithFamily Boolean @default(false) @map("shared_with_family")
+  // Cada linha e uma VERSAO do orcamento da categoria: vale do seu mes em diante, ate existir uma
+  // mais nova. `active = false` marca "excluido a partir deste mes" sem apagar o historico.
+  active       Boolean  @default(true)
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 

@@ -1,10 +1,9 @@
 import { FastifyInstance } from 'fastify';
-import { scopeQuerySchema } from '../../lib/data-scope';
 import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { BudgetController } from './budget.controller';
-import { upsertBudgetSchema } from './budget.schema';
+import { listBudgetsQuerySchema, upsertBudgetSchema } from './budget.schema';
 
 export async function budgetRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
@@ -14,9 +13,9 @@ export async function budgetRoutes(app: FastifyInstance) {
   typedApp.get('/', {
     schema: {
       tags: ['Budgets'],
-      summary: 'Listar orcamentos',
+      summary: 'Listar orcamentos vigentes no mes (padrao: o atual)',
       security: [{ bearerAuth: [] }],
-      querystring: scopeQuerySchema,
+      querystring: listBudgetsQuerySchema,
     },
   }, BudgetController.list);
 

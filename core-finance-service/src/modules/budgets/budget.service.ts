@@ -1,9 +1,9 @@
-import { Prisma } from '@prisma/client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { assertCategoryOwnedBy } from '../../lib/category-ownership';
-import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
+import { asScope, selfScope, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { prisma } from '../../lib/prisma';
+import { findEffectiveBudgets, versionsUpTo } from './effective-budgets';
 
 type BudgetWithCategory = Awaited<ReturnType<typeof prisma.budget.findMany>>[number] & {
   category: { id: string; name: string } | null;
@@ -31,17 +31,27 @@ function mapBudget(budget: BudgetWithCategory): MappedBudget {
   return { ...budget, monthlyLimit: Number(budget.monthlyLimit) };
 }
 
+function currentMonthYear(now = new Date()): { month: number; year: number } {
+  return { month: now.getMonth() + 1, year: now.getFullYear() };
+}
+
 export class BudgetService {
-  async list(userIdOrScope: string | DataScope): Promise<MappedBudget[]> {
-    const budgets = await prisma.budget.findMany({
-      where: ownedScopeWhere(asScope(userIdOrScope)),
-      orderBy: { category: { name: 'asc' } },
-      include: { category: true },
-    });
+  /**
+   * Orcamentos vigentes no mes (padrao: o atual): um por categoria, ja resolvido. O cliente nao
+   * precisa mais escolher entre as linhas de meses diferentes da mesma categoria.
+   */
+  async list(userIdOrScope: string | DataScope, month?: number, year?: number): Promise<MappedBudget[]> {
+    const current = currentMonthYear();
+    const budgets = await findEffectiveBudgets(asScope(userIdOrScope), month ?? current.month, year ?? current.year);
 
     return budgets.map(mapBudget);
   }
 
+  /**
+   * Define o limite da categoria a partir do mes: vale para ele e para os seguintes, ate mudar.
+   * Os meses anteriores guardam o limite que tinham. Editar a categoria que ja tem orcamento nao
+   * consome o limite do plano; so a categoria nova consome.
+   */
   async upsert(
     userId: string,
     data: {
@@ -54,35 +64,23 @@ export class BudgetService {
   ): Promise<MappedBudget | LimitReachedResult> {
     await assertCategoryOwnedBy(userId, [data.categoryId]);
 
-    const now = new Date();
-    const budgetMonth = data.month ?? now.getMonth() + 1;
-    const budgetYear = data.year ?? now.getFullYear();
+    const current = currentMonthYear();
+    const budgetMonth = data.month ?? current.month;
+    const budgetYear = data.year ?? current.year;
 
-    const existing = await prisma.budget.findUnique({
-      where: {
-        userId_categoryId_month_year: {
-          userId,
-          categoryId: data.categoryId,
-          month: budgetMonth,
-          year: budgetYear,
-        },
-      },
-    });
+    const effective = await findEffectiveBudgets(selfScope(userId), budgetMonth, budgetYear);
+    const previous = effective.find((budget) => budget.categoryId === data.categoryId);
 
-    if (!existing) {
+    if (!previous) {
       const budgetLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.BUDGETS_ACTIVE);
 
-      if (budgetLimit !== undefined && budgetLimit !== null) {
-        const currentCount = await prisma.budget.count({ where: { userId } });
-
-        if (currentCount >= budgetLimit) {
-          return {
-            limitReached: true,
-            current: currentCount,
-            limit: budgetLimit,
-            featureKey: FEATURE_KEYS.BUDGETS_ACTIVE,
-          };
-        }
+      if (budgetLimit !== undefined && budgetLimit !== null && effective.length >= budgetLimit) {
+        return {
+          limitReached: true,
+          current: effective.length,
+          limit: budgetLimit,
+          featureKey: FEATURE_KEYS.BUDGETS_ACTIVE,
+        };
       }
     }
 
@@ -97,6 +95,7 @@ export class BudgetService {
       },
       update: {
         monthlyLimit: data.monthlyLimit,
+        active: true,
         ...(data.sharedWithFamily !== undefined ? { sharedWithFamily: data.sharedWithFamily } : {}),
       },
       create: {
@@ -105,7 +104,9 @@ export class BudgetService {
         monthlyLimit: data.monthlyLimit,
         month: budgetMonth,
         year: budgetYear,
-        sharedWithFamily: data.sharedWithFamily ?? false,
+        // Versao nova herda o compartilhamento da anterior: sem isso, editar o limite num mes
+        // novo tornava o orcamento privado sem a pessoa pedir.
+        sharedWithFamily: data.sharedWithFamily ?? previous?.sharedWithFamily ?? false,
       },
       include: { category: true },
     });
@@ -113,16 +114,74 @@ export class BudgetService {
     return mapBudget(budget);
   }
 
+  /**
+   * Exclui o orcamento a partir do mes atual. Os meses passados continuam com o limite que
+   * tinham: se ha versao anterior, a exclusao vira uma versao `active = false` em vez de apagar.
+   */
   async delete(userId: string, id: string): Promise<{ ok: true } | { notFound: true }> {
-    try {
-      await prisma.budget.delete({ where: { id, userId } });
+    const row = await prisma.budget.findFirst({ where: { id, userId } });
+    if (!row) return { notFound: true };
+
+    const current = currentMonthYear();
+    const rowIndex = row.year * 12 + row.month;
+    const currentIndex = current.year * 12 + current.month;
+
+    // Versao futura: some por completo. Mais antiga que o mes atual: ela e a vigente, entao a
+    // exclusao vira uma versao `active = false` no mes atual (abaixo).
+    if (rowIndex > currentIndex) {
+      await prisma.budget.delete({ where: { id: row.id } });
       return { ok: true };
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-        return { notFound: true };
-      }
-      throw error;
     }
+
+    // Do mes atual: se nao ha nada antes dela, nao ha historico a preservar e a linha some.
+    if (rowIndex === currentIndex) {
+      const earlierVersions = await prisma.budget.count({
+        where: { userId, categoryId: row.categoryId, ...versionsUpTo(current.month, current.year), NOT: { id: row.id } },
+      });
+
+      if (earlierVersions === 0) {
+        await prisma.budget.delete({ where: { id: row.id } });
+        return { ok: true };
+      }
+    }
+
+    // Versao antiga que ja foi substituida por outra mais nova nao e mais o orcamento vigente:
+    // nao ha o que excluir (e repetir o pedido nao deve parecer sucesso).
+    if (rowIndex < currentIndex) {
+      const newerVersions = await prisma.budget.count({
+        where: {
+          userId,
+          categoryId: row.categoryId,
+          ...versionsUpTo(current.month, current.year),
+          AND: [{ OR: [{ year: { gt: row.year } }, { year: row.year, month: { gt: row.month } }] }],
+        },
+      });
+
+      if (newerVersions > 0) return { notFound: true };
+    }
+
+    await prisma.budget.upsert({
+      where: {
+        userId_categoryId_month_year: {
+          userId,
+          categoryId: row.categoryId,
+          month: current.month,
+          year: current.year,
+        },
+      },
+      update: { active: false },
+      create: {
+        userId,
+        categoryId: row.categoryId,
+        monthlyLimit: row.monthlyLimit,
+        month: current.month,
+        year: current.year,
+        sharedWithFamily: row.sharedWithFamily,
+        active: false,
+      },
+    });
+
+    return { ok: true };
   }
 }
 

@@ -1,5 +1,4 @@
 import { env } from '../../config/env';
-import { aiServiceClient } from '../../lib/ai-service.client';
 import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { notifyUser } from '../../lib/notify-user';
@@ -7,6 +6,7 @@ import { PluggyClient } from '../../lib/pluggy.client';
 import { WealthServiceClient } from '../../lib/wealth-service.client';
 import { budgetAlertService } from '../budgets/budget-alert.service';
 import { CategoryService } from '../categories/category.service';
+import { transactionCategorizer } from '../categorization/transaction-categorizer';
 import { OpenFinanceCardsService } from './open-finance.cards.service';
 import { OpenFinanceService } from './open-finance.service';
 import { OpenFinanceSyncService } from './open-finance.sync.service';
@@ -39,7 +39,7 @@ function build() {
       gate: billingFeatureGateClient,
       consent: getInternalUserConsent,
       categories: new CategoryService(),
-      ai: aiServiceClient,
+      categorizer: transactionCategorizer,
       budgetAlerts: budgetAlertService,
       notify: notifyUser,
     }),

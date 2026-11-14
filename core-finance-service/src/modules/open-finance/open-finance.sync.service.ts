@@ -1,7 +1,9 @@
 import type { OpenFinanceConnection, Prisma } from '@prisma/client';
+import type { ExistingCategory } from '../../lib/ai-service.client';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
+import { merchantKey } from '../../lib/merchant-key';
 import { prisma } from '../../lib/prisma';
-import type { AiCategorizedResult, AiTransaction, ExistingCategory } from '../../lib/ai-service.client';
+import type { CategorizeOutput, TransactionCategorizer } from '../categorization/transaction-categorizer';
 import type { NotifyUserEvent } from '../../lib/notify-user';
 import type {
   PluggyAccount,
@@ -21,7 +23,8 @@ const RESYNC_OVERLAP_DAYS = 7;
 const STALE_AFTER_MS = 26 * 60 * 60 * 1000;
 const RETENTION_MS = 30 * DAY_MS;
 const RECONCILE_BATCH = 100;
-const MAX_AI_TRANSACTIONS_PER_RUN = 30;
+// O ai-service categoriza em blocos de 40 e ja cobre cache e regras; este teto so limita uma rodada.
+const MAX_AI_TRANSACTIONS_PER_RUN = 200;
 const CONSENT_EXPIRED_CODE = 'CONSENT_EXPIRED';
 const AUTHORIZATION_PENDING_CODE = 'USER_AUTHORIZATION_PENDING';
 /** Coleta ainda rodando na Pluggy: o evento volta ao inbox e e checado de novo. */
@@ -71,10 +74,11 @@ export type SyncDeps = {
     hasFeatureAccess(userId: string, featureKey: string): Promise<boolean>;
   };
   consent(userId: string): Promise<{ openFinance?: boolean } | null>;
-  categories: { findAll(userId: string): Promise<ExistingCategory[]> };
-  ai: {
-    categorize(userId: string, transactions: AiTransaction[], categories: ExistingCategory[]): Promise<AiCategorizedResult[]>;
+  categories: {
+    findAll(userId: string): Promise<ExistingCategory[]>;
+    findAllForCategorization(userId: string): Promise<ExistingCategory[]>;
   };
+  categorizer: Pick<TransactionCategorizer, 'resolveRules' | 'categorize'>;
   budgetAlerts: {
     checkBulk(
       userId: string,
@@ -98,6 +102,13 @@ type LocalAccount = { id: string; userId: string };
 type ExistingRow = Prisma.TransactionGetPayload<object>;
 type UpsertOptions = { firstSync: boolean; billIds?: Map<string, string> };
 type CreatedRow = { id: string; source: PluggyTransaction; mapped: MappedTransaction; categoryId: string | null };
+/** Categoria decidida sem IA: regra do usuario ou categoria do banco (Pluggy). */
+type KnownCategory = {
+  categoryId: string | null;
+  subCategoryId: string | null;
+  categorySource: 'rule' | 'provider';
+  categoryConfidence: number | null;
+};
 
 type EventPayload = {
   accountId?: string;
@@ -209,21 +220,29 @@ export class OpenFinanceSyncService {
     const existing = await this.findExisting(account.id, mapped.map((row) => row.mapped));
     const claimed = new Set<string>();
     const categories = await this.deps.categories.findAll(account.userId);
+    const aiCategories = await this.deps.categories.findAllForCategorization(account.userId);
+    // Regras aprendidas do usuario vencem a categoria do banco.
+    const rules = await this.deps.categorizer.resolveRules(
+      account.userId,
+      mapped.map(({ mapped: row }) => this.toCategorizeInput(row)),
+      aiCategories,
+    );
     const created: CreatedRow[] = [];
 
-    for (const row of mapped) {
+    for (const [index, row] of mapped.entries()) {
       const match = this.findMatch(existing, row.mapped, claimed);
       const billId = options.billIds?.get(row.source.creditCardMetadata?.billId ?? '');
+      const known = this.knownCategory(rules.get(index), row.source, categories);
 
       if (match) {
         claimed.add(match.id);
-        await this.updateExisting(match, row.source, row.mapped, billId, categories);
+        await this.updateExisting(match, row.mapped, billId, known);
       } else {
-        created.push(await this.createNew(account, row.source, row.mapped, billId, categories, options.firstSync));
+        created.push(await this.createNew(account, row.mapped, billId, known, row.source, options.firstSync));
       }
     }
 
-    await this.categorizeWithAi(account.userId, created, categories);
+    await this.categorizeWithAi(account.userId, created, aiCategories);
 
     if (!options.firstSync) {
       await this.alertBudgets(account.userId, created);
@@ -378,46 +397,66 @@ export class OpenFinanceSyncService {
     );
   }
 
+  private toCategorizeInput(row: MappedTransaction) {
+    // O ai-service trabalha em centavos; `amount` aqui e em reais.
+    return { description: row.description, amount: Math.round(row.amount * 100), type: row.type };
+  }
+
+  /** Regra do usuario primeiro; sem ela, a categoria do banco. */
+  private knownCategory(rule: CategorizeOutput | undefined, source: PluggyTransaction, categories: ExistingCategory[]): KnownCategory | null {
+    if (rule?.categoryId) {
+      return { categoryId: rule.categoryId, subCategoryId: rule.subCategoryId ?? null, categorySource: 'rule', categoryConfidence: 1 };
+    }
+
+    const provider = resolvePluggyCategory(source.categoryId, categories);
+    return provider ? { ...provider, categorySource: 'provider', categoryConfidence: null } : null;
+  }
+
   private async updateExisting(
     match: ExistingRow,
-    source: PluggyTransaction,
     row: MappedTransaction,
     billId: string | undefined,
-    categories: ExistingCategory[],
+    known: KnownCategory | null,
   ): Promise<void> {
     // excludedFromTotals so e definido na criacao: depois disso a palavra e do usuario.
     const { excludedFromTotals: _excluded, ...fields } = row;
-    const category = !match.categoryId && !match.categoryLockedAt ? resolvePluggyCategory(source.categoryId, categories) : null;
+    const category = !match.categoryId && !match.categoryLockedAt ? known : null;
 
     await prisma.transaction.update({
       where: { id: match.id },
-      data: { ...fields, ...(billId ? { billId } : {}), ...(category ?? {}) },
+      data: { ...fields, merchantKey: merchantKey(row.description), ...(billId ? { billId } : {}), ...(category ?? {}) },
     });
   }
 
   private async createNew(
     account: LocalAccount,
-    source: PluggyTransaction,
     row: MappedTransaction,
     billId: string | undefined,
-    categories: ExistingCategory[],
+    known: KnownCategory | null,
+    _source: PluggyTransaction,
     firstSync: boolean,
   ): Promise<CreatedRow> {
     // Na primeira sincronizacao nada foi removido ainda, e o historico pode ter milhares de linhas.
     const tombstone = firstSync ? undefined : await this.findTombstone(account.id, row);
     const category = tombstone
-      ? { categoryId: tombstone.categoryId, subCategoryId: tombstone.subCategoryId, categoryLockedAt: tombstone.categoryLockedAt }
-      : resolvePluggyCategory(source.categoryId, categories);
+      ? {
+        categoryId: tombstone.categoryId,
+        subCategoryId: tombstone.subCategoryId,
+        categoryLockedAt: tombstone.categoryLockedAt,
+        // A linha voltou com outro id: a categoria escolhida pelo usuario e restaurada como dele.
+        ...(tombstone.categoryLockedAt ? { categorySource: 'user' as const } : {}),
+      }
+      : known;
 
     const created = await prisma.transaction.create({
-      data: { ...row, ...(category ?? {}), userId: account.userId, accountId: account.id, billId: billId ?? null },
+      data: { ...row, merchantKey: merchantKey(row.description), ...(category ?? {}), userId: account.userId, accountId: account.id, billId: billId ?? null },
     });
 
     if (tombstone) {
       await prisma.openFinanceTombstone.delete({ where: { id: tombstone.id } });
     }
 
-    return { id: created.id, source, mapped: row, categoryId: category?.categoryId ?? null };
+    return { id: created.id, source: _source, mapped: row, categoryId: category?.categoryId ?? null };
   }
 
   private async findTombstone(accountId: string, row: MappedTransaction) {
@@ -435,29 +474,28 @@ export class OpenFinanceSyncService {
     const pending = created.filter((row) => !row.categoryId).slice(0, MAX_AI_TRANSACTIONS_PER_RUN);
     if (pending.length === 0) return;
 
-    if (!(await this.deps.gate.hasFeatureAccess(userId, FEATURE_KEYS.AI_CATEGORIZATION))) return;
-
     try {
-      // O ai-service recusa quem nao consentiu com IA; sem categoria a linha segue valida.
-      const results = await this.deps.ai.categorize(
+      // Gate (ai_categorization) e consentimento sao verificados pelo categorizador e pelo
+      // ai-service; sem categoria a linha segue valida.
+      const results = await this.deps.categorizer.categorize(
         userId,
-        pending.map(({ mapped }) => ({
-          description: mapped.description,
-          amount: mapped.amount,
-          type: mapped.type,
-          date: mapped.transactionDate.toISOString().slice(0, 10),
-        })),
+        pending.map(({ mapped }) => ({ ...this.toCategorizeInput(mapped), date: mapped.transactionDate.toISOString().slice(0, 10) })),
         categories,
       );
 
       for (const [index, result] of results.entries()) {
         const row = pending[index];
-        if (!row || !result.categoryId) continue;
+        if (!row || !result.categoryId || !result.source) continue;
 
         row.categoryId = result.categoryId;
         await prisma.transaction.update({
           where: { id: row.id },
-          data: { categoryId: result.categoryId, subCategoryId: result.subCategoryId ?? null },
+          data: {
+            categoryId: result.categoryId,
+            subCategoryId: result.subCategoryId ?? null,
+            categorySource: result.source,
+            categoryConfidence: result.confidence,
+          },
         });
       }
     } catch (error) {

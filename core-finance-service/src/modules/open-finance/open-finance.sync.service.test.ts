@@ -91,8 +91,14 @@ function buildService(overrides: Record<string, unknown> = {}) {
         features: [{ featureKey: 'open_finance_connections', limit: 3 }],
       }),
     },
-    categories: { findAll: jest.fn().mockResolvedValue(categories) },
-    ai: { categorize: jest.fn().mockResolvedValue([]) },
+    categories: {
+      findAll: jest.fn().mockResolvedValue(categories),
+      findAllForCategorization: jest.fn().mockResolvedValue(categories),
+    },
+    categorizer: {
+      resolveRules: jest.fn().mockResolvedValue(new Map()),
+      categorize: jest.fn().mockResolvedValue([]),
+    },
     budgetAlerts: { checkBulk: jest.fn().mockResolvedValue(undefined) },
     notify: jest.fn().mockResolvedValue(undefined),
     now: () => new Date('2026-11-06T12:00:00.000Z'),
@@ -131,8 +137,47 @@ describe('upsertTransactions', () => {
         externalId: 'tx-1',
         categoryId: 'alimentacao',
         subCategoryId: 'supermercado',
+        categorySource: 'provider',
+        merchantKey: expect.any(String),
       }),
     });
+  });
+
+  it('regra do usuario vence a categoria do banco', async () => {
+    const { service, deps } = buildService();
+    deps.categorizer.resolveRules.mockResolvedValue(new Map([
+      [0, { categoryId: 'regra-cat', subCategoryId: 'regra-sub', categoryName: 'R', confidence: 1, source: 'rule' }],
+    ]));
+
+    await service.upsertTransactions(account, [pluggyTx()], { firstSync: true });
+
+    expect(db.transaction.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        categoryId: 'regra-cat', subCategoryId: 'regra-sub', categorySource: 'rule', categoryConfidence: 1,
+      }),
+    });
+    expect(deps.categorizer.categorize).not.toHaveBeenCalled();
+  });
+
+  it('regra tambem preenche linha existente ainda sem categoria', async () => {
+    const { service, deps } = buildService();
+    deps.categorizer.resolveRules.mockResolvedValue(new Map([
+      [0, { categoryId: 'regra-cat', subCategoryId: null, categoryName: 'R', confidence: 1, source: 'rule' }],
+    ]));
+    db.transaction.findMany.mockResolvedValue([{ id: 'local-1', externalId: 'tx-1', categoryId: null, categoryLockedAt: null }]);
+
+    await service.upsertTransactions(account, [pluggyTx()], { firstSync: false });
+
+    expect(db.transaction.update.mock.calls[0][0].data).toMatchObject({ categoryId: 'regra-cat', categorySource: 'rule' });
+  });
+
+  it('envia o valor em centavos e as categorias visiveis para regras e IA', async () => {
+    const { service, deps } = buildService();
+
+    await service.upsertTransactions(account, [pluggyTx({ amount: -12.5, description: 'Loja X' })], { firstSync: true });
+
+    expect(deps.categorizer.resolveRules.mock.calls[0][1][0]).toMatchObject({ description: 'Loja X', amount: 1250, type: 'expense' });
+    expect(deps.categorizer.resolveRules.mock.calls[0][2]).toBe(categories);
   });
 
   it('webhook repetido atualiza a mesma linha em vez de duplicar', async () => {
@@ -243,7 +288,7 @@ describe('upsertTransactions', () => {
     await service.upsertTransactions(account, [pluggyTx({ id: 'tx-novo' })], { firstSync: false });
 
     expect(db.transaction.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ categoryId: 'escolhida', subCategoryId: 'sub', categoryLockedAt: lockedAt }),
+      data: expect.objectContaining({ categoryId: 'escolhida', subCategoryId: 'sub', categoryLockedAt: lockedAt, categorySource: 'user' }),
     });
     expect(db.openFinanceTombstone.delete).toHaveBeenCalledWith({ where: { id: 'tomb-1' } });
   });
@@ -256,9 +301,11 @@ describe('upsertTransactions', () => {
     expect(db.openFinanceTombstone.findMany).not.toHaveBeenCalled();
   });
 
-  it('usa a IA so para o que ficou sem categoria', async () => {
+  it('usa a IA so para o que ficou sem categoria e grava origem e confianca', async () => {
     const { service, deps } = buildService();
-    deps.ai.categorize.mockResolvedValue([{ description: 'Loja', amount: 10, categoryId: 'alimentacao', subCategoryId: 'supermercado', categoryName: 'A', confidence: 0.9 }]);
+    deps.categorizer.categorize.mockResolvedValue([
+      { categoryId: 'alimentacao', subCategoryId: 'supermercado', categoryName: 'A', confidence: 0.9, source: 'ai' },
+    ]);
 
     await service.upsertTransactions(
       account,
@@ -266,25 +313,35 @@ describe('upsertTransactions', () => {
       { firstSync: false },
     );
 
-    expect(deps.ai.categorize.mock.calls[0][1]).toHaveLength(1);
+    expect(deps.categorizer.categorize.mock.calls[0][1]).toHaveLength(1);
+    expect(deps.categorizer.categorize.mock.calls[0][1][0]).toMatchObject({ description: 'Loja', amount: 1000 });
     expect(db.transaction.update).toHaveBeenCalledWith({
       where: { id: 'local-tx-2' },
-      data: { categoryId: 'alimentacao', subCategoryId: 'supermercado' },
+      data: { categoryId: 'alimentacao', subCategoryId: 'supermercado', categorySource: 'ai', categoryConfidence: 0.9 },
     });
   });
 
-  it('nao chama a IA sem a feature', async () => {
+  it('nao grava categoria quando o categorizador nao devolve origem (sem a feature)', async () => {
     const { service, deps } = buildService();
-    deps.gate.hasFeatureAccess.mockResolvedValue(false);
+    deps.categorizer.categorize.mockResolvedValue([{ categoryName: 'Outros', confidence: 0, source: null }]);
 
     await service.upsertTransactions(account, [pluggyTx({ categoryId: null })], { firstSync: false });
 
-    expect(deps.ai.categorize).not.toHaveBeenCalled();
+    expect(db.transaction.update).not.toHaveBeenCalled();
+  });
+
+  it('nao grava categoria quando a IA nao devolve ids', async () => {
+    const { service, deps } = buildService();
+    deps.categorizer.categorize.mockResolvedValue([{ categoryName: 'Outros', confidence: 0, source: 'ai' }]);
+
+    await service.upsertTransactions(account, [pluggyTx({ categoryId: null })], { firstSync: false });
+
+    expect(db.transaction.update).not.toHaveBeenCalled();
   });
 
   it('segue sem categoria quando a IA falha', async () => {
     const { service, deps } = buildService();
-    deps.ai.categorize.mockRejectedValue(new Error('fora do ar'));
+    deps.categorizer.categorize.mockRejectedValue(new Error('fora do ar'));
 
     await expect(
       service.upsertTransactions(account, [pluggyTx({ categoryId: null })], { firstSync: false }),

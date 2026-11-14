@@ -30,6 +30,18 @@ enum TransactionStatus {
   @@map("transaction_status")
 }
 
+// Quem definiu a categoria da transacao. Base da fila "A revisar" e do aprendizado:
+// user = escolha explicita; rule = regra aprendida do usuario; provider = categoria do banco
+// (Pluggy); ai = sugestao da IA (pode precisar de revisao).
+enum CategorySource {
+  user
+  rule
+  provider
+  ai
+
+  @@map("category_source")
+}
+
 enum AccountType {
   checking
   savings
@@ -103,6 +115,8 @@ model Category {
   children        Category[]             @relation("CategoryChildren")
   transactions    Transaction[]          @relation("TransactionCategory")
   subTransactions Transaction[]          @relation("TransactionSubCategory")
+  rules           CategorizationRule[]   @relation("RuleCategory")
+  subRules        CategorizationRule[]   @relation("RuleSubCategory")
   budgets         Budget[]
   goals           Goal[]
   visibility      UserCategoryVisibility[]
@@ -111,6 +125,28 @@ model Category {
   @@index([parentId])
   @@index([userId])
   @@map("categories")
+}
+
+// Regra aprendida: "este estabelecimento, neste tipo, vai nesta categoria". Criada quando o
+// usuario corrige uma categoria; consultada antes de Pluggy e IA. Escopada por usuario.
+model CategorizationRule {
+  id            String          @id @default(uuid()) @db.Uuid
+  userId        String          @db.Uuid @map("user_id")
+  merchantKey   String          @db.VarChar(120) @map("merchant_key")
+  type          TransactionType
+  categoryId    String          @db.Uuid @map("category_id")
+  subCategoryId String?         @db.Uuid @map("sub_category_id")
+  hits          Int             @default(0)
+  lastAppliedAt DateTime?       @map("last_applied_at")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  category    Category  @relation("RuleCategory", fields: [categoryId], references: [id], onDelete: Cascade)
+  subCategory Category? @relation("RuleSubCategory", fields: [subCategoryId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, merchantKey, type])
+  @@index([userId])
+  @@map("categorization_rules")
 }
 
 model UserCategoryVisibility {
@@ -241,6 +277,11 @@ model Transaction {
   // Movimento entre contas proprias (pagamento de fatura, transferencia, aplicacao):
   // somar em analises contaria o mesmo dinheiro duas vezes.
   excludedFromTotals Boolean        @default(false) @map("excluded_from_totals")
+  // Chave normalizada do estabelecimento (ver lib/merchant-key.ts): une "PAG*PADARIA 01/12" e
+  // "padaria" para aprender a categoria e aplicar a transacoes semelhantes.
+  merchantKey        String?        @db.VarChar(120) @map("merchant_key")
+  categorySource     CategorySource? @map("category_source")
+  categoryConfidence Decimal?       @db.Decimal(5, 4) @map("category_confidence")
 
   importedFile ImportedFile? @relation(fields: [importedFileId], references: [id], onDelete: Cascade)
   bill         CreditCardBill? @relation(fields: [billId], references: [id], onDelete: SetNull)
@@ -252,6 +293,8 @@ model Transaction {
   @@index([userId, billingDate(sort: Desc)])
   @@index([userId, categoryId])
   @@index([userId, subCategoryId])
+  @@index([userId, merchantKey])
+  @@index([userId, categorySource])
   @@index([userId, accountId])
   @@index([accountId, externalProviderId])
   @@index([accountId, fingerprint])

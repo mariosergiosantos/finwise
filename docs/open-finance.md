@@ -53,6 +53,11 @@ worker: item ainda UPDATING/LOGIN_IN_PROGRESS? falha e o backoff reagenda : rel�
 - **Sinal do valor não diz nada.** Receita e despesa vêm de `type`.
 - **Sincronização nunca sobrescreve o usuário:** `categoryLockedAt` protege a categoria, e
   `excludedFromTotals` só é definido na criação.
+- **Ordem de categorização:** regra aprendida do usuário (só Pro/Família) → categoria do banco
+  (`pluggy-category-map.ts`, origem `provider`) → IA (`ai_categorization`, origem `ai`, com a
+  confiança). Até 200 transações por rodada; o que sobrar (limite, IA fora do ar) é retomado a
+  cada 10 minutos por `categorization-maintenance.worker.ts`, por 7 dias. Sugestão da IA com
+  confiança < 0,7 entra na fila "A revisar" da tela de transações.
 - **Dados de terceiros não são persistidos:** `paymentData`, `taxNumber`, `owner` e número completo.
 - **Dinheiro entre contas próprias fica fora dos totais.** Toda consulta nova que some transações
   deve usar `COUNTED_IN_TOTALS`, de `src/lib/account-balance.ts`.

@@ -1,6 +1,6 @@
-import { aiServiceClient } from '../../lib/ai-service.client';
 import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { CategoryService } from '../categories/category.service';
+import { transactionCategorizer } from '../categorization/transaction-categorizer';
 import { InvoiceParserService } from './invoice.parser.service';
 
 export interface ParsedTransaction {
@@ -13,6 +13,8 @@ export interface ParsedTransaction {
   category: string | null | undefined;
   subCategory: string | null | undefined;
   confidence: number;
+  /** `ai`/`rule`: sugestao ainda nao confirmada pelo usuario. */
+  categorySource: 'ai' | 'rule' | null;
   status: 'review';
 }
 
@@ -53,29 +55,36 @@ export class InvoiceService {
       return { noTransactions: true };
     }
 
-    const categoriesToUse = await this.categoryService.findAll(userId);
+    const categoriesToUse = await this.categoryService.findAllForCategorization(userId);
 
-    const transactionsToCategorize = extractedTransactions.map((transaction) => ({
-      description: transaction.rawDescription,
-      amount: transaction.rawAmount,
-      date: transaction.date,
-      type: transaction.type,
-    }));
+    const outputs = await transactionCategorizer.categorize(
+      userId,
+      extractedTransactions.map((transaction) => ({
+        description: transaction.rawDescription,
+        amount: transaction.rawAmount,
+        type: transaction.type,
+        date: transaction.date,
+      })),
+      categoriesToUse,
+    );
 
-    const categorizedResults = await aiServiceClient.categorize(userId, transactionsToCategorize, categoriesToUse);
+    const transactions: ParsedTransaction[] = extractedTransactions.map((transaction, index) => {
+      const result = outputs[index];
 
-    const transactions: ParsedTransaction[] = categorizedResults.map((result) => ({
-      description: result.description,
-      amount: result.amount / 100,
-      date: result.date ?? new Date().toISOString().split('T')[0],
-      type: result.type ?? 'expense',
-      categoryId: result.categoryId ?? null,
-      subCategoryId: result.subCategoryId ?? null,
-      category: result.categoryName,
-      subCategory: result.subCategoryName,
-      confidence: result.confidence,
-      status: 'review',
-    }));
+      return {
+        description: transaction.rawDescription,
+        amount: transaction.rawAmount / 100,
+        date: transaction.date ?? new Date().toISOString().split('T')[0],
+        type: transaction.type ?? 'expense',
+        categoryId: result.categoryId ?? null,
+        subCategoryId: result.subCategoryId ?? null,
+        category: result.categoryName,
+        subCategory: result.subCategoryName,
+        confidence: result.confidence,
+        categorySource: result.source,
+        status: 'review',
+      };
+    });
 
     return { fileName: filename, totalFound: transactions.length, transactions };
   }

@@ -68,6 +68,22 @@ cd notification-service && npm run dev  # :3006
 > com os servicos em container: `./scripts/start-stack.sh --build`. Veja `docs/stack-runtime.md`.
 > O `admin-hub` fala direto com o `admin-service` (`:4001`) e nao depende do gateway.
 
+### Docker nas sessoes de agente (nuvem)
+
+Nas sessoes de agente na nuvem ha **Docker** (Engine + Compose), nao Podman. Os mesmos arquivos
+de compose funcionam com `docker compose -f <arquivo> ...`. Antes de usar:
+
+- O daemon **nao sobe sozinho**: inicie com `nohup dockerd > /tmp/dockerd.log 2>&1 &` e espere
+  `docker info` responder.
+- O Docker Hub anonimo devolve **429**: configure o mirror `mirror.gcr.io` em
+  `/etc/docker/daemon.json` antes de subir o daemon.
+- Os scripts `*/scripts/test-integration-podman.sh` e `scripts/start-stack.sh` chamam `podman`
+  direto; rode os passos equivalentes com `docker compose`.
+- **Nao carregue `.env.integration` com `source`**: o bash remove as aspas do JSON das chaves
+  Ed25519 e os testes falham em `JSON.parse`. Leia as linhas cruas, como o CI faz.
+
+Passo a passo completo em `docs/stack-runtime.md`, secao "Docker nas sessoes de agente".
+
 Apenas na primeira execucao (por servico):
 
 ```bash

@@ -191,6 +191,46 @@ No dev, as verificacoes equivalentes sao:
 
 502 em qualquer rota do gateway significa upstream fora do ar ou fora da rede `finwise_net`.
 
+## Docker nas sessoes de agente
+
+Nas sessoes de agente na nuvem (Claude Code web) o container tem **Docker** (Engine 29 + Compose v5,
+`docker compose`), nao Podman. Os composes do repo funcionam sem mudanca com `docker compose -f`.
+Validado em 2026-11-14 com os testes de integracao do `ai-service` (29/29).
+
+**1. Subir o daemon** (nao inicia sozinho) com o mirror do Docker Hub. Sem o mirror, o pull anonimo
+do Docker Hub responde `429 Too Many Requests`:
+
+```bash
+mkdir -p /etc/docker
+echo '{ "registry-mirrors": ["https://mirror.gcr.io"] }' > /etc/docker/daemon.json
+nohup dockerd > /tmp/dockerd.log 2>&1 &
+until docker info >/dev/null 2>&1; do sleep 1; done
+```
+
+**2. Testes de integracao de um servico** (equivalente a `npm run test:integration`, que chama
+`podman`). Carregue o `.env.integration` lendo as linhas cruas, como o CI faz. `source` remove as
+aspas do JSON de `INTERNAL_JWT_*` e quebra os testes com erro em `JSON.parse`:
+
+```bash
+cd <servico>
+docker compose -f podman-compose.integration.yml up -d --wait
+while IFS= read -r line; do
+  case "$line" in ''|\#*) continue;; esac
+  export "${line%%=*}=${line#*=}"
+done < .env.integration
+npx prisma migrate deploy
+npx jest --config jest.integration.config.js --runInBand
+docker compose -f podman-compose.integration.yml down -v
+```
+
+**3. Stack completa**: `scripts/start-stack.sh` usa `podman`. Rode os mesmos passos com
+`docker compose` (infra em `docker/docker-compose.yml`, depois o `docker-compose.yml` de cada
+servico).
+
+**Limites do container**: processos dentro dos containers nao passam pelo proxy HTTPS da sessao
+nem confiam no CA dele. `docker build` que baixa pacotes pode precisar de `--network host` e do CA
+em `/root/.ccr/ca-bundle.crt`.
+
 ## Podman no Windows (WSL)
 
 - **Maquina:** pode haver mais de uma (`podman machine list`). Use a que existe no WSL

@@ -16,9 +16,9 @@ vi.mock("react-router-dom", async (importOriginal) => {
   };
 });
 
-function renderAuth() {
+function renderAuth(initialEntry = "/auth") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <Auth />
     </MemoryRouter>
   );
@@ -96,6 +96,17 @@ describe("Auth page — sign in", () => {
     await userEvent.click(screen.getByRole("button", { name: /entrar/i }));
 
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/dashboard"));
+  });
+
+  it("quem escolheu um plano na landing cai direto em Configurações > Plano ao entrar", async () => {
+    mockSignIn.mockResolvedValue(undefined);
+    renderAuth("/auth?plan=family");
+
+    await userEvent.type(screen.getByLabelText(/e-mail/i), "user@test.com");
+    await userEvent.type(screen.getByLabelText(/senha/i), "secret");
+    await userEvent.click(screen.getByRole("button", { name: /entrar/i }));
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/settings?tab=plan&plan=family"));
   });
 
   it("links to the password recovery page", () => {
@@ -190,5 +201,33 @@ describe("Auth page — sign up tab", () => {
     });
     expect(typeof payload.termsAcceptedAt).toBe("string");
     expect(new Date(payload.termsAcceptedAt).toString()).not.toBe("Invalid Date");
+  });
+
+  it("quem escolheu o Pro na landing e cria a conta cai direto em Configurações > Plano", async () => {
+    mockSignUp.mockResolvedValue(undefined);
+    renderAuth("/auth?tab=register&plan=pro");
+
+    const emailInputs = screen.getAllByLabelText(/e-mail/i);
+    const passwordInputs = screen.getAllByLabelText(/senha/i);
+    await userEvent.type(emailInputs[emailInputs.length - 1], "new@test.com");
+    await userEvent.type(passwordInputs[passwordInputs.length - 1], "newpass123");
+    await userEvent.click(screen.getByRole("checkbox", { name: /li e aceito/i }));
+    await userEvent.click(screen.getByRole("button", { name: /cadastrar/i }));
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/settings?tab=plan&plan=pro"));
+  });
+
+  it("um plano inválido na URL não desvia ninguém: vai para o painel", async () => {
+    mockSignUp.mockResolvedValue(undefined);
+    renderAuth("/auth?tab=register&plan=//evil.test");
+
+    const emailInputs = screen.getAllByLabelText(/e-mail/i);
+    const passwordInputs = screen.getAllByLabelText(/senha/i);
+    await userEvent.type(emailInputs[emailInputs.length - 1], "new@test.com");
+    await userEvent.type(passwordInputs[passwordInputs.length - 1], "newpass123");
+    await userEvent.click(screen.getByRole("checkbox", { name: /li e aceito/i }));
+    await userEvent.click(screen.getByRole("button", { name: /cadastrar/i }));
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/dashboard"));
   });
 });

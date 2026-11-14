@@ -481,6 +481,7 @@ export class OpenFinanceSyncService {
         userId,
         pending.map(({ mapped }) => ({ ...this.toCategorizeInput(mapped), date: mapped.transactionDate.toISOString().slice(0, 10) })),
         categories,
+        { useRules: false }, // as regras ja foram aplicadas no inicio do lote
       );
 
       for (const [index, result] of results.entries()) {
@@ -488,8 +489,9 @@ export class OpenFinanceSyncService {
         if (!row || !result.categoryId || !result.source) continue;
 
         row.categoryId = result.categoryId;
-        await prisma.transaction.update({
-          where: { id: row.id },
+        // Condicional: a IA pode demorar, e se o usuario categorizou nesse meio tempo a escolha dele vence.
+        await prisma.transaction.updateMany({
+          where: { id: row.id, categoryId: null, categoryLockedAt: null },
           data: {
             categoryId: result.categoryId,
             subCategoryId: result.subCategoryId ?? null,

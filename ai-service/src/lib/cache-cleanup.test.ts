@@ -34,6 +34,15 @@ it('agenda uma execução por dia e não duplica o timer', async () => {
   startCacheCleanup();
 
   await jest.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+  // Uma do boot (5 min) e uma do primeiro intervalo (24h).
+  expect(cleanup).toHaveBeenCalledTimes(2);
+});
+
+it('roda também logo após o boot, sem esperar 24h', async () => {
+  cleanup.mockResolvedValue(0);
+  startCacheCleanup();
+
+  await jest.advanceTimersByTimeAsync(5 * 60 * 1000);
   expect(cleanup).toHaveBeenCalledTimes(1);
 });
 

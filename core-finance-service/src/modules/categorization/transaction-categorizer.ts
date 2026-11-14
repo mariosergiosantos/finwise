@@ -25,7 +25,7 @@ export interface CategorizeOutput {
 
 type Deps = {
   rules: Pick<CategorizationRuleService, 'resolveMany' | 'touch' | 'upsert'>;
-  ai: { categorize(userId: string, transactions: AiTransaction[], categories: AiCategory[]): Promise<Array<{ categoryId?: string; subCategoryId?: string; categoryName: string; subCategoryName?: string; confidence: number }>> };
+  ai: { categorize(userId: string, transactions: AiTransaction[], categories: AiCategory[]): Promise<Array<{ categoryId?: string; subCategoryId?: string; categoryName: string; subCategoryName?: string; confidence: number; source?: string }>> };
   gate: { hasFeatureAccess(userId: string, featureKey: string): Promise<boolean> };
 };
 
@@ -55,8 +55,13 @@ export class TransactionCategorizer {
 
   /** Regras aplicaveis, por indice. So considera categorias que o usuario ainda enxerga. */
   async resolveRules(userId: string, items: CategorizeInput[], categories: AiCategory[]): Promise<Map<number, CategorizeOutput>> {
+    if (items.length === 0 || !(await this.hasAccess(userId))) return new Map();
+    return this.applyRules(userId, items, categories);
+  }
+
+  /** Sem checar o recurso: quem chama ja checou (uma consulta ao billing por lote, nao varias). */
+  private async applyRules(userId: string, items: CategorizeInput[], categories: AiCategory[]): Promise<Map<number, CategorizeOutput>> {
     const hits = new Map<number, CategorizeOutput>();
-    if (items.length === 0 || !(await this.hasAccess(userId))) return hits;
 
     const keys = items.map((item) => merchantKey(item.description));
     const rules = await this.deps.rules.resolveMany(
@@ -89,13 +94,23 @@ export class TransactionCategorizer {
     return hits;
   }
 
-  /** Resultado alinhado a `items`. Nunca lanca: falha da IA vira "Outros" com confianca 0. */
-  async categorize(userId: string, items: CategorizeInput[], categories: AiCategory[]): Promise<CategorizeOutput[]> {
+  /**
+   * Resultado alinhado a `items`. Nunca lanca: falha da IA vira "Outros" com confianca 0.
+   * `useRules: false` quando as regras ja foram aplicadas antes (Open Finance).
+   */
+  async categorize(
+    userId: string,
+    items: CategorizeInput[],
+    categories: AiCategory[],
+    options: { useRules?: boolean } = {},
+  ): Promise<CategorizeOutput[]> {
     if (items.length === 0) return [];
     if (!(await this.hasAccess(userId))) return items.map(NOT_CATEGORIZED);
 
     const outputs: Array<CategorizeOutput | undefined> = items.map(() => undefined);
-    for (const [index, hit] of await this.resolveRules(userId, items, categories)) outputs[index] = hit;
+    if (options.useRules !== false) {
+      for (const [index, hit] of await this.applyRules(userId, items, categories)) outputs[index] = hit;
+    }
 
     const pendingIndexes = outputs.flatMap((output, i) => (output ? [] : [i]));
     if (pendingIndexes.length > 0) {
@@ -112,10 +127,14 @@ export class TransactionCategorizer {
 
       pendingIndexes.forEach((itemIndex, i) => {
         const result = results[i];
+        // "Outros" de fallback (IA fora, prazo, resposta invalida) nao e uma categoria decidida:
+        // sem ids, quem persiste so por id deixa a linha para uma nova tentativa, e o importador
+        // ainda resolve o par pelo nome.
+        const decided = result && result.source !== 'fallback';
         outputs[itemIndex] = result
           ? {
-            categoryId: result.categoryId,
-            subCategoryId: result.subCategoryId,
+            categoryId: decided ? result.categoryId : undefined,
+            subCategoryId: decided ? result.subCategoryId : undefined,
             categoryName: result.categoryName,
             subCategoryName: result.subCategoryName,
             confidence: result.confidence,
@@ -133,16 +152,27 @@ export class TransactionCategorizer {
     userId: string,
     input: { description: string; type: TransactionType; categoryId: string; subCategoryId: string | null },
   ): Promise<{ merchantKey: string } | null> {
-    const key = merchantKey(input.description);
-    if (!key || !(await this.hasAccess(userId))) return null;
+    return (await this.learnMany(userId, [input]))[0] ?? null;
+  }
 
-    await this.deps.rules.upsert(userId, {
+  /** Varias correcoes com uma unica checagem do recurso. Devolve so as que viraram regra. */
+  async learnMany(
+    userId: string,
+    inputs: Array<{ description: string; type: TransactionType; categoryId: string; subCategoryId: string | null }>,
+  ): Promise<Array<{ merchantKey: string }>> {
+    const usable = inputs.flatMap((input) => {
+      const key = merchantKey(input.description);
+      return key ? [{ key, input }] : [];
+    });
+    if (usable.length === 0 || !(await this.hasAccess(userId))) return [];
+
+    await Promise.all(usable.map(({ key, input }) => this.deps.rules.upsert(userId, {
       merchantKey: key,
       type: input.type,
       categoryId: input.categoryId,
       subCategoryId: input.subCategoryId,
-    });
-    return { merchantKey: key };
+    })));
+    return usable.map(({ key }) => ({ merchantKey: key }));
   }
 }
 

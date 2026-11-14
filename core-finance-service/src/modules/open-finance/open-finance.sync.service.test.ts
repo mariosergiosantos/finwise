@@ -21,6 +21,7 @@ jest.mock('../../lib/prisma', () => ({
       findMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
       deleteMany: jest.fn(),
     },
   },
@@ -315,8 +316,10 @@ describe('upsertTransactions', () => {
 
     expect(deps.categorizer.categorize.mock.calls[0][1]).toHaveLength(1);
     expect(deps.categorizer.categorize.mock.calls[0][1][0]).toMatchObject({ description: 'Loja', amount: 1000 });
-    expect(db.transaction.update).toHaveBeenCalledWith({
-      where: { id: 'local-tx-2' },
+    expect(deps.categorizer.categorize.mock.calls[0][3]).toEqual({ useRules: false });
+    // Condicional: nao sobrescreve categoria escolhida pelo usuario durante a chamada da IA.
+    expect(db.transaction.updateMany).toHaveBeenCalledWith({
+      where: { id: 'local-tx-2', categoryId: null, categoryLockedAt: null },
       data: { categoryId: 'alimentacao', subCategoryId: 'supermercado', categorySource: 'ai', categoryConfidence: 0.9 },
     });
   });
@@ -327,7 +330,7 @@ describe('upsertTransactions', () => {
 
     await service.upsertTransactions(account, [pluggyTx({ categoryId: null })], { firstSync: false });
 
-    expect(db.transaction.update).not.toHaveBeenCalled();
+    expect(db.transaction.updateMany).not.toHaveBeenCalled();
   });
 
   it('nao grava categoria quando a IA nao devolve ids', async () => {
@@ -336,7 +339,7 @@ describe('upsertTransactions', () => {
 
     await service.upsertTransactions(account, [pluggyTx({ categoryId: null })], { firstSync: false });
 
-    expect(db.transaction.update).not.toHaveBeenCalled();
+    expect(db.transaction.updateMany).not.toHaveBeenCalled();
   });
 
   it('segue sem categoria quando a IA falha', async () => {

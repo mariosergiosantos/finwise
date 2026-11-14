@@ -64,7 +64,7 @@ const batchItemSchema = z.object({
   c: z.union([z.string(), z.number()]).transform(String),
   conf: z.number().catch(0).transform((value) => Math.min(1, Math.max(0, value))),
 });
-const batchResponseSchema = z.array(batchItemSchema);
+type BatchItem = z.infer<typeof batchItemSchema>;
 
 const extractedTransactionsSchema = z.array(z.object({
   description: z.string().min(1),
@@ -213,18 +213,26 @@ ${rows.join('\n')}`;
 
   // ─── IA em blocos ─────────────────────────────────────────────────────────
 
-  private parseBatchResponse(responseText: string): z.infer<typeof batchResponseSchema> {
+  /** Item malformado e descartado (vira "Outros"); so a resposta sem array valido derruba o bloco. */
+  private parseBatchResponse(responseText: string): BatchItem[] {
     const start = responseText.indexOf('[');
     const end = responseText.lastIndexOf(']');
     if (start === -1 || end === -1) throw new Error('Resposta da IA sem array JSON.');
 
-    return batchResponseSchema.parse(JSON.parse(responseText.substring(start, end + 1)));
+    const raw: unknown = JSON.parse(responseText.substring(start, end + 1));
+    if (!Array.isArray(raw)) throw new Error('Resposta da IA nao e um array.');
+
+    return raw.flatMap((item) => {
+      const parsed = batchItemSchema.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    });
   }
 
   /** Categoriza um bloco. Itens que a IA nao devolveu (ou devolveu invalidos) ficam fora do mapa. */
   private async categorizeChunk(
     chunk: Group[],
     table: CategoryCodeTable,
+    deadline: number,
   ): Promise<Map<number, CategorizationResult> | null> {
     const prompt = this.buildBatchPrompt(
       chunk.map((group, i) => ({
@@ -237,8 +245,13 @@ ${rows.join('\n')}`;
     );
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS_PER_CHUNK; attempt++) {
+      if (Date.now() >= deadline) return null;
+
       try {
-        const { text, provider, durationMs } = await aiAdapter.generate(prompt, { format: 'json', temperature: 0 });
+        const { text, provider, durationMs } = await this.withDeadline(
+          aiAdapter.generate(prompt, { format: 'json', temperature: 0 }),
+          deadline,
+        );
         const parsed = this.parseBatchResponse(text);
         logger.info({ provider, durationMs, count: chunk.length, attempt }, 'Chunk categorizado pela IA');
 
@@ -269,6 +282,16 @@ ${rows.join('\n')}`;
     return null;
   }
 
+  /** Rejeita quando o prazo da requisicao acaba; a chamada ao provedor segue sozinha em segundo plano. */
+  private withDeadline<T>(promise: Promise<T>, deadline: number): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Prazo da categorizacao esgotado.')), Math.max(0, deadline - Date.now()));
+    });
+
+    return Promise.race([promise, expired]).finally(() => clearTimeout(timer));
+  }
+
   private async runWithConcurrency<T>(tasks: Array<() => Promise<T>>, limit: number): Promise<T[]> {
     const results: T[] = new Array(tasks.length);
     let next = 0;
@@ -296,6 +319,7 @@ ${rows.join('\n')}`;
     categories: ExistingCategory[],
   ): Promise<CategorizedResult[]> {
     const startTime = performance.now();
+    const deadline = Date.now() + env.AI_CATEGORIZATION_DEADLINE_MS;
     const maps = this.buildCategoryMaps(categories);
 
     const typeOf = (t: ExtractedTransaction): TransactionType => t.type || (t.amount >= 0 ? 'income' : 'expense');
@@ -361,7 +385,7 @@ ${rows.join('\n')}`;
       }
 
       const chunkResults = await this.runWithConcurrency(
-        chunks.map((chunk) => () => this.categorizeChunk(chunk, table)),
+        chunks.map((chunk) => () => this.categorizeChunk(chunk, table, deadline)),
         env.AI_CATEGORIZATION_CONCURRENCY,
       );
 

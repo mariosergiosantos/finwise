@@ -45,7 +45,7 @@ export class CategorizationRuleService {
     });
   }
 
-  /** Semelhantes que mudariam: mesmo estabelecimento e tipo, nao definidos pelo usuario, e com outra categoria. */
+  /** Semelhantes que mudariam: mesmo estabelecimento e tipo, com outra categoria e nao escolhidos pelo usuario. */
   private similarWhere(userId: string, merchantKey: string, type: TransactionType, excludeId: string, target: SimilarTarget): Prisma.TransactionWhereInput {
     const differs: Prisma.TransactionWhereInput[] = [{ categoryId: null }, { categoryId: { not: target.categoryId } }];
     if (target.subCategoryId) differs.push({ subCategoryId: null }, { subCategoryId: { not: target.subCategoryId } });
@@ -56,7 +56,12 @@ export class CategorizationRuleService {
       type,
       id: { not: excludeId },
       OR: differs,
-      AND: [{ OR: [{ categorySource: null }, { categorySource: { not: 'user' } }] }],
+      AND: [
+        // Nunca sobrescreve o que o usuario definiu: origem `user`, trava de categoria (conectadas)
+        // e lancamentos manuais anteriores a esta feature (origem nula, mas escolhidos por ele).
+        { categoryLockedAt: null },
+        { OR: [{ categorySource: { in: ['ai', 'rule', 'provider'] } }, { categorySource: null, source: 'open_finance' }] },
+      ],
     };
   }
 

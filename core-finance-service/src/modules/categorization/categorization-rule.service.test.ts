@@ -78,7 +78,11 @@ describe('semelhantes', () => {
     expect(where.OR).toEqual([
       { categoryId: null }, { categoryId: { not: 'c' } }, { subCategoryId: null }, { subCategoryId: { not: 's' } },
     ]);
-    expect(where.AND).toEqual([{ OR: [{ categorySource: null }, { categorySource: { not: 'user' } }] }]);
+    // Protege o que o usuario definiu: origem user, trava de categoria e manuais anteriores a feature.
+    expect(where.AND).toEqual([
+      { categoryLockedAt: null },
+      { OR: [{ categorySource: { in: ['ai', 'rule', 'provider'] } }, { categorySource: null, source: 'open_finance' }] },
+    ]);
   });
 
   it('sem subcategoria alvo não compara subcategoria', async () => {

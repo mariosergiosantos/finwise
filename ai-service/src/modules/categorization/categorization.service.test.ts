@@ -262,6 +262,71 @@ describe('categorizeTransactionsBatch', () => {
     expect(results.map((r) => r.confidence)).toEqual([1, 0]);
   });
 
+  it('item malformado na resposta é descartado sem perder os demais do bloco', async () => {
+    generate.mockResolvedValue({
+      text: '[{"i":0,"c":"1.1","conf":0.9},{"i":1,"c":null,"conf":0.9},{"foo":1},{"i":-3,"c":"1.2","conf":0.9}]',
+      provider: 'gemini',
+      durationMs: 1,
+    });
+
+    const results = await service.categorizeTransactionsBatch(
+      [{ description: 'AAA', amount: 1, type: 'expense' }, { description: 'BBB', amount: 1, type: 'expense' }],
+      USER,
+      categories,
+    );
+
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(results.map((r) => r.source)).toEqual(['ai_generated', 'fallback']);
+  });
+
+  it('array sem nenhum item válido devolve tudo como Outros', async () => {
+    generate.mockResolvedValue({ text: '[1]', provider: 'gemini', durationMs: 1 });
+
+    const [result] = await service.categorizeTransactionsBatch(
+      [{ description: 'AAA', amount: 1, type: 'expense' }], USER, categories,
+    );
+
+    expect(result.source).toBe('fallback');
+  });
+
+  it('passou do prazo da requisição: blocos pendentes viram Outros sem esperar o provedor', async () => {
+    const original = env.AI_CATEGORIZATION_DEADLINE_MS;
+    (env as { AI_CATEGORIZATION_DEADLINE_MS: number }).AI_CATEGORIZATION_DEADLINE_MS = 20;
+    generate.mockImplementation(() => new Promise(() => undefined));
+
+    try {
+      const started = Date.now();
+      const [result] = await service.categorizeTransactionsBatch(
+        [{ description: 'AAA', amount: 1, type: 'expense' }], USER, categories,
+      );
+
+      expect(Date.now() - started).toBeLessThan(1000);
+      expect(result).toMatchObject({ source: 'fallback', confidence: 0 });
+      expect(saveMany).not.toHaveBeenCalled();
+    } finally {
+      (env as { AI_CATEGORIZATION_DEADLINE_MS: number }).AI_CATEGORIZATION_DEADLINE_MS = original;
+    }
+  });
+
+  it('prazo já esgotado não chama a IA', async () => {
+    const original = env.AI_CATEGORIZATION_DEADLINE_MS;
+    (env as { AI_CATEGORIZATION_DEADLINE_MS: number }).AI_CATEGORIZATION_DEADLINE_MS = 0;
+    const chunkSize = env.AI_CATEGORIZATION_CHUNK_SIZE;
+    (env as { AI_CATEGORIZATION_CHUNK_SIZE: number }).AI_CATEGORIZATION_CHUNK_SIZE = 1;
+
+    try {
+      const results = await service.categorizeTransactionsBatch(
+        [{ description: 'AAA', amount: 1, type: 'expense' }, { description: 'BBB', amount: 1, type: 'expense' }], USER, categories,
+      );
+
+      expect(generate).not.toHaveBeenCalled();
+      expect(results.map((r) => r.source)).toEqual(['fallback', 'fallback']);
+    } finally {
+      (env as { AI_CATEGORIZATION_DEADLINE_MS: number }).AI_CATEGORIZATION_DEADLINE_MS = original;
+      (env as { AI_CATEGORIZATION_CHUNK_SIZE: number }).AI_CATEGORIZATION_CHUNK_SIZE = chunkSize;
+    }
+  });
+
   it('tenta o bloco de novo quando a primeira resposta é inválida', async () => {
     generate
       .mockResolvedValueOnce({ text: 'desculpe, não sei', provider: 'gemini', durationMs: 1 })

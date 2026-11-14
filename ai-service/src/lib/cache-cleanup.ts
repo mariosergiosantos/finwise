@@ -5,7 +5,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const RETENTION_DAYS = 180;
 const logger = createServiceLogger('cache-cleanup');
 
+/** Primeira limpeza logo apos o boot: deploys mais frequentes que 24h nunca chegariam ao intervalo. */
+const STARTUP_DELAY_MS = 5 * 60 * 1000;
+
 let timer: ReturnType<typeof setInterval> | undefined;
+let startupTimer: ReturnType<typeof setTimeout> | undefined;
 
 export async function runCacheCleanup(): Promise<number> {
   try {
@@ -18,14 +22,18 @@ export async function runCacheCleanup(): Promise<number> {
   }
 }
 
-/** `cleanup()` existia sem agendador: o cache so crescia. Roda uma vez por dia. */
+/** `cleanup()` existia sem agendador: o cache so crescia. Roda no boot (com atraso) e depois a cada dia. */
 export function startCacheCleanup(): void {
   if (timer) return;
   timer = setInterval(() => void runCacheCleanup(), DAY_MS);
   timer.unref();
+  startupTimer = setTimeout(() => void runCacheCleanup(), STARTUP_DELAY_MS);
+  startupTimer.unref();
 }
 
 export function stopCacheCleanup(): void {
   if (timer) clearInterval(timer);
+  if (startupTimer) clearTimeout(startupTimer);
   timer = undefined;
+  startupTimer = undefined;
 }

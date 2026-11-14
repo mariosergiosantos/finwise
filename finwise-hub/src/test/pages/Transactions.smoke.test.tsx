@@ -241,6 +241,15 @@ describe("Transactions page — fila A revisar e aprendizado", () => {
       return { apply };
     }
 
+    it("só reenvia a categoria quando ela mudou (editar o valor não confirma sugestão nem cria regra)", async () => {
+      await editAndSave(0);
+
+      const sent = vi.mocked(useUpdateTransaction).mock.results[0].value.mutateAsync.mock.calls[0][0];
+      expect(sent).not.toHaveProperty("categoryId");
+      expect(sent).not.toHaveProperty("subCategoryId");
+      expect(sent).toMatchObject({ id: "t1", description: "Supermercado" });
+    });
+
     it("oferece aplicar às parecidas e aplica ao confirmar", async () => {
       const { apply } = await editAndSave(2);
 

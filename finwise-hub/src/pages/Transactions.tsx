@@ -132,16 +132,22 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
       const catObj = cats.find(c => c.id === category);
       const subCatObj = cats.find(c => c.id === subCategory);
       const transactionId = transaction!.id;
+      const categoryChanged = category !== (transaction!.categoryId || transaction!.category)
+        || subCategory !== (transaction!.subCategoryId || transaction!.subCategory || '');
       const result = await updateTx.mutateAsync({
         id: transactionId,
         ...(connected ? { excludedFromTotals } : {}),
         description: desc,
         amount: parseFloat(amount.replace(',', '.')),
         type,
-        categoryId: category,
-        category: catObj?.name || category,
-        subCategoryId: subCategory || undefined,
-        subCategory: subCatObj?.name || subCategory || null,
+        // So reenvia a categoria se ela mudou: editar valor ou data nao pode virar "confirmacao"
+        // de uma sugestao da IA nem criar regra para o estabelecimento.
+        ...(categoryChanged ? {
+          categoryId: category,
+          category: catObj?.name || category,
+          subCategoryId: subCategory || undefined,
+          subCategory: subCatObj?.name || subCategory || null,
+        } : {}),
         transactionDate: date,
         billingDate: date,
         accountId: accountId || null,
@@ -209,7 +215,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
           </div>
           <div>
             <Label>Categoria *</Label>
-            <Select value={category} onValueChange={v => { setCategory(v); setSubCategory(''); }}>
+            <Select value={category} onValueChange={v => { if (!v || v === category) return; setCategory(v); setSubCategory(''); }}>
               <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {cats.filter(c => !c.parentId).map(c => (
@@ -220,7 +226,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
           </div>
           <div>
             <Label>Subcategoria</Label>
-            <Select value={subCategory} onValueChange={setSubCategory}>
+            <Select value={subCategory} onValueChange={v => { if (v) setSubCategory(v); }}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
                 {cats

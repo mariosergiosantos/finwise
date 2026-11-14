@@ -430,10 +430,14 @@ export class TransactionService {
 
       // Escolha igual a sugestao: mantem a origem (ai/rule) e a confianca. Diferente: correcao do
       // usuario, que alem de gravar a origem `user` vira regra para o estabelecimento.
-      const hadSuggestion = Boolean(transaction.categorySource);
+      // Sugestao sem categoria (IA fora do ar: "Outros" sem id) nao e uma sugestao real: a origem
+      // e a confianca baixa ficam, a linha segue em "A revisar" e nada e aprendido.
+      const hadSuggestion = Boolean(transaction.categorySource && transaction.suggestedCategoryId);
       const acceptedSuggestion = hadSuggestion
         && transaction.suggestedCategoryId === categoryFields.categoryId
         && (transaction.suggestedSubCategoryId ?? null) === categoryFields.subCategoryId;
+      const emptySuggestion = Boolean(transaction.categorySource) && !transaction.suggestedCategoryId;
+      const keepsSuggestion = acceptedSuggestion || emptySuggestion;
 
       if (hadSuggestion && !acceptedSuggestion) {
         corrections.push({
@@ -457,8 +461,8 @@ export class TransactionService {
         accountId: transaction.accountId,
         importedFileId: importedFileId || transaction.importedFileId,
         merchantKey: merchantKey(transaction.description),
-        categorySource: acceptedSuggestion ? transaction.categorySource : 'user',
-        categoryConfidence: acceptedSuggestion ? transaction.categoryConfidence ?? null : null,
+        categorySource: keepsSuggestion ? transaction.categorySource : 'user',
+        categoryConfidence: keepsSuggestion ? transaction.categoryConfidence ?? null : null,
       });
     }
 
@@ -582,10 +586,11 @@ export class TransactionService {
     // Mesma chave e tipo no lote: vale a ultima escolha.
     const latest = new Map(corrections.map((item) => [`${item.type}|${merchantKey(item.description)}`, item]));
 
-    await Promise.all([...latest.values()].map((item) =>
-      transactionCategorizer.learn(userId, item).catch((error: unknown) => {
-        console.warn('[Transactions] aprendizado de categoria falhou:', error instanceof Error ? error.message : error);
-      })));
+    try {
+      await transactionCategorizer.learnMany(userId, [...latest.values()]);
+    } catch (error) {
+      console.warn('[Transactions] aprendizado de categoria falhou:', error instanceof Error ? error.message : error);
+    }
   }
 
   /** Aplica a categoria da transacao `id` as outras do mesmo estabelecimento (exceto as definidas pelo usuario). */

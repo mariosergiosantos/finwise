@@ -130,10 +130,68 @@ describe('categorize', () => {
     ]);
   });
 
+  it('consulta o recurso uma única vez por lote', async () => {
+    const { categorizer, deps } = build({ ai: jest.fn().mockResolvedValue([{ categoryName: 'X', confidence: 0.5 }]) });
+    await categorizer.categorize('u1', [padaria], categories);
+    expect(deps.gate.hasFeatureAccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('useRules: false pula as regras (já aplicadas antes)', async () => {
+    const ai = jest.fn().mockResolvedValue([{ categoryId: 'c', categoryName: 'C', confidence: 0.8 }]);
+    const { categorizer, deps } = build({ rules: new Map([['expense|padaria', rule]]), ai });
+
+    const result = await categorizer.categorize('u1', [padaria], categories, { useRules: false });
+
+    expect(deps.rules.resolveMany).not.toHaveBeenCalled();
+    expect(result[0]).toMatchObject({ source: 'ai', categoryId: 'c' });
+  });
+
+  it('"Outros" de fallback do ai-service chega sem ids (não é categoria decidida)', async () => {
+    const ai = jest.fn().mockResolvedValue([
+      { categoryId: 'cat-outros', subCategoryId: 'so', categoryName: 'Outros', subCategoryName: 'Outros/Não Classificado', confidence: 0, source: 'fallback' },
+    ]);
+    const { categorizer } = build({ ai });
+
+    expect((await categorizer.categorize('u1', [padaria], categories))[0]).toEqual({
+      categoryId: undefined, subCategoryId: undefined,
+      categoryName: 'Outros', subCategoryName: 'Outros/Não Classificado', confidence: 0, source: 'ai',
+    });
+  });
+
+  it('"Outros" de baixa confiança que a IA realmente escolheu mantém os ids', async () => {
+    const ai = jest.fn().mockResolvedValue([
+      { categoryId: 'cat-outros', subCategoryId: 'so', categoryName: 'Outros', confidence: 0.3, source: 'ai_generated' },
+    ]);
+    const { categorizer } = build({ ai });
+
+    expect((await categorizer.categorize('u1', [padaria], categories))[0]).toMatchObject({ categoryId: 'cat-outros', confidence: 0.3 });
+  });
+
   it('tudo resolvido por regra não chama a IA', async () => {
     const { categorizer, deps } = build({ rules: new Map([['expense|padaria', rule]]) });
     await categorizer.categorize('u1', [padaria], categories);
     expect(deps.ai.categorize).not.toHaveBeenCalled();
+  });
+});
+
+describe('learnMany', () => {
+  const a = { description: 'PAG*PADARIA 03/12', type: 'expense' as const, categoryId: 'cat-alim', subCategoryId: 'sub-padaria' };
+  const b = { description: 'Farmácia Central', type: 'expense' as const, categoryId: 'c2', subCategoryId: null };
+
+  it('uma checagem do recurso para todas as correções do lote', async () => {
+    const { categorizer, deps } = build();
+
+    expect(await categorizer.learnMany('u1', [a, b, { ...a, description: '12/05' }])).toEqual([
+      { merchantKey: 'padaria' }, { merchantKey: 'farmacia central' },
+    ]);
+    expect(deps.gate.hasFeatureAccess).toHaveBeenCalledTimes(1);
+    expect(deps.rules.upsert).toHaveBeenCalledTimes(2);
+  });
+
+  it('lista sem nada aproveitável nem consulta o recurso', async () => {
+    const { categorizer, deps } = build();
+    expect(await categorizer.learnMany('u1', [{ ...a, description: '12/05' }])).toEqual([]);
+    expect(deps.gate.hasFeatureAccess).not.toHaveBeenCalled();
   });
 });
 

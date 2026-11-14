@@ -60,7 +60,7 @@ jest.mock('../../lib/ai-service.client', () => ({
 }));
 
 jest.mock('../categorization/transaction-categorizer', () => ({
-  transactionCategorizer: { categorize: jest.fn(), learn: jest.fn() },
+  transactionCategorizer: { categorize: jest.fn(), learn: jest.fn(), learnMany: jest.fn() },
 }));
 
 jest.mock('../categorization/categorization-rule.service', () => ({
@@ -80,6 +80,7 @@ const extractText = FileParser.extractTextFromBuffer as jest.Mock;
 const aiExtract = aiServiceClient.extractTransactions as jest.Mock;
 const categorize = transactionCategorizer.categorize as jest.Mock;
 const learn = transactionCategorizer.learn as jest.Mock;
+const learnMany = transactionCategorizer.learnMany as jest.Mock;
 const countSimilar = categorizationRuleService.countSimilar as jest.Mock;
 const applyToSimilar = categorizationRuleService.applyToSimilar as jest.Mock;
 
@@ -640,7 +641,7 @@ describe('TransactionService - aprendizado de categoria', () => {
     beforeEach(() => {
       getFeatureLimit.mockResolvedValue(null);
       (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 1 });
-      learn.mockResolvedValue({ merchantKey: 'x' });
+      learnMany.mockResolvedValue([{ merchantKey: 'x' }]);
     });
 
     const rows = () => (prisma.transaction.createMany as jest.Mock).mock.calls[0][0].data;
@@ -649,7 +650,7 @@ describe('TransactionService - aprendizado de categoria', () => {
       await service.bulk('user-1', [tx] as any);
 
       expect(rows()[0]).toMatchObject({ categorySource: 'user', categoryConfidence: null, merchantKey: 'mercado luz' });
-      expect(learn).not.toHaveBeenCalled();
+      expect(learnMany).toHaveBeenCalledWith('user-1', []);
     });
 
     it('sugestão aceita mantém origem e confiança e não aprende', async () => {
@@ -658,7 +659,7 @@ describe('TransactionService - aprendizado de categoria', () => {
       }] as any);
 
       expect(rows()[0]).toMatchObject({ categorySource: 'ai', categoryConfidence: 0.55 });
-      expect(learn).not.toHaveBeenCalled();
+      expect(learnMany).toHaveBeenCalledWith('user-1', []);
     });
 
     it('escolha diferente da sugestão é correção: origem user e vira regra', async () => {
@@ -667,22 +668,34 @@ describe('TransactionService - aprendizado de categoria', () => {
       }] as any);
 
       expect(rows()[0]).toMatchObject({ categorySource: 'user', categoryConfidence: null });
-      expect(learn).toHaveBeenCalledWith('user-1', {
+      expect(learnMany).toHaveBeenCalledWith('user-1', [{
         description: 'Mercado Luz 01/03', type: 'expense', categoryId: 'cat-alim', subCategoryId: 'sub-mercado',
-      });
+      }]);
+    });
+
+    it('sugestão vazia (IA fora do ar, Outros sem id) mantém origem ai e confiança baixa e não aprende', async () => {
+      await service.bulk('user-1', [{
+        ...tx, categoryId: 'cat-outros', subCategoryId: 'sub-naoclass',
+        suggestedCategoryId: null, suggestedSubCategoryId: null, categorySource: 'ai', categoryConfidence: 0,
+      }] as any);
+
+      expect(rows()[0]).toMatchObject({ categorySource: 'ai', categoryConfidence: 0 });
+      expect(learnMany).toHaveBeenCalledWith('user-1', []);
     });
 
     it('correções do mesmo estabelecimento no lote geram uma só regra (vale a última)', async () => {
       const corrected = { ...tx, suggestedCategoryId: 'cat-outros', suggestedSubCategoryId: 'sub-naoclass', categorySource: 'ai' };
       await service.bulk('user-1', [corrected, { ...corrected, description: 'Mercado Luz 02/03' }] as any);
 
-      expect(learn).toHaveBeenCalledTimes(1);
-      expect(learn.mock.calls[0][1].description).toBe('Mercado Luz 02/03');
+      expect(learnMany).toHaveBeenCalledTimes(1);
+      const sent = learnMany.mock.calls[0][1];
+      expect(sent).toHaveLength(1);
+      expect(sent[0].description).toBe('Mercado Luz 02/03');
     });
 
     it('falha ao aprender não impede o salvamento', async () => {
       jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-      learn.mockRejectedValue(new Error('db'));
+      learnMany.mockRejectedValue(new Error('db'));
 
       const result = await service.bulk('user-1', [{
         ...tx, suggestedCategoryId: 'cat-outros', suggestedSubCategoryId: 'sub-naoclass', categorySource: 'ai',

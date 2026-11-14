@@ -60,6 +60,10 @@ const envSchema = z
     // Blocos pequenos mantem a resposta curta (sem truncar) e dentro do timeout.
     AI_CATEGORIZATION_CHUNK_SIZE: z.coerce.number().int().min(1).max(200).default(40),
     AI_CATEGORIZATION_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(3),
+    // Prazo total de uma requisicao de categorizacao. Passou dele, os blocos pendentes viram
+    // "Outros" (sem cache) em vez de a chamada estourar o timeout do core-finance (45s) e do
+    // gateway (60s) e perder o lote inteiro.
+    AI_CATEGORIZATION_DEADLINE_MS: z.coerce.number().int().min(1000).default(40000),
     // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
     // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
     // staging/producao desligava o rate limit inteiro, sem nenhum aviso. Agora o

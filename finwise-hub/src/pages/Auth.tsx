@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
+import { parsePlanIntent, pathAfterAuth } from "@/lib/plan-intent";
 
 const TERMS_VERSION = "v1";
 
@@ -22,6 +23,8 @@ export default function Auth() {
   const [searchParams] = useSearchParams();
   const defaultTab = searchParams.get("tab") === "register" ? "register" : "login";
   const { toast } = useToast();
+  // Plano escolhido na tabela de preços: leva a pessoa direto para assinar depois de entrar.
+  const afterAuthPath = pathAfterAuth(parsePlanIntent(searchParams));
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,7 +32,7 @@ export default function Auth() {
     try {
       await signIn({ email, password });
       toast({ title: "Bem-vindo de volta!" });
-      navigate("/dashboard");
+      navigate(afterAuthPath);
     } catch (error: unknown) {
       toast({
         title: "Erro ao entrar",
@@ -56,7 +59,7 @@ export default function Auth() {
         title: "Bem-vindo ao FinWise!",
         description: "Sua conta foi criada com sucesso.",
       });
-      navigate("/dashboard");
+      navigate(afterAuthPath);
     } catch (error: unknown) {
       toast({
         title: "Erro ao criar conta",

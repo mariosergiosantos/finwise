@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
 import { PlanTab } from "@/components/settings/PlanTab";
+import { ApiError } from "@/lib/api";
 import {
   useActivateTrial,
   useBillingConfig,
@@ -119,18 +120,175 @@ describe("PlanTab — flag PAYMENTS_ENABLED", () => {
     expect(checkoutMutation.mutateAsync).toHaveBeenCalledWith({ planType: "FAMILY" });
   });
 
-  it("still uses the legacy flow for a downgrade to FREE even with payments enabled", async () => {
+  it("voltar ao Gratuito pede confirmação e, sem confirmar, não muda nada", async () => {
+    vi.mocked(useBillingConfig).mockReturnValue({ data: { paymentsEnabled: false, provider: "stripe" }, isLoading: false } as any);
+    const updateMutation = mutationMock();
+    vi.mocked(useUpdateCurrentPlan).mockReturnValue(updateMutation);
+
+    renderPlanTab(proUser);
+    await userEvent.click(screen.getByRole("button", { name: /Selecionar Gratuito/i }));
+
+    expect(screen.getByText("Voltar para o Gratuito?")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Manter meu plano" }));
+    expect(updateMutation.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("sem cobrança real, confirmar troca para o Gratuito na hora", async () => {
+    vi.mocked(useBillingConfig).mockReturnValue({ data: { paymentsEnabled: false, provider: "stripe" }, isLoading: false } as any);
+    const updateMutation = mutationMock({ mutateAsync: vi.fn().mockResolvedValue({}) } as any);
+    vi.mocked(useUpdateCurrentPlan).mockReturnValue(updateMutation);
+
+    renderPlanTab(proUser);
+    await userEvent.click(screen.getByRole("button", { name: /Selecionar Gratuito/i }));
+    expect(screen.getByText("O acesso aos recursos pagos termina agora.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Voltar para o Gratuito" }));
+
+    expect(updateMutation.mutateAsync).toHaveBeenCalledWith({ planType: "FREE" });
+    await waitFor(() => expect(screen.queryByText("Voltar para o Gratuito?")).not.toBeInTheDocument());
+  });
+
+  it("com cobrança real, quem paga pelo gateway cancela ao fim do período, sem derrubar o acesso agora", async () => {
     vi.mocked(useBillingConfig).mockReturnValue({ data: { paymentsEnabled: true, provider: "stripe" }, isLoading: false } as any);
     const updateMutation = mutationMock();
     vi.mocked(useUpdateCurrentPlan).mockReturnValue(updateMutation);
+    const cancelMutation = mutationMock({ mutateAsync: vi.fn().mockResolvedValue({ cancelAtPeriodEnd: true }) } as any);
+    vi.mocked(useCancelSubscription).mockReturnValue(cancelMutation);
     const checkoutMutation = mutationMock();
     vi.mocked(useCreateCheckout).mockReturnValue(checkoutMutation);
 
     renderPlanTab(proUser);
     await userEvent.click(screen.getByRole("button", { name: /Selecionar Gratuito/i }));
+    expect(screen.getByText(/mantém o acesso ao plano atual até o fim do período já pago/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Voltar para o Gratuito" }));
 
-    expect(updateMutation.mutateAsync).toHaveBeenCalledWith({ planType: "FREE" });
+    await waitFor(() => expect(cancelMutation.mutateAsync).toHaveBeenCalled());
+    expect(updateMutation.mutateAsync).not.toHaveBeenCalled();
     expect(checkoutMutation.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("plano pago sem vínculo com o gateway (409) cai para a troca imediata", async () => {
+    vi.mocked(useBillingConfig).mockReturnValue({ data: { paymentsEnabled: true, provider: "stripe" }, isLoading: false } as any);
+    const updateMutation = mutationMock({ mutateAsync: vi.fn().mockResolvedValue({}) } as any);
+    vi.mocked(useUpdateCurrentPlan).mockReturnValue(updateMutation);
+    const cancelMutation = mutationMock({
+      mutateAsync: vi.fn().mockRejectedValue(new ApiError("Esta assinatura não está vinculada a um gateway de pagamento.", 409, null)),
+    } as any);
+    vi.mocked(useCancelSubscription).mockReturnValue(cancelMutation);
+
+    renderPlanTab(proUser);
+    await userEvent.click(screen.getByRole("button", { name: /Selecionar Gratuito/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Voltar para o Gratuito" }));
+
+    await waitFor(() => expect(updateMutation.mutateAsync).toHaveBeenCalledWith({ planType: "FREE" }));
+  });
+
+  it("outro erro ao cancelar mantém o diálogo aberto e não troca de plano", async () => {
+    vi.mocked(useBillingConfig).mockReturnValue({ data: { paymentsEnabled: true, provider: "stripe" }, isLoading: false } as any);
+    const updateMutation = mutationMock();
+    vi.mocked(useUpdateCurrentPlan).mockReturnValue(updateMutation);
+    const cancelMutation = mutationMock({ mutateAsync: vi.fn().mockRejectedValue(new ApiError("Gateway fora do ar", 502, null)) } as any);
+    vi.mocked(useCancelSubscription).mockReturnValue(cancelMutation);
+
+    renderPlanTab(proUser);
+    await userEvent.click(screen.getByRole("button", { name: /Selecionar Gratuito/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Voltar para o Gratuito" }));
+
+    await waitFor(() => expect(cancelMutation.mutateAsync).toHaveBeenCalled());
+    expect(updateMutation.mutateAsync).not.toHaveBeenCalled();
+    expect(screen.getByText("Voltar para o Gratuito?")).toBeInTheDocument();
+  });
+
+  it("durante o teste a saída é imediata e o diálogo avisa que não dá para testar de novo", async () => {
+    vi.mocked(useBillingConfig).mockReturnValue({ data: { paymentsEnabled: true, provider: "stripe" }, isLoading: false } as any);
+    const trialUser = { ...proUser, currentPlan: { ...proUser.currentPlan, status: "TRIAL", daysLeftInTrial: 3 } };
+
+    renderPlanTab(trialUser);
+    await userEvent.click(screen.getByRole("button", { name: /Selecionar Gratuito/i }));
+
+    expect(screen.getByText("O acesso aos recursos pagos termina agora.")).toBeInTheDocument();
+    expect(screen.getByText(/não poderá fazer outro teste grátis/)).toBeInTheDocument();
+  });
+
+  it("o dono do Família é avisado de que os membros perdem o plano", async () => {
+    const familyUser = {
+      ...proUser,
+      currentPlan: { ...proUser.currentPlan, planType: "FAMILY", effectivePlanType: "FAMILY", isFamilyOwner: true },
+    };
+
+    renderPlanTab(familyUser);
+    await userEvent.click(screen.getByRole("button", { name: /Selecionar Gratuito/i }));
+
+    expect(screen.getByText("Os membros do seu grupo perdem o acesso ao plano Família.")).toBeInTheDocument();
+  });
+
+  it("mostra os limites reais do Gratuito vindos dos planos da API", async () => {
+    vi.mocked(useBillingPlans).mockReturnValue({
+      data: [
+        { id: "p1", name: "Gratuito", type: "FREE", price: 0, description: "", summary: null, period: "/mês", ctaLabel: null, popular: false, highlights: [], marketingFeatures: [], features: [{ featureKey: "budgets_active", limit: 3 }, { featureKey: "goals_active", limit: 2 }] },
+        { id: "p2", name: "Pro", type: "PRO", price: 29, description: "", summary: null, period: "/mês", ctaLabel: null, popular: true, highlights: [], marketingFeatures: [], features: [] },
+        { id: "p3", name: "Família", type: "FAMILY", price: 49, description: "", summary: null, period: "/mês", ctaLabel: null, popular: false, highlights: [], marketingFeatures: [], features: [] },
+      ],
+      isLoading: false,
+    } as any);
+
+    renderPlanTab(proUser);
+    await userEvent.click(screen.getByRole("button", { name: /Selecionar Gratuito/i }));
+
+    expect(screen.getByText(/limite do Gratuito \(3 orçamentos e 2 metas ativas\)/)).toBeInTheDocument();
+  });
+});
+
+describe("PlanTab — plano escolhido na landing", () => {
+  it("destaca o plano escolhido, com o teste e a assinatura, para quem está no Gratuito", async () => {
+    const trialMutation = mutationMock();
+    vi.mocked(useActivateTrial).mockReturnValue(trialMutation);
+    const updateMutation = mutationMock();
+    vi.mocked(useUpdateCurrentPlan).mockReturnValue(updateMutation);
+
+    renderPlanTab(freeUser, ["/settings?tab=plan&plan=family"]);
+
+    expect(screen.getByText("Você escolheu o plano Família")).toBeInTheDocument();
+    const trialButtons = screen.getAllByRole("button", { name: "Testar o Família grátis por 7 dias" });
+    await userEvent.click(trialButtons[0]);
+    expect(trialMutation.mutate).toHaveBeenCalledWith("FAMILY");
+
+    const subscribeButtons = screen.getAllByRole("button", { name: /^Assinar Família$/ });
+    await userEvent.click(subscribeButtons[0]);
+    expect(updateMutation.mutateAsync).toHaveBeenCalledWith({ planType: "FAMILY" });
+  });
+
+  it("quem já testou vê só 'Assinar', sem o botão de teste", () => {
+    const triedUser = { ...freeUser, currentPlan: { ...freeUser.currentPlan, hadTrial: true } };
+    renderPlanTab(triedUser, ["/settings?tab=plan&plan=pro"]);
+
+    expect(screen.getByText("Você escolheu o plano Pro")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /grátis por 7 dias/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Assinar Pro$/ }).length).toBeGreaterThan(0);
+  });
+
+  it("'Agora não' dispensa o destaque", async () => {
+    renderPlanTab(freeUser, ["/settings?tab=plan&plan=pro"]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Agora não" }));
+
+    expect(screen.queryByText("Você escolheu o plano Pro")).not.toBeInTheDocument();
+  });
+
+  it("não destaca quando o plano escolhido já é o do usuário ou menor", () => {
+    renderPlanTab(proUser, ["/settings?tab=plan&plan=pro"]);
+    expect(screen.queryByText(/Você escolheu o plano/)).not.toBeInTheDocument();
+  });
+
+  it("ignora um plano inválido na URL", () => {
+    renderPlanTab(freeUser, ["/settings?tab=plan&plan=enterprise"]);
+    expect(screen.queryByText(/Você escolheu o plano/)).not.toBeInTheDocument();
+  });
+
+  it("mostra o andamento ao assinar", () => {
+    vi.mocked(useUpdateCurrentPlan).mockReturnValue(mutationMock({ isPending: true } as any));
+    renderPlanTab(freeUser, ["/settings?tab=plan&plan=pro"]);
+
+    expect(screen.getAllByRole("button", { name: "Alterando plano..." }).length).toBeGreaterThan(0);
   });
 });
 

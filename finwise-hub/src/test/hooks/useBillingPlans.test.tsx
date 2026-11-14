@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import {
   useActivateTrial,
@@ -13,7 +13,9 @@ import {
 } from "@/hooks/useBillingPlans";
 import { createWrapper } from "@/test/test-utils";
 
-vi.mock("@/lib/api", () => ({
+// ApiError fica real: o hook decide pelo status do erro (instanceof), então o mock só troca o `api`.
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
   api: {
     get: vi.fn(),
     put: vi.fn(),
@@ -235,5 +237,37 @@ describe("useActivateTrial", () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(toast.error).toHaveBeenCalledWith("O período de trial já foi utilizado.");
+  });
+});
+
+describe("useCancelSubscription — erros tratados pela tela", () => {
+  it("não mostra o aviso padrão para os status marcados em silentOn", async () => {
+    vi.mocked(api.post).mockRejectedValue(new ApiError("Esta assinatura não está vinculada a um gateway de pagamento.", 409, null));
+
+    const { result } = renderHook(() => useCancelSubscription({ silentOn: [409] }), { wrapper: createWrapper() });
+    result.current.mutate();
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("continua avisando os demais erros, mesmo com silentOn", async () => {
+    vi.mocked(api.post).mockRejectedValue(new ApiError("Gateway fora do ar", 502, null));
+
+    const { result } = renderHook(() => useCancelSubscription({ silentOn: [409] }), { wrapper: createWrapper() });
+    result.current.mutate();
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(toast.error).toHaveBeenCalledWith("Gateway fora do ar");
+  });
+
+  it("sem silentOn avisa também o 409", async () => {
+    vi.mocked(api.post).mockRejectedValue(new ApiError("Não vinculada", 409, null));
+
+    const { result } = renderHook(() => useCancelSubscription(), { wrapper: createWrapper() });
+    result.current.mutate();
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(toast.error).toHaveBeenCalledWith("Não vinculada");
   });
 });

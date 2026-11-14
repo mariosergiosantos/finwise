@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { SectionHeading } from "@/components/landing/SectionHeading";
 import { cn } from "@/lib/utils";
 import { getAllPlans, TRIAL_DAYS } from "@/lib/plans";
+import { registerLinkForPlan } from "@/lib/plan-intent";
 import { useBillingPlans, formatPrice } from "@/hooks/useBillingPlans";
 
 export function PricingSection() {
@@ -62,7 +63,7 @@ export function PricingSection() {
               <p className="mt-2 min-h-10 text-sm text-muted-foreground">{plan.description}</p>
 
               <Button asChild variant={plan.popular ? "default" : "outline"} className="mt-6 w-full">
-                <Link to="/auth?tab=register">{plan.ctaLabel}</Link>
+                <Link to={registerLinkForPlan(plan.key)}>{plan.ctaLabel}</Link>
               </Button>
               {plan.key !== "free" && (
                 <p className="mt-2 text-center text-xs text-muted-foreground">

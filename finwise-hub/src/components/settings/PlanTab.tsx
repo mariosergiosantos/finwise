@@ -29,8 +29,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { canStartTrial, getAllPlans, getAvailableUpgrades, resolveCurrentPlan, toApiPlanType, type PlanKey } from "@/lib/plans";
+import { canStartTrial, describeFreeLimits, getAllPlans, getAvailableUpgrades, resolveCurrentPlan, toApiPlanType, type PlanKey } from "@/lib/plans";
 import { StartTrialButton, TrialTerms } from "@/components/StartTrialButton";
+import { DowngradeDialog, type DowngradeMode } from "@/components/settings/DowngradeDialog";
+import { ApiError } from "@/lib/api";
+import { parsePlanIntent, withoutPlanIntent } from "@/lib/plan-intent";
 import type { Invoice } from "@/hooks/useBillingPlans";
 
 interface PlanTabProps {
@@ -85,7 +88,11 @@ export function PlanTab({ user }: PlanTabProps) {
       };
     });
   const [targetPlanKey, setTargetPlanKey] = useState<PlanKey | null>(null);
+  const [downgradeOpen, setDowngradeOpen] = useState(false);
   const updateCurrentPlan = useUpdateCurrentPlan();
+  // 409 = assinatura sem vínculo com o gateway (ex.: plano concedido pelo suporte): a tela
+  // trata esse caso, então o hook não mostra o erro padrão.
+  const cancelSubscription = useCancelSubscription({ silentOn: [409] });
   const createCheckout = useCreateCheckout();
   const isChangingPlan = updateCurrentPlan.isPending || createCheckout.isPending;
   const currentPlanKey = resolveCurrentPlan(user);
@@ -106,6 +113,18 @@ export function PlanTab({ user }: PlanTabProps) {
       : null;
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const planIntent = parsePlanIntent(searchParams);
+  const intentPlan =
+    planIntent && upgrades.some((upgrade) => upgrade.key === planIntent)
+      ? plans.find((plan) => plan.key === planIntent) ?? null
+      : null;
+  // Com cobrança real, quem paga pelo gateway sai ao fim do período; no teste ou sem cobrança
+  // (modo demonstração), a saída é imediata.
+  const downgradeMode: DowngradeMode =
+    paymentsEnabled && currentPlanKey !== "free" && currentPlanInfo?.status === "ACTIVE"
+      ? "end-of-period"
+      : "immediate";
+  const freeLimitsText = describeFreeLimits(billingPlans?.find((plan) => plan.type === "FREE")?.features);
   useEffect(() => {
     const checkoutStatus = searchParams.get("checkout");
     if (!checkoutStatus) return;
@@ -126,10 +145,38 @@ export function PlanTab({ user }: PlanTabProps) {
     return <p className="text-sm text-muted-foreground py-8 text-center">Carregando planos...</p>;
   }
 
+  function dismissPlanIntent() {
+    setSearchParams(withoutPlanIntent(searchParams), { replace: true });
+  }
+
+  async function handleConfirmDowngrade() {
+    try {
+      if (downgradeMode === "end-of-period") {
+        try {
+          await cancelSubscription.mutateAsync();
+        } catch (error) {
+          // Plano pago sem cobrança no gateway: não há período a respeitar, a troca é imediata.
+          if (!(error instanceof ApiError && error.status === 409)) throw error;
+          await updateCurrentPlan.mutateAsync({ planType: "FREE" });
+        }
+      } else {
+        await updateCurrentPlan.mutateAsync({ planType: "FREE" });
+      }
+      setDowngradeOpen(false);
+    } catch {
+      // erro já notificado pelos hooks
+    }
+  }
+
   async function handlePlanSelection(planKey: PlanKey) {
+    if (planKey === "free") {
+      // Voltar ao Gratuito tira recursos: confirma antes, explicando o que muda.
+      setDowngradeOpen(true);
+      return;
+    }
     setTargetPlanKey(planKey);
     try {
-      if (paymentsEnabled && planKey !== "free") {
+      if (paymentsEnabled) {
         const result = await createCheckout.mutateAsync({ planType: toApiPlanType(planKey) as "PRO" | "FAMILY" });
         window.location.assign(result.checkoutUrl);
         return;
@@ -142,6 +189,28 @@ export function PlanTab({ user }: PlanTabProps) {
 
   return (
     <div className="space-y-6">
+      {intentPlan && planIntent && (
+        <PlanIntentCard
+          plan={intentPlan}
+          planType={planIntent === "family" ? "FAMILY" : "PRO"}
+          offerTrial={offerTrial}
+          pending={isChangingPlan}
+          onSubscribe={() => handlePlanSelection(intentPlan.key)}
+          onDismiss={dismissPlanIntent}
+        />
+      )}
+
+      <DowngradeDialog
+        open={downgradeOpen}
+        onOpenChange={setDowngradeOpen}
+        mode={downgradeMode}
+        isTrial={isTrial}
+        isFamilyOwner={currentPlanKey === "family" && !currentPlanInfo?.isFamilyMember}
+        limitsText={freeLimitsText}
+        pending={cancelSubscription.isPending || updateCurrentPlan.isPending}
+        onConfirm={handleConfirmDowngrade}
+      />
+
       <Card>
         <CardHeader className="gap-4 md:flex-row md:items-start md:justify-between">
           <div className="space-y-3">
@@ -358,6 +427,56 @@ export function PlanTab({ user }: PlanTabProps) {
 
       {paymentsEnabled && currentPlanKey !== "free" && <BillingSection />}
     </div>
+  );
+}
+
+interface PlanIntentCardProps {
+  plan: { key: PlanKey; name: string; price: string; period: string; benefits: string[] };
+  planType: "PRO" | "FAMILY";
+  offerTrial: boolean;
+  pending: boolean;
+  onSubscribe: () => void;
+  onDismiss: () => void;
+}
+
+/**
+ * Destaque do plano escolhido na tabela de preços da landing. Sem ele, quem clicava em
+ * "Assinar Pro" criava a conta, caía no Gratuito e precisava descobrir sozinho onde assinar.
+ */
+function PlanIntentCard({ plan, planType, offerTrial, pending, onSubscribe, onDismiss }: PlanIntentCardProps) {
+  return (
+    <Card className="border-primary ring-1 ring-primary">
+      <CardHeader className="space-y-1">
+        <CardTitle className="text-xl">Você escolheu o plano {plan.name}</CardTitle>
+        <CardDescription>
+          {plan.price}
+          {plan.period}. Falta só um passo para liberar o que ele inclui.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <ul className="space-y-2">
+          {plan.benefits.map((benefit) => (
+            <li key={benefit} className="flex items-start gap-2 text-sm text-muted-foreground">
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <span>{benefit}</span>
+            </li>
+          ))}
+        </ul>
+
+        <div className="space-y-2">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            {offerTrial && <StartTrialButton planType={planType} className="w-full sm:w-auto" />}
+            <Button variant={offerTrial ? "outline" : "default"} className="w-full sm:w-auto" disabled={pending} onClick={onSubscribe}>
+              {pending ? "Alterando plano..." : `Assinar ${plan.name}`}
+            </Button>
+            <Button variant="ghost" className="w-full sm:w-auto" onClick={onDismiss}>
+              Agora não
+            </Button>
+          </div>
+          {offerTrial && <TrialTerms />}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 

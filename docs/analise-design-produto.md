@@ -11,7 +11,7 @@ Resumo: a base funcional é ampla, mas o produto **promete mais do que entrega**
 gratuito leva o usuário a becos sem saída** e faltam três conceitos básicos de finanças
 pessoais no Brasil (transferência entre contas, lançamento recorrente e parcelamento manual).
 
-Legenda: **[resolvido]** = corrigido na entrega de 2026-11-14 (Onda 1, ver final do arquivo).
+Legenda: **[resolvido]** = corrigido em 2026-11-14 (ondas 1 e 2, ver final do arquivo).
 
 ## Achados
 
@@ -26,7 +26,7 @@ Legenda: **[resolvido]** = corrigido na entrega de 2026-11-14 (Onda 1, ver final
 | A5 | "Exporte tudo o que o FinWise guarda" / "exclua a sua conta" (landing, FAQ) | O export só traz dados do `auth-service` (`pendingFederatedDomains` lista core-finance, wealth e ai como pendentes). A exclusão marca `purgeScheduledAt`, mas não há worker que apague. |
 | A6 | Termos, Privacidade e aba Privacidade | Contêm `[REVISAR COM JURÍDICO]` visível ao usuário (razão social, CNPJ, foro, e-mail de suporte). |
 | A7 **[resolvido: texto]** | "Comece em três passos": criar conta grátis → **importar extrato** → analisar | Os passos 2 e 3 (importação, IA, análise) são pagos. Quem segue a landing no plano gratuito trava no passo 2. |
-| A8 | Trial de 7 dias do Pro existe no `billing-service` | Nenhuma tela inicia o trial; o `PlanTab` só mostra os dias restantes. O melhor argumento de conversão está inacessível. |
+| A8 **[resolvido]** | Trial de 7 dias do Pro existe no `billing-service` | Nenhuma tela inicia o trial; o `PlanTab` só mostra os dias restantes. O melhor argumento de conversão está inacessível. |
 | A9 | Página de SEO de Open Finance + bloco "Open Finance com o seu consentimento" | A feature está atrás de `OPEN_FINANCE_ENABLED` (desligada, sem contrato com a Pluggy). |
 
 ### B. Plano gratuito e conversão
@@ -41,12 +41,12 @@ Legenda: **[resolvido]** = corrigido na entrega de 2026-11-14 (Onda 1, ver final
 - **[resolvido]** **B4. Telas pagas parecem liberadas.** "Importar" mostra o fluxo completo para o gratuito
   e só falha depois do upload. No painel, "Insights > Gerar agora" falha em silêncio
   (`useGenerateAIInsights` não trata erro e `useAIInsights` engole o erro com `catch(() => [])`).
-- **B5. Intenção de plano se perde.** Os três botões da tabela de preços ("Assinar Pro",
+- **[resolvido]** **B5. Intenção de plano se perde.** Os três botões da tabela de preços ("Assinar Pro",
   "Assinar Família") levam ao mesmo `/auth?tab=register`; depois do cadastro o usuário cai
   no gratuito e precisa achar Configurações > Plano por conta própria.
 - **B6. Gratuito é digitação manual pura.** Sem importação e sem IA, o gratuito não mostra o
   diferencial do produto. Vale liberar uma amostra (ex.: 1 importação por mês) ou o trial.
-- **B7. Downgrade sem regra.** Ao cancelar, investimentos e financiamentos ficam trancados
+- **[resolvido]** **B7. Downgrade sem regra.** Ao cancelar, investimentos e financiamentos ficam trancados
   (nem leitura), e o patrimônio líquido do painel muda de composição. Não há tela explicando
   o que acontece com dados acima do limite.
 
@@ -137,6 +137,25 @@ D1, D4, D5, A5 (LGPD: bloqueador de lançamento), D6, D7, E.
   com meses em pt-BR; "Resultado do mês" sem duplicata no painel do gratuito; ano de referência da
   importação deixou de ser a lista fixa 2024–2026.
 
-Seguem em aberto: A5, A6 (textos jurídicos dependem de razão social, CNPJ e e-mails reais), A8,
-A9 e as ondas 2 a 4. A cobertura global do `finwise-hub` era 84,7% statements / 86,8% lines antes
-desta entrega e ficou em 85,2% / 87,5%: a meta de 90% continua sendo débito anterior.
+## Entrega de 2026-11-14 (Onda 2: conversão)
+
+- **A8, teste grátis:** botão "Testar o Pro grátis por 7 dias" na aba Plano, nos cards e em todo
+  convite de upgrade (PR #69), mais o lembrete antes do fim: e-mail até 48h antes, com job de hora em
+  hora no `billing-service`, e faixa no topo do app nos dois últimos dias (PR #70).
+- **B5, plano escolhido:** "Assinar Pro" e "Assinar Família" na landing levam `?plan=pro|family` pelo
+  cadastro e pelo login; a pessoa cai em Configurações > Plano, com o plano em destaque, o teste grátis
+  e "Assinar". O parâmetro só aceita `pro` e `family` (`lib/plan-intent.ts`) e nunca decide para onde o
+  navegador vai.
+- **B7, regras do downgrade:** "Selecionar Gratuito" derrubava o plano pago na hora e cancelava no
+  gateway sem pedir confirmação, enquanto "Cancelar assinatura" prometia acesso até o fim do período.
+  Agora há um diálogo único que diz o que continua (nada é apagado) e o que muda (limites do Gratuito,
+  Investimentos e Financiamentos ocultos, importação e IA indisponíveis, membros do Família perdem o
+  plano, teste grátis encerrado não volta). Quem paga pelo gateway sai ao fim do período; quem está
+  em teste ou sem cobrança sai na hora.
+
+**B6 (amostra de importação no Gratuito)** ficou de fora: muda a política de preços e precisa de
+decisão de produto (ex.: 1 importação por mês, ou só durante o teste).
+
+Seguem em aberto: A5, A6 (textos jurídicos dependem de razão social, CNPJ e e-mails reais), A9, B2, B6
+e as ondas 3 e 4. A cobertura global do `finwise-hub` era 84,7% statements / 86,8% lines antes da onda 1
+e está em 85,8% / 88,0%: a meta de 90% continua sendo débito anterior.

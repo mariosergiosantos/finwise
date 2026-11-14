@@ -71,14 +71,16 @@ describe("LandingPage — CTAs para /auth", () => {
     expect(finalCta).toHaveAttribute("href", "/auth?tab=register");
   });
 
-  it("todos os botões de planos apontam para /auth", () => {
+  it("todos os botões de planos levam ao cadastro, os pagos com o plano escolhido", () => {
     renderLanding();
     const planLinks = screen.getAllByRole("link", {
       name: /começar grátis|assinar pro|assinar família/i,
     });
     planLinks.forEach((link) => {
-      expect(link).toHaveAttribute("href", "/auth?tab=register");
+      expect(link.getAttribute("href")).toMatch(/^\/auth\?tab=register(&plan=(pro|family))?$/);
     });
+    expect(screen.getByRole("link", { name: /assinar pro/i })).toHaveAttribute("href", "/auth?tab=register&plan=pro");
+    expect(screen.getByRole("link", { name: /assinar família/i })).toHaveAttribute("href", "/auth?tab=register&plan=family");
   });
 });
 

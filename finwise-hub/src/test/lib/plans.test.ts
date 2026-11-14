@@ -56,3 +56,42 @@ describe("plans helpers", () => {
     expect(getAvailableUpgrades("family")).toEqual([]);
   });
 });
+
+import { canStartTrial } from "@/lib/plans";
+
+describe("canStartTrial", () => {
+  const freePlan = {
+    planType: "FREE",
+    effectivePlanType: "FREE",
+    planName: "Gratuito",
+    status: "ACTIVE",
+    features: [],
+    hadTrial: false,
+    trialEndsAt: null,
+    daysLeftInTrial: null,
+    isFamilyMember: false,
+    familyGroupId: null,
+    isFamilyOwner: false,
+  } as const;
+  const userWith = (overrides: Record<string, unknown> = {}) =>
+    ({ id: "u1", email: "u@t.com", currentPlan: { ...freePlan, ...overrides } }) as any;
+
+  it("oferece o teste a quem está no Gratuito e nunca testou", () => {
+    expect(canStartTrial(userWith())).toBe(true);
+  });
+
+  it.each([
+    ["já testou", { hadTrial: true }],
+    ["está em teste", { status: "TRIAL" }],
+    ["paga o Pro", { planType: "PRO", effectivePlanType: "PRO" }],
+    ["herda o Família de um grupo", { isFamilyMember: true, effectivePlanType: "FAMILY" }],
+    ["é membro do grupo mesmo sem herdar o plano", { isFamilyMember: true }],
+  ])("não oferece para quem %s", (_label, overrides) => {
+    expect(canStartTrial(userWith(overrides))).toBe(false);
+  });
+
+  it("não oferece sem dado de plano (evita botão que o backend recusaria)", () => {
+    expect(canStartTrial(null)).toBe(false);
+    expect(canStartTrial({ id: "u1", email: "u@t.com" })).toBe(false);
+  });
+});

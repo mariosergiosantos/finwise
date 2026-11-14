@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
 import { PlanTab } from "@/components/settings/PlanTab";
 import {
+  useActivateTrial,
   useBillingConfig,
   useBillingPlans,
   useCancelSubscription,
@@ -23,6 +24,7 @@ vi.mock("@/hooks/useBillingPlans", async () => {
     useCreateCheckout: vi.fn(),
     useInvoices: vi.fn(),
     useCancelSubscription: vi.fn(),
+    useActivateTrial: vi.fn(),
   };
 });
 
@@ -82,6 +84,8 @@ beforeEach(() => {
   vi.mocked(useCreateCheckout).mockReturnValue(mutationMock());
   vi.mocked(useInvoices).mockReturnValue({ data: [], isLoading: false } as any);
   vi.mocked(useCancelSubscription).mockReturnValue(mutationMock());
+  vi.mocked(useActivateTrial).mockReturnValue(mutationMock());
+  vi.mocked(useBillingConfig).mockReturnValue({ data: { paymentsEnabled: false, provider: "stripe" }, isLoading: false } as any);
 });
 
 describe("PlanTab — flag PAYMENTS_ENABLED", () => {
@@ -216,5 +220,77 @@ describe("PlanTab — retorno do checkout", () => {
     renderPlanTab(proUser, ["/settings?checkout=cancel"]);
 
     expect(toast.info).toHaveBeenCalledWith(expect.stringMatching(/Checkout cancelado/i));
+  });
+});
+
+describe("PlanTab — teste grátis", () => {
+  const withPlan = (overrides: Record<string, unknown>) =>
+    ({ ...freeUser, currentPlan: { ...freeUser.currentPlan, ...overrides } }) as any;
+
+  it("para quem nunca testou, o teste do Pro é a ação principal, com as condições à vista", async () => {
+    const trialMutation = mutationMock();
+    vi.mocked(useActivateTrial).mockReturnValue(trialMutation);
+
+    renderPlanTab(freeUser);
+
+    const proTrialButtons = screen.getAllByRole("button", { name: "Testar o Pro grátis por 7 dias" });
+    expect(proTrialButtons.length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole("button", { name: "Assinar Pro" })).toBeInTheDocument();
+    expect(screen.getAllByText(/Sem cartão\. Ao fim dos 7 dias você volta para o Gratuito, sem cobrança\./).length).toBeGreaterThan(0);
+
+    await userEvent.click(proTrialButtons[0]);
+    expect(trialMutation.mutate).toHaveBeenCalledWith("PRO");
+  });
+
+  it("o card do Família oferece o teste do Família", async () => {
+    const trialMutation = mutationMock();
+    vi.mocked(useActivateTrial).mockReturnValue(trialMutation);
+
+    renderPlanTab(freeUser);
+    await userEvent.click(screen.getByRole("button", { name: "Testar o Família grátis por 7 dias" }));
+
+    expect(trialMutation.mutate).toHaveBeenCalledWith("FAMILY");
+  });
+
+  it("assinar direto continua disponível ao lado do teste", async () => {
+    const updateMutation = mutationMock();
+    vi.mocked(useUpdateCurrentPlan).mockReturnValue(updateMutation);
+
+    renderPlanTab(freeUser);
+    await userEvent.click(screen.getByRole("button", { name: "Assinar Pro" }));
+
+    expect(updateMutation.mutateAsync).toHaveBeenCalledWith({ planType: "PRO" });
+  });
+
+  it("mostra \"Ativando...\" enquanto o teste é ativado", () => {
+    vi.mocked(useActivateTrial).mockReturnValue(mutationMock({ isPending: true } as any));
+    renderPlanTab(freeUser);
+
+    const pending = screen.getAllByRole("button", { name: "Ativando..." });
+    expect(pending.length).toBeGreaterThan(0);
+    pending.forEach((button) => expect(button).toBeDisabled());
+  });
+
+  it.each([
+    ["já usou o teste", { hadTrial: true }],
+    ["herda o plano de um grupo Família", { isFamilyMember: true }],
+  ])("não oferece o teste para quem %s", (_label, overrides) => {
+    renderPlanTab(withPlan(overrides));
+
+    expect(screen.queryByRole("button", { name: /grátis por 7 dias/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Fazer upgrade para Pro/ }).length).toBeGreaterThan(0);
+  });
+
+  it("não oferece o teste para quem já paga", () => {
+    renderPlanTab(proUser);
+    expect(screen.queryByRole("button", { name: /grátis por 7 dias/ })).not.toBeInTheDocument();
+  });
+
+  it("durante o teste mostra os dias restantes e o que acontece no fim", () => {
+    renderPlanTab(withPlan({ planType: "PRO", effectivePlanType: "PRO", status: "TRIAL", hadTrial: true, daysLeftInTrial: 1 }));
+
+    expect(screen.getByText("1 dia restante no teste grátis")).toBeInTheDocument();
+    expect(screen.getByText(/Ao fim do teste você volta para o Gratuito, sem cobrança/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /grátis por 7 dias/ })).not.toBeInTheDocument();
   });
 });

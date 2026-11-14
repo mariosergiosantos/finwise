@@ -2,6 +2,9 @@ import { Link } from "react-router-dom";
 import { Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { StartTrialButton, TrialOrPlansLink, TrialTerms } from "@/components/StartTrialButton";
+import { useAuth } from "@/hooks/useAuth";
+import { canStartTrial } from "@/lib/plans";
 
 const UPGRADE_PATH = "/settings?tab=plan";
 
@@ -17,8 +20,14 @@ interface UpgradeRequiredCardProps {
  * Convite para upgrade exibido quando a API recusa uma funcionalidade paga com 402.
  * Entra no lugar do conteúdo que ficaria vazio ou zerado, para não fingir que o
  * usuário não tem dados.
+ *
+ * Quem ainda pode usar o teste grátis vê o teste como ação principal: experimentar a
+ * funcionalidade ali mesmo convence mais do que uma tabela de preços.
  */
 export function UpgradeRequiredCard({ title, description, compact = false, className }: UpgradeRequiredCardProps) {
+  const { user } = useAuth();
+  const offerTrial = canStartTrial(user);
+
   if (compact) {
     return (
       <Card className={className}>
@@ -28,9 +37,7 @@ export function UpgradeRequiredCard({ title, description, compact = false, class
             <Lock className="h-4 w-4 text-muted-foreground" />
           </div>
           <p className="text-sm font-semibold text-foreground">{description}</p>
-          <Link to={UPGRADE_PATH} className="mt-1 inline-block text-xs font-medium text-primary hover:underline">
-            Ver planos
-          </Link>
+          <TrialOrPlansLink className="mt-1" />
         </CardContent>
       </Card>
     );
@@ -44,9 +51,21 @@ export function UpgradeRequiredCard({ title, description, compact = false, class
           <h2 className="text-lg font-heading font-medium">{title}</h2>
           <p className="max-w-md text-sm text-muted-foreground">{description}</p>
         </div>
-        <Button asChild>
-          <Link to={UPGRADE_PATH}>Ver planos e fazer upgrade</Link>
-        </Button>
+        {offerTrial ? (
+          <div className="flex flex-col items-center gap-2">
+            <div className="flex flex-wrap justify-center gap-2">
+              <StartTrialButton />
+              <Button asChild variant="outline">
+                <Link to={UPGRADE_PATH}>Ver planos</Link>
+              </Button>
+            </div>
+            <TrialTerms />
+          </div>
+        ) : (
+          <Button asChild>
+            <Link to={UPGRADE_PATH}>Ver planos e fazer upgrade</Link>
+          </Button>
+        )}
       </CardContent>
     </Card>
   );

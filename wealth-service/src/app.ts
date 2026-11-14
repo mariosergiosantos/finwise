@@ -19,6 +19,7 @@ import { financingRoutes } from './modules/financings/financing.routes';
 import { internalOpenFinanceRoutes } from './modules/open-finance/open-finance.routes';
 import { institutionRoutes } from './modules/institutions/institution.routes';
 import { investmentRoutes } from './modules/investments/investment.routes';
+import { internalUserDataRoutes } from './modules/user-data/user-data.routes';
 
 export const app = fastify({
   // Atrás do gateway nginx o socket é sempre o IP do gateway. Confiar só no salto
@@ -129,6 +130,7 @@ app.register(investmentRoutes, { prefix: '/investments' });
 app.register(financingRoutes, { prefix: '/financings' });
 app.register(institutionRoutes, { prefix: '/institutions' });
 app.register(internalOpenFinanceRoutes, { prefix: '/internal/open-finance' });
+app.register(internalUserDataRoutes, { prefix: '/internal/users' });
 
 app.setErrorHandler((error, _, reply) => {
   const err = error as any;

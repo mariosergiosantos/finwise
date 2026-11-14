@@ -22,7 +22,7 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import { ArrowLeftRight, Plus, Repeat, Search, Pencil, Check, Sparkles } from "lucide-react";
+import { ArrowLeftRight, Download, Plus, Repeat, Search, Sparkles } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
 import { formatDate, parseCurrencyInput } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
@@ -30,53 +30,22 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { chartTheme } from "@/lib/chart-theme";
 import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview } from "@/hooks/useTransactions";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { saveBlob } from "@/lib/download";
+import { useExportTransactions, useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { TransferDialog } from "@/components/transactions/TransferDialog";
 import { RecurringDialog } from "@/components/transactions/RecurringDialog";
+import { TransactionRowActions } from "@/components/transactions/TransactionRowActions";
+import { TransactionCard } from "@/components/transactions/TransactionCard";
+import type { DisplayTransaction } from "@/components/transactions/display-transaction";
 import { useCreateRecurring } from "@/hooks/useRecurring";
 import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
 import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import { Trash2 } from "lucide-react";
 import { Transaction as DbTransaction } from "@/hooks/useTransactions";
 
 // Unified shape used by UI
-interface DisplayTransaction {
-  id: string;
-  userId?: string;
-  date: string;
-  description: string;
-  category: string;
-  categoryId?: string;
-  subCategory: string | null;
-  subCategoryId?: string;
-  type: 'income' | 'expense';
-  amount: number;
-  account: string;
-  accountId?: string;
-  status: 'confirmed' | 'pending' | 'review';
-  connected: boolean;
-  excludedFromTotals: boolean;
-  /** Uma das duas pontas de uma transferência entre contas. */
-  isTransfer: boolean;
-  /** Texto da parcela ("3/10"), quando a transação é uma parcela. */
-  installment: string | null;
-  /** Sugestão da IA com baixa confiança, ainda não confirmada por você. */
-  needsReview: boolean;
-}
-
 function toDisplay(tx: DbTransaction): DisplayTransaction {
   return {
     id: tx.id,
@@ -498,6 +467,8 @@ export default function Transactions() {
   // Fila "A revisar": sugestões da IA com baixa confiança, de qualquer período.
   const [onlyReview, setOnlyReview] = useState(false);
   const updateTx = useUpdateTransaction();
+  const exportTransactions = useExportTransactions();
+  const isMobile = useIsMobile();
 
   const { data: backendCategories = [] } = useFlatCategories();
   const { data: accounts = [] } = useAccounts();
@@ -552,6 +523,26 @@ export default function Transactions() {
     }
   };
 
+  // Exporta o que a lista mostra: mesmos filtros (inclusive a fila "A revisar", que ignora o período).
+  const handleExport = async () => {
+    try {
+      const file = await exportTransactions.mutateAsync({
+        month: onlyReview ? 'all' : selectedMonth,
+        year: onlyReview ? 'all' : selectedYear,
+        category: categoryFilter,
+        type: typeFilter,
+        search,
+        subCategory: subCategoryFilter,
+        accountId: accountFilter,
+        onlyNeedsReview: onlyReview,
+      });
+      saveBlob(file.blob, file.filename);
+      toast({ title: "Exportação pronta", description: "O arquivo CSV foi baixado e abre direto no Excel." });
+    } catch {
+      toast({ title: "Não foi possível exportar", description: "Tente novamente em instantes.", variant: "destructive" });
+    }
+  };
+
   const handleDelete = async (id: string) => {
     try {
       await deleteTx.mutateAsync(id);
@@ -565,12 +556,15 @@ export default function Transactions() {
     <AppLayout title="Transações" subtitle="Gerencie suas movimentações financeiras">
       <div className="space-y-6">
         <div className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="relative w-full max-w-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative w-full sm:max-w-sm">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input placeholder="Buscar transações..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" onClick={handleExport} disabled={exportTransactions.isPending} className="gap-2">
+                <Download className="h-4 w-4" /> {exportTransactions.isPending ? 'Exportando...' : 'Exportar CSV'}
+              </Button>
               <Button variant="outline" onClick={() => setShowRecurring(true)} className="gap-2">
                 <Repeat className="h-4 w-4" /> Fixos e parcelas
               </Button>
@@ -728,120 +722,96 @@ export default function Transactions() {
 
         <Card>
           <CardContent className="p-0">
+            {isMobile ? (
+              <ul aria-label="Transações">
+                {loading ? (
+                  Array.from({ length: 6 }).map((_, i) => (
+                    <li key={i} className="border-b px-4 py-3"><Skeleton className="h-10 w-full" /></li>
+                  ))
+                ) : filtered.length === 0 ? (
+                  <li><EmptyState title="Nenhuma transação encontrada" description="Ajuste os filtros ou cadastre uma nova transação." /></li>
+                ) : (
+                  filtered.map(tx => (
+                    <TransactionCard
+                      key={tx.id}
+                      tx={tx}
+                      onOpen={setSelectedTx}
+                      onConfirm={handleConfirmCategory}
+                      onDelete={handleDelete}
+                    />
+                  ))
+                )}
+              </ul>
+            ) : (
             <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b">
-                    {['Data', 'Descrição', 'Categoria', 'Conta', 'Valor', ''].map(h => (
-                      <th key={h || 'acoes'} className={`text-xs font-medium text-muted-foreground px-4 py-3 ${h === 'Valor' ? 'text-right' : 'text-left'}`}>{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
-                    Array.from({ length: 6 }).map((_, i) => (
-                      <tr key={i} className="border-b">
-                        {Array.from({ length: 6 }).map((_, j) => (
-                          <td key={j} className="px-4 py-3"><Skeleton className="h-4 w-full" /></td>
-                        ))}
-                      </tr>
-                    ))
-                  ) : filtered.length === 0 ? (
-                    <tr><td colSpan={6}><EmptyState title="Nenhuma transação encontrada" description="Ajuste os filtros ou cadastre uma nova transação." /></td></tr>
-                  ) : (
-                    filtered.map(tx => (
-                      <tr
-                        key={tx.id}
-                        className={`border-b last:border-0 hover:bg-muted/50 transition-colors group ${isReadOnly(tx.userId) || tx.isTransfer ? '' : 'cursor-pointer'}`}
-                        onClick={() => { if (!isReadOnly(tx.userId) && !tx.isTransfer) setSelectedTx(tx); }}
-                      >
-                        <td className="num whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{formatDate(tx.date)}</td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium text-foreground">{tx.description}</span>
-                            <OwnerBadge userId={tx.userId} />
-                            {tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
-                            {tx.installment && <Badge variant="neutral" aria-label={`Parcela ${tx.installment}`}>{tx.installment}</Badge>}
-                            {tx.status !== 'confirmed' && (
-                              <Badge variant={tx.status === 'pending' ? 'neutral' : 'warning'}>
-                                {tx.status === 'pending' ? 'Pendente' : 'Em revisão'}
-                              </Badge>
+                <table className="w-full">
+                  <thead>
+                    <tr className="border-b">
+                      {['Data', 'Descrição', 'Categoria', 'Conta', 'Valor', ''].map(h => (
+                        <th key={h || 'acoes'} className={`text-xs font-medium text-muted-foreground px-4 py-3 ${h === 'Valor' ? 'text-right' : 'text-left'}`}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loading ? (
+                      Array.from({ length: 6 }).map((_, i) => (
+                        <tr key={i} className="border-b">
+                          {Array.from({ length: 6 }).map((_, j) => (
+                            <td key={j} className="px-4 py-3"><Skeleton className="h-4 w-full" /></td>
+                          ))}
+                        </tr>
+                      ))
+                    ) : filtered.length === 0 ? (
+                      <tr><td colSpan={6}><EmptyState title="Nenhuma transação encontrada" description="Ajuste os filtros ou cadastre uma nova transação." /></td></tr>
+                    ) : (
+                      filtered.map(tx => (
+                        <tr
+                          key={tx.id}
+                          className={`border-b last:border-0 hover:bg-muted/50 transition-colors group ${isReadOnly(tx.userId) || tx.isTransfer ? '' : 'cursor-pointer'}`}
+                          onClick={() => { if (!isReadOnly(tx.userId) && !tx.isTransfer) setSelectedTx(tx); }}
+                        >
+                          <td className="num whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{formatDate(tx.date)}</td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-medium text-foreground">{tx.description}</span>
+                              <OwnerBadge userId={tx.userId} />
+                              {tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
+                              {tx.installment && <Badge variant="neutral" aria-label={`Parcela ${tx.installment}`}>{tx.installment}</Badge>}
+                              {tx.status !== 'confirmed' && (
+                                <Badge variant={tx.status === 'pending' ? 'neutral' : 'warning'}>
+                                  {tx.status === 'pending' ? 'Pendente' : 'Em revisão'}
+                                </Badge>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="text-sm text-foreground">{tx.category}</span>
+                            {tx.subCategory && <span className="block text-xs text-muted-foreground">{tx.subCategory}</span>}
+                            {tx.needsReview && <Badge variant="warning" className="mt-1">Sugestão da IA</Badge>}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-muted-foreground">{tx.account || '-'}</td>
+                          <td className="num whitespace-nowrap px-4 py-3 text-right">
+                            <span className={`text-sm font-medium ${tx.type === 'income' && !tx.isTransfer ? 'text-positive' : 'text-foreground'}`}>
+                              {tx.type === 'income' ? '+' : '−'}{formatCurrency(tx.amount)}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {!isReadOnly(tx.userId) && (
+                              <TransactionRowActions
+                                tx={tx}
+                                onConfirm={handleConfirmCategory}
+                                onEdit={setSelectedTx}
+                                onDelete={handleDelete}
+                              />
                             )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="text-sm text-foreground">{tx.category}</span>
-                          {tx.subCategory && <span className="block text-xs text-muted-foreground">{tx.subCategory}</span>}
-                          {tx.needsReview && <Badge variant="warning" className="mt-1">Sugestão da IA</Badge>}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-muted-foreground">{tx.account || '-'}</td>
-                        <td className="num whitespace-nowrap px-4 py-3 text-right">
-                          <span className={`text-sm font-medium ${tx.type === 'income' && !tx.isTransfer ? 'text-positive' : 'text-foreground'}`}>
-                            {tx.type === 'income' ? '+' : '−'}{formatCurrency(tx.amount)}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          {!isReadOnly(tx.userId) && <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                            {tx.needsReview && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8 text-positive hover:text-positive"
-                                aria-label="Confirmar categoria"
-                                onClick={e => { e.stopPropagation(); handleConfirmCategory(tx); }}
-                              >
-                                <Check className="h-4 w-4" />
-                              </Button>
-                            )}
-                            {!tx.isTransfer && <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                              aria-label="Editar transação"
-                              onClick={e => { e.stopPropagation(); setSelectedTx(tx); }}
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </Button>}
-                            {!tx.connected && <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8 text-muted-foreground hover:text-negative"
-                                  aria-label="Excluir transação"
-                                  onClick={e => e.stopPropagation()}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </AlertDialogTrigger>
-                              <AlertDialogContent onClick={e => e.stopPropagation()}>
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>{tx.isTransfer ? 'Excluir transferência' : 'Excluir Transação'}</AlertDialogTitle>
-                                  <AlertDialogDescription>
-                                    {tx.isTransfer
-                                      ? 'A transferência será excluída nas duas contas e os saldos voltam ao que eram. Esta ação não pode ser desfeita.'
-                                      : 'Tem certeza que deseja excluir esta transação? Esta ação não pode ser desfeita.'}
-                                  </AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                                  <AlertDialogAction
-                                    className="bg-negative hover:bg-negative/90"
-                                    onClick={() => handleDelete(tx.id)}
-                                  >
-                                    Excluir
-                                  </AlertDialogAction>
-                                </AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>}
-                          </div>}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
             {meta && meta.total > 0 && (
               <div className="px-4 py-3 border-t flex items-center justify-between">

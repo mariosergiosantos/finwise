@@ -20,6 +20,14 @@ jest.mock('../../lib/password-reset-code', () => ({
   consumeResetCode: jest.fn(),
 }));
 
+jest.mock('../../lib/email-verification-code', () => ({
+  VERIFY_CODE_TTL_SECONDS: 1800,
+  VERIFY_RESEND_COOLDOWN_SECONDS: 60,
+  reserveVerifyCodeSend: jest.fn().mockResolvedValue({ ok: true }),
+  storeVerifyCode: jest.fn().mockResolvedValue({ code: '123456' }),
+  consumeVerifyCode: jest.fn(),
+}));
+
 jest.mock('bcrypt', () => ({ hash: jest.fn(), compare: jest.fn() }));
 jest.mock('./current-plan', () => ({ getCurrentPlanInfo: jest.fn() }));
 jest.mock('../../lib/notify-user', () => ({
@@ -117,6 +125,43 @@ describe('AuthService', () => {
       );
     });
 
+    it('sends the e-mail confirmation code right after sign-up', async () => {
+      (prisma.user.findUnique as jest.Mock)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'new-user-id', email: 'user@example.com', deletedAt: null, emailVerifiedAt: null, profile: null });
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-pw');
+      (prisma.user.create as jest.Mock).mockResolvedValue({ id: 'new-user-id', email: 'user@example.com' });
+      (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
+
+      await service.registerUser({
+        email: 'user@example.com', password: 'password123', currency: 'BRL', termsAcceptedAt: '2026-05-24T00:00:00Z',
+      });
+
+      expect(notificationServiceClient.sendTransactionalEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipient: 'user@example.com',
+          templateKey: 'email-verification-code',
+          templateData: expect.objectContaining({ code: '123456', displayName: 'user' }),
+        }),
+      );
+    });
+
+    it('does not fail the sign-up when the confirmation e-mail cannot be sent', async () => {
+      (prisma.user.findUnique as jest.Mock)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'new-user-id', email: 'user@example.com', deletedAt: null, emailVerifiedAt: null, profile: null });
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-pw');
+      (prisma.user.create as jest.Mock).mockResolvedValue({ id: 'new-user-id', email: 'user@example.com' });
+      (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
+      (notificationServiceClient.sendTransactionalEmail as jest.Mock).mockRejectedValueOnce(new Error('redis down'));
+
+      const result = await service.registerUser({
+        email: 'user@example.com', password: 'password123', currency: 'BRL', termsAcceptedAt: '2026-05-24T00:00:00Z',
+      });
+
+      expect(result).toEqual(expect.objectContaining({ userId: 'new-user-id' }));
+    });
+
     it('returns alreadyExists when the email is already present', async () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'existing' });
 
@@ -209,6 +254,22 @@ describe('AuthService', () => {
           currentPlan: { effectivePlanType: 'FREE' },
         }),
       );
+    });
+  });
+
+  describe('getMe emailVerified', () => {
+    const base = { id: 'user-123', email: 'u@e.com', createdAt: new Date(), profile: null, deletedAt: null };
+
+    it('is false until the e-mail is confirmed and true afterwards', async () => {
+      (getCurrentPlanInfo as jest.Mock).mockResolvedValue({ effectivePlanType: 'FREE' });
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce({ ...base, emailVerifiedAt: null });
+      expect(await service.getMe('user-123')).toEqual(expect.objectContaining({ emailVerified: false }));
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce({ ...base, emailVerifiedAt: new Date() });
+      const verified = await service.getMe('user-123');
+      expect(verified).toEqual(expect.objectContaining({ emailVerified: true }));
+      expect(verified).not.toHaveProperty('emailVerifiedAt');
     });
   });
 

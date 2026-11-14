@@ -28,6 +28,7 @@ import {
   NotFound,
   PrivacyPolicy,
   Settings,
+  Help,
   TermsOfService,
   Transactions,
 } from "./lazy-pages";
@@ -152,6 +153,14 @@ const App = () => (
               element={
                 <ProtectedRoute>
                   <Settings />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/ajuda"
+              element={
+                <ProtectedRoute>
+                  <Help />
                 </ProtectedRoute>
               }
             />

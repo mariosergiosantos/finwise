@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
 import { invoiceService } from '../invoices/invoice.service';
 import { bulkTransactionSchema, listTransactionsSchema, statsQuerySchema, transferSchema } from './transaction.schema';
+import { buildTransactionsCsv } from './transaction-csv';
 import { transactionService } from './transaction.service';
 import { transferService } from './transfer.service';
 
@@ -11,6 +12,20 @@ export class TransactionController {
     const { sub: userId } = request.user as { sub: string };
     const scope = await resolveDataScope(userId, filters.scope);
     return reply.send(await transactionService.list(scope, filters));
+  }
+
+  static async exportCsv(request: FastifyRequest, reply: FastifyReply) {
+    const filters = listTransactionsSchema.parse(request.query);
+    const { sub: userId } = request.user as { sub: string };
+    const scope = await resolveDataScope(userId, filters.scope);
+    const csv = buildTransactionsCsv(await transactionService.exportRows(scope, filters));
+    const today = new Date().toISOString().slice(0, 10);
+
+    return reply
+      .header('Content-Type', 'text/csv; charset=utf-8')
+      .header('Content-Disposition', `attachment; filename="finwise-transacoes-${today}.csv"`)
+      .header('Cache-Control', 'no-store')
+      .send(csv);
   }
 
   static async upload(request: FastifyRequest, reply: FastifyReply) {

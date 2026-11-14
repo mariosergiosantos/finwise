@@ -130,6 +130,7 @@ export const APP_ROUTE_PATHS: readonly string[] = [
   "/investments",
   "/financings",
   "/settings",
+  "/ajuda",
 ];
 
 /** Metadados das telas que não devem ser indexadas. */

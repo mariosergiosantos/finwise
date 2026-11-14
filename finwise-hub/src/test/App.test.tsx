@@ -60,6 +60,10 @@ vi.mock("@/pages/Settings", () => ({
   default: () => <div>Settings page</div>,
 }));
 
+vi.mock("@/pages/Help", () => ({
+  default: () => <div>Help page</div>,
+}));
+
 vi.mock("@/pages/NotFound", () => ({
   default: () => <div>NotFound page</div>,
 }));
@@ -112,6 +116,21 @@ describe("App routes", () => {
     render(<App />);
 
     expect(await screen.findByText("Analysis page")).toBeInTheDocument();
+  });
+
+  it("renders the help page on /ajuda for authenticated users", async () => {
+    window.history.pushState({}, "", "/ajuda");
+    vi.mocked(useAuth).mockReturnValue({
+      user: { id: "u1", email: "user@test.com" },
+      loading: false,
+      signIn: vi.fn(),
+      signUp: vi.fn(),
+      signOut: vi.fn(),
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText("Help page")).toBeInTheDocument();
   });
 
   it("renders the dashboard on /dashboard for authenticated users", async () => {

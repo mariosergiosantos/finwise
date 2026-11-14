@@ -58,7 +58,10 @@ export async function resetIntegrationDatabase(prisma: PrismaClient): Promise<vo
     prisma.categorizationRule.deleteMany(),
     prisma.userCategoryVisibility.deleteMany(),
     prisma.importedFile.deleteMany(),
+    prisma.creditCardBill.deleteMany(),
+    prisma.openFinanceWebhookEvent.deleteMany(),
     prisma.account.deleteMany(),
+    prisma.openFinanceConnection.deleteMany(),
     prisma.institution.deleteMany(),
     prisma.category.deleteMany(),
   ]);

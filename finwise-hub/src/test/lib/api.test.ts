@@ -273,6 +273,63 @@ describe("api — 401 token refresh", () => {
   });
 });
 
+describe("api.download", () => {
+  function mockBlobFetch(status: number, headers: Record<string, string>, blob: Blob, errorBody?: unknown) {
+    return vi.fn().mockResolvedValue({
+      status,
+      ok: status >= 200 && status < 300,
+      headers: { get: (name: string) => headers[name] ?? null },
+      blob: () => Promise.resolve(blob),
+      json: () => Promise.resolve(errorBody),
+    });
+  }
+
+  it("devolve o blob e o nome do arquivo sugerido pelo servidor, com Authorization", async () => {
+    setAccessToken("test-token");
+    const blob = new Blob(["a;b"], { type: "text/csv" });
+    global.fetch = mockBlobFetch(200, { "Content-Disposition": 'attachment; filename="finwise-transacoes-2026-11-14.csv"' }, blob);
+
+    const file = await api.download("/transactions/export?month=5");
+
+    expect(file.blob).toBe(blob);
+    expect(file.filename).toBe("finwise-transacoes-2026-11-14.csv");
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/transactions/export?month=5"),
+      expect.objectContaining({ method: "GET", headers: expect.objectContaining({ Authorization: "Bearer test-token" }) }),
+    );
+  });
+
+  it("filename é null quando o servidor não informa", async () => {
+    global.fetch = mockBlobFetch(200, {}, new Blob(["x"]));
+
+    expect((await api.download("/x")).filename).toBeNull();
+  });
+
+  it("em erro lê o corpo como JSON e lança ApiError", async () => {
+    global.fetch = mockBlobFetch(400, {}, new Blob([]), { message: "Filtro inválido" });
+
+    await expect(api.download("/x")).rejects.toMatchObject({ message: "Filtro inválido", status: 400 });
+  });
+
+  it("renova o token no 401 e repete o download como arquivo", async () => {
+    setAccessToken("expired");
+    const blob = new Blob(["ok"]);
+    global.fetch = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 401, ok: false, headers: { get: () => null }, json: () => Promise.resolve({}) })
+      .mockResolvedValueOnce({ status: 200, ok: true, json: () => Promise.resolve({ token: "new-token" }) })
+      .mockResolvedValueOnce({ status: 200, ok: true, headers: { get: () => null }, blob: () => Promise.resolve(blob) });
+
+    const file = await api.download("/transactions/export");
+
+    expect(file.blob).toBe(blob);
+    expect(global.fetch).toHaveBeenLastCalledWith(
+      expect.stringContaining("/transactions/export"),
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer new-token" }) }),
+    );
+  });
+});
+
 describe("api.upload", () => {
   it("envia FormData POST com Authorization (sem credentials — rota não-auth)", async () => {
     setAccessToken("tok");

@@ -11,6 +11,14 @@ import {
   reserveResetCodeSend,
   storeResetCode,
 } from '../../lib/password-reset-code';
+import {
+  VERIFY_CODE_TTL_SECONDS,
+  VERIFY_RESEND_COOLDOWN_SECONDS,
+  consumeVerifyCode,
+  reserveVerifyCodeSend,
+  storeVerifyCode,
+} from '../../lib/email-verification-code';
+import { createServiceLogger } from '../../lib/logger-instance';
 import { toOnboardingState, type OnboardingState } from '../onboarding/onboarding.service';
 import { getCurrentPlanInfo, type CurrentPlanInfo } from './current-plan';
 import type { PlanType } from './plan.types';
@@ -20,6 +28,7 @@ type UserResponse = {
   email: string;
   createdAt: Date;
   profile: unknown;
+  emailVerified: boolean;
   onboarding: OnboardingState;
   currentPlan: CurrentPlanInfo;
 };
@@ -36,6 +45,22 @@ export type RequestPasswordResetResult =
   | { unavailable: true };
 
 export type ResetPasswordResult = { ok: true } | { invalidCode: true } | { unavailable: true };
+
+export type SendEmailVerificationResult =
+  | { sent: true; resendAvailableIn: number }
+  | { alreadyVerified: true }
+  | { limited: true; reason: 'cooldown' | 'hourly_limit'; retryAfter: number }
+  | { notFound: true }
+  | { unavailable: true };
+
+export type ConfirmEmailVerificationResult =
+  | { verified: true }
+  | { alreadyVerified: true }
+  | { invalidCode: true }
+  | { notFound: true }
+  | { unavailable: true };
+
+const log = createServiceLogger('AuthService');
 
 export class AuthService {
   private hashToken(token: string): string {
@@ -61,6 +86,7 @@ export class AuthService {
         email: true,
         createdAt: true,
         deletedAt: true,
+        emailVerifiedAt: true,
         profile: {
           select: {
             displayName: true,
@@ -78,7 +104,7 @@ export class AuthService {
     }
 
     const currentPlan = await getCurrentPlanInfo(userId);
-    const { deletedAt: _deletedAt, profile, ...userResponse } = user;
+    const { deletedAt: _deletedAt, emailVerifiedAt, profile, ...userResponse } = user;
 
     // O estado do onboarding mora no Profile, mas e exposto como bloco proprio
     // para nao acoplar o contrato do frontend ao formato das colunas.
@@ -87,6 +113,7 @@ export class AuthService {
 
     return {
       ...userResponse,
+      emailVerified: Boolean(emailVerifiedAt),
       profile: profile ? publicProfile : null,
       onboarding: toOnboardingState(profile),
       currentPlan,
@@ -141,6 +168,14 @@ export class AuthService {
       fallbackBody: 'Ola! Sua conta FinWise foi criada com sucesso.',
       idempotencyKey: `welcome:${user.id}`,
     });
+
+    // O cadastro nao pode falhar por causa do e-mail de confirmacao: se nao sair agora,
+    // a pessoa pede o reenvio pelo aviso no app.
+    try {
+      await this.sendEmailVerification(user.id);
+    } catch (error) {
+      log.warn({ userId: user.id, error: error instanceof Error ? error.message : String(error) }, 'Falha ao enviar o codigo de confirmacao no cadastro');
+    }
 
     return { userId: user.id, email: user.email, refreshToken };
   }
@@ -325,6 +360,52 @@ export class AuthService {
     await this.notifyPasswordChanged(user.id, user.email);
 
     return { ok: true };
+  }
+
+  /**
+   * Envia (ou reenvia) o codigo de confirmacao para o e-mail da conta autenticada. Os limites
+   * de envio (60 s entre envios, 5 por hora) valem tambem para o envio feito no cadastro.
+   */
+  async sendEmailVerification(userId: string): Promise<SendEmailVerificationResult> {
+    const user = await prisma.user.findUnique({ where: { id: userId }, include: { profile: true } });
+    if (!user || user.deletedAt) return { notFound: true };
+    if (user.emailVerifiedAt) return { alreadyVerified: true };
+
+    const reservation = await reserveVerifyCodeSend(userId);
+    if (!('ok' in reservation)) return reservation;
+
+    const stored = await storeVerifyCode(userId, user.email);
+    if ('unavailable' in stored) return stored;
+
+    await notificationServiceClient.sendTransactionalEmail({
+      recipient: user.email,
+      templateKey: 'email-verification-code',
+      templateData: {
+        displayName: user.profile?.displayName ?? user.email.split('@')[0],
+        code: stored.code,
+        expiresInMinutes: VERIFY_CODE_TTL_SECONDS / 60,
+        product: 'FinWise',
+      },
+      subject: 'Confirme seu e-mail - FinWise',
+      fallbackBody: `Seu codigo para confirmar o e-mail no FinWise e ${stored.code}. Ele e valido por 30 minutos.`,
+      idempotencyKey: `email-verification:${user.id}:${crypto.randomUUID()}`,
+    });
+
+    return { sent: true, resendAvailableIn: VERIFY_RESEND_COOLDOWN_SECONDS };
+  }
+
+  /** Confere o codigo recebido por e-mail e marca o e-mail da conta como confirmado. */
+  async confirmEmailVerification(userId: string, code: string): Promise<ConfirmEmailVerificationResult> {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.deletedAt) return { notFound: true };
+    if (user.emailVerifiedAt) return { alreadyVerified: true };
+
+    const consumed = await consumeVerifyCode(userId, user.email, code);
+    if ('unavailable' in consumed) return consumed;
+    if ('invalid' in consumed) return { invalidCode: true };
+
+    await prisma.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
+    return { verified: true };
   }
 
   /** Aviso de seguranca: ignora preferencias de notificacao e vai sempre por e-mail. */

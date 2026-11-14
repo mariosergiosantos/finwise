@@ -3,6 +3,7 @@ import { AppSidebar } from "@/components/AppSidebar";
 import { AppFooter } from "@/components/AppFooter";
 import { DataScopeSelector } from "@/components/DataScopeSelector";
 import { TrialEndingBanner } from "@/components/TrialEndingBanner";
+import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 import { Eye, EyeOff, Settings, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -103,6 +104,7 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
               </DropdownMenu>
             </div>
           </header>
+          <EmailVerificationBanner />
           <TrialEndingBanner />
           <main className="flex-1 px-4 py-6 lg:px-8 lg:py-8">
             <div className="mx-auto w-full max-w-6xl">{children}</div>

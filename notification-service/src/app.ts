@@ -17,6 +17,7 @@ import { redis } from './lib/redis';
 import { logContextPlugin } from './middlewares/log-context';
 import { requestLoggerPlugin } from './middlewares/request-logger';
 import { notificationRoutes } from './modules/notifications/notifications.routes';
+import { subjectDataRoutes } from './modules/subject-data/subject-data.routes';
 
 export const app = fastify({
   logger: pinoConfig,
@@ -108,6 +109,7 @@ app.get('/health', async () => {
 });
 
 app.register(notificationRoutes, { prefix: '/internal' });
+app.register(subjectDataRoutes, { prefix: '/internal' });
 
 app.setErrorHandler((error, _request, reply) => {
   const err = error as any;

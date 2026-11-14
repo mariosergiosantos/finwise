@@ -23,6 +23,18 @@ export async function transactionRoutes(app: FastifyInstance) {
     },
   }, TransactionController.list);
 
+  typedApp.get('/export', {
+    config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Exportar transacoes em CSV',
+      description: 'Baixa as transacoes em CSV para Excel (UTF-8 com BOM, separador ;, decimal com virgula), com os mesmos '
+        + 'filtros da listagem e sem paginacao (ate 50.000 linhas). Disponivel em todos os planos. Rate limit: 10 req/min.',
+      security: [{ bearerAuth: [] }],
+      querystring: listTransactionsSchema,
+    },
+  }, TransactionController.exportCsv);
+
   typedApp.post('/upload', {
     preHandler: [checkFeature(FEATURE_KEYS.AI_CATEGORIZATION)],
     config: {

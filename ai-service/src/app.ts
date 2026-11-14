@@ -18,6 +18,7 @@ import { logContextPlugin } from './middlewares/log-context';
 import { requestLoggerPlugin } from './middlewares/request-logger';
 import { categorizationRoutes } from './modules/categorization/categorization.routes';
 import { financialInsightsRoutes } from './modules/financial-insights/financial-insight.routes';
+import { userDataRoutes } from './modules/user-data/user-data.routes';
 import { financialInsightsPublicRoutes } from './modules/financial-insights/financial-insight.public-routes';
 import { insightsRoutes } from './modules/insights/insights.routes';
 
@@ -157,6 +158,7 @@ app.register(financialInsightsPublicRoutes, { prefix: '/ai-insights' });
 app.register(categorizationRoutes, { prefix: '/internal' });
 app.register(insightsRoutes, { prefix: '/internal' });
 app.register(financialInsightsRoutes, { prefix: '/internal' });
+app.register(userDataRoutes, { prefix: '/internal' });
 
 // ─── Error Handler ────────────────────────────────────────────────────────────
 

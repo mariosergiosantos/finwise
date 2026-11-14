@@ -1,4 +1,5 @@
 import { budgetExceededTemplate } from './budget-exceeded.template';
+import { emailVerificationCodeTemplate } from './email-verification-code.template';
 import { familyInviteTemplate } from './family-invite.template';
 import { goalReachedTemplate } from './goal-reached.template';
 import { openFinanceReconnectTemplate } from './open-finance-reconnect.template';
@@ -25,6 +26,7 @@ export const EMAIL_TEMPLATE_REGISTRY: Record<string, EmailTemplate<any>> = {
   'open-finance-reconnect': openFinanceReconnectTemplate,
   'password-reset-code': passwordResetCodeTemplate,
   'password-changed': passwordChangedTemplate,
+  'email-verification-code': emailVerificationCodeTemplate,
 };
 
 export function resolveEmailTemplate(templateKey: string): EmailTemplate<any> | undefined {

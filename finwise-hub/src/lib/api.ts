@@ -67,7 +67,24 @@ export async function tryRefresh(): Promise<string | null> {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}, overrideToken?: string, isRetry = false): Promise<T> {
+export interface DownloadedFile {
+  blob: Blob;
+  /** Nome sugerido pelo servidor (`Content-Disposition`), se vier. */
+  filename: string | null;
+}
+
+function filenameFromDisposition(header: string | null): string | null {
+  const match = header?.match(/filename="?([^";]+)"?/i);
+  return match ? match[1] : null;
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  overrideToken?: string,
+  isRetry = false,
+  responseType: 'json' | 'blob' = 'json',
+): Promise<T> {
   const token = overrideToken ?? accessToken;
   const headers = {
     'Content-Type': 'application/json',
@@ -105,7 +122,7 @@ async function request<T>(path: string, options: RequestInit = {}, overrideToken
             return;
           }
           try {
-            resolve(await request<T>(path, options, newToken, true));
+            resolve(await request<T>(path, options, newToken, true, responseType));
           } catch (err) {
             reject(err);
           }
@@ -122,11 +139,20 @@ async function request<T>(path: string, options: RequestInit = {}, overrideToken
     queue.forEach(cb => cb(newToken));
 
     if (newToken) {
-      return request<T>(path, options, newToken, true);
+      return request<T>(path, options, newToken, true, responseType);
     }
 
     window.dispatchEvent(new Event('auth:logout'));
     throw new Error('Sessão expirada. Faça login novamente.');
+  }
+
+  // Arquivo (ex.: CSV): o corpo não é JSON, então só o erro é lido como JSON.
+  if (responseType === 'blob' && response.ok) {
+    const file: DownloadedFile = {
+      blob: await response.blob(),
+      filename: filenameFromDisposition(response.headers.get('Content-Disposition')),
+    };
+    return file as T;
   }
 
   const data = await response.json();
@@ -147,6 +173,9 @@ export const api = {
   patch: <T>(path: string, body: unknown, options?: RequestInit) =>
     request<T>(path, { ...options, method: 'PATCH', body: JSON.stringify(body) }),
   delete: <T>(path: string, options?: RequestInit) => request<T>(path, { ...options, method: 'DELETE' }),
+  /** GET que devolve um arquivo (CSV etc.) em vez de JSON, com a mesma renovação de token. */
+  download: (path: string, options?: RequestInit) =>
+    request<DownloadedFile>(path, { ...options, method: 'GET' }, undefined, false, 'blob'),
   upload: async <T>(path: string, file: File): Promise<T> => {
     const formData = new FormData();
     formData.append('file', file);

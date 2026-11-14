@@ -5,6 +5,9 @@ WORKDIR /app
 
 ARG VITE_API_URL=http://localhost:9000
 ENV VITE_API_URL=$VITE_API_URL
+# E-mail de atendimento exibido na tela de Ajuda (opcional: sem ele o cartao de contato some).
+ARG VITE_SUPPORT_EMAIL=
+ENV VITE_SUPPORT_EMAIL=$VITE_SUPPORT_EMAIL
 
 # Instala dependencias
 COPY package*.json ./

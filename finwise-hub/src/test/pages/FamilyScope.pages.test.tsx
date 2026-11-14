@@ -18,6 +18,7 @@ import {
   useCreateTransaction,
   useCreateTransfer,
   useDeleteTransaction,
+  useExportTransactions,
   useTransactions,
   useTransactionsSummary,
   useUpdateTransaction,
@@ -186,6 +187,7 @@ describe("Visão familiar — Transações", () => {
     vi.mocked(useCreateTransfer).mockReturnValue(m());
     vi.mocked(useUpdateTransaction).mockReturnValue(m());
     vi.mocked(useDeleteTransaction).mockReturnValue(m());
+    vi.mocked(useExportTransactions).mockReturnValue(m());
     vi.mocked(useAccounts).mockReturnValue(q([account({}), account({ id: "a2", userId: "partner", name: "Conta da casa" })]));
     vi.mocked(useOwnAccounts).mockReturnValue(q([account({})]));
 

@@ -3,6 +3,7 @@ import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { AuthController } from './auth.controller';
 import {
   changePasswordSchema,
+  confirmEmailSchema,
   forgotPasswordSchema,
   loginSchema,
   resetPasswordSchema,
@@ -101,6 +102,30 @@ export async function authRoutes(app: FastifyInstance) {
       body: resetPasswordSchema,
     },
   }, AuthController.resetPassword);
+
+  typedApp.post('/email-verification/send', {
+    config: { rateLimit: { max: 10, timeWindow: '1 hour' } },
+    schema: {
+      tags: ['Auth'],
+      summary: 'Enviar codigo de confirmacao de e-mail',
+      description: 'Envia por e-mail um codigo de 6 digitos valido por 30 min. Limites por conta: 1 envio a cada 60 s e 5 por hora '
+        + '(429 com Retry-After). Responde 200 se o e-mail ja estiver confirmado.',
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [app.authenticate],
+  }, AuthController.sendEmailVerification);
+
+  typedApp.post('/email-verification/confirm', {
+    config: { rateLimit: { max: 10, timeWindow: '15 minutes' } },
+    schema: {
+      tags: ['Auth'],
+      summary: 'Confirmar o e-mail com o codigo recebido',
+      description: 'Valida o codigo (uso unico, ate 5 tentativas) e marca o e-mail como confirmado.',
+      body: confirmEmailSchema,
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [app.authenticate],
+  }, AuthController.confirmEmailVerification);
 
   typedApp.post('/avatar', {
     config: { rateLimit: { max: 10, timeWindow: '1 hour' } },

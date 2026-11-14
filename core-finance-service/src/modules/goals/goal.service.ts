@@ -5,6 +5,7 @@ import { assertAccountsOwnedBy } from '../../lib/account-ownership';
 import { assertCategoryOwnedBy } from '../../lib/category-ownership';
 import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
+import { countActiveGoals } from '../../lib/plan-usage';
 import { prisma } from '../../lib/prisma';
 import { GoalAlertService } from './goal-alert.service';
 
@@ -172,7 +173,7 @@ export class GoalService {
     const goalLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.GOALS_ACTIVE);
 
     if (goalLimit !== undefined && goalLimit !== null) {
-      const currentCount = await prisma.goal.count({ where: { userId, status: 'active' } });
+      const currentCount = await countActiveGoals(userId);
 
       if (currentCount >= goalLimit) {
         return {

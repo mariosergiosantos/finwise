@@ -225,6 +225,7 @@ export function useCreateTransaction() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["plan-usage"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
@@ -297,6 +298,7 @@ export function useDeleteTransaction() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["plan-usage"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
@@ -312,6 +314,7 @@ export function useBulkCreateTransactions() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["plan-usage"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });

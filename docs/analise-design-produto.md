@@ -238,3 +238,28 @@ não bloqueia nada; a retenção fiscal de faturas segue a regra geral até o ju
 
 Seguem em aberto: D4 (notificações dentro do app), E (métricas do admin), importação OFX, A6, A9, B2, B6,
 C7 e C8.
+
+## Entrega de 2026-11-14 (Onda 5: o que sobrou sem depender de decisão)
+
+- **D2, cadastro:** campo opcional "Como quer ser chamado(a)?" (`displayName` em `POST /auth/register`,
+  usado no perfil e no e-mail de boas-vindas; as iniciais do avatar passam a vir do nome), "Confirmar
+  senha" (avisa e não cria a conta se diferirem) e botão de olho para ver a senha, no cadastro e no login
+  (`PasswordInput`). Login social e 2FA seguem fora: são projetos próprios.
+- **B2, medidor de uso:** `GET /usage` (core-finance) devolve transações do mês, orçamentos em vigor,
+  contas e metas ativas. A contagem sai de `lib/plan-usage.ts`, o mesmo código que o bloqueio de criação
+  passou a usar, então o medidor nunca diz "49 de 50" enquanto a API recusa. Em Configurações > Plano há
+  "Seu uso do plano" (barras, aviso a partir de 80% e no limite) e, em Transações, um aviso curto antes do
+  "Erro ao salvar". Planos sem limite numérico não mostram nada. O prefixo `/usage` entra em
+  `docker/nginx/api-routes.conf`: **publique o gateway junto**.
+- **C7, editar financiamento:** o PUT e o hook já existiam; faltava a tela. Agora "Editar" abre o mesmo
+  diálogo da criação, preenchido (inclusive a observação). Investimento já era editável.
+
+**Não feito, por depender de algo que não está no código:**
+- **A9 (Open Finance nos textos públicos):** a landing e `/funcionalidades/open-finance` falam como se o
+  recurso estivesse ligado. A doc (`docs/open-finance.md`) diz que fica desligado até o contrato com a
+  Pluggy, mas `docker/docker-compose.prod.yml` assume `OPEN_FINANCE_ENABLED=true` por padrão. Precisa
+  confirmar o estado real em produção; se estiver desligado, a página sai do registro e as menções somem
+  (ou viram "em breve").
+- **C8 (aporte em meta virar transação):** precisa definir se o aporte move saldo de conta e se entra
+  nos totais do mês.
+- Seguem em aberto: D4, E, OFX, A6, B6.

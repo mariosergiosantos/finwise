@@ -125,6 +125,42 @@ describe('AuthService', () => {
       );
     });
 
+    it('uses the given display name for the profile and the welcome e-mail', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-pw');
+      (prisma.user.create as jest.Mock).mockResolvedValue({ id: 'new-user-id', email: 'user@example.com' });
+      (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
+
+      await service.registerUser({
+        email: 'user@example.com', password: 'password123', displayName: '  Maria Silva ', currency: 'BRL',
+        termsAcceptedAt: '2026-05-24T00:00:00Z',
+      });
+
+      expect(prisma.user.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ profile: { create: { displayName: 'Maria Silva' } } }) }),
+      );
+      expect(notifyUser).toHaveBeenCalledWith(
+        'new-user-id',
+        expect.objectContaining({ templateData: { displayName: 'Maria Silva', email: 'user@example.com' } }),
+      );
+    });
+
+    it('falls back to the e-mail prefix when no display name is given', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-pw');
+      (prisma.user.create as jest.Mock).mockResolvedValue({ id: 'new-user-id', email: 'user@example.com' });
+      (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
+
+      await service.registerUser({
+        email: 'user@example.com', password: 'password123', displayName: '   ', currency: 'BRL',
+        termsAcceptedAt: '2026-05-24T00:00:00Z',
+      });
+
+      expect(prisma.user.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ profile: { create: { displayName: 'user' } } }) }),
+      );
+    });
+
     it('sends the e-mail confirmation code right after sign-up', async () => {
       (prisma.user.findUnique as jest.Mock)
         .mockResolvedValueOnce(null)

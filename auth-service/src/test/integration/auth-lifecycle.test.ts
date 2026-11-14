@@ -39,6 +39,43 @@ describe('Jornada: smoke do harness', () => {
   });
 });
 
+describe('Jornada: nome no cadastro', () => {
+  async function registerWith(extra: Record<string, unknown>) {
+    const email = uniqueEmail();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/auth/register',
+      payload: { email, password: 'senha-123', currency: 'BRL', termsAcceptedAt: new Date().toISOString(), ...extra },
+    });
+    return { email, res };
+  }
+
+  it('o nome informado vira o nome do perfil, no /auth/me e no e-mail de boas-vindas', async () => {
+    const { email, res } = await registerWith({ displayName: '  Maria Silva ' });
+    expect(res.statusCode).toBe(201);
+
+    const me = await app.inject({ method: 'GET', url: '/auth/me', headers: { authorization: `Bearer ${res.json().token}` } });
+    expect(me.json().profile.displayName).toBe('Maria Silva');
+
+    const welcome = (await findNotificationRequests()).find((r) => r.templateKey === 'welcome' && r.recipient === email);
+    expect(welcome?.templateData).toMatchObject({ displayName: 'Maria Silva' });
+  });
+
+  it('sem nome, o perfil usa o início do e-mail (como antes)', async () => {
+    const { email, res } = await registerWith({});
+    expect(res.statusCode).toBe(201);
+
+    const me = await app.inject({ method: 'GET', url: '/auth/me', headers: { authorization: `Bearer ${res.json().token}` } });
+    expect(me.json().profile.displayName).toBe(email.split('@')[0]);
+  });
+
+  it('rejeita nome em branco com 400 e não cria a conta', async () => {
+    const { email, res } = await registerWith({ displayName: '   ' });
+    expect(res.statusCode).toBe(400);
+    expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+  });
+});
+
 describe('Jornada: cadastro e login', () => {
   it('cadastra novo usuário e persiste no banco', async () => {
     const email = uniqueEmail();

@@ -59,3 +59,20 @@ describe('changePasswordSchema - politica de senha na nova senha', () => {
     expect(result.success).toBe(true);
   });
 });
+
+describe('registerSchema - nome de exibicao', () => {
+  const valid = { ...baseRegisterPayload, password: 'Senha1234x' };
+
+  it('e opcional', () => {
+    expect(registerSchema.safeParse(valid).success).toBe(true);
+  });
+
+  it('remove espacos nas pontas', () => {
+    const result = registerSchema.safeParse({ ...valid, displayName: '  Maria  ' });
+    expect(result.success && result.data.displayName).toBe('Maria');
+  });
+
+  it.each(['', '   ', 'x'.repeat(101)])('rejeita nome invalido %#', (displayName) => {
+    expect(registerSchema.safeParse({ ...valid, displayName }).success).toBe(false);
+  });
+});

@@ -113,10 +113,10 @@ export async function registerAiServiceStubs(baseUrl: string): Promise<void> {
   await postMapping(
     baseUrl,
     aiGenerateMapping(
-      'MULTIPLAS transacoes',
-      JSON.stringify([
-        { index: 0, categoryName: 'Alimentação', subCategoryName: 'Restaurantes', confidence: 0.9 },
-      ]),
+      // Abertura do prompt de categorizacao em blocos. Codigos conforme `sampleCategories`
+      // (helpers/auth.ts): 1 Alimentação -> 1.1 Restaurantes; 2 Outros -> 2.1 Outros/Não Classificado.
+      'classifica transacoes de extrato',
+      JSON.stringify([{ i: 0, c: '1.1', conf: 0.9 }]),
     ),
   );
 
@@ -182,7 +182,8 @@ export async function stubAiInsightsResponse(baseUrl: string, marker: string, it
 }
 
 /**
- * Resposta da IA (ollama /api/generate) para a categorização em lote, restrita a
+ * Resposta da IA (ollama /api/generate) para a categorização em blocos
+ * (`[{ i, c, conf }]`, com `c` = código da subcategoria no prompt), restrita a
  * prompts que contenham `marker` (ex.: uma descrição de transação específica do
  * teste). Mesma prioridade do stub genérico de categorização — o WireMock
  * desempata pelo mapping mais recente, então este stub mais específico vence
@@ -197,9 +198,7 @@ export async function stubAiCategorizationResponse(baseUrl: string, marker: stri
  * cujo corpo contém TODOS os `markers` (AND) — usado para provar que a IA foi (ou não
  * foi) chamada de novo para um usuário, em vez de servir um cache de outro tenant
  * (achado 8). Aceita mais de um marcador para distinguir prompts que compartilham uma
- * frase comum (ex.: o prompt individual e o de lote começam com a mesma abertura) —
- * combine um trecho exclusivo do prompt (ex.: "Estabelecimento/Descricao:", que só
- * existe no prompt individual) com a descrição-alvo do teste.
+ * frase comum — combine um trecho exclusivo do prompt com a descrição-alvo do teste.
  */
 export async function countAiGenerateRequestsContaining(baseUrl: string, markers: string | string[]): Promise<number> {
   const markerList = Array.isArray(markers) ? markers : [markers];

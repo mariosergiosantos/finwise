@@ -12,7 +12,7 @@ interface AnthropicResponse {
 }
 
 export const anthropicClient = {
-  async generate(prompt: string, options?: { format?: 'json'; timeoutMs?: number }): Promise<string> {
+  async generate(prompt: string, options?: { format?: 'json'; temperature?: number; timeoutMs?: number }): Promise<string> {
     const model = ANTHROPIC_MODEL;
 
     try {
@@ -27,6 +27,7 @@ export const anthropicClient = {
         body: JSON.stringify({
           model,
           max_tokens: MAX_TOKENS,
+          ...(options?.temperature !== undefined ? { temperature: options.temperature } : {}),
           ...(options?.format === 'json' ? { system: JSON_INSTRUCTION } : {}),
           messages: [{ role: 'user', content: prompt }],
         }),

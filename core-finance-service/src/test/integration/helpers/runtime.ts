@@ -53,6 +53,7 @@ export async function resetIntegrationDatabase(prisma: PrismaClient): Promise<vo
     prisma.goal.deleteMany(),
     prisma.budget.deleteMany(),
     prisma.transaction.deleteMany(),
+    prisma.categorizationRule.deleteMany(),
     prisma.userCategoryVisibility.deleteMany(),
     prisma.importedFile.deleteMany(),
     prisma.account.deleteMany(),

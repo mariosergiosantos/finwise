@@ -24,6 +24,19 @@ export interface Transaction {
   source?: 'manual' | 'open_finance';
   /** Movimento entre contas próprias, fora de orçamentos e análises. */
   excludedFromTotals?: boolean;
+  /** Quem definiu a categoria: você, uma regra aprendida, o banco ou a IA. */
+  categorySource?: CategorySource | null;
+  /** Confiança (0–1) da sugestão da IA; ausente quando não foi a IA. */
+  categoryConfidence?: number | null;
+}
+
+export type CategorySource = 'user' | 'rule' | 'provider' | 'ai';
+
+/** Abaixo disso a sugestão da IA entra em "A revisar" (mesmo limiar do backend). */
+export const REVIEW_CONFIDENCE_THRESHOLD = 0.7;
+
+export function needsReview(tx: Pick<Transaction, 'categorySource' | 'categoryConfidence'>): boolean {
+  return tx.categorySource === 'ai' && (tx.categoryConfidence ?? 0) < REVIEW_CONFIDENCE_THRESHOLD;
 }
 
 export interface BulkTransactionInput {
@@ -36,12 +49,18 @@ export interface BulkTransactionInput {
   billingDate?: string;
   status: 'pending' | 'confirmed' | 'review';
   accountId?: string;
+  /** Eco da sugestão recebida na importação: se a escolha final for igual, mantém a origem; se não, vira regra. */
+  suggestedCategoryId?: string | null;
+  suggestedSubCategoryId?: string | null;
+  categorySource?: 'ai' | 'rule' | 'provider';
+  categoryConfidence?: number;
 }
 
 type RawCategoryField = string | { id: string; name: string; [key: string]: unknown };
 type RawAccountField = { id: string; name: string; type: string } | null;
 
-interface RawTransaction extends Omit<Transaction, 'category' | 'subCategory' | 'account'> {
+interface RawTransaction extends Omit<Transaction, 'category' | 'subCategory' | 'account' | 'categoryConfidence'> {
+  categoryConfidence?: number | string | null;
   category: RawCategoryField;
   subCategory?: RawCategoryField;
   account?: RawAccountField;
@@ -61,6 +80,8 @@ function normalizeTransaction(raw: RawTransaction): Transaction {
     ...(category !== undefined && { category }),
     ...(subCategory !== undefined && { subCategory }),
     account: raw.account?.name,
+    // Decimal do Prisma chega como string.
+    ...(raw.categoryConfidence != null && { categoryConfidence: Number(raw.categoryConfidence) }),
   };
 }
 
@@ -74,12 +95,13 @@ export function useTransactions(
   search?: string,
   subCategory?: string,
   accountId?: string,
+  onlyNeedsReview: boolean = false,
 ) {
   const { user } = useAuth();
   const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["transactions", user?.id, scope, month, year, page, limit, category, type, search, subCategory, accountId],
+    queryKey: ["transactions", user?.id, scope, month, year, page, limit, category, type, search, subCategory, accountId, onlyNeedsReview],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (month && month !== 'all') params.append('month', month);
@@ -89,8 +111,9 @@ export function useTransactions(
       if (category && category !== 'all') params.append('category_id', category);
       if (type && type !== 'all') params.append('type', type);
       if (search) params.append('search', search);
-      if (subCategory && subCategory !== 'all') params.append('sub_category', subCategory);
+      if (subCategory && subCategory !== 'all') params.append('sub_category_id', subCategory);
       if (accountId && accountId !== 'all') params.append('account_id', accountId);
+      if (onlyNeedsReview) params.append('needs_review', 'true');
 
       const response = await api.get<{ data: RawTransaction[], meta: { page: number, limit: number, total: number } }>(withScope(`/transactions?${params.toString()}`, scope));
       return { ...response, data: response.data.map(normalizeTransaction) };
@@ -120,14 +143,16 @@ export function useTransactionsSummary(
       if (category && category !== 'all') params.append('category_id', category);
       if (type && type !== 'all') params.append('type', type);
       if (search) params.append('search', search);
-      if (subCategory && subCategory !== 'all') params.append('sub_category', subCategory);
+      if (subCategory && subCategory !== 'all') params.append('sub_category_id', subCategory);
       if (accountId && accountId !== 'all') params.append('account_id', accountId);
 
       const response = await api.get<{
         totalExpenses: number,
         totalIncome: number,
         balance: number,
-        categoryBreakdown: { name: string, total: number }[]
+        categoryBreakdown: { name: string, total: number }[],
+        /** Sugestões da IA ainda não confirmadas (só as suas). */
+        needsReviewCount?: number
       }>(withScope(`/transactions/summary?${params.toString()}`, scope));
       return response;
     },
@@ -169,7 +194,23 @@ export function useUpdateTransaction() {
 
   return useMutation({
     mutationFn: async ({ id, ...updates }: Partial<Transaction> & { id: string }) => {
-      return api.put(`/transactions/${id}`, updates);
+      // `similarCount`: outras transações do mesmo estabelecimento ainda com outra categoria.
+      return api.put<{ similarCount?: number }>(`/transactions/${id}`, updates);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+}
+
+export function useApplyCategoryToSimilar() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (id: string) => {
+      return api.post<{ updated: number }>(`/transactions/${id}/apply-category-to-similar`, {});
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });

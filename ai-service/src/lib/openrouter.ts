@@ -8,7 +8,7 @@ interface OpenRouterResponse {
 }
 
 export const openrouterClient = {
-  async generate(prompt: string, options?: { format?: 'json'; timeoutMs?: number }): Promise<string> {
+  async generate(prompt: string, options?: { format?: 'json'; temperature?: number; timeoutMs?: number }): Promise<string> {
     const model = OPENROUTER_MODEL;
 
     try {
@@ -22,6 +22,7 @@ export const openrouterClient = {
         body: JSON.stringify({
           model,
           messages: [{ role: 'user', content: prompt }],
+          ...(options?.temperature !== undefined ? { temperature: options.temperature } : {}),
           ...(options?.format === 'json' ? { response_format: { type: 'json_object' } } : {}),
         }),
         signal: AbortSignal.timeout(options?.timeoutMs ?? env.AI_PROVIDER_TIMEOUT_MS),

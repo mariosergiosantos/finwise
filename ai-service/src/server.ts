@@ -3,6 +3,7 @@ import { env } from './config/env';
 import { startCategorizationWorker } from './workers/categorization.worker';
 import { startInsightsWorker } from './workers/insights.worker';
 import { startBillingEventsWorker } from './workers/billing-events.worker';
+import { startCacheCleanup } from './lib/cache-cleanup';
 
 async function bootstrap() {
   try {
@@ -23,6 +24,8 @@ async function bootstrap() {
       startBillingEventsWorker().catch((err) => {
         app.log.error(err, '[BillingEventsWorker] Fatal error — worker stopped');
       });
+
+      startCacheCleanup();
 
       app.log.info('Redis Stream workers started: ai.categorization_requests, ai.insights_requests, billing.plan_updated');
     }

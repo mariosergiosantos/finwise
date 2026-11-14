@@ -65,6 +65,7 @@ describe('AiServiceClient', () => {
 
       expect(results).toHaveLength(1);
       expect(results[0].categoryName).toBe('Outros');
+      expect(results[0].subCategoryName).toBe('Outros/Não Classificado');
       expect(results[0].confidence).toBe(0);
       expect(results[0].description).toBe('PADARIA X');
     });

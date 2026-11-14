@@ -3,7 +3,8 @@ jest.mock('./prisma', () => ({
     transactionCache: {
       findUnique: jest.fn(),
       update: jest.fn(),
-      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      updateMany: jest.fn(),
       upsert: jest.fn(),
       count: jest.fn(),
       groupBy: jest.fn(),
@@ -20,13 +21,18 @@ const service = new TransactionCacheService();
 beforeEach(() => jest.resetAllMocks());
 
 describe('generateHash', () => {
-  it('normaliza descrição e gera hash sha256 estável', () => {
-    const a = service.generateHash('  PADARIA  São João!! ');
-    const b = service.generateHash('padaria sao joao');
+  it('gera sha256 estável para a mesma chave e tipo', () => {
+    const a = service.generateHash('padaria', 'expense');
     expect(a).toMatch(/^[a-f0-9]{64}$/);
-    // pontuação e acentos removidos diferentemente — apenas garante determinismo
-    expect(service.generateHash('PADARIA')).toBe(service.generateHash('padaria'));
-    expect(typeof b).toBe('string');
+    expect(service.generateHash('padaria', 'expense')).toBe(a);
+  });
+
+  it('separa receita de despesa para o mesmo estabelecimento', () => {
+    expect(service.generateHash('loja x', 'income')).not.toBe(service.generateHash('loja x', 'expense'));
+  });
+
+  it('tipo é opcional', () => {
+    expect(service.generateHash('padaria')).toBe(service.generateHash('padaria', ''));
   });
 });
 
@@ -62,20 +68,48 @@ describe('getExact', () => {
   });
 });
 
-describe('getSimilar', () => {
-  it('retorna null quando primeira palavra muito curta', async () => {
-    expect(await service.getSimilar('a b', USER_A)).toBeNull();
-    expect(prisma.transactionCache.findFirst).not.toHaveBeenCalled();
+describe('getMany', () => {
+  it('não consulta o banco sem hashes', async () => {
+    expect((await service.getMany(USER_A, [])).size).toBe(0);
+    expect(prisma.transactionCache.findMany).not.toHaveBeenCalled();
   });
 
-  it('busca por contains da primeira palavra, escopada por userId', async () => {
-    (prisma.transactionCache.findFirst as jest.Mock).mockResolvedValue({ id: 'c1' });
-    const result = await service.getSimilar('Mercado Central', USER_A);
-    expect(prisma.transactionCache.findFirst).toHaveBeenCalledWith({
-      where: { userId: USER_A, description: { contains: 'mercado', mode: 'insensitive' } },
-      orderBy: { lastUsedAt: 'desc' },
+  it('busca o lote em uma consulta escopada por userId e indexa por hash', async () => {
+    (prisma.transactionCache.findMany as jest.Mock).mockResolvedValue([
+      { id: 'c1', transactionHash: 'h1' },
+      { id: 'c2', transactionHash: 'h2' },
+    ]);
+    (prisma.transactionCache.updateMany as jest.Mock).mockResolvedValue({ count: 2 });
+
+    const result = await service.getMany(USER_A, ['h1', 'h2', 'h3']);
+
+    expect(prisma.transactionCache.findMany).toHaveBeenCalledWith({
+      where: { userId: USER_A, transactionHash: { in: ['h1', 'h2', 'h3'] } },
     });
-    expect(result).toEqual({ id: 'c1' });
+    expect([...result.keys()]).toEqual(['h1', 'h2']);
+    expect(prisma.transactionCache.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['c1', 'c2'] } },
+      data: { lastUsedAt: expect.any(Date) },
+    });
+  });
+
+  it('não atualiza lastUsedAt quando nada casou', async () => {
+    (prisma.transactionCache.findMany as jest.Mock).mockResolvedValue([]);
+    expect((await service.getMany(USER_A, ['h1'])).size).toBe(0);
+    expect(prisma.transactionCache.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('saveMany', () => {
+  it('grava só entradas com confiança suficiente', async () => {
+    (prisma.transactionCache.upsert as jest.Mock).mockResolvedValue({});
+    const saved = await service.saveMany(USER_A, [
+      { hash: 'h1', description: 'padaria', category: 'Alimentação', subCategory: 'Café/Padaria', confidence: 0.9 },
+      { hash: 'h2', description: 'xyz', category: 'Outros', subCategory: undefined, confidence: 0.4 },
+    ]);
+
+    expect(saved).toBe(1);
+    expect(prisma.transactionCache.upsert).toHaveBeenCalledTimes(1);
   });
 });
 

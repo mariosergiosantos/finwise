@@ -1,7 +1,5 @@
-jest.mock('../../lib/ai-service.client', () => ({
-  aiServiceClient: {
-    categorize: jest.fn(),
-  },
+jest.mock('../categorization/transaction-categorizer', () => ({
+  transactionCategorizer: { categorize: jest.fn() },
 }));
 
 jest.mock('../../lib/auth-service.client', () => ({
@@ -10,7 +8,7 @@ jest.mock('../../lib/auth-service.client', () => ({
 
 jest.mock('../categories/category.service', () => ({
   CategoryService: jest.fn().mockImplementation(() => ({
-    findAll: jest.fn(),
+    findAllForCategorization: jest.fn(),
   })),
 }));
 
@@ -20,7 +18,7 @@ jest.mock('./invoice.parser.service', () => ({
   })),
 }));
 
-import { aiServiceClient } from '../../lib/ai-service.client';
+import { transactionCategorizer } from '../categorization/transaction-categorizer';
 import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { CategoryService } from '../categories/category.service';
 import { InvoiceParserService } from './invoice.parser.service';
@@ -44,7 +42,7 @@ describe('InvoiceService', () => {
     const result = await service.parseInvoice('user-1', Buffer.from(''), 'application/pdf', 'fatura.pdf');
 
     expect(result).toEqual({ noTransactions: true });
-    expect(aiServiceClient.categorize).not.toHaveBeenCalled();
+    expect(transactionCategorizer.categorize).not.toHaveBeenCalled();
   });
 
   it('retorna parseError quando parser lança exceção', async () => {
@@ -55,18 +53,18 @@ describe('InvoiceService', () => {
     expect(result).toEqual({ parseError: true, message: 'PDF corrompido' });
   });
 
-  it('chama aiServiceClient.categorize com userId, transações e categorias', async () => {
+  it('categoriza pelo categorizador e devolve sugestao com origem e confianca', async () => {
     const parsed = [{ rawDescription: 'Ifood', rawAmount: 5000, date: '2026-05-01', type: 'expense' as const }];
-    const categories = [{ id: 'cat-1', name: 'Alimentação', parent_id: null }];
-    const categorized = [{ description: 'Ifood', amount: 5000, date: '2026-05-01', type: 'expense' as const, categoryId: 'cat-1', categoryName: 'Alimentação', subCategoryId: undefined, subCategoryName: 'Restaurantes', confidence: 0.9 }];
+    const categories = [{ id: 'cat-1', name: 'Alimentação', parent_id: null, transaction_type: 'expense' as const }];
+    const outputs = [{ categoryId: 'cat-1', categoryName: 'Alimentação', subCategoryId: undefined, subCategoryName: 'Restaurantes', confidence: 0.9, source: 'ai' as const }];
 
     mockParser.parse.mockResolvedValue(parsed);
-    mockCategoryService.findAll.mockResolvedValue(categories);
-    (aiServiceClient.categorize as jest.Mock).mockResolvedValue(categorized);
+    mockCategoryService.findAllForCategorization.mockResolvedValue(categories);
+    (transactionCategorizer.categorize as jest.Mock).mockResolvedValue(outputs);
 
     const result = await service.parseInvoice('user-1', Buffer.from(''), 'application/pdf', 'fatura.pdf');
 
-    expect(aiServiceClient.categorize).toHaveBeenCalledWith(
+    expect(transactionCategorizer.categorize).toHaveBeenCalledWith(
       'user-1',
       [{ description: 'Ifood', amount: 5000, date: '2026-05-01', type: 'expense' }],
       categories,
@@ -84,19 +82,32 @@ describe('InvoiceService', () => {
         category: 'Alimentação',
         subCategory: 'Restaurantes',
         confidence: 0.9,
+        categorySource: 'ai',
         status: 'review',
       }],
     });
   });
 
+  it('regra do usuario chega como sugestao com origem rule', async () => {
+    mockParser.parse.mockResolvedValue([{ rawDescription: 'Padaria', rawAmount: 800, date: '2026-05-02', type: 'expense' as const }]);
+    mockCategoryService.findAllForCategorization.mockResolvedValue([]);
+    (transactionCategorizer.categorize as jest.Mock).mockResolvedValue([
+      { categoryId: 'c', subCategoryId: 's', categoryName: 'Alimentação', subCategoryName: 'Café/Padaria', confidence: 1, source: 'rule' },
+    ]);
+
+    const result = await service.parseInvoice('user-1', Buffer.from(''), 'application/pdf', 'f.pdf') as any;
+
+    expect(result.transactions[0]).toMatchObject({ categorySource: 'rule', confidence: 1, subCategoryId: 's' });
+  });
+
   it('usa data de hoje quando result.date é undefined', async () => {
     const parsed = [{ rawDescription: 'Mercado', rawAmount: 10000, date: undefined as any, type: 'expense' as const }];
-    const categories = [{ id: 'cat-1', name: 'Alimentação', parent_id: null }];
-    const categorized = [{ description: 'Mercado', amount: 10000, date: undefined, type: 'expense' as const, categoryId: 'cat-1', categoryName: 'Alimentação', subCategoryId: undefined, subCategoryName: undefined, confidence: 0.8 }];
+    const categories = [{ id: 'cat-1', name: 'Alimentação', parent_id: null, transaction_type: null }];
+    const outputs = [{ categoryId: 'cat-1', categoryName: 'Alimentação', confidence: 0.8, source: 'ai' as const }];
 
     mockParser.parse.mockResolvedValue(parsed);
-    mockCategoryService.findAll.mockResolvedValue(categories);
-    (aiServiceClient.categorize as jest.Mock).mockResolvedValue(categorized);
+    mockCategoryService.findAllForCategorization.mockResolvedValue(categories);
+    (transactionCategorizer.categorize as jest.Mock).mockResolvedValue(outputs);
 
     const result = await service.parseInvoice('user-1', Buffer.from(''), 'application/pdf', 'extrato.pdf') as any;
 

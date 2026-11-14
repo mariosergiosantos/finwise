@@ -17,6 +17,7 @@ import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles, use
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { useOwnAccounts } from "@/hooks/useAccounts";
 import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUpload";
+import { needsReview } from "@/hooks/useTransactions";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
 import { History, Landmark, Calendar } from "lucide-react";
@@ -37,6 +38,9 @@ import {
 
 
 type ReviewItem = ParsedTransaction & { id: string };
+
+const isUncertain = (tx: ParsedTransaction) =>
+  needsReview({ categorySource: tx.categorySource ?? undefined, categoryConfidence: tx.confidence });
 
 export default function ImportInbox() {
   const formatCurrency = useFormatCurrency();
@@ -62,7 +66,9 @@ export default function ImportInbox() {
 
   useEffect(() => {
     if (parsedTransactions.length > 0) {
-      const items: ReviewItem[] = parsedTransactions.map((tx, i) => ({ ...tx, id: `imp-${i}` }));
+      // Sugestões duvidosas da IA primeiro: é onde a sua atenção rende mais.
+      const sorted = [...parsedTransactions].sort((a, b) => Number(isUncertain(b)) - Number(isUncertain(a)));
+      const items: ReviewItem[] = sorted.map((tx, i) => ({ ...tx, id: `imp-${i}` }));
       setReviewing(items);
       const cats: Record<string, string> = {};
       const subCats: Record<string, string> = {};
@@ -169,6 +175,13 @@ export default function ImportInbox() {
           billingDate,
           accountId: selectedAccountId || undefined,
           status: 'confirmed' as const,
+          // Devolve a sugestão: igual = mantém a origem; diferente = correção sua, que vira regra.
+          ...(tx.categorySource ? {
+            suggestedCategoryId: tx.categoryId,
+            suggestedSubCategoryId: tx.subCategoryId,
+            categorySource: tx.categorySource,
+            categoryConfidence: tx.confidence,
+          } : {}),
         };
       });
 
@@ -524,7 +537,11 @@ export default function ImportInbox() {
                       <p className="text-sm font-medium text-foreground truncate">{tx.description}</p>
                       <div className="flex items-center gap-2 mt-0.5">
                         <p className="text-xs text-muted-foreground">{formatDate(tx.date)}</p>
-                        {tx.confidence > 0 && (
+                        {tx.categorySource === 'rule' ? (
+                          <Badge variant="outline" className="text-[10px] h-4 px-1.5 border-positive/40 text-positive">
+                            Você já categorizou assim
+                          </Badge>
+                        ) : tx.categorySource === 'ai' && tx.confidence > 0 ? (
                           <Badge
                             variant="outline"
                             className={`text-[10px] h-4 px-1.5 ${tx.confidence >= 0.8 ? 'border-positive/40 text-positive' :
@@ -534,6 +551,9 @@ export default function ImportInbox() {
                           >
                             IA {Math.round(tx.confidence * 100)}%
                           </Badge>
+                        ) : null}
+                        {isUncertain(tx) && (
+                          <Badge variant="warning" className="text-[10px] h-4 px-1.5">Revisar</Badge>
                         )}
                       </div>
                     </div>

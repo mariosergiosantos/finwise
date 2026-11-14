@@ -1,17 +1,28 @@
 import crypto from 'crypto';
 import { prisma } from './prisma';
 
-export type CacheSource = 'exact_match' | 'similar_match' | 'ai_generated';
+export type CacheSource = 'exact_match' | 'similar_match' | 'ai_generated' | 'fallback';
+
+/** Abaixo disso a resposta da IA nao e memorizada: o usuario ainda precisa revisar. */
+export const MIN_CACHEABLE_CONFIDENCE = 0.7;
+
+export type CacheRow = Awaited<ReturnType<typeof prisma.transactionCache.findMany>>[number];
+
+export interface CacheEntryInput {
+  hash: string;
+  description: string;
+  category: string;
+  subCategory: string | undefined;
+  confidence: number;
+}
 
 export class TransactionCacheService {
-  generateHash(description: string): string {
-    const normalized = description
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9\s]/g, '')
-      .replace(/\s+/g, ' ');
-
-    return crypto.createHash('sha256').update(normalized).digest('hex');
+  /**
+   * Hash da chave do estabelecimento (ver `merchantKey`) mais o tipo da transacao:
+   * o mesmo nome pode ser receita (estorno) ou despesa e nao compartilha categoria.
+   */
+  generateHash(key: string, type = ''): string {
+    return crypto.createHash('sha256').update(`${key}|${type}`).digest('hex');
   }
 
   /**
@@ -32,18 +43,21 @@ export class TransactionCacheService {
     return cached;
   }
 
-  /** Busca aproximada por primeira palavra, escopada por usuário (achado 8). */
-  async getSimilar(description: string, userId: string) {
-    const firstWord = description.toLowerCase().trim().split(/\s+/)[0];
+  /** Uma consulta para o lote inteiro, escopada por usuário. */
+  async getMany(userId: string, hashes: string[]): Promise<Map<string, CacheRow>> {
+    if (hashes.length === 0) return new Map();
 
-    if (!firstWord || firstWord.length < 3) {
-      return null;
+    const rows = await prisma.transactionCache.findMany({
+      where: { userId, transactionHash: { in: hashes } },
+    });
+
+    if (rows.length > 0) {
+      prisma.transactionCache
+        .updateMany({ where: { id: { in: rows.map((row) => row.id) } }, data: { lastUsedAt: new Date() } })
+        .catch(() => {});
     }
 
-    return prisma.transactionCache.findFirst({
-      where: { userId, description: { contains: firstWord, mode: 'insensitive' } },
-      orderBy: { lastUsedAt: 'desc' },
-    });
+    return new Map(rows.map((row) => [row.transactionHash, row]));
   }
 
   /** Grava o cache escopado por usuário (achado 8). */
@@ -72,6 +86,19 @@ export class TransactionCacheService {
         lastUsedAt: new Date(),
       },
     });
+  }
+
+  /** Grava so o que tem confianca para ser reaproveitado; devolve quantas linhas gravou. */
+  async saveMany(userId: string, entries: CacheEntryInput[]): Promise<number> {
+    const cacheable = entries.filter((entry) => entry.confidence >= MIN_CACHEABLE_CONFIDENCE);
+
+    await Promise.all(
+      cacheable.map((entry) =>
+        this.save(entry.hash, entry.description, entry.category, entry.subCategory, entry.confidence, userId),
+      ),
+    );
+
+    return cacheable.length;
   }
 
   async getStats() {

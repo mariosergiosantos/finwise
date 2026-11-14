@@ -25,9 +25,11 @@ jest.mock('../../lib/billing-service.client', () => ({
 }));
 
 const mockFindAll = jest.fn();
+const mockFindAllForCategorization = jest.fn();
 jest.mock('../categories/category.service', () => ({
   CategoryService: jest.fn().mockImplementation(() => ({
     findAll: (...args: unknown[]) => mockFindAll(...args),
+    findAllForCategorization: (...args: unknown[]) => mockFindAllForCategorization(...args),
   })),
 }));
 
@@ -54,19 +56,33 @@ jest.mock('../../lib/file-parser', () => ({
 }));
 
 jest.mock('../../lib/ai-service.client', () => ({
-  aiServiceClient: { extractTransactions: jest.fn(), categorize: jest.fn() },
+  aiServiceClient: { extractTransactions: jest.fn() },
+}));
+
+jest.mock('../categorization/transaction-categorizer', () => ({
+  transactionCategorizer: { categorize: jest.fn(), learn: jest.fn(), learnMany: jest.fn() },
+}));
+
+jest.mock('../categorization/categorization-rule.service', () => ({
+  categorizationRuleService: { countSimilar: jest.fn(), applyToSimilar: jest.fn() },
 }));
 
 import { prisma } from '../../lib/prisma';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { FileParser } from '../../lib/file-parser';
 import { aiServiceClient } from '../../lib/ai-service.client';
+import { categorizationRuleService } from '../categorization/categorization-rule.service';
+import { transactionCategorizer } from '../categorization/transaction-categorizer';
 import { TransactionService } from './transaction.service';
 
 const getFeatureLimit = billingFeatureGateClient.getFeatureLimit as jest.Mock;
 const extractText = FileParser.extractTextFromBuffer as jest.Mock;
 const aiExtract = aiServiceClient.extractTransactions as jest.Mock;
-const aiCategorize = aiServiceClient.categorize as jest.Mock;
+const categorize = transactionCategorizer.categorize as jest.Mock;
+const learn = transactionCategorizer.learn as jest.Mock;
+const learnMany = transactionCategorizer.learnMany as jest.Mock;
+const countSimilar = categorizationRuleService.countSimilar as jest.Mock;
+const applyToSimilar = categorizationRuleService.applyToSimilar as jest.Mock;
 
 const CATEGORIES = [
   { id: 'cat-outros', name: 'Outros', parent_id: null },
@@ -84,6 +100,7 @@ function createArgs() {
 beforeEach(() => {
   jest.resetAllMocks();
   mockFindAll.mockResolvedValue(CATEGORIES);
+  mockFindAllForCategorization.mockResolvedValue(CATEGORIES);
 });
 
 describe('TransactionService.list', () => {
@@ -413,18 +430,20 @@ describe('TransactionService.processUpload', () => {
   const buffer = Buffer.from('x');
   const log = { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() };
 
+  const ai = (over: Record<string, unknown> = {}) => ({
+    categoryId: 'cat-alim', subCategoryId: 'sub-mercado', categoryName: 'Alimentação', subCategoryName: 'Mercado',
+    confidence: 0.9, source: 'ai', ...over,
+  });
+
   beforeEach(() => {
-    log.info.mockReset(); log.debug.mockReset(); log.warn.mockReset(); log.error.mockReset();
+    (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-1' });
+    (prisma.importedFile.update as jest.Mock).mockResolvedValue({});
+    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1' });
   });
 
   it('usa parser determinístico e cria transações categorizadas (status completed)', async () => {
-    mockParse.mockResolvedValue([{ rawDescription: 'Mercado', rawAmount: 5000, date: '2026-05-10' }]);
-    aiCategorize.mockResolvedValue([
-      { description: 'Mercado', amount: 5000, type: 'expense', date: '2026-05-10', categoryName: 'Alimentação', subCategoryName: 'Mercado', confidence: 0.9 },
-    ]);
-    (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-1' });
-    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1' });
-    (prisma.importedFile.update as jest.Mock).mockResolvedValue({});
+    mockParse.mockResolvedValue([{ rawDescription: 'Mercado', rawAmount: 5000, date: '2026-05-10', type: 'expense' }]);
+    categorize.mockResolvedValue([ai()]);
 
     const result = await service.processUpload('user-1', buffer, 'text/csv', 'a.csv', log);
 
@@ -434,16 +453,39 @@ describe('TransactionService.processUpload', () => {
     expect((prisma.importedFile.update as jest.Mock).mock.calls[0][0].data.status).toBe('completed');
   });
 
+  it('grava chave do estabelecimento, origem e confiança da categoria', async () => {
+    mockParse.mockResolvedValue([{ rawDescription: 'PAG*Mercado Luz 01/03', rawAmount: 5000, date: '2026-05-10', type: 'expense' }]);
+    categorize.mockResolvedValue([ai({ confidence: 0.62 })]);
+
+    await service.processUpload('user-1', buffer, 'text/csv', 'a.csv', log);
+
+    expect(createArgs()).toMatchObject({
+      merchantKey: 'mercado luz', categorySource: 'ai', categoryConfidence: 0.62, categoryId: 'cat-alim',
+    });
+  });
+
+  it('regra do usuário chega com origem rule e não grava origem quando não houve categorização', async () => {
+    mockParse.mockResolvedValue([
+      { rawDescription: 'Padaria', rawAmount: 800, date: '2026-05-10', type: 'expense' },
+      { rawDescription: 'Loja Y', rawAmount: 900, date: '2026-05-10', type: 'expense' },
+    ]);
+    categorize.mockResolvedValue([
+      ai({ source: 'rule', confidence: 1 }),
+      { categoryName: 'Outros', subCategoryName: 'Outros/Não Classificado', confidence: 0, source: null },
+    ]);
+
+    await service.processUpload('user-1', buffer, 'text/csv', 'a.csv', log);
+
+    const rows = (prisma.transaction.create as jest.Mock).mock.calls.map(([args]) => args.data);
+    expect(rows[0]).toMatchObject({ categorySource: 'rule', categoryConfidence: 1 });
+    expect(rows[1]).toMatchObject({ categorySource: null, categoryConfidence: null, categoryId: 'cat-outros', subCategoryId: 'sub-naoclass' });
+  });
+
   it('cai para IA quando parser falha e usa NOOP log por padrão', async () => {
     mockParse.mockRejectedValue(new Error('parse fail'));
     extractText.mockResolvedValue('texto extraido');
-    aiExtract.mockResolvedValue([{ description: 'Loja', amount: 30, type: 'expense', date: '2026-05-10' }]);
-    aiCategorize.mockResolvedValue([
-      { description: 'Loja', amount: 3000, type: 'expense', date: '2026-05-10', categoryName: 'Alimentação', subCategoryName: 'Mercado', confidence: 0.5 },
-    ]);
-    (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-1' });
-    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't2' });
-    (prisma.importedFile.update as jest.Mock).mockResolvedValue({});
+    aiExtract.mockResolvedValue([{ description: 'Loja', amount: 30, date: '2026-05-10' }]);
+    categorize.mockResolvedValue([ai({ confidence: 0.5 })]);
 
     const result = await service.processUpload('user-1', buffer, 'application/pdf', 'a.pdf');
 
@@ -453,12 +495,8 @@ describe('TransactionService.processUpload', () => {
   });
 
   it('marca status failed quando todas as inserções falham por categoria ausente', async () => {
-    mockParse.mockResolvedValue([{ rawDescription: 'X', rawAmount: 100, date: '2026-05-10' }]);
-    aiCategorize.mockResolvedValue([
-      { description: 'X', amount: 100, type: 'expense', date: '', categoryName: undefined, subCategoryName: undefined, confidence: 0.1 },
-    ]);
-    (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-1' });
-    (prisma.importedFile.update as jest.Mock).mockResolvedValue({});
+    mockParse.mockResolvedValue([{ rawDescription: 'X', rawAmount: 100, date: '2026-05-10', type: 'expense' }]);
+    categorize.mockResolvedValue([{ categoryName: undefined, confidence: 0.1, source: 'ai' }]);
 
     const result = await service.processUpload('user-1', buffer, 'text/csv', 'a.csv', log);
 
@@ -470,16 +508,10 @@ describe('TransactionService.processUpload', () => {
 
   it('marca status partial quando parte das inserções falha', async () => {
     mockParse.mockResolvedValue([
-      { rawDescription: 'A', rawAmount: 100, date: '2026-05-10' },
-      { rawDescription: 'B', rawAmount: 200, date: '2026-05-11' },
+      { rawDescription: 'A', rawAmount: 100, date: '2026-05-10', type: 'expense' },
+      { rawDescription: 'B', rawAmount: 200, date: '2026-05-11', type: 'expense' },
     ]);
-    aiCategorize.mockResolvedValue([
-      { description: 'A', amount: 100, type: 'expense', date: '2026-05-10', categoryName: 'Alimentação', subCategoryName: 'Mercado', confidence: 0.9 },
-      { description: 'B', amount: 200, type: 'expense', date: '2026-05-11', categoryName: undefined, subCategoryName: undefined, confidence: 0.2 },
-    ]);
-    (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-1' });
-    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1' });
-    (prisma.importedFile.update as jest.Mock).mockResolvedValue({});
+    categorize.mockResolvedValue([ai(), { categoryName: undefined, confidence: 0.2, source: 'ai' }]);
 
     const result = await service.processUpload('user-1', buffer, 'text/csv', 'a.csv', log);
 
@@ -487,41 +519,20 @@ describe('TransactionService.processUpload', () => {
     expect((prisma.importedFile.update as jest.Mock).mock.calls[0][0].data.status).toBe('partial');
   });
 
-  // Emula a regra do ai-service (categorization.service.ts:556): sem `type`,
-  // valor >= 0 vira income. E essa regra que transforma despesa em receita no bug 5.
-  function categorizeLikeAiService() {
-    aiCategorize.mockImplementation(
-      async (
-        _userId: string,
-        transactions: Array<{ description: string; amount: number; date?: string | null; type?: 'income' | 'expense' }>,
-      ) =>
-        transactions.map((transaction) => ({
-          ...transaction,
-          type: transaction.type ?? (transaction.amount >= 0 ? 'income' : 'expense'),
-          categoryName: 'Alimentação',
-          subCategoryName: 'Mercado',
-          confidence: 0.9,
-        })),
-    );
-  }
-
   function createdTypes(): string[] {
     return (prisma.transaction.create as jest.Mock).mock.calls.map(([args]) => args.data.type);
   }
 
-  it('repassa o type do parser ao ai-service e grava despesa como expense (bug 5)', async () => {
+  it('repassa o type do parser ao categorizador e grava despesa como expense (bug 5)', async () => {
     mockParse.mockResolvedValue([
       { rawDescription: 'Posto Shell', rawAmount: 15000, date: '2026-09-11', type: 'expense' },
       { rawDescription: 'Estorno', rawAmount: 2000, date: '2026-09-12', type: 'income' },
     ]);
-    categorizeLikeAiService();
-    (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-1' });
-    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1' });
-    (prisma.importedFile.update as jest.Mock).mockResolvedValue({});
+    categorize.mockResolvedValue([ai(), ai()]);
 
     await service.processUpload('user-1', buffer, 'text/csv', 'a.csv', log);
 
-    expect(aiCategorize).toHaveBeenCalledWith(
+    expect(categorize).toHaveBeenCalledWith(
       'user-1',
       [
         { description: 'Posto Shell', amount: 15000, date: '2026-09-11', type: 'expense' },
@@ -539,15 +550,11 @@ describe('TransactionService.processUpload', () => {
       { description: 'Loja', amount: -30.5, date: '2026-05-10' },
       { description: 'Pix recebido', amount: 100, date: '2026-05-11' },
     ]);
-    categorizeLikeAiService();
-    (prisma.importedFile.create as jest.Mock).mockResolvedValue({ id: 'file-1' });
-    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1' });
-    (prisma.importedFile.update as jest.Mock).mockResolvedValue({});
+    categorize.mockResolvedValue([ai(), ai()]);
 
     await service.processUpload('user-1', buffer, 'application/pdf', 'a.pdf', log);
 
-    expect(aiExtract).toHaveBeenCalledWith('user-1', 'texto extraido');
-    expect(aiCategorize).toHaveBeenCalledWith(
+    expect(categorize).toHaveBeenCalledWith(
       'user-1',
       [
         { description: 'Loja', amount: 3050, date: '2026-05-10', type: 'expense' },
@@ -556,5 +563,195 @@ describe('TransactionService.processUpload', () => {
       CATEGORIES,
     );
     expect(createdTypes()).toEqual(['expense', 'income']);
+  });
+});
+
+describe('TransactionService - aprendizado de categoria', () => {
+  const body = {
+    description: 'Mercado Luz 01/03', amount: 50, type: 'expense', transactionDate: '2026-05-10', status: 'confirmed',
+    categoryId: 'cat-alim', subCategoryId: 'sub-mercado',
+  };
+
+  it('create: grava chave e origem user, sem aprender', async () => {
+    getFeatureLimit.mockResolvedValue(null);
+    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1', amount: '50', transactionDate: new Date() });
+
+    await service.create('user-1', body as any);
+
+    expect(createArgs()).toMatchObject({ merchantKey: 'mercado luz', categorySource: 'user' });
+    expect(learn).not.toHaveBeenCalled();
+  });
+
+  describe('update', () => {
+    const existing = { id: 't1', userId: 'user-1', description: 'Mercado Luz', type: 'expense', source: 'manual' };
+    const updated = { id: 't1', amount: '20', transactionDate: new Date(), description: 'Mercado Luz', type: 'expense', merchantKey: 'mercado luz' };
+
+    beforeEach(() => {
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue(existing);
+      (prisma.transaction.update as jest.Mock).mockResolvedValue(updated);
+    });
+
+    it('trocar a categoria grava origem user, aprende a regra e devolve quantas semelhantes restam', async () => {
+      learn.mockResolvedValue({ merchantKey: 'mercado luz' });
+      countSimilar.mockResolvedValue(4);
+
+      const result = await service.update('t1', 'user-1', { categoryId: 'cat-alim', subCategoryId: 'sub-mercado' } as any);
+
+      expect((prisma.transaction.update as jest.Mock).mock.calls[0][0].data).toMatchObject({
+        categorySource: 'user', categoryConfidence: null,
+      });
+      expect(learn).toHaveBeenCalledWith('user-1', {
+        description: 'Mercado Luz', type: 'expense', categoryId: 'cat-alim', subCategoryId: 'sub-mercado',
+      });
+      expect(countSimilar).toHaveBeenCalledWith('user-1', 'mercado luz', 'expense', 't1', { categoryId: 'cat-alim', subCategoryId: 'sub-mercado' });
+      expect(result).toMatchObject({ similarCount: 4 });
+    });
+
+    it('sem acesso ao recurso (nada aprendido) não conta semelhantes', async () => {
+      learn.mockResolvedValue(null);
+
+      const result = await service.update('t1', 'user-1', { categoryId: 'cat-alim', subCategoryId: 'sub-mercado' } as any);
+
+      expect(countSimilar).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ similarCount: 0 });
+    });
+
+    it('falha no aprendizado não derruba a edição', async () => {
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      learn.mockRejectedValue(new Error('db'));
+
+      const result = await service.update('t1', 'user-1', { categoryId: 'cat-alim', subCategoryId: 'sub-mercado' } as any);
+
+      expect(result).toMatchObject({ id: 't1', similarCount: 0 });
+    });
+
+    it('editar só a descrição recalcula a chave e não aprende', async () => {
+      await service.update('t1', 'user-1', { description: 'PAG*Padaria 02/10' } as any);
+
+      const data = (prisma.transaction.update as jest.Mock).mock.calls[0][0].data;
+      expect(data.merchantKey).toBe('padaria');
+      expect(data.categorySource).toBeUndefined();
+      expect(learn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('bulk', () => {
+    const tx = { ...body, accountId: 'acc-1' };
+
+    beforeEach(() => {
+      getFeatureLimit.mockResolvedValue(null);
+      (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 1 });
+      learnMany.mockResolvedValue([{ merchantKey: 'x' }]);
+    });
+
+    const rows = () => (prisma.transaction.createMany as jest.Mock).mock.calls[0][0].data;
+
+    it('sem sugestão (cliente antigo ou lançamento manual): origem user e nada aprendido', async () => {
+      await service.bulk('user-1', [tx] as any);
+
+      expect(rows()[0]).toMatchObject({ categorySource: 'user', categoryConfidence: null, merchantKey: 'mercado luz' });
+      expect(learnMany).toHaveBeenCalledWith('user-1', []);
+    });
+
+    it('sugestão aceita mantém origem e confiança e não aprende', async () => {
+      await service.bulk('user-1', [{
+        ...tx, suggestedCategoryId: 'cat-alim', suggestedSubCategoryId: 'sub-mercado', categorySource: 'ai', categoryConfidence: 0.55,
+      }] as any);
+
+      expect(rows()[0]).toMatchObject({ categorySource: 'ai', categoryConfidence: 0.55 });
+      expect(learnMany).toHaveBeenCalledWith('user-1', []);
+    });
+
+    it('escolha diferente da sugestão é correção: origem user e vira regra', async () => {
+      await service.bulk('user-1', [{
+        ...tx, suggestedCategoryId: 'cat-outros', suggestedSubCategoryId: 'sub-naoclass', categorySource: 'ai', categoryConfidence: 0.2,
+      }] as any);
+
+      expect(rows()[0]).toMatchObject({ categorySource: 'user', categoryConfidence: null });
+      expect(learnMany).toHaveBeenCalledWith('user-1', [{
+        description: 'Mercado Luz 01/03', type: 'expense', categoryId: 'cat-alim', subCategoryId: 'sub-mercado',
+      }]);
+    });
+
+    it('sugestão vazia (IA fora do ar, Outros sem id) mantém origem ai e confiança baixa e não aprende', async () => {
+      await service.bulk('user-1', [{
+        ...tx, categoryId: 'cat-outros', subCategoryId: 'sub-naoclass',
+        suggestedCategoryId: null, suggestedSubCategoryId: null, categorySource: 'ai', categoryConfidence: 0,
+      }] as any);
+
+      expect(rows()[0]).toMatchObject({ categorySource: 'ai', categoryConfidence: 0 });
+      expect(learnMany).toHaveBeenCalledWith('user-1', []);
+    });
+
+    it('correções do mesmo estabelecimento no lote geram uma só regra (vale a última)', async () => {
+      const corrected = { ...tx, suggestedCategoryId: 'cat-outros', suggestedSubCategoryId: 'sub-naoclass', categorySource: 'ai' };
+      await service.bulk('user-1', [corrected, { ...corrected, description: 'Mercado Luz 02/03' }] as any);
+
+      expect(learnMany).toHaveBeenCalledTimes(1);
+      const sent = learnMany.mock.calls[0][1];
+      expect(sent).toHaveLength(1);
+      expect(sent[0].description).toBe('Mercado Luz 02/03');
+    });
+
+    it('falha ao aprender não impede o salvamento', async () => {
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      learnMany.mockRejectedValue(new Error('db'));
+
+      const result = await service.bulk('user-1', [{
+        ...tx, suggestedCategoryId: 'cat-outros', suggestedSubCategoryId: 'sub-naoclass', categorySource: 'ai',
+      }] as any);
+
+      expect(result).toEqual({ count: 1 });
+    });
+  });
+
+  describe('applyCategoryToSimilar', () => {
+    it('notFound quando a transação não é do usuário', async () => {
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue(null);
+      expect(await service.applyCategoryToSimilar('t1', 'user-1')).toEqual({ notFound: true });
+    });
+
+    it('noCategory quando falta categoria ou chave', async () => {
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1', categoryId: null, merchantKey: 'x' });
+      expect(await service.applyCategoryToSimilar('t1', 'user-1')).toEqual({ noCategory: true });
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1', categoryId: 'c', merchantKey: '' });
+      expect(await service.applyCategoryToSimilar('t1', 'user-1')).toEqual({ noCategory: true });
+    });
+
+    it('aplica a categoria às semelhantes do próprio usuário', async () => {
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({
+        id: 't1', type: 'expense', categoryId: 'cat-alim', subCategoryId: 'sub-mercado', merchantKey: 'mercado luz',
+      });
+      applyToSimilar.mockResolvedValue(3);
+
+      expect(await service.applyCategoryToSimilar('t1', 'user-1')).toEqual({ updated: 3 });
+      expect(applyToSimilar).toHaveBeenCalledWith('user-1', 'mercado luz', 'expense', 't1', { categoryId: 'cat-alim', subCategoryId: 'sub-mercado' });
+    });
+  });
+
+  describe('revisão', () => {
+    it('list com needs_review filtra sugestões da IA de baixa confiança', async () => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+
+      await service.list('user-1', { page: 1, limit: 10, needs_review: 'true' } as any);
+
+      expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where).toMatchObject({
+        categorySource: 'ai', categoryConfidence: { lt: 0.7 },
+      });
+    });
+
+    it('summary devolve needsReviewCount do próprio usuário', async () => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(5);
+
+      const result = await service.summary('user-1', { page: 1, limit: 10, needs_review: 'true' } as any);
+
+      expect(result.needsReviewCount).toBe(5);
+      expect((prisma.transaction.count as jest.Mock).mock.calls[0][0].where).toMatchObject({
+        userId: 'user-1', categorySource: 'ai', categoryConfidence: { lt: 0.7 },
+      });
+      expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where).toMatchObject({ categorySource: 'ai' });
+    });
   });
 });

@@ -7,6 +7,8 @@ type ExistingCategory = {
   parent_id: string | null;
 };
 
+export type CategorizationCategory = ExistingCategory & { transaction_type: 'income' | 'expense' | null };
+
 export class CategoryService {
   async findTree(userId: string) {
     const all = await prisma.category.findMany({
@@ -32,6 +34,32 @@ export class CategoryService {
       name: category.name,
       parent_id: category.parentId ?? null,
     }));
+  }
+
+  /**
+   * Categorias oferecidas a IA: com o tipo que aceitam e sem as que o usuario ocultou
+   * (uma sub tambem some se o pai estiver oculto). `findAll` segue completo porque
+   * valida categorias ja gravadas em transacoes antigas.
+   */
+  async findAllForCategorization(userId: string): Promise<CategorizationCategory[]> {
+    const [all, hidden] = await Promise.all([
+      prisma.category.findMany({
+        where: { OR: [{ isSystem: true }, { userId }] },
+        orderBy: { name: 'asc' },
+      }),
+      prisma.userCategoryVisibility.findMany({ where: { userId, hidden: true }, select: { categoryId: true } }),
+    ]);
+
+    const hiddenIds = new Set(hidden.map((row) => row.categoryId));
+
+    return all
+      .filter((category) => !hiddenIds.has(category.id) && !(category.parentId && hiddenIds.has(category.parentId)))
+      .map((category) => ({
+        id: category.id,
+        name: category.name,
+        parent_id: category.parentId ?? null,
+        transaction_type: category.transactionType ?? null,
+      }));
   }
 
   async findById(id: string, userId: string) {

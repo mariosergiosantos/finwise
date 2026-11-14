@@ -2,8 +2,9 @@ import { differenceInDays } from 'date-fns';
 import { Logged } from '../../lib/logger.decorator';
 import type { ContextualLogger } from '../../lib/logger';
 import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
-import { asScope, ownedScopeWhere, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
+import { asScope, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
 import { prisma } from '../../lib/prisma';
+import { findEffectiveBudgets } from '../budgets/effective-budgets';
 
 const SAAS_HUNTER_TRANSACTION_LIMIT = 1000;
 
@@ -186,10 +187,7 @@ export class AnalyticsService {
     const scope = asScope(userIdOrScope);
     const { startDate, endDate } = this.monthRange(year, month);
 
-    const budgets = this.mergeBudgetsByCategory(await prisma.budget.findMany({
-      where: { ...ownedScopeWhere(scope), month, year },
-      select: { monthlyLimit: true, category: { select: { id: true, name: true } } },
-    }));
+    const budgets = this.mergeBudgetsByCategory(await findEffectiveBudgets(scope, month, year));
 
     const expenses = await prisma.transaction.findMany({
       where: {
@@ -245,13 +243,16 @@ export class AnalyticsService {
     return spending;
   }
 
-  async getSummary(userIdOrScope: string | DataScope) {
+  /** Receitas e despesas dos 6 meses que terminam em (month, year); padrao: o mes atual. */
+  async getSummary(userIdOrScope: string | DataScope, month?: number, year?: number) {
     const scopeWhere = transactionScopeWhere(asScope(userIdOrScope));
     const results = [];
     const now = new Date();
+    const lastMonthIndex = (month ?? now.getMonth() + 1) - 1;
+    const lastYear = year ?? now.getFullYear();
 
     for (let index = 5; index >= 0; index--) {
-      const date = new Date(now.getFullYear(), now.getMonth() - index, 1);
+      const date = new Date(lastYear, lastMonthIndex - index, 1);
       const month = date.getMonth() + 1;
       const year = date.getFullYear();
       const monthName = date.toLocaleString('pt-BR', { month: 'short' });
@@ -338,10 +339,7 @@ export class AnalyticsService {
           subCategory: { select: { id: true, name: true, ruleType: true } },
         },
       }),
-      prisma.budget.findMany({
-        where: { ...ownedScopeWhere(scope), month, year },
-        select: { monthlyLimit: true, category: { select: { id: true, name: true } } },
-      }),
+      findEffectiveBudgets(scope, month, year),
       this.getSaaSHunter(scope),
     ]);
     const budgets = this.mergeBudgetsByCategory(rawBudgets);

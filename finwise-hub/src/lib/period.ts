@@ -1,0 +1,53 @@
+/** Um mês do calendário (month: 1 a 12). */
+export interface MonthPeriod {
+  month: number;
+  year: number;
+}
+
+export function currentPeriod(now: Date = new Date()): MonthPeriod {
+  return { month: now.getMonth() + 1, year: now.getFullYear() };
+}
+
+export function previousPeriod({ month, year }: MonthPeriod): MonthPeriod {
+  return month === 1 ? { month: 12, year: year - 1 } : { month: month - 1, year };
+}
+
+export function nextPeriod({ month, year }: MonthPeriod): MonthPeriod {
+  return month === 12 ? { month: 1, year: year + 1 } : { month: month + 1, year };
+}
+
+export function isSamePeriod(a: MonthPeriod, b: MonthPeriod): boolean {
+  return a.month === b.month && a.year === b.year;
+}
+
+/** O período escolhido é o atual, ou está no futuro (a navegação não passa do mês atual). */
+export function isCurrentOrFuture(period: MonthPeriod, now: Date = new Date()): boolean {
+  const current = currentPeriod(now);
+  return period.year * 12 + period.month >= current.year * 12 + current.month;
+}
+
+/** "novembro" */
+export function monthName(month: number): string {
+  return new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2026, month - 1, 1)));
+}
+
+/** "Novembro de 2026" */
+export function periodLabel({ month, year }: MonthPeriod): string {
+  const name = monthName(month);
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} de ${year}`;
+}
+
+/**
+ * Frase curta comparando o valor com o do mês anterior ("+12% em relação a outubro"). Sem base
+ * de comparação (mês anterior zerado) não inventa percentual: diz que não há dados.
+ */
+export function compareWithPrevious(current: number, previous: number, previousMonth: number): string {
+  const name = monthName(previousMonth);
+  if (previous === 0) return current === 0 ? `Sem movimento em ${name}` : `Sem dados em ${name} para comparar`;
+
+  const change = ((current - previous) / Math.abs(previous)) * 100;
+  const rounded = Math.round(Math.abs(change));
+  if (rounded === 0) return `Igual a ${name}`;
+
+  return `${change > 0 ? "+" : "−"}${rounded}% em relação a ${name}`;
+}

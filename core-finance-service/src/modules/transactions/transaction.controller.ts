@@ -1,8 +1,9 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
 import { invoiceService } from '../invoices/invoice.service';
-import { bulkTransactionSchema, listTransactionsSchema } from './transaction.schema';
+import { bulkTransactionSchema, listTransactionsSchema, statsQuerySchema, transferSchema } from './transaction.schema';
 import { transactionService } from './transaction.service';
+import { transferService } from './transfer.service';
 
 export class TransactionController {
   static async list(request: FastifyRequest, reply: FastifyReply) {
@@ -40,8 +41,8 @@ export class TransactionController {
 
   static async stats(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-    const { scope } = scopeQuerySchema.parse(request.query ?? {});
-    return reply.send(await transactionService.stats(await resolveDataScope(userId, scope)));
+    const { scope, month, year } = statsQuerySchema.parse(request.query ?? {});
+    return reply.send(await transactionService.stats(await resolveDataScope(userId, scope), month, year));
   }
 
   static async summary(request: FastifyRequest, reply: FastifyReply) {
@@ -61,6 +62,18 @@ export class TransactionController {
         current: result.current,
         limit: result.limit,
         upgradeHint: 'Faca upgrade para o plano Pro em GET /plans.',
+      });
+    }
+    return reply.status(201).send(result);
+  }
+
+  static async transfer(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const result = await transferService.create(userId, transferSchema.parse(request.body));
+
+    if ('connectedAccount' in result) {
+      return reply.status(409).send({
+        message: 'Contas conectadas ao banco nao aceitam transferencia manual: o saldo vem do banco.',
       });
     }
     return reply.status(201).send(result);
@@ -115,6 +128,9 @@ export class TransactionController {
     const result = await transactionService.update(id, userId, request.body as any);
     if ('notFound' in result) {
       return reply.status(404).send({ message: 'Transaction not found' });
+    }
+    if ('transferLocked' in result) {
+      return reply.status(409).send({ message: 'Transferencias nao podem ser editadas. Exclua e crie de novo.' });
     }
     return reply.send(result);
   }

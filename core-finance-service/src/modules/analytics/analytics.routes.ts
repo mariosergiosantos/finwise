@@ -5,7 +5,7 @@ import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { checkFeature } from '../../middlewares/check-feature';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { AnalyticsController } from './analytics.controller';
-import { analyticsQuerySchema } from './analytics.schema';
+import { analyticsQuerySchema, summaryQuerySchema } from './analytics.schema';
 
 export async function analyticsRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
@@ -31,9 +31,9 @@ export async function analyticsRoutes(app: FastifyInstance) {
     schema: {
       tags: ['Analytics'],
       summary: 'Resumo de Fluxo de Caixa',
-      description: 'Retorna dados de receitas e despesas dos ultimos 6 meses.',
+      description: 'Retorna receitas e despesas dos 6 meses que terminam no mes escolhido (padrao: o atual; aceita month e year).',
       security: [{ bearerAuth: [] }],
-      querystring: scopeQuerySchema,
+      querystring: summaryQuerySchema,
     },
   }, AnalyticsController.getSummary);
 

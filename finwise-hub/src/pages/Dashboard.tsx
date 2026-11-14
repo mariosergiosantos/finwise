@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Building2, CheckCircle2, Landmark, Lock, RefreshCw, Target, TrendingUp } from "lucide-react";
+import { useState } from "react";
 import { allBudgetsWithinLimit } from "@/lib/budget-status";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { useFormatCurrency, useValuesVisibility } from "@/hooks/useValuesVisibility";
@@ -26,6 +27,8 @@ import { useToast } from "@/hooks/use-toast";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { chartTheme, formatAxisValue } from "@/lib/chart-theme";
 import { cn } from "@/lib/utils";
+import { MonthNavigator } from "@/components/data/MonthNavigator";
+import { compareWithPrevious, currentPeriod, isSamePeriod, periodLabel, previousPeriod, type MonthPeriod } from "@/lib/period";
 
 interface Insight {
   id: string;
@@ -126,9 +129,14 @@ export default function Dashboard() {
   const { toast } = useToast();
   const formatCurrency = useFormatCurrency();
   const { hidden } = useValuesVisibility();
-  const { data: dashData, isLoading: dashLoading } = useDashboardData();
-  const { data: budgetsData, isLoading: budgetsLoading } = useBudgets();
-  const { data: spending } = useBudgetSpending();
+  // O mês do painel: totais, fluxo de caixa e orçamentos seguem a escolha. Saldos, investimentos e
+  // dívidas são a situação de hoje e não mudam com o mês.
+  const [period, setPeriod] = useState<MonthPeriod>(currentPeriod);
+  const viewingCurrentMonth = isSamePeriod(period, currentPeriod());
+  const previous = previousPeriod(period);
+  const { data: dashData, isLoading: dashLoading } = useDashboardData(period);
+  const { data: budgetsData, isLoading: budgetsLoading } = useBudgets(period.month, period.year);
+  const { data: spending } = useBudgetSpending(period.month, period.year);
   const { data: investmentsSummary, isLoading: invLoading, error: invError } = useInvestmentsSummary();
   const { data: financingsSummary, isLoading: finLoading, error: finError } = useFinancingsSummary();
   const { data: accountsSummary, isLoading: accountsLoading } = useAccountsSummary();
@@ -180,6 +188,9 @@ export default function Dashboard() {
           variant: "destructive",
         }),
     });
+
+  const compare = (current: number, before: number | undefined) =>
+    dashData?.previous && before !== undefined ? compareWithPrevious(current, before, previous.month) : undefined;
 
   const budgetItems = (budgetsData || [])
     .map(b => {
@@ -266,13 +277,24 @@ export default function Dashboard() {
           )}
         </section>
 
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <MonthNavigator period={period} onChange={setPeriod} />
+          {!viewingCurrentMonth && (
+            <p className="text-xs text-muted-foreground">
+              Entradas, saídas e orçamentos de {periodLabel(period)}. Saldos, investimentos e dívidas mostram a situação de hoje.
+            </p>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <div className="space-y-6 lg:col-span-2">
             <Card>
               <CardHeader className="flex-row items-start justify-between gap-4 space-y-0">
                 <div>
                   <CardTitle>Fluxo de caixa</CardTitle>
-                  <p className="mt-1 text-sm text-muted-foreground">Entradas e saídas dos últimos 6 meses</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Entradas e saídas dos 6 meses até {periodLabel(period).toLowerCase()}
+                  </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-4 pt-1">
                   <LegendDot color={INCOME_COLOR} label="Entradas" />
@@ -285,10 +307,21 @@ export default function Dashboard() {
                     label="Resultado do mês"
                     value={formatCurrency(balance)}
                     tone={balance < 0 ? "negative" : "default"}
+                    hint={compare(balance, dashData?.previous?.balance)}
                     loading={loading}
                   />
-                  <Stat label="Entradas" value={formatCurrency(monthIncome)} loading={loading} />
-                  <Stat label="Saídas" value={formatCurrency(monthExpenses)} loading={loading} />
+                  <Stat
+                    label="Entradas"
+                    value={formatCurrency(monthIncome)}
+                    hint={compare(monthIncome, dashData?.previous?.income)}
+                    loading={loading}
+                  />
+                  <Stat
+                    label="Saídas"
+                    value={formatCurrency(monthExpenses)}
+                    hint={compare(monthExpenses, dashData?.previous?.expenses)}
+                    loading={loading}
+                  />
                 </StatRow>
                 {loading ? (
                   <Skeleton className="h-[240px] w-full" />
@@ -322,7 +355,9 @@ export default function Dashboard() {
                       <CheckCircle2 aria-hidden className="h-4 w-4 shrink-0" /> Todos os orçamentos dentro do limite
                     </p>
                   ) : (
-                    <p className="mt-1 text-sm text-muted-foreground">Mais próximos do limite neste mês</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Mais próximos do limite {viewingCurrentMonth ? "neste mês" : `em ${periodLabel(period).toLowerCase()}`}
+                    </p>
                   )}
                 </div>
                 {budgetItems.length > 0 && (

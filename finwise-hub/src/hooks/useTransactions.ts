@@ -24,6 +24,11 @@ export interface Transaction {
   source?: 'manual' | 'open_finance';
   /** Movimento entre contas próprias, fora de orçamentos e análises. */
   excludedFromTotals?: boolean;
+  /** Preenchido nas duas pontas de uma transferência (mesmo id): excluir uma exclui a outra. */
+  transferGroupId?: string | null;
+  /** Parcela (ex.: 3 de 10): vem de um parcelamento, de um lançamento parcelado ou do banco. */
+  installmentNumber?: number | null;
+  installmentsTotal?: number | null;
   /** Quem definiu a categoria: você, uma regra aprendida, o banco ou a IA. */
   categorySource?: CategorySource | null;
   /** Confiança (0–1) da sugestão da IA; ausente quando não foi a IA. */
@@ -185,6 +190,32 @@ export function useCreateTransaction() {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+}
+
+export interface TransferInput {
+  fromAccountId: string;
+  toAccountId: string;
+  amount: number;
+  /** YYYY-MM-DD */
+  date: string;
+  description?: string;
+}
+
+/** Move dinheiro entre duas contas próprias: o saldo muda, gastos e receitas não. */
+export function useCreateTransfer() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: TransferInput) => api.post("/transactions/transfers", input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      // O saldo das duas contas mudou.
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
     },
   });
 }

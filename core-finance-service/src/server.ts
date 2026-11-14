@@ -3,6 +3,7 @@ import { env } from './config/env';
 import { startCategorizationMaintenanceWorker } from './workers/categorization-maintenance.worker';
 import { startBillingEventsWorker } from './workers/billing-events.worker';
 import { startOpenFinanceSyncWorker } from './workers/open-finance-sync.worker';
+import { startRecurringWorker } from './workers/recurring.worker';
 
 async function bootstrap() {
   try {
@@ -15,6 +16,8 @@ async function bootstrap() {
       });
 
       startCategorizationMaintenanceWorker();
+
+      startRecurringWorker();
 
       if (env.OPEN_FINANCE_ENABLED) {
         startOpenFinanceSyncWorker().catch((err) => {

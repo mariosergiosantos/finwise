@@ -112,8 +112,10 @@ describe('Jornada: orcamentos (list/upsert/delete + limit gate)', () => {
     const user = makeUser(app);
     await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
 
+    // Do mes atual e sem versao anterior: nao ha historico a preservar, a linha some.
+    const now = new Date();
     const created = await prisma.budget.create({
-      data: { userId: user.userId, categoryId: cats.parentId, monthlyLimit: 300, month: 5, year: 2026 },
+      data: { userId: user.userId, categoryId: cats.parentId, monthlyLimit: 300, month: now.getMonth() + 1, year: now.getFullYear() },
     });
 
     const del = await app.inject({
@@ -373,5 +375,154 @@ describe('Jornada: alerta de orcamento estourado por e-mail', () => {
       (c) => c.channel === 'EMAIL' && c.recipient === email,
     );
     expect(emailCalls).toHaveLength(1);
+  });
+});
+
+describe('Jornada: orcamento vale ate mudar (versoes por mes)', () => {
+  async function upsert(token: string, categoryId: string, monthlyLimit: number, month: number, year: number) {
+    return app.inject({
+      method: 'POST',
+      url: '/budgets/upsert',
+      headers: authHeader(token),
+      payload: { categoryId, monthlyLimit, month, year },
+    });
+  }
+
+  async function list(token: string, query = '') {
+    const res = await app.inject({ method: 'GET', url: `/budgets${query}`, headers: authHeader(token) });
+    expect(res.statusCode).toBe(200);
+    return res.json() as Array<{ id: string; categoryId: string; monthlyLimit: number; month: number; year: number }>;
+  }
+
+  it('um orcamento criado em setembro continua valendo em novembro, na lista e na analise', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    await upsert(user.token, cats.parentId, 500, 9, 2026);
+
+    const november = await list(user.token, '?month=11&year=2026');
+    expect(november).toHaveLength(1);
+    expect(november[0]).toMatchObject({ monthlyLimit: 500, month: 9 });
+
+    const variance = await app.inject({
+      method: 'GET',
+      url: '/analytics/budget-variance?month=11&year=2026',
+      headers: authHeader(user.token),
+    });
+    expect(variance.statusCode).toBe(200);
+    expect(variance.json()).toEqual([expect.objectContaining({ category: 'Alimentacao', budgetLimit: 500 })]);
+
+    // Antes de setembro o orcamento ainda nao existia.
+    expect(await list(user.token, '?month=8&year=2026')).toHaveLength(0);
+  });
+
+  it('editar o limite em outro mes cria uma versao nova: sem card duplicado e com o passado preservado', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    await upsert(user.token, cats.parentId, 500, 9, 2026);
+    await upsert(user.token, cats.parentId, 700, 11, 2026);
+
+    expect(await prisma.budget.count({ where: { userId: user.userId } })).toBe(2);
+
+    const november = await list(user.token, '?month=11&year=2026');
+    expect(november).toHaveLength(1);
+    expect(november[0].monthlyLimit).toBe(700);
+
+    const october = await list(user.token, '?month=10&year=2026');
+    expect(october).toHaveLength(1);
+    expect(october[0].monthlyLimit).toBe(500);
+  });
+
+  it('o limite do plano conta categorias com orcamento, nao linhas de meses', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures({ budgets: 1 }));
+
+    expect((await upsert(user.token, cats.parentId, 500, 9, 2026)).statusCode).toBe(200);
+    // Mesma categoria, mes novo: nao consome o limite (antes batia 402 "Erro ao atualizar").
+    expect((await upsert(user.token, cats.parentId, 650, 10, 2026)).statusCode).toBe(200);
+    expect((await upsert(user.token, cats.parentId, 700, 11, 2026)).statusCode).toBe(200);
+    // Categoria nova: ai sim passa do limite de 1.
+    const blocked = await upsert(user.token, cats.outrosId, 100, 11, 2026);
+    expect(blocked.statusCode).toBe(402);
+    expect(blocked.json()).toMatchObject({ current: 1, limit: 1 });
+  });
+
+  it('excluir o orcamento vigente encerra a partir do mes atual e preserva o historico', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+
+    const now = new Date();
+    const month = now.getMonth() + 1;
+    const year = now.getFullYear();
+    const previous = month === 1 ? { month: 12, year: year - 1 } : { month: month - 1, year };
+    await prisma.budget.create({
+      data: { userId: user.userId, categoryId: cats.parentId, monthlyLimit: 500, ...previous },
+    });
+
+    const current = await list(user.token);
+    expect(current).toHaveLength(1);
+
+    const del = await app.inject({ method: 'DELETE', url: `/budgets/${current[0].id}`, headers: authHeader(user.token) });
+    expect(del.statusCode).toBe(204);
+
+    expect(await list(user.token)).toHaveLength(0);
+    const past = await list(user.token, `?month=${previous.month}&year=${previous.year}`);
+    expect(past).toHaveLength(1);
+    expect(past[0].monthlyLimit).toBe(500);
+
+    // A versao antiga ja nao e a vigente: repetir o pedido nao parece sucesso.
+    const again = await app.inject({ method: 'DELETE', url: `/budgets/${current[0].id}`, headers: authHeader(user.token) });
+    expect(again.statusCode).toBe(404);
+
+    // Recriar reativa o orcamento.
+    expect((await upsert(user.token, cats.parentId, 800, month, year)).statusCode).toBe(200);
+    const recreated = await list(user.token);
+    expect(recreated).toHaveLength(1);
+    expect(recreated[0].monthlyLimit).toBe(800);
+  });
+
+  it('o alerta de estouro funciona em um mes posterior ao da criacao do orcamento', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const email = `user-${user.userId.slice(0, 8)}@integration.test`;
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    await stubAuthUserById(WIREMOCK_URL, {
+      id: user.userId,
+      email,
+      deletedAt: null,
+      purgeScheduledAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    await upsert(user.token, cats.parentId, 100, 9, 2026);
+
+    const spend = (amount: number) =>
+      app.inject({
+        method: 'POST',
+        url: '/transactions',
+        headers: authHeader(user.token),
+        payload: {
+          description: 'Gasto',
+          amount,
+          type: 'expense',
+          categoryId: cats.parentId,
+          subCategoryId: cats.subId,
+          transactionDate: '2026-11-10',
+          billingDate: '2026-11-10',
+          status: 'confirmed',
+        },
+      });
+
+    expect((await spend(60)).statusCode).toBe(201);
+    expect((await spend(60)).statusCode).toBe(201);
+
+    const calls = (await findNotificationRequests()).filter(
+      (c) => c.recipient === email && c.templateKey === 'budget-exceeded',
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0].idempotencyKey).toContain('2026-11');
   });
 });

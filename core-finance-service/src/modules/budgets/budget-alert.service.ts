@@ -1,6 +1,7 @@
 import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
 import { prisma } from '../../lib/prisma';
 import { notifyUser } from '../../lib/notify-user';
+import { findEffectiveBudget } from './effective-budgets';
 
 type ExpenseInput = {
   categoryId: string | null | undefined;
@@ -81,11 +82,9 @@ export class BudgetAlertService {
     }
   }
 
+  /** O limite que vale no mes da despesa, mesmo que tenha sido definido em um mes anterior. */
   private async getBudget(userId: string, categoryId: string, month: number, year: number) {
-    return prisma.budget.findUnique({
-      where: { userId_categoryId_month_year: { userId, categoryId, month, year } },
-      include: { category: { select: { id: true, name: true } } },
-    });
+    return findEffectiveBudget(userId, categoryId, month, year);
   }
 
   private async sumExpenses(

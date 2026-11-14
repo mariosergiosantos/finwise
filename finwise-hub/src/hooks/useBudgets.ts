@@ -45,14 +45,16 @@ function normalizeCategoryId(raw: RawBudget): string {
   return typeof cat === 'object' && cat !== null ? cat.id : '';
 }
 
-export function useBudgets() {
+/** Orçamentos vigentes no mês (padrão: o atual): um por categoria, o limite que valia na época. */
+export function useBudgets(month?: number, year?: number) {
   const { user } = useAuth();
   const { scope } = useDataScope();
+  const period = month && year ? `?month=${month}&year=${year}` : "";
 
   return useQuery({
-    queryKey: ["budgets", user?.id, scope],
+    queryKey: ["budgets", user?.id, scope, month ?? null, year ?? null],
     queryFn: async (): Promise<Budget[]> => {
-      const raw = await api.get<RawBudget[]>(withScope("/budgets", scope)).catch(() => [] as RawBudget[]);
+      const raw = await api.get<RawBudget[]>(withScope(`/budgets${period}`, scope)).catch(() => [] as RawBudget[]);
       return raw.map(b => ({
         ...b,
         categoryId: normalizeCategoryId(b),

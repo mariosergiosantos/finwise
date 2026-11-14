@@ -16,6 +16,7 @@ import {
 import { useBudgets, useBudgetSpending, useDeleteBudget, useUpsertBudget } from "@/hooks/useBudgets";
 import {
   useCreateTransaction,
+  useCreateTransfer,
   useDeleteTransaction,
   useTransactions,
   useTransactionsSummary,
@@ -55,6 +56,12 @@ vi.mock("@/hooks/useAccounts", async () => {
 });
 vi.mock("@/hooks/useBudgets");
 vi.mock("@/hooks/useTransactions");
+vi.mock("@/hooks/useRecurring", () => ({
+  useRecurring: () => ({ data: [], isLoading: false }),
+  useCreateRecurring: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useSetRecurringActive: () => ({ mutate: vi.fn(), isPending: false }),
+  useDeleteRecurring: () => ({ mutate: vi.fn(), isPending: false }),
+}));
 vi.mock("@/hooks/useUserCategories", () => ({
   useFlatCategories: () => ({ data: [], isLoading: false }),
 }));
@@ -176,6 +183,7 @@ describe("Visão familiar — Transações", () => {
     }));
     vi.mocked(useTransactionsSummary).mockReturnValue(q({ totalExpenses: 210, totalIncome: 0, balance: -210, categoryBreakdown: [] }));
     vi.mocked(useCreateTransaction).mockReturnValue(m());
+    vi.mocked(useCreateTransfer).mockReturnValue(m());
     vi.mocked(useUpdateTransaction).mockReturnValue(m());
     vi.mocked(useDeleteTransaction).mockReturnValue(m());
     vi.mocked(useAccounts).mockReturnValue(q([account({}), account({ id: "a2", userId: "partner", name: "Conta da casa" })]));

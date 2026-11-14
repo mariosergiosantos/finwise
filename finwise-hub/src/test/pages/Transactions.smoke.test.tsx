@@ -7,6 +7,7 @@ import {
   useTransactions,
   useTransactionsSummary,
   useCreateTransaction,
+  useCreateTransfer,
   useUpdateTransaction,
   useDeleteTransaction,
   useApplyCategoryToSimilar,
@@ -28,6 +29,12 @@ vi.mock("@/components/AppLayout", () => ({
 }));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useTransactions");
+vi.mock("@/hooks/useRecurring", () => ({
+  useRecurring: () => ({ data: [], isLoading: false }),
+  useCreateRecurring: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useSetRecurringActive: () => ({ mutate: vi.fn(), isPending: false }),
+  useDeleteRecurring: () => ({ mutate: vi.fn(), isPending: false }),
+}));
 vi.mock("@/hooks/useUserCategories", () => ({
   useFlatCategories: () => ({
     data: [
@@ -74,6 +81,7 @@ beforeEach(() => {
     })
   );
   vi.mocked(useCreateTransaction).mockReturnValue(m());
+  vi.mocked(useCreateTransfer).mockReturnValue(m());
   vi.mocked(useUpdateTransaction).mockReturnValue(m());
   vi.mocked(useDeleteTransaction).mockReturnValue(m());
   vi.mocked(useApplyCategoryToSimilar).mockReturnValue(m());
@@ -289,5 +297,69 @@ describe("Transactions page — fila A revisar e aprendizado", () => {
 
       await vi.waitFor(() => expect(sonnerToast.error).toHaveBeenCalledWith("Não foi possível aplicar às transações parecidas."));
     });
+  });
+});
+
+describe("Transactions page — transferências", () => {
+  const transferLeg = {
+    id: "tr1",
+    description: "Transferência para Cartão Roxo",
+    amount: 400,
+    type: "expense" as const,
+    category: undefined,
+    transactionDate: "2026-11-10",
+    status: "confirmed" as const,
+    excludedFromTotals: true,
+    transferGroupId: "g1",
+  };
+
+  it("marca a ponta da transferência, sem oferecer edição, e abre a transferência ao clicar na linha sem efeito", async () => {
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [transferLeg], meta: { page: 1, limit: 20, total: 1 } }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(screen.getByText("Transferência")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Editar transação" })).toBeNull();
+
+    // Clicar na linha não abre o editor (as duas pontas andam juntas).
+    await userEvent.click(screen.getByText("Transferência para Cartão Roxo"));
+    expect(screen.queryByText("Editar Transação")).toBeNull();
+  });
+
+  it("a entrada da transferência não aparece em verde como se fosse receita", () => {
+    vi.mocked(useTransactions).mockReturnValue(
+      q({ data: [{ ...transferLeg, id: "tr2", type: "income" as const }], meta: { page: 1, limit: 20, total: 1 } }),
+    );
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    const amount = screen.getByText(/\+/);
+    expect(amount.className).not.toContain("text-positive");
+  });
+
+  it("excluir uma transferência avisa que as duas contas são afetadas", async () => {
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [transferLeg], meta: { page: 1, limit: 20, total: 1 } }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    await userEvent.click(screen.getByRole("button", { name: "Excluir transação" }));
+
+    expect(screen.getByText("Excluir transferência")).toBeInTheDocument();
+    expect(screen.getByText(/excluída nas duas contas e os saldos voltam ao que eram/)).toBeInTheDocument();
+  });
+
+  it("uma transação comum continua com o texto de exclusão de sempre", async () => {
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [mockTransactions[0]], meta: { page: 1, limit: 20, total: 1 } }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    await userEvent.click(screen.getByRole("button", { name: "Excluir transação" }));
+
+    expect(screen.getByText("Excluir Transação")).toBeInTheDocument();
+    expect(screen.queryByText("Excluir transferência")).toBeNull();
+  });
+
+  it("o botão Transferir abre o diálogo de nova transferência", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    await userEvent.click(screen.getByRole("button", { name: /Transferir/ }));
+
+    expect(screen.getByText("Nova transferência")).toBeInTheDocument();
   });
 });

@@ -118,7 +118,7 @@ para medir, mas o dashboard de MRR/churn em si ainda não foi construído (item 
 | 5 | ~~Metas financeiras (goals)~~ | **Concluído em 2026-09-10** — ver histórico de features. |
 | 6 | Fechar textos legais | `TermsOfService.tsx` tem placeholder pendente de revisão jurídica — bloqueador de lançamento público. |
 | 7 | Importação Open Finance/OFX | Integração com a Pluggy implementada atrás de `OPEN_FINANCE_ENABLED` (desligada), ver `docs/open-finance.md`. Falta contrato e validação real; OFX segue fora. |
-| 8 | Recorrência automática de transação | Hoje só há *detecção* de assinaturas recorrentes, não lançamento automático de transações fixas. |
+| 8 | ~~Recorrência automática de transação~~ | **Concluído em 2026-11-14** — lançamentos fixos e parcelados (ver `docs/analise-design-produto.md`, onda 3). |
 | 9 | Dashboard de métricas de negócio no admin-hub | Agora viável — billing real (item 1) já existe e gera dados de fatura para medir MRR/churn. |
 | 10 | Central de notificação in-app / suporte ao cliente no admin | Nice-to-have, sem urgência imediata. |
 | 11 | Completar direitos LGPD (export federado + purge de conta) | **Aberto em 2026-09-23.** A exportação de dados (`POST /me/export`) regrediu na migração do monolito: hoje só traz dados do `auth-service` (perfil, consentimentos, preferências, plano) e deixa de fora transações, orçamentos, contas, metas, investimentos e financiamentos. A exclusão de conta só faz soft-delete no `auth_db` e nenhum job efetiva o purge de 30 dias nos demais bancos. Bloqueador de lançamento público, junto com o item 6. Detalhes técnicos em `RELATORIO_ARQUITETURA_SISTEMA.md` (seção P1 LGPD). |

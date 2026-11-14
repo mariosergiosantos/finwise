@@ -27,7 +27,8 @@ Cada arquivo de hook pertence a um único domínio. Um hook **não pode** chamar
 | Domínio | Arquivo | Endpoints permitidos |
 |---|---|---|
 | Autenticação | `useAuth.tsx` | `/auth/*` |
-| Transações | `useTransactions.ts` | `/transactions/*`, `/imported-files/*` |
+| Transações | `useTransactions.ts` | `/transactions/*`, `/imported-files/*` (exceto `/transactions/recurring*`) |
+| Lançamentos fixos e parcelados | `useRecurring.ts` | `/transactions/recurring*` |
 | Orçamentos | `useBudgets.ts` | `/budgets/*` |
 | Categorias | `useUserCategories.ts` | `/categories/*` |
 | Investimentos | `useInvestments.ts` | `/investments/*` |

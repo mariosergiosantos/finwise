@@ -1,8 +1,11 @@
 jest.mock('../../lib/prisma', () => ({
   prisma: {
     transaction: { findMany: jest.fn() },
-    budget: { findMany: jest.fn() },
   },
+}));
+
+jest.mock('../budgets/effective-budgets', () => ({
+  findEffectiveBudgets: jest.fn(),
 }));
 
 jest.mock('../../lib/logger.decorator', () => ({
@@ -10,11 +13,13 @@ jest.mock('../../lib/logger.decorator', () => ({
 }));
 
 import { prisma } from '../../lib/prisma';
+import { findEffectiveBudgets } from '../budgets/effective-budgets';
 import { AnalyticsService } from './analytics.service';
 
 const service = new AnalyticsService();
 const txFindMany = prisma.transaction.findMany as jest.Mock;
-const budgetFindMany = prisma.budget.findMany as jest.Mock;
+// Os orçamentos vigentes (versão por mês) são testados em effective-budgets.test.ts.
+const budgetFindMany = findEffectiveBudgets as jest.Mock;
 
 beforeEach(() => jest.resetAllMocks());
 
@@ -109,6 +114,16 @@ describe('getBudgetSpending', () => {
 });
 
 describe('getSummary', () => {
+  it('com mês e ano, devolve os 6 meses que terminam nele (virando o ano)', async () => {
+    txFindMany.mockResolvedValue([]);
+
+    const result = await service.getSummary('user-1', 3, 2026);
+
+    expect(result).toHaveLength(6);
+    const starts = txFindMany.mock.calls.map(([args]) => args.where.billingDate.gte.toISOString().slice(0, 10));
+    expect(starts).toEqual(['2025-10-01', '2025-11-01', '2025-12-01', '2026-01-01', '2026-02-01', '2026-03-01']);
+  });
+
   it('retorna 6 meses com income/expenses arredondados', async () => {
     txFindMany.mockResolvedValue([
       { amount: '1000.4', type: 'income' },

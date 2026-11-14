@@ -2,7 +2,7 @@ jest.mock('../../lib/prisma', () => ({
   prisma: {
     budget: {
       findMany: jest.fn(),
-      findUnique: jest.fn(),
+      findFirst: jest.fn(),
       count: jest.fn(),
       upsert: jest.fn(),
       delete: jest.fn(),
@@ -19,7 +19,6 @@ jest.mock('../../lib/billing-service.client', () => ({
   },
 }));
 
-import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { BudgetService } from './budget.service';
@@ -27,125 +26,234 @@ import { BudgetService } from './budget.service';
 const service = new BudgetService();
 
 const getFeatureLimit = billingFeatureGateClient.getFeatureLimit as jest.Mock;
+const findMany = prisma.budget.findMany as jest.Mock;
+const upsert = prisma.budget.upsert as jest.Mock;
+
+const NOW = new Date(2026, 10, 14); // 14/11/2026 (mês 11)
+
+function version(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'b1',
+    userId: 'user-1',
+    categoryId: 'c1',
+    monthlyLimit: '500',
+    month: 9,
+    year: 2026,
+    active: true,
+    sharedWithFamily: false,
+    category: { id: 'c1', name: 'Alimentação' },
+    ...overrides,
+  };
+}
 
 describe('BudgetService', () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    jest.useFakeTimers().setSystemTime(NOW);
+    (prisma.category.count as jest.Mock).mockResolvedValue(1);
   });
 
+  afterEach(() => jest.useRealTimers());
+
   describe('list', () => {
-    it('escopa por userId, ordena por nome da categoria e converte monthlyLimit para number', async () => {
-      (prisma.budget.findMany as jest.Mock).mockResolvedValue([
-        { id: 'b1', userId: 'user-1', categoryId: 'c1', monthlyLimit: '1000.50', month: 5, year: 2026, category: { id: 'c1', name: 'Alimentação' } },
+    it('devolve um orçamento por categoria no mês atual, com o limite como number', async () => {
+      findMany.mockResolvedValue([
+        version({ id: 'b-nov', month: 11, monthlyLimit: '1000.50' }),
+        version({ id: 'b-set', month: 9, monthlyLimit: '500' }),
       ]);
 
       const result = await service.list('user-1');
 
-      expect(prisma.budget.findMany).toHaveBeenCalledWith({
-        where: { userId: 'user-1' },
-        orderBy: { category: { name: 'asc' } },
-        include: { category: true },
-      });
-      expect(result[0].monthlyLimit).toBe(1000.5);
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({ id: 'b-nov', monthlyLimit: 1000.5 });
       expect(typeof result[0].monthlyLimit).toBe('number');
+      expect(findMany.mock.calls[0][0].where).toMatchObject({
+        OR: [{ year: { lt: 2026 } }, { year: 2026, month: { lte: 11 } }],
+      });
+    });
+
+    it('um orçamento criado em setembro continua valendo em novembro', async () => {
+      findMany.mockResolvedValue([version({ month: 9 })]);
+
+      const result = await service.list('user-1');
+
+      expect(result).toHaveLength(1);
+      expect(result[0].month).toBe(9);
+    });
+
+    it('aceita outro mês de referência (o histórico mostra o limite que valia na época)', async () => {
+      findMany.mockResolvedValue([version({ month: 9, monthlyLimit: '500' })]);
+
+      await service.list('user-1', 10, 2026);
+
+      expect(findMany.mock.calls[0][0].where).toMatchObject({
+        OR: [{ year: { lt: 2026 } }, { year: 2026, month: { lte: 10 } }],
+      });
+    });
+
+    it('não lista a categoria excluída', async () => {
+      findMany.mockResolvedValue([version({ month: 11, active: false }), version({ month: 9 })]);
+
+      expect(await service.list('user-1')).toEqual([]);
     });
   });
 
   describe('upsert', () => {
-    beforeEach(() => {
-      (prisma.category.count as jest.Mock).mockResolvedValue(1);
-    });
-
     it('rejeita com 400 quando a categoria pertence a outro usuario', async () => {
       (prisma.category.count as jest.Mock).mockResolvedValue(0);
 
       await expect(
         service.upsert('user-1', { categoryId: 'categoria-de-outro', monthlyLimit: 300 }),
       ).rejects.toMatchObject({ statusCode: 400 });
-      expect(prisma.budget.upsert).not.toHaveBeenCalled();
+      expect(upsert).not.toHaveBeenCalled();
     });
 
     it('usa mês/ano atuais quando não informados', async () => {
-      (prisma.budget.findUnique as jest.Mock).mockResolvedValue({ id: 'b1' });
-      (prisma.budget.upsert as jest.Mock).mockResolvedValue({ id: 'b1', monthlyLimit: '500', category: null });
+      findMany.mockResolvedValue([version()]);
+      upsert.mockResolvedValue(version({ monthlyLimit: '500' }));
 
-      const now = new Date();
       await service.upsert('user-1', { categoryId: 'c1', monthlyLimit: 500 });
 
-      const whereKey = (prisma.budget.findUnique as jest.Mock).mock.calls[0][0].where.userId_categoryId_month_year;
-      expect(whereKey.month).toBe(now.getMonth() + 1);
-      expect(whereKey.year).toBe(now.getFullYear());
+      expect(upsert.mock.calls[0][0].where.userId_categoryId_month_year).toEqual({
+        userId: 'user-1',
+        categoryId: 'c1',
+        month: 11,
+        year: 2026,
+      });
     });
 
-    it('não checa limite quando budget já existe e faz upsert', async () => {
-      (prisma.budget.findUnique as jest.Mock).mockResolvedValue({ id: 'b1' });
-      (prisma.budget.upsert as jest.Mock).mockResolvedValue({ id: 'b1', monthlyLimit: '500', category: { id: 'c1', name: 'X' } });
+    it('editar a categoria que já tem orçamento não consome o limite do plano, mesmo num mês novo', async () => {
+      // Existe versão de setembro; em novembro a edição cria uma versão nova, mas não é uma categoria nova.
+      findMany.mockResolvedValue([version({ month: 9 })]);
+      upsert.mockResolvedValue(version({ month: 11, monthlyLimit: '650' }));
 
-      const result = await service.upsert('user-1', { categoryId: 'c1', monthlyLimit: 500, month: 3, year: 2026 });
+      const result = await service.upsert('user-1', { categoryId: 'c1', monthlyLimit: 650 });
 
       expect(getFeatureLimit).not.toHaveBeenCalled();
-      expect(prisma.budget.upsert).toHaveBeenCalled();
-      expect(result).toMatchObject({ monthlyLimit: 500 });
+      expect(result).toMatchObject({ monthlyLimit: 650 });
     });
 
-    it('cria novo budget quando limite não definido (undefined/null)', async () => {
-      (prisma.budget.findUnique as jest.Mock).mockResolvedValue(null);
+    it('a versão nova herda o compartilhamento da anterior quando não é informado', async () => {
+      findMany.mockResolvedValue([version({ month: 9, sharedWithFamily: true })]);
+      upsert.mockResolvedValue(version());
+
+      await service.upsert('user-1', { categoryId: 'c1', monthlyLimit: 650 });
+
+      expect(upsert.mock.calls[0][0].create).toMatchObject({ sharedWithFamily: true });
+      expect(upsert.mock.calls[0][0].update).toEqual({ monthlyLimit: 650, active: true });
+    });
+
+    it('recriar um orçamento excluído reativa a versão', async () => {
+      findMany.mockResolvedValue([version({ month: 11, active: false })]);
       getFeatureLimit.mockResolvedValue(null);
-      (prisma.budget.upsert as jest.Mock).mockResolvedValue({ id: 'b2', monthlyLimit: '300', category: null });
+      upsert.mockResolvedValue(version());
+
+      await service.upsert('user-1', { categoryId: 'c1', monthlyLimit: 400 });
+
+      expect(upsert.mock.calls[0][0].update).toMatchObject({ monthlyLimit: 400, active: true });
+    });
+
+    it('categoria nova sem limite de plano (undefined/null) é criada sem checar contagem', async () => {
+      findMany.mockResolvedValue([]);
+      getFeatureLimit.mockResolvedValue(null);
+      upsert.mockResolvedValue(version({ id: 'b2', monthlyLimit: '300' }));
 
       const result = await service.upsert('user-1', { categoryId: 'c1', monthlyLimit: 300, month: 3, year: 2026 });
 
-      expect(prisma.budget.count).not.toHaveBeenCalled();
       expect(result).toMatchObject({ monthlyLimit: 300 });
+      expect(upsert.mock.calls[0][0].create).toMatchObject({ sharedWithFamily: false });
     });
 
-    it('retorna limitReached quando contagem atinge o limite do plano', async () => {
-      (prisma.budget.findUnique as jest.Mock).mockResolvedValue(null);
+    it('retorna limitReached quando as categorias com orçamento vigente atingem o limite do plano', async () => {
+      findMany.mockResolvedValue([
+        version({ categoryId: 'c-a', category: { id: 'c-a', name: 'A' } }),
+        version({ categoryId: 'c-b', category: { id: 'c-b', name: 'B' } }),
+      ]);
       getFeatureLimit.mockResolvedValue(2);
-      (prisma.budget.count as jest.Mock).mockResolvedValue(2);
 
-      const result = await service.upsert('user-1', { categoryId: 'c1', monthlyLimit: 300, month: 3, year: 2026 });
+      const result = await service.upsert('user-1', { categoryId: 'c-nova', monthlyLimit: 300 });
 
-      expect(result).toEqual({
-        limitReached: true,
-        current: 2,
-        limit: 2,
-        featureKey: expect.any(String),
-      });
-      expect(prisma.budget.upsert).not.toHaveBeenCalled();
+      expect(result).toEqual({ limitReached: true, current: 2, limit: 2, featureKey: expect.any(String) });
+      expect(upsert).not.toHaveBeenCalled();
     });
 
-    it('cria budget quando contagem abaixo do limite', async () => {
-      (prisma.budget.findUnique as jest.Mock).mockResolvedValue(null);
-      getFeatureLimit.mockResolvedValue(5);
-      (prisma.budget.count as jest.Mock).mockResolvedValue(1);
-      (prisma.budget.upsert as jest.Mock).mockResolvedValue({ id: 'b3', monthlyLimit: '300', category: null });
+    it('o histórico de meses antigos não conta contra o limite: só as categorias vigentes', async () => {
+      // 3 linhas, mas só 2 categorias (a de setembro foi substituída pela de novembro).
+      findMany.mockResolvedValue([
+        version({ id: 'x1', month: 11, categoryId: 'c-a', category: { id: 'c-a', name: 'A' } }),
+        version({ id: 'x2', month: 9, categoryId: 'c-a', category: { id: 'c-a', name: 'A' } }),
+        version({ id: 'x3', month: 9, categoryId: 'c-b', category: { id: 'c-b', name: 'B' } }),
+      ]);
+      getFeatureLimit.mockResolvedValue(3);
+      upsert.mockResolvedValue(version({ id: 'b9' }));
 
-      const result = await service.upsert('user-1', { categoryId: 'c1', monthlyLimit: 300, month: 3, year: 2026 });
+      const result = await service.upsert('user-1', { categoryId: 'c-c', monthlyLimit: 100 });
 
-      expect(prisma.budget.upsert).toHaveBeenCalled();
-      expect(result).toMatchObject({ monthlyLimit: 300 });
+      expect(result).toMatchObject({ id: 'b9' });
     });
   });
 
   describe('delete', () => {
-    it('retorna ok ao deletar com sucesso', async () => {
-      (prisma.budget.delete as jest.Mock).mockResolvedValue({});
-      const result = await service.delete('user-1', 'b1');
-      expect(prisma.budget.delete).toHaveBeenCalledWith({ where: { id: 'b1', userId: 'user-1' } });
-      expect(result).toEqual({ ok: true });
+    it('retorna notFound quando o orçamento não é do usuário', async () => {
+      (prisma.budget.findFirst as jest.Mock).mockResolvedValue(null);
+
+      expect(await service.delete('user-1', 'b1')).toEqual({ notFound: true });
+      expect(prisma.budget.findFirst).toHaveBeenCalledWith({ where: { id: 'b1', userId: 'user-1' } });
     });
 
-    it('retorna notFound quando Prisma lança P2025', async () => {
-      const err = new Prisma.PrismaClientKnownRequestError('not found', { code: 'P2025', clientVersion: '7.0.0' });
-      (prisma.budget.delete as jest.Mock).mockRejectedValue(err);
-      const result = await service.delete('user-1', 'b1');
-      expect(result).toEqual({ notFound: true });
+    it('do mês atual e sem versão anterior: apaga a linha', async () => {
+      (prisma.budget.findFirst as jest.Mock).mockResolvedValue(version({ month: 11 }));
+      (prisma.budget.count as jest.Mock).mockResolvedValue(0);
+
+      expect(await service.delete('user-1', 'b1')).toEqual({ ok: true });
+      expect(prisma.budget.delete).toHaveBeenCalledWith({ where: { id: 'b1' } });
+      expect(upsert).not.toHaveBeenCalled();
     });
 
-    it('relança outros erros', async () => {
-      (prisma.budget.delete as jest.Mock).mockRejectedValue(new Error('db down'));
-      await expect(service.delete('user-1', 'b1')).rejects.toThrow('db down');
+    it('do mês atual com versão anterior: vira versão inativa e preserva o histórico', async () => {
+      (prisma.budget.findFirst as jest.Mock).mockResolvedValue(version({ month: 11 }));
+      (prisma.budget.count as jest.Mock).mockResolvedValue(1);
+
+      expect(await service.delete('user-1', 'b1')).toEqual({ ok: true });
+      expect(prisma.budget.delete).not.toHaveBeenCalled();
+      expect(upsert.mock.calls[0][0]).toMatchObject({
+        where: { userId_categoryId_month_year: { userId: 'user-1', categoryId: 'c1', month: 11, year: 2026 } },
+        update: { active: false },
+      });
+    });
+
+    it('versão antiga já substituída por outra mais nova: não é a vigente, responde notFound', async () => {
+      (prisma.budget.findFirst as jest.Mock).mockResolvedValue(version({ month: 9 }));
+      (prisma.budget.count as jest.Mock).mockResolvedValue(1);
+
+      expect(await service.delete('user-1', 'b1')).toEqual({ notFound: true });
+      expect(upsert).not.toHaveBeenCalled();
+      expect((prisma.budget.count as jest.Mock).mock.calls[0][0].where.AND).toEqual([
+        { OR: [{ year: { gt: 2026 } }, { year: 2026, month: { gt: 9 } }] },
+      ]);
+    });
+
+    it('versão de mês anterior (a vigente): cria a versão inativa no mês atual, sem tocar nas antigas', async () => {
+      (prisma.budget.findFirst as jest.Mock).mockResolvedValue(version({ month: 9, sharedWithFamily: true }));
+      (prisma.budget.count as jest.Mock).mockResolvedValue(0);
+
+      expect(await service.delete('user-1', 'b1')).toEqual({ ok: true });
+      expect(prisma.budget.delete).not.toHaveBeenCalled();
+      expect(upsert.mock.calls[0][0].create).toMatchObject({
+        userId: 'user-1',
+        categoryId: 'c1',
+        month: 11,
+        year: 2026,
+        active: false,
+        sharedWithFamily: true,
+      });
+    });
+
+    it('versão futura: apaga a linha', async () => {
+      (prisma.budget.findFirst as jest.Mock).mockResolvedValue(version({ month: 1, year: 2027 }));
+
+      expect(await service.delete('user-1', 'b1')).toEqual({ ok: true });
+      expect(prisma.budget.delete).toHaveBeenCalledWith({ where: { id: 'b1' } });
     });
   });
 });

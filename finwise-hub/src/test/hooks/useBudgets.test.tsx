@@ -42,6 +42,15 @@ describe("useBudgets", () => {
     expect(vi.mocked(api.get)).toHaveBeenCalledWith("/budgets");
   });
 
+  it("com mês e ano, pede os orçamentos vigentes naquele mês (o limite que valia na época)", async () => {
+    vi.mocked(api.get).mockResolvedValue([]);
+
+    const { result } = renderHook(() => useBudgets(10, 2026), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/budgets?month=10&year=2026");
+  });
+
   it("is disabled when user is null", () => {
     vi.mocked(useAuth).mockReturnValue({
       user: null,

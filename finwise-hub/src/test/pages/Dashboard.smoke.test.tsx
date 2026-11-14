@@ -14,6 +14,7 @@ import { useCompleteOnboardingStep, useDismissOnboarding } from "@/hooks/useOnbo
 import Dashboard from "@/pages/Dashboard";
 import { ApiError } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
+import { currentPeriod, previousPeriod } from "@/lib/period";
 
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
@@ -169,6 +170,71 @@ describe("Dashboard page — smoke tests", () => {
       description: "Ative o processamento por IA nas configurações de privacidade.",
       variant: "destructive",
     }));
+  });
+
+  it("começa no mês atual e busca totais e orçamentos dele", () => {
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    const period = currentPeriod();
+    expect(vi.mocked(useDashboardData)).toHaveBeenLastCalledWith(period);
+    expect(vi.mocked(useBudgets)).toHaveBeenCalledWith(period.month, period.year);
+    expect(vi.mocked(useBudgetSpending)).toHaveBeenCalledWith(period.month, period.year);
+    expect(screen.getByRole("button", { name: "Próximo mês" })).toBeDisabled();
+    expect(screen.queryByText(/mostram a situação de hoje/)).not.toBeInTheDocument();
+  });
+
+  it("voltar um mês refaz as consultas com o mês anterior e avisa que os saldos são de hoje", () => {
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Mês anterior" }));
+
+    const previous = previousPeriod(currentPeriod());
+    expect(vi.mocked(useDashboardData)).toHaveBeenLastCalledWith(previous);
+    expect(vi.mocked(useBudgets)).toHaveBeenCalledWith(previous.month, previous.year);
+    expect(vi.mocked(useBudgetSpending)).toHaveBeenCalledWith(previous.month, previous.year);
+    expect(screen.getByText(/Saldos, investimentos e dívidas mostram a situação de hoje/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Próximo mês" })).not.toBeDisabled();
+  });
+
+  it("'Mês atual' volta ao mês de hoje", () => {
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Mês anterior" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Mês atual" }));
+
+    expect(vi.mocked(useDashboardData)).toHaveBeenLastCalledWith(currentPeriod());
+    expect(screen.queryByText(/mostram a situação de hoje/)).not.toBeInTheDocument();
+  });
+
+  it("compara entradas, saídas e resultado com o mês anterior", () => {
+    vi.mocked(useDashboardData).mockReturnValue(q({
+      income: 5000, expenses: 3000, balance: 2000,
+      previous: { income: 4000, expenses: 3750, balance: 250 },
+      cashFlow: [],
+    }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.getByText(/\+25% em relação a/)).toBeInTheDocument(); // entradas
+    expect(screen.getByText(/−20% em relação a/)).toBeInTheDocument(); // saídas
+    expect(screen.getByText(/\+700% em relação a/)).toBeInTheDocument(); // resultado
+  });
+
+  it("sem dados do mês anterior, não mostra comparação", () => {
+    vi.mocked(useDashboardData).mockReturnValue(q({ ...mockDashboard, previous: null }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.queryByText(/em relação a/)).not.toBeInTheDocument();
+  });
+
+  it("o mês anterior zerado não inventa percentual", () => {
+    vi.mocked(useDashboardData).mockReturnValue(q({
+      ...mockDashboard,
+      previous: { income: 0, expenses: 0, balance: 0 },
+    }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.getAllByText(/Sem dados em .* para comparar/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/[+−]\d+% em relação/)).not.toBeInTheDocument();
   });
 
   it("calcula o patrimônio com o saldo das contas, e não com o resultado do mês", () => {

@@ -1,13 +1,13 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
-import { budgetParamsSchema, upsertBudgetSchema } from './budget.schema';
+import { resolveDataScope } from '../../lib/data-scope';
+import { budgetParamsSchema, listBudgetsQuerySchema, upsertBudgetSchema } from './budget.schema';
 import { budgetService } from './budget.service';
 
 export class BudgetController {
   static async list(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-    const { scope } = scopeQuerySchema.parse(request.query ?? {});
-    const result = await budgetService.list(await resolveDataScope(userId, scope));
+    const { scope, month, year } = listBudgetsQuerySchema.parse(request.query ?? {});
+    const result = await budgetService.list(await resolveDataScope(userId, scope), month, year);
     return reply.send(result);
   }
 

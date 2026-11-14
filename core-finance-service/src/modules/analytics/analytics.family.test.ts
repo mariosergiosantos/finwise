@@ -1,8 +1,11 @@
 jest.mock('../../lib/prisma', () => ({
   prisma: {
     transaction: { findMany: jest.fn() },
-    budget: { findMany: jest.fn() },
   },
+}));
+
+jest.mock('../budgets/effective-budgets', () => ({
+  findEffectiveBudgets: jest.fn(),
 }));
 
 jest.mock('../../lib/logger.decorator', () => ({
@@ -11,11 +14,13 @@ jest.mock('../../lib/logger.decorator', () => ({
 
 import type { DataScope } from '../../lib/data-scope';
 import { prisma } from '../../lib/prisma';
+import { findEffectiveBudgets } from '../budgets/effective-budgets';
 import { AnalyticsService } from './analytics.service';
 
 const service = new AnalyticsService();
 const txFindMany = prisma.transaction.findMany as jest.Mock;
-const budgetFindMany = prisma.budget.findMany as jest.Mock;
+// Os orçamentos vigentes (versão por mês) são testados em effective-budgets.test.ts.
+const budgetFindMany = findEffectiveBudgets as jest.Mock;
 const family: DataScope = { requesterId: 'me', mode: 'family', sharedOwnerIds: ['partner'], includeOwn: true };
 const familyTransactions = {
   OR: [{ userId: 'me' }, { userId: { in: ['partner'] }, account: { sharedWithFamily: true } }],
@@ -35,13 +40,7 @@ describe('AnalyticsService (visão familiar)', () => {
 
     const result = await service.getBudgetVariance(family, 9, 2026);
 
-    expect(budgetFindMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: {
-        OR: [{ userId: 'me' }, { userId: { in: ['partner'] }, sharedWithFamily: true }],
-        month: 9,
-        year: 2026,
-      },
-    }));
+    expect(budgetFindMany).toHaveBeenCalledWith(family, 9, 2026);
     expect(txFindMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining(familyTransactions),
     }));

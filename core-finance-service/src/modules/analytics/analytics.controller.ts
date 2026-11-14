@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { resolveDataScope, scopeQuerySchema, type DataScope } from '../../lib/data-scope';
 import { AnalyticsService } from './analytics.service';
-import { analyticsQuerySchema } from './analytics.schema';
+import { analyticsQuerySchema, summaryQuerySchema } from './analytics.schema';
 
 let analyticsService: AnalyticsService | null = null;
 
@@ -79,8 +79,9 @@ export class AnalyticsController {
 
   static async getSummary(request: FastifyRequest, reply: FastifyReply) {
     const scope = await scopeFor(request);
+    const { month, year } = summaryQuerySchema.parse(request.query ?? {});
     try {
-      const result = await getAnalyticsService().getSummary(scope);
+      const result = await getAnalyticsService().getSummary(scope, month, year);
       return reply.send(result);
     } catch (error) {
       request.log.error(error);

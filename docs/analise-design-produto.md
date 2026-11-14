@@ -263,3 +263,36 @@ C7 e C8.
 - **C8 (aporte em meta virar transação):** precisa definir se o aporte move saldo de conta e se entra
   nos totais do mês.
 - Seguem em aberto: D4, E, OFX, A6, B6.
+
+## Entrega de 2026-11-14 (Onda 6: correções da segunda varredura)
+
+Uma segunda varredura, depois das ondas 4 e 5, achou o que as próprias ondas criaram ou deixaram:
+
+- **Confirmação de e-mail sem código:** o código sai no cadastro e vale 30 minutos; contas antigas
+  abriam o diálogo sem ter código nenhum. Agora o diálogo pede um código ao abrir (uma vez por sessão,
+  para reabrir não invalidar o anterior).
+- **Exportação vencida ficava no disco para sempre:** o job horário de apagamento agora também remove
+  os arquivos cujo link venceu (7 dias). A linha do pedido fica, para o limite de 1 por dia.
+- **Exclusão de conta:** o diálogo diz o que acontece de fato (assinatura cancelada, apagamento em 30
+  dias, retenção legal de cobrança).
+- **CSV cortado em silêncio:** acima de 50.000 linhas o servidor avisa (`X-Export-Truncated`) e o app
+  mostra "Exportação incompleta". O CORS passou a expor `Content-Disposition` e o novo cabeçalho.
+- **Dica de limite** usa o nome do plano da pessoa, não "Gratuito" fixo.
+- **Seletor de ano** (Transações e Análise) tinha 2024-2026 fixos; agora é dinâmico. Em janeiro de 2027
+  a tela deixaria de oferecer o ano corrente.
+- **Mensagens da API** do auth-service em pt-BR com acento ("User already exists." virou "Já existe uma
+  conta com este e-mail.").
+
+**Não corrigido, por decisão de produto ou escopo (vale conferir):**
+- O limite de transações do plano conta pela **data de criação** do lançamento (como sempre foi), não
+  pela data da transação: lançar em novembro algo de outubro consome o limite de novembro. O medidor
+  mostra o mesmo número do bloqueio de propósito; mudar a regra é decisão de plano.
+- O topo de Transações acumula 4 botões e até 3 avisos (e-mail, fim do teste, limite).
+- Cadastro envia dois e-mails (boas-vindas e código).
+- Conta excluída segue com os jobs rodando (lançamentos fixos) até o apagamento em 30 dias, e não há
+  como desfazer a exclusão.
+- `admin-service` fora da exportação e do apagamento LGPD (conferir se o log de auditoria guarda dado
+  pessoal).
+- O `cd.yml` não passa `VITE_SUPPORT_EMAIL` como build arg; sem isso o cartão de contato da Ajuda não
+  aparece em produção.
+- A meta de 90% de cobertura do `finwise-hub` não é aplicada: o `vitest.config.ts` exige 74%/76%.

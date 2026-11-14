@@ -4,7 +4,7 @@ Meta: ≥60% das jornadas automatizadas. Status: ✅ automatizada · ⏳ pendent
 
 Runtime: Podman (Postgres 5433 / Redis 6380 / WireMock 8088) via `npm run test:integration`.
 Vizinhos stubados por WireMock: billing (feature gate), auth (consentimento), core-finance (contexto de analytics).
-Provedor de IA (ollama `POST /api/generate`) stubado no WireMock com respostas determinísticas por tipo de prompt (insights / categorização em lote / extração).
+Provedor de IA (LM Studio, API compatível com OpenAI: `POST /v1/chat/completions`) stubado no WireMock com respostas determinísticas por tipo de prompt (insights / categorização em lote / extração).
 
 | # | Jornada | Status | Arquivo |
 |---|---|---|---|

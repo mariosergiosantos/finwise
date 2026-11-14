@@ -243,13 +243,16 @@ export class AnalyticsService {
     return spending;
   }
 
-  async getSummary(userIdOrScope: string | DataScope) {
+  /** Receitas e despesas dos 6 meses que terminam em (month, year); padrao: o mes atual. */
+  async getSummary(userIdOrScope: string | DataScope, month?: number, year?: number) {
     const scopeWhere = transactionScopeWhere(asScope(userIdOrScope));
     const results = [];
     const now = new Date();
+    const lastMonthIndex = (month ?? now.getMonth() + 1) - 1;
+    const lastYear = year ?? now.getFullYear();
 
     for (let index = 5; index >= 0; index--) {
-      const date = new Date(now.getFullYear(), now.getMonth() - index, 1);
+      const date = new Date(lastYear, lastMonthIndex - index, 1);
       const month = date.getMonth() + 1;
       const year = date.getFullYear();
       const monthName = date.toLocaleString('pt-BR', { month: 'short' });

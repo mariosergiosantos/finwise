@@ -223,21 +223,37 @@ export class TransactionService {
     return { data: result };
   }
 
-  async stats(userIdOrScope: string | DataScope) {
+  /**
+   * Totais do mes (padrao: o atual). O painel navega entre meses e compara com o anterior.
+   * Antes so existia o mes atual e sem limite superior: lancamento datado de um mes futuro
+   * entrava nos totais de hoje.
+   */
+  async stats(userIdOrScope: string | DataScope, month?: number, year?: number) {
     const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const targetMonth = month ?? now.getMonth() + 1;
+    const targetYear = year ?? now.getFullYear();
+    const startOfMonth = new Date(Date.UTC(targetYear, targetMonth - 1, 1));
+    const endOfMonth = new Date(Date.UTC(targetYear, targetMonth, 0, 23, 59, 59, 999));
 
     const data = await prisma.transaction.findMany({
-      where: { ...transactionScopeWhere(asScope(userIdOrScope)), ...COUNTED_IN_TOTALS, transactionDate: { gte: startOfMonth } },
+      where: {
+        ...transactionScopeWhere(asScope(userIdOrScope)),
+        ...COUNTED_IN_TOTALS,
+        transactionDate: { gte: startOfMonth, lte: endOfMonth },
+      },
       select: { amount: true, type: true, status: true },
     });
 
     const income = data.filter((transaction) => transaction.type === 'income').reduce((sum, transaction) => sum + Number(transaction.amount), 0);
     const expenses = data.filter((transaction) => transaction.type === 'expense').reduce((sum, transaction) => sum + Number(transaction.amount), 0);
 
-    const dayOfMonth = now.getDate();
-    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    const dailyBurnRate = expenses / dayOfMonth;
+    // Mes corrente: o ritmo de gasto e a projecao usam os dias que ja passaram. Mes fechado: o
+    // mes inteiro (a projecao e o proprio total).
+    const daysInMonth = new Date(targetYear, targetMonth, 0).getDate();
+    const isCurrentMonth = targetMonth === now.getMonth() + 1 && targetYear === now.getFullYear();
+    const isFutureMonth = targetYear * 12 + targetMonth > now.getFullYear() * 12 + now.getMonth() + 1;
+    const elapsedDays = isCurrentMonth ? now.getDate() : isFutureMonth ? 1 : daysInMonth;
+    const dailyBurnRate = expenses / elapsedDays;
     const projectedExpenses = dailyBurnRate * daysInMonth;
 
     return {

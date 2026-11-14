@@ -11,7 +11,7 @@ Resumo: a base funcional é ampla, mas o produto **promete mais do que entrega**
 gratuito leva o usuário a becos sem saída** e faltam três conceitos básicos de finanças
 pessoais no Brasil (transferência entre contas, lançamento recorrente e parcelamento manual).
 
-Legenda: **[resolvido]** = corrigido em 2026-11-14 (ondas 1 e 2, ver final do arquivo).
+Legenda: **[resolvido]** = corrigido em 2026-11-14 (ondas 1 a 3, ver final do arquivo).
 
 ## Achados
 
@@ -52,14 +52,14 @@ Legenda: **[resolvido]** = corrigido em 2026-11-14 (ondas 1 e 2, ver final do ar
 
 ### C. Modelo de finanças incompleto
 
-- **C1. Não existe transferência.** `TransactionType` só tem `income` e `expense`. Mover
+- **[resolvido]** **C1. Não existe transferência.** `TransactionType` só tem `income` e `expense`. Mover
   dinheiro entre contas ou pagar a fatura do cartão conta como gasto e como receita. O
   paliativo ("Não contar nos totais") só aparece na edição, não na criação.
-- **C2. Não existe recorrência.** Aluguel, salário e assinaturas precisam ser digitados todo
+- **[resolvido]** **C2. Não existe recorrência.** Aluguel, salário e assinaturas precisam ser digitados todo
   mês. O sistema detecta assinaturas, mas não lança nada sozinho.
-- **C3. Parcelamento só via Open Finance.** `installmentNumber`/`installmentsTotal` existem
+- **[resolvido]** **C3. Parcelamento só via Open Finance.** `installmentNumber`/`installmentsTotal` existem
   no schema, mas o formulário manual não permite lançar "10x".
-- **C4. Orçamento mensal tem defeito de modelo.** O onboarding diz "vale para todos os meses
+- **[resolvido]** **C4. Orçamento mensal tem defeito de modelo.** O onboarding diz "vale para todos os meses
   até você mudar", mas o orçamento é gravado com mês/ano da criação
   (`budget.service.ts`, chave `userId_categoryId_month_year`). Consequências:
   - o e-mail de orçamento estourado só dispara no mês em que o orçamento foi criado;
@@ -69,7 +69,7 @@ Legenda: **[resolvido]** = corrigido em 2026-11-14 (ondas 1 e 2, ver final do ar
 - **[resolvido]** **C5. Valores digitados errado.** `"1.250,50"` vira `1,25` em Transações, Orçamentos, Contas,
   Metas, Investimentos e Financiamentos (`replace(',', '.')`). `parseCurrencyInput` em
   `src/lib/utils.ts` já resolve, mas só o onboarding usa.
-- **C6. Painel sem período.** A Visão geral é sempre o mês atual; não há seletor de mês nem
+- **[resolvido]** **C6. Painel sem período.** A Visão geral é sempre o mês atual; não há seletor de mês nem
   comparação com o mês anterior (a landing promete "comparativos mês a mês").
 - **C7. Financiamento não pode ser editado** (só criar, pagar parcela e excluir).
   Investimento exige atualizar "valor atual" à mão, sem lembrete.
@@ -156,6 +156,39 @@ D1, D4, D5, A5 (LGPD: bloqueador de lançamento), D6, D7, E.
 **B6 (amostra de importação no Gratuito)** ficou de fora: muda a política de preços e precisa de
 decisão de produto (ex.: 1 importação por mês, ou só durante o teste).
 
-Seguem em aberto: A5, A6 (textos jurídicos dependem de razão social, CNPJ e e-mails reais), A9, B2, B6
-e as ondas 3 e 4. A cobertura global do `finwise-hub` era 84,7% statements / 86,8% lines antes da onda 1
-e está em 85,8% / 88,0%: a meta de 90% continua sendo débito anterior.
+## Entrega de 2026-11-14 (Onda 3: modelo de finanças)
+
+- **C4, orçamento que vale até mudar:** cada linha de `budgets` passou a ser uma *versão* que vale do
+  seu mês em diante, até aparecer uma mais nova (`effective-budgets.ts`). Corrige quatro defeitos de
+  uma vez: o orçamento criado em setembro sumia da análise em novembro, o e-mail de estouro só
+  disparava no mês de criação, editar o limite num mês novo gerava card duplicado, e essa edição
+  contava como orçamento novo e batia no limite do plano. Excluir encerra a partir do mês atual e
+  preserva o histórico (`budgets.active`). A visibilidade da família é aplicada **depois** de escolher a
+  versão, para uma versão antiga compartilhada não reaparecer.
+- **C1, transferência entre contas:** `POST /transactions/transfers` cria duas pontas ligadas por
+  `transfer_group_id`, ambas fora dos totais (relatórios, orçamentos e regra 50-30-20 já respeitavam
+  `excludedFromTotals`), e o saldo das contas se ajusta sozinho. Excluir uma ponta exclui a outra;
+  editar responde 409; conta conectada ao banco é recusada (o saldo vem do banco); não consome o limite
+  de transações do plano. Na tela: botão "Transferir" e selo "Transferência".
+- **C2 e C3, fixos e parcelados:** uma única regra mensal (`recurring_transactions`), com número de
+  parcelas opcional. As ocorrências com data até hoje saem na hora (inclusive parcelas que já
+  venceram); as futuras, por um job de hora em hora. Nunca lança no futuro. Várias réplicas não
+  duplicam (claim por índice esperado + unicidade de (regra, data)). Dia 31 cai no último dia dos
+  meses curtos, "hoje" é o de Brasília. Fixo pausa (ao retomar não despeja os meses parados);
+  parcelamento não pausa. Na tela: campo "Repetição" em Nova Transação, diálogo "Fixos e parcelas" e
+  selo "3/10".
+- **C6, painel com período:** `stats` e o fluxo de caixa aceitam mês e ano; o painel ganhou o seletor de
+  mês, a comparação de entradas, saídas e resultado com o mês anterior, e orçamentos do mês escolhido.
+  Saldos, investimentos e dívidas seguem sendo "hoje" e a tela avisa isso quando o mês não é o atual.
+  Efeito colateral corrigido: `stats` não tinha limite superior, então lançamento datado de mês futuro
+  entrava nos totais de hoje.
+
+**Decisões de produto tomadas por padrão (vale conferir):** parcela é "valor de cada parcela" (não o
+total); lançamento gerado por regra não esbarra no limite de transações do plano, mas conta no
+consumo do mês para os lançamentos manuais; transferência não consome o limite; máximo de 50 regras
+ativas por usuário, primeira data de 12 meses atrás a 24 à frente, 2 a 60 parcelas.
+
+Seguem em aberto: A5, A6 (textos jurídicos dependem de razão social, CNPJ e e-mails reais), A9, B2, B6,
+C7 (editar financiamento), C8 (aporte em meta não vira transação) e a onda 4. A cobertura global do
+`finwise-hub` era 84,7% statements / 86,8% lines antes da onda 1 e está em 86,7% / 88,6%: a meta de
+90% continua sendo débito anterior.

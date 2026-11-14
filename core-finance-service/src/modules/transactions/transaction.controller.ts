@@ -1,7 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
 import { invoiceService } from '../invoices/invoice.service';
-import { bulkTransactionSchema, listTransactionsSchema, transferSchema } from './transaction.schema';
+import { bulkTransactionSchema, listTransactionsSchema, statsQuerySchema, transferSchema } from './transaction.schema';
 import { transactionService } from './transaction.service';
 import { transferService } from './transfer.service';
 
@@ -41,8 +41,8 @@ export class TransactionController {
 
   static async stats(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-    const { scope } = scopeQuerySchema.parse(request.query ?? {});
-    return reply.send(await transactionService.stats(await resolveDataScope(userId, scope)));
+    const { scope, month, year } = statsQuerySchema.parse(request.query ?? {});
+    return reply.send(await transactionService.stats(await resolveDataScope(userId, scope), month, year));
   }
 
   static async summary(request: FastifyRequest, reply: FastifyReply) {

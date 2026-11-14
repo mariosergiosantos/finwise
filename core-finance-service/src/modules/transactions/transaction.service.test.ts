@@ -186,6 +186,53 @@ describe('TransactionService.stats', () => {
     const now = new Date();
     expect(result.burn_rate.daily_avg_cents).toBe(Math.round((300 / now.getDate()) * 100));
   });
+
+  it('sem mês informado, filtra exatamente o mês atual (nada de meses futuros nos totais de hoje)', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    const now = new Date();
+
+    await service.stats('user-1');
+
+    const range = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where.transactionDate;
+    expect(range.gte).toEqual(new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1)));
+    expect(range.lte).toEqual(new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999)));
+  });
+
+  it('mês fechado: filtra o intervalo do mês pedido e o ritmo de gasto usa o mês inteiro', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+      { amount: '5000', type: 'income', status: 'confirmed' },
+      { amount: '280', type: 'expense', status: 'confirmed' },
+    ]);
+
+    // Fevereiro de 2026 tem 28 dias: R$ 280 / 28 = R$ 10 por dia, e a projeção é o próprio total.
+    const result = await service.stats('user-1', 2, 2026);
+
+    const range = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where.transactionDate;
+    expect(range).toEqual({
+      gte: new Date('2026-02-01T00:00:00.000Z'),
+      lte: new Date('2026-02-28T23:59:59.999Z'),
+    });
+    expect(result).toMatchObject({ income_cents: 500000, expenses_cents: 28000, balance_cents: 472000 });
+    expect(result.burn_rate).toEqual({ daily_avg_cents: 1000, projected_month_cents: 28000 });
+  });
+
+  it('continua excluindo o que está fora dos totais (transferências, pagamento de fatura)', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+
+    await service.stats('user-1', 2, 2026);
+
+    expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where).toMatchObject({ excludedFromTotals: false });
+  });
+
+  it('mês futuro: não divide por zero nem produz NaN', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '100', type: 'expense', status: 'confirmed' }]);
+    const next = new Date().getFullYear() + 1;
+
+    const result = await service.stats('user-1', 1, next);
+
+    expect(Number.isFinite(result.burn_rate.daily_avg_cents)).toBe(true);
+    expect(Number.isFinite(result.burn_rate.projected_month_cents)).toBe(true);
+  });
 });
 
 describe('TransactionService.summary', () => {

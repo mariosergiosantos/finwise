@@ -62,3 +62,9 @@ export const transferSchema = z
     message: 'Escolha duas contas diferentes.',
     path: ['toAccountId'],
   });
+
+export const statsQuerySchema = z.object({
+  scope: scopeParamSchema,
+  month: z.coerce.number().int().min(1).max(12).optional().describe('Mes (1-12); padrao: o atual'),
+  year: z.coerce.number().int().min(2000).optional().describe('Ano; padrao: o atual'),
+});

@@ -114,6 +114,16 @@ describe('getBudgetSpending', () => {
 });
 
 describe('getSummary', () => {
+  it('com mês e ano, devolve os 6 meses que terminam nele (virando o ano)', async () => {
+    txFindMany.mockResolvedValue([]);
+
+    const result = await service.getSummary('user-1', 3, 2026);
+
+    expect(result).toHaveLength(6);
+    const starts = txFindMany.mock.calls.map(([args]) => args.where.billingDate.gte.toISOString().slice(0, 10));
+    expect(starts).toEqual(['2025-10-01', '2025-11-01', '2025-12-01', '2026-01-01', '2026-02-01', '2026-03-01']);
+  });
+
   it('retorna 6 meses com income/expenses arredondados', async () => {
     txFindMany.mockResolvedValue([
       { amount: '1000.4', type: 'income' },

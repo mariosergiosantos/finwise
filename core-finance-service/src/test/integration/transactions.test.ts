@@ -222,6 +222,65 @@ describe('Jornada: listar, filtrar e resumir transacoes', () => {
     expect(res.json().burn_rate).toHaveProperty('daily_avg_cents');
   });
 
+  it('stats e fluxo de caixa por mes: cada mes mostra so o seu, comparavel com o anterior', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const row = (description: string, amount: number, type: 'income' | 'expense', date: string) => ({
+      userId: user.userId,
+      description,
+      amount,
+      type,
+      categoryId: cats.parentId,
+      transactionDate: new Date(date),
+      billingDate: new Date(date),
+      status: 'confirmed' as const,
+    });
+    await prisma.transaction.createMany({
+      data: [
+        row('Salario de outubro', 5000, 'income', '2026-10-05'),
+        row('Mercado de outubro', 800, 'expense', '2026-10-20'),
+        row('Salario de novembro', 5200, 'income', '2026-11-05'),
+        row('Mercado de novembro', 1000, 'expense', '2026-11-12'),
+        // Datado de um mes futuro: nao entra nos totais de outubro nem de novembro.
+        row('Compra de dezembro', 999, 'expense', '2026-12-03'),
+      ],
+    });
+
+    const stats = async (query: string) => {
+      const res = await app.inject({ method: 'GET', url: `/transactions/stats${query}`, headers: authHeader(user.token) });
+      expect(res.statusCode).toBe(200);
+      return res.json();
+    };
+
+    const october = await stats('?month=10&year=2026');
+    expect(october).toMatchObject({ income_cents: 500000, expenses_cents: 80000, balance_cents: 420000 });
+    // Mes fechado: 800 / 31 dias, e a projecao e o proprio total.
+    expect(october.burn_rate).toEqual({ daily_avg_cents: Math.round((800 / 31) * 100), projected_month_cents: 80000 });
+
+    const november = await stats('?month=11&year=2026');
+    expect(november).toMatchObject({ income_cents: 520000, expenses_cents: 100000 });
+
+    // Fluxo de caixa dos 6 meses terminando em novembro: outubro e novembro com os valores certos.
+    const flow = await app.inject({
+      method: 'GET', url: '/analytics/summary?month=11&year=2026', headers: authHeader(user.token),
+    });
+    expect(flow.statusCode).toBe(200);
+    const months = flow.json() as Array<{ income: number; expenses: number }>;
+    expect(months).toHaveLength(6);
+    expect(months.slice(-2)).toEqual([
+      { month: expect.any(String), income: 5000, expenses: 800 },
+      { month: expect.any(String), income: 5200, expenses: 1000 },
+    ]);
+  });
+
+  it('stats recusa mes invalido (400)', async () => {
+    const user = makeUser(app);
+
+    const res = await app.inject({ method: 'GET', url: '/transactions/stats?month=13&year=2026', headers: authHeader(user.token) });
+
+    expect(res.statusCode).toBe(400);
+  });
+
   it('analytics retorna transacoes do usuario', async () => {
     const cats = await seedSystemCategories(prisma);
     const user = makeUser(app);

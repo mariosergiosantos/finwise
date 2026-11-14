@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import {
+  compareWithPrevious,
+  currentPeriod,
+  isCurrentOrFuture,
+  isSamePeriod,
+  monthName,
+  nextPeriod,
+  periodLabel,
+  previousPeriod,
+} from "@/lib/period";
+
+describe("currentPeriod", () => {
+  it("devolve o mês (1-12) e o ano da data", () => {
+    expect(currentPeriod(new Date(2026, 10, 14))).toEqual({ month: 11, year: 2026 });
+  });
+
+  it("sem argumento usa hoje", () => {
+    const now = new Date();
+    expect(currentPeriod()).toEqual({ month: now.getMonth() + 1, year: now.getFullYear() });
+  });
+});
+
+describe("previousPeriod / nextPeriod", () => {
+  it("andam um mês, virando o ano nos dois sentidos", () => {
+    expect(previousPeriod({ month: 11, year: 2026 })).toEqual({ month: 10, year: 2026 });
+    expect(previousPeriod({ month: 1, year: 2027 })).toEqual({ month: 12, year: 2026 });
+    expect(nextPeriod({ month: 11, year: 2026 })).toEqual({ month: 12, year: 2026 });
+    expect(nextPeriod({ month: 12, year: 2026 })).toEqual({ month: 1, year: 2027 });
+  });
+});
+
+describe("isSamePeriod / isCurrentOrFuture", () => {
+  const now = new Date(2026, 10, 14);
+
+  it("compara mês e ano", () => {
+    expect(isSamePeriod({ month: 11, year: 2026 }, { month: 11, year: 2026 })).toBe(true);
+    expect(isSamePeriod({ month: 11, year: 2026 }, { month: 11, year: 2025 })).toBe(false);
+  });
+
+  it("o mês atual e os futuros não deixam avançar; os passados deixam", () => {
+    expect(isCurrentOrFuture({ month: 11, year: 2026 }, now)).toBe(true);
+    expect(isCurrentOrFuture({ month: 1, year: 2027 }, now)).toBe(true);
+    expect(isCurrentOrFuture({ month: 10, year: 2026 }, now)).toBe(false);
+    expect(isCurrentOrFuture({ month: 12, year: 2025 }, now)).toBe(false);
+  });
+
+  it("sem data usa hoje", () => {
+    expect(isCurrentOrFuture(currentPeriod())).toBe(true);
+  });
+});
+
+describe("monthName / periodLabel", () => {
+  it("nome do mês em português, sem depender do fuso", () => {
+    expect(monthName(1)).toBe("janeiro");
+    expect(monthName(3)).toBe("março");
+    expect(monthName(12)).toBe("dezembro");
+  });
+
+  it("rótulo com a inicial maiúscula e o ano", () => {
+    expect(periodLabel({ month: 11, year: 2026 })).toBe("Novembro de 2026");
+  });
+});
+
+describe("compareWithPrevious", () => {
+  it("aumento e queda em percentual arredondado, citando o mês anterior", () => {
+    expect(compareWithPrevious(1120, 1000, 10)).toBe("+12% em relação a outubro");
+    expect(compareWithPrevious(920, 1000, 10)).toBe("−8% em relação a outubro");
+    expect(compareWithPrevious(1004, 1000, 10)).toBe("Igual a outubro");
+  });
+
+  it("base negativa (resultado do mês que era prejuízo): a variação usa o valor absoluto da base", () => {
+    expect(compareWithPrevious(-50, -100, 10)).toBe("+50% em relação a outubro");
+    expect(compareWithPrevious(100, -100, 10)).toBe("+200% em relação a outubro");
+  });
+
+  it("sem base de comparação não inventa percentual", () => {
+    expect(compareWithPrevious(500, 0, 10)).toBe("Sem dados em outubro para comparar");
+    expect(compareWithPrevious(0, 0, 10)).toBe("Sem movimento em outubro");
+  });
+});

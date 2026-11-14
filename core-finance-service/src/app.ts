@@ -22,6 +22,7 @@ import { internalSyncRoutes } from './modules/internal/internal-sync.routes';
 import { internalUserDataRoutes } from './modules/internal/internal-user-data.routes';
 import { internalAdminCategoriesRoutes } from './modules/internal/internal-admin-categories.routes';
 import { budgetRoutes } from './modules/budgets/budget.routes';
+import { usageRoutes } from './modules/usage/usage.routes';
 import { accountRoutes } from './modules/accounts/account.routes';
 import { institutionRoutes } from './modules/institutions/institution.routes';
 import { goalRoutes } from './modules/goals/goal.routes';
@@ -157,6 +158,7 @@ app.get('/health', async () => {
 
 app.register(categoryRoutes, { prefix: '/categories' });
 app.register(budgetRoutes, { prefix: '/budgets' });
+app.register(usageRoutes, { prefix: '/usage' });
 app.register(accountRoutes, { prefix: '/accounts' });
 app.register(institutionRoutes, { prefix: '/institutions' });
 app.register(goalRoutes, { prefix: '/goals' });

@@ -14,6 +14,7 @@ import {
 } from "@/hooks/useBillingPlans";
 import Settings from "@/pages/Settings";
 
+vi.mock("@/hooks/usePlanUsage", () => ({ usePlanUsage: () => ({ rows: [] }) }));
 vi.mock("next-themes", () => ({
   useTheme: () => ({ theme: "system", setTheme: vi.fn() }),
 }));

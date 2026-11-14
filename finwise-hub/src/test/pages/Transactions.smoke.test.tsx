@@ -20,6 +20,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { saveBlob } from "@/lib/download";
 import { toast as sonnerToast } from "sonner";
 
+vi.mock("@/hooks/usePlanUsage", () => ({ usePlanUsage: () => ({ rows: [] }) }));
 vi.mock("sonner", () => {
   const toast = Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() });
   return { toast };

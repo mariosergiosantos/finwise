@@ -3,6 +3,7 @@ import { authService } from './auth.service';
 import { isLoginLocked, registerLoginFailure, clearLoginFailures } from '../../lib/login-lockout';
 import type {
   changePasswordSchema,
+  confirmEmailSchema,
   forgotPasswordSchema,
   loginSchema,
   resetPasswordSchema,
@@ -221,5 +222,56 @@ export class AuthController {
     }
 
     return reply.send({ avatarUrl: result.avatarUrl });
+  }
+
+  static async sendEmailVerification(request: FastifyRequest, reply: FastifyReply) {
+    const result = await authService.sendEmailVerification((request.user as { sub: string }).sub);
+
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'Usuario nao encontrado.' });
+    }
+
+    if ('unavailable' in result) {
+      return reply.status(503).send({ message: 'Servico temporariamente indisponivel. Tente novamente em instantes.' });
+    }
+
+    if ('alreadyVerified' in result) {
+      return reply.status(200).send({ message: 'E-mail ja confirmado.', emailVerified: true });
+    }
+
+    if ('limited' in result) {
+      reply.header('Retry-After', String(result.retryAfter));
+      const message = result.reason === 'hourly_limit'
+        ? 'Limite de 5 codigos por hora atingido. Tente novamente mais tarde.'
+        : 'Aguarde para solicitar um novo codigo.';
+      return reply.status(429).send({ message, reason: result.reason, retryAfter: result.retryAfter });
+    }
+
+    return reply.status(202).send({
+      message: 'Enviamos um codigo de confirmacao para o seu e-mail.',
+      resendAvailableIn: result.resendAvailableIn,
+    });
+  }
+
+  static async confirmEmailVerification(
+    request: FastifyRequest<{ Body: typeof confirmEmailSchema._output }>,
+    reply: FastifyReply,
+  ) {
+    const result = await authService.confirmEmailVerification((request.user as { sub: string }).sub, request.body.code);
+
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'Usuario nao encontrado.' });
+    }
+
+    if ('unavailable' in result) {
+      return reply.status(503).send({ message: 'Servico temporariamente indisponivel. Tente novamente em instantes.' });
+    }
+
+    // 400 (nunca 401): o frontend trata 401 como sessao expirada.
+    if ('invalidCode' in result) {
+      return reply.status(400).send({ message: 'Codigo invalido ou expirado.' });
+    }
+
+    return reply.status(200).send({ message: 'E-mail confirmado.', emailVerified: true });
   }
 }

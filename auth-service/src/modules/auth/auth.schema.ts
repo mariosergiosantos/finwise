@@ -60,3 +60,7 @@ export const resetPasswordSchema = z.object({
   code: z.string().regex(/^\d{6}$/, 'O codigo deve ter 6 digitos.').describe('Codigo de 6 digitos recebido por e-mail'),
   newPassword: strongPasswordSchema.describe('Nova senha com no minimo 8 caracteres, contendo letras e numeros'),
 });
+
+export const confirmEmailSchema = z.object({
+  code: z.string().regex(/^\d{6}$/, 'O codigo deve ter 6 digitos.').describe('Codigo de 6 digitos recebido por e-mail'),
+});

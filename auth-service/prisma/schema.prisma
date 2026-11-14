@@ -13,6 +13,7 @@ model User {
   password         String
   termsAcceptedAt  DateTime? @map("terms_accepted_at")
   termsVersion     String?   @map("terms_version")
+  emailVerifiedAt  DateTime? @map("email_verified_at")
   deletedAt        DateTime? @map("deleted_at")
   purgeScheduledAt DateTime? @map("purge_scheduled_at")
   createdAt        DateTime  @default(now()) @map("created_at")

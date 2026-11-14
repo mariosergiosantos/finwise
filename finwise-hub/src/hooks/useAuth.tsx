@@ -15,6 +15,8 @@ export interface User {
   id: string;
   email: string;
   createdAt?: string;
+  /** `false` até a pessoa digitar o código enviado por e-mail; ausente em backends antigos. */
+  emailVerified?: boolean;
   profile?: {
     displayName?: string;
     avatarUrl?: string;

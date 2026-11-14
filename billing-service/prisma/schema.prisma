@@ -144,6 +144,9 @@ model UserSubscription {
   status                 SubscriptionStatus @default(ACTIVE)
   trialEndsAt            DateTime?          @map("trial_ends_at")
   hadTrial               Boolean            @default(false) @map("had_trial")
+  // Quando o lembrete "seu teste acaba em breve" foi enviado. Nulo = ainda não avisado; o job
+  // reivindica a linha trocando nulo por agora, o que garante um único envio por réplica.
+  trialEndingNotifiedAt  DateTime?          @map("trial_ending_notified_at")
   // Gateway de pagamento (billing real) — nulos enquanto a assinatura nunca passou por checkout real.
   provider               String?            @map("provider")
   providerCustomerId     String?            @map("provider_customer_id")

@@ -4,6 +4,7 @@ import { goalReachedShortTemplate } from './goal-reached.short.template';
 import { paymentConfirmedShortTemplate } from './payment-confirmed.short.template';
 import { paymentFailedShortTemplate } from './payment-failed.short.template';
 import { planChangedShortTemplate } from './plan-changed.short.template';
+import { trialEndingShortTemplate } from './trial-ending.short.template';
 import { trialStartedShortTemplate } from './trial-started.short.template';
 import { welcomeShortTemplate } from './welcome.short.template';
 
@@ -13,6 +14,7 @@ export const SHORT_TEXT_TEMPLATE_REGISTRY: Record<string, ShortTextTemplate> = {
   welcome: welcomeShortTemplate,
   'plan-changed': planChangedShortTemplate,
   'trial-started': trialStartedShortTemplate,
+  'trial-ending': trialEndingShortTemplate,
   'budget-exceeded': budgetExceededShortTemplate,
   'goal-reached': goalReachedShortTemplate,
   'payment-confirmed': paymentConfirmedShortTemplate,

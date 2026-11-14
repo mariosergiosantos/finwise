@@ -4,10 +4,13 @@ export const existingCategorySchema = z.object({
   id: z.string(),
   name: z.string(),
   parent_id: z.string().nullable().optional(),
+  // Tipo que a categoria aceita; null/ausente = serve para ambos (ex.: "Outros").
+  transaction_type: z.enum(['income', 'expense']).nullable().optional(),
 });
 
 export const extractedTransactionSchema = z.object({
   description: z.string(),
+  // Em centavos.
   amount: z.number(),
   date: z.string().nullable().optional(),
   type: z.enum(['income', 'expense']).optional(),
@@ -38,7 +41,7 @@ export const categorizationResultSchema = z.object({
   subCategoryId: z.string().optional(),
   subCategoryName: z.string().optional(),
   confidence: z.number(),
-  source: z.enum(['exact_match', 'similar_match', 'ai_generated', 'history']).optional(),
+  source: z.enum(['exact_match', 'similar_match', 'ai_generated', 'fallback', 'history']).optional(),
 });
 
 export const categorizeSyncResponseSchema = z.object({

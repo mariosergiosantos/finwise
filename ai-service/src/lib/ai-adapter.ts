@@ -6,6 +6,12 @@ import { anthropicClient } from './anthropic';
 
 export const AI_PROVIDER_NAMES = ['anthropic', 'openrouter', 'gemini', 'ollama'] as const;
 
+export interface GenerateOptions {
+  format?: 'json';
+  /** 0 = deterministico (classificacao/extracao). Omitido = padrao do provedor. */
+  temperature?: number;
+}
+
 export interface AIResponse {
   text: string;
   provider: AIProvider['name'];
@@ -13,7 +19,7 @@ export interface AIResponse {
 }
 
 export interface AIProvider {
-  generate(prompt: string, options?: { format?: 'json' }): Promise<string>;
+  generate(prompt: string, options?: GenerateOptions): Promise<string>;
   name: (typeof AI_PROVIDER_NAMES)[number];
 }
 
@@ -22,8 +28,8 @@ type AIProviderName = AIProvider['name'];
 class GeminiProvider implements AIProvider {
   name = 'gemini' as const;
 
-  async generate(prompt: string): Promise<string> {
-    const result = await geminiModel.generateContent(prompt);
+  async generate(prompt: string, options?: GenerateOptions): Promise<string> {
+    const result = await geminiModel.generateContent(prompt, options);
     return result.response.text();
   }
 }
@@ -31,7 +37,7 @@ class GeminiProvider implements AIProvider {
 class OpenRouterProvider implements AIProvider {
   name = 'openrouter' as const;
 
-  generate(prompt: string, options?: { format?: 'json' }): Promise<string> {
+  generate(prompt: string, options?: GenerateOptions): Promise<string> {
     return openrouterClient.generate(prompt, options);
   }
 }
@@ -39,7 +45,7 @@ class OpenRouterProvider implements AIProvider {
 class AnthropicProvider implements AIProvider {
   name = 'anthropic' as const;
 
-  generate(prompt: string, options?: { format?: 'json' }): Promise<string> {
+  generate(prompt: string, options?: GenerateOptions): Promise<string> {
     return anthropicClient.generate(prompt, options);
   }
 }
@@ -47,12 +53,13 @@ class AnthropicProvider implements AIProvider {
 class OllamaProvider implements AIProvider {
   name = 'ollama' as const;
 
-  async generate(prompt: string, options?: { format?: 'json' }): Promise<string> {
+  async generate(prompt: string, options?: GenerateOptions): Promise<string> {
     const response = await ollamaClient.generate({
       model: OLLAMA_MODEL,
       prompt,
       stream: false,
       format: options?.format,
+      ...(options?.temperature !== undefined ? { options: { temperature: options.temperature } } : {}),
     } as any);
 
     if (response && typeof response === 'object' && 'response' in response) {
@@ -92,7 +99,7 @@ export class AIAdapter {
   private async generateWithTimeout(
     provider: AIProvider,
     prompt: string,
-    options?: { format?: 'json' },
+    options?: GenerateOptions,
   ): Promise<string> {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -112,7 +119,7 @@ export class AIAdapter {
     }
   }
 
-  async generate(prompt: string, options?: { format?: 'json' }): Promise<AIResponse> {
+  async generate(prompt: string, options?: GenerateOptions): Promise<AIResponse> {
     let lastError: Error | null = null;
 
     for (const provider of this.providers) {
@@ -147,5 +154,5 @@ export function getAIAdapter(): AIAdapter {
 }
 
 export const aiAdapter = {
-  generate: (prompt: string, options?: { format?: 'json' }) => getAIAdapter().generate(prompt, options),
+  generate: (prompt: string, options?: GenerateOptions) => getAIAdapter().generate(prompt, options),
 } as AIAdapter;

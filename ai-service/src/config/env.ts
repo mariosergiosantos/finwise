@@ -56,6 +56,10 @@ const envSchema = z
     // caso e N x timeout; o gateway espera 60s em /ai-insights, entao ajuste este
     // valor se listar mais de dois provedores.
     AI_PROVIDER_TIMEOUT_MS: z.coerce.number().int().positive().default(25000),
+    // Categorizacao em lote: transacoes por chamada de IA e chamadas simultaneas.
+    // Blocos pequenos mantem a resposta curta (sem truncar) e dentro do timeout.
+    AI_CATEGORIZATION_CHUNK_SIZE: z.coerce.number().int().min(1).max(200).default(40),
+    AI_CATEGORIZATION_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(3),
     // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
     // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
     // staging/producao desligava o rate limit inteiro, sem nenhum aviso. Agora o

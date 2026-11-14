@@ -42,7 +42,8 @@ export async function resetIntegrationDatabase(prisma: PrismaClient): Promise<vo
   //   goals -> accounts / categories (onDelete SetNull, mas limpamos aqui
   //     para nao vazar metas entre testes)
   //   budgets -> categories
-  //   transactions -> categories / imported_files / accounts
+  //   transactions -> categories / imported_files / accounts / recurring_transactions
+  //   recurring_transactions -> categories / accounts (depois de transactions, que a referencia)
   //   user_category_visibility -> categories
   //   imported_files (orfaos apos transactions)
   //   accounts (orfas apos transactions; accountId usa onDelete SetNull, mas
@@ -53,6 +54,7 @@ export async function resetIntegrationDatabase(prisma: PrismaClient): Promise<vo
     prisma.goal.deleteMany(),
     prisma.budget.deleteMany(),
     prisma.transaction.deleteMany(),
+    prisma.recurringTransaction.deleteMany(),
     prisma.categorizationRule.deleteMany(),
     prisma.userCategoryVisibility.deleteMany(),
     prisma.importedFile.deleteMany(),

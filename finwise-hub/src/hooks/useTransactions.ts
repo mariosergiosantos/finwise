@@ -26,6 +26,9 @@ export interface Transaction {
   excludedFromTotals?: boolean;
   /** Preenchido nas duas pontas de uma transferência (mesmo id): excluir uma exclui a outra. */
   transferGroupId?: string | null;
+  /** Parcela (ex.: 3 de 10): vem de um parcelamento, de um lançamento parcelado ou do banco. */
+  installmentNumber?: number | null;
+  installmentsTotal?: number | null;
   /** Quem definiu a categoria: você, uma regra aprendida, o banco ou a IA. */
   categorySource?: CategorySource | null;
   /** Confiança (0–1) da sugestão da IA; ausente quando não foi a IA. */

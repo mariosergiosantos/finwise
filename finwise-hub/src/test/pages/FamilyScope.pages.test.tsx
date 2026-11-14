@@ -56,6 +56,12 @@ vi.mock("@/hooks/useAccounts", async () => {
 });
 vi.mock("@/hooks/useBudgets");
 vi.mock("@/hooks/useTransactions");
+vi.mock("@/hooks/useRecurring", () => ({
+  useRecurring: () => ({ data: [], isLoading: false }),
+  useCreateRecurring: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useSetRecurringActive: () => ({ mutate: vi.fn(), isPending: false }),
+  useDeleteRecurring: () => ({ mutate: vi.fn(), isPending: false }),
+}));
 vi.mock("@/hooks/useUserCategories", () => ({
   useFlatCategories: () => ({ data: [], isLoading: false }),
 }));

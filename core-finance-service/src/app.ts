@@ -28,6 +28,7 @@ import { categoryRoutes } from './modules/categories/category.routes';
 import { importedFileRoutes } from './modules/imported-files/imported-file.routes';
 import { invoiceRoutes } from './modules/invoices/invoice.routes';
 import { internalOpenFinanceRoutes, openFinanceRoutes } from './modules/open-finance/open-finance.routes';
+import { recurringRoutes } from './modules/recurring/recurring.routes';
 import { transactionRoutes } from './modules/transactions/transaction.routes';
 
 export const app = fastify({
@@ -160,6 +161,7 @@ app.register(institutionRoutes, { prefix: '/institutions' });
 app.register(goalRoutes, { prefix: '/goals' });
 app.register(importedFileRoutes, { prefix: '/imported-files' });
 app.register(transactionRoutes, { prefix: '/transactions' });
+app.register(recurringRoutes, { prefix: '/transactions/recurring' });
 app.register(invoiceRoutes, { prefix: '/invoices' });
 app.register(analyticsRoutes, { prefix: '/analytics' });
 app.register(internalSyncRoutes, { prefix: '/internal/sync' });

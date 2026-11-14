@@ -228,7 +228,7 @@ admin-hub/
 - Maior conjunto de agentes (9) e skills (9) do ecossistema
 - Skills exclusivas: `ai-json-workflow`, `financial-domain-rules`, `file-import-workflow`
 - Feature gates verificados via `check-feature.ts` antes de chamadas de IA
-- AI: apenas via `aiAdapter.generate` (nunca chamar `gemini.ts` ou `ollama.ts` diretamente)
+- AI: apenas via `aiAdapter.generate` (nunca chamar `gemini.ts` ou `lmstudio.ts` diretamente)
 - JSON de IA sempre validado com Zod antes de usar
 
 ### ai-service

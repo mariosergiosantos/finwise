@@ -24,6 +24,6 @@ Revise identidade, input, escopo de dados, logs e controles de custo.
 - Uploads: limite de tamanho, tipo aceito, feature gate.
 - Logs: nunca incluir prompts brutos de IA, conteudo de arquivos ou tokens.
 - Variaveis obrigatorias: DATABASE_URL, JWT_SECRET, INTERNAL_JWT_SECRET, REDIS_URL, GEMINI_API_KEY.
-- Variaveis opcionais: OLLAMA_HOST, OLLAMA_MODEL, AI_PROVIDERS.
+- Variaveis opcionais: LMSTUDIO_BASE_URL, LMSTUDIO_MODEL, AI_PROVIDERS.
 - Ownership: toda query de leitura/escrita/exclusao deve filtrar por `userId`.
 - Erros ao cliente: mensagens concisos; detalhes tecnicos apenas em logs fora de producao.

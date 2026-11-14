@@ -26,9 +26,6 @@ services:
       AUTH_SERVICE_URL: http://host.docker.internal:3001
       IA_SERVICE_URL: http://host.docker.internal:3004
       GEMINI_API_KEY: ${GEMINI_API_KEY}
-      OLLAMA_HOST: http://host.docker.internal:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3}
-      AI_PROVIDERS: ${AI_PROVIDERS:-gemini,ollama}
       # Open Finance (Pluggy): desligado por padrao, como no compose de producao.
       OPEN_FINANCE_ENABLED: ${OPEN_FINANCE_ENABLED:-true}
       PLUGGY_BASE_URL: ${PLUGGY_BASE_URL:-https://api.pluggy.ai}

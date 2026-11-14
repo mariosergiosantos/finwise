@@ -58,7 +58,16 @@ dois modos com a mesma chave, exporte as variaveis com prefixo no shell que roda
 
 Opcionais (default vazio): `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`,
 `SMTP_*`, `PAYMENT_*` e `TWILIO_*`. Uma credencial vazia equivale a ausente; so e exigida a dos
-provedores listados em `AI_PROVIDERS` (ex.: `gemini,ollama` exige `GEMINI_API_KEY` e `OLLAMA_HOST`).
+provedores listados em `AI_PROVIDERS` (ex.: `gemini,lmstudio` exige `GEMINI_API_KEY` e `LMSTUDIO_BASE_URL`).
+
+**IA local com LM Studio.** O fallback local do `ai-service` e o LM Studio, consumido pela API
+compativel com OpenAI (`/v1/chat/completions`). No LM Studio: baixe o modelo (ex.: Qwen3 ou
+Gemma 4), carregue-o e ligue o servidor (aba Developer -> Start Server, porta 1234, ou
+`lms server start`). Copie o id do modelo de `lms ls` (ou `GET /v1/models`) para `LMSTUDIO_MODEL`.
+Com `npm run dev` use `LMSTUDIO_BASE_URL=http://localhost:1234/v1`; com o servico em container o
+compose ja usa `http://host.docker.internal:1234/v1`, e o LM Studio precisa de "Serve on Local
+Network" ligado. `LMSTUDIO_API_KEY` so e necessaria se "Require authentication" estiver ativo.
+Modelos locais sao mais lentos: se estourar `AI_PROVIDER_TIMEOUT_MS`, use um modelo menor.
 
 Para trocar o modo de rate limit nos testes integrados, veja `E2E_NODE_ENV` e
 `RATE_LIMIT_DISABLED` em [`e2e/README.md`](../e2e/README.md).

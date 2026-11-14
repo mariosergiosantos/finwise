@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
-import { registerAiServiceStubs } from './wiremock';
+import { aiProviderStubBaseUrl, registerAiServiceStubs } from './wiremock';
 
 type IntegrationRuntime = {
   app: FastifyInstance;
@@ -18,7 +18,7 @@ export async function startIntegrationRuntime(): Promise<IntegrationRuntime> {
     );
   }
 
-  await registerAiServiceStubs(process.env.OLLAMA_HOST!);
+  await registerAiServiceStubs(aiProviderStubBaseUrl());
 
   jest.resetModules();
   const [{ app }, { prisma }] = await Promise.all([

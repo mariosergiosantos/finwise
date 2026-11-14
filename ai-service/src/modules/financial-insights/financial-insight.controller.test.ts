@@ -157,7 +157,7 @@ describe('generateInsightsForUserHandler (POST /ai-insights/generate)', () => {
     });
 
     it('mantém 500 para outras falhas', async () => {
-      generate.mockRejectedValue(new Error('Gemini e Ollama indisponíveis'));
+      generate.mockRejectedValue(new Error('Gemini e LM Studio indisponíveis'));
       const reply = makeReply();
 
       await generateInsightsForUserHandler(makePublicRequest(), reply);

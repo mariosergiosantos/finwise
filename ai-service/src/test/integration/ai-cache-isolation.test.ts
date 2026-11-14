@@ -3,9 +3,13 @@ import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
 import { internalServiceHeader, sampleCategories } from './helpers/auth';
-import { stubAiCategorizationResponse, countAiGenerateRequestsContaining } from './helpers/wiremock';
+import {
+  aiProviderStubBaseUrl,
+  countAiGenerateRequestsContaining,
+  stubAiCategorizationResponse,
+} from './helpers/wiremock';
 
-const AI = process.env.OLLAMA_HOST!;
+const AI = aiProviderStubBaseUrl();
 
 let app: FastifyInstance;
 let prisma: PrismaClient;

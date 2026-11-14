@@ -6,7 +6,7 @@ Mantenha este arquivo pequeno. A camada procedural canonica fica em `.claude/`; 
 
 ## Visao Geral do Projeto
 
-Microservico de IA do FinWise Hub. API REST Fastify 5 com TypeScript, PostgreSQL via Prisma, validacao Zod, testes Jest, Redis para cache e processamento assincrono via Redis Streams. Fornece categorizacao de transacoes e insights financeiros via Gemini, OpenRouter ou API da Anthropic (ordem em `AI_PROVIDERS`, modelo em `*_MODEL`), com fallback para Ollama.
+Microservico de IA do FinWise Hub. API REST Fastify 5 com TypeScript, PostgreSQL via Prisma, validacao Zod, testes Jest, Redis para cache e processamento assincrono via Redis Streams. Fornece categorizacao de transacoes e insights financeiros via Gemini, OpenRouter ou API da Anthropic (ordem em `AI_PROVIDERS`, modelo em `*_MODEL`), com fallback local para LM Studio (API compativel com OpenAI; modelos como Qwen3 ou Gemma 4).
 
 Caminhos principais:
 
@@ -17,7 +17,7 @@ Caminhos principais:
 - `src/modules/financial-insights/` - Insights financeiros personalizados (publico + interno).
 - `src/workers/categorization.worker.ts` - Consome requests de categorizacao do Redis Stream.
 - `src/workers/insights.worker.ts` - Consome `ai.insights_requests`, processa com IA.
-- `src/lib/ai-adapter.ts` - Abstracao Anthropic/OpenRouter/Gemini/Ollama com failover automatico.
+- `src/lib/ai-adapter.ts` - Abstracao Anthropic/OpenRouter/Gemini/LM Studio com failover automatico.
 - `src/lib/transaction-cache.service.ts` - Cache de categorizacoes em camadas.
 - `src/lib/` - Infraestrutura: Prisma, Redis, logger, AI adapter, clientes de servicos.
 - `src/config/env.ts` - Validacao de variaveis de ambiente na inicializacao.

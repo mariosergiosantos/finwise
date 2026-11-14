@@ -3,10 +3,10 @@ jest.mock('./gemini', () => ({
   geminiModel: { generateContent: (...a: unknown[]) => geminiGenerate(...a) },
 }));
 
-const ollamaGenerate = jest.fn();
-jest.mock('./ollama', () => ({
-  ollamaClient: { generate: (...a: unknown[]) => ollamaGenerate(...a) },
-  OLLAMA_MODEL: 'llama3',
+const lmstudioGenerate = jest.fn();
+jest.mock('./lmstudio', () => ({
+  lmstudioClient: { generate: (...a: unknown[]) => lmstudioGenerate(...a) },
+  LMSTUDIO_MODEL: 'qwen/qwen3-8b',
 }));
 
 const openrouterGenerate = jest.fn();
@@ -23,7 +23,7 @@ import { AIAdapter, getAIAdapter, aiAdapter } from './ai-adapter';
 
 beforeEach(() => {
   jest.clearAllMocks();
-  process.env.AI_PROVIDERS = 'gemini,ollama';
+  process.env.AI_PROVIDERS = 'gemini,lmstudio';
 });
 
 describe('AIAdapter.generate', () => {
@@ -31,26 +31,20 @@ describe('AIAdapter.generate', () => {
     geminiGenerate.mockResolvedValue({ response: { text: () => 'ok gemini' } });
     const result = await new AIAdapter().generate('p');
     expect(result).toMatchObject({ text: 'ok gemini', provider: 'gemini' });
-    expect(ollamaGenerate).not.toHaveBeenCalled();
+    expect(lmstudioGenerate).not.toHaveBeenCalled();
   });
 
-  it('faz fallback para ollama quando gemini falha', async () => {
+  it('faz fallback para lmstudio quando gemini falha', async () => {
     geminiGenerate.mockRejectedValue(new Error('gemini down'));
-    ollamaGenerate.mockResolvedValue({ response: 'ok ollama' });
+    lmstudioGenerate.mockResolvedValue('ok lmstudio');
     const result = await new AIAdapter().generate('p', { format: 'json' });
-    expect(result).toMatchObject({ text: 'ok ollama', provider: 'ollama' });
-  });
-
-  it('converte resposta ollama sem campo response para string', async () => {
-    geminiGenerate.mockRejectedValue(new Error('g'));
-    ollamaGenerate.mockResolvedValue('texto-puro');
-    const result = await new AIAdapter().generate('p');
-    expect(result.text).toBe('texto-puro');
+    expect(result).toMatchObject({ text: 'ok lmstudio', provider: 'lmstudio' });
+    expect(lmstudioGenerate).toHaveBeenCalledWith('p', { format: 'json' });
   });
 
   it('lança erro quando todos os providers falham', async () => {
     geminiGenerate.mockRejectedValue(new Error('g'));
-    ollamaGenerate.mockRejectedValue(new Error('o'));
+    lmstudioGenerate.mockRejectedValue(new Error('o'));
     await expect(new AIAdapter().generate('p')).rejects.toThrow('All AI providers failed');
   });
 });
@@ -72,7 +66,7 @@ describe('resolveProviders', () => {
 
 describe('novos providers (anthropic, openrouter)', () => {
   it('respeita a ordem de AI_PROVIDERS e usa o primeiro que responde', async () => {
-    process.env.AI_PROVIDERS = 'anthropic,openrouter,gemini,ollama';
+    process.env.AI_PROVIDERS = 'anthropic,openrouter,gemini,lmstudio';
     anthropicGenerate.mockResolvedValue('ok claude');
     const result = await new AIAdapter().generate('p', { format: 'json' });
     expect(result).toMatchObject({ text: 'ok claude', provider: 'anthropic' });
@@ -80,18 +74,18 @@ describe('novos providers (anthropic, openrouter)', () => {
     expect(openrouterGenerate).not.toHaveBeenCalled();
   });
 
-  it('cai em cascata até o ollama', async () => {
-    process.env.AI_PROVIDERS = 'anthropic,openrouter,gemini,ollama';
+  it('cai em cascata até o lmstudio', async () => {
+    process.env.AI_PROVIDERS = 'anthropic,openrouter,gemini,lmstudio';
     anthropicGenerate.mockRejectedValue(new Error('a'));
     openrouterGenerate.mockRejectedValue(new Error('r'));
     geminiGenerate.mockRejectedValue(new Error('g'));
-    ollamaGenerate.mockResolvedValue({ response: 'ok ollama' });
+    lmstudioGenerate.mockResolvedValue('ok lmstudio');
     const result = await new AIAdapter().generate('p');
-    expect(result).toMatchObject({ text: 'ok ollama', provider: 'ollama' });
+    expect(result).toMatchObject({ text: 'ok lmstudio', provider: 'lmstudio' });
   });
 
   it('usa openrouter quando é o primeiro da lista', async () => {
-    process.env.AI_PROVIDERS = 'openrouter,ollama';
+    process.env.AI_PROVIDERS = 'openrouter,lmstudio';
     openrouterGenerate.mockResolvedValue('ok router');
     const result = await new AIAdapter().generate('p');
     expect(result).toMatchObject({ text: 'ok router', provider: 'openrouter' });
@@ -121,7 +115,7 @@ describe('AIAdapter.generate — timeout por provedor (bug 14)', () => {
 
   it('usa o próximo provedor quando o primeiro trava além do timeout', async () => {
     geminiGenerate.mockImplementation(() => new Promise(() => {}));
-    ollamaGenerate.mockResolvedValue({ response: 'ok ollama' });
+    lmstudioGenerate.mockResolvedValue('ok lmstudio');
 
     const adapter = new AIAdapter(1000);
     const promise = adapter.generate('p');
@@ -129,12 +123,12 @@ describe('AIAdapter.generate — timeout por provedor (bug 14)', () => {
     await jest.advanceTimersByTimeAsync(1000);
     const result = await promise;
 
-    expect(result).toMatchObject({ text: 'ok ollama', provider: 'ollama' });
+    expect(result).toMatchObject({ text: 'ok lmstudio', provider: 'lmstudio' });
   });
 
   it('rejeita com a mensagem de timeout quando os dois provedores travam', async () => {
     geminiGenerate.mockImplementation(() => new Promise(() => {}));
-    ollamaGenerate.mockImplementation(() => new Promise(() => {}));
+    lmstudioGenerate.mockImplementation(() => new Promise(() => {}));
 
     const adapter = new AIAdapter(1000);
     const promise = adapter.generate('p');
@@ -144,7 +138,7 @@ describe('AIAdapter.generate — timeout por provedor (bug 14)', () => {
     await jest.advanceTimersByTimeAsync(1000);
 
     await expect(promise).rejects.toThrow(
-      'All AI providers failed. Last error: AI provider ollama timed out after 1000ms',
+      'All AI providers failed. Last error: AI provider lmstudio timed out after 1000ms',
     );
   });
 

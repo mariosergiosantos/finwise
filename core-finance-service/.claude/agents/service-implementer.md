@@ -41,4 +41,4 @@ Nao fazer:
 - Use schemas de rota Zod com `fastify-type-provider-zod`.
 - Modulos protegidos: `addHook('onRequest', verifyJWT)`.
 - Endpoints internos: `addHook('onRequest', verifyServiceToken)`.
-- IA: apenas via `aiAdapter.generate`, nunca via `gemini.ts` ou `ollama.ts` diretamente.
+- IA: apenas via `aiAdapter.generate`, nunca via `gemini.ts` ou `lmstudio.ts` diretamente.

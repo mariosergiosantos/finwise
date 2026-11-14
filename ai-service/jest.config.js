@@ -33,7 +33,6 @@ module.exports = {
     '!src/lib/prisma.ts',
     '!src/lib/redis.ts',
     '!src/lib/gemini.ts',
-    '!src/lib/ollama.ts',
     '!src/lib/auth-service.client.ts',
     '!src/lib/billing-service.client.ts',
     '!src/types/**',

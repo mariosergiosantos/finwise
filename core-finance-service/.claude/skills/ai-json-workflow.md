@@ -20,9 +20,9 @@ Prompts e JSON de IA devem ser robustos, validados e sem dados sensiveis.
 
 ## Regras Locais
 
-- Nunca chame `gemini.ts` ou `ollama.ts` diretamente dos modulos.
+- Nunca chame `gemini.ts` ou `lmstudio.ts` diretamente dos modulos.
 - JSON de IA e nao confiavel; sempre valide.
 - Cache de categorizacao deve ser checado antes de chamar IA.
 - Prompts nao devem conter senhas, tokens ou dados pessoais completos.
-- Fallback Gemini -> Ollama e gerenciado pelo `aiAdapter`; nao implemente manualmente.
+- Fallback Gemini -> LM Studio e gerenciado pelo `aiAdapter`; nao implemente manualmente.
 - Em caso de falha total de IA: retorne erro claro ao usuario, nao salve dados parciais.

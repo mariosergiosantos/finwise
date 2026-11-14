@@ -6,7 +6,7 @@ Mantenha este arquivo pequeno. A camada procedural canonica fica em `.claude/`; 
 
 ## Visao Geral do Projeto
 
-Microservico central de financas do FinWise Hub. API REST Fastify 5 com TypeScript, PostgreSQL via Prisma, validacao Zod, testes Jest, Redis para cache e feature gates, IA via Gemini (fallback Ollama) para categorizacao de transacoes e insights financeiros.
+Microservico central de financas do FinWise Hub. API REST Fastify 5 com TypeScript, PostgreSQL via Prisma, validacao Zod, testes Jest, Redis para cache e feature gates, IA via Gemini (fallback LM Studio) para categorizacao de transacoes e insights financeiros.
 
 Caminhos principais:
 
@@ -20,7 +20,7 @@ Caminhos principais:
 - `src/modules/analytics/` - BI: resumos, regra 50-30-20, insights.
 - `src/modules/internal/` - Endpoints service-to-service.
 - `src/workers/billing-events.worker.ts` - Consome `billing.plan_updated`, invalida feature gates.
-- `src/lib/ai-adapter.ts` - Abstracao Gemini/Ollama com failover automatico.
+- `src/lib/ai-adapter.ts` - Abstracao Gemini/LM Studio com failover automatico.
 - `src/lib/file-parser.ts` - Parser de PDF/CSV para extracao de transacoes.
 - `src/lib/` - Infraestrutura: Prisma, Redis, logger, AI adapter, schemas, clientes de servicos.
 - `src/config/env.ts` - Validacao de variaveis de ambiente na inicializacao.

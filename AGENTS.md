@@ -22,7 +22,7 @@ Cada subprojeto possui seu proprio `AGENTS.md` e estrutura `.agents/` ou `.claud
 - `billing-service/` - Microservico de billing e planos (PORT 3003). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest.
   Leia `billing-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
 
-- `core-finance-service/` - Microservico central de financas (PORT 3002). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest + Gemini/Ollama.
+- `core-finance-service/` - Microservico central de financas (PORT 3002). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest + Gemini/LM Studio.
   Leia `core-finance-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
 
 - `wealth-service/` - Microservico de patrimonio (PORT 3005). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Zod + Jest.
@@ -31,7 +31,7 @@ Cada subprojeto possui seu proprio `AGENTS.md` e estrutura `.agents/` ou `.claud
 - `admin-service/` - Microservico administrativo (PORT 4001). Node.js + TypeScript + Fastify 5 + PostgreSQL (admin_db) + Prisma + Redis + Zod + Jest.
   Leia `admin-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
 
-- `ai-service/` - Microservico de IA: categorizacao e insights (PORT 3004). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest + Gemini/Ollama.
+- `ai-service/` - Microservico de IA: categorizacao e insights (PORT 3004). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest + Gemini/LM Studio.
   Leia `ai-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
 
 - `notification-service/` - Microservico interno de notificacoes (PORT 3006). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest + SMTP.
@@ -112,7 +112,7 @@ Browser (admin-hub :8081)
 
 ai-service (background)
   -> Redis Streams: consome requests de categorizacao e insights
-  -> Gemini API (primario) / Ollama (fallback)
+  -> Gemini API (primario) / LM Studio (fallback local, API compativel com OpenAI)
   -> Publica resultados de volta nas streams
 
 notification-service (background)
@@ -157,9 +157,10 @@ ADMIN_JWT_SECRET=<min 32 chars, diferente do JWT_SECRET>
 
 ```env
 GEMINI_API_KEY=<key>
-OLLAMA_HOST=http://localhost:11434
-OLLAMA_MODEL=llama3
-AI_PROVIDERS=gemini,ollama
+# Fallback local: LM Studio (API compativel com OpenAI), so no ai-service
+LMSTUDIO_BASE_URL=http://localhost:1234/v1
+LMSTUDIO_MODEL=qwen/qwen3-8b   # ou o id de um Gemma 4 em `lms ls`
+AI_PROVIDERS=gemini,lmstudio
 ```
 
 **notification-service**:

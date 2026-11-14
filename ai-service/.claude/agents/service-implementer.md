@@ -41,5 +41,5 @@ Nao fazer:
 - Use schemas de rota Zod com `fastify-type-provider-zod`.
 - Endpoints internos: `addHook('onRequest', verifyServiceToken)`.
 - Endpoints publicos (usuario JWT): `addHook('onRequest', verifyJWT)` quando aplicavel.
-- IA: apenas via `aiAdapter.generate`, nunca via `gemini.ts` ou `ollama.ts` diretamente.
+- IA: apenas via `aiAdapter.generate`, nunca via `gemini.ts` ou `lmstudio.ts` diretamente.
 - Cache: verifique `TransactionCache` e `CompanyIntelligence` antes de chamar IA.

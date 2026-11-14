@@ -1,10 +1,10 @@
 import { env } from '../config/env';
 import { geminiModel } from './gemini';
-import { ollamaClient, OLLAMA_MODEL } from './ollama';
+import { lmstudioClient } from './lmstudio';
 import { openrouterClient } from './openrouter';
 import { anthropicClient } from './anthropic';
 
-export const AI_PROVIDER_NAMES = ['anthropic', 'openrouter', 'gemini', 'ollama'] as const;
+export const AI_PROVIDER_NAMES = ['anthropic', 'openrouter', 'gemini', 'lmstudio'] as const;
 
 export interface AIResponse {
   text: string;
@@ -44,22 +44,11 @@ class AnthropicProvider implements AIProvider {
   }
 }
 
-class OllamaProvider implements AIProvider {
-  name = 'ollama' as const;
+class LMStudioProvider implements AIProvider {
+  name = 'lmstudio' as const;
 
-  async generate(prompt: string, options?: { format?: 'json' }): Promise<string> {
-    const response = await ollamaClient.generate({
-      model: OLLAMA_MODEL,
-      prompt,
-      stream: false,
-      format: options?.format,
-    } as any);
-
-    if (response && typeof response === 'object' && 'response' in response) {
-      return (response as any).response;
-    }
-
-    return String(response);
+  generate(prompt: string, options?: { format?: 'json' }): Promise<string> {
+    return lmstudioClient.generate(prompt, options);
   }
 }
 
@@ -67,17 +56,17 @@ const providerFactories: Record<AIProviderName, () => AIProvider> = {
   anthropic: () => new AnthropicProvider(),
   openrouter: () => new OpenRouterProvider(),
   gemini: () => new GeminiProvider(),
-  ollama: () => new OllamaProvider(),
+  lmstudio: () => new LMStudioProvider(),
 };
 
 function resolveProviders(): AIProvider[] {
-  const configured = (process.env.AI_PROVIDERS || 'gemini,ollama')
+  const configured = (process.env.AI_PROVIDERS || 'gemini,lmstudio')
     .split(',')
     .map((provider) => provider.trim().toLowerCase())
     .filter((provider): provider is AIProviderName => (AI_PROVIDER_NAMES as readonly string[]).includes(provider));
 
   const providers = configured.map((provider) => providerFactories[provider]());
-  return providers.length > 0 ? providers : [new GeminiProvider(), new OllamaProvider()];
+  return providers.length > 0 ? providers : [new GeminiProvider(), new LMStudioProvider()];
 }
 
 export class AIAdapter {

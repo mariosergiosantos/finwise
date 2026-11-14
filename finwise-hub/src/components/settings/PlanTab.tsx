@@ -29,7 +29,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { getAllPlans, getAvailableUpgrades, resolveCurrentPlan, toApiPlanType, type PlanKey } from "@/lib/plans";
+import { canStartTrial, getAllPlans, getAvailableUpgrades, resolveCurrentPlan, toApiPlanType, type PlanKey } from "@/lib/plans";
+import { StartTrialButton, TrialTerms } from "@/components/StartTrialButton";
 import type { Invoice } from "@/hooks/useBillingPlans";
 
 interface PlanTabProps {
@@ -95,8 +96,9 @@ export function PlanTab({ user }: PlanTabProps) {
   const isTrial = currentPlanInfo?.status === "TRIAL";
   const trialLabel =
     isTrial && currentPlanInfo?.daysLeftInTrial !== null
-      ? `${currentPlanInfo.daysLeftInTrial} dia${currentPlanInfo.daysLeftInTrial === 1 ? "" : "s"} restantes no trial`
+      ? `${currentPlanInfo.daysLeftInTrial} ${currentPlanInfo.daysLeftInTrial === 1 ? "dia restante" : "dias restantes"} no teste grátis`
       : null;
+  const offerTrial = canStartTrial(user);
   const accessLabel = currentPlanInfo?.isFamilyMember
     ? "Acesso herdado do plano Família"
     : currentPlanInfo?.isFamilyOwner
@@ -157,6 +159,12 @@ export function PlanTab({ user }: PlanTabProps) {
                   {accessLabel && <Badge variant="outline">{accessLabel}</Badge>}
                 </div>
               )}
+              {isTrial && (
+                <p className="pt-1 text-xs text-muted-foreground">
+                  Ao fim do teste você volta para o Gratuito, sem cobrança. Para continuar com tudo
+                  liberado, assine antes de o prazo acabar.
+                </p>
+              )}
             </div>
           </div>
 
@@ -206,7 +214,24 @@ export function PlanTab({ user }: PlanTabProps) {
               ))}
             </ul>
 
-            {nextPlan && (
+            {nextPlan && offerTrial ? (
+              <div className="mt-5 space-y-2">
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <StartTrialButton planName={nextPlan.name} className="w-full sm:w-auto" />
+                  <Button
+                    variant="outline"
+                    className="w-full sm:w-auto"
+                    disabled={isChangingPlan}
+                    onClick={() => handlePlanSelection(nextPlan.key)}
+                  >
+                    {isChangingPlan && targetPlanKey === nextPlan.key
+                      ? "Alterando plano..."
+                      : `Assinar ${nextPlan.name}`}
+                  </Button>
+                </div>
+                <TrialTerms />
+              </div>
+            ) : nextPlan ? (
               <Button
                 className="mt-5 w-full sm:w-auto"
                 disabled={isChangingPlan}
@@ -216,7 +241,7 @@ export function PlanTab({ user }: PlanTabProps) {
                   ? "Alterando plano..."
                   : `Fazer upgrade para ${nextPlan.name}`}
               </Button>
-            )}
+            ) : null}
           </div>
         </CardContent>
       </Card>
@@ -298,7 +323,14 @@ export function PlanTab({ user }: PlanTabProps) {
                   </ul>
                 </div>
 
-                <div className="mt-auto">
+                <div className="mt-auto space-y-2">
+                  {offerTrial && isUpgrade && (
+                    <StartTrialButton
+                      planType={plan.key === "family" ? "FAMILY" : "PRO"}
+                      variant="outline"
+                      className="w-full"
+                    />
+                  )}
                   {isCurrentPlan ? (
                     <Button className="w-full" disabled>
                       Seu plano atual

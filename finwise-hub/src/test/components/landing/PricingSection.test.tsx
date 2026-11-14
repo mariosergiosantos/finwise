@@ -34,4 +34,15 @@ describe("PricingSection", () => {
     expect(screen.getByRole("link", { name: /assinar pro/i })).toHaveAttribute("href", "/auth?tab=register");
     expect(screen.getByRole("link", { name: /assinar família/i })).toHaveAttribute("href", "/auth?tab=register");
   });
+
+  it("avisa nos planos pagos que dá para testar 7 dias sem cartão", () => {
+    render(
+      <MemoryRouter>
+        <PricingSection />
+      </MemoryRouter>,
+    );
+
+    // Pro e Família; o Gratuito não tem teste.
+    expect(screen.getAllByText("Ou teste 7 dias grátis depois de criar a conta, sem cartão.")).toHaveLength(2);
+  });
 });

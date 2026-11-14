@@ -3,6 +3,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import {
+  useActivateTrial,
   useBillingConfig,
   useBillingPlans,
   useCancelSubscription,
@@ -22,6 +23,7 @@ vi.mock("@/lib/api", () => ({
 
 vi.mock("@/hooks/useAuth");
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+import { toast } from "sonner";
 
 const mockRefreshUser = vi.fn();
 const mockUser = { id: "user-1", email: "test@test.com" };
@@ -182,5 +184,56 @@ describe("useCancelSubscription", () => {
     result.current.mutate();
 
     await waitFor(() => expect(result.current.isError).toBe(true));
+  });
+});
+
+describe("useActivateTrial", () => {
+  it("chama POST /subscriptions/trial com o Pro por padrão, atualiza o usuário e avisa até quando vale", async () => {
+    vi.mocked(api.post).mockResolvedValue({ message: "ok", trialEndsAt: "2026-11-21T12:00:00.000Z", daysLeft: 7 });
+
+    const { result } = renderHook(() => useActivateTrial(), { wrapper: createWrapper() });
+    result.current.mutate(undefined);
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/subscriptions/trial", { planType: "PRO" });
+    expect(mockRefreshUser).toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith("Teste grátis ativado!", {
+      description: "Tudo liberado até 21/11/2026. Depois disso você volta para o Gratuito, sem cobrança.",
+    });
+  });
+
+  it("envia o plano Família quando pedido", async () => {
+    vi.mocked(api.post).mockResolvedValue({ message: "ok", trialEndsAt: "2026-11-21T12:00:00.000Z", daysLeft: 7 });
+
+    const { result } = renderHook(() => useActivateTrial(), { wrapper: createWrapper() });
+    result.current.mutate("FAMILY");
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/subscriptions/trial", { planType: "FAMILY" });
+  });
+
+  it("invalida as queries em cache, para as telas pagas saírem do 402", async () => {
+    vi.mocked(api.post).mockResolvedValue({ message: "ok", trialEndsAt: "2026-11-21T12:00:00.000Z", daysLeft: 7 });
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    const { result } = renderHook(() => useActivateTrial(), {
+      wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
+    });
+    result.current.mutate("PRO");
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(invalidate).toHaveBeenCalledWith();
+  });
+
+  it("mostra o motivo da recusa (ex.: teste já usado)", async () => {
+    vi.mocked(api.post).mockRejectedValue(new Error("O período de trial já foi utilizado."));
+
+    const { result } = renderHook(() => useActivateTrial(), { wrapper: createWrapper() });
+    result.current.mutate("PRO");
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(toast.error).toHaveBeenCalledWith("O período de trial já foi utilizado.");
   });
 });

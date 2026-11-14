@@ -3,7 +3,7 @@ import { Check, Minus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SectionHeading } from "@/components/landing/SectionHeading";
 import { cn } from "@/lib/utils";
-import { getAllPlans } from "@/lib/plans";
+import { getAllPlans, TRIAL_DAYS } from "@/lib/plans";
 import { useBillingPlans, formatPrice } from "@/hooks/useBillingPlans";
 
 export function PricingSection() {
@@ -64,6 +64,11 @@ export function PricingSection() {
               <Button asChild variant={plan.popular ? "default" : "outline"} className="mt-6 w-full">
                 <Link to="/auth?tab=register">{plan.ctaLabel}</Link>
               </Button>
+              {plan.key !== "free" && (
+                <p className="mt-2 text-center text-xs text-muted-foreground">
+                  Ou teste {TRIAL_DAYS} dias grátis depois de criar a conta, sem cartão.
+                </p>
+              )}
 
               <div className="mt-6 border-t pt-5">
                 <p className="text-xs font-medium text-muted-foreground">

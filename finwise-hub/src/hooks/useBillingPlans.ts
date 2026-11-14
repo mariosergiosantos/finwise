@@ -50,6 +50,38 @@ export function useUpdateCurrentPlan() {
   });
 }
 
+export interface ActivateTrialResponse {
+  message: string;
+  trialEndsAt: string;
+  daysLeft: number;
+}
+
+/**
+ * Ativa o teste grátis (7 dias, sem cartão). O plano muda para todas as telas, então além de
+ * recarregar o usuário invalida todas as queries: as de funcionalidade paga estavam em cache
+ * com o 402 e continuariam mostrando o convite de upgrade.
+ */
+export function useActivateTrial() {
+  const { refreshUser } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (planType: "PRO" | "FAMILY" = "PRO") =>
+      api.post<ActivateTrialResponse>("/subscriptions/trial", { planType }),
+    onSuccess: async (result) => {
+      await refreshUser?.();
+      await queryClient.invalidateQueries();
+      const endsAt = new Date(result.trialEndsAt).toLocaleDateString("pt-BR");
+      toast.success("Teste grátis ativado!", {
+        description: `Tudo liberado até ${endsAt}. Depois disso você volta para o Gratuito, sem cobrança.`,
+      });
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Não foi possível ativar o teste grátis.");
+    },
+  });
+}
+
 export function formatPrice(price: number): string {
   if (price === 0) return "R$ 0";
   return `R$ ${price.toLocaleString("pt-BR")}`;

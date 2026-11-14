@@ -155,3 +155,24 @@ export function toApiPlanType(planKey: PlanKey): "FREE" | "PRO" | "FAMILY" {
   if (planKey === "pro") return "PRO";
   return "FAMILY";
 }
+
+/** Duração do teste grátis, igual à do billing-service (`activateTrial`). */
+export const TRIAL_DAYS = 7;
+
+/**
+ * O usuário pode começar o teste grátis? Espelha as recusas do `billing-service` para não
+ * oferecer um botão que vai responder 409: um teste por pessoa, só a partir do Gratuito e
+ * nunca para quem herda o plano de um grupo Família. Sem dado de plano, não oferece.
+ */
+export function canStartTrial(user: User | null | undefined): boolean {
+  const plan = user?.currentPlan;
+  if (!plan) return false;
+
+  return (
+    !plan.hadTrial &&
+    plan.planType === "FREE" &&
+    plan.effectivePlanType === "FREE" &&
+    plan.status !== "TRIAL" &&
+    !plan.isFamilyMember
+  );
+}

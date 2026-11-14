@@ -140,7 +140,7 @@ describe("Settings page - smoke tests", () => {
 
     expect(screen.getAllByText(/Plano atual/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Pro").length).toBeGreaterThan(0);
-    expect(screen.getByText(/7 dias restantes no trial/i)).toBeInTheDocument();
+    expect(screen.getByText(/7 dias restantes no teste grátis/i)).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Fazer upgrade para Fam/i }).length).toBeGreaterThan(0);
   });
 

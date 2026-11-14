@@ -18,6 +18,7 @@ import { useInvestmentsSummary } from "@/hooks/useInvestments";
 import { useFinancingsSummary } from "@/hooks/useFinancings";
 import { useAccountsSummary } from "@/hooks/useAccounts";
 import { CommitmentsCard } from "@/components/open-finance/CommitmentsCard";
+import { TrialOrPlansLink } from "@/components/StartTrialButton";
 import { useGoalsSummary } from "@/hooks/useGoals";
 import { hasPlanFeature, isUpgradeRequiredError } from "@/lib/plan-gate";
 import { useAuth } from "@/hooks/useAuth";
@@ -35,7 +36,6 @@ interface Insight {
 }
 
 const WEALTH_LOCKED_TEXT = "Disponível nos planos pagos";
-const UPGRADE_PATH = "/settings?tab=plan";
 // Orçamentos exibidos no painel: os mais próximos do limite. O restante fica em /budgets.
 const BUDGETS_ON_DASHBOARD = 4;
 
@@ -224,9 +224,7 @@ export default function Dashboard() {
                     <Lock className="h-3 w-3" aria-hidden /> Investimentos, dívidas e patrimônio
                   </p>
                   <p className="mt-1 text-sm font-medium text-foreground">{WEALTH_LOCKED_TEXT}</p>
-                  <Link to={UPGRADE_PATH} className="mt-0.5 inline-block text-xs font-medium text-primary hover:underline">
-                    Ver planos
-                  </Link>
+                  <TrialOrPlansLink className="mt-0.5" />
                 </div>
               </StatRow>
             </>

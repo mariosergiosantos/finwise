@@ -11,10 +11,9 @@
 name: Segurança (agendada)
 
 on:
-  push:
-    branches: [main]
   pull_request:
-    branches: [main]
+    branches: ['release/**']
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
 
 concurrency:

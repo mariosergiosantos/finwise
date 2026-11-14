@@ -26,6 +26,13 @@ const strongPasswordSchema = z
 export const registerSchema = z.object({
   email: z.string().email().describe('Endereco de e-mail valido'),
   password: strongPasswordSchema,
+  displayName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('Nome de exibicao (opcional); sem ele o app usa o inicio do e-mail'),
   currency: z.string().default('BRL').describe('Moeda padrao do usuario'),
   termsAcceptedAt: z
     .string()

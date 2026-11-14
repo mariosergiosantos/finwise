@@ -20,6 +20,7 @@ export interface Financing {
   start_date: string;
   end_date?: string;
   status: string;
+  description?: string | null;
 }
 
 export function useFinancings(page: number = 1, limit: number = 20) {

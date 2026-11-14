@@ -32,13 +32,13 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import { Home, Car, GraduationCap, User, CircleDollarSign, Plus, Trash2, Building2 } from "lucide-react";
+import { Home, Car, GraduationCap, User, CircleDollarSign, Plus, Trash2, Building2, Pencil } from "lucide-react";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
 import { useState } from "react";
 import { InstitutionNameInput } from "@/components/institutions/InstitutionNameInput";
 import { useAuth } from "@/hooks/useAuth";
-import { useFinancings, useCreateFinancing, useDeleteFinancing, useFinancingsSummary, usePayFinancingInstallment } from "@/hooks/useFinancings";
+import { useFinancings, useCreateFinancing, useUpdateFinancing, useDeleteFinancing, useFinancingsSummary, usePayFinancingInstallment, type Financing } from "@/hooks/useFinancings";
 import { useToast } from "@/hooks/use-toast";
 import { parseCurrencyInput } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
@@ -81,11 +81,14 @@ export default function Financings() {
   const { data: financingsResponse, isLoading, error: financingsError } = useFinancings(page, limit);
   const { data: summary, isLoading: summaryLoading, error: summaryError } = useFinancingsSummary();
   const createFinancing = useCreateFinancing();
+  const updateFinancing = useUpdateFinancing();
   const deleteFinancing = useDeleteFinancing();
   const payInstallment = usePayFinancingInstallment();
   const { toast } = useToast();
 
   const [showNew, setShowNew] = useState(false);
+  // Id do financiamento em edição; o mesmo diálogo serve para criar e editar.
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     name: '',
     type: 'personal' as const,
@@ -128,34 +131,83 @@ export default function Financings() {
     });
   };
 
-  const handleCreate = async () => {
+  // Número vindo da API para o campo de texto no formato brasileiro (1250.5 -> "1250,5").
+  const toField = (value: number | null | undefined) =>
+    value === null || value === undefined ? '' : String(value).replace('.', ',');
+
+  const openCreate = () => {
+    setEditingId(null);
+    resetForm();
+    setShowNew(true);
+  };
+
+  const openEdit = (fin: Financing) => {
+    setEditingId(fin.id);
+    setFormData({
+      name: fin.name,
+      type: fin.type as typeof formData.type,
+      institution: fin.institution ?? '',
+      totalAmount: toField(fin.total_amount),
+      outstandingAmount: toField(fin.outstanding_amount),
+      monthlyPayment: toField(fin.monthly_payment),
+      interestRate: toField(fin.interest_rate),
+      installmentsTotal: String(fin.installments_total),
+      installmentsPaid: String(fin.installments_paid),
+      startDate: fin.start_date?.slice(0, 10) ?? '',
+      endDate: fin.end_date?.slice(0, 10) ?? '',
+      status: fin.status as typeof formData.status,
+      description: fin.description ?? '',
+      sharedWithFamily: fin.sharedWithFamily ?? false,
+    });
+    setShowNew(true);
+  };
+
+  const closeForm = (open: boolean) => {
+    setShowNew(open);
+    if (!open) {
+      setEditingId(null);
+      resetForm();
+    }
+  };
+
+  const handleSubmit = async () => {
     if (!formData.name || !formData.totalAmount || !formData.monthlyPayment || !formData.installmentsTotal || !formData.interestRate || !formData.startDate || !formData.endDate) {
       toast({ title: "Preencha todos os campos obrigatórios (incluindo Taxa e Datas)", variant: "destructive" });
       return;
     }
 
+    const payload = {
+      name: formData.name,
+      type: formData.type,
+      institution: formData.institution || null,
+      total_amount: parseCurrencyInput(formData.totalAmount),
+      // Na criação, sem saldo informado o devedor é o valor total; na edição, o campo já vem preenchido.
+      outstanding_amount: formData.outstandingAmount ? parseCurrencyInput(formData.outstandingAmount) : parseCurrencyInput(formData.totalAmount),
+      monthly_payment: parseCurrencyInput(formData.monthlyPayment),
+      interest_rate: formData.interestRate ? parseCurrencyInput(formData.interestRate) : null,
+      installments_total: parseInt(formData.installmentsTotal),
+      installments_paid: parseInt(formData.installmentsPaid) || 0,
+      start_date: formData.startDate,
+      end_date: formData.endDate || null,
+      status: formData.status,
+      ...(canShare ? { shared_with_family: formData.sharedWithFamily } : {}),
+    };
+
     try {
-      await createFinancing.mutateAsync({
-        name: formData.name,
-        type: formData.type,
-        institution: formData.institution || null,
-        total_amount: parseCurrencyInput(formData.totalAmount),
-        outstanding_amount: formData.outstandingAmount ? parseCurrencyInput(formData.outstandingAmount) : parseCurrencyInput(formData.totalAmount),
-        monthly_payment: parseCurrencyInput(formData.monthlyPayment),
-        interest_rate: formData.interestRate ? parseCurrencyInput(formData.interestRate) : null,
-        installments_total: parseInt(formData.installmentsTotal),
-        installments_paid: parseInt(formData.installmentsPaid) || 0,
-        start_date: formData.startDate,
-        end_date: formData.endDate || null,
-        status: formData.status,
-        description: formData.description || null,
-        ...(canShare ? { shared_with_family: formData.sharedWithFamily } : {}),
-      });
-      toast({ title: "Financiamento criado!" });
-      resetForm();
-      setShowNew(false);
+      if (editingId) {
+        await updateFinancing.mutateAsync({
+          id: editingId,
+          ...payload,
+          description: formData.description || null,
+        } as Partial<Financing> & { id: string });
+        toast({ title: "Financiamento atualizado!" });
+      } else {
+        await createFinancing.mutateAsync({ ...payload, description: formData.description || null } as never);
+        toast({ title: "Financiamento criado!" });
+      }
+      closeForm(false);
     } catch {
-      toast({ title: "Erro ao criar financiamento", variant: "destructive" });
+      toast({ title: `Erro ao ${editingId ? 'atualizar' : 'criar'} financiamento`, variant: "destructive" });
     }
   };
 
@@ -215,7 +267,7 @@ export default function Financings() {
             <div className="flex items-center justify-between">
               <CardTitle>Meus financiamentos</CardTitle>
               <div className="flex items-center gap-3">
-                <Button size="sm" onClick={() => setShowNew(true)} className="gap-1">
+                <Button size="sm" onClick={openCreate} className="gap-1">
                   <Plus className="h-3 w-3" /> Novo Financiamento
                 </Button>
               </div>
@@ -232,7 +284,7 @@ export default function Financings() {
               <EmptyState
                 title="Nenhum financiamento cadastrado"
                 description="Cadastre seus financiamentos para acompanhar parcelas e saldo devedor."
-                action={<Button onClick={() => setShowNew(true)}>Adicionar primeiro financiamento</Button>}
+                action={<Button onClick={openCreate}>Adicionar primeiro financiamento</Button>}
               />
             ) : (
               <div className="divide-y">
@@ -264,6 +316,15 @@ export default function Financings() {
                             </div>
                           </div>
                           {!isReadOnly(fin.userId) && <div className="flex items-center gap-2">
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8"
+                              aria-label={`Editar ${fin.name}`}
+                              onClick={() => openEdit(fin)}
+                            >
+                              <Pencil className="h-4 w-4 text-muted-foreground" />
+                            </Button>
                             {fin.status === 'active' && (
                               <Button
                                 size="sm"
@@ -276,7 +337,7 @@ export default function Financings() {
                             )}
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
-                                <Button size="icon" variant="ghost" className="h-8 w-8">
+                                <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Excluir ${fin.name}`}>
                                   <Trash2 className="h-4 w-4 text-muted-foreground" />
                                 </Button>
                               </AlertDialogTrigger>
@@ -400,13 +461,13 @@ export default function Financings() {
 
       <FormDialog
         open={showNew}
-        onOpenChange={setShowNew}
+        onOpenChange={closeForm}
         size="lg"
-        title="Novo Financiamento"
-        description="Cadastre um novo financiamento ou empréstimo"
-        onSubmit={handleCreate}
-        submitLabel="Criar Financiamento"
-        submitting={createFinancing.isPending}
+        title={editingId ? "Editar Financiamento" : "Novo Financiamento"}
+        description={editingId ? "Altere os dados do seu financiamento" : "Cadastre um novo financiamento ou empréstimo"}
+        onSubmit={handleSubmit}
+        submitLabel={editingId ? "Salvar Alterações" : "Criar Financiamento"}
+        submitting={createFinancing.isPending || updateFinancing.isPending}
       >
             <div>
               <Label>Nome *</Label>

@@ -7,6 +7,7 @@ import { asScope, transactionScopeWhere, type DataScope } from '../../lib/data-s
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { FileParser } from '../../lib/file-parser';
 import { merchantKey } from '../../lib/merchant-key';
+import { countMonthlyTransactions } from '../../lib/plan-usage';
 import { prisma } from '../../lib/prisma';
 import { BudgetAlertService } from '../budgets/budget-alert.service';
 import { CategoryService } from '../categories/category.service';
@@ -348,13 +349,7 @@ export class TransactionService {
   async create(userId: string, body: z.infer<typeof transactionSchema>): Promise<any | LimitReachedResult> {
     const transactionLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
     if (transactionLimit !== undefined && transactionLimit !== null) {
-      const startOfMonth = new Date();
-      startOfMonth.setDate(1);
-      startOfMonth.setHours(0, 0, 0, 0);
-
-      const currentCount = await prisma.transaction.count({
-        where: { userId, createdAt: { gte: startOfMonth }, transferGroupId: null },
-      });
+      const currentCount = await countMonthlyTransactions(userId);
 
       if (currentCount >= transactionLimit) {
         return {
@@ -415,13 +410,7 @@ export class TransactionService {
   ): Promise<BulkResult | LimitReachedResult | ValidationErrorResult> {
     const transactionLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
     if (transactionLimit !== undefined && transactionLimit !== null) {
-      const startOfMonth = new Date();
-      startOfMonth.setDate(1);
-      startOfMonth.setHours(0, 0, 0, 0);
-
-      const currentCount = await prisma.transaction.count({
-        where: { userId, createdAt: { gte: startOfMonth }, transferGroupId: null },
-      });
+      const currentCount = await countMonthlyTransactions(userId);
 
       const remaining = transactionLimit - currentCount;
       if (remaining <= 0) {

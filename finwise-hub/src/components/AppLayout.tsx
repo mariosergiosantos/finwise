@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
+import { getInitials } from "@/lib/initials";
 
 interface AppLayoutProps {
   children: React.ReactNode;
@@ -31,9 +32,7 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
   const visibilityLabel = hidden ? "Mostrar valores financeiros" : "Ocultar valores financeiros";
   const avatarUrl = user?.profile?.avatarUrl;
   const displayName = user?.profile?.displayName;
-  const initials = user?.email
-    ? user.email.split("@")[0].substring(0, 2).toUpperCase()
-    : "??";
+  const initials = getInitials(displayName, user?.email);
 
   return (
     <SidebarProvider>

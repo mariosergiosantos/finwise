@@ -31,6 +31,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { canStartTrial, describeFreeLimits, getAllPlans, getAvailableUpgrades, resolveCurrentPlan, toApiPlanType, type PlanKey } from "@/lib/plans";
 import { StartTrialButton, TrialTerms } from "@/components/StartTrialButton";
+import { PlanUsageMeter } from "@/components/settings/PlanUsageMeter";
 import { DowngradeDialog, type DowngradeMode } from "@/components/settings/DowngradeDialog";
 import { ApiError } from "@/lib/api";
 import { parsePlanIntent, withoutPlanIntent } from "@/lib/plan-intent";
@@ -253,6 +254,7 @@ export function PlanTab({ user }: PlanTabProps) {
         </CardHeader>
 
         <CardContent className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+          <PlanUsageMeter className="lg:col-span-2" />
           <div className="rounded-lg border p-4">
             <p className="text-sm font-medium text-foreground">
               O que você já tem disponível

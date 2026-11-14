@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
 import { PlanTab } from "@/components/settings/PlanTab";
+import { usePlanUsage } from "@/hooks/usePlanUsage";
 import { ApiError } from "@/lib/api";
 import {
   useActivateTrial,
@@ -15,6 +16,7 @@ import {
   useUpdateCurrentPlan,
 } from "@/hooks/useBillingPlans";
 
+vi.mock("@/hooks/usePlanUsage");
 vi.mock("@/hooks/useBillingPlans", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useBillingPlans")>("@/hooks/useBillingPlans");
   return {
@@ -80,6 +82,7 @@ function renderPlanTab(user: any, initialEntries: string[] = ["/settings"]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(usePlanUsage).mockReturnValue({ rows: [] } as any);
   vi.mocked(useBillingPlans).mockReturnValue({ data: undefined, isLoading: false } as any);
   vi.mocked(useUpdateCurrentPlan).mockReturnValue(mutationMock());
   vi.mocked(useCreateCheckout).mockReturnValue(mutationMock());
@@ -87,6 +90,25 @@ beforeEach(() => {
   vi.mocked(useCancelSubscription).mockReturnValue(mutationMock());
   vi.mocked(useActivateTrial).mockReturnValue(mutationMock());
   vi.mocked(useBillingConfig).mockReturnValue({ data: { paymentsEnabled: false, provider: "stripe" }, isLoading: false } as any);
+});
+
+describe("PlanTab — uso do plano", () => {
+  it("mostra o medidor de uso no plano atual", () => {
+    vi.mocked(usePlanUsage).mockReturnValue({
+      rows: [{ featureKey: "transactions_per_month", label: "Transações este mês", used: 32, limit: 50, ratio: 0.64, status: "ok" }],
+    } as any);
+
+    renderPlanTab(freeUser);
+
+    expect(screen.getByText("Seu uso do plano")).toBeInTheDocument();
+    expect(screen.getByText("32 de 50")).toBeInTheDocument();
+  });
+
+  it("sem limites (plano pago) não mostra o medidor", () => {
+    renderPlanTab(proUser);
+
+    expect(screen.queryByText("Seu uso do plano")).toBeNull();
+  });
 });
 
 describe("PlanTab — flag PAYMENTS_ENABLED", () => {

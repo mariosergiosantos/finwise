@@ -27,6 +27,7 @@ import Accounts from "@/pages/Accounts";
 import Budgets from "@/pages/Budgets";
 import Transactions from "@/pages/Transactions";
 
+vi.mock("@/hooks/usePlanUsage", () => ({ usePlanUsage: () => ({ rows: [] }) }));
 vi.mock("@/hooks/useOpenFinance", () => ({
   useOpenFinanceConnections: () => ({ enabled: false, connections: [] }),
 }));

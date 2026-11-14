@@ -37,6 +37,7 @@ import { useFlatCategories } from "@/hooks/useUserCategories";
 import { TransferDialog } from "@/components/transactions/TransferDialog";
 import { RecurringDialog } from "@/components/transactions/RecurringDialog";
 import { TransactionRowActions } from "@/components/transactions/TransactionRowActions";
+import { TransactionsLimitHint } from "@/components/settings/PlanUsageMeter";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
 import type { DisplayTransaction } from "@/components/transactions/display-transaction";
 import { useCreateRecurring } from "@/hooks/useRecurring";
@@ -576,6 +577,8 @@ export default function Transactions() {
               </Button>
             </div>
           </div>
+
+          <TransactionsLimitHint />
 
           <div className="flex flex-wrap gap-2">
             <Select value={selectedMonth} onValueChange={setSelectedMonth}>

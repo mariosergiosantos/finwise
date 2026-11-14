@@ -4,6 +4,7 @@ import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { asScope, ownedScopeWhere, scopeUserIds, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { assertInstitutionOwnedBy } from '../../lib/account-ownership';
+import { countActiveAccounts } from '../../lib/plan-usage';
 import { prisma } from '../../lib/prisma';
 
 const institutionInclude = {
@@ -98,7 +99,7 @@ export class AccountService {
     const accountLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.ACCOUNTS_ACTIVE);
 
     if (accountLimit !== undefined && accountLimit !== null) {
-      const currentCount = await prisma.account.count({ where: { userId, archivedAt: null } });
+      const currentCount = await countActiveAccounts(userId);
 
       if (currentCount >= accountLimit) {
         return {

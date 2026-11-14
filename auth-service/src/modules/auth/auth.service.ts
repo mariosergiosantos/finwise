@@ -133,6 +133,7 @@ export class AuthService {
   async registerUser(data: {
     email: string;
     password: string;
+    displayName?: string;
     currency: string;
     termsAcceptedAt: string;
     termsVersion?: string;
@@ -144,6 +145,7 @@ export class AuthService {
     }
 
     const hashedPassword = await bcrypt.hash(data.password, 10);
+    const displayName = data.displayName?.trim() || data.email.split('@')[0];
 
     const user = await prisma.user.create({
       data: {
@@ -152,9 +154,7 @@ export class AuthService {
         termsAcceptedAt: new Date(data.termsAcceptedAt),
         termsVersion: data.termsVersion,
         profile: {
-          create: {
-            displayName: data.email.split('@')[0],
-          },
+          create: { displayName },
         },
       },
     });
@@ -163,7 +163,7 @@ export class AuthService {
 
     await notifyUser(user.id, {
       templateKey: 'welcome',
-      templateData: { displayName: user.email.split('@')[0], email: user.email },
+      templateData: { displayName, email: user.email },
       subject: 'Bem-vindo(a) ao FinWise!',
       fallbackBody: 'Ola! Sua conta FinWise foi criada com sucesso.',
       idempotencyKey: `welcome:${user.id}`,

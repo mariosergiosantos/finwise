@@ -6,6 +6,14 @@ import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { assertInstitutionOwnedBy } from '../../lib/account-ownership';
 import { countActiveAccounts } from '../../lib/plan-usage';
 import { prisma } from '../../lib/prisma';
+import {
+  buildCreditCardOverview,
+  monthsRange,
+  openBillMonth,
+  type CardBillRow,
+  type CardTransactionRow,
+  type CreditCardOverview,
+} from './credit-card-overview';
 
 const institutionInclude = {
   institution: { select: { id: true, name: true, sigla: true, color: true } },
@@ -44,7 +52,12 @@ export interface AccountBalance extends MappedAccount {
 }
 
 export interface AccountsSummary {
+  /** Dinheiro em conta: nao inclui cartao de credito, que e divida. */
   totalBalance: number;
+  /** Total em aberto nos cartoes (>= 0). Entra como divida no patrimonio. */
+  creditCardDebt: number;
+  creditCards: CreditCardOverview[];
+  /** Todas as contas ativas, cartoes inclusive, com o saldo resolvido. */
   accounts: AccountBalance[];
 }
 
@@ -81,7 +94,14 @@ function mapAccount({ externalId: _externalId, ...account }: AccountRecord): Map
   };
 }
 
+// Soma em centavos: varios saldos em float acumulam erro (0.1 + 0.2).
+function sumCents(values: number[]): number {
+  return values.reduce((sum, value) => sum + Math.round(value * 100), 0) / 100;
+}
+
 export class AccountService {
+  constructor(private readonly now: () => Date = () => new Date()) {}
+
   async list(userIdOrScope: string | DataScope, includeArchived: boolean): Promise<MappedAccount[]> {
     const accounts = await prisma.account.findMany({
       where: { ...ownedScopeWhere(asScope(userIdOrScope)), ...(includeArchived ? {} : { archivedAt: null }) },
@@ -264,9 +284,54 @@ export class AccountService {
       return { ...mapped, balance };
     });
 
-    const totalBalance = accountsWithBalance.reduce((sum, account) => sum + account.balance, 0);
+    const cards = accountsWithBalance.filter((account) => account.type === 'credit_card');
+    const totalBalance = sumCents(
+      accountsWithBalance.filter((account) => account.type !== 'credit_card').map((account) => account.balance),
+    );
+    const creditCards = await this.buildCreditCards(scope, cards);
+    const creditCardDebt = sumCents(creditCards.map((card) => card.outstanding));
 
-    return { totalBalance, accounts: accountsWithBalance };
+    return { totalBalance, creditCardDebt, creditCards, accounts: accountsWithBalance };
+  }
+
+  /** Faturas e compras do ciclo aberto so dos cartoes conectados: uma consulta de cada. */
+  private async buildCreditCards(scope: DataScope, cards: AccountBalance[]): Promise<CreditCardOverview[]> {
+    if (cards.length === 0) return [];
+
+    const now = this.now();
+    const connectedIds = cards.filter((card) => card.source === 'open_finance').map((card) => card.id);
+    const userIds = scopeUserIds(scope);
+
+    const bills: CardBillRow[] = connectedIds.length
+      ? await prisma.creditCardBill.findMany({
+          where: { userId: { in: userIds }, accountId: { in: connectedIds } },
+          orderBy: { dueDate: 'desc' },
+          select: { accountId: true, dueDate: true, totalAmount: true },
+        })
+      : [];
+
+    const billsByCard = new Map<string, CardBillRow[]>();
+    for (const bill of bills) billsByCard.set(bill.accountId, [...(billsByCard.get(bill.accountId) ?? []), bill]);
+
+    const openMonths = connectedIds.map((id) => openBillMonth(billsByCard.get(id)?.[0]?.dueDate ?? null, now));
+    const range = monthsRange(openMonths);
+    const openTransactions: CardTransactionRow[] = range
+      ? await prisma.transaction.findMany({
+          // Sem filtro de status: a fatura em aberto e feita justamente das compras pendentes.
+          where: { userId: { in: userIds }, accountId: { in: connectedIds }, billingDate: range },
+          select: { accountId: true, type: true, amount: true, description: true, excludedFromTotals: true, billingDate: true },
+        })
+      : [];
+
+    return cards.map((card) =>
+      buildCreditCardOverview(
+        card,
+        card.balance,
+        billsByCard.get(card.id) ?? [],
+        openTransactions.filter((transaction) => transaction.accountId === card.id),
+        now,
+      ),
+    );
   }
 }
 

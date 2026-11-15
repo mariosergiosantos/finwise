@@ -46,8 +46,27 @@ export interface AccountWithBalance extends Account {
   balance: number;
 }
 
+/** Visão do cartão de crédito (core-finance `credit-card-overview.ts`). */
+export interface CreditCardOverview {
+  accountId: string;
+  connected: boolean;
+  creditLimit: number | null;
+  availableCreditLimit: number | null;
+  /** creditLimit − disponível; sem limite do banco, é o total em aberto. */
+  usedLimit: number;
+  /** Total em aberto no cartão (dívida), sempre >= 0. */
+  outstanding: number;
+  lastClosedBill: { dueDate: string; totalAmount: number } | null;
+  /** Estimativa: o Open Finance só informa a fatura quando ela fecha. */
+  openBill: { month: string; estimatedAmount: number; partial: true } | null;
+}
+
 export interface AccountsSummary {
+  /** Dinheiro em conta: não inclui cartão de crédito. */
   totalBalance: number;
+  /** Total em aberto nos cartões; entra como dívida no patrimônio. */
+  creditCardDebt: number;
+  creditCards: CreditCardOverview[];
   accounts: AccountWithBalance[];
 }
 

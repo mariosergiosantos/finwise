@@ -270,7 +270,7 @@ describe('AccountService', () => {
 
       const result = await service.getSummary('user-1');
 
-      expect(result).toEqual({ totalBalance: 0, accounts: [] });
+      expect(result).toEqual({ totalBalance: 0, creditCardDebt: 0, creditCards: [], accounts: [] });
     });
   });
 });

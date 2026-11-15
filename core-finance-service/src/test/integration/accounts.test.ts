@@ -207,6 +207,73 @@ describe('Jornada: excluir conta', () => {
   });
 });
 
+describe('Jornada: cartao de credito fora do saldo de contas', () => {
+  it('separa saldo e divida do cartao, com limite, ultima fatura e fatura em aberto estimada', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await prisma.account.create({
+      data: { userId: user.userId, name: 'Corrente', type: 'checking', initialBalance: 1000 },
+    });
+    const card = await prisma.account.create({
+      data: {
+        userId: user.userId,
+        name: 'Black',
+        type: 'credit_card',
+        source: 'open_finance',
+        providerBalance: 2500,
+        creditLimit: 10000,
+        availableCreditLimit: 7500,
+      },
+    });
+    await prisma.creditCardBill.create({
+      data: { userId: user.userId, accountId: card.id, externalId: 'bill-nov', dueDate: new Date('2026-11-03'), totalAmount: 1800 },
+    });
+    const base = { userId: user.userId, accountId: card.id, categoryId: cats.parentId, transactionDate: new Date('2026-11-20') };
+    await prisma.transaction.createMany({
+      data: [
+        // ciclo aberto (dezembro): compra pendente conta; o pagamento disfarcado nao abate
+        { ...base, description: 'Mercado', amount: 600, type: 'expense', status: 'pending', billingDate: new Date('2026-12-01') },
+        { ...base, description: 'PAGAMENTO COM SALDO', amount: 1800, type: 'income', status: 'pending', billingDate: new Date('2026-12-01') },
+        { ...base, description: 'Estorno loja', amount: 100, type: 'income', status: 'pending', billingDate: new Date('2026-12-01') },
+        // parcela futura: fora da fatura em aberto
+        { ...base, description: 'TV 2/10', amount: 300, type: 'expense', status: 'pending', billingDate: new Date('2027-01-01') },
+      ],
+    });
+
+    const res = await app.inject({ method: 'GET', url: '/accounts/summary', headers: authHeader(user.token) });
+
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.totalBalance).toBe(1000);
+    expect(body.creditCardDebt).toBe(2500);
+    expect(body.creditCards).toEqual([
+      {
+        accountId: card.id,
+        connected: true,
+        creditLimit: 10000,
+        availableCreditLimit: 7500,
+        usedLimit: 2500,
+        outstanding: 2500,
+        lastClosedBill: { dueDate: '2026-11-03', totalAmount: 1800 },
+        openBill: { month: '2026-12', estimatedAmount: 500, partial: true },
+      },
+    ]);
+  });
+
+  it('nao mostra cartao de outro usuario', async () => {
+    const owner = makeUser(app);
+    const intruder = makeUser(app);
+    await prisma.account.create({
+      data: { userId: owner.userId, name: 'Black', type: 'credit_card', source: 'open_finance', providerBalance: 900 },
+    });
+
+    const res = await app.inject({ method: 'GET', url: '/accounts/summary', headers: authHeader(intruder.token) });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ creditCardDebt: 0, creditCards: [] });
+  });
+});
+
 describe('Jornada: saldo consolidado (summary)', () => {
   it('calcula saldo somando initialBalance e transacoes confirmadas, ignorando pendentes', async () => {
     const cats = await seedSystemCategories(prisma);
@@ -276,7 +343,7 @@ describe('Jornada: saldo consolidado (summary)', () => {
       headers: authHeader(user.token),
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ totalBalance: 0, accounts: [] });
+    expect(res.json()).toEqual({ totalBalance: 0, creditCardDebt: 0, creditCards: [], accounts: [] });
     expect(account.archivedAt).not.toBeNull();
   });
 });

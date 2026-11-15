@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BankConnectionsPanel } from "@/components/open-finance/BankConnectionsPanel";
 import { CardBillsDialog } from "@/components/open-finance/CardBillsDialog";
@@ -257,6 +257,36 @@ describe("CardBillsDialog", () => {
     expect(screen.getByText("R$ 4700")).toBeInTheDocument();
     expect(screen.getByText("R$ 300")).toBeInTheDocument();
     expect(screen.getByText(/15\/11\/2026/)).toBeInTheDocument();
+  });
+
+  it("mostra as faturas em grafico, com tabela acessivel em ordem cronologica", () => {
+    // A API devolve da mais recente para a mais antiga.
+    mocks.bills.mockReturnValue({
+      data: [
+        { id: "b-3", dueDate: "2026-11-03", totalAmount: 12085.29, minimumPayment: 1812.79 },
+        { id: "b-2", dueDate: "2026-10-03", totalAmount: 10293.61, minimumPayment: null },
+        { id: "b-1", dueDate: "2026-09-03", totalAmount: 5058.5, minimumPayment: 758.77 },
+      ],
+      isLoading: false,
+    });
+
+    render(<CardBillsDialog account={account as never} onClose={vi.fn()} />);
+
+    expect(screen.getByRole("img", { name: "Histórico de faturas fechadas" })).toBeInTheDocument();
+    const rows = within(screen.getByRole("table", { name: "Faturas fechadas" })).getAllByRole("row").slice(1);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("03/09/2026"),
+      expect.stringContaining("03/10/2026"),
+      expect.stringContaining("03/11/2026"),
+    ]);
+    expect(rows[2]).toHaveTextContent("R$ 1812.79");
+    expect(rows[1]).toHaveTextContent("—");
+  });
+
+  it("nao desenha grafico sem faturas", () => {
+    render(<CardBillsDialog account={account as never} onClose={vi.fn()} />);
+
+    expect(screen.queryByRole("img", { name: "Histórico de faturas fechadas" })).not.toBeInTheDocument();
   });
 
   it("explica por que a fatura aberta nao aparece", () => {

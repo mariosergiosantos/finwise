@@ -154,9 +154,12 @@ export default function Dashboard() {
   // saldo do banco nas conectadas). O resultado do mês (`balance`) NÃO é saldo: usá-lo aqui fazia
   // o patrimônio "cair" em todo mês de gasto alto, mesmo sem perda real.
   const cashOnHand = accountsSummary?.totalBalance ?? 0;
-  const accountsCount = accountsSummary?.accounts.length ?? 0;
+  // Cartão de crédito não é saldo: o total em aberto nele entra como dívida.
+  const creditCardDebt = accountsSummary?.creditCardDebt ?? 0;
+  const totalDebt = debtAmount + creditCardDebt;
+  const accountsCount = accountsSummary?.accounts.filter((account) => account.type !== "credit_card").length ?? 0;
   const hasAccounts = accountsCount > 0;
-  const netWorth = cashOnHand + investedAmount - debtAmount;
+  const netWorth = cashOnHand + investedAmount - totalDebt;
   const cashHint = hasAccounts ? (
     `${accountsCount} conta(s) cadastrada(s)`
   ) : (
@@ -267,8 +270,12 @@ export default function Dashboard() {
                 <Stat
                   label="Dívidas"
                   icon={Building2}
-                  value={formatCurrency(debtAmount)}
-                  hint={financingsSummary?.totalMonthlyPayment ? `${formatCurrency(financingsSummary.totalMonthlyPayment)}/mês` : "Saldo devedor"}
+                  value={formatCurrency(totalDebt)}
+                  hint={
+                    creditCardDebt > 0
+                      ? `Financiamentos ${formatCurrency(debtAmount)} · Cartões ${formatCurrency(creditCardDebt)}`
+                      : financingsSummary?.totalMonthlyPayment ? `${formatCurrency(financingsSummary.totalMonthlyPayment)}/mês` : "Saldo devedor"
+                  }
                   loading={loading}
                 />
                 {goalsStat}

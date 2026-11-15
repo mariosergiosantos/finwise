@@ -2,6 +2,7 @@ jest.mock('../../lib/prisma', () => ({
   prisma: {
     account: { findMany: jest.fn(), findUnique: jest.fn(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
     transaction: { findMany: jest.fn() },
+    creditCardBill: { findMany: jest.fn() },
   },
 }));
 
@@ -70,6 +71,23 @@ describe('AccountService (visão familiar)', () => {
       where: { userId: { in: ['partner'] }, status: 'confirmed', accountId: { in: ['shared'] } },
     }));
     expect(summary.totalBalance).toBe(60);
+  });
+
+  it('cartao compartilhado de outro membro entra na divida e busca faturas no escopo familiar', async () => {
+    (prisma.account.findMany as jest.Mock).mockResolvedValue([
+      account({ id: 'own', initialBalance: '500' }),
+      account({ id: 'card', userId: 'partner', type: 'credit_card', source: 'open_finance', providerBalance: '300', sharedWithFamily: true }),
+    ]);
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.creditCardBill.findMany as jest.Mock).mockResolvedValue([]);
+
+    const summary = await service.getSummary(family);
+
+    expect(summary.totalBalance).toBe(500);
+    expect(summary.creditCardDebt).toBe(300);
+    expect(prisma.creditCardBill.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: { in: ['me', 'partner'] }, accountId: { in: ['card'] } },
+    }));
   });
 
   it('persiste a flag de compartilhamento ao criar e atualizar', async () => {

@@ -254,6 +254,30 @@ describe("Dashboard page — smoke tests", () => {
     expect(screen.getByText("1 conta(s) cadastrada(s)")).toBeInTheDocument();
   });
 
+  it("desconta o total em aberto nos cartões do patrimônio e mostra a dívida do cartão", () => {
+    vi.mocked(useAccountsSummary).mockReturnValue(q({
+      totalBalance: 1200,
+      creditCardDebt: 700,
+      creditCards: [],
+      accounts: [
+        { id: "a1", userId: "u1", name: "Conta", type: "checking", initialBalance: 1200, balance: 1200, source: "manual" },
+        { id: "c1", userId: "u1", name: "Visa", type: "credit_card", initialBalance: 0, balance: -700, source: "open_finance" },
+      ],
+    }));
+    vi.mocked(useInvestmentsSummary).mockReturnValue(q({ totalInvested: 9000, totalCurrentValue: 10000, totalReturns: 1000, returnPercentage: 11.1, byType: {}, byInstitution: {}, count: 1 }));
+    vi.mocked(useFinancingsSummary).mockReturnValue(q({ totalDebt: 3000, totalMonthlyPayment: 500, totalPaid: 0, totalInstallmentsRemaining: 6 }));
+
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    // 1.200 + 10.000 - 3.000 (financiamentos) - 700 (cartões) = 7.500
+    expect(screen.getByText(/R\$\s*7\.500,00/)).toBeInTheDocument();
+    // Dívidas = financiamentos + cartões
+    expect(screen.getByText(/R\$\s*3\.700,00/)).toBeInTheDocument();
+    expect(screen.getByText(/Financiamentos R\$\s*3\.000,00 · Cartões R\$\s*700,00/)).toBeInTheDocument();
+    // o cartão não conta como conta cadastrada
+    expect(screen.getByText("1 conta(s) cadastrada(s)")).toBeInTheDocument();
+  });
+
   it("sem contas cadastradas, oferece o cadastro em vez de inventar um saldo", () => {
     vi.mocked(useAccountsSummary).mockReturnValue(q({ totalBalance: 0, accounts: [] }));
 

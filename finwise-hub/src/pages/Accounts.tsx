@@ -26,6 +26,7 @@ import {
 import { Landmark, PiggyBank, CreditCard, Banknote, Wallet, Plus, Pencil, Trash2, Archive, ArchiveRestore, Building2 } from "lucide-react";
 import { BankConnectionsPanel } from "@/components/open-finance/BankConnectionsPanel";
 import { CardBillsDialog } from "@/components/open-finance/CardBillsDialog";
+import { CreditCardDetails } from "@/components/accounts/CreditCardDetails";
 import { InstitutionAvatar } from "@/components/institutions/InstitutionAvatar";
 import { InstitutionDialog } from "@/components/institutions/InstitutionDialog";
 import { InstitutionSelect } from "@/components/institutions/InstitutionSelect";
@@ -42,6 +43,7 @@ import {
   ACCOUNT_TYPE_LABELS,
   type Account,
   type AccountType,
+  type CreditCardOverview,
 } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
 import { parseCurrencyInput } from "@/lib/utils";
@@ -88,10 +90,33 @@ export default function Accounts() {
   const loading = isLoading || summaryLoading;
   const balanceByAccountId = new Map((summary?.accounts ?? []).map((a) => [a.id, a.balance]));
 
+  // Cartão de crédito é dívida, não saldo: fica numa seção própria, fora da grade de contas.
+  const creditCards = (accounts ?? []).filter((account) => account.type === "credit_card");
+  const bankAccounts = (accounts ?? []).filter((account) => account.type !== "credit_card");
+  const overviewByAccountId = new Map((summary?.creditCards ?? []).map((card) => [card.accountId, card]));
+  // Sem o resumo do cartão (carregando ou API antiga), o saldo negativo da conta é o gasto.
+  const cardOverview = (account: Account): CreditCardOverview => {
+    const known = overviewByAccountId.get(account.id);
+    if (known) return known;
+    const outstanding = Math.max(0, -(balanceByAccountId.get(account.id) ?? account.initialBalance));
+    const creditLimit = account.creditLimit ?? null;
+    const availableCreditLimit = account.availableCreditLimit ?? null;
+    return {
+      accountId: account.id,
+      connected: account.source === "open_finance",
+      creditLimit,
+      availableCreditLimit,
+      usedLimit: creditLimit !== null && availableCreditLimit !== null ? Math.max(0, creditLimit - availableCreditLimit) : outstanding,
+      outstanding,
+      lastClosedBill: null,
+      openBill: null,
+    };
+  };
+
   // Contas agrupadas pela instituição (o banco); as sem instituição ficam por último.
   const groupedAccounts = (() => {
     const groups = new Map<string, { key: string; institution: Account["institution"]; accounts: Account[] }>();
-    for (const account of accounts ?? []) {
+    for (const account of bankAccounts) {
       const key = account.institutionId ?? "none";
       const group = groups.get(key) ?? { key, institution: account.institution ?? null, accounts: [] };
       group.accounts.push(account);
@@ -185,6 +210,74 @@ export default function Accounts() {
     }
   };
 
+  // Cabeçalho comum a contas e cartões: ícone, nome, selos e ações.
+  const renderAccountHeader = (account: Account, options: { showInstitution?: boolean } = {}) => {
+    const Icon = typeIcons[account.type] ?? Wallet;
+    const readOnly = isReadOnly(account.userId);
+    const connected = account.source === "open_finance";
+
+    return (
+      <div className="flex items-start justify-between mb-4">
+        <div className="flex items-center gap-3">
+          <Icon className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+          <div>
+            <h3 className="text-sm font-medium text-foreground">{account.name}</h3>
+        {options.showInstitution && account.institution && (
+          <p className="text-xs text-muted-foreground">{account.institution.name}</p>
+        )}
+            <div className="flex items-center gap-1 flex-wrap">
+              <Badge variant="neutral">{ACCOUNT_TYPE_LABELS[account.type]}</Badge>
+              {connected && <Badge variant="neutral">Conectada</Badge>}
+              {account.archivedAt && <Badge variant="neutral">Arquivada</Badge>}
+              {canShare && !readOnly && account.sharedWithFamily && (
+                <Badge variant="neutral">Compartilhada</Badge>
+              )}
+              <OwnerBadge userId={account.userId} />
+            </div>
+          </div>
+        </div>
+        {!readOnly && <div className="flex gap-1">
+          <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" aria-label="Editar conta" onClick={() => openEditForm(account)}>
+            <Pencil className="h-3 w-3" />
+          </Button>
+          <Button
+            size="icon"
+            variant="ghost"
+            className="h-7 w-7 text-muted-foreground hover:text-primary"
+            onClick={() => handleArchiveToggle(account)}
+          >
+            {account.archivedAt ? <ArchiveRestore className="h-3 w-3" /> : <Archive className="h-3 w-3" />}
+          </Button>
+          {!connected && <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-negative" aria-label="Excluir conta">
+                <Trash2 className="h-3 w-3" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Excluir Conta</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Tem certeza que deseja excluir <strong>{account.name}</strong>? Contas com
+                  transações vinculadas não podem ser excluídas — use arquivar nesse caso.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                <AlertDialogAction
+                  className="bg-negative hover:bg-negative/90"
+                  onClick={() => handleDelete(account.id)}
+                >
+                  Excluir
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>}
+        </div>}
+      </div>
+    );
+  };
+
   return (
     <AppLayout title="Contas" subtitle="Suas instituições, contas e cartões em um só lugar">
       <div className="space-y-6">
@@ -194,7 +287,7 @@ export default function Accounts() {
             size="hero"
             label="Saldo em contas"
             value={formatCurrency(summary?.totalBalance ?? 0)}
-            hint="Saldo inicial somado às transações confirmadas"
+            hint="Não inclui cartões de crédito"
             loading={loading}
           />
           <div className="flex items-center gap-4">
@@ -208,7 +301,7 @@ export default function Accounts() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <section aria-label="Contas" className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {loading ? (
             Array.from({ length: 3 }).map((_, i) => (
               <Card key={i}><CardContent className="p-6"><Skeleton className="h-24 w-full" /></CardContent></Card>
@@ -218,6 +311,12 @@ export default function Accounts() {
               className="col-span-full"
               title="Nenhuma conta cadastrada"
               description='Clique em "Nova Conta" para começar.'
+            />
+          ) : bankAccounts.length === 0 ? (
+            <EmptyState
+              className="col-span-full"
+              title="Nenhuma conta bancária cadastrada"
+              description="Seus cartões estão logo abaixo. Cadastre uma conta corrente ou poupança para ver o saldo em contas."
             />
           ) : (
             groupedAccounts.map((group) => (
@@ -244,86 +343,44 @@ export default function Accounts() {
                   )}
                 </div>
                 {group.accounts.map((account) => {
-              const Icon = typeIcons[account.type] ?? Wallet;
-              const balance = balanceByAccountId.get(account.id) ?? account.initialBalance;
-              const readOnly = isReadOnly(account.userId);
-              const connected = account.source === "open_finance";
-
-              return (
-                <Card key={account.id} data-account-id={account.id} className={account.archivedAt ? "opacity-60" : ""}>
-                  <CardContent className="p-5">
-                    <div className="flex items-start justify-between mb-4">
-                      <div className="flex items-center gap-3">
-                        <Icon className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
-                        <div>
-                          <h3 className="text-sm font-medium text-foreground">{account.name}</h3>
-                          <div className="flex items-center gap-1 flex-wrap">
-                            <Badge variant="neutral">{ACCOUNT_TYPE_LABELS[account.type]}</Badge>
-                            {connected && <Badge variant="neutral">Conectada</Badge>}
-                            {account.archivedAt && <Badge variant="neutral">Arquivada</Badge>}
-                            {canShare && !readOnly && account.sharedWithFamily && (
-                              <Badge variant="neutral">Compartilhada</Badge>
-                            )}
-                            <OwnerBadge userId={account.userId} />
-                          </div>
-                        </div>
-                      </div>
-                      {!readOnly && <div className="flex gap-1">
-                        <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" aria-label="Editar conta" onClick={() => openEditForm(account)}>
-                          <Pencil className="h-3 w-3" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-7 w-7 text-muted-foreground hover:text-primary"
-                          onClick={() => handleArchiveToggle(account)}
-                        >
-                          {account.archivedAt ? <ArchiveRestore className="h-3 w-3" /> : <Archive className="h-3 w-3" />}
-                        </Button>
-                        {!connected && <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-negative" aria-label="Excluir conta">
-                              <Trash2 className="h-3 w-3" />
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>Excluir Conta</AlertDialogTitle>
-                              <AlertDialogDescription>
-                                Tem certeza que deseja excluir <strong>{account.name}</strong>? Contas com
-                                transações vinculadas não podem ser excluídas — use arquivar nesse caso.
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                              <AlertDialogAction
-                                className="bg-negative hover:bg-negative/90"
-                                onClick={() => handleDelete(account.id)}
-                              >
-                                Excluir
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>}
-                      </div>}
-                    </div>
-
-                    <p className={`num text-xl font-semibold tracking-tight ${balance < 0 ? "text-negative" : "text-foreground"}`}>
-                      {formatCurrency(balance)}
-                    </p>
-                    {connected && account.type === "credit_card" && (
-                      <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setBillsAccount(account)}>
-                        Ver faturas
-                      </Button>
-                    )}
-                  </CardContent>
-                </Card>
-              );
+                  const balance = balanceByAccountId.get(account.id) ?? account.initialBalance;
+                  return (
+                    <Card key={account.id} data-account-id={account.id} className={account.archivedAt ? "opacity-60" : ""}>
+                      <CardContent className="p-5">
+                        {renderAccountHeader(account)}
+                        <p className={`num text-xl font-semibold tracking-tight ${balance < 0 ? "text-negative" : "text-foreground"}`}>
+                          {formatCurrency(balance)}
+                        </p>
+                      </CardContent>
+                    </Card>
+                  );
                 })}
               </Fragment>
             ))
           )}
-        </div>
+        </section>
+
+        {!loading && creditCards.length > 0 && (
+          <section aria-labelledby="credit-cards-heading" className="space-y-4 border-t pt-6">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <h2 id="credit-cards-heading" className="text-base font-semibold text-foreground">Cartões de crédito</h2>
+              <Stat
+                label="Total em aberto nos cartões"
+                value={formatCurrency(summary?.creditCardDebt ?? 0)}
+              />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {creditCards.map((account) => (
+                <Card key={account.id} data-account-id={account.id} className={account.archivedAt ? "opacity-60" : ""}>
+                  <CardContent className="p-5">
+                    {renderAccountHeader(account, { showInstitution: true })}
+                    <CreditCardDetails overview={cardOverview(account)} onShowBills={() => setBillsAccount(account)} />
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
 
       <FormDialog

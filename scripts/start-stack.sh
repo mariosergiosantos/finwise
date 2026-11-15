@@ -42,6 +42,78 @@ for arg in "$@"; do
   esac
 done
 
+# Le uma variavel do .env de um servico sem usar `source` (o bash removeria as aspas do JSON
+# das chaves Ed25519). Aceita o valor cru ou entre aspas simples/duplas.
+read_env_var() {
+  local file="$1/.env" name="$2" value
+  [ -f "$file" ] || return 0
+  value="$(grep -m1 "^${name}=" "$file" | cut -d= -f2- | tr -d '\r' || true)"
+  value="${value#\'}"; value="${value%\'}"
+  value="${value#\"}"; value="${value%\"}"
+  printf '%s' "$value"
+}
+
+# Os composes leem <SERVICO>_INTERNAL_JWT_PRIVATE_KEY e INTERNAL_JWT_PUBLIC_KEYS, mas o .env de
+# cada servico guarda INTERNAL_JWT_PRIVATE_KEY sem prefixo. Exporta as prefixadas a partir dos
+# .env, sem sobrescrever o que ja estiver definido no shell. Sem isso os containers caem com
+# "INTERNAL_JWT_PRIVATE_KEY Too small".
+export_internal_keys() {
+  local svc prefix value
+  for svc in auth-service billing-service notification-service ai-service \
+             core-finance-service wealth-service admin-service; do
+    prefix="$(echo "${svc}" | tr 'a-z-' 'A-Z_')_INTERNAL_JWT_PRIVATE_KEY"
+    if [ -z "${!prefix:-}" ]; then
+      value="$(read_env_var "$svc" INTERNAL_JWT_PRIVATE_KEY)"
+      if [ -n "$value" ]; then export "$prefix=$value"; else echo "aviso: $prefix nao definida ($svc/.env sem chave)" >&2; fi
+    fi
+  done
+  if [ -z "${INTERNAL_JWT_PUBLIC_KEYS:-}" ]; then
+    value="$(read_env_var auth-service INTERNAL_JWT_PUBLIC_KEYS)"
+    [ -n "$value" ] && export "INTERNAL_JWT_PUBLIC_KEYS=$value" || echo "aviso: INTERNAL_JWT_PUBLIC_KEYS nao definida" >&2
+  fi
+}
+
+# Depois de reiniciar a VM do Podman (Windows/WSL) o netavark pode deixar regras DNAT antigas,
+# apontando para o IP de um container que nao existe mais (o IP e reaproveitado por outro).
+# A porta publicada passa a responder 000 mesmo com o container saudavel. Remove so as regras
+# cujo destino nao bate com o IP:porta atual do container que publica aquela porta.
+# So age quando ha WSL + maquina Podman; em Linux/Docker nao faz nada. Ver docs/stack-runtime.md.
+clean_stale_dnat() {
+  command -v wsl >/dev/null 2>&1 || return 0
+  local machine="${PODMAN_MACHINE:-}"
+  if [ -z "$machine" ]; then
+    machine="$(podman machine list --format '{{.Name}} {{.Running}}' 2>/dev/null | awk '$2=="true"{print $1; exit}' | tr -d '*')"
+  fi
+  [ -n "$machine" ] || return 0
+
+  # esperado: "<porta-host> <ip>:<porta-container>", uma linha por porta publicada
+  local expected="" name ips line hostport cport ip
+  for name in $(podman ps --format '{{.Names}}'); do
+    ips="$(podman inspect "$name" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}')"
+    while read -r line; do
+      cport="${line%%/*}"; hostport="${line##*:}"
+      [ -n "$cport" ] && [ -n "$hostport" ] || continue
+      for ip in $ips; do expected+="${hostport} ${ip}:${cport}"$'\n'; done
+    done < <(podman port "$name" 2>/dev/null | tr -d '\r')
+  done
+  [ -n "$expected" ] || return 0
+
+  local removed=0 rule dport dest
+  while read -r rule; do
+    dport="$(sed -n 's/.*--dport \([0-9]*\) .*/\1/p' <<<"$rule")"
+    dest="$(sed -n 's/.*--to-destination \([0-9.]*:[0-9]*\).*/\1/p' <<<"$rule")"
+    [ -n "$dport" ] && [ -n "$dest" ] || continue
+    # So mexe em portas que algum container atual publica
+    grep -q "^${dport} " <<<"$expected" || continue
+    grep -qxF "${dport} ${dest}" <<<"$expected" && continue
+    if wsl -d "$machine" -u root -- iptables -t nat -D ${rule#-A } >/dev/null 2>&1; then
+      echo "  DNAT antigo removido: porta $dport -> $dest"
+      removed=$((removed+1))
+    fi
+  done < <(wsl -d "$machine" -u root -- iptables -t nat -S 2>/dev/null | tr -d '\r' | grep -E '^-A NETAVARK-DN-.* -j DNAT ')
+  [ "$removed" -eq 0 ] || echo "  $removed regra(s) DNAT antiga(s) removida(s)."
+}
+
 wait_healthy() {
   local container="$1"
   local timeout="${2:-120}"
@@ -72,6 +144,8 @@ if [ -n "$DOWN" ]; then
   exit 0
 fi
 
+export_internal_keys
+
 echo "== Subindo infra ($INFRA) =="
 podman compose -f "$INFRA" up -d $BUILD
 
@@ -82,6 +156,9 @@ for svc in "${SERVICES[@]}"; do
   echo "== Subindo $svc =="
   podman compose -f "$svc/docker-compose.yml" up -d $BUILD
 done
+
+echo "== Limpando regras DNAT antigas (se houver) =="
+clean_stale_dnat
 
 echo
 echo "Stack no ar:"

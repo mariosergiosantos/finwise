@@ -21,14 +21,39 @@ export interface Investment {
   status: string;
 }
 
-export function useInvestments(page: number = 1, limit: number = 20) {
+export interface InvestmentFilters {
+  /** Trecho do nome do investimento. */
+  search?: string;
+  /** Trecho do nome da instituição. */
+  institution?: string;
+  /** Tipo de alocação (ex.: fixed_income). Vazio = todos. */
+  type?: string;
+  /** Resgatados ficam de fora por padrão; true os traz de volta. */
+  includeRedeemed?: boolean;
+}
+
+function investmentsPath(page: number, limit: number, filters: InvestmentFilters): string {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  const search = filters.search?.trim();
+  const institution = filters.institution?.trim();
+  if (search) params.set("search", search);
+  if (institution) params.set("institution", institution);
+  if (filters.type) params.set("type", filters.type);
+  if (filters.includeRedeemed) params.set("includeRedeemed", "true");
+  return `/investments?${params.toString()}`;
+}
+
+export function useInvestments(page: number = 1, limit: number = 20, filters: InvestmentFilters = {}) {
   const { user } = useAuth();
   const { scope } = useDataScope();
+  const { search, institution, type, includeRedeemed } = filters;
 
   return useQuery({
-    queryKey: ["investments", user?.id, scope, page, limit],
+    queryKey: ["investments", user?.id, scope, page, limit, search, institution, type, includeRedeemed],
     queryFn: async () => {
-      const response = await api.get<{ data: Investment[], meta: { page: number, limit: number, total: number } }>(withScope(`/investments?page=${page}&limit=${limit}`, scope));
+      const response = await api.get<{ data: Investment[], meta: { page: number, limit: number, total: number } }>(
+        withScope(investmentsPath(page, limit, { search, institution, type, includeRedeemed }), scope),
+      );
       return response;
     },
     enabled: !!user,

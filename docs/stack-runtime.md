@@ -246,3 +246,6 @@ em `/root/.ccr/ca-bundle.crt`.
   ```
   Se houver duas regras `DNAT` para a mesma porta, remova a antiga (a primeira aponta para o IP
   errado) com `iptables -t nat -D <cadeia> <mesma regra>`. Recriar so o container nao resolve.
+  O `scripts/start-stack.sh` ja faz essa limpeza ao final de cada subida (`clean_stale_dnat`, so no
+  Windows/WSL) e tambem exporta as `<SERVICO>_INTERNAL_JWT_PRIVATE_KEY` e o `INTERNAL_JWT_PUBLIC_KEYS`
+  a partir dos `.env` de cada servico (`export_internal_keys`), sem sobrescrever o que ja estiver no shell.

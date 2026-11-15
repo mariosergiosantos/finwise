@@ -15,9 +15,25 @@ const investmentTypeSchema = z.enum([
 const investmentStatusSchema = z.enum(['active', 'redeemed', 'matured']);
 const rateTypeSchema = z.enum(['prefixado', 'posfixado', 'hibrido']);
 
+// Texto de busca opcional: sem espacos nas pontas e, se ficar vazio, e ignorado.
+const optionalSearchSchema = z
+  .string()
+  .trim()
+  .max(100)
+  .transform((value) => (value === '' ? undefined : value))
+  .optional();
+
 export const listInvestmentsSchema = paginationSchema.extend({
-  type: investmentTypeSchema.optional(),
-  status: investmentStatusSchema.optional(),
+  type: investmentTypeSchema.optional().describe('Tipo de alocacao'),
+  status: investmentStatusSchema.optional().describe('Status explicito; vence includeRedeemed'),
+  // Aceita tambem boolean: o Fastify ja parseia a query com este schema e o controller
+  // parseia de novo, entao o schema precisa ser idempotente.
+  includeRedeemed: z
+    .union([z.boolean(), z.enum(['true', 'false']).transform((value) => value === 'true')])
+    .default(false)
+    .describe('Inclui investimentos resgatados; por padrao ficam de fora'),
+  search: optionalSearchSchema.describe('Filtra pelo nome (contem, sem diferenciar maiusculas)'),
+  institution: optionalSearchSchema.describe('Filtra pela instituicao (contem, sem diferenciar maiusculas)'),
   scope: scopeParamSchema,
 });
 

@@ -12,6 +12,7 @@ jest.mock('../../lib/prisma', () => ({
 }));
 
 import { prisma } from '../../lib/prisma';
+import { listInvestmentsSchema } from './investment.schema';
 import { InvestmentService } from './investment.service';
 
 const prismaMock = prisma as any;
@@ -20,6 +21,83 @@ const service = new InvestmentService();
 describe('InvestmentService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  describe('list: filtros', () => {
+    const base = { page: 1, limit: 10, includeRedeemed: false };
+
+    beforeEach(() => {
+      prismaMock.investment.findMany.mockResolvedValue([]);
+      prismaMock.investment.count.mockResolvedValue(0);
+    });
+
+    const lastWhere = () => prismaMock.investment.findMany.mock.calls[0][0].where;
+
+    it('oculta resgatados por padrao', async () => {
+      await service.list('user-1', base);
+
+      expect(lastWhere()).toEqual({ userId: 'user-1', status: { not: 'redeemed' } });
+    });
+
+    it('inclui resgatados quando includeRedeemed=true', async () => {
+      await service.list('user-1', { ...base, includeRedeemed: true });
+
+      expect(lastWhere()).toEqual({ userId: 'user-1' });
+    });
+
+    it('status explicito vence includeRedeemed (permite listar so resgatados)', async () => {
+      await service.list('user-1', { ...base, status: 'redeemed' });
+
+      expect(lastWhere()).toEqual({ userId: 'user-1', status: 'redeemed' });
+    });
+
+    it('filtra por nome e instituicao sem diferenciar maiusculas', async () => {
+      await service.list('user-1', { ...base, search: 'tesouro', institution: 'xp' });
+
+      expect(lastWhere()).toEqual({
+        userId: 'user-1',
+        status: { not: 'redeemed' },
+        name: { contains: 'tesouro', mode: 'insensitive' },
+        institution: { contains: 'xp', mode: 'insensitive' },
+      });
+    });
+
+    it('combina tipo de alocacao com os demais filtros', async () => {
+      await service.list('user-1', { ...base, type: 'crypto', includeRedeemed: true });
+
+      expect(lastWhere()).toEqual({ userId: 'user-1', type: 'crypto' });
+    });
+  });
+
+  describe('listInvestmentsSchema', () => {
+    it('includeRedeemed: "false" vira false e "true" vira true', () => {
+      expect(listInvestmentsSchema.parse({ includeRedeemed: 'false' }).includeRedeemed).toBe(false);
+      expect(listInvestmentsSchema.parse({ includeRedeemed: 'true' }).includeRedeemed).toBe(true);
+      expect(listInvestmentsSchema.parse({}).includeRedeemed).toBe(false);
+    });
+
+    it('aplica trim e descarta busca vazia', () => {
+      const parsed = listInvestmentsSchema.parse({ search: '  xp  ', institution: '   ' });
+
+      expect(parsed.search).toBe('xp');
+      expect(parsed.institution).toBeUndefined();
+    });
+
+    it('e idempotente: o Fastify ja parseia a query e o controller parseia de novo', () => {
+      const once = listInvestmentsSchema.parse({ includeRedeemed: 'true', search: ' xp ', type: 'funds' });
+
+      expect(listInvestmentsSchema.parse(once)).toEqual(once);
+      expect(listInvestmentsSchema.parse(listInvestmentsSchema.parse({}))).toEqual(listInvestmentsSchema.parse({}));
+    });
+
+    it('rejeita tipo de alocacao e status fora do dominio', () => {
+      expect(() => listInvestmentsSchema.parse({ type: 'imoveis' })).toThrow();
+      expect(() => listInvestmentsSchema.parse({ status: 'cancelado' })).toThrow();
+    });
+
+    it('rejeita includeRedeemed invalido', () => {
+      expect(() => listInvestmentsSchema.parse({ includeRedeemed: 'talvez' })).toThrow();
+    });
   });
 
   it('should list investments with pagination metadata', async () => {
@@ -47,6 +125,7 @@ describe('InvestmentService', () => {
       limit: 10,
       type: 'fixed_income',
       status: 'active',
+      includeRedeemed: false,
     });
 
     expect(prismaMock.investment.findMany).toHaveBeenCalledWith(

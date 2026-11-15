@@ -25,6 +25,9 @@ services:
       # Achado I5 (pentest 2026-09-26): chave Ed25519 propria deste servico. Gere com
       # `node scripts/generate-internal-keys.mjs` na raiz do repo.
       INTERNAL_JWT_PRIVATE_KEY: ${WEALTH_SERVICE_INTERNAL_JWT_PRIVATE_KEY}
+      # Mapa servico -> JWK publica dos emissores confiados. Sem ele o wealth rejeita todo
+      # token interno (ex.: core-finance enviando posicoes do Open Finance) com 401.
+      INTERNAL_JWT_PUBLIC_KEYS: ${INTERNAL_JWT_PUBLIC_KEYS}
       BILLING_SERVICE_URL: http://host.docker.internal:3003
     extra_hosts:
       - "host.docker.internal:host-gateway"

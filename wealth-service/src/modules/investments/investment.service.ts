@@ -74,12 +74,15 @@ export class InvestmentService {
     userIdOrScope: string | DataScope,
     filters: ListInvestmentsFilters,
   ): Promise<{ data: MappedInvestment[]; meta: { page: number; limit: number; total: number } }> {
-    const { page, limit, type, status } = filters;
+    const { page, limit, type, status, includeRedeemed, search, institution } = filters;
     const skip = (page - 1) * limit;
 
     const where: Record<string, unknown> = { ...ownedScopeWhere(asScope(userIdOrScope)) };
     if (type) where.type = type;
     if (status) where.status = status;
+    else if (!includeRedeemed) where.status = { not: 'redeemed' };
+    if (search) where.name = { contains: search, mode: 'insensitive' };
+    if (institution) where.institution = { contains: institution, mode: 'insensitive' };
 
     const [data, total] = await Promise.all([
       prisma.investment.findMany({

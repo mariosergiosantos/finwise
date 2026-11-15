@@ -31,8 +31,8 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import { Plus, Trash2, Building2, Pencil } from "lucide-react";
-import { useState } from "react";
+import { Plus, Trash2, Building2, Pencil, Search, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { InstitutionNameInput } from "@/components/institutions/InstitutionNameInput";
 import { useAuth } from "@/hooks/useAuth";
 import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary, type Investment } from "@/hooks/useInvestments";
@@ -41,6 +41,7 @@ import { parseCurrencyInput } from "@/lib/utils";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
 import { BreakdownDonut } from "@/components/data/BreakdownDonut";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { isUpgradeRequiredError } from "@/lib/plan-gate";
@@ -73,7 +74,34 @@ export default function Investments() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
 
-  const { data: investmentsResponse, isLoading, error: investmentsError } = useInvestments(page, limit);
+  // Filtros da lista. Resgatados ficam ocultos até o usuário pedir; texto só consulta após uma pausa.
+  const [searchInput, setSearchInput] = useState("");
+  const [institutionInput, setInstitutionInput] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [includeRedeemed, setIncludeRedeemed] = useState(false);
+  const debouncedSearch = useDebouncedValue(searchInput.trim());
+  const debouncedInstitution = useDebouncedValue(institutionInput.trim());
+  // Campo esvaziado (ou "Limpar filtros") vale na hora; só a digitação espera a pausa.
+  const search = searchInput.trim() === "" ? "" : debouncedSearch;
+  const institutionFilter = institutionInput.trim() === "" ? "" : debouncedInstitution;
+
+  // Filtro novo pode deixar a página atual vazia: sempre recomeça da primeira.
+  useEffect(() => { setPage(1); }, [search, institutionFilter, typeFilter, includeRedeemed]);
+
+  const { data: investmentsResponse, isLoading, error: investmentsError } = useInvestments(page, limit, {
+    search,
+    institution: institutionFilter,
+    type: typeFilter,
+    includeRedeemed,
+  });
+  const hasNarrowingFilter = Boolean(searchInput || institutionInput || typeFilter);
+  const hasActiveFilter = hasNarrowingFilter || includeRedeemed;
+  const clearFilters = () => {
+    setSearchInput("");
+    setInstitutionInput("");
+    setTypeFilter("");
+    setIncludeRedeemed(false);
+  };
   const { data: summary, isLoading: summaryLoading, error: summaryError } = useInvestmentsSummary();
   const createInvestment = useCreateInvestment();
   const updateInvestment = useUpdateInvestment();
@@ -276,6 +304,51 @@ export default function Investments() {
             </div>
           </CardHeader>
           <CardContent>
+            <div className="grid gap-3 pb-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_14rem]">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input
+                  aria-label="Buscar por nome"
+                  placeholder="Buscar por nome"
+                  className="pl-9"
+                  value={searchInput}
+                  onChange={e => setSearchInput(e.target.value)}
+                  maxLength={100}
+                />
+              </div>
+              <div className="relative">
+                <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input
+                  aria-label="Filtrar por instituição"
+                  placeholder="Instituição"
+                  className="pl-9"
+                  value={institutionInput}
+                  onChange={e => setInstitutionInput(e.target.value)}
+                  maxLength={100}
+                />
+              </div>
+              <Select value={typeFilter || "all"} onValueChange={v => setTypeFilter(v === "all" ? "" : v)} aria-label="Tipo de alocação">
+                <SelectTrigger aria-label="Tipo de alocação"><SelectValue placeholder="Tipo de alocação" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos os tipos</SelectItem>
+                  {investmentTypes.map(t => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
+              <div className="flex items-center gap-2">
+                <Switch id="show-redeemed" checked={includeRedeemed} onCheckedChange={setIncludeRedeemed} />
+                <Label htmlFor="show-redeemed" className="text-sm font-normal">Mostrar resgatados</Label>
+              </div>
+              {hasActiveFilter && (
+                <Button variant="ghost" size="sm" onClick={clearFilters} className="gap-1">
+                  <X className="h-3 w-3" /> Limpar filtros
+                </Button>
+              )}
+            </div>
+
             {loading ? (
               <div className="space-y-4">
                 {[1, 2, 3].map(i => (
@@ -283,11 +356,19 @@ export default function Investments() {
                 ))}
               </div>
             ) : !investments || investments.length === 0 ? (
-              <EmptyState
-                title="Nenhum investimento cadastrado"
-                description="Cadastre seus investimentos para acompanhar rendimento e alocação."
-                action={<Button onClick={() => setShowNew(true)}>Adicionar primeiro investimento</Button>}
-              />
+              hasNarrowingFilter ? (
+                <EmptyState
+                  title="Nenhum investimento encontrado"
+                  description="Nenhum investimento corresponde aos filtros. Ajuste a busca ou limpe os filtros."
+                  action={<Button variant="outline" onClick={clearFilters}>Limpar filtros</Button>}
+                />
+              ) : (
+                <EmptyState
+                  title="Nenhum investimento cadastrado"
+                  description="Cadastre seus investimentos para acompanhar rendimento e alocação. Investimentos resgatados ficam ocultos; ligue “Mostrar resgatados” para vê-los."
+                  action={<Button onClick={() => setShowNew(true)}>Adicionar primeiro investimento</Button>}
+                />
+              )
             ) : (
               <div className="divide-y">
                 {investments.map((inv) => {

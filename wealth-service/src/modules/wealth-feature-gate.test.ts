@@ -83,3 +83,42 @@ describe.each(['/investments', '/financings', '/institutions'])('gate de patrimo
     expect(hasFeatureAccess).not.toHaveBeenCalled();
   });
 });
+
+describe('GET /investments: filtros de listagem via HTTP', () => {
+  beforeEach(() => hasFeatureAccess.mockResolvedValue(true));
+
+  const get = (query: string) =>
+    app.inject({ method: 'GET', url: `/investments${query}`, headers: { authorization: `Bearer ${token}` } });
+  const lastWhere = () => prismaMock.investment.findMany.mock.calls.at(-1)[0].where;
+
+  it('sem query oculta resgatados', async () => {
+    const res = await get('');
+
+    expect(res.statusCode).toBe(200);
+    expect(lastWhere()).toMatchObject({ status: { not: 'redeemed' } });
+  });
+
+  it('includeRedeemed=true traz os resgatados', async () => {
+    const res = await get('?includeRedeemed=true');
+
+    expect(res.statusCode).toBe(200);
+    expect(lastWhere()).not.toHaveProperty('status');
+  });
+
+  it('aplica nome, instituicao e tipo juntos', async () => {
+    const res = await get('?search=tesouro&institution=xp&type=fixed_income');
+
+    expect(res.statusCode).toBe(200);
+    expect(lastWhere()).toMatchObject({
+      type: 'fixed_income',
+      name: { contains: 'tesouro', mode: 'insensitive' },
+      institution: { contains: 'xp', mode: 'insensitive' },
+    });
+  });
+
+  it('responde 400 para tipo invalido', async () => {
+    const res = await get('?type=imoveis');
+
+    expect(res.statusCode).toBe(400);
+  });
+});

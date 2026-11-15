@@ -41,7 +41,8 @@ describe('Visão familiar no wealth-service', () => {
     await InvestmentController.summary({ query: { scope: 'family' }, user: { sub: 'me' } } as any, createReply() as any);
 
     expect(resolveDataScope).toHaveBeenCalledWith('me', 'family');
-    expect(prismaMock.investment.findMany.mock.calls[0][0].where).toEqual(familyWhere);
+    // Resgatados ficam ocultos por padrao; o escopo familiar continua vindo do resolveDataScope.
+    expect(prismaMock.investment.findMany.mock.calls[0][0].where).toEqual({ ...familyWhere, status: { not: 'redeemed' } });
     expect(prismaMock.investment.findMany.mock.calls[1][0].where).toEqual({ ...familyWhere, status: 'active' });
   });
 

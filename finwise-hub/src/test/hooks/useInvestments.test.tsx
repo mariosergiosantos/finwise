@@ -57,6 +57,54 @@ describe("useInvestments", () => {
     expect(vi.mocked(api.get)).toHaveBeenCalledWith("/investments?page=1&limit=20");
   });
 
+  it("envia os filtros na query, omitindo os vazios", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 2, limit: 10, total: 0 } });
+
+    const { result } = renderHook(
+      () =>
+        useInvestments(2, 10, {
+          search: "tesouro",
+          institution: "XP Investimentos",
+          type: "fixed_income",
+          includeRedeemed: true,
+        }),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith(
+      "/investments?page=2&limit=10&search=tesouro&institution=XP+Investimentos&type=fixed_income&includeRedeemed=true",
+    );
+  });
+
+  it("nao envia includeRedeemed quando falso nem filtros em branco", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
+
+    const { result } = renderHook(
+      () => useInvestments(1, 20, { search: "", institution: "", type: "", includeRedeemed: false }),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/investments?page=1&limit=20");
+  });
+
+  it("refaz a busca quando um filtro muda", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
+
+    const { result, rerender } = renderHook(
+      ({ search }: { search: string }) => useInvestments(1, 20, { search }),
+      { wrapper: createWrapper(), initialProps: { search: "a" } },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    rerender({ search: "b" });
+
+    await waitFor(() =>
+      expect(vi.mocked(api.get)).toHaveBeenLastCalledWith("/investments?page=1&limit=20&search=b"),
+    );
+  });
+
   it("is disabled when user is null", () => {
     vi.mocked(useAuth).mockReturnValue({
       user: null,

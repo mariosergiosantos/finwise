@@ -293,10 +293,17 @@ describe("api.download", () => {
 
     expect(file.blob).toBe(blob);
     expect(file.filename).toBe("finwise-transacoes-2026-11-14.csv");
+    expect(file.truncated).toBe(false);
     expect(global.fetch).toHaveBeenCalledWith(
       expect.stringContaining("/transactions/export?month=5"),
       expect.objectContaining({ method: "GET", headers: expect.objectContaining({ Authorization: "Bearer test-token" }) }),
     );
+  });
+
+  it("marca truncated quando o servidor avisa que cortou o arquivo", async () => {
+    global.fetch = mockBlobFetch(200, { "X-Export-Truncated": "true" }, new Blob(["x"]));
+
+    expect((await api.download("/x")).truncated).toBe(true);
   });
 
   it("filename é null quando o servidor não informa", async () => {

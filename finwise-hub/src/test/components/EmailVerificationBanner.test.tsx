@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
@@ -66,13 +66,50 @@ describe("EmailVerificationBanner", () => {
     expect(screen.getByRole("button", { name: "Confirmar" })).toBeDisabled();
   });
 
-  it("confirma com o código de 6 dígitos, atualiza o usuário e fecha o diálogo", async () => {
+  /** Responde por rota: o diálogo pede um código ao abrir (send) e depois confirma (confirm). */
+  function routes(handlers: { send?: () => Promise<unknown>; confirm?: () => Promise<unknown> }) {
+    vi.mocked(api.post).mockImplementation(async (path: string) => {
+      if (path.endsWith("/send")) return (handlers.send ?? (() => Promise.resolve({ message: "ok", resendAvailableIn: 60 })))();
+      return (handlers.confirm ?? (() => Promise.resolve({ message: "E-mail confirmado.", emailVerified: true })))();
+    });
+  }
+
+  async function openDialog() {
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar e-mail" }));
+    return screen.findByLabelText("Código");
+  }
+
+  it("ao abrir o diálogo já pede o código (contas antigas não tinham nenhum) e trava o reenvio por 60 s", async () => {
     asUser(false);
-    vi.mocked(api.post).mockResolvedValueOnce({ message: "E-mail confirmado.", emailVerified: true });
+    routes({});
     renderBanner();
 
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar e-mail" }));
-    await userEvent.type(await screen.findByLabelText("Código"), "123456");
+    await openDialog();
+
+    expect(api.post).toHaveBeenCalledWith("/auth/email-verification/send", {});
+    expect(await screen.findByRole("button", { name: /enviar novo código em 1:00/i })).toBeDisabled();
+    expect(toastSuccess).toHaveBeenCalledWith("Enviamos um código para o seu e-mail.");
+  });
+
+  it("fechar e abrir de novo não pede outro código (o anterior deixaria de valer)", async () => {
+    asUser(false);
+    routes({});
+    renderBanner();
+
+    await openDialog();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await openDialog();
+
+    expect(vi.mocked(api.post).mock.calls.filter(([path]) => String(path).endsWith("/send"))).toHaveLength(1);
+  });
+
+  it("confirma com o código de 6 dígitos, atualiza o usuário e fecha o diálogo", async () => {
+    asUser(false);
+    routes({});
+    renderBanner();
+
+    await userEvent.type(await openDialog(), "123456");
     await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
 
     expect(api.post).toHaveBeenCalledWith("/auth/email-verification/confirm", { code: "123456" });
@@ -83,11 +120,10 @@ describe("EmailVerificationBanner", () => {
 
   it("mostra o erro e limpa o campo quando o código é inválido", async () => {
     asUser(false);
-    vi.mocked(api.post).mockRejectedValueOnce(new ApiError("Codigo invalido ou expirado.", 400, null));
+    routes({ confirm: () => Promise.reject(new ApiError("Código inválido ou expirado.", 400, null)) });
     renderBanner();
 
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar e-mail" }));
-    const input = await screen.findByLabelText("Código");
+    const input = await openDialog();
     await userEvent.type(input, "000000");
     await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
 
@@ -96,26 +132,25 @@ describe("EmailVerificationBanner", () => {
     expect(refreshUser).not.toHaveBeenCalled();
   });
 
-  it("pede um novo código e trava o reenvio por 60 s", async () => {
+  it("depois da espera, 'Enviar novo código' pede outro e trava de novo", async () => {
     asUser(false);
-    vi.mocked(api.post).mockResolvedValueOnce({ message: "ok", resendAvailableIn: 60 });
+    let calls = 0;
+    routes({ send: async () => ({ message: "ok", resendAvailableIn: calls++ === 0 ? 0 : 60 }) });
     renderBanner();
 
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar e-mail" }));
+    await openDialog();
     await userEvent.click(await screen.findByRole("button", { name: "Enviar novo código" }));
 
-    expect(api.post).toHaveBeenCalledWith("/auth/email-verification/send", {});
     expect(await screen.findByRole("button", { name: /enviar novo código em 1:00/i })).toBeDisabled();
-    expect(toastSuccess).toHaveBeenCalledWith("Enviamos um código para o seu e-mail.");
+    expect(vi.mocked(api.post).mock.calls.filter(([path]) => String(path).endsWith("/send"))).toHaveLength(2);
   });
 
-  it("respeita o intervalo informado pelo backend (um código acabou de sair)", async () => {
+  it("respeita o intervalo informado pelo backend (um código acabou de sair), sem alarme", async () => {
     asUser(false);
-    vi.mocked(api.post).mockRejectedValueOnce(new ApiError("Aguarde", 429, { reason: "cooldown", retryAfter: 40 }));
+    routes({ send: () => Promise.reject(new ApiError("Aguarde", 429, { reason: "cooldown", retryAfter: 40 })) });
     renderBanner();
 
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar e-mail" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Enviar novo código" }));
+    await openDialog();
 
     expect(await screen.findByRole("button", { name: /enviar novo código em 0:40/i })).toBeDisabled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -123,22 +158,20 @@ describe("EmailVerificationBanner", () => {
 
   it("explica o limite de 5 códigos por hora", async () => {
     asUser(false);
-    vi.mocked(api.post).mockRejectedValueOnce(new ApiError("Limite", 429, { reason: "hourly_limit", retryAfter: 1500 }));
+    routes({ send: () => Promise.reject(new ApiError("Limite", 429, { reason: "hourly_limit", retryAfter: 1500 })) });
     renderBanner();
 
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar e-mail" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Enviar novo código" }));
+    await openDialog();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Limite de 5 códigos por hora atingido. Tente novamente em 25 min.");
   });
 
-  it("avisa quando o envio falha por outro motivo", async () => {
+  it("avisa quando o envio falha por outro motivo e deixa tentar de novo", async () => {
     asUser(false);
-    vi.mocked(api.post).mockRejectedValueOnce(new Error("boom"));
+    routes({ send: () => Promise.reject(new Error("boom")) });
     renderBanner();
 
-    await userEvent.click(screen.getByRole("button", { name: "Confirmar e-mail" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Enviar novo código" }));
+    await openDialog();
 
     await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
     expect(screen.getByRole("button", { name: "Enviar novo código" })).toBeEnabled();

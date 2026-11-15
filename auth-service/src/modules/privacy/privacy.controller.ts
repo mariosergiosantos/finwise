@@ -25,7 +25,7 @@ export class PrivacyController {
 
     if (isRateLimited) {
       return reply.status(429).send({
-        message: 'Voce ja solicitou uma exportacao nas ultimas 24 horas. Tente novamente mais tarde.',
+        message: 'Você já solicitou uma exportação nas últimas 24 horas. Tente novamente mais tarde.',
       });
     }
 
@@ -59,11 +59,11 @@ export class PrivacyController {
     const result = await privacyService.getExportForDownload(id, userId);
 
     if ('notFound' in result) {
-      return reply.status(404).send({ message: 'Exportacao nao encontrada.' });
+      return reply.status(404).send({ message: 'Exportação não encontrada.' });
     }
 
     if ('notReady' in result) {
-      return reply.status(409).send({ message: 'Exportacao ainda nao esta pronta.' });
+      return reply.status(409).send({ message: 'A exportação ainda não está pronta.' });
     }
 
     if ('expired' in result) {
@@ -71,7 +71,7 @@ export class PrivacyController {
     }
 
     if ('fileNotFound' in result) {
-      return reply.status(404).send({ message: 'Arquivo de exportacao nao encontrado.' });
+      return reply.status(404).send({ message: 'Arquivo de exportação não encontrado.' });
     }
 
     reply.header('Content-Disposition', `attachment; filename="${result.fileName}"`);

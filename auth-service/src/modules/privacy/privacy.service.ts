@@ -324,7 +324,7 @@ export class PrivacyService {
     } catch (error) {
       logger.error({ userId, error: error instanceof Error ? error.message : String(error) }, 'Falha ao cancelar a assinatura ao excluir a conta');
       throw Object.assign(
-        new Error('Nao foi possivel cancelar a sua assinatura agora, entao a conta nao foi excluida. Tente novamente em instantes.'),
+        new Error('Não foi possível cancelar a sua assinatura agora, então a conta não foi excluída. Tente novamente em instantes.'),
         { statusCode: 503 },
       );
     }

@@ -89,7 +89,7 @@ describe("useTransactions", () => {
 describe("useExportTransactions", () => {
   it("baixa /transactions/export com os mesmos filtros da lista e devolve o arquivo", async () => {
     const blob = new Blob(["a;b"]);
-    vi.mocked(api.download).mockResolvedValue({ blob, filename: "extrato.csv" });
+    vi.mocked(api.download).mockResolvedValue({ blob, filename: "extrato.csv", truncated: false });
     const { result } = renderHook(() => useExportTransactions(), { wrapper: createWrapper() });
 
     const file = await result.current.mutateAsync({
@@ -100,11 +100,11 @@ describe("useExportTransactions", () => {
     expect(api.download).toHaveBeenCalledWith(
       "/transactions/export?month=5&year=2026&category_id=cat-1&type=expense&search=mercado&sub_category_id=sub-1&account_id=acc-1&needs_review=true",
     );
-    expect(file).toEqual({ blob, filename: "extrato.csv" });
+    expect(file).toEqual({ blob, filename: "extrato.csv", truncated: false });
   });
 
   it("omite filtros 'all'/vazios e usa um nome padrão quando o servidor não informa", async () => {
-    vi.mocked(api.download).mockResolvedValue({ blob: new Blob([]), filename: null });
+    vi.mocked(api.download).mockResolvedValue({ blob: new Blob([]), filename: null, truncated: false });
     const { result } = renderHook(() => useExportTransactions(), { wrapper: createWrapper() });
 
     const file = await result.current.mutateAsync({

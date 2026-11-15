@@ -58,9 +58,11 @@ export function DeleteAccountDialog() {
         <AlertDialogHeader>
           <AlertDialogTitle>Excluir conta permanentemente</AlertDialogTitle>
           <AlertDialogDescription>
-            Esta ação é <strong>irreversível</strong>. Suas informações de perfil, transações, orçamentos,
-            financiamentos, investimentos e arquivos importados serão excluídos ou anonimizados, observados
-            os prazos legais de retenção aplicáveis. Você será desconectado imediatamente.
+            Esta ação é <strong>irreversível</strong>. Você será desconectado agora e, se tiver uma
+            assinatura paga, ela será <strong>cancelada</strong> (se não for possível cancelar, a conta
+            não é excluída e você é avisado). Seu perfil, transações, orçamentos, financiamentos,
+            investimentos e arquivos importados são apagados definitivamente em <strong>30 dias</strong>,
+            exceto os registros que a lei exige guardar, como os de cobrança.
           </AlertDialogDescription>
         </AlertDialogHeader>
 

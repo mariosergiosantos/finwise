@@ -18,10 +18,13 @@ export class TransactionController {
     const filters = listTransactionsSchema.parse(request.query);
     const { sub: userId } = request.user as { sub: string };
     const scope = await resolveDataScope(userId, filters.scope);
-    const csv = buildTransactionsCsv(await transactionService.exportRows(scope, filters));
+    const { rows, truncated } = await transactionService.exportRows(scope, filters);
+    const csv = buildTransactionsCsv(rows);
     const today = new Date().toISOString().slice(0, 10);
 
     return reply
+      // Passou do teto: o app avisa que o arquivo esta incompleto e sugere filtrar por periodo.
+      .header('X-Export-Truncated', truncated ? 'true' : 'false')
       .header('Content-Type', 'text/csv; charset=utf-8')
       .header('Content-Disposition', `attachment; filename="finwise-transacoes-${today}.csv"`)
       .header('Cache-Control', 'no-store')

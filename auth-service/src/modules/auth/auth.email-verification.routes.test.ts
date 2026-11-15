@@ -93,7 +93,7 @@ describe('POST /auth/email-verification/send', () => {
     const res = await app.inject({ method: 'POST', url: '/auth/email-verification/send', headers: authHeader() });
 
     expect(res.statusCode).toBe(429);
-    expect(res.json().message).toContain('5 codigos por hora');
+    expect(res.json().message).toContain('5 códigos por hora');
   });
 
   it('responde 503 quando o Redis esta indisponivel', async () => {
@@ -146,7 +146,7 @@ describe('POST /auth/email-verification/confirm', () => {
     const res = await app.inject({ method: 'POST', url: '/auth/email-verification/confirm', headers: authHeader(), payload: { code: '000000' } });
 
     expect(res.statusCode).toBe(400);
-    expect(res.json().message).toContain('invalido ou expirado');
+    expect(res.json().message).toContain('inválido ou expirado');
     expect(prisma.user.update).not.toHaveBeenCalled();
   });
 

@@ -51,3 +51,17 @@ export function compareWithPrevious(current: number, previous: number, previousM
 
   return `${change > 0 ? "+" : "−"}${rounded}% em relação a ${name}`;
 }
+
+/** Primeiro ano oferecido nos seletores: o app não tem dados anteriores ao lançamento. */
+export const FIRST_SELECTABLE_YEAR = 2024;
+
+/**
+ * Anos do seletor: do primeiro ano do produto até o atual, do mais recente para o mais antigo.
+ * Antes a lista era fixa em 2024–2026, e em janeiro de 2027 ninguém conseguiria escolher o ano
+ * corrente.
+ */
+export function yearOptions(now: Date = new Date()): number[] {
+  const current = now.getFullYear();
+  const first = Math.min(FIRST_SELECTABLE_YEAR, current);
+  return Array.from({ length: current - first + 1 }, (_, index) => current - index);
+}

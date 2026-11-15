@@ -252,7 +252,7 @@ describe('AuthController.forgotPassword', () => {
 
     expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({
       reason: 'hourly_limit',
-      message: expect.stringContaining('5 codigos por hora'),
+      message: expect.stringContaining('5 códigos por hora'),
     }));
   });
 
@@ -286,7 +286,7 @@ describe('AuthController.resetPassword', () => {
     await AuthController.resetPassword(createRequest({ body }) as any, reply as any);
 
     expect(reply.status).toHaveBeenCalledWith(400);
-    expect(reply.send).toHaveBeenCalledWith({ message: 'Codigo invalido ou expirado.' });
+    expect(reply.send).toHaveBeenCalledWith({ message: 'Código inválido ou expirado.' });
   });
 
   it('responde 503 quando o Redis esta indisponivel', async () => {

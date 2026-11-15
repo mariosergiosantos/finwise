@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import { usePlanUsage } from "@/hooks/usePlanUsage";
+import { useAuth } from "@/hooks/useAuth";
 import type { UsageStatus } from "@/lib/plan-usage";
 
 const BAR_CLASS: Record<UsageStatus, string> = {
@@ -60,14 +61,18 @@ export function PlanUsageMeter({ className }: { className?: string }) {
  */
 export function TransactionsLimitHint() {
   const { rows } = usePlanUsage();
+  const { user } = useAuth();
   const row = rows.find((item) => item.featureKey === "transactions_per_month");
   if (!row || row.status === "ok") return null;
+
+  // O texto nao assume o plano: quem tem limite numerico pode estar no Gratuito ou em outro.
+  const planName = user?.currentPlan?.planName ?? "Gratuito";
 
   return (
     <p role="status" className="text-sm text-muted-foreground">
       {row.status === "full"
-        ? `Você usou as ${row.limit} transações deste mês do plano Gratuito. `
-        : `Você usou ${row.used} das ${row.limit} transações deste mês do plano Gratuito. `}
+        ? `Você usou as ${row.limit} transações deste mês do plano ${planName}. `
+        : `Você usou ${row.used} das ${row.limit} transações deste mês do plano ${planName}. `}
       <Link to="/settings?tab=plan" className="text-primary underline">
         Ver planos
       </Link>

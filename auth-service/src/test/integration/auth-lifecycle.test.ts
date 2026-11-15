@@ -107,7 +107,7 @@ describe('Jornada: cadastro e login', () => {
       payload: { email: user.email, password: 'outra-123', currency: 'BRL', termsAcceptedAt: new Date().toISOString() },
     });
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toMatchObject({ message: 'User already exists.' });
+    expect(res.json()).toMatchObject({ message: 'Já existe uma conta com este e-mail.' });
   });
 
   it('faz login com sucesso e retorna token — refresh via cookie', async () => {
@@ -135,7 +135,7 @@ describe('Jornada: cadastro e login', () => {
       payload: { email: user.email, password: 'errada' },
     });
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toMatchObject({ message: 'Invalid credentials.' });
+    expect(res.json()).toMatchObject({ message: 'E-mail ou senha incorretos.' });
   });
 });
 

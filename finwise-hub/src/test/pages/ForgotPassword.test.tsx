@@ -168,7 +168,7 @@ describe("ForgotPassword page", () => {
   it("shows the backend error for an invalid or expired code", async () => {
     vi.mocked(api.post)
       .mockResolvedValueOnce({ message: "ok", resendAvailableIn: 60 })
-      .mockRejectedValueOnce(new ApiError("Codigo invalido ou expirado.", 400, {}));
+      .mockRejectedValueOnce(new ApiError("Código inválido ou expirado.", 400, {}));
     renderPage();
 
     await requestCode();
@@ -176,7 +176,7 @@ describe("ForgotPassword page", () => {
     await userEvent.click(screen.getByRole("button", { name: /^redefinir senha$/i }));
 
     await waitFor(() =>
-      expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ description: "Codigo invalido ou expirado." })),
+      expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ description: "Código inválido ou expirado." })),
     );
     expect(mockNavigate).not.toHaveBeenCalled();
   });

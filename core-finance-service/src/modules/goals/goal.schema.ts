@@ -38,4 +38,7 @@ export const createGoalContributionSchema = z.object({
   amount: z.number().positive(),
   note: z.string().optional().nullable(),
   contributedAt: z.coerce.date().optional(),
+  // Conta de onde saiu o dinheiro. Opcional: sem ela o aporte so soma no progresso da meta (dinheiro
+  // que ja estava guardado). Com ela, o aporte tambem move o saldo das contas.
+  fromAccountId: z.string().uuid().optional().nullable(),
 });

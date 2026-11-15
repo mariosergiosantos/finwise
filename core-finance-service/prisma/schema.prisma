@@ -283,6 +283,9 @@ model Transaction {
   // Transferencia entre contas proprias: as duas pontas (saida e entrada) compartilham este id.
   // Ficam fora dos totais (excludedFromTotals) mas movem o saldo das contas.
   transferGroupId    String?        @db.Uuid @map("transfer_group_id")
+  // Aporte em meta que moveu dinheiro de uma conta: as transacoes geradas apontam para ele.
+  // SetNull: excluir a meta nao apaga o movimento de conta que de fato aconteceu.
+  goalContributionId String?        @db.Uuid @map("goal_contribution_id")
 
   // Ocorrencia gerada por um lancamento fixo ou parcelado. A regra apagada nao leva as
   // transacoes ja geradas (SetNull); o par (regra, data) e unico: gerar duas vezes e impossivel.
@@ -299,6 +302,7 @@ model Transaction {
   category     Category?     @relation("TransactionCategory", fields: [categoryId], references: [id], onDelete: SetNull)
   subCategory  Category?     @relation("TransactionSubCategory", fields: [subCategoryId], references: [id], onDelete: SetNull)
   account      Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  goalContribution GoalContribution? @relation(fields: [goalContributionId], references: [id], onDelete: SetNull)
 
   @@index([userId, transactionDate(sort: Desc)])
   @@index([userId, billingDate(sort: Desc)])
@@ -306,6 +310,7 @@ model Transaction {
   @@index([userId, subCategoryId])
   @@index([userId, merchantKey])
   @@index([transferGroupId])
+  @@index([goalContributionId])
   @@unique([recurringTransactionId, transactionDate])
   @@index([userId, categorySource])
   @@index([userId, accountId])
@@ -494,7 +499,8 @@ model GoalContribution {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
-  goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  goal         Goal          @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
 
   @@index([userId, goalId])
   @@index([goalId, contributedAt(sort: Desc)])

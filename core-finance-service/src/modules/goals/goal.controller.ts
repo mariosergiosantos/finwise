@@ -142,6 +142,16 @@ export class GoalController {
       });
     }
 
+    if ('invalidAccount' in result) {
+      return reply.status(400).send({ message: 'A conta de origem do aporte precisa ser diferente da conta da meta.' });
+    }
+
+    if ('connectedAccount' in result) {
+      return reply.status(409).send({
+        message: 'Contas conectadas ao banco nao aceitam movimento manual: o saldo vem do banco. Registre o aporte sem conta de origem.',
+      });
+    }
+
     return reply.status(201).send(result);
   }
 

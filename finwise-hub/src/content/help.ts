@@ -60,6 +60,14 @@ export const HELP_SECTIONS: HelpSection[] = [
         ],
       },
       {
+        id: "aporte-meta",
+        question: "O aporte em uma meta mexe no saldo das minhas contas?",
+        answer: [
+          "Se você escolher “De qual conta saiu?” ao registrar o aporte, sim. Em Metas, clique no ícone de moedas, informe o valor e a conta: se a meta tem conta vinculada (ex.: uma poupança), o aporte vira uma transferência para ela; se não tem, o dinheiro sai da conta como reserva. Nos dois casos os saldos mudam e o valor não conta como gasto do mês.",
+          "Sem escolher conta, o aporte só soma no progresso da meta (serve para dinheiro que já estava guardado). Para desfazer, exclua o aporte ou a transação gerada: os dois saem juntos.",
+        ],
+      },
+      {
         id: "fixos",
         question: "Como lanço aluguel, assinaturas ou compras parceladas?",
         answer: [

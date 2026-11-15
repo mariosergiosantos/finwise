@@ -1,4 +1,5 @@
 import { COUNTED_IN_TOTALS, resolveAccountBalance } from '../../lib/account-balance';
+import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { assertAccountsOwnedBy } from '../../lib/account-ownership';
@@ -7,6 +8,8 @@ import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { countActiveGoals } from '../../lib/plan-usage';
 import { prisma } from '../../lib/prisma';
+import { todayInBrazil } from '../../lib/recurrence';
+import { transferLeg } from '../transactions/transfer-legs';
 import { GoalAlertService } from './goal-alert.service';
 
 type GoalRecord = Awaited<ReturnType<typeof prisma.goal.findMany>>[number];
@@ -88,7 +91,12 @@ export interface CreateGoalContributionInput {
   amount: number;
   note?: string | null;
   contributedAt?: Date;
+  /** Conta de onde saiu o dinheiro; sem ela o aporte so soma no progresso da meta. */
+  fromAccountId?: string | null;
 }
+
+/** Resultado de um aporte que nao pode ser registrado com a conta informada. */
+export type ContributionAccountProblem = { invalidAccount: true } | { connectedAccount: true };
 
 const MANUAL_TYPES = new Set(['savings', 'debt_payoff']);
 const DERIVED_TYPES = new Set(['spending_limit', 'income']);
@@ -303,7 +311,12 @@ export class GoalService {
     userId: string,
     goalId: string,
     data: CreateGoalContributionInput,
-  ): Promise<{ contribution: MappedContribution; goal: GoalWithProgress } | { notFound: true } | { conflict: true }> {
+  ): Promise<
+    | { contribution: MappedContribution; goal: GoalWithProgress; transferGroupId?: string }
+    | { notFound: true }
+    | { conflict: true }
+    | ContributionAccountProblem
+  > {
     const goal = await prisma.goal.findUnique({ where: { id: goalId, userId } });
 
     if (!goal) {
@@ -314,15 +327,35 @@ export class GoalService {
       return { conflict: true };
     }
 
-    const contribution = await prisma.goalContribution.create({
-      data: {
-        userId,
-        goalId,
-        amount: data.amount,
-        note: data.note ?? null,
-        ...(data.contributedAt !== undefined ? { contributedAt: data.contributedAt } : {}),
-      },
-    });
+    // Aporte com conta de origem: alem de somar na meta, move o dinheiro (ver `moneyMovement`).
+    let movement: Awaited<ReturnType<GoalService['moneyMovement']>> | null = null;
+    if (data.fromAccountId) {
+      const problem = await this.checkContributionAccounts(userId, goal.accountId, data.fromAccountId);
+      if (problem) return problem;
+    }
+
+    const contributionData = {
+      userId,
+      goalId,
+      amount: data.amount,
+      note: data.note ?? null,
+      ...(data.contributedAt !== undefined ? { contributedAt: data.contributedAt } : {}),
+    };
+
+    let contribution: ContributionRecord;
+    if (data.fromAccountId) {
+      // O aporte e as transacoes nascem juntos: ou o progresso e o saldo andam, ou nenhum dos dois.
+      const contributionId = randomUUID();
+      const date = data.contributedAt ?? todayInBrazil();
+      movement = this.moneyMovement(userId, goal, data.amount, date, data.fromAccountId, contributionId);
+      const [created] = await prisma.$transaction([
+        prisma.goalContribution.create({ data: { ...contributionData, id: contributionId, contributedAt: date } }),
+        ...movement.legs.map((leg) => prisma.transaction.create({ data: leg })),
+      ]);
+      contribution = created;
+    } else {
+      contribution = await prisma.goalContribution.create({ data: contributionData });
+    }
 
     const sums = await this.sumContributions(userId, [goalId]);
     const currentAmount = sums.get(goalId) ?? 0;
@@ -342,7 +375,62 @@ export class GoalService {
     }
 
     const [withProgress] = await this.attachProgress(userId, [updatedGoal]);
-    return { contribution: mapContribution(contribution), goal: withProgress };
+    return {
+      contribution: mapContribution(contribution),
+      goal: withProgress,
+      ...(movement ? { transferGroupId: movement.transferGroupId } : {}),
+    };
+  }
+
+  /**
+   * As contas do aporte precisam ser da pessoa, diferentes entre si e nao conectadas ao banco:
+   * conta conectada usa o saldo do banco (que ja contem o movimento), e um lancamento manual nao
+   * mudaria o saldo mostrado e a proxima sincronizacao o duplicaria (mesma regra da transferencia).
+   */
+  private async checkContributionAccounts(
+    userId: string,
+    goalAccountId: string | null,
+    fromAccountId: string,
+  ): Promise<ContributionAccountProblem | null> {
+    await assertAccountsOwnedBy(userId, [fromAccountId]);
+
+    if (goalAccountId && goalAccountId === fromAccountId) {
+      return { invalidAccount: true };
+    }
+
+    const ids = [fromAccountId, ...(goalAccountId ? [goalAccountId] : [])];
+    const accounts = await prisma.account.findMany({ where: { userId, id: { in: ids } }, select: { id: true, source: true } });
+    if (accounts.some((account) => account.source === 'open_finance')) {
+      return { connectedAccount: true };
+    }
+
+    return null;
+  }
+
+  /**
+   * Meta com conta vinculada: transferencia da conta de origem para ela (duas pontas). Meta sem
+   * conta: so a saida da conta de origem, que e dinheiro separado, nao gasto. Nos dois casos as
+   * pontas ficam fora dos totais e nao consomem o limite de transacoes do plano (tem
+   * `transferGroupId`, que `countMonthlyTransactions` ignora).
+   */
+  private moneyMovement(
+    userId: string,
+    goal: GoalRecord,
+    amount: number,
+    date: Date,
+    fromAccountId: string,
+    goalContributionId: string,
+  ) {
+    const transferGroupId = randomUUID();
+    const shared = { userId, amount, date, transferGroupId, goalContributionId };
+    const legs = [
+      transferLeg(shared, { type: 'expense', accountId: fromAccountId, description: `Aporte na meta ${goal.name}` }),
+      ...(goal.accountId
+        ? [transferLeg(shared, { type: 'income', accountId: goal.accountId, description: `Aporte recebido: meta ${goal.name}` })]
+        : []),
+    ];
+
+    return { transferGroupId, legs };
   }
 
   async deleteContribution(
@@ -358,7 +446,12 @@ export class GoalService {
       return { notFound: true };
     }
 
-    await prisma.goalContribution.delete({ where: { id: contributionId, userId } });
+    // As transacoes que o aporte gerou saem junto: senao o saldo das contas ficaria com um
+    // movimento que a meta ja nao conta.
+    await prisma.$transaction([
+      prisma.transaction.deleteMany({ where: { userId, goalContributionId: contributionId } }),
+      prisma.goalContribution.delete({ where: { id: contributionId, userId } }),
+    ]);
     return { ok: true };
   }
 

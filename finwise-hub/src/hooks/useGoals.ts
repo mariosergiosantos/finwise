@@ -84,6 +84,8 @@ export interface CreateGoalContributionInput {
   amount: number;
   note?: string | null;
   contributedAt?: string;
+  /** Conta de onde saiu o dinheiro; sem ela o aporte só soma no progresso da meta. */
+  fromAccountId?: string | null;
 }
 
 export function useGoals(status?: GoalStatus, includeArchived: boolean = false) {
@@ -129,6 +131,18 @@ function invalidateGoalQueries(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: ["goal"] });
   queryClient.invalidateQueries({ queryKey: ["goals-summary"] });
   queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+}
+
+/**
+ * Aporte com conta de origem (e a exclusão dele) também mexe em saldo e transações: além das
+ * metas, atualiza as contas e a lista de transações.
+ */
+function invalidateMoneyQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  invalidateGoalQueries(queryClient);
+  queryClient.invalidateQueries({ queryKey: ["accounts"] });
+  queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
+  queryClient.invalidateQueries({ queryKey: ["transactions"] });
+  queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
 }
 
 export function useCreateGoal() {
@@ -190,8 +204,8 @@ export function useAddContribution() {
 
   return useMutation({
     mutationFn: ({ goalId, ...data }: CreateGoalContributionInput) =>
-      api.post<{ contribution: GoalContribution; goal: Goal }>(`/goals/${goalId}/contributions`, data),
-    onSuccess: () => invalidateGoalQueries(queryClient),
+      api.post<{ contribution: GoalContribution; goal: Goal; transferGroupId?: string }>(`/goals/${goalId}/contributions`, data),
+    onSuccess: () => invalidateMoneyQueries(queryClient),
   });
 }
 
@@ -201,6 +215,6 @@ export function useDeleteContribution() {
   return useMutation({
     mutationFn: ({ goalId, contributionId }: { goalId: string; contributionId: string }) =>
       api.delete<void>(`/goals/${goalId}/contributions/${contributionId}`),
-    onSuccess: () => invalidateGoalQueries(queryClient),
+    onSuccess: () => invalidateMoneyQueries(queryClient),
   });
 }

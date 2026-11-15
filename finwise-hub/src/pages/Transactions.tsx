@@ -66,6 +66,7 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     connected: tx.source === 'open_finance',
     excludedFromTotals: tx.excludedFromTotals ?? false,
     isTransfer: Boolean(tx.transferGroupId),
+    isGoalContribution: Boolean(tx.goalContributionId),
     installment: tx.installmentNumber && tx.installmentsTotal ? `${tx.installmentNumber}/${tx.installmentsTotal}` : null,
     needsReview: needsReview(tx),
   };
@@ -787,7 +788,9 @@ export default function Transactions() {
                             <div className="flex items-center gap-2">
                               <span className="text-sm font-medium text-foreground">{tx.description}</span>
                               <OwnerBadge userId={tx.userId} />
-                              {tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
+                              {tx.isGoalContribution
+                                ? <Badge variant="neutral">Aporte em meta</Badge>
+                                : tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
                               {tx.installment && <Badge variant="neutral" aria-label={`Parcela ${tx.installment}`}>{tx.installment}</Badge>}
                               {tx.status !== 'confirmed' && (
                                 <Badge variant={tx.status === 'pending' ? 'neutral' : 'warning'}>

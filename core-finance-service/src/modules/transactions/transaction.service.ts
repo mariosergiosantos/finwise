@@ -233,6 +233,7 @@ export class TransactionService {
         installmentNumber: true,
         installmentsTotal: true,
         transferGroupId: true,
+        goalContributionId: true,
         category: { select: { name: true } },
         subCategory: { select: { name: true } },
         account: { select: { name: true } },
@@ -650,6 +651,17 @@ export class TransactionService {
     const existing = await prisma.transaction.findFirst({ where: { id, userId } });
     if (!existing) return { notFound: true };
     if (existing.source === 'open_finance') return { readOnly: true };
+
+    // Movimento gerado por um aporte em meta: excluir por qualquer lado desfaz o aporte inteiro
+    // (as duas pontas e a contribuicao). Senao o progresso da meta seguiria contando dinheiro que
+    // ja nao se moveu, ou o saldo ficaria com um movimento que a meta nao conta.
+    if (existing.goalContributionId) {
+      await prisma.$transaction([
+        prisma.transaction.deleteMany({ where: { userId, goalContributionId: existing.goalContributionId } }),
+        prisma.goalContribution.deleteMany({ where: { id: existing.goalContributionId, userId } }),
+      ]);
+      return { ok: true };
+    }
 
     // Excluir uma ponta da transferencia exclui a outra: nunca fica um lado so.
     if (existing.transferGroupId) {

@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import { assertAccountsOwnedBy } from '../../lib/account-ownership';
 import { prisma } from '../../lib/prisma';
 import type { transferSchema } from './transaction.schema';
+import { transferLeg } from './transfer-legs';
 
 export type ConnectedAccountResult = { connectedAccount: true };
 
@@ -39,24 +40,16 @@ export class TransferService {
     const date = new Date(input.date);
     const transferGroupId = randomUUID();
 
-    const shared = {
-      userId,
-      amount: input.amount,
-      status: 'confirmed' as const,
-      transactionDate: date,
-      billingDate: date,
-      excludedFromTotals: true,
-      transferGroupId,
-    };
+    const shared = { userId, amount: input.amount, date, transferGroupId };
     const include = { account: { select: { id: true, name: true, type: true } } };
 
     const [outflow, inflow] = await prisma.$transaction([
       prisma.transaction.create({
-        data: { ...shared, type: 'expense', accountId: input.fromAccountId, description: `Transferência para ${to?.name ?? 'outra conta'}${note}` },
+        data: transferLeg(shared, { type: 'expense', accountId: input.fromAccountId, description: `Transferência para ${to?.name ?? 'outra conta'}${note}` }),
         include,
       }),
       prisma.transaction.create({
-        data: { ...shared, type: 'income', accountId: input.toAccountId, description: `Transferência de ${from?.name ?? 'outra conta'}${note}` },
+        data: transferLeg(shared, { type: 'income', accountId: input.toAccountId, description: `Transferência de ${from?.name ?? 'outra conta'}${note}` }),
         include,
       }),
     ]);

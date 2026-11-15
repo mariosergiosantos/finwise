@@ -21,7 +21,10 @@ jest.mock('../../lib/prisma', () => ({
     },
     transaction: {
       findMany: jest.fn(),
+      create: jest.fn(),
+      deleteMany: jest.fn(),
     },
+    $transaction: jest.fn(),
   },
 }));
 
@@ -45,6 +48,7 @@ jest.mock('../../lib/notify-user', () => ({
 
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
+import { assertAccountsOwnedBy } from '../../lib/account-ownership';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { notifyUser } from '../../lib/notify-user';
 import { assertCategoryOwnedBy } from '../../lib/category-ownership';
@@ -83,6 +87,10 @@ describe('GoalService', () => {
     (prisma.goalContribution.groupBy as jest.Mock).mockResolvedValue([]);
     (prisma.account.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    // O lote ($transaction) executa as operacoes ja montadas e devolve os resultados na ordem.
+    (prisma.$transaction as jest.Mock).mockImplementation(async (ops: Array<Promise<unknown>>) => Promise.all(ops));
+    (prisma.transaction.create as jest.Mock).mockResolvedValue({});
+    (prisma.transaction.deleteMany as jest.Mock).mockResolvedValue({ count: 0 });
     (notifyUser as jest.Mock).mockResolvedValue(undefined);
   });
 
@@ -643,7 +651,7 @@ describe('GoalService', () => {
       const result = await service.addContribution('user-1', 'g1', { amount: 3000 });
 
       expect(prisma.goal.update).not.toHaveBeenCalled();
-      if ('notFound' in result || 'conflict' in result) throw new Error('resultado inesperado');
+      if (!('contribution' in result)) throw new Error('resultado inesperado');
       expect(result.contribution.amount).toBe(3000);
       expect(result.goal.status).toBe('active');
       expect(result.goal.currentAmount).toBe(3000);
@@ -682,7 +690,7 @@ describe('GoalService', () => {
         where: { id: 'g1', userId: 'user-1' },
         data: { status: 'completed', completedAt: expect.any(Date) },
       });
-      if ('notFound' in result || 'conflict' in result) throw new Error('resultado inesperado');
+      if (!('contribution' in result)) throw new Error('resultado inesperado');
       expect(result.goal.status).toBe('completed');
       expect(notifyUser).toHaveBeenCalledWith(
         'user-1',
@@ -726,6 +734,129 @@ describe('GoalService', () => {
     });
   });
 
+  describe('addContribution com conta de origem (move dinheiro)', () => {
+    const FROM = '11111111-1111-4111-8111-111111111111';
+    const GOAL_ACCOUNT = '22222222-2222-4222-8222-222222222222';
+    const created = (id = 'c1') => ({
+      id, userId: 'user-1', goalId: 'g1', amount: '500', note: null, contributedAt: new Date(), createdAt: new Date(), updatedAt: new Date(),
+    });
+
+    beforeEach(() => {
+      (prisma.goalContribution.create as jest.Mock).mockResolvedValue(created());
+      (prisma.goalContribution.groupBy as jest.Mock).mockResolvedValue([{ goalId: 'g1', _sum: { amount: '500' } }]);
+      (prisma.account.findMany as jest.Mock).mockResolvedValue([]);
+    });
+
+    function legs() {
+      return (prisma.transaction.create as jest.Mock).mock.calls.map(([args]) => args.data);
+    }
+
+    it('meta COM conta vinculada: vira transferencia (saida na origem, entrada na conta da meta), fora dos totais', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ accountId: GOAL_ACCOUNT }));
+
+      const result = await service.addContribution('user-1', 'g1', {
+        amount: 500, fromAccountId: FROM, contributedAt: new Date('2026-11-10'),
+      });
+
+      if (!('contribution' in result)) throw new Error('resultado inesperado');
+      const [out, inn] = legs();
+      expect(out).toMatchObject({
+        userId: 'user-1', amount: 500, type: 'expense', accountId: FROM, excludedFromTotals: true,
+        status: 'confirmed', description: 'Aporte na meta Reserva de emergencia',
+      });
+      expect(inn).toMatchObject({ type: 'income', accountId: GOAL_ACCOUNT, excludedFromTotals: true, amount: 500 });
+      expect(out.transferGroupId).toBeTruthy();
+      expect(out.transferGroupId).toBe(inn.transferGroupId);
+      expect(out.goalContributionId).toBeTruthy();
+      expect(out.goalContributionId).toBe(inn.goalContributionId);
+      expect(result.transferGroupId).toBe(out.transferGroupId);
+      // O aporte nasce com o mesmo id que as transacoes apontam e com a mesma data.
+      expect(prisma.goalContribution.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ id: out.goalContributionId, contributedAt: new Date('2026-11-10') }),
+      });
+      expect(out.transactionDate).toEqual(new Date('2026-11-10'));
+    });
+
+    it('meta SEM conta vinculada: so a saida da conta de origem (dinheiro separado, nao gasto)', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ accountId: null }));
+
+      await service.addContribution('user-1', 'g1', { amount: 500, fromAccountId: FROM });
+
+      const all = legs();
+      expect(all).toHaveLength(1);
+      expect(all[0]).toMatchObject({ type: 'expense', accountId: FROM, excludedFromTotals: true });
+      // Tem transferGroupId: e ele que tira a perna do limite de transacoes do plano e da edicao.
+      expect(all[0].transferGroupId).toBeTruthy();
+    });
+
+    it('sem data informada usa o dia de hoje no Brasil', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal());
+
+      await service.addContribution('user-1', 'g1', { amount: 500, fromAccountId: FROM });
+
+      const [out] = legs();
+      expect(out.transactionDate).toBeInstanceOf(Date);
+      expect(out.transactionDate.getUTCHours()).toBe(0);
+    });
+
+    it('aporte e transacoes saem no mesmo lote: ou andam juntos ou nenhum anda', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ accountId: GOAL_ACCOUNT }));
+
+      await service.addContribution('user-1', 'g1', { amount: 500, fromAccountId: FROM });
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect((prisma.$transaction as jest.Mock).mock.calls[0][0]).toHaveLength(3);
+    });
+
+    it('sem conta de origem nada muda: so o aporte, nenhuma transacao', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ accountId: GOAL_ACCOUNT }));
+
+      await service.addContribution('user-1', 'g1', { amount: 500 });
+
+      expect(prisma.transaction.create).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('recusa a mesma conta como origem e destino (400) sem gravar nada', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ accountId: GOAL_ACCOUNT }));
+
+      const result = await service.addContribution('user-1', 'g1', { amount: 500, fromAccountId: GOAL_ACCOUNT });
+
+      expect(result).toEqual({ invalidAccount: true });
+      expect(prisma.goalContribution.create).not.toHaveBeenCalled();
+      expect(prisma.transaction.create).not.toHaveBeenCalled();
+    });
+
+    it('recusa conta conectada ao banco (origem ou conta da meta): o saldo vem do banco', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ accountId: GOAL_ACCOUNT }));
+      (prisma.account.findMany as jest.Mock).mockResolvedValue([{ id: FROM, source: 'manual' }, { id: GOAL_ACCOUNT, source: 'open_finance' }]);
+
+      const result = await service.addContribution('user-1', 'g1', { amount: 500, fromAccountId: FROM });
+
+      expect(result).toEqual({ connectedAccount: true });
+      expect(prisma.goalContribution.create).not.toHaveBeenCalled();
+    });
+
+    it('conta de origem de outro usuario: a validacao de dono recusa antes de gravar', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal());
+      (assertAccountsOwnedBy as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('Conta informada não encontrada.'), { statusCode: 400 }));
+
+      await expect(service.addContribution('user-1', 'g1', { amount: 500, fromAccountId: FROM })).rejects.toMatchObject({ statusCode: 400 });
+      expect(prisma.goalContribution.create).not.toHaveBeenCalled();
+    });
+
+    it('conclui a meta quando o aporte com conta atinge o alvo', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ targetAmount: '500' }));
+      (prisma.goalContribution.groupBy as jest.Mock).mockResolvedValue([{ goalId: 'g1', _sum: { amount: '500' } }]);
+      (prisma.goal.update as jest.Mock).mockResolvedValue(baseGoal({ targetAmount: '500', status: 'completed', completedAt: new Date() }));
+
+      const result = await service.addContribution('user-1', 'g1', { amount: 500, fromAccountId: FROM });
+
+      if (!('contribution' in result)) throw new Error('resultado inesperado');
+      expect(result.goal.status).toBe('completed');
+    });
+  });
+
   describe('deleteContribution', () => {
     it('retorna notFound quando aporte nao existe', async () => {
       (prisma.goalContribution.findUnique as jest.Mock).mockResolvedValue(null);
@@ -747,6 +878,20 @@ describe('GoalService', () => {
       });
       expect(prisma.goalContribution.delete).toHaveBeenCalledWith({ where: { id: 'c1', userId: 'user-1' } });
       expect(result).toEqual({ ok: true });
+    });
+
+    it('apaga junto as transacoes que o aporte gerou, antes do proprio aporte', async () => {
+      (prisma.goalContribution.findUnique as jest.Mock).mockResolvedValue({ id: 'c1' });
+      (prisma.goalContribution.delete as jest.Mock).mockResolvedValue({});
+
+      await service.deleteContribution('user-1', 'g1', 'c1');
+
+      expect(prisma.transaction.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1', goalContributionId: 'c1' } });
+      const order = [
+        (prisma.transaction.deleteMany as jest.Mock).mock.invocationCallOrder[0],
+        (prisma.goalContribution.delete as jest.Mock).mock.invocationCallOrder[0],
+      ];
+      expect(order[0]).toBeLessThan(order[1]);
     });
   });
 });

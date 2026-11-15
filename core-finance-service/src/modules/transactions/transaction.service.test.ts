@@ -14,6 +14,8 @@ jest.mock('../../lib/prisma', () => ({
       create: jest.fn(),
       update: jest.fn(),
     },
+    goalContribution: { deleteMany: jest.fn() },
+    $transaction: jest.fn(),
   },
 }));
 
@@ -541,6 +543,22 @@ describe('TransactionService.delete', () => {
 
     expect(await service.delete('t1', 'user-1')).toEqual({ ok: true });
     expect(prisma.transaction.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1', transferGroupId: 'g1' } });
+    expect(prisma.transaction.delete).not.toHaveBeenCalled();
+  });
+
+  it('excluir uma ponta de um aporte em meta desfaz o aporte inteiro: as duas pontas e a contribuição, só do próprio usuário', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({
+      id: 't1', source: 'manual', transferGroupId: 'g1', goalContributionId: 'c1',
+    });
+    (prisma.$transaction as jest.Mock).mockImplementation(async (ops: Array<Promise<unknown>>) => Promise.all(ops));
+    (prisma.transaction.deleteMany as jest.Mock).mockResolvedValue({ count: 2 });
+    (prisma.goalContribution.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
+
+    expect(await service.delete('t1', 'user-1')).toEqual({ ok: true });
+
+    expect(prisma.transaction.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1', goalContributionId: 'c1' } });
+    expect(prisma.goalContribution.deleteMany).toHaveBeenCalledWith({ where: { id: 'c1', userId: 'user-1' } });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(prisma.transaction.delete).not.toHaveBeenCalled();
   });
 

@@ -47,7 +47,9 @@ export function TransactionCard({ tx, onOpen, onConfirm, onDelete }: Transaction
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
           {meta && <span className="text-xs text-muted-foreground">{meta}</span>}
           <OwnerBadge userId={tx.userId} />
-          {tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
+          {tx.isGoalContribution
+            ? <Badge variant="neutral">Aporte em meta</Badge>
+            : tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
           {tx.installment && <Badge variant="neutral" aria-label={`Parcela ${tx.installment}`}>{tx.installment}</Badge>}
           {tx.status !== "confirmed" && (
             <Badge variant={tx.status === "pending" ? "neutral" : "warning"}>

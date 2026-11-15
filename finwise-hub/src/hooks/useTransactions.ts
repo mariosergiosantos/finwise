@@ -26,6 +26,8 @@ export interface Transaction {
   excludedFromTotals?: boolean;
   /** Preenchido nas duas pontas de uma transferência (mesmo id): excluir uma exclui a outra. */
   transferGroupId?: string | null;
+  /** Aporte em meta que gerou esta transação (movimento de conta, fora dos totais). */
+  goalContributionId?: string | null;
   /** Parcela (ex.: 3 de 10): vem de um parcelamento, de um lançamento parcelado ou do banco. */
   installmentNumber?: number | null;
   installmentsTotal?: number | null;

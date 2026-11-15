@@ -89,6 +89,8 @@ const emptyContributionForm = {
   amount: "",
   note: "",
   contributedAt: "",
+  // "" = não movimenta nenhuma conta (dinheiro que já estava guardado).
+  fromAccountId: "",
 };
 
 // O estado só ganha selo colorido quando diz algo além do esperado: o caso comum
@@ -232,8 +234,12 @@ export default function Goals() {
         amount: parseCurrencyInput(contributionForm.amount),
         note: contributionForm.note.trim() || null,
         contributedAt: contributionForm.contributedAt || undefined,
+        fromAccountId: contributionForm.fromAccountId || null,
       });
-      toast({ title: "Aporte registrado!" });
+      toast({
+        title: "Aporte registrado!",
+        ...(contributionForm.fromAccountId ? { description: "O dinheiro saiu da conta escolhida e o saldo foi atualizado." } : {}),
+      });
       setContributingGoal(null);
     } catch (error: unknown) {
       toast({
@@ -243,6 +249,18 @@ export default function Goals() {
       });
     }
   };
+
+  // Contas que podem ser a origem do aporte: da pessoa, sem a conta da meta e sem as conectadas ao
+  // banco (o saldo delas vem do banco, o app não move).
+  const originAccounts = accounts.filter(
+    (account) => account.id !== contributingGoal?.accountId && account.source !== "open_finance",
+  );
+  const linkedAccountName = accounts.find((account) => account.id === contributingGoal?.accountId)?.name;
+  const originHint = !contributionForm.fromAccountId
+    ? "Só soma no progresso da meta; nenhuma conta é alterada."
+    : linkedAccountName
+      ? `Vira uma transferência para ${linkedAccountName}: os dois saldos são atualizados e não conta como gasto.`
+      : "Sai da conta como reserva: o saldo diminui, mas não conta como gasto do mês.";
 
   return (
     <AppLayout title="Metas" subtitle="Defina objetivos financeiros e acompanhe o progresso">
@@ -325,7 +343,9 @@ export default function Goals() {
                               <AlertDialogTitle>Excluir Meta</AlertDialogTitle>
                               <AlertDialogDescription>
                                 Tem certeza que deseja excluir <strong>{goal.name}</strong>? Os aportes registrados
-                                nesta meta também serão excluídos. Esta ação não pode ser desfeita.
+                                nesta meta também serão excluídos. Se algum aporte moveu dinheiro entre contas,
+                                esse movimento continua nas suas transações como uma transferência comum.
+                                Esta ação não pode ser desfeita.
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
@@ -490,6 +510,22 @@ export default function Goals() {
                 value={contributionForm.amount}
                 onChange={(e) => setContributionForm({ ...contributionForm, amount: e.target.value })}
               />
+            </div>
+            <div>
+              <Label>De qual conta saiu? (opcional)</Label>
+              <Select
+                value={contributionForm.fromAccountId || "none"}
+                onValueChange={(value) => setContributionForm({ ...contributionForm, fromAccountId: value === "none" ? "" : value })}
+              >
+                <SelectTrigger className="mt-1" aria-label="Conta de origem do aporte"><SelectValue placeholder="Nenhuma" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Nenhuma (já estava guardado)</SelectItem>
+                  {originAccounts.map((account) => (
+                    <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="mt-1 text-xs text-muted-foreground">{originHint}</p>
             </div>
             <div>
               <Label>Data (opcional)</Label>

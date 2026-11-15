@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -182,6 +183,27 @@ describe("useAddContribution", () => {
     expect(vi.mocked(api.post)).toHaveBeenCalledWith("/goals/g-1/contributions", { amount: 500 });
   });
 
+  it("envia fromAccountId quando o aporte tem conta de origem", async () => {
+    vi.mocked(api.post).mockResolvedValue({ contribution: { id: "c-1" }, goal: mockGoal, transferGroupId: "tg-1" });
+    const { result } = renderHook(() => useAddContribution(), { wrapper: createWrapper() });
+    result.current.mutate({ goalId: "g-1", amount: 500, fromAccountId: "acc-1" });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/goals/g-1/contributions", { amount: 500, fromAccountId: "acc-1" });
+  });
+
+  it("atualiza também contas e transações, porque o aporte pode mover saldo", async () => {
+    vi.mocked(api.post).mockResolvedValue({ contribution: { id: "c-1" }, goal: mockGoal });
+    const wrapper = createWrapper();
+    const { result } = renderHook(() => ({ add: useAddContribution(), qc: useQueryClient() }), { wrapper });
+    const spy = vi.spyOn(result.current.qc, "invalidateQueries");
+
+    result.current.add.mutate({ goalId: "g-1", amount: 500, fromAccountId: "acc-1" });
+    await waitFor(() => expect(result.current.add.isSuccess).toBe(true));
+
+    const keys = spy.mock.calls.map(([filters]) => (filters as { queryKey: unknown[] }).queryKey[0]);
+    expect(keys).toEqual(expect.arrayContaining(["goals", "goals-summary", "accounts", "accounts-summary", "transactions", "transactions-summary", "dashboard"]));
+  });
+
   it("transitions to error on failure (e.g. meta de progresso derivado)", async () => {
     vi.mocked(api.post).mockRejectedValue(new Error("Esta meta calcula o progresso automaticamente."));
     const { result } = renderHook(() => useAddContribution(), { wrapper: createWrapper() });
@@ -197,5 +219,17 @@ describe("useDeleteContribution", () => {
     result.current.mutate({ goalId: "g-1", contributionId: "c-1" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(vi.mocked(api.delete)).toHaveBeenCalledWith("/goals/g-1/contributions/c-1");
+  });
+
+  it("excluir o aporte atualiza contas e transações (o movimento gerado também sai)", async () => {
+    vi.mocked(api.delete).mockResolvedValue({});
+    const { result } = renderHook(() => ({ del: useDeleteContribution(), qc: useQueryClient() }), { wrapper: createWrapper() });
+    const spy = vi.spyOn(result.current.qc, "invalidateQueries");
+
+    result.current.del.mutate({ goalId: "g-1", contributionId: "c-1" });
+    await waitFor(() => expect(result.current.del.isSuccess).toBe(true));
+
+    const keys = spy.mock.calls.map(([filters]) => (filters as { queryKey: unknown[] }).queryKey[0]);
+    expect(keys).toEqual(expect.arrayContaining(["accounts", "transactions"]));
   });
 });

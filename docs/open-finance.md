@@ -1,8 +1,11 @@
 # Open Finance (Pluggy)
 
 Conecta contas, cartões, investimentos e empréstimos pelo Open Finance, via Pluggy. A
-funcionalidade existe no código, mas fica **desligada** por `OPEN_FINANCE_ENABLED=false`: sem a
-flag as rotas não são registradas, o worker não sobe e o front não mostra nada.
+funcionalidade fica atrás de `OPEN_FINANCE_ENABLED`: sem a flag as rotas não são registradas, o
+worker não sobe e o front não mostra nada. **Decisão de produto (2026-11-15): vai estar habilitada em
+produção.** Os textos públicos (landing e `/funcionalidades/open-finance`) já falam dela como
+disponível; o padrão do `docker-compose.prod.yml` (`true`) acompanha isso. O checklist abaixo continua
+valendo como pré-requisito antes de ligar no host (credenciais Pluggy, contrato, `PAYMENTS_ENABLED`).
 
 ## Como funciona
 
@@ -109,8 +112,8 @@ Gratuito, até 5 conexões do mesmo titular e sem uso comercial. Conecte os banc
 - [ ] Contrato de Dados. Confirmar com vendas: cobrança por requisição ou por item ativo,
       categorização incluída e frequência do auto-sync.
 - [ ] Termos de uso e política de privacidade citando Open Finance.
-- [ ] LGPD completa: export federado e purge de 30 dias. As conexões são revogadas no
-      `DELETE /me`, mas os dados locais seguem à espera do purge.
+- [x] LGPD completa: export federado e purge de 30 dias (ondas 4 e 6). As conexões são revogadas no
+      `DELETE /me` e os dados locais saem no purge definitivo.
 - [ ] `PAYMENTS_ENABLED` ligado, com I3, I4 e I5 resolvidos.
 - [ ] Definir `OPEN_FINANCE_ENABLED` e as credenciais no host, com `INTERNAL_JWT_PUBLIC_KEYS`
       contendo a chave do core-finance-service no wealth-service.

@@ -10,6 +10,7 @@ export type ExportableTransaction = {
   installmentNumber: number | null;
   installmentsTotal: number | null;
   transferGroupId: string | null;
+  goalContributionId?: string | null;
   category: { name: string } | null;
   subCategory: { name: string } | null;
   account: { name: string } | null;
@@ -42,6 +43,7 @@ function formatDate(value: Date): string {
 }
 
 function typeLabel(transaction: ExportableTransaction): string {
+  if (transaction.goalContributionId) return 'Aporte em meta';
   if (transaction.transferGroupId) return 'Transferência';
   return transaction.type === 'income' ? 'Receita' : 'Despesa';
 }

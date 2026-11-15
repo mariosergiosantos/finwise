@@ -27,3 +27,19 @@ Calculos financeiros devem ser precisos e consistentes com as regras de negocio.
 - Analytics escopado por userId e periodo (month/year ou startDate/endDate).
 - Divisao por zero: trate quando renda total for zero (retorne 0% para todos os buckets).
 - Categorias hierarquicas: respeite parentId ao calcular totais por categoria pai.
+
+## Aporte em meta que move dinheiro
+
+- `POST /goals/:id/contributions` com `fromAccountId` cria o aporte e as transações no **mesmo
+  `$transaction`** (id do aporte gerado antes, para as pontas apontarem para ele).
+- Meta com conta vinculada: duas pontas (saída na origem, entrada na conta da meta), como a
+  transferência. Meta sem conta: só a saída, que é dinheiro separado, não gasto.
+- As pontas são montadas por `transferLeg` (`transactions/transfer-legs.ts`), o mesmo helper da
+  transferência: `excludedFromTotals: true`, `transferGroupId` e `goalContributionId`. O
+  `transferGroupId` é o que as tira do limite de transações do plano (`countMonthlyTransactions`) e da
+  edição (409).
+- Conta conectada por Open Finance nunca é origem nem destino (o saldo vem do banco, um lançamento
+  manual duplicaria na sincronização); a mesma conta nos dois lados é 400.
+- Excluir o aporte (`deleteContribution`) ou qualquer ponta (`TransactionService.delete`) remove o
+  aporte e todas as pontas. Excluir a meta mantém as pontas (`goal_contribution_id` vira NULL).
+- Todo novo caminho que crie ou apague transações precisa respeitar esse vínculo.

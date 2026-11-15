@@ -53,6 +53,18 @@ beforeEach(() => {
 });
 
 describe("useTransactions", () => {
+  it("expõe nome e tipo da conta para diferenciar contas do mesmo banco", async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      data: [{ id: "1", description: "Pix", amount: 10, category: "Outros", account: { id: "a1", name: "Banco Bradesco", type: "savings" } }],
+      meta: { page: 1, limit: 20, total: 1 },
+    });
+
+    const { result } = renderHook(() => useTransactions("4", "2026"), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.data[0]).toMatchObject({ account: "Banco Bradesco", accountType: "savings" });
+  });
+
   it("fetches transactions for given month/year when user exists", async () => {
     const txList = [{ id: "1", description: "Test", amount: 100 }];
     const response = {

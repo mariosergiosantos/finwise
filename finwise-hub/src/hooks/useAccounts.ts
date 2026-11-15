@@ -13,6 +13,16 @@ export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   other: "Outro",
 };
 
+/**
+ * Rótulo de conta para seletores, filtros e listas: "Banco Bradesco | Poupança". Um banco pode ter
+ * conta corrente e poupança com o mesmo nome, então só o nome não diz qual é qual.
+ */
+export function accountOptionLabel(account: { name?: string | null; type?: string | null }): string {
+  if (!account.name) return "";
+  const typeLabel = account.type ? ACCOUNT_TYPE_LABELS[account.type as AccountType] : undefined;
+  return typeLabel ? `${account.name} | ${typeLabel}` : account.name;
+}
+
 export interface AccountInstitution {
   id: string;
   name: string;

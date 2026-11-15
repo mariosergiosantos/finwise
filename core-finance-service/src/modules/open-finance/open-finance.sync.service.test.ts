@@ -420,6 +420,72 @@ describe('syncItem', () => {
     });
   });
 
+  describe('MeuPluggy (um item por banco)', () => {
+    const meuPluggy: PluggyItem = { ...item, connector: { id: 200, name: 'MeuPluggy', primaryColor: '123456' } };
+    const itauChecking = { id: 'p-itau', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'itau', balance: 10, bankData: { transferNumber: '341/0001/00000001-9' } };
+    const itauCard = { id: 'p-card', type: 'CREDIT', subtype: 'CREDIT_CARD', name: 'PERSONNALITE MC BLACK', balance: 5 };
+
+    it('usa o banco real como instituicao, no lugar do conector MeuPluggy', async () => {
+      const { service, deps } = buildService();
+      deps.pluggy.getItem.mockResolvedValue(meuPluggy);
+      deps.pluggy.listAccounts.mockResolvedValue([itauChecking, itauCard]);
+
+      await service.syncItem('item-1');
+
+      expect(db.institution.upsert).toHaveBeenCalledTimes(1);
+      expect(db.institution.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        where: { userId_name: { userId: USER_ID, name: 'Itaú' } },
+        create: expect.objectContaining({ name: 'Itaú', connectorId: 200, sigla: 'ITA' }),
+      }));
+      // conta e cartao do mesmo item ficam na mesma instituicao
+      for (const call of db.account.upsert.mock.calls) {
+        expect(call[0].update.institutionId).toBe('inst-1');
+        expect(call[0].create.institutionId).toBe('inst-1');
+      }
+    });
+
+    it('conexao, notificacoes e investimentos passam a mostrar o banco', async () => {
+      const { service, deps } = buildService();
+      deps.pluggy.getItem.mockResolvedValue(meuPluggy);
+      deps.pluggy.listAccounts.mockResolvedValue([itauChecking]);
+
+      await service.syncItem('item-1');
+
+      expect(deps.wealth.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Itaú', [], []);
+      expect(db.openFinanceConnection.update).toHaveBeenCalledWith({
+        where: { id: 'conn-1' },
+        data: expect.objectContaining({ connectorName: 'Itaú', institutionId: 'inst-1' }),
+      });
+    });
+
+    it('sem pistas do banco, segue com a instituicao do conector', async () => {
+      const { service, deps } = buildService();
+      deps.pluggy.getItem.mockResolvedValue(meuPluggy);
+      deps.pluggy.listAccounts.mockResolvedValue([{ id: 'p-x', type: 'CREDIT', subtype: 'CREDIT_CARD', name: 'VISA INFINITE PRIME', balance: 0 }]);
+
+      await service.syncItem('item-1');
+
+      expect(db.institution.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        where: { userId_name: { userId: USER_ID, name: 'MeuPluggy' } },
+      }));
+      expect(db.openFinanceConnection.update).toHaveBeenCalledWith({
+        where: { id: 'conn-1' },
+        data: expect.objectContaining({ connectorName: 'MeuPluggy' }),
+      });
+    });
+
+    it('conector de banco direto nao e reinterpretado pelas contas', async () => {
+      const { service, deps } = buildService();
+      deps.pluggy.listAccounts.mockResolvedValue([itauChecking]);
+
+      await service.syncItem('item-1');
+
+      expect(db.institution.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        where: { userId_name: { userId: USER_ID, name: 'Nubank' } },
+      }));
+    });
+  });
+
   it('busca o historico completo na primeira sincronizacao', async () => {
     const { service, deps } = buildService();
     db.openFinanceConnection.findUnique.mockResolvedValue({ ...connection, lastSyncedAt: null });

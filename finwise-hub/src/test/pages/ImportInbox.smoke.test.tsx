@@ -190,7 +190,7 @@ describe("ImportInbox page — smoke tests", () => {
     const accountTrigger = screen.getByText("Selecione a conta").closest("button");
     expect(accountTrigger).not.toBeNull();
     await user.click(accountTrigger as HTMLButtonElement);
-    await user.click(await screen.findByText("Nubank"));
+    await user.click(await screen.findByText("Nubank | Conta corrente"));
 
     // Upload processado: passamos a ter transações extraídas para revisão.
     vi.mocked(useInvoiceUpload).mockReturnValue({

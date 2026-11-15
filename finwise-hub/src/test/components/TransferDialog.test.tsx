@@ -9,7 +9,10 @@ import { useCreateTransfer } from "@/hooks/useTransactions";
 import { useToast } from "@/hooks/use-toast";
 import { ApiError } from "@/lib/api";
 
-vi.mock("@/hooks/useAccounts");
+vi.mock("@/hooks/useAccounts", async () => ({
+  ...(await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts")),
+  useOwnAccounts: vi.fn(),
+}));
 vi.mock("@/hooks/useTransactions");
 vi.mock("@/hooks/use-toast");
 
@@ -62,6 +65,21 @@ beforeEach(() => {
 });
 
 describe("TransferDialog", () => {
+  it("diferencia contas do mesmo banco pelo tipo, na origem e no destino", () => {
+    vi.mocked(useOwnAccounts).mockReturnValue({
+      data: [
+        { id: "b1", name: "Banco Bradesco", type: "checking", source: "manual" },
+        { id: "b2", name: "Banco Bradesco", type: "savings", source: "manual" },
+      ],
+    } as never);
+
+    renderDialog();
+
+    expect(screen.getAllByRole("button", { name: "Banco Bradesco | Conta corrente" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Banco Bradesco | Poupança" })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Banco Bradesco" })).not.toBeInTheDocument();
+  });
+
   it("só oferece contas cadastradas por você: as conectadas ao banco já trazem o saldo do banco", () => {
     renderDialog();
 

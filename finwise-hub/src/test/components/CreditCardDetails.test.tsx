@@ -38,6 +38,16 @@ describe("CreditCardDetails", () => {
     expect(screen.getByText(/vence 03\/11\/2026/)).toBeInTheDocument();
   });
 
+  it("a fatura em aberto vem antes do limite e da ultima fatura", () => {
+    render(<CreditCardDetails overview={connected} onShowBills={vi.fn()} />);
+
+    const before = (first: string, second: string) =>
+      Boolean(screen.getByText(first).compareDocumentPosition(screen.getByText(second)) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+    expect(before("Fatura em aberto", "Limite utilizado")).toBe(true);
+    expect(before("Limite utilizado", "Última fatura fechada")).toBe(true);
+  });
+
   it("explica que a fatura em aberto e estimada", () => {
     render(<CreditCardDetails overview={connected} onShowBills={vi.fn()} />);
 

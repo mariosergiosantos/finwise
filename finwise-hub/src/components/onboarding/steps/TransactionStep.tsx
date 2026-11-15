@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { parseCurrencyInput } from "@/lib/utils";
-import { useOwnAccounts } from "@/hooks/useAccounts";
+import { accountOptionLabel, useOwnAccounts } from "@/hooks/useAccounts";
 import { useCreateTransaction } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 
@@ -113,7 +113,7 @@ export function TransactionStep({ onDone }: { onDone: () => void }) {
             <SelectTrigger className="mt-1"><SelectValue placeholder="Escolha uma conta" /></SelectTrigger>
             <SelectContent>
               {accounts.map((account) => (
-                <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>
+                <SelectItem key={account.id} value={account.id}>{accountOptionLabel(account)}</SelectItem>
               ))}
             </SelectContent>
           </Select>

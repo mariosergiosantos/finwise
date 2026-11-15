@@ -200,12 +200,46 @@ describe("Accounts page — cartões de crédito", () => {
     const section = screen.getByRole("region", { name: "Cartões de crédito" });
     expect(within(section).getByText("PERSONNALITE MC BLACK")).toBeInTheDocument();
     expect(within(section).getByText("Total em aberto nos cartões")).toBeInTheDocument();
+    expect(within(section).queryByText(/não entra no saldo em contas/i)).not.toBeInTheDocument();
     expect(within(section).getByText("Limite utilizado")).toBeInTheDocument();
     expect(within(section).getByText("Fatura em aberto")).toBeInTheDocument();
     expect(within(section).getByText("Última fatura fechada")).toBeInTheDocument();
     // contas comuns nao vao para a secao de cartoes
     expect(within(section).queryByText("Nubank")).not.toBeInTheDocument();
   });
+
+  it("mostra sempre os dois totais, com as faturas em aberto antes da divida total", () => {
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+    const section = screen.getByRole("region", { name: "Cartões de crédito" });
+
+    const faturas = within(section).getByText("Faturas em aberto");
+    const divida = within(section).getByText("Total em aberto nos cartões");
+    // soma das estimativas de todos os cartoes conectados (aqui, um cartao de R$ 7.300)
+    expect(faturas.closest("div")).toHaveTextContent(/7\.300,00/);
+    expect(divida.closest("div")).toHaveTextContent(/20\.984,13/);
+    expect(within(section).getByText("Estimativa do ciclo atual")).toBeInTheDocument();
+    expect(faturas.compareDocumentPosition(divida) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(section).queryByRole("switch")).not.toBeInTheDocument();
+  });
+
+  it("soma as faturas em aberto de varios cartoes e ignora os sem fatura", () => {
+    vi.mocked(useAccountsSummary).mockReturnValue(
+      q({
+        totalBalance: 0,
+        creditCardDebt: 100,
+        creditCards: [
+          { accountId: "card-1", connected: true, creditLimit: null, availableCreditLimit: null, usedLimit: 0, outstanding: 0, lastClosedBill: null, openBill: { month: "2026-12", estimatedAmount: 1000.1, partial: true } },
+          { accountId: "card-2", connected: true, creditLimit: null, availableCreditLimit: null, usedLimit: 0, outstanding: 0, lastClosedBill: null, openBill: { month: "2026-12", estimatedAmount: 250.2, partial: true } },
+          { accountId: "manual", connected: false, creditLimit: null, availableCreditLimit: null, usedLimit: 100, outstanding: 100, lastClosedBill: null, openBill: null },
+        ],
+        accounts: [],
+      }),
+    );
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+
+    expect(screen.getByText("Faturas em aberto").closest("div")).toHaveTextContent(/1\.250,30/);
+  });
+
 
   it("cartao nao aparece na grade de contas", () => {
     render(<MemoryRouter><Accounts /></MemoryRouter>);

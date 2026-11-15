@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Stat } from "@/components/data/Stat";
+import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -94,6 +94,9 @@ export default function Accounts() {
   const creditCards = (accounts ?? []).filter((account) => account.type === "credit_card");
   const bankAccounts = (accounts ?? []).filter((account) => account.type !== "credit_card");
   const overviewByAccountId = new Map((summary?.creditCards ?? []).map((card) => [card.accountId, card]));
+  // Soma das faturas em aberto (estimadas) dos cartões conectados, em centavos para não acumular erro.
+  const openBillsTotal =
+    (summary?.creditCards ?? []).reduce((sum, card) => sum + Math.round((card.openBill?.estimatedAmount ?? 0) * 100), 0) / 100;
   // Sem o resumo do cartão (carregando ou API antiga), o saldo negativo da conta é o gasto.
   const cardOverview = (account: Account): CreditCardOverview => {
     const known = overviewByAccountId.get(account.id);
@@ -362,13 +365,12 @@ export default function Accounts() {
 
         {!loading && creditCards.length > 0 && (
           <section aria-labelledby="credit-cards-heading" className="space-y-4 border-t pt-6">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <h2 id="credit-cards-heading" className="text-base font-semibold text-foreground">Cartões de crédito</h2>
-              <Stat
-                label="Total em aberto nos cartões"
-                value={formatCurrency(summary?.creditCardDebt ?? 0)}
-              />
-            </div>
+            <h2 id="credit-cards-heading" className="text-base font-semibold text-foreground">Cartões de crédito</h2>
+            {/* Fatura em aberto primeiro: é o que o usuário precisa pagar. O total é a dívida inteira no cartão. */}
+            <StatRow>
+              <Stat label="Faturas em aberto" value={formatCurrency(openBillsTotal)} hint="Estimativa do ciclo atual" />
+              <Stat label="Total em aberto nos cartões" value={formatCurrency(summary?.creditCardDebt ?? 0)} />
+            </StatRow>
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {creditCards.map((account) => (
                 <Card key={account.id} data-account-id={account.id} className={account.archivedAt ? "opacity-60" : ""}>

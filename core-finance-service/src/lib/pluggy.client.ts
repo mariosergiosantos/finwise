@@ -27,6 +27,8 @@ export type PluggyAccount = {
   number?: string | null;
   balance: number;
   currencyCode?: string | null;
+  // Conta corrente/poupanca: "341/0001/12345678-9" (banco/agencia/conta). So o 1o segmento e lido.
+  bankData?: { transferNumber?: string | null } | null;
   creditData?: {
     creditLimit?: number | null;
     availableCreditLimit?: number | null;

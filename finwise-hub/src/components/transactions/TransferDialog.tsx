@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DateInput } from "@/components/ui/date-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useOwnAccounts } from "@/hooks/useAccounts";
+import { accountOptionLabel, useOwnAccounts } from "@/hooks/useAccounts";
 import { useCreateTransfer } from "@/hooks/useTransactions";
 import { useToast } from "@/hooks/use-toast";
 import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
@@ -110,7 +110,7 @@ export function TransferDialog({ open, onClose }: TransferDialogProps) {
             <SelectTrigger className="mt-1" aria-label="Conta de origem"><SelectValue placeholder="Origem" /></SelectTrigger>
             <SelectContent>
               {manualAccounts.map((account) => (
-                <SelectItem key={account.id} value={account.id} disabled={account.id === toAccountId}>{account.name}</SelectItem>
+                <SelectItem key={account.id} value={account.id} disabled={account.id === toAccountId}>{accountOptionLabel(account)}</SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -122,7 +122,7 @@ export function TransferDialog({ open, onClose }: TransferDialogProps) {
             <SelectTrigger className="mt-1" aria-label="Conta de destino"><SelectValue placeholder="Destino" /></SelectTrigger>
             <SelectContent>
               {manualAccounts.map((account) => (
-                <SelectItem key={account.id} value={account.id} disabled={account.id === fromAccountId}>{account.name}</SelectItem>
+                <SelectItem key={account.id} value={account.id} disabled={account.id === fromAccountId}>{accountOptionLabel(account)}</SelectItem>
               ))}
             </SelectContent>
           </Select>

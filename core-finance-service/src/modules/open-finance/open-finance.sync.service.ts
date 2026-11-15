@@ -15,6 +15,7 @@ import type {
   PluggyTransaction,
 } from '../../lib/pluggy.client';
 import { hasRoomForConnection, type AllowanceGate } from './open-finance.allowance';
+import { MEUPLUGGY_CONNECTOR_ID, resolveBankFromAccounts, type ResolvedBank } from './open-finance.banks';
 import { institutionStyleFrom, mapAccount, mapTransaction, toCalendarDate, type MappedTransaction } from './open-finance.mappers';
 import { resolvePluggyCategory } from './pluggy-category-map';
 
@@ -187,8 +188,11 @@ export class OpenFinanceSyncService {
     }
 
     const firstSync = !connection.lastSyncedAt;
-    const institution = await this.upsertInstitution(connection.userId, item);
     const accounts = await this.deps.pluggy.listAccounts(itemId);
+    // No MeuPluggy o conector e sempre "MeuPluggy": o banco real vem das contas do item.
+    const bank = item.connector.id === MEUPLUGGY_CONNECTOR_ID ? resolveBankFromAccounts(accounts) : null;
+    const institutionName = bank?.name ?? item.connector.name;
+    const institution = await this.upsertInstitution(connection.userId, item, institutionName, bank);
 
     for (const account of accounts) {
       await this.syncAccount(connection, institution.id, account, firstSync);
@@ -198,13 +202,14 @@ export class OpenFinanceSyncService {
       this.deps.pluggy.listInvestments(itemId),
       this.deps.pluggy.listLoans(itemId),
     ]);
-    await this.deps.wealth.syncPositions(connection.userId, connection.id, item.connector.name, investments, loans);
+    await this.deps.wealth.syncPositions(connection.userId, connection.id, institutionName, investments, loans);
 
     await prisma.openFinanceConnection.update({
       where: { id: connection.id },
       data: {
         status: 'active',
         institutionId: institution.id,
+        connectorName: institutionName,
         lastErrorCode: null,
         pausedAt: null,
         consentExpiresAt: item.consentExpiresAt ? new Date(item.consentExpiresAt) : null,
@@ -637,13 +642,18 @@ export class OpenFinanceSyncService {
     });
   }
 
-  private upsertInstitution(userId: string, item: PluggyItem) {
-    const { name, id: connectorId } = item.connector;
+  private upsertInstitution(userId: string, item: PluggyItem, name: string, bank: ResolvedBank | null) {
+    const connectorId = item.connector.id;
 
     return prisma.institution.upsert({
       where: { userId_name: { userId, name } },
       update: { connectorId },
-      create: { userId, name, connectorId, ...institutionStyleFrom(item.connector) },
+      create: {
+        userId,
+        name,
+        connectorId,
+        ...(bank ? { sigla: bank.sigla, color: bank.color } : institutionStyleFrom(item.connector)),
+      },
     });
   }
 }

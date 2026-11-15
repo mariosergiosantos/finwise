@@ -37,11 +37,24 @@ export function CreditCardDetails({ overview, onShowBills }: CreditCardDetailsPr
 
   return (
     <div className="space-y-4">
+      {/* Fatura em aberto é a informação principal do cartão. */}
+      <div>
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          Fatura em aberto <Badge variant="neutral">parcial</Badge>
+        </p>
+        {overview.openBill && (
+          <>
+            <p className="num text-2xl font-semibold tracking-tight text-foreground">{formatCurrency(overview.openBill.estimatedAmount)}</p>
+            <p className="text-xs text-muted-foreground">{monthLabel(overview.openBill.month)}</p>
+          </>
+        )}
+      </div>
+
       {hasLimit ? (
-        <div>
+        <div className="border-t pt-3">
           <p className="text-xs text-muted-foreground">Limite utilizado</p>
           <p className="flex flex-wrap items-baseline gap-x-1.5">
-            <span className="num text-xl font-semibold tracking-tight text-foreground">{formatCurrency(overview.usedLimit)}</span>
+            <span className="num text-sm font-medium text-foreground">{formatCurrency(overview.usedLimit)}</span>
             <span className="text-xs text-muted-foreground">de {formatCurrency(overview.creditLimit as number)}</span>
           </p>
           <Progress
@@ -55,36 +68,23 @@ export function CreditCardDetails({ overview, onShowBills }: CreditCardDetailsPr
           )}
         </div>
       ) : (
-        <div>
+        <div className="border-t pt-3">
           <p className="text-xs text-muted-foreground">Total em aberto</p>
-          <p className="num text-xl font-semibold tracking-tight text-foreground">{formatCurrency(overview.outstanding)}</p>
+          <p className="num text-sm font-medium text-foreground">{formatCurrency(overview.outstanding)}</p>
           <p className="mt-1 text-xs text-muted-foreground">Limite não informado pelo banco</p>
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-4 border-t pt-3">
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            Fatura em aberto <Badge variant="neutral">parcial</Badge>
+      <div className="border-t pt-3">
+        <p className="text-xs text-muted-foreground">Última fatura fechada</p>
+        {overview.lastClosedBill ? (
+          <p className="flex flex-wrap items-baseline gap-x-1.5">
+            <span className="num text-sm font-medium text-foreground">{formatCurrency(overview.lastClosedBill.totalAmount)}</span>
+            <span className="text-xs text-muted-foreground">vence {formatDate(overview.lastClosedBill.dueDate)}</span>
           </p>
-          {overview.openBill && (
-            <>
-              <p className="num text-sm font-medium text-foreground">{formatCurrency(overview.openBill.estimatedAmount)}</p>
-              <p className="text-xs text-muted-foreground">{monthLabel(overview.openBill.month)}</p>
-            </>
-          )}
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">Última fatura fechada</p>
-          {overview.lastClosedBill ? (
-            <>
-              <p className="num text-sm font-medium text-foreground">{formatCurrency(overview.lastClosedBill.totalAmount)}</p>
-              <p className="text-xs text-muted-foreground">vence {formatDate(overview.lastClosedBill.dueDate)}</p>
-            </>
-          ) : (
-            <p className="text-xs text-muted-foreground">Nenhuma fatura fechada ainda</p>
-          )}
-        </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">Nenhuma fatura fechada ainda</p>
+        )}
       </div>
       <p className="text-xs text-muted-foreground">
         Fatura em aberto é uma estimativa pelas compras sincronizadas; o banco informa o valor final quando a fatura fecha.

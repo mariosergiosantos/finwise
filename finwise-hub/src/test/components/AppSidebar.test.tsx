@@ -95,6 +95,7 @@ describe("AppSidebar", () => {
     expect(screen.getByText("Dia a dia")).toBeInTheDocument();
     expect(screen.getByText("Planejar")).toBeInTheDocument();
     expect(screen.getByText("Patrimônio")).toBeInTheDocument();
+    expect(container.querySelector('a[href="/chat"]')).toHaveTextContent("Assistente");
     expect(container.querySelector('a[href="/analysis"]')).toHaveAttribute("data-active", "true");
     expect(signOut).toHaveBeenCalled();
   });

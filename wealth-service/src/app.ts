@@ -15,6 +15,7 @@ import { env } from './config/env';
 import { setLogger } from './lib/logger-instance';
 import { logContextPlugin } from './middlewares/log-context';
 import { requestLoggerPlugin } from './middlewares/request-logger';
+import { aiToolsRoutes } from './modules/ai-tools/ai-tools.routes';
 import { financingRoutes } from './modules/financings/financing.routes';
 import { internalOpenFinanceRoutes } from './modules/open-finance/open-finance.routes';
 import { institutionRoutes } from './modules/institutions/institution.routes';
@@ -131,6 +132,7 @@ app.register(financingRoutes, { prefix: '/financings' });
 app.register(institutionRoutes, { prefix: '/institutions' });
 app.register(internalOpenFinanceRoutes, { prefix: '/internal/open-finance' });
 app.register(internalUserDataRoutes, { prefix: '/internal/users' });
+app.register(aiToolsRoutes, { prefix: '/internal/ai-tools' });
 
 app.setErrorHandler((error, _, reply) => {
   const err = error as any;

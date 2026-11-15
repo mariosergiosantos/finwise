@@ -19,6 +19,7 @@ const FEATURE_CATALOG = [
   { id: 'f0000000-0000-4000-8000-000000000008', key: 'goals_active', label: 'Metas ativas', type: 'LIMIT' as const, unit: 'metas', sortOrder: 8 },
   { id: 'f0000000-0000-4000-8000-000000000009', key: 'wealth_management', label: 'Investimentos e financiamentos', type: 'BOOLEAN' as const, unit: null, sortOrder: 9 },
   { id: 'f0000000-0000-4000-8000-00000000000a', key: 'open_finance_connections', label: 'Conexões bancárias (Open Finance)', type: 'LIMIT' as const, unit: 'conexões', sortOrder: 10 },
+  { id: 'f0000000-0000-4000-8000-00000000000b', key: 'ai_chat', label: 'Chat com seus dados (IA)', type: 'BOOLEAN' as const, unit: null, sortOrder: 11 },
 ];
 
 async function seedFeatureCatalog() {
@@ -108,6 +109,7 @@ async function main() {
       { text: 'Resumo mensal por categoria', included: true },
       { text: 'Importação PDF/CSV', included: false },
       { text: 'Insights com IA', included: false },
+      { text: 'Chat com seus dados (IA)', included: false },
       { text: 'Investimentos e Financiamentos', included: false },
     ],
     features: [
@@ -138,6 +140,7 @@ async function main() {
       { text: 'Transações ilimitadas', included: true },
       { text: 'Importação de PDF e CSV', included: true },
       { text: 'Insights com IA', included: true },
+      { text: 'Chat com seus dados (IA)', included: true },
       { text: 'Análise 50-30-20', included: true },
       { text: 'Detecção de assinaturas', included: true },
       { text: 'Investimentos e Financiamentos', included: true },
@@ -152,6 +155,7 @@ async function main() {
       { key: 'accounts_active', limit: null },
       { key: 'goals_active', limit: null },
       { key: 'wealth_management', limit: null },
+      { key: 'ai_chat', limit: null },
       { key: 'open_finance_connections', limit: 3 },
     ],
   });
@@ -187,6 +191,7 @@ async function main() {
       { key: 'accounts_active', limit: null },
       { key: 'goals_active', limit: null },
       { key: 'wealth_management', limit: null },
+      { key: 'ai_chat', limit: null },
       { key: 'open_finance_connections', limit: 8 },
       { key: 'family_members', limit: 4 },
     ],

@@ -84,3 +84,48 @@ model FinancialInsight {
   @@index([userId])
   @@map("financial_insights")
 }
+
+/// Conversa do chat com os dados do usuario ("Conversar com meus dados").
+/// Retencao: AI_CHAT_RETENTION_DAYS (padrao 90) desde a ultima mensagem; o usuario tambem
+/// pode apagar uma conversa ou todo o historico. Entra no export e no purge da LGPD.
+model ChatConversation {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  title         String?  @db.VarChar(120)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  lastMessageAt DateTime @default(now()) @map("last_message_at")
+
+  messages ChatMessage[]
+
+  @@index([userId, lastMessageAt(sort: Desc)])
+  @@index([lastMessageAt])
+  @@map("chat_conversations")
+}
+
+/// Mensagem de uma conversa. So guarda o texto trocado com o usuario: os resultados brutos das
+/// ferramentas (dados financeiros) NAO sao persistidos, so um rastro (`tool_trace`) com nome,
+/// argumentos, duracao e tamanho. Em perguntas de acompanhamento a IA consulta de novo.
+model ChatMessage {
+  id               String   @id @default(uuid()) @db.Uuid
+  conversationId   String   @map("conversation_id") @db.Uuid
+  // Desnormalizado: autorizacao, export e purge sem join.
+  userId           String   @map("user_id") @db.Uuid
+  role             String   @db.VarChar(16)
+  content          String   @db.Text
+  // Visao dos dados usada no turno (self | family | uuid do membro).
+  scope            String?  @db.VarChar(40)
+  status           String   @default("ok") @db.VarChar(16)
+  provider         String?  @db.VarChar(20)
+  steps            Int?
+  promptTokens     Int?     @map("prompt_tokens")
+  completionTokens Int?     @map("completion_tokens")
+  toolTrace        Json?    @map("tool_trace")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([userId])
+  @@map("chat_messages")
+}

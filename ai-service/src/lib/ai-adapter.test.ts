@@ -1,25 +1,31 @@
 const geminiGenerate = jest.fn();
+const geminiChat = jest.fn();
 jest.mock('./gemini', () => ({
   geminiModel: { generateContent: (...a: unknown[]) => geminiGenerate(...a) },
+  geminiChatClient: { chat: (...a: unknown[]) => geminiChat(...a) },
 }));
 
 const lmstudioGenerate = jest.fn();
+const lmstudioChat = jest.fn();
 jest.mock('./lmstudio', () => ({
-  lmstudioClient: { generate: (...a: unknown[]) => lmstudioGenerate(...a) },
+  lmstudioClient: { generate: (...a: unknown[]) => lmstudioGenerate(...a), chat: (...a: unknown[]) => lmstudioChat(...a) },
   LMSTUDIO_MODEL: 'qwen/qwen3-8b',
 }));
 
 const openrouterGenerate = jest.fn();
+const openrouterChat = jest.fn();
 jest.mock('./openrouter', () => ({
-  openrouterClient: { generate: (...a: unknown[]) => openrouterGenerate(...a) },
+  openrouterClient: { generate: (...a: unknown[]) => openrouterGenerate(...a), chat: (...a: unknown[]) => openrouterChat(...a) },
 }));
 
 const anthropicGenerate = jest.fn();
+const anthropicChat = jest.fn();
 jest.mock('./anthropic', () => ({
-  anthropicClient: { generate: (...a: unknown[]) => anthropicGenerate(...a) },
+  anthropicClient: { generate: (...a: unknown[]) => anthropicGenerate(...a), chat: (...a: unknown[]) => anthropicChat(...a) },
 }));
 
-import { AIAdapter, getAIAdapter, aiAdapter } from './ai-adapter';
+import { env } from '../config/env';
+import { AIAdapter, getAIAdapter, aiAdapter, NoChatProviderError } from './ai-adapter';
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -149,5 +155,80 @@ describe('AIAdapter.generate — timeout por provedor (bug 14)', () => {
     await adapter.generate('p');
 
     expect(jest.getTimerCount()).toBe(0);
+  });
+});
+
+describe('AIAdapter.chat', () => {
+  const request = { system: 's', messages: [{ role: 'user' as const, content: 'oi' }], tools: [], maxOutputTokens: 100 };
+  const finalTurn = { kind: 'final' as const, text: 'ok' };
+  let mutableEnv: { LMSTUDIO_TOOL_MODE: string };
+
+  beforeEach(() => {
+    mutableEnv = env as unknown as { LMSTUDIO_TOOL_MODE: string };
+    mutableEnv.LMSTUDIO_TOOL_MODE = 'prompted';
+    jest.spyOn(console, 'info').mockImplementation(() => undefined);
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    jest.spyOn(console, 'debug').mockImplementation(() => undefined);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('usa o primeiro provedor com timeout limitado pelo prazo', async () => {
+    geminiChat.mockResolvedValue(finalTurn);
+    const result = await new AIAdapter(25000).chat(request, { deadlineAt: Date.now() + 5000 });
+    expect(result).toMatchObject({ turn: finalTurn, provider: 'gemini' });
+    expect(geminiChat.mock.calls[0][0].timeoutMs).toBeLessThanOrEqual(5000);
+    expect(geminiChat.mock.calls[0][0].timeoutMs).toBeGreaterThan(4000);
+  });
+
+  it('faz failover para o lmstudio (prompted) quando o gemini falha', async () => {
+    geminiChat.mockRejectedValue(new Error('gemini down'));
+    lmstudioGenerate.mockResolvedValue('{"action":"final","answer":"local"}');
+    const result = await new AIAdapter().chat(request);
+    expect(result).toMatchObject({ turn: { kind: 'final', text: 'local' }, provider: 'lmstudio' });
+  });
+
+  it('modo native do lmstudio chama o cliente de chat', async () => {
+    mutableEnv.LMSTUDIO_TOOL_MODE = 'native';
+    process.env.AI_PROVIDERS = 'lmstudio';
+    lmstudioChat.mockResolvedValue(finalTurn);
+    await expect(new AIAdapter().chat(request)).resolves.toMatchObject({ provider: 'lmstudio' });
+    expect(lmstudioChat).toHaveBeenCalled();
+  });
+
+  it('com provedor preferido nao faz failover para outro', async () => {
+    geminiChat.mockRejectedValue(new Error('gemini down'));
+    await expect(new AIAdapter().chat(request, { preferredProvider: 'gemini' })).rejects.toThrow(
+      'All AI chat providers failed. Last error: gemini down',
+    );
+    expect(lmstudioGenerate).not.toHaveBeenCalled();
+  });
+
+  it('lanca NoChatProviderError quando so ha lmstudio em modo off', async () => {
+    mutableEnv.LMSTUDIO_TOOL_MODE = 'off';
+    process.env.AI_PROVIDERS = 'lmstudio';
+    const adapter = new AIAdapter();
+    expect(adapter.chatProviderNames()).toEqual([]);
+    await expect(adapter.chat(request)).rejects.toBeInstanceOf(NoChatProviderError);
+  });
+
+  it('falha quando o prazo ja estourou, sem chamar o provedor', async () => {
+    await expect(new AIAdapter().chat(request, { deadlineAt: Date.now() - 1 })).rejects.toThrow('chat deadline exceeded');
+    expect(geminiChat).not.toHaveBeenCalled();
+  });
+
+  it('suporta anthropic/openrouter e expoe a fachada aiAdapter', async () => {
+    process.env.AI_PROVIDERS = 'anthropic,openrouter';
+    anthropicChat.mockRejectedValue(new Error('a'));
+    openrouterChat.mockResolvedValue(finalTurn);
+    const adapter = new AIAdapter();
+    expect(adapter.chatProviderNames()).toEqual(['anthropic', 'openrouter']);
+    await expect(adapter.chat(request)).resolves.toMatchObject({ provider: 'openrouter' });
+
+    process.env.AI_PROVIDERS = 'gemini,lmstudio';
+    // a fachada usa o singleton criado no primeiro uso
+    expect(aiAdapter.chatProviderNames()).toEqual(expect.any(Array));
+    geminiChat.mockResolvedValue(finalTurn);
+    await expect(aiAdapter.chat(request)).resolves.toMatchObject({ turn: finalTurn });
   });
 });

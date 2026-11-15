@@ -8,7 +8,7 @@
 - Públicas e indexáveis (pré-renderizadas, ver `public-pages.md`): `/` (landing; logado vai para
   `/dashboard`), `/funcionalidades`, `/funcionalidades/:slug`, `/privacidade`, `/termos`, `/cookies`.
 - Públicas com `noindex`: `/auth`, `/esqueci-senha`.
-- Protegidas: `/dashboard`, `/transactions`, `/import`, `/analysis`, `/budgets`, `/accounts`, `/goals`, `/ajuda`,
+- Protegidas: `/dashboard`, `/transactions`, `/import`, `/analysis`, `/chat`, `/budgets`, `/accounts`, `/goals`, `/ajuda`,
   `/investments`, `/financings`, `/settings`.
 - `/landing`: redirect para `/`. `*`: not found.
 

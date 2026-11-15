@@ -11,6 +11,7 @@ import {
   Landmark,
   Target,
   HelpCircle,
+  MessageSquare,
 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -48,6 +49,7 @@ const navGroups = [
       { title: "Orçamentos", url: "/budgets", icon: PiggyBank },
       { title: "Metas", url: "/goals", icon: Target },
       { title: "Análise", url: "/analysis", icon: BarChart3 },
+      { title: "Assistente", url: "/chat", icon: MessageSquare },
     ],
   },
   {

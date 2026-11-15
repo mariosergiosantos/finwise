@@ -15,9 +15,10 @@ Caminhos principais:
 - `src/modules/categorization/` - Categorizacao de transacoes em lote: cache do usuario -> IA em blocos -> "Outros".
 - `src/modules/insights/` - Geracao de insights financeiros via IA.
 - `src/modules/financial-insights/` - Insights financeiros personalizados (publico + interno).
+- `src/modules/chat/` - Chat com os dados (`/ai-chat`): loop de tool calling (`chat.service.ts`), catalogo e executor de ferramentas (`tools/`), cota e trava (`chat-limits.ts`), historico (`chat.repository.ts`) e retencao (`chat-cleanup.ts`). Ver `docs/ai-chat.md` na raiz.
 - `src/workers/categorization.worker.ts` - Consome requests de categorizacao do Redis Stream.
 - `src/workers/insights.worker.ts` - Consome `ai.insights_requests`, processa com IA.
-- `src/lib/ai-adapter.ts` - Abstracao Anthropic/OpenRouter/Gemini/LM Studio com failover automatico.
+- `src/lib/ai-adapter.ts` - Abstracao Anthropic/OpenRouter/Gemini/LM Studio com failover automatico (`generate` e `chat` com ferramentas; tipos em `src/lib/ai-chat/`).
 - `src/lib/transaction-cache.service.ts` - Cache de categorizacoes por usuario (chave = `merchantKey` + tipo).
 - `src/lib/merchant-key.ts` - `merchantKey` e `sanitizeForAi`; espelhado em `core-finance-service/src/lib/merchant-key.ts` (mantenha os dois iguais).
 - `src/lib/` - Infraestrutura: Prisma, Redis, logger, AI adapter, clientes de servicos.
@@ -118,7 +119,8 @@ Workers ficam em `src/workers/` e seguem o padrao de consumer group Redis.
 
 Convencoes locais:
 
-- Acesso ao provedor de IA deve passar por `aiAdapter.generate`; nunca chame clientes diretamente.
+- Acesso ao provedor de IA deve passar por `aiAdapter.generate` (ou `aiAdapter.chat`, so no chat com ferramentas); nunca chame clientes diretamente.
+- Chat: `userId` e `scope` das ferramentas vem do JWT e do pedido do front, NUNCA do modelo; schemas das ferramentas sao `.strict()` e nao tem esses campos. Ferramenta nova = entrada em `tools/tool-catalog.ts` + endpoint de consulta nos servicos de dados.
 - Trate JSON de IA como nao confiavel; extraia defensivamente e valide com Zod.
 - Cache: verifique `TransactionCache` (uma consulta por lote, `getMany`) antes de chamar IA. A IA recebe blocos de `AI_CATEGORIZATION_CHUNK_SIZE` itens e responde por codigo de subcategoria, nunca por UUID.
 - Workers usam XREADGROUP para garantir processamento at-least-once.

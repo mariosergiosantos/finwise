@@ -3,6 +3,9 @@ import { geminiModel } from './gemini';
 import { lmstudioClient } from './lmstudio';
 import { openrouterClient } from './openrouter';
 import { anthropicClient } from './anthropic';
+import { geminiChatClient } from './gemini';
+import { promptedChat } from './ai-chat/prompted-tools';
+import type { ChatRequest, ChatTurn, ToolMode } from './ai-chat/types';
 
 export const AI_PROVIDER_NAMES = ['anthropic', 'openrouter', 'gemini', 'lmstudio'] as const;
 
@@ -21,12 +24,20 @@ export interface AIResponse {
 export interface AIProvider {
   generate(prompt: string, options?: GenerateOptions): Promise<string>;
   name: (typeof AI_PROVIDER_NAMES)[number];
+  /** Suporte a chat com ferramentas; ausente ou `none` = fora do loop de tool calling. */
+  readonly toolMode?: ToolMode;
+  chat?(request: ChatRequest): Promise<ChatTurn>;
 }
 
 type AIProviderName = AIProvider['name'];
 
 class GeminiProvider implements AIProvider {
   name = 'gemini' as const;
+  readonly toolMode = 'native' as const;
+
+  chat(request: ChatRequest): Promise<ChatTurn> {
+    return geminiChatClient.chat(request);
+  }
 
   async generate(prompt: string, options?: GenerateOptions): Promise<string> {
     const result = await geminiModel.generateContent(prompt, options);
@@ -36,6 +47,11 @@ class GeminiProvider implements AIProvider {
 
 class OpenRouterProvider implements AIProvider {
   name = 'openrouter' as const;
+  readonly toolMode = 'native' as const;
+
+  chat(request: ChatRequest): Promise<ChatTurn> {
+    return openrouterClient.chat(request);
+  }
 
   generate(prompt: string, options?: GenerateOptions): Promise<string> {
     return openrouterClient.generate(prompt, options);
@@ -44,6 +60,11 @@ class OpenRouterProvider implements AIProvider {
 
 class AnthropicProvider implements AIProvider {
   name = 'anthropic' as const;
+  readonly toolMode = 'native' as const;
+
+  chat(request: ChatRequest): Promise<ChatTurn> {
+    return anthropicClient.chat(request);
+  }
 
   generate(prompt: string, options?: GenerateOptions): Promise<string> {
     return anthropicClient.generate(prompt, options);
@@ -52,6 +73,18 @@ class AnthropicProvider implements AIProvider {
 
 class LMStudioProvider implements AIProvider {
   name = 'lmstudio' as const;
+
+  get toolMode(): ToolMode {
+    const mode = env.LMSTUDIO_TOOL_MODE;
+    return mode === 'off' ? 'none' : mode;
+  }
+
+  chat(request: ChatRequest): Promise<ChatTurn> {
+    if (this.toolMode === 'native') {
+      return lmstudioClient.chat(request);
+    }
+    return promptedChat(request, (prompt, options) => lmstudioClient.generate(prompt, options));
+  }
 
   generate(prompt: string, options?: GenerateOptions): Promise<string> {
     return lmstudioClient.generate(prompt, options);
@@ -73,6 +106,27 @@ function resolveProviders(): AIProvider[] {
 
   const providers = configured.map((provider) => providerFactories[provider]());
   return providers.length > 0 ? providers : [new GeminiProvider(), new LMStudioProvider()];
+}
+
+export interface ChatOptions {
+  /** Provedor ja escolhido neste turno: sem failover (thoughtSignature/tool_use_id sao por provedor). */
+  preferredProvider?: AIProviderName;
+  /** Instante (epoch ms) em que o turno inteiro deve terminar. */
+  deadlineAt?: number;
+}
+
+export interface ChatResult {
+  turn: ChatTurn;
+  provider: AIProviderName;
+  durationMs: number;
+}
+
+/** Nenhum provedor configurado suporta chat com ferramentas (ex.: so LM Studio em modo `off`). */
+export class NoChatProviderError extends Error {
+  constructor() {
+    super('No AI provider available for tool calling chat');
+    this.name = 'NoChatProviderError';
+  }
 }
 
 export class AIAdapter {
@@ -105,6 +159,46 @@ export class AIAdapter {
         clearTimeout(timer);
       }
     }
+  }
+
+  /** Provedores que participam do chat com ferramentas, na ordem de `AI_PROVIDERS`. */
+  chatProviderNames(): AIProviderName[] {
+    return this.providers.filter((p) => p.chat && p.toolMode && p.toolMode !== 'none').map((p) => p.name);
+  }
+
+  async chat(request: Omit<ChatRequest, 'timeoutMs'> & { timeoutMs?: number }, options: ChatOptions = {}): Promise<ChatResult> {
+    const candidates = this.providers.filter(
+      (p) => p.chat && p.toolMode && p.toolMode !== 'none' && (!options.preferredProvider || p.name === options.preferredProvider),
+    );
+    if (candidates.length === 0) {
+      throw new NoChatProviderError();
+    }
+
+    let lastError: Error | null = null;
+
+    for (const provider of candidates) {
+      const remaining = options.deadlineAt === undefined ? Infinity : options.deadlineAt - Date.now();
+      if (remaining <= 0) {
+        lastError = new Error('chat deadline exceeded');
+        break;
+      }
+      const timeoutMs = Math.floor(Math.min(this.timeoutMs, request.timeoutMs ?? Infinity, remaining));
+
+      try {
+        const startTime = performance.now();
+        const turn = await (provider.chat as NonNullable<AIProvider['chat']>)({ ...request, timeoutMs });
+        const durationMs = Math.round(performance.now() - startTime);
+        console.info(`[AIAdapter] Chat success | provider=${provider.name} kind=${turn.kind} durationMs=${durationMs}`);
+        return { turn, provider: provider.name, durationMs };
+      } catch (error: any) {
+        console.warn(`[AIAdapter] Chat provider ${provider.name} failed${candidates.length > 1 ? ', trying fallback' : ''}. Error: ${error.message}`);
+        lastError = error;
+      }
+    }
+
+    const errorMessage = `All AI chat providers failed. Last error: ${lastError?.message}`;
+    console.error(`[AIAdapter] ${errorMessage}`);
+    throw new Error(errorMessage);
   }
 
   async generate(prompt: string, options?: GenerateOptions): Promise<AIResponse> {
@@ -143,4 +237,6 @@ export function getAIAdapter(): AIAdapter {
 
 export const aiAdapter = {
   generate: (prompt: string, options?: GenerateOptions) => getAIAdapter().generate(prompt, options),
+  chat: (request: Parameters<AIAdapter['chat']>[0], options?: ChatOptions) => getAIAdapter().chat(request, options),
+  chatProviderNames: () => getAIAdapter().chatProviderNames(),
 } as AIAdapter;

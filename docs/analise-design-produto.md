@@ -296,3 +296,28 @@ Uma segunda varredura, depois das ondas 4 e 5, achou o que as próprias ondas cr
 - O `cd.yml` não passa `VITE_SUPPORT_EMAIL` como build arg; sem isso o cartão de contato da Ajuda não
   aparece em produção.
 - A meta de 90% de cobertura do `finwise-hub` não é aplicada: o `vitest.config.ts` exige 74%/76%.
+
+## Entrega de 2026-11-15 (Onda 7: aporte em meta vira transação e decisões)
+
+- **C8, aporte em meta que move dinheiro:** `POST /goals/:id/contributions` aceita `fromAccountId`
+  (opcional). Meta com conta vinculada: transferência da conta de origem para ela (duas pontas). Meta sem
+  conta: uma saída da conta de origem, fora dos totais (dinheiro separado, não gasto). Sem conta de
+  origem: só soma no progresso, como antes (dinheiro que já estava guardado). As pontas ficam fora dos
+  totais do mês, **não consomem o limite de transações do plano** (têm `transferGroupId`), saem no mesmo
+  lote do aporte e não são editáveis. Excluir o aporte, ou qualquer ponta em Transações, desfaz tudo;
+  excluir a **meta** mantém o movimento de conta que aconteceu (FK `ON DELETE SET NULL`). Conta conectada
+  ao banco (o saldo vem do banco) e a mesma conta nos dois lados são recusadas. Migration aditiva:
+  `transactions.goal_contribution_id`. O CSV rotula como "Aporte em meta".
+- **A9, Open Finance:** decisão de produto de que estará habilitado em produção; os textos públicos
+  estão corretos e `docs/open-finance.md` foi atualizado. O checklist de pré-requisitos (contrato,
+  credenciais, `PAYMENTS_ENABLED`) segue valendo antes de ligar no host.
+
+**Decisões registradas (sem mudança de código):**
+- **Limite de transações do plano continua contando pela data de criação do lançamento.** Contar pela
+  data da transação permitiria burlar o limite lançando em meses diferentes. O medidor de uso mostra o
+  mesmo número do bloqueio de propósito.
+- **`admin-service` fica fora da exportação e do apagamento LGPD.** Os dados dele são de operadores
+  internos, não de titulares usuários do produto.
+
+Seguem em aberto: D4 (notificações dentro do app), E (métricas do admin), importação OFX, A6 (textos
+jurídicos) e B6 (amostra de importação no plano gratuito).

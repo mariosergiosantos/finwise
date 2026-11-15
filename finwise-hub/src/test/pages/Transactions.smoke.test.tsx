@@ -459,6 +459,39 @@ describe("Transactions page — transferências", () => {
     expect(screen.getByText(/excluída nas duas contas e os saldos voltam ao que eram/)).toBeInTheDocument();
   });
 
+  describe("aporte em meta", () => {
+    const contributionLeg = { ...transferLeg, id: "ap1", description: "Aporte na meta Reserva", goalContributionId: "c1" };
+
+    it("marca como 'Aporte em meta' (e não 'Transferência'), sem oferecer edição", () => {
+      vi.mocked(useTransactions).mockReturnValue(q({ data: [contributionLeg], meta: { page: 1, limit: 20, total: 1 } }));
+      render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+      expect(screen.getByText("Aporte em meta")).toBeInTheDocument();
+      expect(screen.queryByText("Transferência")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Editar transação" })).toBeNull();
+    });
+
+    it("excluir avisa que o aporte inteiro é desfeito (movimento e progresso da meta)", async () => {
+      vi.mocked(useTransactions).mockReturnValue(q({ data: [contributionLeg], meta: { page: 1, limit: 20, total: 1 } }));
+      render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+      await userEvent.click(screen.getByRole("button", { name: "Excluir transação" }));
+
+      expect(screen.getByText("Excluir aporte em meta")).toBeInTheDocument();
+      expect(screen.getByText(/aporte inteiro será desfeito/)).toBeInTheDocument();
+      expect(screen.queryByText(/excluída nas duas contas/)).toBeNull();
+    });
+
+    it("no celular o cartão também mostra o selo de aporte", () => {
+      vi.mocked(useIsMobile).mockReturnValue(true);
+      vi.mocked(useTransactions).mockReturnValue(q({ data: [contributionLeg], meta: { page: 1, limit: 20, total: 1 } }));
+      render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+      expect(within(screen.getByRole("list", { name: "Transações" })).getByText("Aporte em meta")).toBeInTheDocument();
+      vi.mocked(useIsMobile).mockReturnValue(false);
+    });
+  });
+
   it("uma transação comum continua com o texto de exclusão de sempre", async () => {
     vi.mocked(useTransactions).mockReturnValue(q({ data: [mockTransactions[0]], meta: { page: 1, limit: 20, total: 1 } }));
     render(<MemoryRouter><Transactions /></MemoryRouter>);

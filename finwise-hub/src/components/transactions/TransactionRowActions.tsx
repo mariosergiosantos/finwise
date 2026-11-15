@@ -72,11 +72,15 @@ export function TransactionRowActions({ tx, onConfirm, onEdit, onDelete, alwaysV
           </AlertDialogTrigger>
           <AlertDialogContent onClick={e => e.stopPropagation()}>
             <AlertDialogHeader>
-              <AlertDialogTitle>{tx.isTransfer ? "Excluir transferência" : "Excluir Transação"}</AlertDialogTitle>
+              <AlertDialogTitle>
+                {tx.isGoalContribution ? "Excluir aporte em meta" : tx.isTransfer ? "Excluir transferência" : "Excluir Transação"}
+              </AlertDialogTitle>
               <AlertDialogDescription>
-                {tx.isTransfer
-                  ? "A transferência será excluída nas duas contas e os saldos voltam ao que eram. Esta ação não pode ser desfeita."
-                  : "Tem certeza que deseja excluir esta transação? Esta ação não pode ser desfeita."}
+                {tx.isGoalContribution
+                  ? "O aporte inteiro será desfeito: o movimento nas contas e o valor somado na meta saem juntos, e os saldos e o progresso voltam ao que eram. Esta ação não pode ser desfeita."
+                  : tx.isTransfer
+                    ? "A transferência será excluída nas duas contas e os saldos voltam ao que eram. Esta ação não pode ser desfeita."
+                    : "Tem certeza que deseja excluir esta transação? Esta ação não pode ser desfeita."}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

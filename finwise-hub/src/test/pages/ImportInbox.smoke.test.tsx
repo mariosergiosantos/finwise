@@ -21,6 +21,7 @@ import {
   needsReview,
 } from "@/hooks/useTransactions";
 import { useInvoiceUpload } from "@/hooks/useInvoiceUpload";
+import { useApplyReconciliation, useReconciliationPreview } from "@/hooks/useReconciliation";
 import { useOwnAccounts } from "@/hooks/useAccounts";
 import { toast } from "sonner";
 
@@ -52,6 +53,7 @@ vi.mock("@/components/AppLayout", () => ({
 
 vi.mock("@/hooks/useTransactions");
 vi.mock("@/hooks/useInvoiceUpload");
+vi.mock("@/hooks/useReconciliation");
 vi.mock("@/hooks/useAuth", () => ({ useAuth: vi.fn() }));
 vi.mock("@/hooks/useUserCategories", () => ({
   useFlatCategories: () => ({ data: [], isLoading: false }),
@@ -100,9 +102,38 @@ describe("ImportInbox page — smoke tests", () => {
       error: null,
       reset: resetUpload,
     });
+    vi.mocked(useReconciliationPreview).mockReturnValue({ mutate: vi.fn(), reset: vi.fn(), data: undefined, error: null, isPending: false } as any);
+    vi.mocked(useApplyReconciliation).mockReturnValue({ mutate: vi.fn(), reset: vi.fn(), data: undefined, error: null, isPending: false } as any);
     vi.mocked(useOwnAccounts).mockReturnValue(q([
       { id: "acc-1", userId: "u1", name: "Nubank", type: "checking", institutionName: null, color: null, initialBalance: 0, archivedAt: null, createdAt: "", updatedAt: "" },
     ]));
+  });
+
+  it("alterna para \"Conciliar\" e volta para \"Importar\" sem perder a tela de importação", async () => {
+    renderImportInbox();
+    expect(screen.queryByRole("combobox", { name: "Mês de vencimento" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Conciliar" }));
+    expect(screen.getByRole("combobox", { name: "Mês de vencimento" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Selecionar arquivo de fatura")).toBeNull();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Importar" }));
+    expect(screen.getByLabelText("Selecionar arquivo de fatura")).toBeInTheDocument();
+  });
+
+  it("avisa que importar por arquivo numa conta conectada ao banco pode duplicar e leva para \"Conciliar\"", async () => {
+    vi.mocked(useOwnAccounts).mockReturnValue(q([
+      { id: "card-1", userId: "u1", name: "Cartão Itaú", type: "credit_card", source: "open_finance", institutionName: null, color: null, initialBalance: 0, archivedAt: null, createdAt: "", updatedAt: "" },
+    ]));
+    renderImportInbox();
+    expect(screen.queryByText(/já recebe os lançamentos direto do banco/)).toBeNull();
+
+    await userEvent.click(screen.getAllByRole("combobox")[0]);
+    await userEvent.click(await screen.findByRole("option", { name: /Cartão Itaú/ }));
+    expect(screen.getByText(/já recebe os lançamentos direto do banco/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Conciliar" }));
+    expect(screen.getByRole("combobox", { name: "Mês de vencimento" })).toBeInTheDocument();
   });
 
   it("renders the initial upload state and empty history", () => {

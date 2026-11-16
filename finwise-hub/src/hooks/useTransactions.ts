@@ -23,7 +23,7 @@ export interface Transaction {
   /** Tipo da conta (checking, savings...), para diferenciar contas de mesmo nome. */
   accountType?: string;
   /** `open_finance`: espelho do banco; só categoria e totais são editáveis. */
-  source?: 'manual' | 'open_finance';
+  source?: 'manual' | 'open_finance' | 'statement';
   /** Movimento entre contas próprias, fora de orçamentos e análises. */
   excludedFromTotals?: boolean;
   /** Preenchido nas duas pontas de uma transferência (mesmo id): excluir uma exclui a outra. */

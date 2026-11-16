@@ -59,6 +59,8 @@ enum AccountType {
 enum DataSource {
   manual
   open_finance
+  /// Inserido pela conciliacao com o arquivo da fatura do banco.
+  statement
 
   @@map("data_source")
 }

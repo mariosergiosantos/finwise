@@ -352,6 +352,18 @@ describe("api.upload", () => {
     expect(options.headers?.Authorization).toBe("Bearer tok");
   });
 
+  it("envia campos extras junto do arquivo no FormData (conciliação)", async () => {
+    setAccessToken("tok");
+    global.fetch = mockFetch(200, {});
+
+    await api.upload("/upload", new File(["c"], "f.xlsx"), { accountId: "acc-1", month: "11" });
+
+    const body = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][1].body as FormData;
+    expect(body.get("accountId")).toBe("acc-1");
+    expect(body.get("month")).toBe("11");
+    expect((body.get("file") as File).name).toBe("f.xlsx");
+  });
+
   it("dispara auth:logout quando upload retorna 401 e refresh falha", async () => {
     setAccessToken("tok");
 

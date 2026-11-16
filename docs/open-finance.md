@@ -117,3 +117,14 @@ Gratuito, até 5 conexões do mesmo titular e sem uso comercial. Conecte os banc
 - [ ] `PAYMENTS_ENABLED` ligado, com I3, I4 e I5 resolvidos.
 - [ ] Definir `OPEN_FINANCE_ENABLED` e as credenciais no host, com `INTERNAL_JWT_PUBLIC_KEYS`
       contendo a chave do core-finance-service no wealth-service.
+
+## Conciliação com a fatura em arquivo
+
+A Pluggy nem sempre entrega todas as linhas de uma fatura (por exemplo, parcelas de compras antigas). Em
+**Importar fatura > Conciliar**, o arquivo do banco (.xlsx ou .csv) é comparado com as transações do cartão e a pessoa
+confirma o que inserir (`source = statement`) e o que excluir dos totais (módulo `core-finance-service/src/modules/reconciliation`).
+
+Quando a Pluggy passa a entregar uma linha que a conciliação já inseriu, o sync **adota** a linha existente em vez de
+duplicar (`findStatementRow` em `open-finance.sync.service.ts`, mesma regra do comparador: valor e direção iguais,
+parcela igual ou data a até 3 dias, estabelecimento parecido). A linha adotada vira `open_finance` e sai do import da
+conciliação, então excluir esse import nunca apaga dado do banco.

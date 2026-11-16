@@ -16,6 +16,7 @@ import type { AiTransaction, ExistingCategory } from '../../lib/ai-service.clien
 import { aiServiceClient } from '../../lib/ai-service.client';
 import { categorizationRuleService } from '../categorization/categorization-rule.service';
 import { transactionCategorizer } from '../categorization/transaction-categorizer';
+import { invoiceMonthWhere, monthRangeFilter } from './invoice-month';
 import type { ExportableTransaction } from './transaction-csv';
 import type { listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
 
@@ -33,24 +34,6 @@ const NEEDS_REVIEW_WHERE: Prisma.TransactionWhereInput = {
 export const EXPORT_TRANSACTION_LIMIT = 50_000;
 
 type ListFilters = z.infer<typeof listTransactionsSchema>;
-
-function monthRangeFilter(year?: number, month?: number): { gte: Date; lte: Date } | undefined {
-  if (year && month) {
-    return { gte: new Date(Date.UTC(year, month - 1, 1)), lte: new Date(Date.UTC(year, month, 0, 23, 59, 59, 999)) };
-  }
-  if (year) {
-    return { gte: new Date(Date.UTC(year, 0, 1)), lte: new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999)) };
-  }
-  return undefined;
-}
-
-/**
- * Mes pela fatura: a fatura que o banco vinculou a transacao (vencimento no mes), que e o que fecha com o total
- * do banco. Sem fatura vinculada (conta manual, lancamento ainda sem fatura), vale o mes de cobranca informado.
- */
-function invoiceMonthWhere(range: { gte: Date; lte: Date }): Prisma.TransactionWhereInput {
-  return { OR: [{ bill: { dueDate: range } }, { billId: null, billingDate: range }] };
-}
 
 /** Filtros da listagem, compartilhados por list, summary e export: o que se exporta e o que se ve. */
 function applyListFilters(where: Prisma.TransactionWhereInput, filters: ListFilters): Prisma.TransactionWhereInput {

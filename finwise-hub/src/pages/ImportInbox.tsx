@@ -23,6 +23,8 @@ import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUplo
 import { needsReview } from "@/hooks/useTransactions";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ReconciliationPanel } from "@/components/reconciliation/ReconciliationPanel";
 import { History, Landmark, Calendar } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { format } from "date-fns";
@@ -62,6 +64,8 @@ export default function ImportInbox() {
   const deleteFile = useDeleteImportedFile();
   const { upload, isUploading, parsedTransactions, fileName, error, reset: resetUpload } = useInvoiceUpload();
 
+  // "Conciliar" compara a fatura em arquivo com o que já está no app (sem importar nada).
+  const [mode, setMode] = useState<'import' | 'reconcile'>('import');
   const [isDragging, setIsDragging] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const selectedAccount = accounts.find(a => a.id === selectedAccountId);
@@ -235,6 +239,17 @@ export default function ImportInbox() {
     <AppLayout title="Importar Fatura" subtitle="Análise inteligente e categorização automática">
       <div className="space-y-6">
 
+        <Tabs value={mode} onValueChange={(value) => setMode(value as 'import' | 'reconcile')}>
+          <TabsList>
+            <TabsTrigger value="import">Importar</TabsTrigger>
+            <TabsTrigger value="reconcile">Conciliar</TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        {mode === 'reconcile' ? (
+          <ReconciliationPanel />
+        ) : (
+        <>
         {/* ── Aviso de privacidade (LGPD) ───────────────────────────────── */}
         <div
           role="note"
@@ -271,6 +286,13 @@ export default function ImportInbox() {
                   </SelectContent>
                 </Select>
               </div>
+
+              {selectedAccount?.source === 'open_finance' && (
+                <p role="alert" className="md:col-span-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px]">
+                  Esta conta já recebe os lançamentos direto do banco. Importar a fatura por arquivo pode duplicar transações.
+                  Para corrigir diferenças, use <button type="button" className="font-medium underline" onClick={() => setMode('reconcile')}>Conciliar</button>.
+                </p>
+              )}
 
               <div className="space-y-2">
                 <Label className="text-xs text-muted-foreground flex items-center gap-1.5">
@@ -663,6 +685,8 @@ export default function ImportInbox() {
               </Button>
             </CardContent>
           </Card>
+        )}
+        </>
         )}
 
       </div>

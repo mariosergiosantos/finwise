@@ -101,6 +101,20 @@ async function fillBasics(amount = "400") {
   await userEvent.click(screen.getByRole("button", { name: "Moradia" }));
 }
 
+describe("Nova transação — conta", () => {
+  it("mostra o tipo ao lado do nome para diferenciar contas do mesmo banco", async () => {
+    vi.mocked(useOwnAccounts).mockReturnValue(q([
+      { id: "b1", name: "Banco Bradesco", type: "checking", source: "manual" },
+      { id: "b2", name: "Banco Bradesco", type: "savings", source: "manual" },
+    ]));
+
+    await openForm();
+
+    expect(screen.getByRole("button", { name: "Banco Bradesco | Conta corrente" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Banco Bradesco | Poupança" })).toBeInTheDocument();
+  });
+});
+
 describe("Nova transação — repetição", () => {
   it("por padrão não repete: salva uma transação comum", async () => {
     await openForm();

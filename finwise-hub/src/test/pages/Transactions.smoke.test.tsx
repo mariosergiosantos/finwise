@@ -510,3 +510,22 @@ describe("Transactions page — transferências", () => {
     expect(screen.getByText("Nova transferência")).toBeInTheDocument();
   });
 });
+
+describe("Transactions page — conta na lista", () => {
+  it("mostra o tipo da conta na tabela, para diferenciar contas do mesmo banco", () => {
+    vi.mocked(useTransactions).mockReturnValue(
+      q({
+        data: [
+          { ...mockTransactions[0], id: "c1", account: "Banco Bradesco", accountType: "checking" },
+          { ...mockTransactions[1], id: "c2", account: "Banco Bradesco", accountType: "savings" },
+        ],
+        meta: { page: 1, limit: 20, total: 2 },
+      }),
+    );
+
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(screen.getAllByText("Banco Bradesco | Conta corrente").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Banco Bradesco | Poupança").length).toBeGreaterThan(0);
+  });
+});

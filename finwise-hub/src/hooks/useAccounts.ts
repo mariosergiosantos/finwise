@@ -3,15 +3,26 @@ import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
-export type AccountType = "checking" | "savings" | "credit_card" | "cash" | "other";
+export type AccountType = "checking" | "savings" | "investment" | "credit_card" | "cash" | "other";
 
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   checking: "Conta corrente",
   savings: "Poupança",
+  investment: "Investimento",
   credit_card: "Cartão de crédito",
   cash: "Dinheiro",
   other: "Outro",
 };
+
+/**
+ * Rótulo de conta para seletores, filtros e listas: "Banco Bradesco | Poupança". Um banco pode ter
+ * conta corrente e poupança com o mesmo nome, então só o nome não diz qual é qual.
+ */
+export function accountOptionLabel(account: { name?: string | null; type?: string | null }): string {
+  if (!account.name) return "";
+  const typeLabel = account.type ? ACCOUNT_TYPE_LABELS[account.type as AccountType] : undefined;
+  return typeLabel ? `${account.name} | ${typeLabel}` : account.name;
+}
 
 export interface AccountInstitution {
   id: string;
@@ -46,17 +57,36 @@ export interface AccountWithBalance extends Account {
   balance: number;
 }
 
+/** Visão do cartão de crédito (core-finance `credit-card-overview.ts`). */
+export interface CreditCardOverview {
+  accountId: string;
+  connected: boolean;
+  creditLimit: number | null;
+  availableCreditLimit: number | null;
+  /** creditLimit − disponível; sem limite do banco, é o total em aberto. */
+  usedLimit: number;
+  /** Total em aberto no cartão (dívida), sempre >= 0. */
+  outstanding: number;
+  lastClosedBill: { dueDate: string; totalAmount: number } | null;
+  /** Estimativa: o Open Finance só informa a fatura quando ela fecha. */
+  openBill: { month: string; estimatedAmount: number; partial: true } | null;
+}
+
 export interface AccountsSummary {
+  /** Dinheiro em conta: não inclui cartão de crédito. */
   totalBalance: number;
+  /** Total em aberto nos cartões; entra como dívida no patrimônio. */
+  creditCardDebt: number;
+  creditCards: CreditCardOverview[];
   accounts: AccountWithBalance[];
 }
 
 export interface CreateAccountInput {
   name: string;
   type?: AccountType;
-  institutionId?: string | null;
+  /** Obrigatória: toda conta pertence a uma instituição. */
+  institutionId: string;
   color?: string | null;
-  initialBalance?: number;
   sharedWithFamily?: boolean;
 }
 

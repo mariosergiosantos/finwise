@@ -7,11 +7,19 @@ import { retryUnlessUpgradeRequired } from "@/lib/plan-gate";
 export interface Investment {
   id: string;
   userId?: string;
+  /** `open_finance`: posição espelhada do banco (só o compartilhamento é editável). */
+  source?: "manual" | "open_finance";
   sharedWithFamily?: boolean;
+  /** Campo de escrita da API (leitura vem em `sharedWithFamily`). */
+  shared_with_family?: boolean;
   description?: string | null;
   name: string;
   type: string;
   institution?: string;
+  /** Instituição cadastrada (core-finance); `institution` é a cópia do nome. */
+  institution_id?: string | null;
+  /** Conta de investimentos (core-finance) a que o investimento está atrelado. */
+  account_id?: string | null;
   amount: number;
   currentValue?: number;
   startDate: string;
@@ -111,10 +119,12 @@ export interface InvestmentSummary {
   returnPercentage: number;
   byType: Record<string, { invested: number; current: number }>;
   byInstitution: Record<string, { invested: number; current: number }>;
+  /** Investido por conta de investimentos (id da conta); posições sem conta ficam de fora. */
+  byAccount?: Record<string, { invested: number; current: number }>;
   count: number;
 }
 
-export function useInvestmentsSummary() {
+export function useInvestmentsSummary(options: { enabled?: boolean } = {}) {
   const { user } = useAuth();
   const { scope } = useDataScope();
 
@@ -123,7 +133,7 @@ export function useInvestmentsSummary() {
     queryFn: async () => {
       return api.get<InvestmentSummary>(withScope("/investments/summary", scope));
     },
-    enabled: !!user,
+    enabled: !!user && (options.enabled ?? true),
     retry: retryUnlessUpgradeRequired,
   });
 }

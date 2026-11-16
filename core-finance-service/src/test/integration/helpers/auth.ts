@@ -41,6 +41,20 @@ export function authHeader(token: string): { authorization: string } {
   return { authorization: `Bearer ${token}` };
 }
 
+/**
+ * Toda conta precisa de uma instituicao: cria uma para o usuario (pela API, como o app faz) e devolve o id.
+ */
+export async function createInstitution(app: FastifyInstance, token: string, name = 'Banco Teste'): Promise<string> {
+  const res = await app.inject({
+    method: 'POST',
+    url: '/institutions',
+    headers: authHeader(token),
+    payload: { name, sigla: 'BT', color: '#6366f1' },
+  });
+  if (res.statusCode !== 201) throw new Error(`falha ao criar instituicao de teste: ${res.statusCode} ${res.body}`);
+  return res.json().id as string;
+}
+
 export type FakeUser = {
   userId: string;
   token: string;

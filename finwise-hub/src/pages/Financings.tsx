@@ -36,7 +36,7 @@ import { Home, Car, GraduationCap, User, CircleDollarSign, Plus, Trash2, Buildin
 import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
 import { useState } from "react";
-import { InstitutionNameInput } from "@/components/institutions/InstitutionNameInput";
+import { InstitutionNameSelect } from "@/components/institutions/InstitutionNameSelect";
 import { useAuth } from "@/hooks/useAuth";
 import { useFinancings, useCreateFinancing, useUpdateFinancing, useDeleteFinancing, useFinancingsSummary, usePayFinancingInstallment, type Financing } from "@/hooks/useFinancings";
 import { useToast } from "@/hooks/use-toast";
@@ -93,6 +93,7 @@ export default function Financings() {
     name: '',
     type: 'personal' as const,
     institution: '',
+    institutionId: null as string | null,
     totalAmount: '',
     outstandingAmount: '',
     monthlyPayment: '',
@@ -117,6 +118,7 @@ export default function Financings() {
       name: '',
       type: 'personal',
       institution: '',
+      institutionId: null,
       totalAmount: '',
       outstandingAmount: '',
       monthlyPayment: '',
@@ -147,6 +149,7 @@ export default function Financings() {
       name: fin.name,
       type: fin.type as typeof formData.type,
       institution: fin.institution ?? '',
+      institutionId: fin.institution_id ?? null,
       totalAmount: toField(fin.total_amount),
       outstandingAmount: toField(fin.outstanding_amount),
       monthlyPayment: toField(fin.monthly_payment),
@@ -180,6 +183,7 @@ export default function Financings() {
       name: formData.name,
       type: formData.type,
       institution: formData.institution || null,
+      institution_id: formData.institutionId,
       total_amount: parseCurrencyInput(formData.totalAmount),
       // Na criação, sem saldo informado o devedor é o valor total; na edição, o campo já vem preenchido.
       outstanding_amount: formData.outstandingAmount ? parseCurrencyInput(formData.outstandingAmount) : parseCurrencyInput(formData.totalAmount),
@@ -486,7 +490,7 @@ export default function Financings() {
             </div>
             <div>
               <Label>Instituição *</Label>
-              <InstitutionNameInput value={formData.institution} onChange={institution => setFormData({ ...formData, institution })} />
+              <InstitutionNameSelect name={formData.institution} institutionId={formData.institutionId} onChange={({ id, name }) => setFormData(prev => ({ ...prev, institution: name, institutionId: id }))} />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>

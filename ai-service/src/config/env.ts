@@ -42,6 +42,9 @@ const envSchema = z
     AUTH_SERVICE_URL: z.url(),
     BILLING_SERVICE_URL: z.url(),
     CORE_FINANCE_SERVICE_URL: z.url(),
+    // Chat com os dados: o wealth-service e opcional. Sem ele as ferramentas de investimentos e
+    // financiamentos simplesmente nao sao oferecidas a IA (o resto do chat segue funcionando).
+    WEALTH_SERVICE_URL: optionalUrl,
     // Ordem de tentativa dos provedores de IA (o primeiro que responder vence).
     // Mantenha `lmstudio` por ultimo para ele servir de fallback local.
     AI_PROVIDERS: z.string().min(1).default('gemini,lmstudio'),
@@ -61,6 +64,11 @@ const envSchema = z
     LMSTUDIO_BASE_URL: optionalUrl,
     LMSTUDIO_MODEL: z.string().min(1).default('qwen/qwen3-8b'),
     LMSTUDIO_API_KEY: optionalString,
+    // Como o LM Studio participa do chat com ferramentas: `native` (tool_calls da API, com
+    // fallback para <tool_call> no texto), `prompted` (protocolo JSON validado, uma ferramenta
+    // por passo; padrao por ser o mais robusto em modelos pequenos) ou `off` (nao entra no loop;
+    // o chat usa contexto pre-injetado).
+    LMSTUDIO_TOOL_MODE: z.enum(['native', 'prompted', 'off']).default('prompted'),
     // Timeout por provedor em AIAdapter.generate (bug 14). Com N provedores o pior
     // caso e N x timeout; o gateway espera 60s em /ai-insights, entao ajuste este
     // valor se listar mais de dois provedores.
@@ -73,6 +81,14 @@ const envSchema = z
     // "Outros" (sem cache) em vez de a chamada estourar o timeout do core-finance (45s) e do
     // gateway (60s) e perder o lote inteiro.
     AI_CATEGORIZATION_DEADLINE_MS: z.coerce.number().int().min(1000).default(40000),
+    // Chat com os dados (loop de tool calling). O prazo total precisa ficar abaixo do timeout do
+    // gateway em /ai-chat (90s) e do timeout do cliente (95s).
+    AI_CHAT_MAX_STEPS: z.coerce.number().int().min(1).max(10).default(5),
+    AI_CHAT_DEADLINE_MS: z.coerce.number().int().min(5000).default(80000),
+    AI_CHAT_DAILY_LIMIT: z.coerce.number().int().min(1).default(100),
+    AI_CHAT_RETENTION_DAYS: z.coerce.number().int().min(1).default(90),
+    AI_CHAT_HISTORY_MESSAGES: z.coerce.number().int().min(0).max(40).default(10),
+    AI_CHAT_MAX_TOOL_RESULT_BYTES: z.coerce.number().int().min(1000).default(6000),
     // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
     // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
     // staging/producao desligava o rate limit inteiro, sem nenhum aviso. Agora o

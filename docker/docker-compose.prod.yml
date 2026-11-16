@@ -306,6 +306,10 @@ services:
       LMSTUDIO_API_KEY: ${LMSTUDIO_API_KEY:-}
       AI_PROVIDERS: ${AI_PROVIDERS:-gemini}
       AI_PROVIDER_TIMEOUT_MS: ${AI_PROVIDER_TIMEOUT_MS:-25000}
+      # Chat com os dados (WEALTH_SERVICE_URL ja vem do bloco backend-env).
+      LMSTUDIO_TOOL_MODE: ${LMSTUDIO_TOOL_MODE:-prompted}
+      AI_CHAT_DAILY_LIMIT: ${AI_CHAT_DAILY_LIMIT:-100}
+      AI_CHAT_RETENTION_DAYS: ${AI_CHAT_RETENTION_DAYS:-90}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

@@ -6,7 +6,7 @@ import {
   stopIntegrationRuntime,
   WIREMOCK_URL,
 } from './helpers/runtime';
-import { authHeader, makeUser, seedSystemCategories } from './helpers/auth';
+import { authHeader, createInstitution, makeUser, seedSystemCategories } from './helpers/auth';
 import { freeFeatures, proFeatures, resetWiremock, stubBillingFeatures } from './helpers/wiremock';
 
 let app: FastifyInstance;
@@ -26,18 +26,19 @@ beforeEach(async () => {
 });
 
 describe('Jornada: criar e listar contas', () => {
-  it('cria conta e lista, com saldo inicial convertido para number', async () => {
+  it('cria conta zerada (ignora saldo inicial enviado) e lista', async () => {
     const user = makeUser(app);
     await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const institutionId = await createInstitution(app, user.token);
 
     const created = await app.inject({
       method: 'POST',
       url: '/accounts',
       headers: authHeader(user.token),
-      payload: { name: 'Nubank', type: 'checking', initialBalance: 150.5 },
+      payload: { name: 'Nubank', type: 'checking', institutionId, initialBalance: 150.5 },
     });
     expect(created.statusCode).toBe(201);
-    expect(created.json()).toMatchObject({ name: 'Nubank', type: 'checking', initialBalance: 150.5 });
+    expect(created.json()).toMatchObject({ name: 'Nubank', type: 'checking', institutionId, initialBalance: 0 });
 
     const list = await app.inject({
       method: 'GET',
@@ -49,15 +50,27 @@ describe('Jornada: criar e listar contas', () => {
     expect(list.json()[0]).toMatchObject({ name: 'Nubank' });
   });
 
+  it('exige a instituicao ao criar conta', async () => {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+
+    for (const payload of [{ name: 'Sem banco', type: 'checking' }, { name: 'Banco nulo', institutionId: null }]) {
+      const res = await app.inject({ method: 'POST', url: '/accounts', headers: authHeader(user.token), payload });
+      expect(res.statusCode).toBe(400);
+    }
+    expect(await prisma.account.count({ where: { userId: user.userId } })).toBe(0);
+  });
+
   it('bloqueia criacao com 402 ao atingir o limite de accounts_active do plano FREE', async () => {
     const user = makeUser(app);
     await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures({ accounts: 1 }), 'FREE');
+    const institutionId = await createInstitution(app, user.token);
 
     const first = await app.inject({
       method: 'POST',
       url: '/accounts',
       headers: authHeader(user.token),
-      payload: { name: 'Nubank', type: 'checking' },
+      payload: { name: 'Nubank', type: 'checking', institutionId },
     });
     expect(first.statusCode).toBe(201);
 
@@ -65,7 +78,7 @@ describe('Jornada: criar e listar contas', () => {
       method: 'POST',
       url: '/accounts',
       headers: authHeader(user.token),
-      payload: { name: 'Itau', type: 'checking' },
+      payload: { name: 'Itau', type: 'checking', institutionId },
     });
     expect(second.statusCode).toBe(402);
     expect(second.json()).toMatchObject({ featureKey: 'accounts_active', limit: 1, current: 1 });
@@ -207,6 +220,73 @@ describe('Jornada: excluir conta', () => {
   });
 });
 
+describe('Jornada: cartao de credito fora do saldo de contas', () => {
+  it('separa saldo e divida do cartao, com limite, ultima fatura e fatura em aberto estimada', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await prisma.account.create({
+      data: { userId: user.userId, name: 'Corrente', type: 'checking', initialBalance: 1000 },
+    });
+    const card = await prisma.account.create({
+      data: {
+        userId: user.userId,
+        name: 'Black',
+        type: 'credit_card',
+        source: 'open_finance',
+        providerBalance: 2500,
+        creditLimit: 10000,
+        availableCreditLimit: 7500,
+      },
+    });
+    await prisma.creditCardBill.create({
+      data: { userId: user.userId, accountId: card.id, externalId: 'bill-nov', dueDate: new Date('2026-11-03'), totalAmount: 1800 },
+    });
+    const base = { userId: user.userId, accountId: card.id, categoryId: cats.parentId, transactionDate: new Date('2026-11-20') };
+    await prisma.transaction.createMany({
+      data: [
+        // ciclo aberto (dezembro): compra pendente conta; o pagamento disfarcado nao abate
+        { ...base, description: 'Mercado', amount: 600, type: 'expense', status: 'pending', billingDate: new Date('2026-12-01') },
+        { ...base, description: 'PAGAMENTO COM SALDO', amount: 1800, type: 'income', status: 'pending', billingDate: new Date('2026-12-01') },
+        { ...base, description: 'Estorno loja', amount: 100, type: 'income', status: 'pending', billingDate: new Date('2026-12-01') },
+        // parcela futura: fora da fatura em aberto
+        { ...base, description: 'TV 2/10', amount: 300, type: 'expense', status: 'pending', billingDate: new Date('2027-01-01') },
+      ],
+    });
+
+    const res = await app.inject({ method: 'GET', url: '/accounts/summary', headers: authHeader(user.token) });
+
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.totalBalance).toBe(1000);
+    expect(body.creditCardDebt).toBe(2500);
+    expect(body.creditCards).toEqual([
+      {
+        accountId: card.id,
+        connected: true,
+        creditLimit: 10000,
+        availableCreditLimit: 7500,
+        usedLimit: 2500,
+        outstanding: 2500,
+        lastClosedBill: { dueDate: '2026-11-03', totalAmount: 1800 },
+        openBill: { month: '2026-12', estimatedAmount: 500, partial: true },
+      },
+    ]);
+  });
+
+  it('nao mostra cartao de outro usuario', async () => {
+    const owner = makeUser(app);
+    const intruder = makeUser(app);
+    await prisma.account.create({
+      data: { userId: owner.userId, name: 'Black', type: 'credit_card', source: 'open_finance', providerBalance: 900 },
+    });
+
+    const res = await app.inject({ method: 'GET', url: '/accounts/summary', headers: authHeader(intruder.token) });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ creditCardDebt: 0, creditCards: [] });
+  });
+});
+
 describe('Jornada: saldo consolidado (summary)', () => {
   it('calcula saldo somando initialBalance e transacoes confirmadas, ignorando pendentes', async () => {
     const cats = await seedSystemCategories(prisma);
@@ -276,7 +356,7 @@ describe('Jornada: saldo consolidado (summary)', () => {
       headers: authHeader(user.token),
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ totalBalance: 0, accounts: [] });
+    expect(res.json()).toEqual({ totalBalance: 0, creditCardDebt: 0, creditCards: [], accounts: [] });
     expect(account.archivedAt).not.toBeNull();
   });
 });

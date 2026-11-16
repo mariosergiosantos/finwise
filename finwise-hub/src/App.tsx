@@ -16,6 +16,7 @@ import {
   Analysis,
   Auth,
   Budgets,
+  Chat,
   CookiePolicy,
   Dashboard,
   FeaturePage,
@@ -105,6 +106,14 @@ const App = () => (
               element={
                 <ProtectedRoute>
                   <Analysis />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/chat"
+              element={
+                <ProtectedRoute>
+                  <Chat />
                 </ProtectedRoute>
               }
             />

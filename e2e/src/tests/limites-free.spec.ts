@@ -1,15 +1,16 @@
 import { CSV_EXTRATO } from '../fixtures/arquivos';
-import { arvoreCategorias, categoriaComSubcategoria, hoje } from '../lib/core-finance';
+import { arvoreCategorias, categoriaComSubcategoria, criarInstituicao, hoje } from '../lib/core-finance';
 import { esperarStatus, lerJson } from '../lib/http';
 import { api } from '../lib/sessao';
 import { expect, test } from '../lib/test';
 
 test('contas: 2 no FREE, a terceira pede upgrade', async ({ novaSessao }) => {
   const s = await novaSessao();
-  await esperarStatus(await api.post(s, '/accounts', { name: 'Conta 1' }), 201);
-  await esperarStatus(await api.post(s, '/accounts', { name: 'Conta 2' }), 201);
+  const institutionId = await criarInstituicao(s);
+  await esperarStatus(await api.post(s, '/accounts', { name: 'Conta 1', institutionId }), 201);
+  await esperarStatus(await api.post(s, '/accounts', { name: 'Conta 2', institutionId }), 201);
 
-  const bloqueio = await lerJson(await api.post(s, '/accounts', { name: 'Conta 3' }), 402);
+  const bloqueio = await lerJson(await api.post(s, '/accounts', { name: 'Conta 3', institutionId }), 402);
   expect(bloqueio).toMatchObject({ featureKey: 'accounts_active', limit: 2 });
 });
 

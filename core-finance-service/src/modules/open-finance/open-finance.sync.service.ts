@@ -15,6 +15,7 @@ import type {
   PluggyTransaction,
 } from '../../lib/pluggy.client';
 import { hasRoomForConnection, type AllowanceGate } from './open-finance.allowance';
+import { MEUPLUGGY_CONNECTOR_ID, resolveBankFromAccounts, type ResolvedBank } from './open-finance.banks';
 import { institutionStyleFrom, mapAccount, mapTransaction, toCalendarDate, type MappedTransaction } from './open-finance.mappers';
 import { resolvePluggyCategory } from './pluggy-category-map';
 
@@ -67,6 +68,8 @@ export type SyncDeps = {
       institution: string,
       investments: PluggyInvestment[],
       loans: PluggyLoan[],
+      institutionId?: string,
+      accountId?: string,
     ): Promise<void>;
   };
   gate: AllowanceGate & {
@@ -187,8 +190,11 @@ export class OpenFinanceSyncService {
     }
 
     const firstSync = !connection.lastSyncedAt;
-    const institution = await this.upsertInstitution(connection.userId, item);
     const accounts = await this.deps.pluggy.listAccounts(itemId);
+    // No MeuPluggy o conector e sempre "MeuPluggy": o banco real vem das contas do item.
+    const bank = item.connector.id === MEUPLUGGY_CONNECTOR_ID ? resolveBankFromAccounts(accounts) : null;
+    const institutionName = bank?.name ?? item.connector.name;
+    const institution = await this.upsertInstitution(connection.userId, item, institutionName, bank);
 
     for (const account of accounts) {
       await this.syncAccount(connection, institution.id, account, firstSync);
@@ -198,13 +204,25 @@ export class OpenFinanceSyncService {
       this.deps.pluggy.listInvestments(itemId),
       this.deps.pluggy.listLoans(itemId),
     ]);
-    await this.deps.wealth.syncPositions(connection.userId, connection.id, item.connector.name, investments, loans);
+    // Os investimentos chegam por conexao, nao por conta: ficam atrelados a uma conta de investimentos da
+    // instituicao (criada aqui quando ainda nao existe).
+    const investmentAccountId = investments.length > 0 ? (await this.upsertInvestmentAccount(connection, institution.id)).id : undefined;
+    await this.deps.wealth.syncPositions(
+      connection.userId,
+      connection.id,
+      institutionName,
+      investments,
+      loans,
+      institution.id,
+      investmentAccountId,
+    );
 
     await prisma.openFinanceConnection.update({
       where: { id: connection.id },
       data: {
         status: 'active',
         institutionId: institution.id,
+        connectorName: institutionName,
         lastErrorCode: null,
         pausedAt: null,
         consentExpiresAt: item.consentExpiresAt ? new Date(item.consentExpiresAt) : null,
@@ -637,13 +655,36 @@ export class OpenFinanceSyncService {
     });
   }
 
-  private upsertInstitution(userId: string, item: PluggyItem) {
-    const { name, id: connectorId } = item.connector;
+  /** Uma conta de investimentos por conexao; nome e compartilhamento ficam como a pessoa definir. */
+  private upsertInvestmentAccount(connection: OpenFinanceConnection, institutionId: string) {
+    return prisma.account.upsert({
+      where: { externalId: `investments:${connection.id}` },
+      update: { connectionId: connection.id, institutionId },
+      create: {
+        userId: connection.userId,
+        name: 'Investimentos',
+        type: 'investment',
+        source: 'open_finance',
+        externalId: `investments:${connection.id}`,
+        connectionId: connection.id,
+        institutionId,
+        sharedWithFamily: false,
+      },
+    });
+  }
+
+  private upsertInstitution(userId: string, item: PluggyItem, name: string, bank: ResolvedBank | null) {
+    const connectorId = item.connector.id;
 
     return prisma.institution.upsert({
       where: { userId_name: { userId, name } },
       update: { connectorId },
-      create: { userId, name, connectorId, ...institutionStyleFrom(item.connector) },
+      create: {
+        userId,
+        name,
+        connectorId,
+        ...(bank ? { sigla: bank.sigla, color: bank.color } : institutionStyleFrom(item.connector)),
+      },
     });
   }
 }

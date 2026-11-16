@@ -124,6 +124,7 @@ export const APP_ROUTE_PATHS: readonly string[] = [
   "/transactions",
   "/import",
   "/analysis",
+  "/chat",
   "/budgets",
   "/accounts",
   "/goals",

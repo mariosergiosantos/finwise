@@ -28,7 +28,8 @@ vi.mock("@/hooks/useGoals", async () => {
     useArchiveGoal: vi.fn(), useUnarchiveGoal: vi.fn(), useDeleteGoal: vi.fn(), useAddContribution: vi.fn(),
   };
 });
-vi.mock("@/hooks/useAccounts", () => ({
+vi.mock("@/hooks/useAccounts", async () => ({
+  ...(await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts")),
   useAccounts: () => ({ data: [], isLoading: false }),
   useOwnAccounts: () => ({
     data: [

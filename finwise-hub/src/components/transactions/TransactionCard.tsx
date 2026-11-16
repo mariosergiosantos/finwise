@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { useDataScope } from "@/hooks/useDataScope";
+import { accountOptionLabel } from "@/hooks/useAccounts";
 import { TransactionRowActions } from "./TransactionRowActions";
 import type { DisplayTransaction } from "./display-transaction";
 
@@ -23,7 +24,7 @@ export function TransactionCard({ tx, onOpen, onConfirm, onDelete }: Transaction
   const { isReadOnly } = useDataScope();
   const readOnly = isReadOnly(tx.userId);
   const editable = !readOnly && !tx.isTransfer;
-  const meta = [tx.category, tx.subCategory, tx.account].filter(Boolean).join(" · ");
+  const meta = [tx.category, tx.subCategory, accountOptionLabel({ name: tx.account, type: tx.accountType })].filter(Boolean).join(" · ");
 
   return (
     <li className="border-b px-4 py-3 last:border-0">

@@ -42,7 +42,7 @@ import { TransactionsLimitHint } from "@/components/settings/PlanUsageMeter";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
 import type { DisplayTransaction } from "@/components/transactions/display-transaction";
 import { useCreateRecurring } from "@/hooks/useRecurring";
-import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
+import { accountOptionLabel, useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
 import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
 import { Transaction as DbTransaction } from "@/hooks/useTransactions";
@@ -61,6 +61,7 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     type: tx.type,
     amount: tx.amount,
     account: tx.account ?? '',
+    accountType: tx.accountType,
     accountId: tx.accountId ?? undefined,
     status: tx.status === 'review' ? 'review' : tx.status,
     connected: tx.source === 'open_finance',
@@ -228,7 +229,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
             <Select value={accountId} disabled={connected} onValueChange={setAccountId}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
-                {accounts.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+                {accounts.map(a => <SelectItem key={a.id} value={a.id}>{accountOptionLabel(a)}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -417,7 +418,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
             <Select value={accountId} onValueChange={setAccountId}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
-                {accounts.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+                {accounts.map(a => <SelectItem key={a.id} value={a.id}>{accountOptionLabel(a)}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -641,11 +642,11 @@ export default function Transactions() {
               </SelectContent>
             </Select>
             <Select value={accountFilter} onValueChange={setAccountFilter}>
-              <SelectTrigger className="h-8 w-[140px] text-[13px]"><SelectValue placeholder="Conta" /></SelectTrigger>
+              <SelectTrigger className="h-8 w-auto min-w-[140px] max-w-[260px] text-[13px]"><SelectValue placeholder="Conta" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todas contas</SelectItem>
                 {accounts.map(a => (
-                  <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>
+                  <SelectItem key={a.id} value={a.id}>{accountOptionLabel(a)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -804,7 +805,7 @@ export default function Transactions() {
                             {tx.subCategory && <span className="block text-xs text-muted-foreground">{tx.subCategory}</span>}
                             {tx.needsReview && <Badge variant="warning" className="mt-1">Sugestão da IA</Badge>}
                           </td>
-                          <td className="px-4 py-3 text-sm text-muted-foreground">{tx.account || '-'}</td>
+                          <td className="px-4 py-3 text-sm text-muted-foreground">{accountOptionLabel({ name: tx.account, type: tx.accountType }) || '-'}</td>
                           <td className="num whitespace-nowrap px-4 py-3 text-right">
                             <span className={`text-sm font-medium ${tx.type === 'income' && !tx.isTransfer ? 'text-positive' : 'text-foreground'}`}>
                               {tx.type === 'income' ? '+' : '−'}{formatCurrency(tx.amount)}

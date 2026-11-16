@@ -17,6 +17,10 @@ export interface MappedInvestment {
   name: string;
   type: string;
   institution: string | null;
+  institutionId: string | null;
+  institution_id: string | null;
+  accountId: string | null;
+  account_id: string | null;
   amount: number;
   currentValue: number;
   current_value: number | null;
@@ -41,6 +45,8 @@ export interface InvestmentSummary {
   returnPercentage: number;
   byType: Record<string, { invested: number; current: number }>;
   byInstitution: Record<string, { invested: number; current: number }>;
+  /** Investido por conta de investimentos (id da conta no core); posicoes sem conta ficam de fora. */
+  byAccount: Record<string, { invested: number; current: number }>;
   count: number;
 }
 
@@ -49,12 +55,17 @@ type SummaryInvestmentRow = {
   currentValue: unknown;
   type: string;
   institution: string | null;
+  accountId: string | null;
 };
 
 function mapInvestment(investment: any): MappedInvestment {
   return {
     ...investment,
     institution: investment.institution ?? null,
+    institutionId: investment.institutionId ?? null,
+    institution_id: investment.institutionId ?? null,
+    accountId: investment.accountId ?? null,
+    account_id: investment.accountId ?? null,
     current_value: investment.currentValue == null ? null : Number(investment.currentValue),
     start_date: investment.startDate,
     end_date: investment.endDate ?? null,
@@ -100,6 +111,11 @@ export class InvestmentService {
     };
   }
 
+  /** Posicoes (de qualquer status) atreladas a uma conta de investimentos do usuario. */
+  async countByAccount(userId: string, accountId: string): Promise<number> {
+    return prisma.investment.count({ where: { userId, accountId } });
+  }
+
   async getById(id: string, userId: string): Promise<MappedInvestment | null> {
     const investment = await prisma.investment.findFirst({
       where: { id, userId },
@@ -115,6 +131,8 @@ export class InvestmentService {
         name: body.name,
         type: body.type,
         institution: body.institution ?? null,
+        institutionId: body.institution_id ?? null,
+        accountId: body.account_id ?? null,
         amount: body.amount,
         currentValue: body.current_value ?? body.amount,
         startDate: new Date(body.start_date ?? new Date().toISOString().slice(0, 10)),
@@ -143,6 +161,8 @@ export class InvestmentService {
         name: body.name,
         type: body.type,
         institution: body.institution,
+        institutionId: body.institution_id,
+        accountId: body.account_id,
         amount: body.amount,
         currentValue: body.current_value,
         startDate: body.start_date ? new Date(body.start_date) : undefined,
@@ -182,6 +202,7 @@ export class InvestmentService {
         currentValue: true,
         type: true,
         institution: true,
+        accountId: true,
       },
     })) as unknown as SummaryInvestmentRow[];
 
@@ -224,6 +245,14 @@ export class InvestmentService {
       {},
     );
 
+    const byAccount: Record<string, { invested: number; current: number }> = {};
+    for (const item of investments) {
+      if (!item.accountId) continue;
+      const entry = (byAccount[item.accountId] ??= { invested: 0, current: 0 });
+      entry.invested += Number(item.amount || 0);
+      entry.current += Number(item.currentValue || item.amount || 0);
+    }
+
     return {
       totalInvested: Number(totalInvested.toFixed(2)),
       totalCurrentValue: Number(totalCurrentValue.toFixed(2)),
@@ -231,6 +260,7 @@ export class InvestmentService {
       returnPercentage: Number(returnPercentage.toFixed(2)),
       byType,
       byInstitution,
+      byAccount,
       count: investments.length,
     };
   }

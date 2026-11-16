@@ -15,7 +15,7 @@ import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { useState, useEffect, useCallback, useRef, type DragEvent, type ChangeEvent } from "react";
 import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
-import { useOwnAccounts } from "@/hooks/useAccounts";
+import { accountOptionLabel, useOwnAccounts } from "@/hooks/useAccounts";
 import { useAuth } from "@/hooks/useAuth";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { describePlanLimit, hasPlanFeature } from "@/lib/plan-gate";
@@ -266,7 +266,7 @@ export default function ImportInbox() {
                   </SelectTrigger>
                   <SelectContent>
                     {accounts.map(a => (
-                      <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>
+                      <SelectItem key={a.id} value={a.id}>{accountOptionLabel(a)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

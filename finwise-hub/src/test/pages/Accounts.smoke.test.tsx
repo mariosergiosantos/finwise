@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
@@ -150,5 +150,127 @@ describe("Accounts page — smoke tests", () => {
     vi.mocked(useAccounts).mockReturnValue(q([]));
     render(<MemoryRouter><Accounts /></MemoryRouter>);
     expect(screen.getByText(/Nenhuma conta cadastrada/i)).toBeDefined();
+  });
+});
+
+describe("Accounts page — cartões de crédito", () => {
+  const card = {
+    ...mockAccounts[0],
+    id: "card-1",
+    name: "PERSONNALITE MC BLACK",
+    type: "credit_card",
+    source: "open_finance",
+    connectionId: "c1",
+    creditLimit: 22000,
+    availableCreditLimit: 1015.87,
+  };
+
+  beforeEach(() => {
+    vi.mocked(useAccounts).mockReturnValue(q([...mockAccounts, card]));
+    vi.mocked(useAccountsSummary).mockReturnValue(
+      q({
+        totalBalance: 350,
+        creditCardDebt: 20984.13,
+        creditCards: [
+          {
+            accountId: "card-1",
+            connected: true,
+            creditLimit: 22000,
+            availableCreditLimit: 1015.87,
+            usedLimit: 20984.13,
+            outstanding: 20984.13,
+            lastClosedBill: { dueDate: "2026-11-03", totalAmount: 12085.29 },
+            openBill: { month: "2026-12", estimatedAmount: 7300, partial: true },
+          },
+        ],
+        accounts: [...mockSummary.accounts, { ...card, balance: -20984.13 }],
+      }),
+    );
+  });
+
+  it("deixa claro que o saldo em contas nao inclui cartoes", () => {
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+
+    expect(screen.getByText("Não inclui cartões de crédito")).toBeInTheDocument();
+  });
+
+  it("mostra o cartao numa secao propria, com a divida total", () => {
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+
+    const section = screen.getByRole("region", { name: "Cartões de crédito" });
+    expect(within(section).getByText("PERSONNALITE MC BLACK")).toBeInTheDocument();
+    expect(within(section).getByText("Total em aberto nos cartões")).toBeInTheDocument();
+    expect(within(section).queryByText(/não entra no saldo em contas/i)).not.toBeInTheDocument();
+    expect(within(section).getByText("Limite utilizado")).toBeInTheDocument();
+    expect(within(section).getByText("Fatura em aberto")).toBeInTheDocument();
+    expect(within(section).getByText("Última fatura fechada")).toBeInTheDocument();
+    // contas comuns nao vao para a secao de cartoes
+    expect(within(section).queryByText("Nubank")).not.toBeInTheDocument();
+  });
+
+  it("mostra sempre os dois totais, com as faturas em aberto antes da divida total", () => {
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+    const section = screen.getByRole("region", { name: "Cartões de crédito" });
+
+    const faturas = within(section).getByText("Faturas em aberto");
+    const divida = within(section).getByText("Total em aberto nos cartões");
+    // soma das estimativas de todos os cartoes conectados (aqui, um cartao de R$ 7.300)
+    expect(faturas.closest("div")).toHaveTextContent(/7\.300,00/);
+    expect(divida.closest("div")).toHaveTextContent(/20\.984,13/);
+    expect(within(section).getByText("Estimativa do ciclo atual")).toBeInTheDocument();
+    expect(faturas.compareDocumentPosition(divida) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(section).queryByRole("switch")).not.toBeInTheDocument();
+  });
+
+  it("soma as faturas em aberto de varios cartoes e ignora os sem fatura", () => {
+    vi.mocked(useAccountsSummary).mockReturnValue(
+      q({
+        totalBalance: 0,
+        creditCardDebt: 100,
+        creditCards: [
+          { accountId: "card-1", connected: true, creditLimit: null, availableCreditLimit: null, usedLimit: 0, outstanding: 0, lastClosedBill: null, openBill: { month: "2026-12", estimatedAmount: 1000.1, partial: true } },
+          { accountId: "card-2", connected: true, creditLimit: null, availableCreditLimit: null, usedLimit: 0, outstanding: 0, lastClosedBill: null, openBill: { month: "2026-12", estimatedAmount: 250.2, partial: true } },
+          { accountId: "manual", connected: false, creditLimit: null, availableCreditLimit: null, usedLimit: 100, outstanding: 100, lastClosedBill: null, openBill: null },
+        ],
+        accounts: [],
+      }),
+    );
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+
+    expect(screen.getByText("Faturas em aberto").closest("div")).toHaveTextContent(/1\.250,30/);
+  });
+
+
+  it("cartao nao aparece na grade de contas", () => {
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+
+    const accountsGrid = screen.getByRole("region", { name: "Contas" });
+    expect(within(accountsGrid).getByText("Nubank")).toBeInTheDocument();
+    expect(within(accountsGrid).queryByText("PERSONNALITE MC BLACK")).not.toBeInTheDocument();
+  });
+
+  it("so cartoes cadastrados: avisa que nao ha conta bancaria", () => {
+    vi.mocked(useAccounts).mockReturnValue(q([card]));
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+
+    expect(screen.getByText("Nenhuma conta bancária cadastrada")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Cartões de crédito" })).toBeInTheDocument();
+  });
+
+  it("sem cartao nao mostra a secao", () => {
+    vi.mocked(useAccounts).mockReturnValue(q(mockAccounts));
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+
+    expect(screen.queryByRole("region", { name: "Cartões de crédito" })).not.toBeInTheDocument();
+  });
+
+  it("enquanto o resumo do cartao nao chega, usa o saldo da conta como gasto", () => {
+    const manual = { ...card, id: "manual-1", name: "Cartão Inter", source: "manual", creditLimit: null, availableCreditLimit: null };
+    vi.mocked(useAccounts).mockReturnValue(q([manual]));
+    vi.mocked(useAccountsSummary).mockReturnValue(q({ totalBalance: 0, accounts: [{ ...manual, balance: -350.4 }] }));
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+
+    expect(screen.getByText("Gasto acumulado")).toBeInTheDocument();
+    expect(document.body.innerHTML).toMatch(/350,40/);
   });
 });

@@ -18,6 +18,7 @@ import { redis } from './lib/redis';
 import { logContextPlugin } from './middlewares/log-context';
 import { requestLoggerPlugin } from './middlewares/request-logger';
 import { analyticsRoutes } from './modules/analytics/analytics.routes';
+import { aiToolsRoutes } from './modules/ai-tools/ai-tools.routes';
 import { internalSyncRoutes } from './modules/internal/internal-sync.routes';
 import { internalUserDataRoutes } from './modules/internal/internal-user-data.routes';
 import { internalAdminCategoriesRoutes } from './modules/internal/internal-admin-categories.routes';
@@ -171,6 +172,7 @@ app.register(recurringRoutes, { prefix: '/transactions/recurring' });
 app.register(invoiceRoutes, { prefix: '/invoices' });
 app.register(analyticsRoutes, { prefix: '/analytics' });
 app.register(internalSyncRoutes, { prefix: '/internal/sync' });
+app.register(aiToolsRoutes, { prefix: '/internal/ai-tools' });
 app.register(internalUserDataRoutes, { prefix: '/internal/users' });
 app.register(internalAdminCategoriesRoutes, { prefix: '/internal/admin/categories' });
 

@@ -11,6 +11,8 @@ import {
   useUnarchiveAccount,
   useDeleteAccount,
   useOwnAccounts,
+  ACCOUNT_TYPE_LABELS,
+  accountOptionLabel,
 } from "@/hooks/useAccounts";
 import { createWrapper } from "@/test/test-utils";
 
@@ -151,5 +153,22 @@ describe("useOwnAccounts", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(api.get).toHaveBeenCalledWith("/accounts?includeArchived=false");
     expect(result.current.data).toEqual([mockAccount]);
+  });
+});
+
+describe("accountOptionLabel", () => {
+  it("junta nome e tipo para diferenciar contas do mesmo banco", () => {
+    expect(accountOptionLabel({ name: "Banco Bradesco", type: "checking" })).toBe("Banco Bradesco | Conta corrente");
+    expect(accountOptionLabel({ name: "Banco Bradesco", type: "savings" })).toBe("Banco Bradesco | Poupança");
+    expect(accountOptionLabel({ name: "Black", type: "credit_card" })).toBe("Black | Cartão de crédito");
+  });
+
+  it("sem tipo conhecido mostra so o nome", () => {
+    expect(accountOptionLabel({ name: "Conta X", type: undefined })).toBe("Conta X");
+    expect(accountOptionLabel({ name: "Conta X", type: "desconhecido" })).toBe("Conta X");
+  });
+
+  it("sem nome devolve vazio (ex.: transacao sem conta)", () => {
+    expect(accountOptionLabel({ name: undefined, type: "checking" })).toBe("");
   });
 });

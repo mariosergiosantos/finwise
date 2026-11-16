@@ -20,6 +20,8 @@ export interface Transaction {
   accountId?: string | null;
   /** Nome da conta vinculada (derivado da relação com Account; somente leitura). */
   account?: string;
+  /** Tipo da conta (checking, savings...), para diferenciar contas de mesmo nome. */
+  accountType?: string;
   /** `open_finance`: espelho do banco; só categoria e totais são editáveis. */
   source?: 'manual' | 'open_finance';
   /** Movimento entre contas próprias, fora de orçamentos e análises. */
@@ -87,6 +89,7 @@ function normalizeTransaction(raw: RawTransaction): Transaction {
     ...(category !== undefined && { category }),
     ...(subCategory !== undefined && { subCategory }),
     account: raw.account?.name,
+    accountType: raw.account?.type,
     // Decimal do Prisma chega como string.
     ...(raw.categoryConfidence != null && { categoryConfidence: Number(raw.categoryConfidence) }),
   };

@@ -97,6 +97,10 @@ model Investment {
   name         String
   type         InvestmentType   @default(fixed_income)
   institution  String?
+  // Instituicao do core-finance-service (sem FK: outro banco). `institution` guarda uma copia do nome.
+  institutionId String?         @db.Uuid @map("institution_id")
+  // Conta de investimentos do core-finance-service (sem FK: outro banco).
+  accountId    String?          @db.Uuid @map("account_id")
   amount       Decimal          @db.Decimal(14, 2)
   currentValue Decimal?         @map("current_value") @db.Decimal(14, 2)
   startDate    DateTime         @default(dbgenerated("CURRENT_DATE")) @db.Date @map("start_date")
@@ -121,6 +125,8 @@ model Investment {
   @@index([userId, startDate(sort: Desc)])
   @@index([userId, status])
   @@index([connectionId])
+  @@index([userId, institutionId])
+  @@index([userId, accountId])
   @@map("investments")
 }
 
@@ -130,6 +136,8 @@ model Financing {
   name              String
   type              FinancingType   @default(personal)
   institution       String?
+  // Instituicao do core-finance-service (sem FK: outro banco). `institution` guarda uma copia do nome.
+  institutionId     String?         @db.Uuid @map("institution_id")
   totalAmount       Decimal         @map("total_amount") @db.Decimal(14, 2)
   outstandingAmount Decimal         @map("outstanding_amount") @db.Decimal(14, 2)
   monthlyPayment    Decimal         @map("monthly_payment") @db.Decimal(14, 2)
@@ -155,5 +163,6 @@ model Financing {
   @@index([userId, startDate(sort: Desc)])
   @@index([userId, status])
   @@index([connectionId])
+  @@index([userId, institutionId])
   @@map("financings")
 }

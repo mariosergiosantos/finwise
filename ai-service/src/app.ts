@@ -16,6 +16,7 @@ import { setLogger } from './lib/logger-instance';
 import { redis } from './lib/redis';
 import { logContextPlugin } from './middlewares/log-context';
 import { requestLoggerPlugin } from './middlewares/request-logger';
+import { chatRoutes } from './modules/chat/chat.routes';
 import { categorizationRoutes } from './modules/categorization/categorization.routes';
 import { financialInsightsRoutes } from './modules/financial-insights/financial-insight.routes';
 import { userDataRoutes } from './modules/user-data/user-data.routes';
@@ -89,6 +90,7 @@ app.register(swagger, {
     tags: [
       { name: 'Health', description: 'Status e saúde do serviço' },
       { name: 'Financial Insights', description: 'Insights financeiros gerados por IA (autenticação JWT)' },
+      { name: 'AI Chat', description: 'Chat com os dados do usuário, com consulta por ferramentas (autenticação JWT)' },
       { name: 'Internal - Categorization', description: 'Endpoints internos de categorização (service-to-service)' },
       { name: 'Internal - Insights', description: 'Endpoints internos de insights (service-to-service)' },
       { name: 'Internal - Financial Insights', description: 'Endpoints internos de insights financeiros (service-to-service)' },
@@ -152,6 +154,7 @@ app.get('/health', {
 // ─── Rotas Públicas (JWT) ────────────────────────────────────────────────────
 
 app.register(financialInsightsPublicRoutes, { prefix: '/ai-insights' });
+app.register(chatRoutes, { prefix: '/ai-chat' });
 
 // ─── Rotas Internas ───────────────────────────────────────────────────────────
 

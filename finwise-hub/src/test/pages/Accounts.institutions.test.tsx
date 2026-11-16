@@ -75,15 +75,21 @@ beforeEach(() => {
 });
 
 describe("Accounts — agrupadas por instituição", () => {
-  it("mostra um grupo por instituição, com conta e cartão juntos, e as sem instituição por último", () => {
+  it("agrupa as contas por instituição (sem instituição por último) e leva o cartão para a seção própria", () => {
     render(<MemoryRouter><Accounts /></MemoryRouter>);
 
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(["Itaú", "Nubank", "Sem instituição"]);
+    expect(headings).toEqual(["Itaú", "Nubank", "Sem instituição", "Cartões de crédito", "Instituições"]);
 
-    expect(screen.getByText("Cartão Roxo")).toBeInTheDocument();
-    expect(screen.getByText("Conta")).toBeInTheDocument();
-    expect(screen.getByText("Carteira")).toBeInTheDocument();
+    const contas = screen.getByRole("region", { name: "Contas" });
+    expect(within(contas).getByText("Conta")).toBeInTheDocument();
+    expect(within(contas).getByText("Carteira")).toBeInTheDocument();
+    expect(within(contas).queryByText("Cartão Roxo")).not.toBeInTheDocument();
+
+    // Fora do grupo, o cartão continua dizendo de qual banco é.
+    const cartoes = screen.getByRole("region", { name: "Cartões de crédito" });
+    expect(within(cartoes).getByText("Cartão Roxo")).toBeInTheDocument();
+    expect(within(cartoes).getByText("Nubank")).toBeInTheDocument();
   });
 
   it("abre a edição da instituição pelo botão do grupo", async () => {

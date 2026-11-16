@@ -14,6 +14,11 @@ vi.mock("@/hooks/useAccounts", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
   return { ...actual, useCreateAccount: vi.fn(), useAccounts: vi.fn(() => ({ data: [] })), useOwnAccounts: vi.fn(() => ({ data: [] })) };
 });
+vi.mock("@/components/institutions/InstitutionSelect", () => ({
+  InstitutionSelect: ({ onChange }: { onChange: (id: string | null) => void }) => (
+    <button type="button" onClick={() => onChange("inst-1")}>escolher-instituição</button>
+  ),
+}));
 vi.mock("@/hooks/useInstitutions", () => ({
   useInstitutions: () => ({ data: [], isLoading: false }),
   useCreateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -69,30 +74,32 @@ describe("OnboardingWizard", () => {
 });
 
 describe("passo de conta", () => {
-  it("cria a conta e conclui o passo", async () => {
+  it("cria a conta com a instituição escolhida, sem saldo inicial, e conclui o passo", async () => {
     const mutateAsync = vi.fn().mockResolvedValue({});
     vi.mocked(useCreateAccount).mockReturnValue(mutation(mutateAsync));
     renderStep("account");
 
     fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Nubank" } });
-    fireEvent.change(screen.getByLabelText("Saldo atual (opcional)"), { target: { value: "1.250,50" } });
+    fireEvent.click(screen.getByRole("button", { name: "escolher-instituição" }));
     fireEvent.click(screen.getByRole("button", { name: "Criar conta" }));
 
     await waitFor(() => expect(onStepCompleted).toHaveBeenCalledWith("account"));
-    expect(mutateAsync).toHaveBeenCalledWith({ name: "Nubank", type: "checking", institutionId: null, initialBalance: 1250.5 });
+    // Toda conta nasce zerada: não há campo de saldo e nada de saldo é enviado.
+    expect(screen.queryByLabelText(/Saldo/)).not.toBeInTheDocument();
+    expect(mutateAsync).toHaveBeenCalledWith({ name: "Nubank", type: "checking", institutionId: "inst-1" });
   });
 
-  it("trata saldo vazio como zero", async () => {
-    const mutateAsync = vi.fn().mockResolvedValue({});
+  it("exige a instituição antes de criar", async () => {
+    const mutateAsync = vi.fn();
     vi.mocked(useCreateAccount).mockReturnValue(mutation(mutateAsync));
     renderStep("account");
 
     fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Carteira" } });
     fireEvent.click(screen.getByRole("button", { name: "Criar conta" }));
 
-    await waitFor(() =>
-      expect(mutateAsync).toHaveBeenCalledWith({ name: "Carteira", type: "checking", institutionId: null, initialBalance: 0 }),
-    );
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith({ title: "Selecione a instituição", variant: "destructive" });
+    expect(onStepCompleted).not.toHaveBeenCalled();
   });
 
   it("exige um nome antes de criar", async () => {
@@ -113,6 +120,7 @@ describe("passo de conta", () => {
     renderStep("account");
 
     fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Terceira conta" } });
+    fireEvent.click(screen.getByRole("button", { name: "escolher-instituição" }));
     fireEvent.click(screen.getByRole("button", { name: "Criar conta" }));
 
     await waitFor(() =>

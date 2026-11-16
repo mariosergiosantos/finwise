@@ -254,6 +254,66 @@ describe("Dashboard page — smoke tests", () => {
     expect(screen.getByText("1 conta(s) cadastrada(s)")).toBeInTheDocument();
   });
 
+  const withCards = (openBills: number[] = [400]) =>
+    q({
+      totalBalance: 1200,
+      creditCardDebt: 700,
+      creditCards: openBills.map((estimatedAmount, i) => ({
+        accountId: `c${i}`, connected: true, creditLimit: null, availableCreditLimit: null, usedLimit: 0, outstanding: 0,
+        lastClosedBill: null, openBill: { month: "2026-12", estimatedAmount, partial: true },
+      })),
+      accounts: [
+        { id: "a1", userId: "u1", name: "Conta", type: "checking", initialBalance: 1200, balance: 1200, source: "manual" },
+        { id: "c1", userId: "u1", name: "Visa", type: "credit_card", initialBalance: 0, balance: -700, source: "open_finance" },
+      ],
+    });
+
+  it("desconta os cartões do patrimônio e os mostra à parte, sem misturar com as dívidas", () => {
+    vi.mocked(useAccountsSummary).mockReturnValue(withCards());
+    vi.mocked(useInvestmentsSummary).mockReturnValue(q({ totalInvested: 9000, totalCurrentValue: 10000, totalReturns: 1000, returnPercentage: 11.1, byType: {}, byInstitution: {}, count: 1 }));
+    vi.mocked(useFinancingsSummary).mockReturnValue(q({ totalDebt: 3000, totalMonthlyPayment: 500, totalPaid: 0, totalInstallmentsRemaining: 6 }));
+
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    // 1.200 + 10.000 - 3.000 (financiamentos) - 700 (cartões) = 7.500
+    expect(screen.getByText(/R\$\s*7\.500,00/)).toBeInTheDocument();
+    expect(screen.getByText("Saldo + Invest - Dívidas - Cartões")).toBeInTheDocument();
+    // Dívidas continua sendo só financiamentos
+    expect(screen.getByText("Dívidas").closest("div")).toHaveTextContent(/3\.000,00/);
+    // o cartão não conta como conta cadastrada
+    expect(screen.getByText("1 conta(s) cadastrada(s)")).toBeInTheDocument();
+  });
+
+  it("mostra o total em aberto nos cartões com a soma das faturas em aberto", () => {
+    vi.mocked(useAccountsSummary).mockReturnValue(withCards([400, 250.5]));
+
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    const card = screen.getByText("Cartões de crédito").closest("div");
+    expect(card).toHaveTextContent(/700,00/);
+    expect(card).toHaveTextContent(/Faturas em aberto R\$\s*650,50/);
+  });
+
+  it("sem cartão cadastrado, não mostra o bloco de cartões", () => {
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.queryByText("Cartões de crédito")).not.toBeInTheDocument();
+  });
+
+  it("no plano sem patrimônio (402) o total dos cartões continua visível", () => {
+    const locked = {
+      data: undefined, isLoading: false, isError: true,
+      error: new ApiError("Esta funcionalidade requer um plano superior.", 402, { featureKey: "wealth_management" }),
+    } as any;
+    vi.mocked(useInvestmentsSummary).mockReturnValue(locked);
+    vi.mocked(useFinancingsSummary).mockReturnValue(locked);
+    vi.mocked(useAccountsSummary).mockReturnValue(withCards());
+
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.getByText("Cartões de crédito").closest("div")).toHaveTextContent(/700,00/);
+  });
+
   it("sem contas cadastradas, oferece o cadastro em vez de inventar um saldo", () => {
     vi.mocked(useAccountsSummary).mockReturnValue(q({ totalBalance: 0, accounts: [] }));
 

@@ -11,6 +11,8 @@ export interface Financing {
   name: string;
   type: string;
   institution?: string;
+  /** Instituição cadastrada (core-finance); `institution` é a cópia do nome. */
+  institution_id?: string | null;
   total_amount: number;
   outstanding_amount: number;
   monthly_payment: number;

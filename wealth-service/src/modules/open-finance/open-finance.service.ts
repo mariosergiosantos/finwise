@@ -12,12 +12,15 @@ function startDateField(value: string | null): { startDate: Date } | Record<stri
 
 export class OpenFinancePositionsService {
   async sync(input: SyncPositionsInput): Promise<void> {
-    const { userId, connectionId, institution, investments, financings } = input;
+    const { userId, connectionId, institution, institutionId, accountId, investments, financings } = input;
     const lastSyncedAt = new Date();
+    const linked = institutionId ? { institutionId } : {};
+    // `accountId` so vale para investimentos: financiamentos nao tem conta de investimentos.
+    const investmentLink = { ...linked, ...(accountId ? { accountId } : {}) };
     const origin = { userId, connectionId, source: 'open_finance' as const, sharedWithFamily: false };
 
     for (const { externalId, startDate, endDate, ...position } of investments) {
-      const fields = { ...position, institution, endDate: toDate(endDate), lastSyncedAt };
+      const fields = { ...position, institution, ...investmentLink, endDate: toDate(endDate), lastSyncedAt };
 
       await prisma.investment.upsert({
         where: { externalId },
@@ -27,7 +30,7 @@ export class OpenFinancePositionsService {
     }
 
     for (const { externalId, startDate, endDate, ...position } of financings) {
-      const fields = { ...position, institution, endDate: toDate(endDate), lastSyncedAt };
+      const fields = { ...position, institution, ...linked, endDate: toDate(endDate), lastSyncedAt };
 
       await prisma.financing.upsert({
         where: { externalId },

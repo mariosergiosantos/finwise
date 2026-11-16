@@ -15,6 +15,7 @@ Caminhos principais:
 - `src/modules/investments/` - CRUD de investimentos com tipos e status.
 - `src/modules/financings/` - CRUD de financiamentos com parcelas e taxa de juros.
 - `src/modules/institutions/` - CRUD de instituicoes financeiras e produtos.
+- `src/modules/ai-tools/` - Consultas somente leitura do chat com os dados (`/internal/ai-tools/investments` e `/financings`, so emissor `ai-service`), com escopo validado por `resolveDataScope`.
 - `src/middlewares/verify-jwt.ts` - Middleware de verificacao JWT.
 - `src/lib/` - Infraestrutura: Prisma, logger, schemas, `data-scope.ts` (visao familiar) e cliente do billing-service (JWT interno).
 - `src/config/env.ts` - Validacao de variaveis de ambiente na inicializacao.

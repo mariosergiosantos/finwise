@@ -10,10 +10,12 @@ interface InstitutionSelectProps {
   value: string | null;
   onChange: (institutionId: string | null) => void;
   id?: string;
+  /** Obrigatória: sem a opção "Sem instituição" e com instrução no lugar do valor vazio. */
+  required?: boolean;
 }
 
 /** Escolhe a instituição de uma conta ou cria uma nova sem sair do formulário. */
-export function InstitutionSelect({ value, onChange, id }: InstitutionSelectProps) {
+export function InstitutionSelect({ value, onChange, id, required = false }: InstitutionSelectProps) {
   const { data: institutions = [] } = useInstitutions();
   const [creating, setCreating] = useState(false);
 
@@ -27,10 +29,12 @@ export function InstitutionSelect({ value, onChange, id }: InstitutionSelectProp
 
   return (
     <>
-      <Select value={value ?? NONE} onValueChange={handleChange}>
-        <SelectTrigger id={id} className="mt-1"><SelectValue placeholder="Sem instituição" /></SelectTrigger>
+      <Select value={value ?? (required ? undefined : NONE)} onValueChange={handleChange}>
+        <SelectTrigger id={id} className="mt-1">
+          <SelectValue placeholder={required ? "Selecione a instituição" : "Sem instituição"} />
+        </SelectTrigger>
         <SelectContent>
-          <SelectItem value={NONE}>Sem instituição</SelectItem>
+          {!required && <SelectItem value={NONE}>Sem instituição</SelectItem>}
           {institutions.map((institution) => (
             <SelectItem key={institution.id} value={institution.id}>{institution.name}</SelectItem>
           ))}

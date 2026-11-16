@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Building2, CheckCircle2, Landmark, Lock, RefreshCw, Target, TrendingUp } from "lucide-react";
+import { Building2, CheckCircle2, CreditCard, Landmark, Lock, RefreshCw, Target, TrendingUp } from "lucide-react";
 import { useState } from "react";
 import { allBudgetsWithinLimit } from "@/lib/budget-status";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
@@ -154,9 +154,15 @@ export default function Dashboard() {
   // saldo do banco nas conectadas). O resultado do mês (`balance`) NÃO é saldo: usá-lo aqui fazia
   // o patrimônio "cair" em todo mês de gasto alto, mesmo sem perda real.
   const cashOnHand = accountsSummary?.totalBalance ?? 0;
-  const accountsCount = accountsSummary?.accounts.length ?? 0;
+  // Cartão de crédito não é saldo: o total em aberto nele entra como dívida.
+  const creditCardDebt = accountsSummary?.creditCardDebt ?? 0;
+  const hasCreditCards = (accountsSummary?.creditCards?.length ?? 0) > 0;
+  // Faturas em aberto são estimativas (o Open Finance só informa a fatura quando ela fecha).
+  const openBillsTotal =
+    (accountsSummary?.creditCards ?? []).reduce((sum, card) => sum + Math.round((card.openBill?.estimatedAmount ?? 0) * 100), 0) / 100;
+  const accountsCount = accountsSummary?.accounts.filter((account) => account.type !== "credit_card").length ?? 0;
   const hasAccounts = accountsCount > 0;
-  const netWorth = cashOnHand + investedAmount - debtAmount;
+  const netWorth = cashOnHand + investedAmount - debtAmount - creditCardDebt;
   const cashHint = hasAccounts ? (
     `${accountsCount} conta(s) cadastrada(s)`
   ) : (
@@ -213,6 +219,17 @@ export default function Dashboard() {
     />
   );
 
+  // Mesmas duas informações da tela de Contas: a dívida inteira no cartão e as faturas em aberto.
+  const cardsStat = hasCreditCards ? (
+    <Stat
+      label="Cartões de crédito"
+      icon={CreditCard}
+      value={formatCurrency(creditCardDebt)}
+      hint={`Faturas em aberto ${formatCurrency(openBillsTotal)}`}
+      loading={loading}
+    />
+  ) : null;
+
   return (
     <AppLayout title="Visão geral" subtitle="Suas finanças em um só lugar">
       <div className="space-y-8">
@@ -230,6 +247,7 @@ export default function Dashboard() {
               />
               <StatRow className="border-t pt-5">
                 {goalsStat}
+                {cardsStat}
                 <div className="min-w-0">
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <Lock className="h-3 w-3" aria-hidden /> Investimentos, dívidas e patrimônio
@@ -245,7 +263,7 @@ export default function Dashboard() {
                 size="hero"
                 label="Patrimônio líquido"
                 value={formatCurrency(netWorth)}
-                hint="Saldo + Invest - Dívidas"
+                hint={hasCreditCards ? "Saldo + Invest - Dívidas - Cartões" : "Saldo + Invest - Dívidas"}
                 tone={netWorth < 0 ? "negative" : "default"}
                 loading={loading}
               />
@@ -271,6 +289,7 @@ export default function Dashboard() {
                   hint={financingsSummary?.totalMonthlyPayment ? `${formatCurrency(financingsSummary.totalMonthlyPayment)}/mês` : "Saldo devedor"}
                   loading={loading}
                 />
+                {cardsStat}
                 {goalsStat}
               </StatRow>
             </>

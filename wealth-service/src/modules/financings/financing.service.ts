@@ -17,6 +17,8 @@ export interface MappedFinancing {
   name: string;
   type: string;
   institution: string | null;
+  institutionId: string | null;
+  institution_id: string | null;
   totalAmount: number;
   outstandingAmount: number;
   monthlyPayment: number;
@@ -66,6 +68,8 @@ function mapFinancing(financing: any): MappedFinancing {
     name: financing.name,
     type: financing.type,
     institution: financing.institution ?? null,
+    institutionId: financing.institutionId ?? null,
+    institution_id: financing.institutionId ?? null,
     totalAmount: Number(financing.totalAmount),
     outstandingAmount: Number(financing.outstandingAmount),
     monthlyPayment: Number(financing.monthlyPayment),
@@ -133,6 +137,7 @@ export class FinancingService {
         name: body.name,
         type: body.type,
         institution: body.institution ?? null,
+        institutionId: body.institution_id ?? null,
         totalAmount: body.total_amount,
         outstandingAmount: body.outstanding_amount ?? body.total_amount,
         monthlyPayment: body.monthly_payment,
@@ -163,6 +168,7 @@ export class FinancingService {
         name: body.name,
         type: body.type,
         institution: body.institution,
+        institutionId: body.institution_id,
         totalAmount: body.total_amount,
         outstandingAmount: body.outstanding_amount ?? undefined,
         monthlyPayment: body.monthly_payment,

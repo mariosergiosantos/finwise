@@ -77,6 +77,54 @@ describe('InstitutionService', () => {
       });
     });
 
+    describe('propagação do novo nome ao wealth', () => {
+      const follower = { renameInstitution: jest.fn() };
+      const withFollower = new InstitutionService(follower);
+
+      beforeEach(() => follower.renameInstitution.mockReset().mockResolvedValue(undefined));
+
+      it('avisa o wealth com o nome já salvo quando o nome muda', async () => {
+        (prisma.institution.update as jest.Mock).mockResolvedValue({ id: 'i1', name: 'Itaú Unibanco' });
+
+        await withFollower.update('user-1', 'i1', { name: ' Itaú Unibanco ' });
+
+        expect(follower.renameInstitution).toHaveBeenCalledWith('user-1', 'i1', 'Itaú Unibanco');
+      });
+
+      it('não chama o wealth quando só cor ou sigla mudam', async () => {
+        (prisma.institution.update as jest.Mock).mockResolvedValue({ id: 'i1', name: 'Itaú' });
+
+        await withFollower.update('user-1', 'i1', { color: '#fff', sigla: 'it' });
+
+        expect(follower.renameInstitution).not.toHaveBeenCalled();
+      });
+
+      it('não chama o wealth quando o rename falha (notFound / duplicate)', async () => {
+        (prisma.institution.update as jest.Mock).mockRejectedValueOnce(knownError('P2025'));
+        await withFollower.update('user-1', 'i1', { name: 'X' });
+        (prisma.institution.update as jest.Mock).mockRejectedValueOnce(knownError('P2002'));
+        await withFollower.update('user-1', 'i1', { name: 'X' });
+
+        expect(follower.renameInstitution).not.toHaveBeenCalled();
+      });
+
+      it('mantém o rename mesmo se o wealth estiver fora do ar', async () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        (prisma.institution.update as jest.Mock).mockResolvedValue({ id: 'i1', name: 'Novo' });
+        follower.renameInstitution.mockRejectedValue(new Error('timeout'));
+
+        await expect(withFollower.update('user-1', 'i1', { name: 'Novo' })).resolves.toEqual({ id: 'i1', name: 'Novo' });
+        expect(warn).toHaveBeenCalled();
+        warn.mockRestore();
+      });
+
+      it('sem wealth configurado, só atualiza', async () => {
+        (prisma.institution.update as jest.Mock).mockResolvedValue({ id: 'i1', name: 'Novo' });
+
+        await expect(new InstitutionService(null).update('user-1', 'i1', { name: 'Novo' })).resolves.toEqual({ id: 'i1', name: 'Novo' });
+      });
+    });
+
     it('mapeia P2025 para notFound e P2002 para duplicate', async () => {
       (prisma.institution.update as jest.Mock).mockRejectedValueOnce(knownError('P2025'));
       await expect(service.update('user-1', 'i1', { name: 'X' })).resolves.toEqual({ notFound: true });

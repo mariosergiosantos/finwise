@@ -99,6 +99,25 @@ describe('FinancingService', () => {
     );
   });
 
+  it('grava o vínculo com a instituição do core e devolve institution_id', async () => {
+    const institutionId = '33333333-3333-4333-8333-333333333333';
+    prismaMock.financing.create.mockResolvedValue({
+      id: 'fin-1', userId: 'user-1', name: 'Casa', type: 'real_estate', institution: 'Caixa', institutionId,
+      totalAmount: '1000', outstandingAmount: '1000', monthlyPayment: '100', installmentsTotal: 10, installmentsPaid: 0,
+      startDate: new Date('2026-01-01'), status: 'active',
+    });
+
+    const created = await service.create('user-1', {
+      name: 'Casa', type: 'real_estate', institution: 'Caixa', institution_id: institutionId,
+      total_amount: 1000, monthly_payment: 100, installments_total: 10,
+    } as any);
+
+    expect(prismaMock.financing.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ institution: 'Caixa', institutionId }) }),
+    );
+    expect(created).toMatchObject({ institutionId, institution_id: institutionId });
+  });
+
   it('should return financing by id', async () => {
     prismaMock.financing.findFirst.mockResolvedValue({
       id: 'fin-1',

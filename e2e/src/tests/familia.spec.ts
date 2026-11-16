@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { categoriaComSubcategoria, hoje } from '../lib/core-finance';
+import { categoriaComSubcategoria, criarInstituicao, hoje } from '../lib/core-finance';
 import { esperarStatus, lerJson } from '../lib/http';
 import { assuntosRecebidos } from '../lib/mailpit';
 import { esperarPlano, lerAssinatura } from '../lib/planos';
@@ -73,8 +73,9 @@ test('plano Familia: convite, dados compartilhados e remocao', async ({ novaSess
 
   await test.step('membro ve so o que o dono compartilhou', async () => {
     const categoria = await categoriaComSubcategoria(dono);
-    const casa = await lerJson<{ id: string }>(await api.post(dono, '/accounts', { name: 'Conta Casa E2E', sharedWithFamily: true }), 201);
-    const pessoal = await lerJson<{ id: string }>(await api.post(dono, '/accounts', { name: 'Conta Pessoal E2E' }), 201);
+    const institutionId = await criarInstituicao(dono);
+    const casa = await lerJson<{ id: string }>(await api.post(dono, '/accounts', { name: 'Conta Casa E2E', institutionId, sharedWithFamily: true }), 201);
+    const pessoal = await lerJson<{ id: string }>(await api.post(dono, '/accounts', { name: 'Conta Pessoal E2E', institutionId }), 201);
     for (const [descricao, accountId] of [['Aluguel E2E', casa.id], ['Presente E2E', pessoal.id]]) {
       await esperarStatus(
         await api.post(dono, '/transactions', { description: descricao, amount: 100, type: 'expense', ...categoria, accountId, transactionDate: hoje() }),

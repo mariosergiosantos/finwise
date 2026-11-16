@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { resetIntegrationDatabase, startIntegrationRuntime, stopIntegrationRuntime, WIREMOCK_URL } from './helpers/runtime';
-import { authHeader, makeUser, seedSystemCategories } from './helpers/auth';
+import { authHeader, createInstitution, makeUser, seedSystemCategories } from './helpers/auth';
 import { freeFeatures, resetWiremock, stubBillingFeatures } from './helpers/wiremock';
 
 let app: FastifyInstance;
@@ -72,13 +72,14 @@ describe('Jornada: medidor de uso do plano', () => {
   it('bate com o bloqueio: ao chegar no limite, o uso mostrado e o que a API recusa', async () => {
     const user = makeUser(app);
     await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures({ accounts: 2 }), 'FREE');
+    const institutionId = await createInstitution(app, user.token);
     for (const name of ['A', 'B']) {
-      const res = await app.inject({ method: 'POST', url: '/accounts', headers: authHeader(user.token), payload: { name, type: 'checking' } });
+      const res = await app.inject({ method: 'POST', url: '/accounts', headers: authHeader(user.token), payload: { name, type: 'checking', institutionId } });
       expect(res.statusCode).toBe(201);
     }
 
     expect((await usageOf(user.token)).accountsActive).toBe(2);
-    const blocked = await app.inject({ method: 'POST', url: '/accounts', headers: authHeader(user.token), payload: { name: 'C', type: 'checking' } });
+    const blocked = await app.inject({ method: 'POST', url: '/accounts', headers: authHeader(user.token), payload: { name: 'C', type: 'checking', institutionId } });
     expect(blocked.statusCode).toBe(402);
     expect(blocked.json()).toMatchObject({ current: 2, limit: 2 });
   });

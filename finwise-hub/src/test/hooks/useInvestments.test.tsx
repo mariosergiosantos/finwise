@@ -105,6 +105,13 @@ describe("useInvestments", () => {
     );
   });
 
+  it("não consulta o resumo quando o chamador o desliga (enabled: false)", () => {
+    const { result } = renderHook(() => useInvestmentsSummary({ enabled: false }), { wrapper: createWrapper() });
+
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(vi.mocked(api.get)).not.toHaveBeenCalledWith("/investments/summary");
+  });
+
   it("is disabled when user is null", () => {
     vi.mocked(useAuth).mockReturnValue({
       user: null,

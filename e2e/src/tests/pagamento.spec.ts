@@ -1,4 +1,4 @@
-import { categoriaComSubcategoria, hoje } from '../lib/core-finance';
+import { categoriaComSubcategoria, criarInstituicao, hoje } from '../lib/core-finance';
 import { esperarStatus, lerJson } from '../lib/http';
 import { assuntosRecebidos } from '../lib/mailpit';
 import { esperarPlano, lerAssinatura } from '../lib/planos';
@@ -65,7 +65,7 @@ test(
     });
 
     await test.step('usa conta, transacao, orcamento e meta', async () => {
-      const conta = await lerJson<{ id: string }>(await api.post(s, '/accounts', { name: 'Conta Corrente E2E' }), 201);
+      const conta = await lerJson<{ id: string }>(await api.post(s, '/accounts', { name: 'Conta Corrente E2E', institutionId: await criarInstituicao(s) }), 201);
       const categoria = await categoriaComSubcategoria(s);
       const transacao = await lerJson<{ id: string }>(
         await api.post(s, '/transactions', {

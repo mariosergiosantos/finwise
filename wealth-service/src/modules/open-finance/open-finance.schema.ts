@@ -37,6 +37,10 @@ export const syncPositionsSchema = z.object({
   userId: z.string().uuid(),
   connectionId: z.string().uuid(),
   institution: z.string().min(1),
+  // Instituicao do core-finance-service que representa a conexao (opcional: pedidos antigos nao trazem).
+  institutionId: z.string().uuid().optional(),
+  // Conta de investimentos do core a que as posicoes ficam atreladas (opcional).
+  accountId: z.string().uuid().optional(),
   investments: z.array(investmentPositionSchema),
   financings: z.array(financingPositionSchema),
 });

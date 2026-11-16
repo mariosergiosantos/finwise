@@ -10,6 +10,8 @@ export interface DisplayTransaction {
   type: 'income' | 'expense';
   amount: number;
   account: string;
+  /** Tipo da conta, para mostrar "Banco | Poupança" quando há contas de mesmo nome. */
+  accountType?: string;
   accountId?: string;
   status: 'confirmed' | 'pending' | 'review';
   connected: boolean;

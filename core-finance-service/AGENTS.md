@@ -20,6 +20,7 @@ Caminhos principais:
 - `src/modules/invoices/` - Parse de faturas PDF com IA.
 - `src/modules/analytics/` - BI: resumos, regra 50-30-20, insights.
 - `src/modules/internal/` - Endpoints service-to-service.
+- `src/modules/ai-tools/` - Consultas somente leitura do chat com os dados (`/internal/ai-tools/*`, so emissor `ai-service`): todo numero e calculado aqui, em centavos; o escopo (self/family/membro) e validado por `resolveDataScope`.
 - `src/workers/billing-events.worker.ts` - Consome `billing.plan_updated`, invalida feature gates.
 - `src/lib/ai-adapter.ts` - Abstracao Gemini/LM Studio com failover automatico.
 - `src/lib/file-parser.ts` - Parser de PDF/CSV para extracao de transacoes.

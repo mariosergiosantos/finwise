@@ -177,6 +177,61 @@ describe('InvestmentService', () => {
     );
   });
 
+  it('grava o vínculo com a instituição do core e devolve institution_id', async () => {
+    const institutionId = '33333333-3333-4333-8333-333333333333';
+    prismaMock.investment.create.mockResolvedValue({
+      id: 'inv-1', userId: 'user-1', name: 'CDB', type: 'fixed_income', institution: 'XP', institutionId,
+      amount: '1000', currentValue: '1000', startDate: new Date('2026-01-01'), status: 'active',
+    });
+    prismaMock.investment.findFirst.mockResolvedValue({ source: 'manual' });
+    prismaMock.investment.updateMany.mockResolvedValue({ count: 1 });
+
+    const created = await service.create('user-1', {
+      name: 'CDB', type: 'fixed_income', institution: 'XP', institution_id: institutionId, amount: 1000, status: 'active',
+    });
+
+    expect(prismaMock.investment.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ institution: 'XP', institutionId }) }),
+    );
+    expect(created).toMatchObject({ institutionId, institution_id: institutionId });
+
+    await service.update('inv-1', 'user-1', { institution: 'Itaú', institution_id: null });
+    expect(prismaMock.investment.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ institution: 'Itaú', institutionId: null }) }),
+    );
+  });
+
+  it('grava a conta de investimentos e devolve account_id', async () => {
+    const accountId = '44444444-4444-4444-8444-444444444444';
+    prismaMock.investment.create.mockResolvedValue({
+      id: 'inv-1', userId: 'user-1', name: 'CDB', type: 'fixed_income', institution: 'XP', accountId,
+      amount: '1000', currentValue: '1000', startDate: new Date('2026-01-01'), status: 'active',
+    });
+    prismaMock.investment.findFirst.mockResolvedValue({ source: 'manual' });
+    prismaMock.investment.updateMany.mockResolvedValue({ count: 1 });
+
+    const created = await service.create('user-1', {
+      name: 'CDB', type: 'fixed_income', institution: 'XP', account_id: accountId, amount: 1000, status: 'active',
+    });
+
+    expect(prismaMock.investment.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ accountId }) }),
+    );
+    expect(created).toMatchObject({ accountId, account_id: accountId });
+
+    await service.update('inv-1', 'user-1', { account_id: null });
+    expect(prismaMock.investment.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ accountId: null }) }),
+    );
+  });
+
+  it('conta as posições de uma conta de investimentos, de qualquer status', async () => {
+    prismaMock.investment.count.mockResolvedValue(4);
+
+    await expect(service.countByAccount('user-1', 'acc-1')).resolves.toBe(4);
+    expect(prismaMock.investment.count).toHaveBeenCalledWith({ where: { userId: 'user-1', accountId: 'acc-1' } });
+  });
+
   it('should return an investment by id', async () => {
     prismaMock.investment.findFirst.mockResolvedValue({
       id: 'inv-1',
@@ -240,26 +295,32 @@ describe('InvestmentService', () => {
 
   it('should calculate investment summary', async () => {
     prismaMock.investment.findMany.mockResolvedValue([
-      { amount: '100', currentValue: '120', type: 'fixed_income', institution: 'XP' },
-      { amount: '50', currentValue: null, type: 'crypto', institution: null },
+      { amount: '100', currentValue: '120', type: 'fixed_income', institution: 'XP', accountId: 'acc-1' },
+      { amount: '50', currentValue: null, type: 'crypto', institution: null, accountId: null },
+      { amount: '10', currentValue: '15', type: 'funds', institution: 'XP', accountId: 'acc-1' },
     ]);
 
     const result = await service.summary('user-1');
 
     expect(result).toEqual({
-      totalInvested: 150,
-      totalCurrentValue: 170,
-      totalReturns: 20,
-      returnPercentage: 13.33,
+      totalInvested: 160,
+      totalCurrentValue: 185,
+      totalReturns: 25,
+      returnPercentage: 15.63,
       byType: {
         fixed_income: { invested: 100, current: 120 },
         crypto: { invested: 50, current: 50 },
+        funds: { invested: 10, current: 15 },
       },
       byInstitution: {
-        XP: { invested: 100, current: 120 },
+        XP: { invested: 110, current: 135 },
         Outros: { invested: 50, current: 50 },
       },
-      count: 2,
+      // Só o que está atrelado a uma conta de investimentos; posições sem conta ficam de fora.
+      byAccount: {
+        'acc-1': { invested: 110, current: 135 },
+      },
+      count: 3,
     });
   });
 });

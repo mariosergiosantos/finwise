@@ -41,6 +41,8 @@ export const investmentSchema = z.object({
   name: z.string().min(1).describe('Nome do investimento'),
   type: investmentTypeSchema.default('fixed_income'),
   institution: z.string().min(1).optional().nullable(),
+  institution_id: z.string().uuid().optional().nullable(),
+  account_id: z.string().uuid().optional().nullable(),
   amount: z.number().positive(),
   current_value: z.number().nonnegative().optional().nullable(),
   start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),

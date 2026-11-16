@@ -24,6 +24,8 @@ services:
       AUTH_SERVICE_URL: http://auth-service:3001
       BILLING_SERVICE_URL: http://billing-service:3003
       CORE_FINANCE_SERVICE_URL: http://core-finance-service:3002
+      # Chat com os dados: sem esta URL as ferramentas de investimentos e financiamentos ficam de fora.
+      WEALTH_SERVICE_URL: http://wealth-service:3005
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-flash-lite-latest}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
@@ -36,6 +38,10 @@ services:
       LMSTUDIO_MODEL: ${LMSTUDIO_MODEL:-qwen/qwen3-8b}
       LMSTUDIO_API_KEY: ${LMSTUDIO_API_KEY:-}
       AI_PROVIDERS: ${AI_PROVIDERS:-gemini,lmstudio}
+      # Chat com os dados (ver ai-service/.env.example).
+      LMSTUDIO_TOOL_MODE: ${LMSTUDIO_TOOL_MODE:-prompted}
+      AI_CHAT_DAILY_LIMIT: ${AI_CHAT_DAILY_LIMIT:-100}
+      AI_CHAT_RETENTION_DAYS: ${AI_CHAT_RETENTION_DAYS:-90}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

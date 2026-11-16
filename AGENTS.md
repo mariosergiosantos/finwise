@@ -117,7 +117,7 @@ Browser (finwise-hub :8080)
                -> billing-service (:3003) - planos, assinaturas, cupons
                -> core-finance-service (:3002) - transacoes, analytics, IA
                -> wealth-service (:3005) - investimentos, financiamentos
-               -> ai-service (:3004) - insights de IA (/ai-insights)
+               -> ai-service (:3004) - insights de IA (/ai-insights) e chat com os dados (/ai-chat)
             -> Rota sem dono -> 404 JSON no proprio gateway
 
 Browser (admin-hub :8081)
@@ -179,6 +179,15 @@ LMSTUDIO_MODEL=qwen/qwen3-8b   # ou o id de um Gemma 4 em `lms ls`
 AI_PROVIDERS=gemini,lmstudio
 ```
 
+**Chat com os dados** (ai-service; todos opcionais, ver `docs/ai-chat.md`):
+
+```env
+WEALTH_SERVICE_URL=http://localhost:3005   # sem ela, as ferramentas de investimentos/financiamentos ficam de fora
+LMSTUDIO_TOOL_MODE=prompted                # native | prompted | off
+AI_CHAT_DAILY_LIMIT=100
+AI_CHAT_RETENTION_DAYS=90
+```
+
 **notification-service**:
 
 ```env
@@ -221,10 +230,12 @@ VITE_ADMIN_API_URL=http://localhost:4001
 | Pedidos de notificacao (produtores) | Redis Stream `notifications.requests`; cliente em `<servico>/src/lib/notification-service.client.ts`; consumo em `notification-service/src/workers/intake.worker.ts` |
 | Fila de entrega (interna ao notification-service) | Redis Stream `notifications.delivery_requests` |
 | Regras de categorização (aprendizado) | `core-finance-service/src/modules/categorization/` (regras → IA); `merchantKey` espelhado em `ai-service/src/lib/merchant-key.ts` e `core-finance-service/src/lib/merchant-key.ts` (mantenha iguais) |
+| Chat com os dados ("Conversar com meus dados") | `ai-service/src/modules/chat/` (orquestrador do loop de tool calling, catálogo em `tools/tool-catalog.ts`, limites em `chat-limits.ts`); ferramentas somente leitura em `core-finance-service/src/modules/ai-tools/` e `wealth-service/src/modules/ai-tools/` (`/internal/ai-tools/*`, só emissor `ai-service`, escopo validado por `resolveDataScope`); feature `ai_chat` no billing; tela `finwise-hub/src/pages/Chat.tsx` + `useChat.ts`; gateway `/ai-chat` (timeout 90s). Ferramenta nova = entrada no catálogo + endpoint de consulta com teste de escopo familiar. Ver `docs/ai-chat.md` |
+| Instituições (banco, corretora) | Fonte única: `core-finance-service/src/modules/institutions/`; contas apontam por FK. Toda conta é criada com `institutionId` (obrigatório na API e nos formulários) e **nasce zerada** (a API ignora `initialBalance` na criação; o saldo vem das transações). Investimentos e financiamentos (wealth, outro banco) guardam `institution_id` + cópia do nome em `institution`; ao renomear, o core chama `PATCH /internal/institutions/:id` no wealth (`wealth-service/src/modules/institutions/institution-sync.*`, só emissor `core-finance-service`, falha não desfaz o rename). Formulários usam `InstitutionNameSelect` (sem texto livre). Investimento manual fica atrelado direto a uma conta `investment` escolhida no formulário (`InvestmentAccountSelect`, que também cria a conta; `Investment.account_id` no wealth, sem FK; a instituição gravada no investimento é a da conta); no Open Finance o sync cria uma conta `investment` por conexão (`externalId: investments:<connectionId>`) e envia `accountId`. A conta guarda só o caixa (o investido vem do wealth, `byAccount`), então não há dupla contagem no patrimônio; excluir conta `investment` com posições devolve 409 (o core consulta `GET /internal/investments/count` no wealth) |
 | Open Finance (Pluggy) | `core-finance-service/src/modules/open-finance/`, ver `docs/open-finance.md` |
 | Recuperacao de senha (usuario) | `auth-service` `POST /auth/forgot-password` e `/auth/reset-password`; Redis `pwd_reset*:{email}` (`src/lib/password-reset-code.ts`); tela `finwise-hub` `/esqueci-senha` |
 | Recuperacao de senha (admin) | `admin-service` `POST /admin/auth/forgot-password` e `/admin/auth/reset-password`; Redis `admin_pwd_reset*:{email}`; sessoes encerradas via `src/lib/admin-session-revocation.ts`; tela `admin-hub` `/esqueci-senha` |
-| LGPD (exportar e apagar) | `auth-service/src/modules/privacy/` orquestra; cada serviço de dados expõe `/internal/users/:id/export` e `DELETE /internal/users/:id` (notification: `POST /internal/subject-data/export\|purge`); apagamento definitivo em `auth-service/src/modules/privacy/purge.service.ts` + `src/workers/purge.worker.ts`. Novo dado pessoal em qualquer serviço precisa entrar nessas rotas |
+| LGPD (exportar e apagar) | `auth-service/src/modules/privacy/` orquestra; cada serviço de dados expõe `/internal/users/:id/export` e `DELETE /internal/users/:id` (notification: `POST /internal/subject-data/export\|purge`); apagamento definitivo em `auth-service/src/modules/privacy/purge.service.ts` + `src/workers/purge.worker.ts`. Novo dado pessoal em qualquer serviço precisa entrar nessas rotas (o histórico do chat, `chat_conversations`/`chat_messages`, já entra no export/purge do ai-service) |
 | Confirmação de e-mail | `auth-service` `POST /auth/email-verification/send` e `/confirm`; Redis `email_verify*:{userId}` (`src/lib/email-verification-code.ts`); `emailVerified` em `/auth/me`; template `notification-service/src/templates/email-verification-code.template.ts`; faixa `finwise-hub/src/components/EmailVerificationBanner.tsx` |
 | Aporte em meta que move dinheiro | `core-finance-service/src/modules/goals/goal.service.ts` (`addContribution`, `fromAccountId`) + `transactions/transfer-legs.ts` (pontas); `transactions.goal_contribution_id`. Excluir aporte ou ponta desfaz tudo; fora dos totais e do limite do plano |
 | Exportar transações (CSV) | `core-finance-service` `GET /transactions/export` (`src/lib/csv.ts`, `transaction-csv.ts`); `finwise-hub` `useExportTransactions` + `api.download` |

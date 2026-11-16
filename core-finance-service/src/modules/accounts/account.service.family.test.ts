@@ -2,6 +2,7 @@ jest.mock('../../lib/prisma', () => ({
   prisma: {
     account: { findMany: jest.fn(), findUnique: jest.fn(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
     transaction: { findMany: jest.fn() },
+    creditCardBill: { findMany: jest.fn() },
   },
 }));
 
@@ -9,9 +10,15 @@ jest.mock('../../lib/billing-service.client', () => ({
   billingFeatureGateClient: { getFeatureLimit: jest.fn() },
 }));
 
+jest.mock('../../lib/account-ownership', () => ({
+  assertInstitutionOwnedBy: jest.fn().mockResolvedValue(undefined),
+}));
+
 import type { DataScope } from '../../lib/data-scope';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { prisma } from '../../lib/prisma';
+
+const INSTITUTION_ID = '33333333-3333-4333-8333-333333333333';
 import { AccountService } from './account.service';
 
 const service = new AccountService();
@@ -72,12 +79,29 @@ describe('AccountService (visão familiar)', () => {
     expect(summary.totalBalance).toBe(60);
   });
 
+  it('cartao compartilhado de outro membro entra na divida e busca faturas no escopo familiar', async () => {
+    (prisma.account.findMany as jest.Mock).mockResolvedValue([
+      account({ id: 'own', initialBalance: '500' }),
+      account({ id: 'card', userId: 'partner', type: 'credit_card', source: 'open_finance', providerBalance: '300', sharedWithFamily: true }),
+    ]);
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.creditCardBill.findMany as jest.Mock).mockResolvedValue([]);
+
+    const summary = await service.getSummary(family);
+
+    expect(summary.totalBalance).toBe(500);
+    expect(summary.creditCardDebt).toBe(300);
+    expect(prisma.creditCardBill.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: { in: ['me', 'partner'] }, accountId: { in: ['card'] } },
+    }));
+  });
+
   it('persiste a flag de compartilhamento ao criar e atualizar', async () => {
     (billingFeatureGateClient.getFeatureLimit as jest.Mock).mockResolvedValue(null);
     (prisma.account.create as jest.Mock).mockResolvedValue(account({ sharedWithFamily: true }));
     (prisma.account.update as jest.Mock).mockResolvedValue(account({ sharedWithFamily: false }));
 
-    await service.create('me', { name: 'Casa', sharedWithFamily: true });
+    await service.create('me', { name: 'Casa', institutionId: INSTITUTION_ID, sharedWithFamily: true });
     await service.update('me', 'a1', { sharedWithFamily: false });
 
     expect(prisma.account.create).toHaveBeenCalledWith({ include: expect.any(Object), data: expect.objectContaining({ sharedWithFamily: true }) });

@@ -6,7 +6,7 @@ import {
   stopIntegrationRuntime,
   WIREMOCK_URL,
 } from './helpers/runtime';
-import { authHeader, makeUser, seedSystemCategories } from './helpers/auth';
+import { authHeader, createInstitution, makeUser, seedSystemCategories } from './helpers/auth';
 import { freeFeatures, proFeatures, resetWiremock, stubBillingFeatures } from './helpers/wiremock';
 
 let app: FastifyInstance;
@@ -25,15 +25,19 @@ beforeEach(async () => {
   await resetWiremock(WIREMOCK_URL);
 });
 
+/** Conta nasce zerada pela API; o saldo do cenario entra direto no banco (o app so o move por transacoes). */
 async function createAccount(token: string, name: string, type: string, initialBalance: number) {
+  const institutionId = await createInstitution(app, token, `Banco ${name}`);
   const res = await app.inject({
     method: 'POST',
     url: '/accounts',
     headers: authHeader(token),
-    payload: { name, type, initialBalance },
+    payload: { name, type, institutionId },
   });
   expect(res.statusCode).toBe(201);
-  return res.json() as { id: string };
+  const account = res.json() as { id: string };
+  await prisma.account.update({ where: { id: account.id }, data: { initialBalance } });
+  return account;
 }
 
 async function balances(token: string): Promise<Record<string, number>> {

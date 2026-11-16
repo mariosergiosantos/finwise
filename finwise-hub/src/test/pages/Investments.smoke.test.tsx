@@ -23,6 +23,23 @@ vi.mock("recharts", () => ({
   Tooltip: () => null,
   Legend: () => null,
 }));
+const accountsMock = vi.hoisted(() => ({
+  accounts: [
+    { id: "acc-it", name: "Investimentos", type: "investment", institutionId: "inst-it", institution: { id: "inst-it", name: "Itaú", sigla: "ITA", color: "#f59e0b" } },
+  ] as unknown[],
+}));
+vi.mock("@/hooks/useAccounts", () => ({
+  useAccounts: () => ({ data: accountsMock.accounts }),
+  useOwnAccounts: () => ({ data: accountsMock.accounts }),
+}));
+vi.mock("@/components/accounts/InvestmentAccountSelect", () => ({
+  InvestmentAccountSelect: ({ value, onChange }: { value: string | null; onChange: (account: unknown) => void }) => (
+    <div>
+      <span data-testid="selected-account">{value ?? "nenhuma"}</span>
+      <button type="button" onClick={() => onChange(accountsMock.accounts[0])}>escolher-conta</button>
+    </div>
+  ),
+}));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useInvestments");
 

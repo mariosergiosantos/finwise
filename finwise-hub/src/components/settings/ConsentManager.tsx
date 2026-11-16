@@ -29,7 +29,7 @@ const CONSENT_ITEMS: ConsentItem[] = [
     key: "aiProcessing",
     label: "Categorização automática por IA",
     description:
-      "Permite que faturas e extratos enviados sejam analisados por IA para extração e categorização de transações.",
+      "Permite que faturas e extratos enviados sejam analisados por IA para extração e categorização de transações, e que o assistente do chat consulte seus dados financeiros para responder às suas perguntas.",
   },
   {
     key: "openFinance",

@@ -53,7 +53,7 @@ import {
   type Goal,
   type GoalType,
 } from "@/hooks/useGoals";
-import { useOwnAccounts } from "@/hooks/useAccounts";
+import { accountOptionLabel, useOwnAccounts } from "@/hooks/useAccounts";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { useToast } from "@/hooks/use-toast";
 import { parseCurrencyInput } from "@/lib/utils";
@@ -255,7 +255,10 @@ export default function Goals() {
   const originAccounts = accounts.filter(
     (account) => account.id !== contributingGoal?.accountId && account.source !== "open_finance",
   );
-  const linkedAccountName = accounts.find((account) => account.id === contributingGoal?.accountId)?.name;
+  const linkedAccountName = (() => {
+    const linked = accounts.find((account) => account.id === contributingGoal?.accountId);
+    return linked ? accountOptionLabel(linked) : undefined;
+  })();
   const originHint = !contributionForm.fromAccountId
     ? "Só soma no progresso da meta; nenhuma conta é alterada."
     : linkedAccountName
@@ -445,7 +448,7 @@ export default function Goals() {
                   <SelectContent>
                     <SelectItem value="none">Nenhuma</SelectItem>
                     {accounts.map((account) => (
-                      <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>
+                      <SelectItem key={account.id} value={account.id}>{accountOptionLabel(account)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -521,7 +524,7 @@ export default function Goals() {
                 <SelectContent>
                   <SelectItem value="none">Nenhuma (já estava guardado)</SelectItem>
                   {originAccounts.map((account) => (
-                    <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>
+                    <SelectItem key={account.id} value={account.id}>{accountOptionLabel(account)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>

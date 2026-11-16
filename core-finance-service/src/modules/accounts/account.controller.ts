@@ -1,6 +1,11 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
-import { accountParamsSchema, createAccountSchema, listAccountsQuerySchema, updateAccountSchema } from './account.schema';
+import {
+  accountParamsSchema,
+  createAccountSchema,
+  listAccountsQuerySchema,
+  updateAccountSchema,
+} from './account.schema';
 import { accountService } from './account.service';
 
 export class AccountController {
@@ -95,6 +100,18 @@ export class AccountController {
     if ('conflict' in result) {
       return reply.status(409).send({
         message: 'Conta possui transacoes vinculadas. Arquive a conta em vez de exclui-la.',
+      });
+    }
+
+    if ('hasInvestments' in result) {
+      return reply.status(409).send({
+        message: 'Esta conta tem investimentos atrelados. Mova ou exclua os investimentos antes de exclui-la.',
+      });
+    }
+
+    if ('investmentsUnavailable' in result) {
+      return reply.status(503).send({
+        message: 'Nao foi possivel verificar os investimentos desta conta agora. Tente novamente em instantes.',
       });
     }
 

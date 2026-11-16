@@ -34,6 +34,11 @@ vi.mock("@/hooks/useOpenFinance", () => ({
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }));
+vi.mock("@/components/institutions/InstitutionSelect", () => ({
+  InstitutionSelect: ({ onChange }: { onChange: (id: string | null) => void }) => (
+    <button type="button" onClick={() => onChange("inst-1")}>escolher-instituição</button>
+  ),
+}));
 vi.mock("@/hooks/useInstitutions", () => ({
   useInstitutions: () => ({ data: [], isLoading: false }),
   useCreateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -122,11 +127,12 @@ describe("Visão familiar — Contas", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Nova Conta/ }));
     fireEvent.change(screen.getByPlaceholderText("Ex.: Cartão Roxo"), { target: { value: "Casa" } });
+    fireEvent.click(screen.getByRole("button", { name: "escolher-instituição" }));
     fireEvent.click(screen.getByRole("switch", { name: /Compartilhar com a família/ }));
     fireEvent.click(screen.getByRole("button", { name: "Criar Conta" }));
 
     await waitFor(() => expect(vi.mocked(useCreateAccount).mock.results[0].value.mutateAsync).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "Casa", sharedWithFamily: true }),
+      expect.objectContaining({ name: "Casa", institutionId: "inst-1", sharedWithFamily: true }),
     ));
   });
 });

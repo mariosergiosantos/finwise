@@ -1,4 +1,5 @@
 import { gunzipSync } from 'node:zlib';
+import { criarInstituicao } from '../lib/core-finance';
 import { esperarStatus, lerJson } from '../lib/http';
 import { api, Sessao } from '../lib/sessao';
 import { expect, test } from '../lib/test';
@@ -49,7 +50,7 @@ test(
   { tag: '@bug', annotation: { type: 'bug', description: '8: exportacao so com dados do auth, nao inclui o core-finance' } },
   async ({ novaSessao }) => {
     const s = await novaSessao();
-    await esperarStatus(await api.post(s, '/accounts', { name: 'Conta LGPD E2E' }), 201);
+    await esperarStatus(await api.post(s, '/accounts', { name: 'Conta LGPD E2E', institutionId: await criarInstituicao(s) }), 201);
 
     const dados = await exportarEBaixar(s);
 

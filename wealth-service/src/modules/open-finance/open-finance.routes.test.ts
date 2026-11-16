@@ -121,6 +121,38 @@ describe('rotas internas de Open Finance', () => {
     }));
   });
 
+  it('vincula as posições à instituição do core quando o id vem no pedido', async () => {
+    const institutionId = '33333333-3333-4333-8333-333333333333';
+
+    expect((await post({ ...body, institutionId })).statusCode).toBe(204);
+
+    expect(db.investment.upsert.mock.calls[0][0].create).toMatchObject({ institution: 'Nubank', institutionId });
+    expect(db.investment.upsert.mock.calls[0][0].update).toMatchObject({ institutionId });
+    expect(db.financing.upsert.mock.calls[0][0].create).toMatchObject({ institutionId });
+  });
+
+  it('atrela os investimentos (e só eles) à conta de investimentos do core', async () => {
+    const accountId = '44444444-4444-4444-8444-444444444444';
+
+    expect((await post({ ...body, accountId })).statusCode).toBe(204);
+
+    expect(db.investment.upsert.mock.calls[0][0].create).toMatchObject({ accountId });
+    expect(db.investment.upsert.mock.calls[0][0].update).toMatchObject({ accountId });
+    expect(db.financing.upsert.mock.calls[0][0].create).not.toHaveProperty('accountId');
+  });
+
+  it('sem accountId não mexe na conta já vinculada', async () => {
+    await post(body);
+
+    expect(db.investment.upsert.mock.calls[0][0].update).not.toHaveProperty('accountId');
+  });
+
+  it('sem institutionId (pedido antigo) não mexe no vínculo existente', async () => {
+    await post(body);
+
+    expect(db.investment.upsert.mock.calls[0][0].update).not.toHaveProperty('institutionId');
+  });
+
   it('atualiza valores sem mexer no compartilhamento escolhido pelo usuario', async () => {
     await post(body);
 

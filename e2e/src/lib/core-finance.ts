@@ -17,6 +17,12 @@ export async function categoriaComSubcategoria(s: Sessao): Promise<{ categoryId:
   return { categoryId: pai.id, subCategoryId: pai.children[0].id };
 }
 
+/** Toda conta precisa de uma instituição: cria uma (nome único por chamada) e devolve o id. */
+export async function criarInstituicao(s: Sessao, name = `Banco E2E ${Date.now()}`): Promise<string> {
+  const criada = await lerJson<{ id: string }>(await api.post(s, '/institutions', { name, sigla: 'BE', color: '#0055AA' }), 201);
+  return criada.id;
+}
+
 export function hoje(): string {
   // Data local, nao UTC: toISOString() pode virar o dia (ou o mes) seguinte
   // depois das 21h no Brasil, divergindo do mes/ano locais usados nos orcamentos.

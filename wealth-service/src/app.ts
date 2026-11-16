@@ -19,7 +19,9 @@ import { aiToolsRoutes } from './modules/ai-tools/ai-tools.routes';
 import { financingRoutes } from './modules/financings/financing.routes';
 import { internalOpenFinanceRoutes } from './modules/open-finance/open-finance.routes';
 import { institutionRoutes } from './modules/institutions/institution.routes';
+import { internalInstitutionRoutes } from './modules/institutions/institution-sync.routes';
 import { investmentRoutes } from './modules/investments/investment.routes';
+import { internalInvestmentRoutes } from './modules/investments/investment-internal.routes';
 import { internalUserDataRoutes } from './modules/user-data/user-data.routes';
 
 export const app = fastify({
@@ -131,6 +133,8 @@ app.register(investmentRoutes, { prefix: '/investments' });
 app.register(financingRoutes, { prefix: '/financings' });
 app.register(institutionRoutes, { prefix: '/institutions' });
 app.register(internalOpenFinanceRoutes, { prefix: '/internal/open-finance' });
+app.register(internalInstitutionRoutes, { prefix: '/internal/institutions' });
+app.register(internalInvestmentRoutes, { prefix: '/internal/investments' });
 app.register(internalUserDataRoutes, { prefix: '/internal/users' });
 app.register(aiToolsRoutes, { prefix: '/internal/ai-tools' });
 

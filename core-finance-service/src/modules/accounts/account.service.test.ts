@@ -21,9 +21,17 @@ jest.mock('../../lib/billing-service.client', () => ({
   },
 }));
 
+jest.mock('../../lib/account-ownership', () => ({
+  assertInstitutionOwnedBy: jest.fn().mockResolvedValue(undefined),
+}));
+
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
+
+const INSTITUTION_ID = '33333333-3333-4333-8333-333333333333';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
+import { assertInstitutionOwnedBy } from '../../lib/account-ownership';
+import { createAccountSchema, updateAccountSchema } from './account.schema';
 import { AccountService } from './account.service';
 
 const service = new AccountService();
@@ -72,17 +80,31 @@ describe('AccountService', () => {
         id: 'a1', userId: 'user-1', name: 'Nubank', type: 'checking', institutionName: null, color: null, initialBalance: '0', archivedAt: null, createdAt: new Date(), updatedAt: new Date(),
       });
 
-      const result = await service.create('user-1', { name: 'Nubank' });
+      const result = await service.create('user-1', { name: 'Nubank', institutionId: INSTITUTION_ID });
 
       expect(prisma.account.count).not.toHaveBeenCalled();
       expect(result).toMatchObject({ name: 'Nubank' });
+    });
+
+    it('a conta nasce zerada, na instituição informada, mesmo que venha um saldo', async () => {
+      getFeatureLimit.mockResolvedValue(null);
+      (prisma.account.create as jest.Mock).mockResolvedValue({
+        id: 'a1', userId: 'user-1', name: 'Nubank', type: 'checking', institutionName: null, color: null, initialBalance: '0', archivedAt: null, createdAt: new Date(), updatedAt: new Date(),
+      });
+
+      await service.create('user-1', { name: 'Nubank', institutionId: INSTITUTION_ID, initialBalance: 999 } as never);
+
+      expect(assertInstitutionOwnedBy).toHaveBeenCalledWith('user-1', INSTITUTION_ID);
+      expect(prisma.account.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ institutionId: INSTITUTION_ID, initialBalance: 0 }),
+      }));
     });
 
     it('retorna limitReached quando contagem atinge o limite do plano', async () => {
       getFeatureLimit.mockResolvedValue(2);
       (prisma.account.count as jest.Mock).mockResolvedValue(2);
 
-      const result = await service.create('user-1', { name: 'Nubank' });
+      const result = await service.create('user-1', { name: 'Nubank', institutionId: INSTITUTION_ID });
 
       expect(result).toEqual({
         limitReached: true,
@@ -100,10 +122,29 @@ describe('AccountService', () => {
         id: 'a2', userId: 'user-1', name: 'Itau', type: 'checking', institutionName: null, color: null, initialBalance: '0', archivedAt: null, createdAt: new Date(), updatedAt: new Date(),
       });
 
-      const result = await service.create('user-1', { name: 'Itau' });
+      const result = await service.create('user-1', { name: 'Itau', institutionId: INSTITUTION_ID });
 
       expect(prisma.account.create).toHaveBeenCalled();
       expect(result).toMatchObject({ name: 'Itau' });
+    });
+  });
+
+  describe('schemas', () => {
+    it('a instituição é obrigatória na criação e não aceita saldo inicial', () => {
+      expect(createAccountSchema.safeParse({ name: 'Nubank' }).success).toBe(false);
+      expect(createAccountSchema.safeParse({ name: 'Nubank', institutionId: null }).success).toBe(false);
+      expect(createAccountSchema.safeParse({ name: 'Nubank', institutionId: 'nao-e-uuid' }).success).toBe(false);
+
+      const parsed = createAccountSchema.parse({ name: 'Nubank', institutionId: INSTITUTION_ID, initialBalance: 150 });
+      expect(parsed).not.toHaveProperty('initialBalance');
+      expect(parsed).toMatchObject({ institutionId: INSTITUTION_ID, type: 'other', sharedWithFamily: false });
+    });
+
+    it('na edição a instituição pode trocar, mas não ser removida, e o saldo antigo segue ajustável', () => {
+      expect(updateAccountSchema.safeParse({ name: 'Novo' }).success).toBe(true);
+      expect(updateAccountSchema.safeParse({ institutionId: INSTITUTION_ID }).success).toBe(true);
+      expect(updateAccountSchema.safeParse({ institutionId: null }).success).toBe(false);
+      expect(updateAccountSchema.safeParse({ initialBalance: 10 }).success).toBe(true);
     });
   });
 

@@ -10,9 +10,15 @@ jest.mock('../../lib/billing-service.client', () => ({
   billingFeatureGateClient: { getFeatureLimit: jest.fn() },
 }));
 
+jest.mock('../../lib/account-ownership', () => ({
+  assertInstitutionOwnedBy: jest.fn().mockResolvedValue(undefined),
+}));
+
 import type { DataScope } from '../../lib/data-scope';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { prisma } from '../../lib/prisma';
+
+const INSTITUTION_ID = '33333333-3333-4333-8333-333333333333';
 import { AccountService } from './account.service';
 
 const service = new AccountService();
@@ -95,7 +101,7 @@ describe('AccountService (visão familiar)', () => {
     (prisma.account.create as jest.Mock).mockResolvedValue(account({ sharedWithFamily: true }));
     (prisma.account.update as jest.Mock).mockResolvedValue(account({ sharedWithFamily: false }));
 
-    await service.create('me', { name: 'Casa', sharedWithFamily: true });
+    await service.create('me', { name: 'Casa', institutionId: INSTITUTION_ID, sharedWithFamily: true });
     await service.update('me', 'a1', { sharedWithFamily: false });
 
     expect(prisma.account.create).toHaveBeenCalledWith({ include: expect.any(Object), data: expect.objectContaining({ sharedWithFamily: true }) });

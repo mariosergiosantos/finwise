@@ -6,7 +6,7 @@ import {
   stopIntegrationRuntime,
   WIREMOCK_URL,
 } from './helpers/runtime';
-import { authHeader, makeUser, seedSystemCategories } from './helpers/auth';
+import { authHeader, createInstitution, makeUser, seedSystemCategories } from './helpers/auth';
 import { freeFeatures, proFeatures, resetWiremock, stubBillingFeatures } from './helpers/wiremock';
 
 let app: FastifyInstance;
@@ -26,18 +26,19 @@ beforeEach(async () => {
 });
 
 describe('Jornada: criar e listar contas', () => {
-  it('cria conta e lista, com saldo inicial convertido para number', async () => {
+  it('cria conta zerada (ignora saldo inicial enviado) e lista', async () => {
     const user = makeUser(app);
     await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const institutionId = await createInstitution(app, user.token);
 
     const created = await app.inject({
       method: 'POST',
       url: '/accounts',
       headers: authHeader(user.token),
-      payload: { name: 'Nubank', type: 'checking', initialBalance: 150.5 },
+      payload: { name: 'Nubank', type: 'checking', institutionId, initialBalance: 150.5 },
     });
     expect(created.statusCode).toBe(201);
-    expect(created.json()).toMatchObject({ name: 'Nubank', type: 'checking', initialBalance: 150.5 });
+    expect(created.json()).toMatchObject({ name: 'Nubank', type: 'checking', institutionId, initialBalance: 0 });
 
     const list = await app.inject({
       method: 'GET',
@@ -49,15 +50,27 @@ describe('Jornada: criar e listar contas', () => {
     expect(list.json()[0]).toMatchObject({ name: 'Nubank' });
   });
 
+  it('exige a instituicao ao criar conta', async () => {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+
+    for (const payload of [{ name: 'Sem banco', type: 'checking' }, { name: 'Banco nulo', institutionId: null }]) {
+      const res = await app.inject({ method: 'POST', url: '/accounts', headers: authHeader(user.token), payload });
+      expect(res.statusCode).toBe(400);
+    }
+    expect(await prisma.account.count({ where: { userId: user.userId } })).toBe(0);
+  });
+
   it('bloqueia criacao com 402 ao atingir o limite de accounts_active do plano FREE', async () => {
     const user = makeUser(app);
     await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures({ accounts: 1 }), 'FREE');
+    const institutionId = await createInstitution(app, user.token);
 
     const first = await app.inject({
       method: 'POST',
       url: '/accounts',
       headers: authHeader(user.token),
-      payload: { name: 'Nubank', type: 'checking' },
+      payload: { name: 'Nubank', type: 'checking', institutionId },
     });
     expect(first.statusCode).toBe(201);
 
@@ -65,7 +78,7 @@ describe('Jornada: criar e listar contas', () => {
       method: 'POST',
       url: '/accounts',
       headers: authHeader(user.token),
-      payload: { name: 'Itau', type: 'checking' },
+      payload: { name: 'Itau', type: 'checking', institutionId },
     });
     expect(second.statusCode).toBe(402);
     expect(second.json()).toMatchObject({ featureKey: 'accounts_active', limit: 1, current: 1 });

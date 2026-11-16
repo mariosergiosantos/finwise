@@ -23,13 +23,15 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Landmark, PiggyBank, CreditCard, Banknote, Wallet, Plus, Pencil, Trash2, Archive, ArchiveRestore, Building2 } from "lucide-react";
+import { Landmark, PiggyBank, CreditCard, Banknote, Wallet, Plus, Pencil, Trash2, Archive, ArchiveRestore, Building2, TrendingUp } from "lucide-react";
 import { BankConnectionsPanel } from "@/components/open-finance/BankConnectionsPanel";
 import { CardBillsDialog } from "@/components/open-finance/CardBillsDialog";
 import { CreditCardDetails } from "@/components/accounts/CreditCardDetails";
+import { InvestmentAccountDetails } from "@/components/accounts/InvestmentAccountDetails";
 import { InstitutionAvatar } from "@/components/institutions/InstitutionAvatar";
 import { InstitutionDialog } from "@/components/institutions/InstitutionDialog";
 import { InstitutionSelect } from "@/components/institutions/InstitutionSelect";
+import { InstitutionsPanel } from "@/components/institutions/InstitutionsPanel";
 import { useInstitutions, type Institution } from "@/hooks/useInstitutions";
 import { Fragment, useState } from "react";
 import {
@@ -46,13 +48,13 @@ import {
   type CreditCardOverview,
 } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
-import { parseCurrencyInput } from "@/lib/utils";
 import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 
 const typeIcons: Record<AccountType, React.ElementType> = {
   checking: Landmark,
   savings: PiggyBank,
+  investment: TrendingUp,
   credit_card: CreditCard,
   cash: Banknote,
   other: Wallet,
@@ -62,13 +64,14 @@ const emptyForm = {
   name: "",
   type: "checking" as AccountType,
   institutionId: null as string | null,
-  initialBalance: "",
   sharedWithFamily: false,
 };
 
 export default function Accounts() {
   const formatCurrency = useFormatCurrency();
   const [showArchived, setShowArchived] = useState(false);
+  // Contas de investimento ficam fora da grade até a pessoa pedir: o que importa nelas é o investido.
+  const [showInvestmentAccounts, setShowInvestmentAccounts] = useState(false);
   const { data: accounts, isLoading } = useAccounts(showArchived);
   const { data: summary, isLoading: summaryLoading } = useAccountsSummary();
   const { data: ownInstitutions = [] } = useInstitutions();
@@ -92,7 +95,10 @@ export default function Accounts() {
 
   // Cartão de crédito é dívida, não saldo: fica numa seção própria, fora da grade de contas.
   const creditCards = (accounts ?? []).filter((account) => account.type === "credit_card");
-  const bankAccounts = (accounts ?? []).filter((account) => account.type !== "credit_card");
+  const investmentAccounts = (accounts ?? []).filter((account) => account.type === "investment");
+  const bankAccounts = (accounts ?? []).filter(
+    (account) => account.type !== "credit_card" && (showInvestmentAccounts || account.type !== "investment"),
+  );
   const overviewByAccountId = new Map((summary?.creditCards ?? []).map((card) => [card.accountId, card]));
   // Soma das faturas em aberto (estimadas) dos cartões conectados, em centavos para não acumular erro.
   const openBillsTotal =
@@ -144,7 +150,6 @@ export default function Accounts() {
       name: account.name,
       type: account.type,
       institutionId: account.institutionId ?? null,
-      initialBalance: String(account.initialBalance).replace(".", ","),
       sharedWithFamily: account.sharedWithFamily ?? false,
     });
     setShowForm(true);
@@ -156,22 +161,28 @@ export default function Accounts() {
       return;
     }
 
+    // Conta conectada: a instituição vem do banco; nas demais ela é obrigatória.
+    const connected = editingAccount?.source === "open_finance";
+    const { institutionId } = formData;
+    if (!connected && !institutionId) {
+      toast({ title: "Selecione a instituição", variant: "destructive" });
+      return;
+    }
+
+    // Toda conta nasce zerada: o saldo vem das transações, então o formulário não pede saldo inicial.
     const payload = {
       name: formData.name.trim(),
       type: formData.type,
-      institutionId: formData.institutionId,
-      initialBalance: formData.initialBalance
-        ? parseCurrencyInput(formData.initialBalance)
-        : 0,
       ...(canShare ? { sharedWithFamily: formData.sharedWithFamily } : {}),
     };
 
     try {
       if (editingAccount) {
-        await updateAccount.mutateAsync({ id: editingAccount.id, ...payload });
+        await updateAccount.mutateAsync({ id: editingAccount.id, ...payload, ...(institutionId && !connected ? { institutionId } : {}) });
         toast({ title: "Conta atualizada!" });
       } else {
-        await createAccount.mutateAsync(payload);
+        // Criar só chega aqui com instituição (validado acima).
+        await createAccount.mutateAsync({ ...payload, institutionId: institutionId as string });
         toast({ title: "Conta criada!" });
       }
       setShowForm(false);
@@ -298,6 +309,12 @@ export default function Accounts() {
               <Switch id="show-archived" checked={showArchived} onCheckedChange={setShowArchived} />
               <Label htmlFor="show-archived" className="text-sm text-muted-foreground">Mostrar arquivadas</Label>
             </div>
+            {investmentAccounts.length > 0 && (
+              <div className="flex items-center gap-2">
+                <Switch id="show-investment-accounts" checked={showInvestmentAccounts} onCheckedChange={setShowInvestmentAccounts} />
+                <Label htmlFor="show-investment-accounts" className="text-sm text-muted-foreground">Mostrar contas de investimento</Label>
+              </div>
+            )}
             <Button onClick={openCreateForm} className="gap-2">
               <Plus className="h-4 w-4" /> Nova Conta
             </Button>
@@ -319,7 +336,11 @@ export default function Accounts() {
             <EmptyState
               className="col-span-full"
               title="Nenhuma conta bancária cadastrada"
-              description="Seus cartões estão logo abaixo. Cadastre uma conta corrente ou poupança para ver o saldo em contas."
+              description={
+                investmentAccounts.length > 0 && !showInvestmentAccounts
+                  ? 'Suas contas de investimento estão ocultas: ative "Mostrar contas de investimento" para vê-las.'
+                  : "Seus cartões estão logo abaixo. Cadastre uma conta corrente ou poupança para ver o saldo em contas."
+              }
             />
           ) : (
             groupedAccounts.map((group) => (
@@ -351,9 +372,13 @@ export default function Accounts() {
                     <Card key={account.id} data-account-id={account.id} className={account.archivedAt ? "opacity-60" : ""}>
                       <CardContent className="p-5">
                         {renderAccountHeader(account)}
-                        <p className={`num text-xl font-semibold tracking-tight ${balance < 0 ? "text-negative" : "text-foreground"}`}>
-                          {formatCurrency(balance)}
-                        </p>
+                        {account.type === "investment" ? (
+                          <InvestmentAccountDetails accountId={account.id} />
+                        ) : (
+                          <p className={`num text-xl font-semibold tracking-tight ${balance < 0 ? "text-negative" : "text-foreground"}`}>
+                            {formatCurrency(balance)}
+                          </p>
+                        )}
                       </CardContent>
                     </Card>
                   );
@@ -383,6 +408,8 @@ export default function Accounts() {
             </div>
           </section>
         )}
+
+        {!loading && <InstitutionsPanel accounts={accounts ?? []} />}
       </div>
 
       <FormDialog
@@ -416,23 +443,18 @@ export default function Accounts() {
                     </SelectContent>
                   </Select>
                 </div>
+                {formData.type === "investment" && (
+                  <p className="-mt-2 text-xs text-muted-foreground">
+                    O saldo desta conta é só o caixa. O que você investe entra em Investimentos e se atrela a esta conta automaticamente.
+                  </p>
+                )}
                 <div>
-                  <Label htmlFor="account-institution">Instituição (opcional)</Label>
+                  <Label htmlFor="account-institution">Instituição *</Label>
                   <InstitutionSelect
                     id="account-institution"
+                    required
                     value={formData.institutionId}
                     onChange={(institutionId) => setFormData({ ...formData, institutionId })}
-                  />
-                </div>
-                <div>
-                  <Label>Saldo Inicial (R$)</Label>
-                  <Input
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="0,00"
-                    className="mt-1"
-                    value={formData.initialBalance}
-                    onChange={(e) => setFormData({ ...formData, initialBalance: e.target.value })}
                   />
                 </div>
               </>

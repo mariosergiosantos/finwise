@@ -79,7 +79,7 @@ describe("Accounts — agrupadas por instituição", () => {
     render(<MemoryRouter><Accounts /></MemoryRouter>);
 
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(["Itaú", "Nubank", "Sem instituição", "Cartões de crédito"]);
+    expect(headings).toEqual(["Itaú", "Nubank", "Sem instituição", "Cartões de crédito", "Instituições"]);
 
     const contas = screen.getByRole("region", { name: "Contas" });
     expect(within(contas).getByText("Conta")).toBeInTheDocument();

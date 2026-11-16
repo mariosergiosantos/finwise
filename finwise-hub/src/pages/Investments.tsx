@@ -33,9 +33,11 @@ import {
 } from "@/components/ui/pagination";
 import { Plus, Trash2, Building2, Pencil, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { InstitutionNameInput } from "@/components/institutions/InstitutionNameInput";
+import { InvestmentAccountSelect } from "@/components/accounts/InvestmentAccountSelect";
+import { investmentAccountLabel } from "@/components/accounts/investment-account-label";
 import { useAuth } from "@/hooks/useAuth";
 import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary, type Investment } from "@/hooks/useInvestments";
+import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
 import { parseCurrencyInput } from "@/lib/utils";
 import { Stat, StatRow } from "@/components/data/Stat";
@@ -106,15 +108,22 @@ export default function Investments() {
   const createInvestment = useCreateInvestment();
   const updateInvestment = useUpdateInvestment();
   const deleteInvestment = useDeleteInvestment();
+  // Contas para mostrar a conta de cada investimento e para preencher a conta ao editar um legado.
+  const { data: accounts = [] } = useAccounts();
+  const { data: ownAccounts = [] } = useOwnAccounts();
+  const accountsById = new Map(accounts.map((account) => [account.id, account]));
   const { toast } = useToast();
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  // Posição conectada ao banco: valores e conta vêm da sincronização; só o compartilhamento é do usuário.
+  const [editingConnected, setEditingConnected] = useState(false);
 
   const [showNew, setShowNew] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     type: 'fixed_income' as const,
-    institution: '',
+    // Conta de investimentos a que o investimento fica atrelado; a instituição vem dela.
+    accountId: null as string | null,
     amount: '',
     currentValue: '',
     startDate: new Date().toISOString().split('T')[0],
@@ -134,10 +143,11 @@ export default function Investments() {
 
   const resetForm = () => {
     setEditingId(null);
+    setEditingConnected(false);
     setFormData({
       name: '',
       type: 'fixed_income',
-      institution: '',
+      accountId: null,
       amount: '',
       currentValue: '',
       startDate: new Date().toISOString().split('T')[0],
@@ -151,15 +161,36 @@ export default function Investments() {
   };
 
   const handleSave = async () => {
+    if (editingId && editingConnected) {
+      try {
+        if (canShare) await updateInvestment.mutateAsync({ id: editingId, shared_with_family: formData.sharedWithFamily });
+        toast({ title: "Investimento atualizado!" });
+        resetForm();
+        setShowNew(false);
+      } catch {
+        toast({ title: "Erro ao atualizar investimento", variant: "destructive" });
+      }
+      return;
+    }
+
     if (!formData.name || !formData.amount) {
       toast({ title: "Preencha os campos obrigatórios", variant: "destructive" });
       return;
     }
+    if (!formData.accountId) {
+      toast({ title: "Selecione a conta de investimentos", variant: "destructive" });
+      return;
+    }
+
+    // A instituição do investimento é a da conta escolhida (cópia usada em filtros, resumo e chat).
+    const account = accountsById.get(formData.accountId);
 
     const payload = {
       name: formData.name,
       type: formData.type,
-      institution: formData.institution || null,
+      institution: account?.institution?.name ?? null,
+      institution_id: account?.institutionId ?? null,
+      account_id: formData.accountId,
       amount: parseCurrencyInput(formData.amount),
       current_value: formData.currentValue ? parseCurrencyInput(formData.currentValue) : null,
       start_date: formData.startDate,
@@ -188,10 +219,15 @@ export default function Investments() {
 
   const handleEdit = (inv: Investment) => {
     setEditingId(inv.id);
+    setEditingConnected(inv.source === 'open_finance');
     setFormData({
       name: inv.name,
       type: inv.type,
-      institution: inv.institution || '',
+      // Legado sem conta: sugere a conta de investimentos da mesma instituição, se houver.
+      accountId:
+        inv.account_id ??
+        ownAccounts.find((account) => account.type === 'investment' && !!inv.institution_id && account.institutionId === inv.institution_id)?.id ??
+        null,
       amount: String(inv.amount).replace('.', ','),
       currentValue: inv.currentValue ? String(inv.currentValue).replace('.', ',') : '',
       startDate: inv.startDate ? new Date(inv.startDate).toISOString().split('T')[0] : '',
@@ -374,6 +410,7 @@ export default function Investments() {
                 {investments.map((inv) => {
                   const returns = (inv.currentValue || inv.amount) - inv.amount;
                   const returnPct = inv.amount > 0 ? (returns / inv.amount) * 100 : 0;
+                  const account = inv.account_id ? accountsById.get(inv.account_id) : undefined;
                   return (
                     <div key={inv.id} className="py-5 first:pt-0 last:pb-0">
                       <div>
@@ -385,6 +422,7 @@ export default function Investments() {
                               {inv.status !== 'active' && (
                                 <Badge variant="neutral">{getStatusLabel(inv.status)}</Badge>
                               )}
+                              {inv.source === 'open_finance' && <Badge variant="neutral">Conectado</Badge>}
                               {canShare && !isReadOnly(inv.userId) && inv.sharedWithFamily && (
                                 <Badge variant="neutral">Compartilhado</Badge>
                               )}
@@ -395,7 +433,7 @@ export default function Investments() {
                             <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-primary" onClick={() => handleEdit(inv)}>
                               <Pencil className="h-4 w-4" />
                             </Button>
-                            <AlertDialog>
+                            {inv.source !== 'open_finance' && <AlertDialog>
                               <AlertDialogTrigger asChild>
                                 <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-negative">
                                   <Trash2 className="h-4 w-4" />
@@ -418,7 +456,7 @@ export default function Investments() {
                                   </AlertDialogAction>
                                 </AlertDialogFooter>
                               </AlertDialogContent>
-                            </AlertDialog>
+                            </AlertDialog>}
                           </div>}
                         </div>
 
@@ -439,11 +477,22 @@ export default function Investments() {
                           </div>
                         </div>
 
-                        {inv.institution && (
-                          <p className="text-xs text-muted-foreground mt-3">
-                            <Building2 className="h-3 w-3 inline mr-1" />
-                            {inv.institution}
-                          </p>
+                        {(account || inv.institution) && (
+                          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                            <span>
+                              <Building2 className="h-3 w-3 inline mr-1" />
+                              {account ? investmentAccountLabel(account) : inv.institution}
+                            </span>
+                            {!account && inv.source === 'open_finance' && (
+                              <Badge
+                                variant="neutral"
+                                title="Atualize a conexão do banco em Contas para vincular esta posição a uma conta de investimentos."
+                              >
+                                Atualização pendente
+                              </Badge>
+                            )}
+                            {!account && inv.source !== 'open_finance' && <Badge variant="neutral">Sem conta</Badge>}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -521,11 +570,18 @@ export default function Investments() {
         }}
         size="lg"
         title={editingId ? 'Editar Investimento' : 'Novo Investimento'}
-        description={editingId ? 'Altere as informações do seu investimento' : 'Cadastre um novo investimento'}
+        description={editingConnected ? 'Posição conectada ao banco' : editingId ? 'Altere as informações do seu investimento' : 'Cadastre um novo investimento'}
         onSubmit={handleSave}
         submitLabel={editingId ? 'Salvar Alterações' : 'Criar Investimento'}
         submitting={createInvestment.isPending || updateInvestment.isPending}
       >
+            {editingConnected && (
+              <p className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
+                Esta posição vem do seu banco (Open Finance): valores, datas e a conta de investimentos são atualizados pela
+                sincronização. Aqui você só escolhe se compartilha com a família.
+              </p>
+            )}
+            {!editingConnected && (<>
             <div>
               <Label>Nome *</Label>
               <Input placeholder="Ex: CDB Banco X" className="mt-1" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} />
@@ -542,8 +598,11 @@ export default function Investments() {
               </Select>
             </div>
             <div>
-              <Label>Instituição</Label>
-              <InstitutionNameInput value={formData.institution} onChange={institution => setFormData({ ...formData, institution })} />
+              <Label>Conta de investimentos *</Label>
+              <InvestmentAccountSelect value={formData.accountId} onChange={(account) => setFormData(prev => ({ ...prev, accountId: account.id }))} />
+              <p className="mt-1 text-xs text-muted-foreground">
+                A instituição do investimento é a da conta escolhida.
+              </p>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
@@ -597,6 +656,7 @@ export default function Investments() {
               <Label>Descrição</Label>
               <Input placeholder="Observações" className="mt-1" value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })} />
             </div>
+            </>)}
             {canShare && (
               <div className="flex items-start gap-3 rounded-lg border p-3">
                 <Switch

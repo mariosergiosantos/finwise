@@ -29,6 +29,11 @@ function invalidateInstitutionData(queryClient: ReturnType<typeof useQueryClient
   queryClient.invalidateQueries({ queryKey: ['institutions'] });
   queryClient.invalidateQueries({ queryKey: ['accounts'] });
   queryClient.invalidateQueries({ queryKey: ['accounts-summary'] });
+  // Investimentos e financiamentos guardam uma cópia do nome, que o backend acerta ao renomear.
+  queryClient.invalidateQueries({ queryKey: ['investments'] });
+  queryClient.invalidateQueries({ queryKey: ['investments-summary'] });
+  queryClient.invalidateQueries({ queryKey: ['financings'] });
+  queryClient.invalidateQueries({ queryKey: ['financings-summary'] });
 }
 
 export function useCreateInstitution() {

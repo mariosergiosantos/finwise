@@ -140,12 +140,11 @@ describe("Financings page — behavior", () => {
     fireEvent.click(screen.getByRole("button", { name: /Novo Financiamento/i }));
 
     fireEvent.change(screen.getByPlaceholderText("Ex: Financiamento Casa"), { target: { value: "Apartamento" } });
-    fireEvent.change(screen.getByPlaceholderText("Ex: Banco do Brasil"), { target: { value: "Caixa" } });
     fireEvent.change(screen.getAllByPlaceholderText("0,00")[0], { target: { value: "150000" } });
     fireEvent.change(screen.getAllByPlaceholderText("0,00")[2], { target: { value: "1200" } });
     fireEvent.change(screen.getAllByPlaceholderText("0,00")[3], { target: { value: "9,5" } });
     fireEvent.change(screen.getByPlaceholderText("48"), { target: { value: "120" } });
-    fireEvent.change(screen.getByRole("dialog").querySelectorAll("input")[9], { target: { value: "2036-01-10" } });
+    fireEvent.change(screen.getByRole("dialog").querySelectorAll("input")[8], { target: { value: "2036-01-10" } });
 
     fireEvent.click(screen.getByRole("button", { name: /Criar Financiamento/i }));
 
@@ -153,7 +152,7 @@ describe("Financings page — behavior", () => {
     expect(createMutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "Apartamento",
-        institution: "Caixa",
+        institution: null,
         total_amount: 150000,
         monthly_payment: 1200,
         interest_rate: 9.5,

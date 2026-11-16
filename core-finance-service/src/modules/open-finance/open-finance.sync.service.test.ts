@@ -413,10 +413,49 @@ describe('syncItem', () => {
       where: { externalId: 'p-acc' },
       create: expect.objectContaining({ userId: USER_ID, connectionId: 'conn-1', sharedWithFamily: false }),
     }));
-    expect(deps.wealth.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Nubank', [{ id: 'inv-1' }], [{ id: 'loan-1' }]);
+    expect(deps.wealth.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Nubank', [{ id: 'inv-1' }], [{ id: 'loan-1' }], 'inst-1', 'acc-1');
     expect(db.openFinanceConnection.update).toHaveBeenCalledWith({
       where: { id: 'conn-1' },
       data: expect.objectContaining({ status: 'active', lastErrorCode: null, pausedAt: null, lastSyncedAt: expect.any(Date) }),
+    });
+  });
+
+  describe('conta de investimentos da conexão', () => {
+    it('cria a conta de investimentos quando há posições e atrela as posições a ela', async () => {
+      const { service, deps } = buildService();
+      deps.pluggy.listAccounts.mockResolvedValue([{ id: 'p-acc', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta', balance: 10 }]);
+      deps.pluggy.listInvestments.mockResolvedValue([{ id: 'inv-1' }]);
+      db.account.upsert.mockImplementation(async ({ where }: { where: { externalId: string } }) =>
+        where.externalId === 'investments:conn-1' ? { id: 'acc-invest', type: 'investment' } : { id: 'acc-1', type: 'checking' });
+
+      await service.syncItem('item-1');
+
+      expect(db.account.upsert).toHaveBeenCalledWith({
+        where: { externalId: 'investments:conn-1' },
+        update: { connectionId: 'conn-1', institutionId: 'inst-1' },
+        create: {
+          userId: USER_ID,
+          name: 'Investimentos',
+          type: 'investment',
+          source: 'open_finance',
+          externalId: 'investments:conn-1',
+          connectionId: 'conn-1',
+          institutionId: 'inst-1',
+          sharedWithFamily: false,
+        },
+      });
+      expect(deps.wealth.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Nubank', [{ id: 'inv-1' }], [], 'inst-1', 'acc-invest');
+    });
+
+    it('sem investimentos na conexão, não cria a conta de investimentos', async () => {
+      const { service, deps } = buildService();
+      deps.pluggy.listAccounts.mockResolvedValue([{ id: 'p-acc', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta', balance: 10 }]);
+
+      await service.syncItem('item-1');
+
+      const externalIds = db.account.upsert.mock.calls.map(([args]: [{ where: { externalId: string } }]) => args.where.externalId);
+      expect(externalIds).toEqual(['p-acc']);
+      expect(deps.wealth.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Nubank', [], [], 'inst-1', undefined);
     });
   });
 
@@ -451,7 +490,7 @@ describe('syncItem', () => {
 
       await service.syncItem('item-1');
 
-      expect(deps.wealth.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Itaú', [], []);
+      expect(deps.wealth.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Itaú', [], [], 'inst-1', undefined);
       expect(db.openFinanceConnection.update).toHaveBeenCalledWith({
         where: { id: 'conn-1' },
         data: expect.objectContaining({ connectorName: 'Itaú', institutionId: 'inst-1' }),

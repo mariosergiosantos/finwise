@@ -3,11 +3,12 @@ import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
-export type AccountType = "checking" | "savings" | "credit_card" | "cash" | "other";
+export type AccountType = "checking" | "savings" | "investment" | "credit_card" | "cash" | "other";
 
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   checking: "Conta corrente",
   savings: "Poupança",
+  investment: "Investimento",
   credit_card: "Cartão de crédito",
   cash: "Dinheiro",
   other: "Outro",
@@ -83,9 +84,9 @@ export interface AccountsSummary {
 export interface CreateAccountInput {
   name: string;
   type?: AccountType;
-  institutionId?: string | null;
+  /** Obrigatória: toda conta pertence a uma instituição. */
+  institutionId: string;
   color?: string | null;
-  initialBalance?: number;
   sharedWithFamily?: boolean;
 }
 

@@ -11,6 +11,7 @@ import {
   useUnarchiveAccount,
   useDeleteAccount,
   useOwnAccounts,
+  ACCOUNT_TYPE_LABELS,
   accountOptionLabel,
 } from "@/hooks/useAccounts";
 import { createWrapper } from "@/test/test-utils";

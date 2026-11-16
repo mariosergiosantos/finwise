@@ -22,6 +22,7 @@ export const financingSchema = z.object({
   name: z.string().min(1),
   type: financingTypeSchema,
   institution: z.string().min(1).optional().nullable(),
+  institution_id: z.string().uuid().optional().nullable(),
   total_amount: z.number().positive(),
   outstanding_amount: z.number().nonnegative().optional().nullable(),
   monthly_payment: z.number().positive(),

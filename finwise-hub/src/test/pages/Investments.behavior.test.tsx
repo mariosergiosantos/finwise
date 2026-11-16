@@ -53,6 +53,23 @@ vi.mock("@/hooks/useInstitutions", () => ({
   useUpdateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
+const accountsMock = vi.hoisted(() => ({
+  accounts: [
+    { id: "acc-it", name: "Investimentos", type: "investment", institutionId: "inst-it", institution: { id: "inst-it", name: "Itaú", sigla: "ITA", color: "#f59e0b" } },
+  ] as unknown[],
+}));
+vi.mock("@/hooks/useAccounts", () => ({
+  useAccounts: () => ({ data: accountsMock.accounts }),
+  useOwnAccounts: () => ({ data: accountsMock.accounts }),
+}));
+vi.mock("@/components/accounts/InvestmentAccountSelect", () => ({
+  InvestmentAccountSelect: ({ value, onChange }: { value: string | null; onChange: (account: unknown) => void }) => (
+    <div>
+      <span data-testid="selected-account">{value ?? "nenhuma"}</span>
+      <button type="button" onClick={() => onChange(accountsMock.accounts[0])}>escolher-conta</button>
+    </div>
+  ),
+}));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useInvestments");
 vi.mock("@/hooks/use-toast");
@@ -81,7 +98,9 @@ describe("Investments page — behavior", () => {
             id: "i1",
             name: "CDB Banco X",
             type: "fixed_income",
-            institution: "Banco X",
+            institution: "Itaú",
+            institution_id: "inst-it",
+            account_id: "acc-it",
             amount: 1000,
             currentValue: 1100,
             startDate: "2026-01-10",
@@ -122,6 +141,9 @@ describe("Investments page — behavior", () => {
       isPending: false,
     } as any);
     vi.mocked(useToast).mockReturnValue({ toast } as any);
+    accountsMock.accounts = [
+      { id: "acc-it", name: "Investimentos", type: "investment", institutionId: "inst-it", institution: { id: "inst-it", name: "Itaú", sigla: "ITA", color: "#f59e0b" } },
+    ];
   });
 
   it("creates a new investment", async () => {
@@ -133,24 +155,132 @@ describe("Investments page — behavior", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Novo Investimento/i }));
     fireEvent.change(screen.getByPlaceholderText("Ex: CDB Banco X"), { target: { value: "Tesouro Selic" } });
-    fireEvent.change(screen.getByPlaceholderText("Ex: Banco do Brasil"), { target: { value: "Tesouro Direto" } });
     fireEvent.change(screen.getAllByPlaceholderText("0,00")[0], { target: { value: "5000" } });
     fireEvent.change(screen.getAllByPlaceholderText("0,00")[1], { target: { value: "5200" } });
     fireEvent.change(screen.getAllByPlaceholderText("0,00")[2], { target: { value: "11,8" } });
 
+    fireEvent.click(screen.getByRole("button", { name: "escolher-conta" }));
     fireEvent.click(screen.getByRole("button", { name: /Criar Investimento/i }));
 
     await waitFor(() => expect(createMutateAsync).toHaveBeenCalled());
+    // Atrelado direto à conta; a instituição (cópia) vem da conta escolhida.
     expect(createMutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "Tesouro Selic",
-        institution: "Tesouro Direto",
+        account_id: "acc-it",
+        institution: "Itaú",
+        institution_id: "inst-it",
         amount: 5000,
         current_value: 5200,
         rate: 11.8,
       }),
     );
     expect(toast).toHaveBeenCalledWith({ title: expect.stringMatching(/criado/i) });
+  });
+
+  it("não salva sem escolher a conta de investimentos", async () => {
+    render(
+      <MemoryRouter>
+        <Investments />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Novo Investimento/i }));
+    fireEvent.change(screen.getByPlaceholderText("Ex: CDB Banco X"), { target: { value: "Tesouro" } });
+    fireEvent.change(screen.getAllByPlaceholderText("0,00")[0], { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: /Criar Investimento/i }));
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({ title: "Selecione a conta de investimentos", variant: "destructive" }),
+    );
+    expect(createMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("mostra a conta e a instituição dela na lista, e marca o legado sem conta", () => {
+    vi.mocked(useInvestments).mockReturnValue(
+      q({
+        data: [
+          { id: "n1", name: "CDB novo", type: "fixed_income", institution: "Itaú", institution_id: "inst-it", account_id: "acc-it", amount: 1000, currentValue: 1000, startDate: "2026-01-10", status: "active" },
+          { id: "l1", name: "CDB antigo", type: "fixed_income", institution: "Banco Antigo", amount: 1000, currentValue: 1000, startDate: "2026-01-10", status: "active" },
+        ],
+        meta: { page: 1, limit: 20, total: 2 },
+      }),
+    );
+    render(
+      <MemoryRouter>
+        <Investments />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Investimentos · Itaú")).toBeInTheDocument();
+    expect(screen.getByText("Banco Antigo")).toBeInTheDocument();
+    expect(screen.getByText("Sem conta")).toBeInTheDocument();
+  });
+
+  it("ao editar um investimento com conta, mantém a conta atual", async () => {
+    vi.mocked(useInvestments).mockReturnValue(
+      q({
+        data: [
+          { id: "i2", name: "LCI Banco Y", type: "fixed_income", institution: "Itaú", institution_id: "inst-it", account_id: "acc-it", amount: 1000, currentValue: 1000, startDate: "2026-01-10", status: "active" },
+        ],
+        meta: { page: 1, limit: 20, total: 1 },
+      }),
+    );
+    const { container } = render(
+      <MemoryRouter>
+        <Investments />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(container.querySelector("svg.lucide-pencil")?.closest("button") as HTMLElement);
+    expect(screen.getByTestId("selected-account")).toHaveTextContent("acc-it");
+    fireEvent.change(screen.getByDisplayValue("LCI Banco Y"), { target: { value: "LCI Ajustada" } });
+    fireEvent.click(screen.getByRole("button", { name: /Salvar Altera/i }));
+
+    await waitFor(() => expect(updateMutateAsync).toHaveBeenCalled());
+    expect(updateMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "i2", account_id: "acc-it", institution: "Itaú", institution_id: "inst-it" }),
+    );
+  });
+
+  it("ao editar um legado sem conta, sugere a conta de investimentos da mesma instituição", () => {
+    vi.mocked(useInvestments).mockReturnValue(
+      q({
+        data: [
+          { id: "l2", name: "Fundo antigo", type: "funds", institution: "Itaú", institution_id: "inst-it", amount: 500, currentValue: 500, startDate: "2026-01-10", status: "active" },
+        ],
+        meta: { page: 1, limit: 20, total: 1 },
+      }),
+    );
+    const { container } = render(
+      <MemoryRouter>
+        <Investments />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(container.querySelector("svg.lucide-pencil")?.closest("button") as HTMLElement);
+
+    expect(screen.getByTestId("selected-account")).toHaveTextContent("acc-it");
+  });
+
+  it("ao editar um legado de outra instituição, deixa a conta em branco para escolher", () => {
+    vi.mocked(useInvestments).mockReturnValue(
+      q({
+        data: [
+          { id: "l3", name: "Fundo X", type: "funds", institution: "Outro", institution_id: "inst-outro", amount: 500, currentValue: 500, startDate: "2026-01-10", status: "active" },
+        ],
+        meta: { page: 1, limit: 20, total: 1 },
+      }),
+    );
+    const { container } = render(
+      <MemoryRouter>
+        <Investments />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(container.querySelector("svg.lucide-pencil")?.closest("button") as HTMLElement);
+
+    expect(screen.getByTestId("selected-account")).toHaveTextContent("nenhuma");
   });
 
   it("edits and deletes an investment", async () => {

@@ -165,6 +165,66 @@ describe('WealthServiceClient', () => {
     expect(body.financings[0].externalId).toBe('loan-1');
   });
 
+  it('envia o id da instituição junto das posições quando informado', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await new WealthServiceClient('http://wealth:3005').syncPositions('user-1', 'conn-1', 'Nubank', [], [], 'inst-1');
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ institution: 'Nubank', institutionId: 'inst-1' });
+  });
+
+  it('avisa o wealth do novo nome da instituição', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await new WealthServiceClient('http://wealth:3005').renameInstitution('user-1', 'inst-1', 'Itaú');
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe('http://wealth:3005/internal/institutions/inst-1');
+    expect(init.method).toBe('PATCH');
+    expect(init.headers['x-service-token']).toEqual(expect.any(String));
+    expect(JSON.parse(init.body)).toEqual({ userId: 'user-1', name: 'Itaú' });
+  });
+
+  it('propaga falha do rename para quem chamou decidir', async () => {
+    global.fetch = jest.fn().mockResolvedValue(new Response(null, { status: 403 })) as unknown as typeof fetch;
+
+    await expect(new WealthServiceClient('http://wealth:3005').renameInstitution('u', 'i', 'X')).rejects.toThrow(
+      'PATCH /internal/institutions/i respondeu 403',
+    );
+  });
+
+  it('envia a conta de investimentos junto das posições quando informada', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await new WealthServiceClient('http://wealth:3005').syncPositions('user-1', 'conn-1', 'Nubank', [], [], 'inst-1', 'acc-1');
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ institutionId: 'inst-1', accountId: 'acc-1' });
+  });
+
+  it('conta as posições atreladas a uma conta de investimentos', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(new Response(JSON.stringify({ count: 3 }), { status: 200 }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(new WealthServiceClient('http://wealth:3005').countPositionsByAccount('user-1', 'acc-1')).resolves.toBe(3);
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe('http://wealth:3005/internal/investments/count?userId=user-1&accountId=acc-1');
+    expect(init.method).toBe('GET');
+    expect(init.headers['x-service-token']).toEqual(expect.any(String));
+  });
+
+  it('recusa resposta sem a contagem e propaga falha HTTP', async () => {
+    global.fetch = jest.fn().mockResolvedValue(new Response(JSON.stringify({}), { status: 200 })) as unknown as typeof fetch;
+    const client = new WealthServiceClient('http://wealth:3005');
+    await expect(client.countPositionsByAccount('u', 'a')).rejects.toThrow('sem a contagem');
+
+    global.fetch = jest.fn().mockResolvedValue(new Response(null, { status: 403 })) as unknown as typeof fetch;
+    await expect(client.countPositionsByAccount('u', 'a')).rejects.toThrow('GET /internal/investments/count respondeu 403');
+  });
+
   it('propaga falha para o evento ser reprocessado', async () => {
     global.fetch = jest.fn().mockResolvedValue(new Response(null, { status: 500 })) as unknown as typeof fetch;
     const client = new WealthServiceClient('http://wealth:3005');

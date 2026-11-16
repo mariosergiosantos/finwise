@@ -109,7 +109,8 @@ export const TOOL_CATALOG: ToolSpec[] = [
   },
   {
     name: 'get_accounts',
-    description: 'Contas bancárias e cartões com saldo atual, e o saldo total em conta e a dívida total nos cartões.',
+    description:
+      'Contas bancárias e cartões com saldo atual, e o saldo total em conta e a dívida total nos cartões. Conta do tipo investment guarda só o CAIXA; o valor investido está em get_investments e não deve ser somado a esse saldo.',
     schema: strict({}),
     target: 'finance',
     path: '/internal/ai-tools/accounts',
@@ -131,7 +132,8 @@ export const TOOL_CATALOG: ToolSpec[] = [
   },
   {
     name: 'get_investments',
-    description: 'Carteira de investimentos: total investido, valor atual, rentabilidade, alocação (por tipo ou instituição) e maiores posições.',
+    description:
+      'Carteira de investimentos: total investido, valor atual, rentabilidade, alocação (por tipo ou instituição) e maiores posições. É separada do saldo das contas (get_accounts), incluindo contas de investimento, que mostram só o caixa.',
     schema: strict({ groupBy: z.enum(['type', 'institution']).default('type').describe('Como agrupar a alocação.') }),
     target: 'wealth',
     path: '/internal/ai-tools/investments',

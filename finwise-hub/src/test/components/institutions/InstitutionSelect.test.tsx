@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { InstitutionSelect } from "@/components/institutions/InstitutionSelect";
-import { InstitutionNameInput } from "@/components/institutions/InstitutionNameInput";
+import { InstitutionNameSelect } from "@/components/institutions/InstitutionNameSelect";
 
 vi.mock("@/hooks/useInstitutions", () => ({
   useInstitutions: () => ({
@@ -33,8 +33,8 @@ vi.mock("@/components/ui/select", async () => {
 
 // O diálogo de criação é testado à parte; aqui só importa que ele abra.
 vi.mock("@/components/institutions/InstitutionDialog", () => ({
-  InstitutionDialog: ({ open, onSaved }: { open: boolean; onSaved?: (i: { id: string }) => void }) =>
-    open ? <button onClick={() => onSaved?.({ id: "i-novo" })}>diálogo-aberto</button> : null,
+  InstitutionDialog: ({ open, onSaved }: { open: boolean; onSaved?: (i: { id: string; name: string }) => void }) =>
+    open ? <button onClick={() => onSaved?.({ id: "i-novo", name: "Previ Nova" })}>diálogo-aberto</button> : null,
 }));
 
 beforeEach(() => vi.clearAllMocks());
@@ -72,15 +72,79 @@ describe("InstitutionSelect", () => {
   });
 });
 
-describe("InstitutionNameInput", () => {
-  it("sugere as instituições cadastradas e aceita texto livre", async () => {
+describe("InstitutionSelect — obrigatória", () => {
+  it("sem a opção 'Sem instituição' e com instrução no lugar do valor vazio", () => {
+    render(<InstitutionSelect value={null} onChange={vi.fn()} required />);
+
+    expect(screen.queryByRole("button", { name: "Sem instituição" })).not.toBeInTheDocument();
+    expect(screen.getByText("Selecione a instituição")).toBeInTheDocument();
+    // Sem valor escolhido: o seletor fica vazio (não cai em "Sem instituição").
+    expect(screen.getByTestId("select")).not.toHaveAttribute("data-value");
+  });
+
+  it("segue listando e selecionando as instituições", async () => {
     const onChange = vi.fn();
-    const { container } = render(<InstitutionNameInput value="" onChange={onChange} />);
+    render(<InstitutionSelect value={null} onChange={onChange} required />);
 
-    const options = Array.from(container.querySelectorAll("datalist option")).map((o) => o.getAttribute("value"));
-    expect(options).toEqual(["Nubank", "Itaú"]);
+    await userEvent.click(screen.getByRole("button", { name: "Itaú" }));
+    expect(onChange).toHaveBeenCalledWith("i-2");
+  });
+});
 
-    await userEvent.type(screen.getByPlaceholderText("Ex: Banco do Brasil"), "X");
-    expect(onChange).toHaveBeenCalledWith("X");
+describe("InstitutionNameSelect", () => {
+  it("lista só as cadastradas e devolve id e nome", async () => {
+    const onChange = vi.fn();
+    render(<InstitutionNameSelect name="" institutionId={null} onChange={onChange} />);
+
+    expect(screen.getByTestId("select")).toHaveAttribute("data-value", "__none__");
+    expect(screen.getByRole("button", { name: "Nubank" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Itaú" }));
+    expect(onChange).toHaveBeenCalledWith({ id: "i-2", name: "Itaú" });
+  });
+
+  it("mostra a instituição vinculada pelo id, mesmo que a cópia do nome esteja desatualizada", () => {
+    render(<InstitutionNameSelect name="Nome antigo" institutionId="i-1" onChange={vi.fn()} />);
+
+    expect(screen.getByTestId("select")).toHaveAttribute("data-value", "i-1");
+    expect(screen.queryByRole("button", { name: /não cadastrada/ })).not.toBeInTheDocument();
+  });
+
+  it("vincula sozinho um registro antigo cujo nome bate com uma instituição cadastrada", () => {
+    const onChange = vi.fn();
+    render(<InstitutionNameSelect name="Itaú" institutionId={null} onChange={onChange} />);
+
+    expect(screen.getByTestId("select")).toHaveAttribute("data-value", "i-2");
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith({ id: "i-2", name: "Itaú" });
+  });
+
+  it("'Sem instituição' limpa id e nome", async () => {
+    const onChange = vi.fn();
+    render(<InstitutionNameSelect name="Nubank" institutionId="i-1" onChange={onChange} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Sem instituição" }));
+    expect(onChange).toHaveBeenCalledWith({ id: null, name: "" });
+  });
+
+  it("mantém um nome antigo sem cadastro como 'não cadastrada', sem alterá-lo", async () => {
+    const onChange = vi.fn();
+    render(<InstitutionNameSelect name="Banco Extinto" institutionId={null} onChange={onChange} />);
+
+    expect(screen.getByTestId("select")).toHaveAttribute("data-value", "__legacy__");
+    await userEvent.click(screen.getByRole("button", { name: "Banco Extinto · não cadastrada" }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("'Nova instituição' abre o cadastro e seleciona a criada", async () => {
+    const onChange = vi.fn();
+    render(<InstitutionNameSelect name="" institutionId={null} onChange={onChange} />);
+
+    await userEvent.click(screen.getByRole("button", { name: /Nova instituição/ }));
+    expect(onChange).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "diálogo-aberto" }));
+    expect(onChange).toHaveBeenCalledWith({ id: "i-novo", name: "Previ Nova" });
   });
 });

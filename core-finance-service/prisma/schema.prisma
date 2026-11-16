@@ -48,6 +48,8 @@ enum AccountType {
   credit_card
   cash
   other
+  // Conta so de investimentos: o saldo e o caixa; as posicoes ficam no wealth-service.
+  investment
 
   @@map("account_type")
 }

@@ -22,6 +22,8 @@ Calculos financeiros devem ser precisos e consistentes com as regras de negocio.
 - Valores monetarios em centavos (integer) ou decimal(15,2) para evitar floating-point.
 - Regra 50-30-20: ESSENTIAL <=50%, LIFESTYLE <=30%, FINANCIAL_GOALS >=20% da renda.
 - Orcamento mensal: uma linha por (userId, categoryId, month, year), tratada como versao que vale do mes dela em diante ate existir outra mais nova; `active = false` encerra a partir daquele mes. Escolha a versao antes de aplicar a visibilidade familiar.
+- Mes de um lancamento = `transactionDate` (data da compra ou da parcela), em lista, resumo, exportacao, analytics, orcamentos, alertas e chat. `billingDate` (mes da fatura do cartao) so entra nas telas de Cartoes (fatura em aberto, parcelas futuras). O Open Finance traz uma transacao por parcela, cada uma com a data da propria parcela.
+- Visao "por fatura" (`view=invoice` na lista, resumo e exportacao de transacoes): o mes e o da fatura que o banco vinculou (`bill.dueDate`; sem fatura, `billingDate`). O resumo devolve `invoiceTotal` (despesas menos creditos) e, com cartao e mes escolhidos, `invoiceBankTotal`/`invoiceDifference` (o banco nem sempre manda todas as linhas, como parcelas de compras antigas; a tela mostra um aviso temporario). Pagamento da fatura (inclusive "Pagamento via conta"/"PAGAMENTO COM SALDO") fica fora dos totais (`isExcludedFromTotals`).
 - Transferencia entre contas: duas transacoes com o mesmo `transferGroupId`, fora dos totais (`COUNTED_IN_TOTALS`); excluir uma exclui a outra.
 - Lancamentos fixos/parcelados: gerados por `RecurringService` (nunca no futuro); cada ocorrencia reivindica a regra por indice esperado.
 - Analytics escopado por userId e periodo (month/year ou startDate/endDate).

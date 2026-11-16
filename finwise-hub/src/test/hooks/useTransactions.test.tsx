@@ -83,6 +83,20 @@ describe("useTransactions", () => {
     );
   });
 
+  it("pede o mês pela fatura (view=invoice) só quando a visão por fatura é escolhida", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
+
+    const { result } = renderHook(
+      () => useTransactions("10", "2026", 1, 20, undefined, undefined, undefined, undefined, "card-1", false, "invoice"),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith(
+      "/transactions?month=10&year=2026&page=1&limit=20&account_id=card-1&view=invoice"
+    );
+  });
+
   it("is disabled when user is null", () => {
     vi.mocked(useAuth).mockReturnValue({
       user: null,
@@ -115,6 +129,15 @@ describe("useExportTransactions", () => {
     expect(file).toEqual({ blob, filename: "extrato.csv", truncated: false });
   });
 
+  it("exporta pela fatura quando a visão por fatura está ativa", async () => {
+    vi.mocked(api.download).mockResolvedValue({ blob: new Blob([]), filename: "f.csv", truncated: false });
+    const { result } = renderHook(() => useExportTransactions(), { wrapper: createWrapper() });
+
+    await result.current.mutateAsync({ month: "10", year: "2026", accountId: "card-1", view: "invoice" });
+
+    expect(api.download).toHaveBeenCalledWith("/transactions/export?month=10&year=2026&account_id=card-1&view=invoice");
+  });
+
   it("omite filtros 'all'/vazios e usa um nome padrão quando o servidor não informa", async () => {
     vi.mocked(api.download).mockResolvedValue({ blob: new Blob([]), filename: null, truncated: false });
     const { result } = renderHook(() => useExportTransactions(), { wrapper: createWrapper() });
@@ -136,6 +159,22 @@ describe("useExportTransactions", () => {
 });
 
 describe("useTransactionsSummary", () => {
+  it("na visão por fatura envia view=invoice e expõe o total da fatura", async () => {
+    const response = { totalExpenses: 15747.71, totalIncome: 5454.1, balance: -10293.61, categoryBreakdown: [], invoiceTotal: 10293.61 };
+    vi.mocked(api.get).mockResolvedValue(response);
+
+    const { result } = renderHook(
+      () => useTransactionsSummary("10", "2026", undefined, undefined, undefined, undefined, "card-1", "invoice"),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.invoiceTotal).toBe(10293.61);
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith(
+      "/transactions/summary?month=10&year=2026&account_id=card-1&view=invoice"
+    );
+  });
+
   it("fetches summary with applied filters", async () => {
     const response = {
       totalExpenses: 250,

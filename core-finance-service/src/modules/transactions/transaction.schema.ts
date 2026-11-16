@@ -13,6 +13,7 @@ export const listTransactionsSchema = paginationSchema.extend({
   search: z.string().optional().describe('Busca por descricao'),
   type: z.enum(['income', 'expense']).optional().describe('Filtrar por tipo da transacao'),
   needs_review: z.enum(['true']).optional().describe('Somente sugestoes da IA com baixa confianca, ainda nao confirmadas'),
+  view: z.enum(['purchase', 'invoice']).optional().describe('Como o mes e contado: purchase = data da compra/parcela; invoice = mes da fatura do cartao'),
 });
 
 export const uploadTransactionSchema = z.object({});

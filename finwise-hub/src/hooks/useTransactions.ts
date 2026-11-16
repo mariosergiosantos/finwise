@@ -95,6 +95,9 @@ function normalizeTransaction(raw: RawTransaction): Transaction {
   };
 }
 
+/** Como o mês é contado: pela data da compra (ou parcela) ou pelo mês da fatura do cartão. */
+export type TransactionMonthView = 'purchase' | 'invoice';
+
 export function useTransactions(
   month: string,
   year: string,
@@ -106,12 +109,13 @@ export function useTransactions(
   subCategory?: string,
   accountId?: string,
   onlyNeedsReview: boolean = false,
+  view: TransactionMonthView = 'purchase',
 ) {
   const { user } = useAuth();
   const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["transactions", user?.id, scope, month, year, page, limit, category, type, search, subCategory, accountId, onlyNeedsReview],
+    queryKey: ["transactions", user?.id, scope, month, year, page, limit, category, type, search, subCategory, accountId, onlyNeedsReview, view],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (month && month !== 'all') params.append('month', month);
@@ -124,6 +128,7 @@ export function useTransactions(
       if (subCategory && subCategory !== 'all') params.append('sub_category_id', subCategory);
       if (accountId && accountId !== 'all') params.append('account_id', accountId);
       if (onlyNeedsReview) params.append('needs_review', 'true');
+      if (view === 'invoice') params.append('view', 'invoice');
 
       const response = await api.get<{ data: RawTransaction[], meta: { page: number, limit: number, total: number } }>(withScope(`/transactions?${params.toString()}`, scope));
       return { ...response, data: response.data.map(normalizeTransaction) };
@@ -141,6 +146,7 @@ export interface TransactionExportFilters {
   subCategory?: string;
   accountId?: string;
   onlyNeedsReview?: boolean;
+  view?: TransactionMonthView;
 }
 
 /**
@@ -161,6 +167,7 @@ export function useExportTransactions() {
       if (filters.subCategory && filters.subCategory !== 'all') params.append('sub_category_id', filters.subCategory);
       if (filters.accountId && filters.accountId !== 'all') params.append('account_id', filters.accountId);
       if (filters.onlyNeedsReview) params.append('needs_review', 'true');
+      if (filters.view === 'invoice') params.append('view', 'invoice');
 
       const file = await api.download(withScope(`/transactions/export?${params.toString()}`, scope));
       return { ...file, filename: file.filename ?? 'finwise-transacoes.csv' };
@@ -176,12 +183,13 @@ export function useTransactionsSummary(
   search?: string,
   subCategory?: string,
   accountId?: string,
+  view: TransactionMonthView = 'purchase',
 ) {
   const { user } = useAuth();
   const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["transactions-summary", user?.id, scope, month, year, category, type, search, subCategory, accountId],
+    queryKey: ["transactions-summary", user?.id, scope, month, year, category, type, search, subCategory, accountId, view],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (month && month !== 'all') params.append('month', month);
@@ -191,6 +199,7 @@ export function useTransactionsSummary(
       if (search) params.append('search', search);
       if (subCategory && subCategory !== 'all') params.append('sub_category_id', subCategory);
       if (accountId && accountId !== 'all') params.append('account_id', accountId);
+      if (view === 'invoice') params.append('view', 'invoice');
 
       const response = await api.get<{
         totalExpenses: number,
@@ -198,7 +207,13 @@ export function useTransactionsSummary(
         balance: number,
         categoryBreakdown: { name: string, total: number }[],
         /** Sugestões da IA ainda não confirmadas (só as suas). */
-        needsReviewCount?: number
+        needsReviewCount?: number,
+        /** Só na visão por fatura: despesas menos créditos, o valor da fatura do cartão. */
+        invoiceTotal?: number,
+        /** Com um cartão e um mês: o total que o banco informou para a fatura. */
+        invoiceBankTotal?: number,
+        /** Total do banco menos o das transações, só quando não fecham (o banco não mandou todas as linhas). */
+        invoiceDifference?: number
       }>(withScope(`/transactions/summary?${params.toString()}`, scope));
       return response;
     },

@@ -3,7 +3,7 @@ import { Prisma, TransactionStatus, TransactionType } from '@prisma/client';
 import { z } from 'zod';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { assertAccountsOwnedBy } from '../../lib/account-ownership';
-import { asScope, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
+import { asScope, ownedScopeWhere, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { FileParser } from '../../lib/file-parser';
 import { merchantKey } from '../../lib/merchant-key';
@@ -34,18 +34,37 @@ export const EXPORT_TRANSACTION_LIMIT = 50_000;
 
 type ListFilters = z.infer<typeof listTransactionsSchema>;
 
+function monthRangeFilter(year?: number, month?: number): { gte: Date; lte: Date } | undefined {
+  if (year && month) {
+    return { gte: new Date(Date.UTC(year, month - 1, 1)), lte: new Date(Date.UTC(year, month, 0, 23, 59, 59, 999)) };
+  }
+  if (year) {
+    return { gte: new Date(Date.UTC(year, 0, 1)), lte: new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999)) };
+  }
+  return undefined;
+}
+
+/**
+ * Mes pela fatura: a fatura que o banco vinculou a transacao (vencimento no mes), que e o que fecha com o total
+ * do banco. Sem fatura vinculada (conta manual, lancamento ainda sem fatura), vale o mes de cobranca informado.
+ */
+function invoiceMonthWhere(range: { gte: Date; lte: Date }): Prisma.TransactionWhereInput {
+  return { OR: [{ bill: { dueDate: range } }, { billId: null, billingDate: range }] };
+}
+
 /** Filtros da listagem, compartilhados por list, summary e export: o que se exporta e o que se ve. */
 function applyListFilters(where: Prisma.TransactionWhereInput, filters: ListFilters): Prisma.TransactionWhereInput {
-  const { category_id, sub_category_id, account_id, status, month, year, search, type, needs_review } = filters;
+  const { category_id, sub_category_id, account_id, status, month, year, search, type, needs_review, view } = filters;
+  // Padrao: mes da compra (ou da parcela). A visao por fatura serve para conferir o total de uma fatura do cartao.
+  const range = monthRangeFilter(year, month);
 
-  if (year && month) {
-    const startDate = new Date(Date.UTC(year, month - 1, 1));
-    const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
-    where.billingDate = { gte: startDate, lte: endDate };
-  } else if (year) {
-    const startDate = new Date(Date.UTC(year, 0, 1));
-    const endDate = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
-    where.billingDate = { gte: startDate, lte: endDate };
+  if (range) {
+    if (view === 'invoice') {
+      // O escopo familiar ja usa OR no topo do filtro: a condicao da fatura entra por AND.
+      where.AND = [...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []), invoiceMonthWhere(range)];
+    } else {
+      where.transactionDate = range;
+    }
   }
 
   if (category_id) where.categoryId = category_id;
@@ -190,7 +209,7 @@ export class TransactionService {
     const [data, count] = await Promise.all([
       prisma.transaction.findMany({
         where,
-        orderBy: { billingDate: 'desc' },
+        orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
         skip,
         take: limit,
         include: {
@@ -220,7 +239,7 @@ export class TransactionService {
 
     const rows = await prisma.transaction.findMany({
       where,
-      orderBy: [{ billingDate: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
       // Uma a mais que o teto, so para saber se havia mais (e avisar), sem contar tudo.
       take: EXPORT_TRANSACTION_LIMIT + 1,
       select: {
@@ -352,7 +371,31 @@ export class TransactionService {
       .map(([name, total]) => ({ name, total }))
       .sort((a, b) => b.total - a.total);
 
-    return { totalExpenses, totalIncome, balance, categoryBreakdown, needsReviewCount };
+    // Na visao por fatura, despesas menos creditos/estornos e o total da fatura (o pagamento fica fora dos totais).
+    const invoice = filters.view === 'invoice' ? await this.invoiceFigures(scope, filters, totalExpenses - totalIncome) : undefined;
+
+    return { totalExpenses, totalIncome, balance, categoryBreakdown, needsReviewCount, ...invoice };
+  }
+
+  /**
+   * Visao por fatura: total pelas transacoes e, com um cartao e um mes escolhidos, o total que o banco informou
+   * para a fatura. A diferenca aparece quando o banco nao manda todas as linhas (ex.: parcelas de compras antigas);
+   * o app mostra o aviso em vez de deixar o total parecer errado.
+   */
+  private async invoiceFigures(scope: DataScope, filters: ListFilters, net: number) {
+    const invoiceTotal = Math.round(net * 100) / 100;
+    const { account_id: accountId, month, year } = filters;
+    if (!accountId || !month || !year) return { invoiceTotal };
+
+    const bills = await prisma.creditCardBill.findMany({
+      where: { accountId, dueDate: monthRangeFilter(year, month), account: ownedScopeWhere(scope) as Prisma.AccountWhereInput },
+      select: { totalAmount: true },
+    });
+    if (bills.length === 0) return { invoiceTotal };
+
+    const invoiceBankTotal = Math.round(bills.reduce((sum, bill) => sum + Number(bill.totalAmount), 0) * 100) / 100;
+    const invoiceDifference = Math.round((invoiceBankTotal - invoiceTotal) * 100) / 100;
+    return { invoiceTotal, invoiceBankTotal, ...(Math.abs(invoiceDifference) >= 0.01 ? { invoiceDifference } : {}) };
   }
 
   async create(userId: string, body: z.infer<typeof transactionSchema>): Promise<any | LimitReachedResult> {
@@ -378,7 +421,7 @@ export class TransactionService {
 
     await this.budgetAlertService.checkCreate(userId, {
       categoryId: categoryFields.categoryId,
-      billingDate,
+      transactionDate: new Date(body.transactionDate),
       amount: body.amount,
       type: body.type,
     });
@@ -507,7 +550,7 @@ export class TransactionService {
       userId,
       validRows.map((row) => ({
         categoryId: row.categoryId,
-        billingDate: new Date(row.billingDate as Date | string),
+        transactionDate: new Date(row.transactionDate as Date | string),
         amount: Number(row.amount),
         type: row.type as string,
       })),
@@ -546,7 +589,7 @@ export class TransactionService {
       userId,
       {
         categoryId: categoryFields ? categoryFields.categoryId : existing.categoryId,
-        billingDate: editable.billingDate !== undefined ? new Date(editable.billingDate) : existing.billingDate,
+        transactionDate: editable.transactionDate ? new Date(editable.transactionDate) : existing.transactionDate,
         amount: editable.amount !== undefined ? editable.amount : Number(existing.amount),
         type: editable.type ?? existing.type,
       },

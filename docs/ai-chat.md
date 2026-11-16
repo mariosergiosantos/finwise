@@ -35,8 +35,8 @@ finwise-hub  POST /ai-chat/messages {conversationId?, content, scope}
 `wealth_management` no plano e `WEALTH_SERVICE_URL` configurada).
 
 - Períodos nomeados são meses fechados **incluindo o mês atual** (`last_3_months` = atual + 2
-  anteriores); `custom` usa `from`/`to` (máx. 24 meses). A data usada é a de cobrança (`billingDate`),
-  a mesma do analytics e dos orçamentos. Transferências e pagamentos de fatura ficam de fora.
+  anteriores); `custom` usa `from`/`to` (máx. 24 meses). A data usada é a da compra, ou a da parcela (`transactionDate`),
+  a mesma do analytics, da lista de transações e dos orçamentos. Transferências e pagamentos de fatura ficam de fora.
 - Resultados são limitados a `AI_CHAT_MAX_TOOL_RESULT_BYTES` (a maior lista é cortada e marcada
   `truncated`). Descrições passam por `sanitizeForAi` e são truncadas.
 - **Ferramenta nova:** entrada no catálogo + endpoint de consulta nos serviços de dados + teste de escopo

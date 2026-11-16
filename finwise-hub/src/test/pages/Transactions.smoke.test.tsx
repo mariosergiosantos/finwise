@@ -134,6 +134,93 @@ describe("Transactions page — transacoes conectadas", () => {
   });
 });
 
+describe("Transactions page — mês por fatura (cartão)", () => {
+  const card = { id: "card-1", name: "Itaú Personnalité", type: "credit_card", institutionId: "i1" };
+  const checking = { id: "chk-1", name: "Conta Itaú", type: "checking", institutionId: "i1" };
+
+  beforeEach(() => {
+    vi.mocked(useAccounts).mockReturnValue(q([card, checking]));
+  });
+
+  const chooseAccount = async (current: RegExp, name: RegExp) => {
+    await userEvent.click(screen.getAllByRole("combobox").find((el) => current.test(el.textContent ?? ""))!);
+    await userEvent.click(await screen.findByRole("option", { name }));
+  };
+
+  it("sem cartão selecionado não oferece a escolha e pede o mês pela compra", () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(screen.queryByRole("combobox", { name: "Mês por" })).toBeNull();
+    expect(vi.mocked(useTransactions).mock.calls.at(-1)?.[10]).toBe("purchase");
+  });
+
+  it("com um cartão selecionado oferece 'Mês por fatura' e mostra o total da fatura", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Mês por" }));
+    vi.mocked(useTransactionsSummary).mockReturnValue(
+      q({ totalExpenses: 15747.71, totalIncome: 5454.1, balance: -10293.61, categoryBreakdown: [], invoiceTotal: 10293.61 }),
+    );
+    await userEvent.click(await screen.findByRole("option", { name: "Mês por fatura" }));
+
+    expect(vi.mocked(useTransactions).mock.calls.at(-1)?.[10]).toBe("invoice");
+    expect(vi.mocked(useTransactionsSummary).mock.calls.at(-1)?.[7]).toBe("invoice");
+    expect(screen.getByText("Total da fatura")).toBeInTheDocument();
+    expect(screen.getByText(/10\.293,61/)).toBeInTheDocument();
+  });
+
+  it("avisa quando o total do banco para a fatura é maior que o das transações", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
+    await userEvent.click(screen.getByRole("combobox", { name: "Mês por" }));
+    vi.mocked(useTransactionsSummary).mockReturnValue(
+      q({ totalExpenses: 3968.73, totalIncome: 101, balance: -3867.73, categoryBreakdown: [], invoiceTotal: 3867.73, invoiceBankTotal: 5058.5, invoiceDifference: 1190.77 }),
+    );
+    await userEvent.click(await screen.findByRole("option", { name: "Mês por fatura" }));
+
+    const note = screen.getByRole("status");
+    expect(note).toHaveTextContent(/5\.058,50/);
+    expect(note).toHaveTextContent(/3\.867,73/);
+    expect(note).toHaveTextContent(/1\.190,77 da fatura não estão nas transações/);
+  });
+
+  it("avisa quando as transações somam mais que o banco e some o aviso quando a fatura fecha", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
+    await userEvent.click(screen.getByRole("combobox", { name: "Mês por" }));
+    vi.mocked(useTransactionsSummary).mockReturnValue(
+      q({ totalExpenses: 400, totalIncome: 0, balance: -400, categoryBreakdown: [], invoiceTotal: 400, invoiceBankTotal: 350, invoiceDifference: -50 }),
+    );
+    await userEvent.click(await screen.findByRole("option", { name: "Mês por fatura" }));
+    expect(screen.getByRole("status")).toHaveTextContent(/50,00 a mais que o total do banco/);
+  });
+
+  it("não mostra aviso quando a fatura fecha nem fora da visão por fatura", async () => {
+    vi.mocked(useTransactionsSummary).mockReturnValue(
+      q({ totalExpenses: 10, totalIncome: 0, balance: -10, categoryBreakdown: [], invoiceTotal: 10, invoiceBankTotal: 10 }),
+    );
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
+    await userEvent.click(screen.getByRole("combobox", { name: "Mês por" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Mês por fatura" }));
+
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("voltar para uma conta que não é cartão desfaz a visão por fatura", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
+    await userEvent.click(screen.getByRole("combobox", { name: "Mês por" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Mês por fatura" }));
+
+    await chooseAccount(/Itaú Personnalité/, /Conta Itaú/);
+
+    expect(screen.queryByRole("combobox", { name: "Mês por" })).toBeNull();
+    expect(vi.mocked(useTransactions).mock.calls.at(-1)?.[10]).toBe("purchase");
+  });
+});
+
 describe("Transactions page — exportar CSV", () => {
   it("exporta com os filtros da tela, entrega o arquivo e avisa", async () => {
     const blob = new Blob(["csv"]);

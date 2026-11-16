@@ -32,7 +32,7 @@ describe('BudgetAlertService.checkCreate', () => {
 
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
-      billingDate: new Date('2026-05-10'),
+      transactionDate: new Date('2026-05-10'),
       amount: 600,
       type: 'expense',
     });
@@ -46,7 +46,7 @@ describe('BudgetAlertService.checkCreate', () => {
 
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
-      billingDate: new Date('2026-05-10'),
+      transactionDate: new Date('2026-05-10'),
       amount: 50,
       type: 'expense',
     });
@@ -60,7 +60,7 @@ describe('BudgetAlertService.checkCreate', () => {
 
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
-      billingDate: new Date('2026-05-10'),
+      transactionDate: new Date('2026-05-10'),
       amount: 100,
       type: 'expense',
     });
@@ -87,7 +87,7 @@ describe('BudgetAlertService.checkCreate', () => {
 
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
-      billingDate: new Date('2026-05-10'),
+      transactionDate: new Date('2026-05-10'),
       amount: 50,
       type: 'expense',
     });
@@ -98,7 +98,7 @@ describe('BudgetAlertService.checkCreate', () => {
   it('ignora transações de receita', async () => {
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
-      billingDate: new Date('2026-05-10'),
+      transactionDate: new Date('2026-05-10'),
       amount: 1000,
       type: 'income',
     });
@@ -109,7 +109,7 @@ describe('BudgetAlertService.checkCreate', () => {
   it('ignora transações sem categoria', async () => {
     await service.checkCreate('user-1', {
       categoryId: null,
-      billingDate: new Date('2026-05-10'),
+      transactionDate: new Date('2026-05-10'),
       amount: 1000,
       type: 'expense',
     });
@@ -125,7 +125,7 @@ describe('BudgetAlertService.checkUpdate', () => {
 
     await service.checkUpdate(
       'user-1',
-      { categoryId: 'cat-alim', billingDate: new Date('2026-05-10'), amount: 150, type: 'expense' },
+      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-10'), amount: 150, type: 'expense' },
       'tx-1',
     );
 
@@ -146,7 +146,7 @@ describe('BudgetAlertService.checkUpdate', () => {
 
     await service.checkUpdate(
       'user-1',
-      { categoryId: 'cat-alim', billingDate: new Date('2026-05-10'), amount: 50, type: 'expense' },
+      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-10'), amount: 50, type: 'expense' },
       'tx-1',
     );
 
@@ -160,8 +160,8 @@ describe('BudgetAlertService.checkBulk', () => {
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '400' }]);
 
     await service.checkBulk('user-1', [
-      { categoryId: 'cat-alim', billingDate: new Date('2026-05-05'), amount: 60, type: 'expense' },
-      { categoryId: 'cat-alim', billingDate: new Date('2026-05-20'), amount: 60, type: 'expense' },
+      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-05'), amount: 60, type: 'expense' },
+      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-20'), amount: 60, type: 'expense' },
     ]);
 
     expect(notifyUser).toHaveBeenCalledTimes(1);
@@ -178,7 +178,7 @@ describe('BudgetAlertService.checkBulk', () => {
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '100' }]);
 
     await service.checkBulk('user-1', [
-      { categoryId: 'cat-alim', billingDate: new Date('2026-05-05'), amount: 60, type: 'expense' },
+      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-05'), amount: 60, type: 'expense' },
     ]);
 
     expect(notifyUser).not.toHaveBeenCalled();
@@ -186,8 +186,8 @@ describe('BudgetAlertService.checkBulk', () => {
 
   it('ignora linhas de receita e sem categoria ao agrupar', async () => {
     await service.checkBulk('user-1', [
-      { categoryId: 'cat-alim', billingDate: new Date('2026-05-05'), amount: 60, type: 'income' },
-      { categoryId: null, billingDate: new Date('2026-05-05'), amount: 60, type: 'expense' },
+      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-05'), amount: 60, type: 'income' },
+      { categoryId: null, transactionDate: new Date('2026-05-05'), amount: 60, type: 'expense' },
     ]);
 
     expect(prisma.budget.findFirst).not.toHaveBeenCalled();
@@ -201,7 +201,7 @@ describe('BudgetAlertService — orçamento definido em mês anterior', () => {
 
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
-      billingDate: new Date('2026-11-10'),
+      transactionDate: new Date('2026-11-10'),
       amount: 100,
       type: 'expense',
     });
@@ -226,7 +226,7 @@ describe('BudgetAlertService — orçamento definido em mês anterior', () => {
 
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
-      billingDate: new Date('2026-11-10'),
+      transactionDate: new Date('2026-11-10'),
       amount: 9999,
       type: 'expense',
     });

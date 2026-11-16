@@ -85,7 +85,7 @@ export type SyncDeps = {
   budgetAlerts: {
     checkBulk(
       userId: string,
-      rows: Array<{ categoryId: string | null; billingDate: Date; amount: number; type: string }>,
+      rows: Array<{ categoryId: string | null; transactionDate: Date; amount: number; type: string }>,
     ): Promise<void>;
   };
   notify(userId: string, event: NotifyUserEvent): Promise<void>;
@@ -528,7 +528,7 @@ export class OpenFinanceSyncService {
       .filter(({ mapped }) => !mapped.excludedFromTotals)
       .map(({ mapped, categoryId }) => ({
         categoryId,
-        billingDate: mapped.billingDate,
+        transactionDate: mapped.transactionDate,
         amount: mapped.amount,
         type: mapped.type,
       }));

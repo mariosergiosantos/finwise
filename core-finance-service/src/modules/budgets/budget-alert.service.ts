@@ -5,7 +5,7 @@ import { findEffectiveBudget } from './effective-budgets';
 
 type ExpenseInput = {
   categoryId: string | null | undefined;
-  billingDate: Date;
+  transactionDate: Date;
   amount: number;
   type: string;
 };
@@ -24,7 +24,7 @@ export class BudgetAlertService {
   async checkCreate(userId: string, input: ExpenseInput): Promise<void> {
     if (input.type !== 'expense' || !input.categoryId) return;
 
-    const { month, year } = monthYearFromDate(input.billingDate);
+    const { month, year } = monthYearFromDate(input.transactionDate);
     const budget = await this.getBudget(userId, input.categoryId, month, year);
     if (!budget) return;
 
@@ -42,7 +42,7 @@ export class BudgetAlertService {
   ): Promise<void> {
     if (input.type !== 'expense' || !input.categoryId) return;
 
-    const { month, year } = monthYearFromDate(input.billingDate);
+    const { month, year } = monthYearFromDate(input.transactionDate);
     const budget = await this.getBudget(userId, input.categoryId, month, year);
     if (!budget) return;
 
@@ -59,7 +59,7 @@ export class BudgetAlertService {
     for (const row of rows) {
       if (row.type !== 'expense' || !row.categoryId) continue;
 
-      const { month, year } = monthYearFromDate(row.billingDate);
+      const { month, year } = monthYearFromDate(row.transactionDate);
       const key = `${row.categoryId}|${year}-${month}`;
       const group = groups.get(key);
 
@@ -100,7 +100,7 @@ export class BudgetAlertService {
         categoryId,
         type: 'expense',
         ...COUNTED_IN_TOTALS,
-        billingDate: { gte: startDate, lte: endDate },
+        transactionDate: { gte: startDate, lte: endDate },
         ...(excludeTransactionId ? { id: { not: excludeTransactionId } } : {}),
       },
       select: { amount: true },

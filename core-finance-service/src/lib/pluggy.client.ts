@@ -49,6 +49,7 @@ export type PluggyTransaction = {
   categoryId?: string | null;
   providerId?: string | null;
   operationType?: string | null;
+  operationTypeAdditionalInfo?: string | null;
   order?: number | null;
   creditCardMetadata?: {
     installmentNumber?: number | null;

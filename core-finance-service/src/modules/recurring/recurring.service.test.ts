@@ -254,7 +254,7 @@ describe('RecurringService.generateDue', () => {
     expect(await service.generateDue(rule() as never, today)).toBe(1);
     expect(checkCreate).toHaveBeenCalledWith('user-1', {
       categoryId: 'cat-1',
-      billingDate: d('2026-11-10'),
+      transactionDate: d('2026-11-10'),
       amount: 1500,
       type: 'expense',
     });

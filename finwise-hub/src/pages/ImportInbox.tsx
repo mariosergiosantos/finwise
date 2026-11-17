@@ -53,6 +53,19 @@ function referenceYears(now = new Date()): number[] {
   return [year - 2, year - 1, year];
 }
 
+const isPayment = (tx: ReviewItem) => {
+  const desc = tx.description.toLowerCase();
+  return desc.includes('pagamento') || desc.includes('pagto') || tx.category === 'Pagamento';
+};
+
+/** Total da fatura: despesas menos estornos, sem as linhas de pagamento (valores positivos no estado). */
+const invoiceTotal = (items: ReviewItem[]) =>
+  items.filter(tx => !isPayment(tx)).reduce((sum, tx) => {
+    if (tx.type === 'expense') return sum + tx.amount;
+    if (tx.type === 'income') return sum - tx.amount;
+    return sum;
+  }, 0);
+
 export default function ImportInbox() {
   const { user } = useAuth();
   const formatCurrency = useFormatCurrency();
@@ -136,17 +149,8 @@ export default function ImportInbox() {
       // Subtract "Extornos" (positive amounts) from the total expenses (negative amounts)
       // Note: in our state, all amounts are positive, type distinguishes them.
 
-      const isPayment = (tx: ReviewItem) => {
-        const desc = tx.description.toLowerCase();
-        return desc.includes('pagamento') || desc.includes('pagto') || tx.category === 'Pagamento';
-      };
-
       const validTxs = reviewing.filter(tx => !isPayment(tx));
-      const totalAmount = validTxs.reduce((sum, tx) => {
-        if (tx.type === 'expense') return sum + tx.amount;
-        if (tx.type === 'income') return sum - tx.amount; // Refund abating the invoice
-        return sum;
-      }, 0);
+      const totalAmount = invoiceTotal(reviewing);
 
       // 1. Create entry in imported_files history
       const fileResponse = await createImportedFile.mutateAsync({
@@ -553,7 +557,7 @@ export default function ImportInbox() {
                   <div>
                     <CardTitle>Revisão de transações</CardTitle>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {reviewing.length} transações identificadas — confirme ou ajuste a categoria
+                      {reviewing.length} transações identificadas · total {formatCurrency(invoiceTotal(reviewing))} — confirme ou ajuste a categoria
                     </p>
                   </div>
                 </div>

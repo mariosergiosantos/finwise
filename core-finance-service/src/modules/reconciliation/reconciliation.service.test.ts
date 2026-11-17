@@ -17,9 +17,16 @@ jest.mock('../categories/category.service', () => ({
 }));
 
 const mockResolveRules = jest.fn();
+const mockCategorize = jest.fn();
 jest.mock('../categorization/transaction-categorizer', () => ({
-  transactionCategorizer: { resolveRules: (...args: unknown[]) => mockResolveRules(...args) },
+  transactionCategorizer: {
+    resolveRules: (...args: unknown[]) => mockResolveRules(...args),
+    categorize: (...args: unknown[]) => mockCategorize(...args),
+  },
 }));
+
+const mockConsent = jest.fn();
+jest.mock('../../lib/auth-service.client', () => ({ getInternalUserConsent: (...args: unknown[]) => mockConsent(...args) }));
 
 import { prisma } from '../../lib/prisma';
 import { buildXlsx, excelSerial, type SheetCell } from '../../test/helpers/xlsx-builder';
@@ -78,6 +85,8 @@ beforeEach(() => {
   stored.mockResolvedValue([]);
   mockCategories.mockResolvedValue([]);
   mockResolveRules.mockResolvedValue(new Map());
+  mockCategorize.mockImplementation(async (_user: string, items: unknown[]) => items.map(() => ({ categoryName: 'Outros', confidence: 0, source: null })));
+  mockConsent.mockResolvedValue({ aiProcessing: true });
   importedFileCreate.mockResolvedValue({ id: 'import-1' });
   createMany.mockResolvedValue({ count: 0 });
   updateMany.mockResolvedValue({ count: 0 });
@@ -222,7 +231,7 @@ describe('ReconciliationService.apply', () => {
   });
 
   it('insere a linha que falta (fatura vinculada, parcela na data das outras parcelas) e registra o import', async () => {
-    mockResolveRules.mockResolvedValue(new Map([[0, { categoryId: 'cat-1', subCategoryId: 'sub-1', categoryName: 'X', confidence: 1, source: 'rule' }]]));
+    mockCategorize.mockResolvedValue([{ categoryId: 'cat-1', subCategoryId: 'sub-1', categoryName: 'X', confidence: 1, source: 'rule' }]);
 
     const result = await apply({ addLines: [SAMSUNG_LINE] });
 
@@ -297,6 +306,82 @@ describe('ReconciliationService.apply', () => {
     await expect(reconciliationService.apply({ ...input(bad), addLines: [4], excludeIds: [] } as never)).rejects.toMatchObject({ statusCode: 422 });
     expect(createMany).not.toHaveBeenCalled();
     expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  describe('categorização das linhas inseridas', () => {
+    const aiResult = { categoryId: 'cat-ai', subCategoryId: 'sub-ai', categoryName: 'Eletrônicos', confidence: 0.82, source: 'ai' as const };
+
+    it('usa regras e IA (só nas linhas que serão inseridas) e grava a origem e a confiança', async () => {
+      mockCategorize.mockResolvedValue([aiResult]);
+
+      await apply({ addLines: [SAMSUNG_LINE, 99] });
+
+      expect(mockCategorize).toHaveBeenCalledWith(
+        'user-1',
+        [{ description: 'Samsung No Itau Sao Paulo Bra', amount: 10000, type: 'expense', date: '2025-08-17' }],
+        [],
+      );
+      expect(createMany.mock.calls[0][0].data[0]).toMatchObject({
+        categoryId: 'cat-ai', subCategoryId: 'sub-ai', categorySource: 'ai', categoryConfidence: 0.82,
+      });
+    });
+
+    it('categoriza ANTES de abrir a transação do banco (a IA é externa e pode demorar)', async () => {
+      const order: string[] = [];
+      mockCategorize.mockImplementation(async () => {
+        order.push('categorize');
+        return [aiResult];
+      });
+      (prisma.$transaction as jest.Mock).mockImplementationOnce(async (callback: (tx: unknown) => unknown) => {
+        order.push('transaction');
+        return callback(prisma);
+      });
+
+      await apply({ addLines: [SAMSUNG_LINE] });
+
+      expect(order).toEqual(['categorize', 'transaction']);
+    });
+
+    it('com a IA recusada nas configurações de privacidade, só usa as regras e não chama a IA', async () => {
+      mockConsent.mockResolvedValue({ aiProcessing: false });
+      mockResolveRules.mockResolvedValue(new Map([[0, { categoryId: 'cat-rule', categoryName: 'X', confidence: 1, source: 'rule' }]]));
+
+      await apply({ addLines: [SAMSUNG_LINE] });
+
+      expect(mockCategorize).not.toHaveBeenCalled();
+      expect(createMany.mock.calls[0][0].data[0]).toMatchObject({ categoryId: 'cat-rule', categorySource: 'rule', subCategoryId: null });
+    });
+
+    it('sem registro de consentimento vale o padrão do app (IA permitida); falha na consulta, não', async () => {
+      mockConsent.mockResolvedValueOnce(null);
+      mockCategorize.mockResolvedValue([aiResult]);
+      await apply({ addLines: [SAMSUNG_LINE] });
+      expect(mockCategorize).toHaveBeenCalledTimes(1);
+
+      mockCategorize.mockClear();
+      mockConsent.mockRejectedValueOnce(new Error('auth fora do ar'));
+      await apply({ addLines: [SAMSUNG_LINE] });
+      expect(mockCategorize).not.toHaveBeenCalled();
+    });
+
+    it('IA sem decisão (fallback, sem ids) ou sem origem deixa a linha sem categoria, e a correção segue', async () => {
+      mockCategorize.mockResolvedValue([{ categoryName: 'Outros', confidence: 0, source: 'ai' }]);
+
+      const result = await apply({ addLines: [SAMSUNG_LINE] });
+
+      expect(result.added).toBe(1);
+      expect(createMany.mock.calls[0][0].data[0]).not.toHaveProperty('categoryId');
+    });
+
+    it('só exclusões ou leitura que não fecha não consultam categorias nem IA', async () => {
+      await apply({ excludeIds: ['tx-sobra'] });
+      expect(mockCategorize).not.toHaveBeenCalled();
+      expect(mockCategories).not.toHaveBeenCalled();
+
+      const bad = sheet([row('2026-10-25', 'Padaria', 50)], { total: 500, due: '2026-11-03' });
+      await expect(reconciliationService.apply({ ...input(bad), addLines: [4], excludeIds: [] } as never)).rejects.toMatchObject({ statusCode: 422 });
+      expect(mockCategorize).not.toHaveBeenCalled();
+    });
   });
 
   it('trava a fatura com lock de banco e devolve a análise de depois das correções', async () => {

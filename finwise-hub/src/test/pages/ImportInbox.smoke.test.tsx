@@ -263,6 +263,9 @@ describe("ImportInbox page — smoke tests", () => {
       </MemoryRouter>,
     );
 
+    // Revisão mostra a quantidade e o total da fatura (despesa 120,50 menos estorno 20,00).
+    expect(await screen.findByText(/2 transações identificadas · total .*100,50/)).toBeInTheDocument();
+
     const saveButton = await screen.findByRole("button", { name: /Salvar 2/i });
     fireEvent.click(saveButton);
 

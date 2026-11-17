@@ -103,6 +103,9 @@ export type Log = {
 
 const NOOP_LOG: Log = { info: () => {}, debug: () => {}, warn: () => {}, error: () => {} };
 
+/** Confianca minima (0-1) para uma sugestao da IA aceita pelo usuario virar regra de categorizacao. */
+export const AI_LEARN_MIN_CONFIDENCE = 0.8;
+
 export class TransactionService {
   private readonly parserService = new InvoiceParserService();
   private readonly categoryService = new CategoryService();
@@ -500,7 +503,14 @@ export class TransactionService {
       const emptySuggestion = Boolean(transaction.categorySource) && !transaction.suggestedCategoryId;
       const keepsSuggestion = acceptedSuggestion || emptySuggestion;
 
-      if (hadSuggestion && !acceptedSuggestion) {
+      // Sugestao da IA aceita com confianca alta tambem vira regra: na proxima importacao o
+      // estabelecimento ja vem categorizado (100%) sem nova chamada de IA. Regra ja existente
+      // (origem `rule`) nao e reaprendida.
+      const confidentAiAcceptance = acceptedSuggestion
+        && transaction.categorySource === 'ai'
+        && (transaction.categoryConfidence ?? 0) >= AI_LEARN_MIN_CONFIDENCE;
+
+      if ((hadSuggestion && !acceptedSuggestion) || confidentAiAcceptance) {
         corrections.push({
           description: transaction.description,
           type: transaction.type as TransactionType,

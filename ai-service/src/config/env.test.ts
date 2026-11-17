@@ -16,6 +16,7 @@ const BASE_ENV = {
 
 const AI_KEYS = [
   'AI_PROVIDERS',
+  'LMSTUDIO_REASONING_EFFORT',
   'GEMINI_MODEL',
   'OPENROUTER_API_KEY',
   'OPENROUTER_MODEL',
@@ -96,8 +97,15 @@ describe('env (provedores de IA)', () => {
     expect(env.GEMINI_MODEL).toBe('gemini-flash-lite-latest');
     expect(env.OPENROUTER_MODEL).toBe('google/gemini-2.5-flash');
     expect(env.ANTHROPIC_MODEL).toBe('claude-haiku-4-5-20251001');
-    expect(env.LMSTUDIO_MODEL).toBe('qwen/qwen3-8b');
+    expect(env.LMSTUDIO_MODEL).toBe('qwen/qwen3.5-9b');
     expect(env.LMSTUDIO_API_KEY).toBeUndefined();
+  });
+
+  it('LMSTUDIO_REASONING_EFFORT é opcional e só aceita none, low, medium ou high', () => {
+    expect(loadEnvWith({}).LMSTUDIO_REASONING_EFFORT).toBeUndefined();
+    expect(loadEnvWith({ LMSTUDIO_REASONING_EFFORT: 'none' }).LMSTUDIO_REASONING_EFFORT).toBe('none');
+    expect(loadEnvWith({ LMSTUDIO_REASONING_EFFORT: '' }).LMSTUDIO_REASONING_EFFORT).toBeUndefined();
+    expect(() => loadEnvWith({ LMSTUDIO_REASONING_EFFORT: 'enorme' })).toThrow();
   });
 
   it('aceita os quatro provedores com suas credenciais e modelos customizados', () => {

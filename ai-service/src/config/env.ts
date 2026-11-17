@@ -60,10 +60,17 @@ const envSchema = z
     ANTHROPIC_BASE_URL: z.url().default('https://api.anthropic.com'),
     // LM Studio (API compativel com OpenAI). URL ate o `/v1`: `http://localhost:1234/v1` no
     // host, `http://host.docker.internal:1234/v1` em container. O modelo e o id de `lms ls`
-    // (ex.: `qwen/qwen3-8b` ou um Gemma 4). A chave so e usada se o servidor exigir token.
+    // (ex.: `qwen/qwen3.5-9b` ou um Gemma 4). A chave so e usada se o servidor exigir token.
     LMSTUDIO_BASE_URL: optionalUrl,
-    LMSTUDIO_MODEL: z.string().min(1).default('qwen/qwen3-8b'),
+    LMSTUDIO_MODEL: z.string().min(1).default('qwen/qwen3.5-9b'),
     LMSTUDIO_API_KEY: optionalString,
+    // Esforco de raciocinio enviado como `reasoning_effort` (modelos "pensantes", ex.: Qwen3.5). `none`
+    // desliga o raciocinio: a mesma resposta de uma categorizacao sai em ~0,2 s em vez de ~5 s, o que
+    // cabe no timeout do fallback. Nao definido = nao envia o campo (comportamento do modelo).
+    LMSTUDIO_REASONING_EFFORT: z.preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      z.enum(['none', 'low', 'medium', 'high']).optional(),
+    ),
     // Como o LM Studio participa do chat com ferramentas: `native` (tool_calls da API, com
     // fallback para <tool_call> no texto), `prompted` (protocolo JSON validado, uma ferramenta
     // por passo; padrao por ser o mais robusto em modelos pequenos) ou `off` (nao entra no loop;

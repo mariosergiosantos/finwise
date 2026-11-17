@@ -19,7 +19,8 @@ export type { IgnoredLine, ReadStatementContext, ReadStatementResult, StatementL
 export const MAX_STATEMENT_BYTES = 5 * 1024 * 1024;
 export const MAX_STATEMENT_ROWS = 5000;
 
-const NOT_PURCHASE = /^\s*(pagamento|pagto|pgto)\b|saldo (anterior|restante)|total (da )?fatura|^\s*(sub)?total\b/i;
+// "PAGAMENTO EFETUADO" e o pagamento da fatura; "PAGTO CONTA TITULOS" e uma cobranca no cartao e conta como compra.
+const NOT_PURCHASE = /^\s*pagamento\b|^\s*(pagto|pgto)\s+(fatura|efetuado|recebido|da fatura)\b|saldo (anterior|restante)|total (da )?fatura|^\s*(sub)?total\b/i;
 const DATE_HEADERS = ['data', 'data da compra', 'data compra', 'data lancamento', 'dt lancamento', 'date', 'data de lancamento'];
 const DESCRIPTION_HEADERS = ['descricao', 'lancamento', 'estabelecimento', 'historico', 'description', 'titulo', 'detalhes'];
 const AMOUNT_HEADERS = ['valor', 'valor r', 'valor brl', 'amount', 'value'];

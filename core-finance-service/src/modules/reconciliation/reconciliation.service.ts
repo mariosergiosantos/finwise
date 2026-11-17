@@ -1,9 +1,10 @@
 import { Prisma } from '@prisma/client';
 import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
+import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { merchantKey } from '../../lib/merchant-key';
 import { prisma } from '../../lib/prisma';
 import { CategoryService } from '../categories/category.service';
-import { transactionCategorizer } from '../categorization/transaction-categorizer';
+import { transactionCategorizer, type CategorizeOutput } from '../categorization/transaction-categorizer';
 import { invoiceMonthWhere, monthRangeFilter } from '../transactions/invoice-month';
 import { matchStatement, type AppRow, type MatchResult, type StatementEntry } from './statement-matcher';
 import { readStatement, StatementReadError, type StatementLine } from './statement-reader';
@@ -229,6 +230,9 @@ export class ReconciliationService {
       throw new ReconciliationError('Escolha ao menos uma correção para aplicar.', 400);
     }
 
+    // A IA pode demorar e e externa: categoriza ANTES de abrir a transacao (e de pegar o lock da fatura).
+    const categories = await this.categorizeSelection(input);
+
     const outcome = await prisma.$transaction(
       async (tx) => {
         // Duas aplicacoes simultaneas na mesma fatura nao podem inserir a mesma linha duas vezes.
@@ -254,7 +258,7 @@ export class ReconciliationService {
 
         let importedFileId: string | null = null;
         if (toAdd.length > 0) {
-          importedFileId = await this.insertLines(tx, input, analysis, toAdd);
+          importedFileId = await this.insertLines(tx, input, analysis, toAdd, categories);
         }
         if (toExclude.length > 0) {
           await tx.transaction.updateMany({
@@ -273,21 +277,59 @@ export class ReconciliationService {
     return { ...outcome, preview };
   }
 
+  /**
+   * Categoria das linhas que vao ser inseridas, por numero da linha: regras que a pessoa ensinou e, so se o
+   * processamento por IA estiver permitido nas configuracoes de privacidade (e o plano tiver o recurso), a IA.
+   * Falha ou recusa nunca impede a correcao: a linha entra sem categoria.
+   */
+  private async categorizeSelection(input: ApplyInput): Promise<Map<number, CategorizeOutput>> {
+    const result = new Map<number, CategorizeOutput>();
+    if (input.addLines.length === 0) return result;
+
+    // O servidor decide quais linhas entram (as mesmas do apply); aqui so uma previa, sem gravar.
+    const { preview, result: match } = await this.analyze(prisma, input);
+    if (!preview.integrity.ok) return result;
+
+    const addable = new Map<number, StatementEntry>();
+    for (const entry of match.missing) addable.set(entry.line, entry);
+    for (const pair of match.probable) addable.set(pair.statement.line, pair.statement);
+    const lines = [...new Set(input.addLines)].flatMap((line) => addable.get(line) ?? []);
+    if (lines.length === 0) return result;
+
+    const categories = await this.categories.findAllForCategorization(input.userId);
+    const items = lines.map((line) => ({ description: line.description, amount: line.amountCents, type: line.type, date: line.date }));
+
+    // Mesma regra do app: sem registro de consentimento vale o padrao (permitido); recusa explicita, ou falha em
+    // consultar, deixa a descricao fora do provedor de IA e usa so as regras.
+    let aiAllowed = false;
+    try {
+      aiAllowed = (await getInternalUserConsent(input.userId))?.aiProcessing !== false;
+    } catch {
+      aiAllowed = false;
+    }
+
+    const outputs: Array<CategorizeOutput | undefined> = aiAllowed
+      ? await transactionCategorizer.categorize(input.userId, items, categories)
+      : lines.map(() => undefined);
+    if (!aiAllowed) {
+      for (const [index, output] of await transactionCategorizer.resolveRules(input.userId, items, categories)) outputs[index] = output;
+    }
+
+    lines.forEach((line, index) => {
+      const output = outputs[index];
+      if (output?.categoryId && output.source) result.set(line.line, output);
+    });
+    return result;
+  }
+
   private async insertLines(
     tx: Prisma.TransactionClient,
     input: ApplyInput,
     analysis: Awaited<ReturnType<ReconciliationService['analyze']>>,
     lines: StatementEntry[],
+    categories: Map<number, CategorizeOutput>,
   ): Promise<string> {
     const { userId, accountId, month, year } = input;
-
-    // So regras que a pessoa ensinou (sem IA): determinístico e sem mandar a fatura para fora.
-    const categories = await this.categories.findAllForCategorization(userId);
-    const rules = await transactionCategorizer.resolveRules(
-      userId,
-      lines.map((line) => ({ description: line.description, amount: line.amountCents, type: line.type })),
-      categories,
-    );
 
     const netCents = lines.reduce((sum, line) => sum + (line.type === 'expense' ? line.amountCents : -line.amountCents), 0);
     const importedFile = await tx.importedFile.create({
@@ -308,8 +350,8 @@ export class ReconciliationService {
     const billingDate = new Date(Date.UTC(year, month - 1, 1));
 
     await tx.transaction.createMany({
-      data: lines.map((line, index) => {
-        const rule = rules.get(index);
+      data: lines.map((line) => {
+        const category = categories.get(line.line);
         return {
           userId,
           accountId,
@@ -326,8 +368,13 @@ export class ReconciliationService {
           installmentsTotal: line.installmentsTotal,
           merchantKey: merchantKey(line.description),
           importedFileId: importedFile.id,
-          ...(rule?.categoryId
-            ? { categoryId: rule.categoryId, subCategoryId: rule.subCategoryId ?? null, categorySource: 'rule' as const, categoryConfidence: 1 }
+          ...(category?.categoryId && category.source
+            ? {
+                categoryId: category.categoryId,
+                subCategoryId: category.subCategoryId ?? null,
+                categorySource: category.source,
+                categoryConfidence: category.confidence,
+              }
             : {}),
         };
       }),

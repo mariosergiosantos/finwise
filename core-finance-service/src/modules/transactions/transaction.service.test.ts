@@ -893,7 +893,26 @@ describe('TransactionService - aprendizado de categoria', () => {
       expect(learnMany).toHaveBeenCalledWith('user-1', []);
     });
 
-    it('sugestão aceita mantém origem e confiança e não aprende', async () => {
+    it('sugestão da IA aceita com confiança ≥ 80% mantém origem e vira regra', async () => {
+      await service.bulk('user-1', [{
+        ...tx, suggestedCategoryId: 'cat-alim', suggestedSubCategoryId: 'sub-mercado', categorySource: 'ai', categoryConfidence: 0.8,
+      }] as any);
+
+      expect(rows()[0]).toMatchObject({ categorySource: 'ai', categoryConfidence: 0.8 });
+      expect(learnMany).toHaveBeenCalledWith('user-1', [{
+        description: 'Mercado Luz 01/03', type: 'expense', categoryId: 'cat-alim', subCategoryId: 'sub-mercado',
+      }]);
+    });
+
+    it('sugestão vinda de regra e aceita não é reaprendida, mesmo com confiança 100%', async () => {
+      await service.bulk('user-1', [{
+        ...tx, suggestedCategoryId: 'cat-alim', suggestedSubCategoryId: 'sub-mercado', categorySource: 'rule', categoryConfidence: 1,
+      }] as any);
+
+      expect(learnMany).toHaveBeenCalledWith('user-1', []);
+    });
+
+    it('sugestão da IA aceita com confiança < 80% mantém origem e não aprende', async () => {
       await service.bulk('user-1', [{
         ...tx, suggestedCategoryId: 'cat-alim', suggestedSubCategoryId: 'sub-mercado', categorySource: 'ai', categoryConfidence: 0.55,
       }] as any);

@@ -107,6 +107,19 @@ describe('readStatement (.csv)', () => {
     expect(result.lines.map((line) => line.signedCents)).toEqual([1050, -320]);
   });
 
+  it('"PAGTO CONTA TITULOS" (boleto pago com o cartão) é cobrança e conta; só pagamento da fatura fica de fora', () => {
+    const result = readStatement(
+      csv(
+        'data,lançamento,valor\n2025-05-16,PAGTO CONTA TITULOS,195.18\n2025-05-16,JUROS PAGAMENTO CONTAS,4.67\n' +
+          '2025-04-29,PAGAMENTO EFETUADO,-7436.83\n2025-04-30,PAGTO FATURA,-10.00\n2025-05-17,PGTO RECEBIDO,-5.00\n',
+      ),
+      'f.csv',
+    );
+
+    expect(result.lines.map((line) => line.description)).toEqual(['PAGTO CONTA TITULOS', 'JUROS PAGAMENTO CONTAS']);
+    expect(result.ignored.map((line) => line.description)).toEqual(['PAGAMENTO EFETUADO', 'PAGTO FATURA', 'PGTO RECEBIDO']);
+  });
+
   it('lê parcela do fim da descrição quando não há coluna própria', () => {
     const result = readStatement(csv('Data;Descricao;Valor\n03/10/2026;SAMSUNG NO ITAU 13/21;85,80\n'), 'f.csv');
     expect(result.lines[0]).toMatchObject({ installmentNumber: 13, installmentsTotal: 21 });

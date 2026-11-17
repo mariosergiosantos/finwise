@@ -7,7 +7,7 @@ import {
   WIREMOCK_URL,
 } from './helpers/runtime';
 import { authHeader, makeUser, seedSystemCategories } from './helpers/auth';
-import { freeFeatures, proFeatures, resetWiremock, stubBillingFeatures } from './helpers/wiremock';
+import { freeFeatures, proFeatures, resetWiremock, stubAiCategorize, stubAuthConsent, stubBillingFeatures } from './helpers/wiremock';
 import { buildXlsx, excelSerial, type SheetCell } from '../helpers/xlsx-builder';
 
 let app: FastifyInstance;
@@ -73,7 +73,7 @@ async function seedCard(userId: string) {
     source: 'open_finance' as const,
     ...extra,
   });
-  return { card, bill, tx };
+  return { card, bill, tx, cats };
 }
 
 async function post(path: 'preview' | 'apply', token: string, fields: Record<string, string>, file?: { name: string; content: Buffer }) {
@@ -253,6 +253,34 @@ describe('Jornada: aplicar as correções da conciliação', () => {
     const again = await apply(user.token, { ...fields, excludeIds: JSON.stringify([extra]) }, fatura());
     expect(again.json()).toMatchObject({ added: 0, excluded: 0, skipped: { lines: [Number(SAMSUNG)], ids: [extra] } });
     expect(await prisma.transaction.count({ where: { source: 'statement' } })).toBe(1);
+  });
+
+  it('categoriza com IA as linhas inseridas (origem e confiança gravadas) quando o consentimento permite', async () => {
+    const { user, card, cats } = await setup();
+    await stubAuthConsent(WIREMOCK_URL, user.userId, true);
+    await stubAiCategorize(WIREMOCK_URL, [
+      { categoryId: cats.parentId, subCategoryId: cats.subId, categoryName: 'Alimentacao', subCategoryName: 'Restaurantes', confidence: 0.9, source: 'ai' },
+    ]);
+
+    const res = await apply(user.token, { accountId: card.id, month: '11', year: '2026', addLines: `[${SAMSUNG}]` }, fatura());
+
+    expect(res.json()).toMatchObject({ added: 1 });
+    const created = await prisma.transaction.findFirstOrThrow({ where: { source: 'statement' } });
+    expect(created).toMatchObject({ categoryId: cats.parentId, subCategoryId: cats.subId, categorySource: 'ai' });
+    expect(Number(created.categoryConfidence)).toBeCloseTo(0.9);
+  });
+
+  it('com a IA recusada nas configurações de privacidade, a linha entra sem categoria (nada vai ao provedor)', async () => {
+    const { user, card, cats } = await setup();
+    await stubAuthConsent(WIREMOCK_URL, user.userId, false);
+    await stubAiCategorize(WIREMOCK_URL, [
+      { categoryId: cats.parentId, subCategoryId: cats.subId, categoryName: 'Alimentacao', confidence: 0.9, source: 'ai' },
+    ]);
+
+    const res = await apply(user.token, { accountId: card.id, month: '11', year: '2026', addLines: `[${SAMSUNG}]` }, fatura());
+
+    expect(res.json()).toMatchObject({ added: 1 });
+    expect(await prisma.transaction.findFirstOrThrow({ where: { source: 'statement' } })).toMatchObject({ categoryId: null, categorySource: null });
   });
 
   it('desfazer: excluir o import da conciliação remove as linhas inseridas', async () => {

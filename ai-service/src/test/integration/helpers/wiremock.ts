@@ -46,7 +46,7 @@ function aiGenerateMapping(marker: string, responseJson: string) {
       headers: { 'Content-Type': 'application/json' },
       jsonBody: {
         object: 'chat.completion',
-        model: 'qwen/qwen3-8b',
+        model: 'qwen/qwen3.5-9b',
         choices: [{ index: 0, message: { role: 'assistant', content: responseJson }, finish_reason: 'stop' }],
       },
     },

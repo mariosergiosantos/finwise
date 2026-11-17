@@ -239,7 +239,9 @@ export function ReconciliationPanel() {
         <FileSpreadsheet className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         <p className="text-muted-foreground">
           Envie a fatura do cartão em <strong>Excel (.xlsx)</strong> ou CSV. O arquivo é lido aqui, sem IA, e comparado com as
-          transações do app para mostrar o que falta e o que sobra. Nada é alterado e o arquivo não é guardado.
+          transações do app para mostrar o que falta e o que sobra. Nada é alterado até você confirmar, e o arquivo não é guardado.
+          Ao aplicar, as linhas inseridas são categorizadas pelas suas regras e, se o processamento por IA estiver ativo nas suas
+          configurações de privacidade, pela IA (só a descrição e o valor dessas linhas).
         </p>
       </div>
 
@@ -420,7 +422,8 @@ export function ReconciliationPanel() {
                 <AlertDialogDescription>
                   Vão ser inseridos {linesToAdd.length} {linesToAdd.length === 1 ? "lançamento" : "lançamentos"} da fatura e
                   excluídos dos totais {idsToExclude.length} {idsToExclude.length === 1 ? "lançamento" : "lançamentos"} do app.
-                  Nenhum lançamento do banco é apagado. As inserções podem ser desfeitas excluindo o import no histórico.
+                  Nenhum lançamento do banco é apagado. As inserções podem ser desfeitas excluindo o import no histórico. As
+                  linhas inseridas serão categorizadas (regras e IA, conforme as suas configurações de privacidade).
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

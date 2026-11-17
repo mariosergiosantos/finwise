@@ -175,7 +175,7 @@ ADMIN_JWT_SECRET=<min 32 chars, diferente do JWT_SECRET>
 GEMINI_API_KEY=<key>
 # Fallback local: LM Studio (API compativel com OpenAI), so no ai-service
 LMSTUDIO_BASE_URL=http://localhost:1234/v1
-LMSTUDIO_MODEL=qwen/qwen3-8b   # ou o id de um Gemma 4 em `lms ls`
+LMSTUDIO_MODEL=qwen/qwen3.5-9b   # ou o id de um Gemma 4 em `lms ls`
 AI_PROVIDERS=gemini,lmstudio
 ```
 

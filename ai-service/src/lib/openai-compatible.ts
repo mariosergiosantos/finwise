@@ -82,6 +82,8 @@ export interface OpenAICompatibleConfig {
    *   `json_object` (o LM Studio so aceita `text` e `json_schema`).
    */
   jsonMode: 'response_format' | 'system_prompt';
+  /** Enviado como `reasoning_effort` quando definido (ex.: `none` para modelos locais que raciocinam). */
+  reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
 }
 
 export interface OpenAICompatibleClient {
@@ -114,6 +116,7 @@ export function createOpenAICompatibleClient(config: OpenAICompatibleConfig): Op
             messages: toOpenAIMessages(request.system, request.messages),
             stream: false,
             max_tokens: request.maxOutputTokens,
+            ...(config.reasoningEffort ? { reasoning_effort: config.reasoningEffort } : {}),
             ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
             ...(request.tools.length > 0
               ? {
@@ -186,6 +189,7 @@ export function createOpenAICompatibleClient(config: OpenAICompatibleConfig): Op
             messages,
             stream: false,
             ...(options?.temperature !== undefined ? { temperature: options.temperature } : {}),
+            ...(config.reasoningEffort ? { reasoning_effort: config.reasoningEffort } : {}),
             ...(wantsJson && config.jsonMode === 'response_format' ? { response_format: { type: 'json_object' } } : {}),
           }),
           signal: AbortSignal.timeout(options?.timeoutMs ?? env.AI_PROVIDER_TIMEOUT_MS),

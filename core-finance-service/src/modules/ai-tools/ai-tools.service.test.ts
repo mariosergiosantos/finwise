@@ -38,7 +38,7 @@ const row = (over: Record<string, unknown> = {}) => ({
   userId: 'me',
   type: 'expense',
   amount: '10.00',
-  billingDate: new Date('2026-11-05T00:00:00Z'),
+  transactionDate: new Date('2026-11-05T00:00:00Z'),
   merchantKey: 'mercado',
   description: 'Mercado Central',
   category: { name: 'Alimentação' },
@@ -150,7 +150,7 @@ describe('searchTransactions', () => {
         { accountId: { in: ['a1'] } },
       ]),
     );
-    expect(call.orderBy).toEqual([{ amount: 'desc' }, { billingDate: 'desc' }]);
+    expect(call.orderBy).toEqual([{ amount: 'desc' }, { transactionDate: 'desc' }]);
     expect(result.filters).toEqual({ category: ['Alimentação'], account: ['Nubank'] });
     expect(result.warnings).toEqual([]);
     expect(result.truncated).toBe(false);
@@ -168,7 +168,7 @@ describe('searchTransactions', () => {
     expect(result.warnings[0]).toContain('Categoria "xyz" não encontrada');
     expect(result.warnings[1]).toContain('Conta "foo" não encontrada');
     expect(db.category.findMany.mock.calls[0][0].where).toEqual({ OR: [{ isSystem: true }, { userId: { in: ['me', 'partner', 'kid'] } }] });
-    expect(db.transaction.findMany.mock.calls[0][0].orderBy).toEqual([{ amount: 'asc' }, { billingDate: 'desc' }]);
+    expect(db.transaction.findMany.mock.calls[0][0].orderBy).toEqual([{ amount: 'asc' }, { transactionDate: 'desc' }]);
     // contas seguem o filtro de compartilhamento da visão familiar
     expect(db.account.findMany.mock.calls[0][0].where).toEqual({
       OR: [{ userId: 'me' }, { userId: { in: ['partner', 'kid'] }, sharedWithFamily: true }],
@@ -252,10 +252,10 @@ describe('aggregateTransactions', () => {
   it('agrupa por mês em ordem cronológica, sem topN nem comparação por grupo', async () => {
     db.transaction.findMany
       .mockResolvedValueOnce([
-        row({ billingDate: new Date('2026-11-02T00:00:00Z'), amount: '20' }),
-        row({ billingDate: new Date('2026-09-02T00:00:00Z'), amount: '10' }),
+        row({ transactionDate: new Date('2026-11-02T00:00:00Z'), amount: '20' }),
+        row({ transactionDate: new Date('2026-09-02T00:00:00Z'), amount: '10' }),
       ])
-      .mockResolvedValueOnce([row({ billingDate: new Date('2026-06-02T00:00:00Z'), amount: '5' })]);
+      .mockResolvedValueOnce([row({ transactionDate: new Date('2026-06-02T00:00:00Z'), amount: '5' })]);
 
     const result = await service.aggregateTransactions(self, aggregateArgs({ groupBy: 'month', period: 'last_3_months', topN: 1, compareWithPreviousPeriod: true }));
 

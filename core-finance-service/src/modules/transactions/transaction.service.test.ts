@@ -15,6 +15,7 @@ jest.mock('../../lib/prisma', () => ({
       update: jest.fn(),
     },
     goalContribution: { deleteMany: jest.fn() },
+    creditCardBill: { findMany: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
@@ -123,11 +124,11 @@ describe('TransactionService.exportRows', () => {
       type: 'expense',
       description: { contains: 'mercado', mode: 'insensitive' },
     });
-    expect(call.where.billingDate.gte).toEqual(new Date(Date.UTC(2026, 4, 1)));
+    expect(call.where.transactionDate.gte).toEqual(new Date(Date.UTC(2026, 4, 1)));
     expect(call.skip).toBeUndefined();
     expect(call.take).toBe(EXPORT_TRANSACTION_LIMIT + 1);
     expect(truncated).toBe(false);
-    expect(call.orderBy).toEqual([{ billingDate: 'desc' }, { createdAt: 'desc' }]);
+    expect(call.orderBy).toEqual([{ transactionDate: 'desc' }, { createdAt: 'desc' }]);
     expect(rows).toEqual([{ description: 'Mercado', amount: 50.5, type: 'expense' }]);
   });
 
@@ -181,10 +182,35 @@ describe('TransactionService.list', () => {
       type: 'expense',
       description: { contains: 'mercado', mode: 'insensitive' },
     });
-    expect(where.billingDate.gte).toEqual(new Date(Date.UTC(2026, 4, 1)));
+    expect(where.transactionDate.gte).toEqual(new Date(Date.UTC(2026, 4, 1)));
     expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].skip).toBe(10);
     expect(result.data[0]).toMatchObject({ amount: 50.5 });
     expect(result.meta).toEqual({ page: 2, limit: 10, total: 1 });
+  });
+
+  it('na visão por fatura, o mês é o da fatura vinculada (vencimento) e não o da compra', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+
+    await service.list('user-1', { page: 1, limit: 20, month: 10, year: 2026, view: 'invoice' } as any);
+
+    const where = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where;
+    const range = { gte: new Date(Date.UTC(2026, 9, 1)), lte: new Date(Date.UTC(2026, 9, 31, 23, 59, 59, 999)) };
+    // Com fatura vinculada vale o vencimento dela; sem fatura, o mes de cobranca informado.
+    expect(where.AND).toEqual([{ OR: [{ bill: { dueDate: range } }, { billId: null, billingDate: range }] }]);
+    expect(where.transactionDate).toBeUndefined();
+  });
+
+  it('na visão por fatura preserva o OR do escopo familiar (a fatura entra por AND)', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+    const scope = { mode: 'family', requesterId: 'user-1', includeOwn: true, sharedOwnerIds: ['user-2'] } as any;
+
+    await service.list(scope, { page: 1, limit: 20, month: 10, year: 2026, view: 'invoice' } as any);
+
+    const where = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where;
+    expect(where.OR).toHaveLength(2);
+    expect(where.AND).toHaveLength(1);
   });
 
   it('aplica filtro só por ano quando mês ausente', async () => {
@@ -194,15 +220,15 @@ describe('TransactionService.list', () => {
     await service.list('user-1', { page: 1, limit: 20, year: 2026 } as any);
 
     const where = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where;
-    expect(where.billingDate.gte).toEqual(new Date(Date.UTC(2026, 0, 1)));
-    expect(where.billingDate.lte).toEqual(new Date(Date.UTC(2026, 11, 31, 23, 59, 59, 999)));
+    expect(where.transactionDate.gte).toEqual(new Date(Date.UTC(2026, 0, 1)));
+    expect(where.transactionDate.lte).toEqual(new Date(Date.UTC(2026, 11, 31, 23, 59, 59, 999)));
   });
 
-  it('não aplica billingDate quando sem ano', async () => {
+  it('não aplica filtro de data quando sem ano', async () => {
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
     await service.list('user-1', { page: 1, limit: 20 } as any);
-    expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where.billingDate).toBeUndefined();
+    expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where.transactionDate).toBeUndefined();
   });
 
   it('aplica filtro por account_id e inclui account', async () => {
@@ -304,11 +330,78 @@ describe('TransactionService.summary', () => {
     expect(result.categoryBreakdown[1]).toEqual({ name: 'Outros', total: 40 });
   });
 
+  it('na visão por fatura devolve o total da fatura: despesas menos créditos e estornos', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+      { amount: '15747.71', type: 'expense', category: null },
+      { amount: '5454.10', type: 'income', category: null },
+    ]);
+    const result = await service.summary('user-1', { year: 2026, month: 10, view: 'invoice' } as any);
+    const where = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where;
+    expect(where.AND).toHaveLength(1);
+    expect(result.invoiceTotal).toBe(10293.61);
+  });
+
+  describe('total do banco na visão por fatura (com um cartão e um mês)', () => {
+    const rows = [
+      { amount: '3968.73', type: 'expense', category: null },
+      { amount: '101.00', type: 'income', category: null },
+    ];
+    const filters = { year: 2026, month: 9, account_id: 'card-1', view: 'invoice' } as any;
+
+    beforeEach(() => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue(rows);
+      (prisma.creditCardBill.findMany as jest.Mock).mockReset();
+    });
+
+    it('devolve o total do banco e a diferença quando as transações não fecham a fatura', async () => {
+      (prisma.creditCardBill.findMany as jest.Mock).mockResolvedValue([{ totalAmount: '5058.50' }]);
+
+      const result = await service.summary('user-1', filters);
+
+      expect(result).toMatchObject({ invoiceTotal: 3867.73, invoiceBankTotal: 5058.5, invoiceDifference: 1190.77 });
+      const query = (prisma.creditCardBill.findMany as jest.Mock).mock.calls[0][0];
+      // Vencimento no mês escolhido e só contas visíveis para quem consulta.
+      expect(query.where).toMatchObject({ accountId: 'card-1', account: { userId: 'user-1' } });
+      expect(query.where.dueDate.gte).toEqual(new Date(Date.UTC(2026, 8, 1)));
+    });
+
+    it('não devolve diferença quando as transações fecham a fatura (centavos)', async () => {
+      (prisma.creditCardBill.findMany as jest.Mock).mockResolvedValue([{ totalAmount: '3867.73' }]);
+
+      const result = await service.summary('user-1', filters);
+
+      expect(result).toMatchObject({ invoiceTotal: 3867.73, invoiceBankTotal: 3867.73 });
+      expect(result).not.toHaveProperty('invoiceDifference');
+    });
+
+    it('sem fatura registrada para o mês, só devolve o total pelas transações', async () => {
+      (prisma.creditCardBill.findMany as jest.Mock).mockResolvedValue([]);
+
+      const result = await service.summary('user-1', filters);
+
+      expect(result).toEqual(expect.objectContaining({ invoiceTotal: 3867.73 }));
+      expect(result).not.toHaveProperty('invoiceBankTotal');
+    });
+
+    it('sem cartão ou sem mês escolhido, nem consulta as faturas', async () => {
+      await service.summary('user-1', { year: 2026, month: 9, view: 'invoice' } as any);
+      await service.summary('user-1', { year: 2026, account_id: 'card-1', view: 'invoice' } as any);
+
+      expect(prisma.creditCardBill.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  it('na visão padrão não devolve invoiceTotal', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    const result = await service.summary('user-1', { year: 2026, month: 10 } as any);
+    expect(result).not.toHaveProperty('invoiceTotal');
+  });
+
   it('aplica filtro só por ano', async () => {
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
     await service.summary('user-1', { year: 2026 } as any);
     const where = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where;
-    expect(where.billingDate.gte).toEqual(new Date(Date.UTC(2026, 0, 1)));
+    expect(where.transactionDate.gte).toEqual(new Date(Date.UTC(2026, 0, 1)));
   });
 });
 
@@ -389,11 +482,12 @@ describe('TransactionService.create', () => {
   it('checa orçamento estourado antes de persistir a transação', async () => {
     getFeatureLimit.mockResolvedValue(null);
     (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1', amount: '50', transactionDate: new Date() });
-    await service.create('user-1', { ...body, categoryId: 'cat-alim', subCategoryId: 'sub-mercado', billingDate: '2026-05-15' } as any);
+    await service.create('user-1', { ...body, categoryId: 'cat-alim', subCategoryId: 'sub-mercado', billingDate: '2026-06-01' } as any);
 
+    // O orcamento e do mes da compra (10/05), mesmo com a fatura so em junho.
     expect(mockCheckCreate).toHaveBeenCalledWith('user-1', {
       categoryId: 'cat-alim',
-      billingDate: new Date('2026-05-15'),
+      transactionDate: new Date('2026-05-10'),
       amount: 50,
       type: 'expense',
     });
@@ -496,7 +590,8 @@ describe('TransactionService.update', () => {
     (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({
       id: 't1',
       categoryId: 'cat-outros',
-      billingDate: new Date('2026-05-01'),
+      transactionDate: new Date('2026-05-01'),
+      billingDate: new Date('2026-06-01'),
       amount: '30',
       type: 'expense',
     });
@@ -506,7 +601,7 @@ describe('TransactionService.update', () => {
 
     expect(mockCheckUpdate).toHaveBeenCalledWith(
       'user-1',
-      { categoryId: 'cat-alim', billingDate: new Date('2026-05-01'), amount: 80, type: 'expense' },
+      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-01'), amount: 80, type: 'expense' },
       't1',
     );
   });
@@ -515,7 +610,8 @@ describe('TransactionService.update', () => {
     (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({
       id: 't1',
       categoryId: 'cat-outros',
-      billingDate: new Date('2026-05-01'),
+      transactionDate: new Date('2026-05-01'),
+      billingDate: new Date('2026-06-01'),
       amount: '30',
       type: 'expense',
     });
@@ -525,7 +621,7 @@ describe('TransactionService.update', () => {
 
     expect(mockCheckUpdate).toHaveBeenCalledWith(
       'user-1',
-      { categoryId: 'cat-outros', billingDate: new Date('2026-05-01'), amount: 30, type: 'expense' },
+      { categoryId: 'cat-outros', transactionDate: new Date('2026-05-01'), amount: 30, type: 'expense' },
       't1',
     );
   });
@@ -797,7 +893,26 @@ describe('TransactionService - aprendizado de categoria', () => {
       expect(learnMany).toHaveBeenCalledWith('user-1', []);
     });
 
-    it('sugestão aceita mantém origem e confiança e não aprende', async () => {
+    it('sugestão da IA aceita com confiança ≥ 80% mantém origem e vira regra', async () => {
+      await service.bulk('user-1', [{
+        ...tx, suggestedCategoryId: 'cat-alim', suggestedSubCategoryId: 'sub-mercado', categorySource: 'ai', categoryConfidence: 0.8,
+      }] as any);
+
+      expect(rows()[0]).toMatchObject({ categorySource: 'ai', categoryConfidence: 0.8 });
+      expect(learnMany).toHaveBeenCalledWith('user-1', [{
+        description: 'Mercado Luz 01/03', type: 'expense', categoryId: 'cat-alim', subCategoryId: 'sub-mercado',
+      }]);
+    });
+
+    it('sugestão vinda de regra e aceita não é reaprendida, mesmo com confiança 100%', async () => {
+      await service.bulk('user-1', [{
+        ...tx, suggestedCategoryId: 'cat-alim', suggestedSubCategoryId: 'sub-mercado', categorySource: 'rule', categoryConfidence: 1,
+      }] as any);
+
+      expect(learnMany).toHaveBeenCalledWith('user-1', []);
+    });
+
+    it('sugestão da IA aceita com confiança < 80% mantém origem e não aprende', async () => {
       await service.bulk('user-1', [{
         ...tx, suggestedCategoryId: 'cat-alim', suggestedSubCategoryId: 'sub-mercado', categorySource: 'ai', categoryConfidence: 0.55,
       }] as any);

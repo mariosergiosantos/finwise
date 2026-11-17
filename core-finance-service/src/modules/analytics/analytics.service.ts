@@ -57,7 +57,7 @@ export class AnalyticsService {
       where: {
         ...transactionScopeWhere(scope),
         ...COUNTED_IN_TOTALS,
-        billingDate: { gte: startDate, lte: endDate },
+        transactionDate: { gte: startDate, lte: endDate },
       },
       select: {
         id: true,
@@ -194,7 +194,7 @@ export class AnalyticsService {
         ...transactionScopeWhere(scope),
         ...COUNTED_IN_TOTALS,
         type: 'expense',
-        billingDate: { gte: startDate, lte: endDate },
+        transactionDate: { gte: startDate, lte: endDate },
       },
       select: { amount: true, category: { select: { name: true } } },
     });
@@ -230,7 +230,7 @@ export class AnalyticsService {
         ...transactionScopeWhere(asScope(userIdOrScope)),
         ...COUNTED_IN_TOTALS,
         type: 'expense',
-        billingDate: { gte: startDate, lte: endDate },
+        transactionDate: { gte: startDate, lte: endDate },
       },
       select: { amount: true, category: { select: { name: true } } },
     });
@@ -263,7 +263,7 @@ export class AnalyticsService {
         where: {
           ...scopeWhere,
           ...COUNTED_IN_TOTALS,
-          billingDate: { gte: startDate, lte: endDate },
+          transactionDate: { gte: startDate, lte: endDate },
         },
         select: { amount: true, type: true },
       });
@@ -330,7 +330,7 @@ export class AnalyticsService {
 
     const [periodTransactions, rawBudgets, saasAnalysis] = await Promise.all([
       prisma.transaction.findMany({
-        where: { ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS, billingDate: { gte: startDate, lte: endDate } },
+        where: { ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS, transactionDate: { gte: startDate, lte: endDate } },
         select: {
           amount: true,
           type: true,

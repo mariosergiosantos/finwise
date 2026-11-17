@@ -115,6 +115,28 @@ describe('isExcludedFromTotals', () => {
     expect(isExcludedFromTotals({ ...baseTransaction, category: 'Pagamento com cartão de crédito' })).toBe(true);
   });
 
+  it('exclui o pagamento da fatura debitado da conta ("Pagamento via conta"), que chega como credito OUTROS', () => {
+    const payment = {
+      ...baseTransaction,
+      type: 'CREDIT' as const,
+      description: 'PAGAMENTO COM SALDO',
+      category: 'Transfers',
+      categoryId: '05000000',
+      operationType: 'OUTROS',
+      operationTypeAdditionalInfo: 'Pagamento via conta',
+    };
+    expect(isExcludedFromTotals(payment)).toBe(true);
+    // So pela descricao (o banco nem sempre manda o detalhe da operacao).
+    expect(isExcludedFromTotals({ ...payment, operationTypeAdditionalInfo: null })).toBe(true);
+  });
+
+  it('nao confunde uma compra (debito) com o pagamento da fatura nem exclui estornos comuns', () => {
+    expect(isExcludedFromTotals({ ...baseTransaction, type: 'DEBIT', description: 'PAGAMENTO COM SALDO' })).toBe(false);
+    expect(
+      isExcludedFromTotals({ ...baseTransaction, type: 'CREDIT', description: 'CREDITO AMAZONMKTPLC*Am', operationType: 'OUTROS' }),
+    ).toBe(false);
+  });
+
   it('exclui transferencia entre contas da mesma pessoa', () => {
     expect(isExcludedFromTotals({ ...baseTransaction, categoryId: '04010000' })).toBe(true);
   });

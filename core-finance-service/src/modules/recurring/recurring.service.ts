@@ -208,7 +208,7 @@ export class RecurringService {
     try {
       await this.budgetAlerts.checkCreate(rule.userId, {
         categoryId: rule.categoryId,
-        billingDate: date,
+        transactionDate: date,
         amount: Number(rule.amount),
         type: rule.type,
       });

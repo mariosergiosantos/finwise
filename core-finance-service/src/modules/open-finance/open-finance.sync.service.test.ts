@@ -372,6 +372,135 @@ describe('upsertTransactions', () => {
   });
 });
 
+/** Linha gravada pela conciliacao com a fatura (source = statement), ainda sem id do banco. */
+function statementRowOf(over: Record<string, unknown> = {}) {
+  return {
+    id: 'stmt-1',
+    source: 'statement',
+    description: 'Padaria Central Sao Paulo Bra',
+    amount: '75.00',
+    type: 'expense',
+    transactionDate: new Date('2026-10-10T00:00:00.000Z'),
+    installmentNumber: null,
+    installmentsTotal: null,
+    externalId: null,
+    externalProviderId: null,
+    fingerprint: null,
+    categoryId: 'alimentacao',
+    categoryLockedAt: null,
+    importedFileId: 'import-1',
+    ...over,
+  };
+}
+
+/** Linha que chega do banco (Pluggy), opcionalmente com parcela [n, total]. */
+function incomingTx(over: Partial<PluggyTransaction> & { installment?: [number, number] } = {}): PluggyTransaction {
+  const { installment, ...rest } = over;
+  return {
+    ...pluggyTx({ description: 'PADARIA CENTRAL SAO PAULO', ...rest }),
+    ...(installment ? { creditCardMetadata: { installmentNumber: installment[0], totalInstallments: installment[1] } } : {}),
+  };
+}
+
+describe('upsertTransactions — adota linhas inseridas pela conciliação da fatura', () => {
+  const account = { id: 'acc-1', userId: USER_ID };
+
+  const statementRow = statementRowOf;
+  const incoming = incomingTx;
+
+  it('atualiza a linha da conciliação (passa a ser do banco, sai do import) em vez de criar duplicata', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockImplementation(async ({ where }) => (where.source === 'statement' ? [statementRow()] : []));
+
+    await service.upsertTransactions(account, [incoming()], { firstSync: false });
+
+    expect(db.transaction.create).not.toHaveBeenCalled();
+    expect(db.transaction.update).toHaveBeenCalledTimes(1);
+    expect(db.transaction.update).toHaveBeenCalledWith({
+      where: { id: 'stmt-1' },
+      data: expect.objectContaining({ source: 'open_finance', externalId: 'tx-1', externalProviderId: 'prov-1', importedFileId: null }),
+    });
+  });
+
+  it('adota parcela pela identidade (n/total) mesmo com a data da compra original', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockImplementation(async ({ where }) =>
+      where.source === 'statement'
+        ? [statementRow({ description: 'Samsung No Itau Sao Paulo Bra', amount: '213.80', installmentNumber: 15, installmentsTotal: 21, transactionDate: new Date('2025-08-17T00:00:00.000Z') })]
+        : [],
+    );
+    const parcela = {
+      ...incoming({ description: 'SAMSUNG NO ITAU   15/21', amount: 213.8, date: '2026-10-24T03:00:00.000Z' }),
+      creditCardMetadata: { installmentNumber: 15, totalInstallments: 21 },
+    };
+
+    await service.upsertTransactions(account, [parcela], { firstSync: false });
+
+    expect(db.transaction.create).not.toHaveBeenCalled();
+    expect(db.transaction.update).toHaveBeenCalledWith({ where: { id: 'stmt-1' }, data: expect.objectContaining({ importedFileId: null, installmentNumber: 15 }) });
+  });
+
+  it.each([
+    ['valor diferente', statementRowOf({ amount: '99.00' }), incomingTx()],
+    ['parcela diferente do mesmo contrato', statementRowOf({ installmentNumber: 2, installmentsTotal: 3 }), incomingTx({ installment: [1, 3] })],
+    ['estabelecimento diferente', statementRowOf({ description: 'Posto Nossa Senhora' }), incomingTx()],
+    ['data distante sem parcela', statementRowOf({ transactionDate: new Date('2026-09-01T00:00:00.000Z') }), incomingTx()],
+  ])('não adota quando não é a mesma compra (%s) e cria a linha', async (_nome, row, tx) => {
+    const { service } = buildService();
+    db.transaction.findMany.mockImplementation(async ({ where }) => (where.source === 'statement' ? [row] : []));
+
+    await service.upsertTransactions(account, [tx], { firstSync: false });
+
+    expect(db.transaction.update).not.toHaveBeenCalled();
+    expect(db.transaction.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('cada linha da conciliação é adotada uma vez só: a segunda compra idêntica vira linha nova', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockImplementation(async ({ where }) => (where.source === 'statement' ? [statementRow()] : []));
+
+    await service.upsertTransactions(
+      account,
+      [incoming({ id: 'tx-a', providerId: 'prov-a' }), incoming({ id: 'tx-b', providerId: 'prov-b' })],
+      { firstSync: false },
+    );
+
+    expect(db.transaction.update).toHaveBeenCalledTimes(1);
+    expect(db.transaction.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('só consulta as linhas da conciliação quando alguma linha do banco ficou sem par', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockResolvedValue([
+      { id: 'local-1', source: 'open_finance', externalId: 'tx-1', externalProviderId: 'prov-1', fingerprint: 'f', categoryId: 'alimentacao' },
+    ]);
+
+    await service.upsertTransactions(account, [pluggyTx()], { firstSync: false });
+
+    expect(db.transaction.findMany).toHaveBeenCalledTimes(1);
+    expect(db.transaction.findMany.mock.calls[0][0].where.source).toBeUndefined();
+  });
+
+  it('sem linhas da conciliação na conta, cria normalmente (uma consulta só, mesmo com várias linhas novas)', async () => {
+    const { service } = buildService();
+
+    await service.upsertTransactions(account, [pluggyTx({ id: 'a', providerId: 'pa' }), pluggyTx({ id: 'b', providerId: 'pb' })], { firstSync: true });
+
+    expect(db.transaction.create).toHaveBeenCalledTimes(2);
+    const lookups = db.transaction.findMany.mock.calls.filter(([args]) => args.where.source === 'statement');
+    expect(lookups).toHaveLength(1);
+  });
+
+  it('linha adotada não dispara alerta de orçamento (não é despesa nova)', async () => {
+    const { service, deps } = buildService();
+    db.transaction.findMany.mockImplementation(async ({ where }) => (where.source === 'statement' ? [statementRow()] : []));
+
+    await service.upsertTransactions(account, [incoming()], { firstSync: false });
+
+    expect(deps.budgetAlerts.checkBulk).not.toHaveBeenCalled();
+  });
+});
+
 describe('removeTransactions', () => {
   it('guarda tombstone com a categoria e apaga as linhas', async () => {
     const { service } = buildService();

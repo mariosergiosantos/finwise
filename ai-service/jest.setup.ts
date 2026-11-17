@@ -16,5 +16,5 @@ process.env.BILLING_SERVICE_URL ??= 'http://localhost:3003';
 process.env.CORE_FINANCE_SERVICE_URL ??= 'http://localhost:3002';
 process.env.GEMINI_API_KEY ??= 'dummykeyfortests';
 process.env.LMSTUDIO_BASE_URL ??= 'http://localhost:1234/v1';
-process.env.LMSTUDIO_MODEL ??= 'qwen/qwen3-8b';
+process.env.LMSTUDIO_MODEL ??= 'qwen/qwen3.5-9b';
 process.env.AI_PROVIDERS ??= 'gemini,lmstudio';

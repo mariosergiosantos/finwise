@@ -23,6 +23,8 @@ import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUplo
 import { needsReview } from "@/hooks/useTransactions";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ReconciliationPanel } from "@/components/reconciliation/ReconciliationPanel";
 import { History, Landmark, Calendar } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { format } from "date-fns";
@@ -51,6 +53,19 @@ function referenceYears(now = new Date()): number[] {
   return [year - 2, year - 1, year];
 }
 
+const isPayment = (tx: ReviewItem) => {
+  const desc = tx.description.toLowerCase();
+  return desc.includes('pagamento') || desc.includes('pagto') || tx.category === 'Pagamento';
+};
+
+/** Total da fatura: despesas menos estornos, sem as linhas de pagamento (valores positivos no estado). */
+const invoiceTotal = (items: ReviewItem[]) =>
+  items.filter(tx => !isPayment(tx)).reduce((sum, tx) => {
+    if (tx.type === 'expense') return sum + tx.amount;
+    if (tx.type === 'income') return sum - tx.amount;
+    return sum;
+  }, 0);
+
 export default function ImportInbox() {
   const { user } = useAuth();
   const formatCurrency = useFormatCurrency();
@@ -62,6 +77,8 @@ export default function ImportInbox() {
   const deleteFile = useDeleteImportedFile();
   const { upload, isUploading, parsedTransactions, fileName, error, reset: resetUpload } = useInvoiceUpload();
 
+  // "Conciliar" compara a fatura em arquivo com o que já está no app (sem importar nada).
+  const [mode, setMode] = useState<'import' | 'reconcile'>('import');
   const [isDragging, setIsDragging] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const selectedAccount = accounts.find(a => a.id === selectedAccountId);
@@ -132,17 +149,8 @@ export default function ImportInbox() {
       // Subtract "Extornos" (positive amounts) from the total expenses (negative amounts)
       // Note: in our state, all amounts are positive, type distinguishes them.
 
-      const isPayment = (tx: ReviewItem) => {
-        const desc = tx.description.toLowerCase();
-        return desc.includes('pagamento') || desc.includes('pagto') || tx.category === 'Pagamento';
-      };
-
       const validTxs = reviewing.filter(tx => !isPayment(tx));
-      const totalAmount = validTxs.reduce((sum, tx) => {
-        if (tx.type === 'expense') return sum + tx.amount;
-        if (tx.type === 'income') return sum - tx.amount; // Refund abating the invoice
-        return sum;
-      }, 0);
+      const totalAmount = invoiceTotal(reviewing);
 
       // 1. Create entry in imported_files history
       const fileResponse = await createImportedFile.mutateAsync({
@@ -235,6 +243,17 @@ export default function ImportInbox() {
     <AppLayout title="Importar Fatura" subtitle="Análise inteligente e categorização automática">
       <div className="space-y-6">
 
+        <Tabs value={mode} onValueChange={(value) => setMode(value as 'import' | 'reconcile')}>
+          <TabsList>
+            <TabsTrigger value="import">Importar</TabsTrigger>
+            <TabsTrigger value="reconcile">Conciliar</TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        {mode === 'reconcile' ? (
+          <ReconciliationPanel />
+        ) : (
+        <>
         {/* ── Aviso de privacidade (LGPD) ───────────────────────────────── */}
         <div
           role="note"
@@ -271,6 +290,13 @@ export default function ImportInbox() {
                   </SelectContent>
                 </Select>
               </div>
+
+              {selectedAccount?.source === 'open_finance' && (
+                <p role="alert" className="md:col-span-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px]">
+                  Esta conta já recebe os lançamentos direto do banco. Importar a fatura por arquivo pode duplicar transações.
+                  Para corrigir diferenças, use <button type="button" className="font-medium underline" onClick={() => setMode('reconcile')}>Conciliar</button>.
+                </p>
+              )}
 
               <div className="space-y-2">
                 <Label className="text-xs text-muted-foreground flex items-center gap-1.5">
@@ -531,7 +557,7 @@ export default function ImportInbox() {
                   <div>
                     <CardTitle>Revisão de transações</CardTitle>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {reviewing.length} transações identificadas — confirme ou ajuste a categoria
+                      {reviewing.length} transações identificadas · total {formatCurrency(invoiceTotal(reviewing))} — confirme ou ajuste a categoria
                     </p>
                   </div>
                 </div>
@@ -663,6 +689,8 @@ export default function ImportInbox() {
               </Button>
             </CardContent>
           </Card>
+        )}
+        </>
         )}
 
       </div>

@@ -93,7 +93,7 @@ interface AggregateRow {
   userId: string;
   type: 'income' | 'expense';
   amount: unknown;
-  billingDate: Date;
+  transactionDate: Date;
   merchantKey: string | null;
   description: string;
   category: { name: string } | null;
@@ -156,7 +156,7 @@ export class AiToolsService {
     return resolved;
   }
 
-  /** Mesmo criterio dos totais do app: fora transferencias e pagamentos de fatura; data de cobranca. */
+  /** Mesmo criterio dos totais do app: fora transferencias e pagamentos de fatura; data da compra (ou da parcela). */
   private buildWhere(
     scope: DataScope,
     period: ResolvedPeriod,
@@ -166,7 +166,7 @@ export class AiToolsService {
     const and: Prisma.TransactionWhereInput[] = [
       transactionScopeWhere(scope),
       COUNTED_IN_TOTALS,
-      { billingDate: { gte: period.from, lte: period.to } },
+      { transactionDate: { gte: period.from, lte: period.to } },
     ];
 
     if (args.type) and.push({ type: args.type });
@@ -201,10 +201,10 @@ export class AiToolsService {
 
     const orderBy: Prisma.TransactionOrderByWithRelationInput[] =
       args.sortBy === 'amount_desc'
-        ? [{ amount: 'desc' }, { billingDate: 'desc' }]
+        ? [{ amount: 'desc' }, { transactionDate: 'desc' }]
         : args.sortBy === 'amount_asc'
-          ? [{ amount: 'asc' }, { billingDate: 'desc' }]
-          : [{ billingDate: 'desc' }, { createdAt: 'desc' }];
+          ? [{ amount: 'asc' }, { transactionDate: 'desc' }]
+          : [{ transactionDate: 'desc' }, { createdAt: 'desc' }];
 
     const [rows, grouped] = await Promise.all([
       prisma.transaction.findMany({
@@ -267,7 +267,7 @@ export class AiToolsService {
       case 'account':
         return row.account?.name ?? 'Sem conta';
       case 'month':
-        return row.billingDate.toISOString().slice(0, 7);
+        return row.transactionDate.toISOString().slice(0, 7);
       case 'merchant':
         return aiText(row.merchantKey ?? row.description, 40) || 'Sem descrição';
       case 'owner':
@@ -283,7 +283,7 @@ export class AiToolsService {
         userId: true,
         type: true,
         amount: true,
-        billingDate: true,
+        transactionDate: true,
         merchantKey: true,
         description: true,
         category: { select: { name: true } },
@@ -602,7 +602,7 @@ export class AiToolsService {
               COUNTED_IN_TOTALS,
               { type: 'expense' },
               { accountId: { in: selected.map((card) => card.id) } },
-              { billingDate: { gte: monthPeriod.from, lte: monthPeriod.to } },
+              { transactionDate: { gte: monthPeriod.from, lte: monthPeriod.to } },
             ],
           },
           _sum: { amount: true },

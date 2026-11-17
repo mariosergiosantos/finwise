@@ -17,6 +17,7 @@ import type {
 import { hasRoomForConnection, type AllowanceGate } from './open-finance.allowance';
 import { MEUPLUGGY_CONNECTOR_ID, resolveBankFromAccounts, type ResolvedBank } from './open-finance.banks';
 import { institutionStyleFrom, mapAccount, mapTransaction, toCalendarDate, type MappedTransaction } from './open-finance.mappers';
+import { isConfidentMatch } from '../reconciliation/statement-matcher';
 import { resolvePluggyCategory } from './pluggy-category-map';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -85,7 +86,7 @@ export type SyncDeps = {
   budgetAlerts: {
     checkBulk(
       userId: string,
-      rows: Array<{ categoryId: string | null; billingDate: Date; amount: number; type: string }>,
+      rows: Array<{ categoryId: string | null; transactionDate: Date; amount: number; type: string }>,
     ): Promise<void>;
   };
   notify(userId: string, event: NotifyUserEvent): Promise<void>;
@@ -246,15 +247,24 @@ export class OpenFinanceSyncService {
       aiCategories,
     );
     const created: CreatedRow[] = [];
+    // Linhas inseridas pela conciliacao com a fatura: carregadas so se alguma linha do banco ficar sem par.
+    let statementRows: ExistingRow[] | undefined;
 
     for (const [index, row] of mapped.entries()) {
-      const match = this.findMatch(existing, row.mapped, claimed);
+      let match = this.findMatch(existing, row.mapped, claimed);
+      let adopted = false;
+      if (!match) {
+        statementRows ??= await this.findStatementRows(account.id);
+        match = this.findStatementRow(statementRows, row.mapped, claimed);
+        adopted = match !== undefined;
+      }
       const billId = options.billIds?.get(row.source.creditCardMetadata?.billId ?? '');
       const known = this.knownCategory(rules.get(index), row.source, categories);
 
       if (match) {
         claimed.add(match.id);
-        await this.updateExisting(match, row.mapped, billId, known);
+        // A linha adotada passa a ser do banco: sai do import da conciliacao (excluir o import nao pode apagar dado do banco).
+        await this.updateExisting(match, row.mapped, billId, known, adopted ? { importedFileId: null } : {});
       } else {
         created.push(await this.createNew(account, row.mapped, billId, known, row.source, options.firstSync));
       }
@@ -401,6 +411,41 @@ export class OpenFinanceSyncService {
     });
   }
 
+  private async findStatementRows(accountId: string): Promise<ExistingRow[]> {
+    const rows = await prisma.transaction.findMany({ where: { accountId, source: 'statement' } });
+    return rows.filter((row) => row.source === 'statement');
+  }
+
+  /**
+   * Linha que a conciliacao inseriu e que agora chegou do banco: mesmo valor, parcela igual (ou data a ate 3 dias) e
+   * estabelecimento parecido. Adota a existente em vez de criar a duplicata.
+   */
+  private findStatementRow(rows: ExistingRow[], mapped: MappedTransaction, claimed: Set<string>): ExistingRow | undefined {
+    if (rows.length === 0) return undefined;
+
+    const incoming = {
+      date: mapped.transactionDate.toISOString().slice(0, 10),
+      description: mapped.description,
+      amountCents: Math.round(mapped.amount * 100),
+      type: mapped.type === 'income' ? ('income' as const) : ('expense' as const),
+      installmentNumber: mapped.installmentNumber,
+      installmentsTotal: mapped.installmentsTotal,
+    };
+
+    return rows.find(
+      (candidate) =>
+        !claimed.has(candidate.id) &&
+        isConfidentMatch(incoming, {
+          date: candidate.transactionDate.toISOString().slice(0, 10),
+          description: candidate.description,
+          amountCents: Math.round(Number(candidate.amount) * 100),
+          type: candidate.type === 'income' ? 'income' : 'expense',
+          installmentNumber: candidate.installmentNumber,
+          installmentsTotal: candidate.installmentsTotal,
+        }),
+    );
+  }
+
   /** Ordem: id da Pluggy, id da instituicao e, sem ele, os atributos da transacao. */
   private findMatch(existing: ExistingRow[], row: MappedTransaction, claimed: Set<string>): ExistingRow | undefined {
     const free = existing.filter((candidate) => !claimed.has(candidate.id));
@@ -435,6 +480,7 @@ export class OpenFinanceSyncService {
     row: MappedTransaction,
     billId: string | undefined,
     known: KnownCategory | null,
+    extra: { importedFileId?: null } = {},
   ): Promise<void> {
     // excludedFromTotals so e definido na criacao: depois disso a palavra e do usuario.
     const { excludedFromTotals: _excluded, ...fields } = row;
@@ -442,7 +488,7 @@ export class OpenFinanceSyncService {
 
     await prisma.transaction.update({
       where: { id: match.id },
-      data: { ...fields, merchantKey: merchantKey(row.description), ...(billId ? { billId } : {}), ...(category ?? {}) },
+      data: { ...fields, merchantKey: merchantKey(row.description), ...(billId ? { billId } : {}), ...(category ?? {}), ...extra },
     });
   }
 
@@ -528,7 +574,7 @@ export class OpenFinanceSyncService {
       .filter(({ mapped }) => !mapped.excludedFromTotals)
       .map(({ mapped, categoryId }) => ({
         categoryId,
-        billingDate: mapped.billingDate,
+        transactionDate: mapped.transactionDate,
         amount: mapped.amount,
         type: mapped.type,
       }));

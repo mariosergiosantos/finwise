@@ -179,8 +179,9 @@ export const api = {
   /** GET que devolve um arquivo (CSV etc.) em vez de JSON, com a mesma renovação de token. */
   download: (path: string, options?: RequestInit) =>
     request<DownloadedFile>(path, { ...options, method: 'GET' }, undefined, false, 'blob'),
-  upload: async <T>(path: string, file: File): Promise<T> => {
+  upload: async <T>(path: string, file: File, fields: Record<string, string> = {}): Promise<T> => {
     const formData = new FormData();
+    for (const [name, value] of Object.entries(fields)) formData.append(name, value);
     formData.append('file', file);
 
     const response = await fetch(`${API_URL}${path}`, {

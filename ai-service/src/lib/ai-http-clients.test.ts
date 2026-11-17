@@ -40,7 +40,7 @@ describe('lmstudioClient', () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('http://localhost:1234/v1/chat/completions');
     const body = JSON.parse(init.body);
-    expect(body.model).toBe('qwen/qwen3-8b');
+    expect(body.model).toBe('qwen/qwen3.5-9b');
     expect(body.response_format).toBeUndefined();
     expect(body.messages).toEqual([
       { role: 'system', content: expect.any(String) },
@@ -61,6 +61,34 @@ describe('lmstudioClient', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).temperature).toBe(0);
     await lmstudioClient.generate('p');
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).not.toHaveProperty('temperature');
+  });
+});
+
+describe('reasoning_effort (modelos locais que raciocinam)', () => {
+  const make = (reasoningEffort?: 'none' | 'low' | 'medium' | 'high') =>
+    createOpenAICompatibleClient({ name: 'Local', baseUrl: 'http://local:1234/v1', model: 'm', jsonMode: 'system_prompt', reasoningEffort });
+  const request = { system: 's', messages: [{ role: 'user' as const, content: 'oi' }], tools: [], maxOutputTokens: 50, timeoutMs: 1000 };
+
+  it('envia reasoning_effort na geração e no chat quando configurado', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ choices: [{ message: { content: 'ok' } }] }));
+    const client = make('none');
+
+    await client.generate('p');
+    await client.chat(request as never);
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).reasoning_effort).toBe('none');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).reasoning_effort).toBe('none');
+  });
+
+  it('não envia o campo quando não configurado (padrão)', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ choices: [{ message: { content: 'ok' } }] }));
+    const client = make();
+
+    await client.generate('p');
+    await client.chat(request as never);
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('reasoning_effort');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).not.toHaveProperty('reasoning_effort');
   });
 });
 

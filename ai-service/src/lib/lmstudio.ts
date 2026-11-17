@@ -13,4 +13,5 @@ export const lmstudioClient = createOpenAICompatibleClient({
   model: LMSTUDIO_MODEL,
   // O LM Studio recusa `response_format: { type: 'json_object' }`.
   jsonMode: 'system_prompt',
+  reasoningEffort: env.LMSTUDIO_REASONING_EFFORT,
 });

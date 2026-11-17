@@ -32,6 +32,7 @@ import { importedFileRoutes } from './modules/imported-files/imported-file.route
 import { invoiceRoutes } from './modules/invoices/invoice.routes';
 import { internalOpenFinanceRoutes, openFinanceRoutes } from './modules/open-finance/open-finance.routes';
 import { recurringRoutes } from './modules/recurring/recurring.routes';
+import { reconciliationRoutes } from './modules/reconciliation/reconciliation.routes';
 import { transactionRoutes } from './modules/transactions/transaction.routes';
 
 export const app = fastify({
@@ -169,6 +170,7 @@ app.register(goalRoutes, { prefix: '/goals' });
 app.register(importedFileRoutes, { prefix: '/imported-files' });
 app.register(transactionRoutes, { prefix: '/transactions' });
 app.register(recurringRoutes, { prefix: '/transactions/recurring' });
+app.register(reconciliationRoutes, { prefix: '/transactions/reconciliation' });
 app.register(invoiceRoutes, { prefix: '/invoices' });
 app.register(analyticsRoutes, { prefix: '/analytics' });
 app.register(internalSyncRoutes, { prefix: '/internal/sync' });

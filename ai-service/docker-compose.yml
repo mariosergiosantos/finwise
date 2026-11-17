@@ -35,8 +35,10 @@ services:
       AI_PROVIDER_TIMEOUT_MS: ${AI_PROVIDER_TIMEOUT_MS:-25000}
       # LM Studio rodando no host: ligue "Serve on Local Network" no servidor dele.
       LMSTUDIO_BASE_URL: ${LMSTUDIO_BASE_URL:-http://host.docker.internal:1234/v1}
-      LMSTUDIO_MODEL: ${LMSTUDIO_MODEL:-qwen/qwen3-8b}
+      LMSTUDIO_MODEL: ${LMSTUDIO_MODEL:-qwen/qwen3.5-9b}
       LMSTUDIO_API_KEY: ${LMSTUDIO_API_KEY:-}
+      # `none` desliga o raciocinio do Qwen3.x: a categorizacao sai em ~0,2 s em vez de ~5 s (cabe no timeout do fallback).
+      LMSTUDIO_REASONING_EFFORT: ${LMSTUDIO_REASONING_EFFORT:-none}
       AI_PROVIDERS: ${AI_PROVIDERS:-gemini,lmstudio}
       # Chat com os dados (ver ai-service/.env.example).
       LMSTUDIO_TOOL_MODE: ${LMSTUDIO_TOOL_MODE:-prompted}

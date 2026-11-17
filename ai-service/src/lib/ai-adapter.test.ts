@@ -9,7 +9,7 @@ const lmstudioGenerate = jest.fn();
 const lmstudioChat = jest.fn();
 jest.mock('./lmstudio', () => ({
   lmstudioClient: { generate: (...a: unknown[]) => lmstudioGenerate(...a), chat: (...a: unknown[]) => lmstudioChat(...a) },
-  LMSTUDIO_MODEL: 'qwen/qwen3-8b',
+  LMSTUDIO_MODEL: 'qwen/qwen3.5-9b',
 }));
 
 const openrouterGenerate = jest.fn();

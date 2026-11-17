@@ -73,6 +73,32 @@ export_internal_keys() {
   fi
 }
 
+# LM Studio (fallback da IA) roda no Windows. Com Podman em WSL, `host.docker.internal` aponta para o gateway da
+# rede do Podman DENTRO da VM (ex.: 10.89.4.1), nao para o Windows: o container recebe ECONNREFUSED e o fallback
+# nunca funciona. O Windows e o gateway padrao da propria VM (ex.: 172.17.224.1; muda quando o WSL reinicia).
+# Resolve esse IP e exporta LMSTUDIO_BASE_URL para o compose do ai-service, sem sobrescrever o que o usuario ja
+# definiu no shell ou em ai-service/.env. So age com WSL + maquina Podman; em Linux/Docker nao faz nada.
+export_lmstudio_base_url() {
+  [ -z "${LMSTUDIO_BASE_URL:-}" ] || return 0
+  [ -z "$(read_env_var ai-service LMSTUDIO_BASE_URL)" ] || return 0
+  command -v wsl >/dev/null 2>&1 || return 0
+
+  local machine="${PODMAN_MACHINE:-}"
+  if [ -z "$machine" ]; then
+    machine="$(podman machine list --format '{{.Name}} {{.Running}}' 2>/dev/null | awk '$2=="true"{print $1; exit}' | tr -d '*')"
+  fi
+  [ -n "$machine" ] || return 0
+
+  local gateway
+  gateway="$(podman machine ssh "$machine" "ip route | awk '/default/ {print \$3; exit}'" 2>/dev/null | tr -d '')"
+  if [[ "$gateway" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    export LMSTUDIO_BASE_URL="http://${gateway}:1234/v1"
+    echo "LM Studio: usando ${LMSTUDIO_BASE_URL} (Windows visto pela VM do Podman)"
+  else
+    echo "aviso: nao consegui descobrir o IP do Windows na VM do Podman; o fallback para o LM Studio pode falhar" >&2
+  fi
+}
+
 # Depois de reiniciar a VM do Podman (Windows/WSL) o netavark pode deixar regras DNAT antigas,
 # apontando para o IP de um container que nao existe mais (o IP e reaproveitado por outro).
 # A porta publicada passa a responder 000 mesmo com o container saudavel. Remove so as regras
@@ -145,6 +171,7 @@ if [ -n "$DOWN" ]; then
 fi
 
 export_internal_keys
+export_lmstudio_base_url
 
 echo "== Subindo infra ($INFRA) =="
 podman compose -f "$INFRA" up -d $BUILD

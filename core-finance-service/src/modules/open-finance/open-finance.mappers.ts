@@ -9,6 +9,9 @@ const INVESTMENTS_PREFIX = '03';
 const INVESTMENT_YIELD_OPERATION = 'RENDIMENTO_APLIC_FINANCEIRA';
 const EXCLUDED_OPERATIONS = new Set(['PAGAMENTO_FATURA', 'RESGATE_APLIC_FINANCEIRA']);
 const CARD_PAYMENT_CATEGORY = /credit card payment|pagamento com cart[aã]o de cr[eé]dito/i;
+// Pagamento da fatura debitado da conta do banco: chega no cartao como credito "OUTROS" ("PAGAMENTO COM SALDO").
+const CARD_PAYMENT_FROM_ACCOUNT = /pagamento via conta/i;
+const CARD_PAYMENT_DESCRIPTION = /^pagamento com saldo/i;
 
 const ACCOUNT_TYPE_BY_SUBTYPE: Record<string, AccountType> = {
   CHECKING_ACCOUNT: 'checking',
@@ -67,11 +70,15 @@ export function buildFingerprint(transaction: PluggyTransaction): string {
 }
 
 export function isExcludedFromTotals(transaction: PluggyTransaction): boolean {
-  const { operationType, category, categoryId } = transaction;
+  const { operationType, operationTypeAdditionalInfo, category, categoryId, description } = transaction;
 
   if (operationType === INVESTMENT_YIELD_OPERATION) return false;
   if (operationType && EXCLUDED_OPERATIONS.has(operationType)) return true;
   if (category && CARD_PAYMENT_CATEGORY.test(category)) return true;
+  if (transaction.type === 'CREDIT') {
+    if (operationTypeAdditionalInfo && CARD_PAYMENT_FROM_ACCOUNT.test(operationTypeAdditionalInfo)) return true;
+    if (CARD_PAYMENT_DESCRIPTION.test(description.trim())) return true;
+  }
 
   return Boolean(categoryId?.startsWith(SAME_PERSON_TRANSFER_PREFIX) || categoryId?.startsWith(INVESTMENTS_PREFIX));
 }

@@ -273,6 +273,113 @@ describe('Jornada: listar, filtrar e resumir transacoes', () => {
     ]);
   });
 
+  it('cartao: compra e parcelas aparecem no mes em que aconteceram, nao no da fatura', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const card = (description: string, amount: number, date: string, billing: string, installment?: [number, number]) => ({
+      userId: user.userId,
+      description,
+      amount,
+      type: 'expense' as const,
+      categoryId: cats.parentId,
+      transactionDate: new Date(date),
+      // O banco informa o mes da fatura: a compra de novembro so vence em dezembro.
+      billingDate: new Date(billing),
+      installmentNumber: installment?.[0] ?? null,
+      installmentsTotal: installment?.[1] ?? null,
+      status: 'confirmed' as const,
+    });
+    await prisma.transaction.createMany({
+      data: [
+        card('Compra a vista', 70, '2026-11-14', '2026-12-01'),
+        card('Notebook 4/6', 300, '2026-11-24', '2026-12-01', [4, 6]),
+        card('Notebook 5/6', 300, '2026-12-24', '2027-01-01', [5, 6]),
+      ],
+    });
+
+    const list = async (month: number) => {
+      const res = await app.inject({
+        method: 'GET', url: `/transactions?month=${month}&year=2026`, headers: authHeader(user.token),
+      });
+      expect(res.statusCode).toBe(200);
+      return (res.json().data as Array<{ description: string }>).map((row) => row.description).sort();
+    };
+
+    expect(await list(11)).toEqual(['Compra a vista', 'Notebook 4/6']);
+    expect(await list(12)).toEqual(['Notebook 5/6']);
+
+    // Na visao por fatura o mes e o da fatura: dezembro traz a compra a vista e a parcela 4/6, e o total fecha.
+    const invoice = await app.inject({
+      method: 'GET', url: '/transactions?month=12&year=2026&view=invoice', headers: authHeader(user.token),
+    });
+    expect(invoice.statusCode).toBe(200);
+    expect((invoice.json().data as Array<{ description: string }>).map((row) => row.description).sort()).toEqual([
+      'Compra a vista',
+      'Notebook 4/6',
+    ]);
+    const invoiceSummary = await app.inject({
+      method: 'GET', url: '/transactions/summary?month=12&year=2026&view=invoice', headers: authHeader(user.token),
+    });
+    expect(invoiceSummary.json()).toMatchObject({ totalExpenses: 370, invoiceTotal: 370 });
+
+    // O resumo e o gasto por mes seguem a mesma regra da lista.
+    const flow = await app.inject({
+      method: 'GET', url: '/analytics/summary?month=12&year=2026', headers: authHeader(user.token),
+    });
+    const months = flow.json() as Array<{ expenses: number }>;
+    expect(months.slice(-2).map((month) => month.expenses)).toEqual([370, 300]);
+  });
+
+  it('cartao: a visao por fatura segue a fatura que o banco vinculou, mesmo com billingDate diferente', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const account = await prisma.account.create({ data: { userId: user.userId, name: 'Cartao', type: 'credit_card' } });
+    const bill = await prisma.creditCardBill.create({
+      data: { userId: user.userId, accountId: account.id, externalId: 'bill-out', dueDate: new Date('2026-10-03'), totalAmount: 300 },
+    });
+    const row = (description: string, amount: number, type: 'income' | 'expense', billingDate: string, billId?: string) => ({
+      userId: user.userId,
+      accountId: account.id,
+      description,
+      amount,
+      type,
+      categoryId: cats.parentId,
+      transactionDate: new Date('2026-09-20'),
+      billingDate: new Date(billingDate),
+      billId: billId ?? null,
+      status: 'confirmed' as const,
+    });
+    await prisma.transaction.createMany({
+      data: [
+        // O banco vinculou as duas a fatura que vence em outubro; o billingDate previsto de uma delas esta errado.
+        row('Compra na fatura', 400, 'expense', '2026-10-01', bill.id),
+        row('Compra com previsao errada', 100, 'expense', '2026-11-01', bill.id),
+        row('Estorno', 200, 'income', '2026-10-01', bill.id),
+        // Sem fatura vinculada, vale o mes de cobranca informado.
+        row('Compra sem fatura', 50, 'expense', '2026-10-01'),
+      ],
+    });
+
+    const summary = await app.inject({
+      method: 'GET',
+      url: `/transactions/summary?month=10&year=2026&account_id=${account.id}&view=invoice`,
+      headers: authHeader(user.token),
+    });
+    expect(summary.statusCode).toBe(200);
+    // 400 + 100 + 50 de despesas, menos 200 de estorno.
+    // O banco informou 300 para a fatura: o app mostra a diferenca (as transacoes somam 350).
+    expect(summary.json()).toMatchObject({
+      totalExpenses: 550, totalIncome: 200, invoiceTotal: 350, invoiceBankTotal: 300, invoiceDifference: -50,
+    });
+
+    const list = await app.inject({
+      method: 'GET',
+      url: `/transactions?month=11&year=2026&account_id=${account.id}&view=invoice`,
+      headers: authHeader(user.token),
+    });
+    expect(list.json().data).toHaveLength(0);
+  });
+
   it('stats recusa mes invalido (400)', async () => {
     const user = makeUser(app);
 

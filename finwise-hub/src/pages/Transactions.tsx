@@ -33,7 +33,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { saveBlob } from "@/lib/download";
 import { yearOptions } from "@/lib/period";
-import { useExportTransactions, useTransactions, useTransactionsSummary, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview } from "@/hooks/useTransactions";
+import { useExportTransactions, useTransactions, useTransactionsSummary, type TransactionMonthView, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { TransferDialog } from "@/components/transactions/TransferDialog";
 import { RecurringDialog } from "@/components/transactions/RecurringDialog";
@@ -465,6 +465,7 @@ export default function Transactions() {
   const [showRecurring, setShowRecurring] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState<string>(String(new Date().getMonth() + 1));
   const [selectedYear, setSelectedYear] = useState<string>(String(new Date().getFullYear()));
+  const [monthViewChoice, setMonthViewChoice] = useState<TransactionMonthView>('purchase');
 
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
@@ -477,8 +478,11 @@ export default function Transactions() {
   const { data: backendCategories = [] } = useFlatCategories();
   const { data: accounts = [] } = useAccounts();
   const { isReadOnly } = useDataScope();
-  const { data: dbTransactionsResponse, isLoading } = useTransactions(onlyReview ? 'all' : selectedMonth, onlyReview ? 'all' : selectedYear, page, limit, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter, onlyReview);
-  const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter);
+  // A escolha "por fatura" só vale com um cartão de crédito selecionado; sem ele o mês é o da compra.
+  const cardSelected = accounts.find(a => a.id === accountFilter)?.type === 'credit_card';
+  const monthView: TransactionMonthView = cardSelected ? monthViewChoice : 'purchase';
+  const { data: dbTransactionsResponse, isLoading } = useTransactions(onlyReview ? 'all' : selectedMonth, onlyReview ? 'all' : selectedYear, page, limit, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter, onlyReview, monthView);
+  const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter, monthView);
 
   const loading = isLoading || summaryLoading;
   const reviewCount = summaryResponse?.needsReviewCount ?? 0;
@@ -539,6 +543,7 @@ export default function Transactions() {
         subCategory: subCategoryFilter,
         accountId: accountFilter,
         onlyNeedsReview: onlyReview,
+        view: monthView,
       });
       saveBlob(file.blob, file.filename);
       if (file.truncated) {
@@ -650,6 +655,15 @@ export default function Transactions() {
                 ))}
               </SelectContent>
             </Select>
+            {cardSelected && (
+              <Select value={monthViewChoice} onValueChange={v => { setMonthViewChoice(v as TransactionMonthView); setPage(1); }}>
+                <SelectTrigger className="h-8 w-auto min-w-[150px] text-[13px]" aria-label="Mês por"><SelectValue placeholder="Mês por" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="purchase">Mês por data da compra</SelectItem>
+                  <SelectItem value="invoice">Mês por fatura</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
             <Select value={typeFilter} onValueChange={setTypeFilter}>
               <SelectTrigger className="h-8 w-[120px] text-[13px]"><SelectValue placeholder="Tipo" /></SelectTrigger>
               <SelectContent>
@@ -674,15 +688,30 @@ export default function Transactions() {
         </div>
 
         <StatRow>
-          <Stat
-            label="Saldo do período"
-            value={formatCurrency(summary.balance)}
-            tone={summary.balance < 0 ? 'negative' : 'default'}
-            loading={loading}
-          />
+          {monthView === 'invoice' && summaryResponse?.invoiceTotal !== undefined ? (
+            <Stat label="Total da fatura" value={formatCurrency(summaryResponse.invoiceTotal)} loading={loading} />
+          ) : (
+            <Stat
+              label="Saldo do período"
+              value={formatCurrency(summary.balance)}
+              tone={summary.balance < 0 ? 'negative' : 'default'}
+              loading={loading}
+            />
+          )}
           <Stat label="Total Recebido" value={formatCurrency(summary.totalIncome)} loading={loading} />
           <Stat label="Total Gasto" value={formatCurrency(summary.totalExpenses)} loading={loading} />
         </StatRow>
+
+        {/* Temporário: o banco nem sempre manda todas as linhas da fatura (ex.: parcelas de compras antigas). */}
+        {monthView === 'invoice' && summaryResponse?.invoiceDifference !== undefined && summaryResponse.invoiceBankTotal !== undefined && (
+          <p role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px] text-foreground">
+            O banco informa <strong>{formatCurrency(summaryResponse.invoiceBankTotal)}</strong> para esta fatura, mas as transações listadas somam{' '}
+            <strong>{formatCurrency(summaryResponse.invoiceTotal ?? 0)}</strong>.{' '}
+            {summaryResponse.invoiceDifference > 0
+              ? `${formatCurrency(summaryResponse.invoiceDifference)} da fatura não estão nas transações (o banco não enviou essas linhas, como parcelas de compras antigas).`
+              : `As transações somam ${formatCurrency(Math.abs(summaryResponse.invoiceDifference))} a mais que o total do banco.`}
+          </p>
+        )}
 
         <Card>
           <CardHeader className="pb-2">

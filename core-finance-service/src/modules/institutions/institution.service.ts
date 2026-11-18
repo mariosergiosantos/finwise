@@ -47,11 +47,13 @@ export class InstitutionService {
   }
 
   async update(userId: string, id: string, data: Partial<InstitutionInput>) {
+    const institutionData = { ...data, ...(data.sigla !== undefined ? { sigla: data.sigla.toUpperCase() } : {}) };
+
     try {
-      const updated = await prisma.institution.update({
-        where: { id, userId },
-        data: { ...data, ...(data.sigla !== undefined ? { sigla: data.sigla.toUpperCase() } : {}) },
-      });
+      const updated =
+        data.name === undefined
+          ? await prisma.institution.update({ where: { id, userId }, data: institutionData })
+          : await this.renameWithPositions(userId, id, institutionData);
       if (data.name !== undefined) await this.followRename(userId, id, updated.name);
       return updated;
     } catch (error) {
@@ -66,8 +68,25 @@ export class InstitutionService {
   }
 
   /**
-   * Investimentos e financiamentos vivem em outro banco e guardam o nome como copia. Falha aqui nao
-   * desfaz o rename: a copia se acerta na proxima edicao do registro ou no proximo sync.
+   * Investimentos e financiamentos guardam o nome da instituicao como copia (o contrato da API
+   * devolve e filtra por ele): o rename atualiza as copias do usuario na mesma transacao.
+   */
+  private async renameWithPositions(userId: string, id: string, data: Prisma.InstitutionUpdateInput) {
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.institution.update({ where: { id, userId }, data });
+      const where = { userId, institutionId: id };
+      const copy = { institution: updated.name };
+
+      await tx.investment.updateMany({ where, data: copy });
+      await tx.financing.updateMany({ where, data: copy });
+      return updated;
+    });
+  }
+
+  /**
+   * Enquanto o wealth-service existir (WEALTH_POSITIONS_MODE=remote), as posicoes dele tambem guardam o
+   * nome como copia. Falha aqui nao desfaz o rename: a copia se acerta na proxima edicao do registro ou
+   * no proximo sync.
    */
   private async followRename(userId: string, id: string, name: string): Promise<void> {
     if (!this.wealth) return;

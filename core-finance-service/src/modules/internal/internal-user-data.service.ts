@@ -24,6 +24,8 @@ export class InternalUserDataService {
       creditCardBills,
       openFinanceConnections,
       incomePlan,
+      investments,
+      financings,
     ] = await Promise.all([
       prisma.account.findMany({ where: { userId } }),
       prisma.institution.findMany({ where: { userId } }),
@@ -39,6 +41,8 @@ export class InternalUserDataService {
       prisma.creditCardBill.findMany({ where: { userId } }),
       prisma.openFinanceConnection.findMany({ where: { userId } }),
       prisma.userIncomePlan.findUnique({ where: { userId } }),
+      prisma.investment.findMany({ where: { userId } }),
+      prisma.financing.findMany({ where: { userId } }),
     ]);
 
     return {
@@ -55,6 +59,8 @@ export class InternalUserDataService {
       creditCardBills,
       openFinanceConnections,
       incomePlan,
+      investments,
+      financings,
     };
   }
 
@@ -74,6 +80,8 @@ export class InternalUserDataService {
       categorizationRules,
       categoryVisibility,
       importedFiles,
+      investments,
+      financings,
       webhookEvents,
       accounts,
       openFinanceConnections,
@@ -90,6 +98,9 @@ export class InternalUserDataService {
       prisma.categorizationRule.deleteMany({ where: { userId } }),
       prisma.userCategoryVisibility.deleteMany({ where: { userId } }),
       prisma.importedFile.deleteMany({ where: { userId } }),
+      // Posicoes apontam para conta e instituicao: saem antes delas.
+      prisma.investment.deleteMany({ where: { userId } }),
+      prisma.financing.deleteMany({ where: { userId } }),
       prisma.openFinanceWebhookEvent.deleteMany({ where: { itemId: { in: itemIds } } }),
       prisma.account.deleteMany({ where: { userId } }),
       prisma.openFinanceConnection.deleteMany({ where: { userId } }),
@@ -108,6 +119,8 @@ export class InternalUserDataService {
       categorizationRules: categorizationRules.count,
       categoryVisibility: categoryVisibility.count,
       importedFiles: importedFiles.count,
+      investments: investments.count,
+      financings: financings.count,
       openFinanceWebhookEvents: webhookEvents.count,
       accounts: accounts.count,
       openFinanceConnections: openFinanceConnections.count,

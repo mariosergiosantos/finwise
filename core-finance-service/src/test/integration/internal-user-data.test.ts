@@ -58,6 +58,15 @@ async function seedUser(userId: string, tag: string, systemCategoryId: string) {
   await prisma.goalContribution.create({ data: { userId, goalId: goal.id, amount: 100 } });
   await prisma.categorizationRule.create({ data: { userId, merchantKey: `loja ${tag}`, type: 'expense', categoryId: systemCategoryId } });
   await prisma.userCategoryVisibility.create({ data: { userId, categoryId: systemCategoryId, hidden: true } });
+  await prisma.investment.create({
+    data: { userId, name: `CDB ${tag}`, amount: 1000, institution: `Banco ${tag}`, institutionId: institution.id, accountId: account.id },
+  });
+  await prisma.financing.create({
+    data: {
+      userId, name: `Carro ${tag}`, totalAmount: 5000, outstandingAmount: 4000, monthlyPayment: 100, installmentsTotal: 50,
+      institutionId: institution.id,
+    },
+  });
   await prisma.openFinanceWebhookEvent.create({ data: { eventId: `evt-${tag}`, event: 'item/updated', itemId: `item-${tag}`, payload: {} } });
 }
 
@@ -77,6 +86,8 @@ async function countsFor(userId: string) {
     visibility: await prisma.userCategoryVisibility.count({ where }),
     bills: await prisma.creditCardBill.count({ where }),
     connections: await prisma.openFinanceConnection.count({ where }),
+    investments: await prisma.investment.count({ where }),
+    financings: await prisma.financing.count({ where }),
   };
 }
 
@@ -103,6 +114,8 @@ describe('Jornada LGPD: exportar e eliminar os dados de um usuario', () => {
     expect(data.creditCardBills).toHaveLength(1);
     expect(data.openFinanceConnections).toHaveLength(1);
     expect(data.categorizationRules).toHaveLength(1);
+    expect(data.investments.map((x: { name: string }) => x.name)).toEqual(['CDB a']);
+    expect(data.financings.map((x: { name: string }) => x.name)).toEqual(['Carro a']);
     expect(JSON.stringify(data)).not.toContain('Compra b');
   });
 
@@ -117,7 +130,7 @@ describe('Jornada LGPD: exportar e eliminar os dados de um usuario', () => {
     const res = await app.inject({ method: 'DELETE', url: `/internal/users/${a.userId}`, headers: fromAuth });
 
     expect(res.statusCode).toBe(200);
-    expect(res.json().deleted).toMatchObject({ transactions: 1, accounts: 1, goals: 1, goalContributions: 1, categories: 2, openFinanceConnections: 1, openFinanceWebhookEvents: 1 });
+    expect(res.json().deleted).toMatchObject({ transactions: 1, accounts: 1, goals: 1, goalContributions: 1, categories: 2, openFinanceConnections: 1, openFinanceWebhookEvents: 1, investments: 1, financings: 1 });
     expect(Object.values(await countsFor(a.userId)).every((n) => n === 0)).toBe(true);
     expect(await prisma.openFinanceWebhookEvent.count({ where: { itemId: 'item-a' } })).toBe(0);
 

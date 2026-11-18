@@ -293,4 +293,23 @@ describe('Jornada: visão familiar de dados (somente leitura)', () => {
     });
     expect(forbidden.statusCode).toBe(403);
   });
+
+  it('financiamentos respeitam o escopo familiar: só os compartilhados dos outros membros', async () => {
+    const { owner, partner } = await seedFamily();
+    const loan = { totalAmount: 1000, outstandingAmount: 800, monthlyPayment: 100, installmentsTotal: 10 };
+    await prisma.financing.createMany({
+      data: [
+        { userId: owner.userId, name: 'Carro da dona', ...loan },
+        { userId: partner.userId, name: 'Casa da família', ...loan, sharedWithFamily: true },
+        { userId: partner.userId, name: 'Empréstimo secreto', ...loan },
+      ],
+    });
+    const names = (body: { data: Array<{ name: string }> }) => body.data.map((item) => item.name).sort();
+
+    const self = await app.inject({ method: 'GET', url: '/financings', headers: authHeader(owner.token) });
+    expect(names(self.json())).toEqual(['Carro da dona']);
+
+    const family = await app.inject({ method: 'GET', url: '/financings?scope=family', headers: authHeader(owner.token) });
+    expect(names(family.json())).toEqual(['Carro da dona', 'Casa da família']);
+  });
 });

@@ -27,6 +27,7 @@ import { usageRoutes } from './modules/usage/usage.routes';
 import { accountRoutes } from './modules/accounts/account.routes';
 import { institutionRoutes } from './modules/institutions/institution.routes';
 import { goalRoutes } from './modules/goals/goal.routes';
+import { investmentRoutes } from './modules/investments/investment.routes';
 import { categoryRoutes } from './modules/categories/category.routes';
 import { importedFileRoutes } from './modules/imported-files/imported-file.routes';
 import { invoiceRoutes } from './modules/invoices/invoice.routes';
@@ -116,6 +117,7 @@ app.register(swagger, {
       { name: 'Budgets', description: 'Gestao de orcamentos' },
       { name: 'Accounts', description: 'Gestao de contas e cartoes' },
       { name: 'Goals', description: 'Gestao de metas financeiras' },
+      { name: 'Investments', description: 'Gestao de investimentos' },
       { name: 'Open Finance', description: 'Conexoes bancarias via Pluggy' },
       { name: 'Imported Files', description: 'Historico de importacoes financeiras' },
     ],
@@ -167,6 +169,7 @@ app.register(usageRoutes, { prefix: '/usage' });
 app.register(accountRoutes, { prefix: '/accounts' });
 app.register(institutionRoutes, { prefix: '/institutions' });
 app.register(goalRoutes, { prefix: '/goals' });
+app.register(investmentRoutes, { prefix: '/investments' });
 app.register(importedFileRoutes, { prefix: '/imported-files' });
 app.register(transactionRoutes, { prefix: '/transactions' });
 app.register(recurringRoutes, { prefix: '/transactions/recurring' });

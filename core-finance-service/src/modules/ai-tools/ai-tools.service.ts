@@ -47,7 +47,7 @@ const dayOf = (date: Date | null | undefined): string | null => (date ? date.toI
 /** Descricao segura para a IA: sem dados pessoais, sem quebras de linha, tamanho limitado. */
 export function aiText(text: string | null | undefined, max = DESCRIPTION_MAX): string {
   const clean = sanitizeForAi(text ?? '')
-    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\p{Cc}+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 

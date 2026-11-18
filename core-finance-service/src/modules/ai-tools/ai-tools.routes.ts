@@ -9,11 +9,14 @@ import {
   budgetsBodySchema,
   categoriesBodySchema,
   creditCardsBodySchema,
+  financingsBodySchema,
   goalsBodySchema,
+  investmentsBodySchema,
   overviewBodySchema,
   recurringBodySchema,
   searchTransactionsBodySchema,
 } from './ai-tools.schema';
+import { portfolioAiToolsService } from './ai-tools.portfolio.service';
 import { aiToolsService } from './ai-tools.service';
 
 // Unico chamador: o orquestrador do chat com os dados, no ai-service.
@@ -71,5 +74,15 @@ export async function aiToolsRoutes(app: FastifyInstance) {
   typedApp.post('/recurring', { schema: { body: recurringBodySchema }, preHandler }, async (request, reply) => {
     const scope = await resolveDataScope(request.body.userId, request.body.scope);
     return reply.send(await aiToolsService.recurring(scope));
+  });
+
+  typedApp.post('/investments', { schema: { body: investmentsBodySchema }, preHandler }, async (request, reply) => {
+    const scope = await resolveDataScope(request.body.userId, request.body.scope);
+    return reply.send(await portfolioAiToolsService.investments(scope, request.body));
+  });
+
+  typedApp.post('/financings', { schema: { body: financingsBodySchema }, preHandler }, async (request, reply) => {
+    const scope = await resolveDataScope(request.body.userId, request.body.scope);
+    return reply.send(await portfolioAiToolsService.financings(scope, request.body));
   });
 }

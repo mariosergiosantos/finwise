@@ -41,8 +41,8 @@ export const normalizeName = (value: string): string =>
 
 const toCents = (value: unknown): number => Math.round(Number(value) * 100);
 const fromCents = (cents: number): number => cents / 100;
-const round1 = (value: number): number => Math.round(value * 10) / 10;
-const dayOf = (date: Date | null | undefined): string | null => (date ? date.toISOString().slice(0, 10) : null);
+export const round1 = (value: number): number => Math.round(value * 10) / 10;
+export const dayOf = (date: Date | null | undefined): string | null => (date ? date.toISOString().slice(0, 10) : null);
 
 /** Descricao segura para a IA: sem dados pessoais, sem quebras de linha, tamanho limitado. */
 export function aiText(text: string | null | undefined, max = DESCRIPTION_MAX): string {
@@ -61,14 +61,14 @@ function matchByName<T extends { name: string }>(rows: T[], wanted: string): T[]
 }
 
 /** Rotulo do dono do item na visao familiar; `undefined` na visao individual. */
-function ownerLabeler(scope: DataScope): (userId: string) => string | undefined {
+export function ownerLabeler(scope: DataScope): (userId: string) => string | undefined {
   if (scope.mode === 'self') return () => undefined;
 
   const members = new Map(scope.sharedOwnerIds.map((id, index) => [id, `membro ${index + 1}`]));
   return (userId) => (userId === scope.requesterId ? 'você' : (members.get(userId) ?? 'membro'));
 }
 
-const withOwner = (owner: string | undefined) => (owner ? { owner } : {});
+export const withOwner = (owner: string | undefined) => (owner ? { owner } : {});
 
 interface ResolvedFilters {
   categoryIds?: string[];

@@ -8,8 +8,9 @@ import type { Client } from 'pg';
  * - `institution_id` e `account_id` so sobrevivem se existirem no core e forem do mesmo usuario;
  *   senao viram NULL (o texto `institution` fica). O wealth nao tinha FK, entao ha ids orfaos.
  * - Linha do wealth cujo `external_id` ja existe no core com outro `id` e ignorada: vale a do core,
- *   que veio de um sync mais recente.
- * - `pruneBefore` apaga do destino as linhas cujo `id` nao esta na origem e que foram criadas antes
+ *   que veio de um sync mais recente. Pelo mesmo motivo, uma linha do core com `updated_at` MAIS NOVO
+ *   que a do wealth (mesmo `id`) nao e sobrescrita (`skippedNewer`).
+ * - `pruneBefore` recusa rodar com a origem inteira vazia (typo na URL apagaria tudo) e apaga do destino as linhas cujo `id` nao esta na origem e que foram criadas antes
  *   dessa data (apagadas na origem antes do congelamento). Linhas criadas depois nunca sao apagadas.
  * - `reverse` troca origem e destino (rollback do cutover) e copia os vinculos como estao.
  */
@@ -24,6 +25,8 @@ export interface TableReport {
   nulledInstitution: number;
   nulledAccount: number;
   skippedExternalConflict: number;
+  /** Linhas do destino mais novas que as da origem: mantidas como estao. */
+  skippedNewer: number;
   pruned: number;
 }
 
@@ -70,6 +73,7 @@ const emptyReport = (): TableReport => ({
   nulledInstitution: 0,
   nulledAccount: 0,
   skippedExternalConflict: 0,
+  skippedNewer: 0,
   pruned: 0,
 });
 
@@ -88,7 +92,8 @@ async function copyTable(source: Client, target: Client, table: TableSpec, optio
   const placeholders = table.columns.map((_, index) => `$${index + 1}`).join(', ');
   const updates = table.columns.filter((column) => column !== 'id').map((column) => `${column} = EXCLUDED.${column}`);
   const upsert = `INSERT INTO ${table.name} (${table.columns.join(', ')}) VALUES (${placeholders})
-    ON CONFLICT (id) DO UPDATE SET ${updates.join(', ')}`;
+    ON CONFLICT (id) DO UPDATE SET ${updates.join(', ')}
+    WHERE ${table.name}.updated_at <= EXCLUDED.updated_at`;
 
   for (const row of rows) {
     if (row.external_id && (await exists(target, `SELECT 1 FROM ${table.name} WHERE external_id = $1 AND id <> $2`, [row.external_id, row.id]))) {
@@ -106,8 +111,9 @@ async function copyTable(source: Client, target: Client, table: TableSpec, optio
       report.nulledAccount += 1;
     }
 
-    await target.query(upsert, table.columns.map((column) => row[column]));
-    report.upserted += 1;
+    const written = await target.query(upsert, table.columns.map((column) => row[column]));
+    if (written.rowCount === 0) report.skippedNewer += 1;
+    else report.upserted += 1;
   }
 
   if (options.pruneBefore) {
@@ -125,6 +131,15 @@ async function copyTable(source: Client, target: Client, table: TableSpec, optio
 export async function copyPositions(wealth: Client, core: Client, options: CopyOptions): Promise<CopyReport> {
   const [source, target] = options.reverse ? [core, wealth] : [wealth, core];
   const [investments, financings] = TABLES;
+
+  if (options.pruneBefore) {
+    const { rows } = await source.query<{ total: string }>(
+      'SELECT (SELECT count(*) FROM investments) + (SELECT count(*) FROM financings) AS total',
+    );
+    if (Number(rows[0].total) === 0) {
+      throw new Error('A origem esta vazia (investments e financings): --prune apagaria tudo do destino. Confira a URL do banco de origem.');
+    }
+  }
 
   await target.query('BEGIN');
   try {

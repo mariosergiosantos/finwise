@@ -198,6 +198,40 @@ describe('copyPositions: wealth_db -> core_db', () => {
     expect((await core.query('SELECT id FROM investments WHERE id = $1', [created.id])).rowCount).toBe(1);
   });
 
+  it('não sobrescreve uma linha do core mais nova que a do wealth (sync no intervalo entre as cópias)', async () => {
+    const stale = await wealthInvestment({ name: 'Valor velho', amount: 100, updated_at: '2026-11-01 10:00:00' });
+    await coreInvestment({ id: stale.id, name: 'Valor novo do sync', amount: 999, updated_at: '2026-11-18 11:00:00' });
+    const fresh = await wealthInvestment({ name: 'Wealth mais novo', amount: 300, updated_at: '2026-11-18 12:00:00' });
+    await coreInvestment({ id: fresh.id, name: 'Core mais velho', amount: 1, updated_at: '2026-11-01 10:00:00' });
+
+    const report = await run();
+
+    const rows = (await core.query('SELECT id, name, amount::text FROM investments ORDER BY amount')).rows;
+    expect(rows).toEqual([
+      { id: fresh.id, name: 'Wealth mais novo', amount: '300.00' },
+      { id: stale.id, name: 'Valor novo do sync', amount: '999.00' },
+    ]);
+    expect(report.investments).toMatchObject({ upserted: 1, skippedNewer: 1 });
+  });
+
+  it('--prune com a origem totalmente vazia é recusado e não apaga nada (typo na URL do wealth)', async () => {
+    await coreInvestment({ name: 'Não pode sumir', created_at: '2026-01-01 00:00:00' });
+
+    await expect(run({ pruneBefore: new Date('2026-11-18T10:00:00Z') })).rejects.toThrow('vazia');
+
+    expect(await count(core, 'investments')).toBe(1);
+  });
+
+  it('--prune com só um lado vazio na origem segue normal: o outro lado também foi apagado lá', async () => {
+    await wealthInvestment({ name: 'Segue' });
+    await coreInvestment({ name: 'Apagada', created_at: '2026-01-01 00:00:00' });
+
+    const report = await run({ pruneBefore: new Date('2026-11-18T10:00:00Z') });
+
+    expect(report.investments.pruned).toBe(1);
+    expect(report.financings.pruned).toBe(0);
+  });
+
   it('sem --prune nada é apagado do core', async () => {
     await coreInvestment({ name: 'Só no core', created_at: '2026-01-01 00:00:00' });
 

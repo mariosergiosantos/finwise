@@ -102,6 +102,52 @@ enum GoalStatus {
   @@map("goal_status")
 }
 
+enum InvestmentType {
+  fixed_income
+  variable_income
+  private_pension
+  funds
+  savings
+  crypto
+  others
+
+  @@map("investment_type")
+}
+
+enum InvestmentStatus {
+  active
+  redeemed
+  matured
+
+  @@map("investment_status")
+}
+
+enum RateType {
+  prefixado
+  posfixado
+  hibrido
+
+  @@map("rate_type")
+}
+
+enum FinancingType {
+  real_estate
+  vehicle
+  personal
+  education
+  other
+
+  @@map("financing_type")
+}
+
+enum FinancingStatus {
+  active
+  paid_off
+  cancelled
+
+  @@map("financing_status")
+}
+
 model Category {
   id              String                 @id @default(uuid()) @db.Uuid
   name            String
@@ -217,6 +263,8 @@ model Institution {
 
   accounts    Account[]
   connections OpenFinanceConnection[]
+  investments Investment[]
+  financings  Financing[]
 
   @@unique([userId, name])
   @@index([userId])
@@ -260,6 +308,7 @@ model Account {
   goals        Goal[]
   bills        CreditCardBill[]
   tombstones   OpenFinanceTombstone[]
+  investments  Investment[]
 
   @@index([userId])
   @@index([userId, archivedAt])
@@ -523,4 +572,84 @@ model GoalContribution {
   @@index([userId, goalId])
   @@index([goalId, contributedAt(sort: Desc)])
   @@map("goal_contributions")
+}
+
+// Patrimonio. Vieram do wealth-service (outro banco): agora a instituicao e a conta sao FKs reais.
+// `institution` guarda uma copia do nome (o contrato da API devolve e filtra por ele); o rename da
+// instituicao a atualiza na mesma transacao.
+model Investment {
+  id               String           @id @default(uuid()) @db.Uuid
+  userId           String           @db.Uuid @map("user_id")
+  name             String
+  type             InvestmentType   @default(fixed_income)
+  institution      String?
+  institutionId    String?          @db.Uuid @map("institution_id")
+  institutionRef   Institution?     @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+  // Conta de investimentos (type=investment) a que o investimento esta atrelado.
+  accountId        String?          @db.Uuid @map("account_id")
+  account          Account?         @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  amount           Decimal          @db.Decimal(14, 2)
+  currentValue     Decimal?         @map("current_value") @db.Decimal(14, 2)
+  startDate        DateTime         @default(dbgenerated("CURRENT_DATE")) @db.Date @map("start_date")
+  endDate          DateTime?        @db.Date @map("end_date")
+  rate             Decimal?         @db.Decimal(8, 4)
+  rateType         RateType?        @map("rate_type")
+  status           InvestmentStatus @default(active)
+  description      String?
+  // Visao familiar: visivel (somente leitura) para os membros do grupo.
+  sharedWithFamily Boolean          @default(false) @map("shared_with_family")
+  source           DataSource       @default(manual)
+  externalId       String?          @unique @map("external_id")
+  // Conexao de Open Finance; sem FK: o ciclo de vida e explicito em open-finance.service.
+  connectionId     String?          @db.Uuid @map("connection_id")
+  quantity         Decimal?         @db.Decimal(18, 6)
+  unitValue        Decimal?         @map("unit_value") @db.Decimal(14, 4)
+  issuer           String?
+  lastSyncedAt     DateTime?        @map("last_synced_at")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  @@index([userId, startDate(sort: Desc)])
+  @@index([userId, status])
+  @@index([connectionId])
+  @@index([userId, institutionId])
+  @@index([userId, accountId])
+  @@map("investments")
+}
+
+model Financing {
+  id                String          @id @default(uuid()) @db.Uuid
+  userId            String          @db.Uuid @map("user_id")
+  name              String
+  type              FinancingType   @default(personal)
+  institution       String?
+  institutionId     String?         @db.Uuid @map("institution_id")
+  institutionRef    Institution?    @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+  totalAmount       Decimal         @map("total_amount") @db.Decimal(14, 2)
+  outstandingAmount Decimal         @map("outstanding_amount") @db.Decimal(14, 2)
+  monthlyPayment    Decimal         @map("monthly_payment") @db.Decimal(14, 2)
+  interestRate      Decimal?        @map("interest_rate") @db.Decimal(8, 4)
+  installmentsTotal Int             @map("installments_total")
+  installmentsPaid  Int             @default(0) @map("installments_paid")
+  startDate         DateTime        @default(dbgenerated("CURRENT_DATE")) @db.Date @map("start_date")
+  endDate           DateTime?       @db.Date @map("end_date")
+  status            FinancingStatus @default(active)
+  description       String?
+  // Visao familiar: visivel (somente leitura) para os membros do grupo.
+  sharedWithFamily  Boolean         @default(false) @map("shared_with_family")
+  source            DataSource      @default(manual)
+  externalId        String?         @unique @map("external_id")
+  // Conexao de Open Finance; sem FK: o ciclo de vida e explicito em open-finance.service.
+  connectionId      String?         @db.Uuid @map("connection_id")
+  // Custo Efetivo Total anual informado pelo banco (0.29 = 29%).
+  cet               Decimal?        @db.Decimal(8, 4)
+  lastSyncedAt      DateTime?       @map("last_synced_at")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  @@index([userId, startDate(sort: Desc)])
+  @@index([userId, status])
+  @@index([connectionId])
+  @@index([userId, institutionId])
+  @@map("financings")
 }

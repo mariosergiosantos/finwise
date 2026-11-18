@@ -138,7 +138,7 @@ test('analytics avancado com PRO', async ({ novaSessao }) => {
   await criarTransacao(s);
 
   const overview = await lerJson<Record<string, unknown>>(await api.get(s, '/analytics/overview'), 200);
-  for (const campo of ['period', 'totalSpent', 'totalIncome', 'financialRule', 'healthGoal', 'spendingByCategory']) {
+  for (const campo of ['period', 'totalSpent', 'totalIncome', 'financialRule', 'plan', 'buckets', 'unclassified', 'changes', 'savingsOpportunities', 'spendingByCategory']) {
     expect(overview).toHaveProperty(campo);
   }
   const regra = await lerJson<Record<string, unknown>>(await api.get(s, '/analytics/financial-rule'), 200);

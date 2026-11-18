@@ -23,6 +23,7 @@ export class InternalUserDataService {
       categoryVisibility,
       creditCardBills,
       openFinanceConnections,
+      incomePlan,
     ] = await Promise.all([
       prisma.account.findMany({ where: { userId } }),
       prisma.institution.findMany({ where: { userId } }),
@@ -37,6 +38,7 @@ export class InternalUserDataService {
       prisma.userCategoryVisibility.findMany({ where: { userId } }),
       prisma.creditCardBill.findMany({ where: { userId } }),
       prisma.openFinanceConnection.findMany({ where: { userId } }),
+      prisma.userIncomePlan.findUnique({ where: { userId } }),
     ]);
 
     return {
@@ -52,6 +54,7 @@ export class InternalUserDataService {
       categoryVisibility,
       creditCardBills,
       openFinanceConnections,
+      incomePlan,
     };
   }
 
@@ -76,6 +79,7 @@ export class InternalUserDataService {
       openFinanceConnections,
       institutions,
       categories,
+      incomePlans,
     ] = await prisma.$transaction([
       prisma.goalContribution.deleteMany({ where: { userId } }),
       prisma.goal.deleteMany({ where: { userId } }),
@@ -91,6 +95,7 @@ export class InternalUserDataService {
       prisma.openFinanceConnection.deleteMany({ where: { userId } }),
       prisma.institution.deleteMany({ where: { userId } }),
       prisma.category.deleteMany({ where: { userId } }),
+      prisma.userIncomePlan.deleteMany({ where: { userId } }),
     ]);
 
     return {
@@ -108,6 +113,7 @@ export class InternalUserDataService {
       openFinanceConnections: openFinanceConnections.count,
       institutions: institutions.count,
       categories: categories.count,
+      incomePlans: incomePlans.count,
     };
   }
 }

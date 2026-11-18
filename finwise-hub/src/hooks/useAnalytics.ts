@@ -40,37 +40,54 @@ export function useGenerateAIInsights() {
     },
   });
 }
+export type IncomePlanPreset = '50-30-20' | '60-20-20' | '70-20-10' | 'custom';
+
+/** Divisão da renda escolhida pelo usuário (sem escolha, o padrão 50-30-20). */
+export interface IncomePlan {
+  essentialPct: number;
+  lifestylePct: number;
+  futurePct: number;
+  preset: IncomePlanPreset | string;
+  isCustomized: boolean;
+}
+
+export type IncomeBucketKey = 'essential' | 'lifestyle' | 'future';
+
+export interface IncomeBucket {
+  key: IncomeBucketKey;
+  amount: number;
+  percent: number;
+  targetPct: number;
+  targetAmount: number;
+  /** Essencial e Estilo de vida são tetos (`over`); Futuro é piso (`under`). */
+  status: 'ok' | 'over' | 'under';
+}
+
+export type SavingsOpportunity =
+  | { kind: 'subscription_increased'; name: string; amount: number; previousAmount: number }
+  | { kind: 'subscription_duplicate'; name: string; amount: number; previousAmount: number }
+  | { kind: 'budget_over'; name: string; amount: number; budgetLimit: number; excess: number };
+
 export interface AnalyticsOverview {
   period: { month: number; year: number };
   totalSpent: number;
   totalIncome: number;
-  financialRule: {
-    totalIncome: number;
-    essential: number;
-    lifestyle: number;
-    savings: number;
-    essentialPercent: number;
-    lifestylePercent: number;
-    savingsPercent: number;
+  plan: IncomePlan;
+  buckets: IncomeBucket[];
+  unclassified: {
+    amount: number;
+    percent: number;
+    categories: { id: string | null; name: string; isSystem: boolean; amount: number }[];
   };
-  healthGoal: {
-    score: number;
-    status: 'excellent' | 'good' | 'warning' | 'critical';
-    details: { essentialOk: boolean; lifestyleOk: boolean; savingsOk: boolean };
+  changes: {
+    monthsCompared: number;
+    previousAverage: number | null;
+    deltaPercent: number | null;
+    categories: { category: string; current: number; average: number; delta: number }[];
   };
-  saasAnalysis: { name: string; lastAmount: number; nextExpectedDate: string; status: string }[];
-  budgetAccuracy: {
-    category: string;
-    budgetLimit: number;
-    actualSpent: number;
-    remaining: number;
-    varianceAmount: number;
-    variancePercentage: number;
-    isOverBudget: boolean;
-  }[];
+  savingsOpportunities: SavingsOpportunity[];
   spendingByCategory: { category: string; amount: number; percentage: number }[];
   topSubcategories: { subcategory: string; category: string; amount: number; percentage: number }[];
-  spendingByInstitution: { institution: string; amount: number; percentage: number }[];
 }
 
 export function useAnalyticsOverview(month: number, year: number) {
@@ -125,5 +142,31 @@ export function useBudgetVariance(month: number, year: number) {
       return api.get<unknown[]>(withScope(`/analytics/budget-variance?month=${month}&year=${year}`, scope));
     },
     enabled: !!user,
+  });
+}
+
+export function useIncomePlan() {
+  const { user } = useAuth();
+
+  return useQuery({
+    // O plano é sempre de quem está olhando, também na visão familiar: sem `scope` na key.
+    queryKey: ["income-plan", user?.id],
+    queryFn: () => api.get<IncomePlan>("/analytics/income-plan"),
+    enabled: !!user,
+    retry: (_failureCount, error) => !(error instanceof ApiError && error.status === 402),
+  });
+}
+
+export function useUpdateIncomePlan() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (plan: Pick<IncomePlan, "essentialPct" | "lifestylePct" | "futurePct"> & { preset: IncomePlanPreset }) =>
+      api.put<IncomePlan>("/analytics/income-plan", plan),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["income-plan"] });
+      queryClient.invalidateQueries({ queryKey: ["analytics-overview"] });
+      queryClient.invalidateQueries({ queryKey: ["financial-rule"] });
+    },
   });
 }

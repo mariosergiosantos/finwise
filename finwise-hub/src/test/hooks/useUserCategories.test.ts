@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createElement, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -115,6 +117,26 @@ describe("useUpdateCategory", () => {
     result.current.mutate({ id: "cat-1", name: "Freelance 2" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(vi.mocked(api.put)).toHaveBeenCalledWith("/categories/cat-1", { name: "Freelance 2" });
+  });
+});
+
+describe("tipo da categoria no plano de divisão da renda", () => {
+  it.each([
+    ["criar", () => useCreateCategory(), { name: "Pets", ruleType: "LIFESTYLE" as const }, "post"],
+    ["editar", () => useUpdateCategory(), { id: "cat-1", ruleType: "ESSENTIAL" as const }, "put"],
+  ])("%s envia ruleType e atualiza a tela de Análise", async (_label, hook, payload, method) => {
+    vi.mocked(api[method as "post" | "put"]).mockResolvedValue({});
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, children);
+
+    const { result } = renderHook(hook, { wrapper });
+    (result.current.mutate as (data: unknown) => void)(payload);
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api[method as "post" | "put"]).mock.calls[0][1]).toMatchObject({ ruleType: payload.ruleType });
+    const keys = invalidate.mock.calls.map(([filters]) => (filters as { queryKey: unknown[] }).queryKey[0]);
+    expect(keys).toContain("analytics-overview");
   });
 });
 

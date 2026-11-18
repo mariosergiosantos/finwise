@@ -2,12 +2,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
+/** Fatia do plano de divisão da renda em que a despesa da categoria entra. */
+export type CategoryRuleType = 'ESSENTIAL' | 'LIFESTYLE' | 'FINANCIAL_GOALS';
+
 export interface UserCategory {
   id: string;
   name: string;
   icon?: string | null;
   color?: string | null;
   parentId?: string | null;
+  ruleType?: CategoryRuleType | null;
   isSystem: boolean;
   children?: UserCategory[];
 }
@@ -41,11 +45,13 @@ export function useCreateCategory() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: { name: string; parentId?: string | null; icon?: string | null; color?: string | null }) =>
+    mutationFn: (data: { name: string; parentId?: string | null; icon?: string | null; color?: string | null; ruleType?: CategoryRuleType | null }) =>
       api.post("/categories", data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["user-categories"] });
       queryClient.invalidateQueries({ queryKey: ["categories"] });
+      // O tipo da categoria decide a fatia do plano na tela de Análise.
+      queryClient.invalidateQueries({ queryKey: ["analytics-overview"] });
     },
   });
 }
@@ -54,11 +60,12 @@ export function useUpdateCategory() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, ...data }: { id: string; name?: string; parentId?: string | null; icon?: string | null; color?: string | null }) =>
+    mutationFn: ({ id, ...data }: { id: string; name?: string; parentId?: string | null; icon?: string | null; color?: string | null; ruleType?: CategoryRuleType | null }) =>
       api.put(`/categories/${id}`, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["user-categories"] });
       queryClient.invalidateQueries({ queryKey: ["categories"] });
+      queryClient.invalidateQueries({ queryKey: ["analytics-overview"] });
     },
   });
 }

@@ -16,8 +16,8 @@ const AI_CARDS: { icon: LucideIcon; title: string; description: string }[] = [
   },
   {
     icon: Scale,
-    title: "Regra 50-30-20",
-    description: "Veja como seus gastos se distribuem entre necessidades, desejos e poupança.",
+    title: "Regra 50-30-20 ou a sua divisão",
+    description: "Divida a renda entre essencial, estilo de vida e futuro nos percentuais que fazem sentido para você.",
   },
   {
     icon: TrendingDown,
@@ -68,7 +68,7 @@ export function AISection() {
         </div>
 
         <div className="self-center rounded-xl border bg-card p-6 sm:p-8">
-          <p className="text-sm font-medium text-foreground">Análise 50-30-20</p>
+          <p className="text-sm font-medium text-foreground">Divisão da renda</p>
           <p className="mt-1 text-sm text-muted-foreground">Exemplo com dados ilustrativos</p>
 
           <div className="mt-6 space-y-5">

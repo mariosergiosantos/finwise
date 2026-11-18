@@ -11,6 +11,8 @@ import {
   useSaaSHunter,
   useBudgetVariance,
   useAnalyticsOverview,
+  useIncomePlan,
+  useUpdateIncomePlan,
 } from "@/hooks/useAnalytics";
 import { createWrapper } from "@/test/test-utils";
 
@@ -21,6 +23,7 @@ vi.mock("@/lib/api", async () => {
     api: {
       get: vi.fn(),
       post: vi.fn(),
+      put: vi.fn(),
     },
   };
 });
@@ -150,5 +153,60 @@ describe("useAnalyticsOverview — nao tenta de novo um 402 (feature paga)", () 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(vi.mocked(api.get)).toHaveBeenCalledTimes(1);
     expect(result.current.error).toBeInstanceOf(ApiError);
+  });
+});
+
+describe("useIncomePlan", () => {
+  it("busca o plano de quem está olhando, sem escopo familiar na URL", async () => {
+    vi.mocked(api.get).mockResolvedValue({ essentialPct: 50, lifestylePct: 30, futurePct: 20, preset: "50-30-20", isCustomized: false });
+
+    const { result } = renderHook(() => useIncomePlan(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/analytics/income-plan");
+    expect(result.current.data?.preset).toBe("50-30-20");
+  });
+
+  it("fica desligado sem usuário", () => {
+    vi.mocked(useAuth).mockReturnValue({ user: null, loading: false } as any);
+
+    const { result } = renderHook(() => useIncomePlan(), { wrapper: createWrapper() });
+
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(vi.mocked(api.get)).not.toHaveBeenCalled();
+  });
+
+  it("não tenta de novo um 402 (feature paga)", async () => {
+    vi.mocked(api.get).mockRejectedValue(new ApiError("Plano superior", 402, null));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 1 } } });
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(() => useIncomePlan(), { wrapper });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useUpdateIncomePlan", () => {
+  it("salva com PUT e invalida plano, overview e regra", async () => {
+    vi.mocked(api.put).mockResolvedValue({});
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(() => useUpdateIncomePlan(), { wrapper });
+    result.current.mutate({ essentialPct: 60, lifestylePct: 20, futurePct: 20, preset: "60-20-20" });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.put)).toHaveBeenCalledWith("/analytics/income-plan", {
+      essentialPct: 60, lifestylePct: 20, futurePct: 20, preset: "60-20-20",
+    });
+    const keys = invalidate.mock.calls.map(([filters]) => (filters as { queryKey: unknown[] }).queryKey[0]);
+    expect(keys).toEqual(expect.arrayContaining(["income-plan", "analytics-overview", "financial-rule"]));
   });
 });

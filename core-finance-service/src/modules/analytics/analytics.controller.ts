@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { resolveDataScope, scopeQuerySchema, type DataScope } from '../../lib/data-scope';
 import { AnalyticsService } from './analytics.service';
 import { analyticsQuerySchema, summaryQuerySchema } from './analytics.schema';
+import { incomePlanService } from '../income-plan/income-plan.service';
+import { updateIncomePlanSchema, type UpdateIncomePlanInput } from '../income-plan/income-plan.schema';
 
 let analyticsService: AnalyticsService | null = null;
 
@@ -101,6 +103,30 @@ export class AnalyticsController {
     } catch (error) {
       request.log.error(error);
       return reply.status(500).send({ message: 'Error fetching analytics overview' });
+    }
+  }
+
+  static async getIncomePlan(request: FastifyRequest, reply: FastifyReply) {
+    const userId = (request.user as { sub: string }).sub;
+    try {
+      return reply.send(await incomePlanService.get(userId));
+    } catch (error) {
+      request.log.error(error);
+      return reply.status(500).send({ message: 'Error fetching income plan' });
+    }
+  }
+
+  static async updateIncomePlan(
+    request: FastifyRequest<{ Body: UpdateIncomePlanInput }>,
+    reply: FastifyReply,
+  ) {
+    const userId = (request.user as { sub: string }).sub;
+    const input = updateIncomePlanSchema.parse(request.body);
+    try {
+      return reply.send(await incomePlanService.update(userId, input));
+    } catch (error) {
+      request.log.error(error);
+      return reply.status(500).send({ message: 'Error saving income plan' });
     }
   }
 }

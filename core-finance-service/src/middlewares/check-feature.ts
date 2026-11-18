@@ -6,13 +6,14 @@ import { billingFeatureGateClient } from '../lib/billing-service.client';
 const defaultGate: FeatureGate = billingFeatureGateClient;
 
 export function checkFeature(featureKey: FeatureKey, gate: FeatureGate = defaultGate) {
-  return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+  return async (request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> => {
     const { sub: userId } = request.user as { sub: string };
 
     const hasAccess = await gate.hasFeatureAccess(userId, featureKey);
 
     if (!hasAccess) {
-      reply.status(402).send({
+      // `return reply` encerra a cadeia: sem ele o handler da rota ainda rodava apos o 402.
+      return reply.status(402).send({
         message: 'Esta funcionalidade requer um plano superior.',
         featureKey,
         upgradeHint:

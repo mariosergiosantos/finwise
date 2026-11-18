@@ -170,6 +170,20 @@ model UserCategoryVisibility {
   @@map("user_category_visibility")
 }
 
+// Plano de divisao da renda escolhido pelo usuario (Essencial / Estilo de vida / Futuro).
+// Sem linha = 50-30-20. Os tres percentuais somam 100 (validado na API).
+model UserIncomePlan {
+  userId       String   @id @db.Uuid @map("user_id")
+  essentialPct Int      @db.SmallInt @map("essential_pct")
+  lifestylePct Int      @db.SmallInt @map("lifestyle_pct")
+  futurePct    Int      @db.SmallInt @map("future_pct")
+  preset       String?  @db.VarChar(20)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("user_income_plans")
+}
+
 model ImportedFile {
   id                String        @id @default(uuid()) @db.Uuid
   userId            String        @db.Uuid @map("user_id")

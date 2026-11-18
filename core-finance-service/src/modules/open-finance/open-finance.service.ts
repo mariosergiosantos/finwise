@@ -3,6 +3,7 @@ import { resolveAccountBalance } from '../../lib/account-balance';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { prisma } from '../../lib/prisma';
 import { PluggyApiError, type PluggyClient } from '../../lib/pluggy.client';
+import type { PositionsGateway } from './positions-gateway';
 import {
   countConnections,
   getConnectionAllowance,
@@ -14,10 +15,7 @@ type ServiceDeps = {
   pluggy: Pick<PluggyClient, 'createConnectToken' | 'listOpenFinanceConnectorIds' | 'getItem' | 'deleteItem' | 'updateItem'>;
   gate: AllowanceGate;
   consent(userId: string): Promise<{ openFinance?: boolean } | null>;
-  wealth: {
-    deletePositions(userId: string, connectionId: string): Promise<void>;
-    detachPositions(userId: string, connectionId: string): Promise<void>;
-  };
+  positions: Pick<PositionsGateway, 'deletePositions' | 'detachPositions'>;
   extraConnectorIds: number[];
   now?: () => Date;
 };
@@ -284,7 +282,7 @@ export class OpenFinanceService {
       });
     }
 
-    await this.deps.wealth.detachPositions(userId, connectionId);
+    await this.deps.positions.detachPositions(userId, connectionId);
   }
 
   private async deleteLocalData(userId: string, connectionId: string): Promise<void> {
@@ -293,6 +291,6 @@ export class OpenFinanceService {
 
     await prisma.transaction.deleteMany({ where: { userId, accountId: { in: accountIds } } });
     await prisma.account.deleteMany({ where: { userId, id: { in: accountIds } } });
-    await this.deps.wealth.deletePositions(userId, connectionId);
+    await this.deps.positions.deletePositions(userId, connectionId);
   }
 }

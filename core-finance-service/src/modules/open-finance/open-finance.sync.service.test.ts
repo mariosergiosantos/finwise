@@ -83,7 +83,7 @@ function buildService(overrides: Record<string, unknown> = {}) {
       deleteItem: jest.fn().mockResolvedValue(undefined),
     },
     consent: jest.fn().mockResolvedValue({ openFinance: true }),
-    wealth: { syncPositions: jest.fn().mockResolvedValue(undefined) },
+    positions: { syncPositions: jest.fn().mockResolvedValue(undefined) },
     gate: {
       getFeatureLimit: jest.fn().mockResolvedValue(3),
       hasFeatureAccess: jest.fn().mockResolvedValue(true),
@@ -542,7 +542,7 @@ describe('syncItem', () => {
       where: { externalId: 'p-acc' },
       create: expect.objectContaining({ userId: USER_ID, connectionId: 'conn-1', sharedWithFamily: false }),
     }));
-    expect(deps.wealth.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Nubank', [{ id: 'inv-1' }], [{ id: 'loan-1' }], 'inst-1', 'acc-1');
+    expect(deps.positions.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Nubank', [{ id: 'inv-1' }], [{ id: 'loan-1' }], 'inst-1', 'acc-1');
     expect(db.openFinanceConnection.update).toHaveBeenCalledWith({
       where: { id: 'conn-1' },
       data: expect.objectContaining({ status: 'active', lastErrorCode: null, pausedAt: null, lastSyncedAt: expect.any(Date) }),
@@ -573,7 +573,7 @@ describe('syncItem', () => {
           sharedWithFamily: false,
         },
       });
-      expect(deps.wealth.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Nubank', [{ id: 'inv-1' }], [], 'inst-1', 'acc-invest');
+      expect(deps.positions.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Nubank', [{ id: 'inv-1' }], [], 'inst-1', 'acc-invest');
     });
 
     it('sem investimentos na conexão, não cria a conta de investimentos', async () => {
@@ -584,7 +584,7 @@ describe('syncItem', () => {
 
       const externalIds = db.account.upsert.mock.calls.map(([args]: [{ where: { externalId: string } }]) => args.where.externalId);
       expect(externalIds).toEqual(['p-acc']);
-      expect(deps.wealth.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Nubank', [], [], 'inst-1', undefined);
+      expect(deps.positions.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Nubank', [], [], 'inst-1', undefined);
     });
   });
 
@@ -619,7 +619,7 @@ describe('syncItem', () => {
 
       await service.syncItem('item-1');
 
-      expect(deps.wealth.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Itaú', [], [], 'inst-1', undefined);
+      expect(deps.positions.syncPositions).toHaveBeenCalledWith(USER_ID, 'conn-1', 'Itaú', [], [], 'inst-1', undefined);
       expect(db.openFinanceConnection.update).toHaveBeenCalledWith({
         where: { id: 'conn-1' },
         data: expect.objectContaining({ connectorName: 'Itaú', institutionId: 'inst-1' }),
@@ -738,7 +738,7 @@ describe('syncItem', () => {
     await service.syncItem('item-1');
 
     expect(deps.pluggy.listAccounts).not.toHaveBeenCalled();
-    expect(deps.wealth.syncPositions).not.toHaveBeenCalled();
+    expect(deps.positions.syncPositions).not.toHaveBeenCalled();
     expect(deps.pluggy.disableAutoSync).toHaveBeenCalledWith('item-1');
   });
 

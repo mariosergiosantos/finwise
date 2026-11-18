@@ -43,3 +43,36 @@ describe('env do Open Finance', () => {
     expect(env.OPEN_FINANCE_ENABLED).toBe(true);
   });
 });
+
+describe('env WEALTH_POSITIONS_MODE', () => {
+  const openFinanceOn = {
+    OPEN_FINANCE_ENABLED: 'true',
+    PLUGGY_CLIENT_ID: 'id',
+    PLUGGY_CLIENT_SECRET: 'secret',
+    PLUGGY_WEBHOOK_SECRET: 'segredo-do-webhook-com-mais-de-32-caracteres',
+  };
+
+  it('vale remote quando não é informada', () => {
+    expect(loadEnv({ WEALTH_POSITIONS_MODE: '' }).WEALTH_POSITIONS_MODE).toBe('remote');
+  });
+
+  it('aceita local', () => {
+    expect(loadEnv({ WEALTH_POSITIONS_MODE: 'local' }).WEALTH_POSITIONS_MODE).toBe('local');
+  });
+
+  it('recusa um valor inválido', () => {
+    expect(() => loadEnv({ WEALTH_POSITIONS_MODE: 'hibrido' })).toThrow('Invalid environment variables');
+  });
+
+  it('em modo local o Open Finance sobe sem WEALTH_SERVICE_URL', () => {
+    const env = loadEnv({ ...openFinanceOn, WEALTH_POSITIONS_MODE: 'local', WEALTH_SERVICE_URL: '' });
+
+    expect(env.OPEN_FINANCE_ENABLED).toBe(true);
+  });
+
+  it('em modo remote o Open Finance continua exigindo WEALTH_SERVICE_URL', () => {
+    expect(() => loadEnv({ ...openFinanceOn, WEALTH_POSITIONS_MODE: 'remote', WEALTH_SERVICE_URL: '' })).toThrow(
+      'Invalid environment variables',
+    );
+  });
+});

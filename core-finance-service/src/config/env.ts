@@ -52,6 +52,12 @@ const envSchema = z
     // MeuPluggy (200) para o dono testar com as proprias contas. Nunca em producao.
     OPEN_FINANCE_EXTRA_CONNECTOR_IDS: z.string().default(''),
     WEALTH_SERVICE_URL: optionalFromEnv(z.url()),
+    // Onde ficam as posicoes de Open Finance e a contagem por conta de investimento: `remote` (wealth-service,
+    // via WEALTH_SERVICE_URL) ou `local` (tabelas do proprio core). Flag do cutover; sai quando o wealth sair.
+    WEALTH_POSITIONS_MODE: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.enum(['remote', 'local']).default('remote'),
+    ),
   })
   .superRefine((value, ctx) => {
     if (value.RATE_LIMIT_DISABLED && value.NODE_ENV === 'production') {
@@ -63,7 +69,11 @@ const envSchema = z
     }
 
     if (value.OPEN_FINANCE_ENABLED) {
-      for (const key of ['PLUGGY_CLIENT_ID', 'PLUGGY_CLIENT_SECRET', 'PLUGGY_WEBHOOK_SECRET', 'WEALTH_SERVICE_URL'] as const) {
+      // Em modo local as posicoes vao para o proprio core: a URL do wealth deixa de ser exigida.
+      const required = ['PLUGGY_CLIENT_ID', 'PLUGGY_CLIENT_SECRET', 'PLUGGY_WEBHOOK_SECRET'] as const;
+      const remoteRequired = value.WEALTH_POSITIONS_MODE === 'remote' ? (['WEALTH_SERVICE_URL'] as const) : [];
+
+      for (const key of [...required, ...remoteRequired]) {
         if (!value[key]) {
           ctx.addIssue({
             code: 'custom',

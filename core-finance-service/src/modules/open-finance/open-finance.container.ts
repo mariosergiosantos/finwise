@@ -3,7 +3,6 @@ import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { notifyUser } from '../../lib/notify-user';
 import { PluggyClient } from '../../lib/pluggy.client';
-import { WealthServiceClient } from '../../lib/wealth-service.client';
 import { budgetAlertService } from '../budgets/budget-alert.service';
 import { CategoryService } from '../categories/category.service';
 import { transactionCategorizer } from '../categorization/transaction-categorizer';
@@ -11,6 +10,7 @@ import { OpenFinanceCardsService } from './open-finance.cards.service';
 import { OpenFinanceService } from './open-finance.service';
 import { OpenFinanceSyncService } from './open-finance.sync.service';
 import { OpenFinanceWebhookService } from './open-finance.webhook.service';
+import { getPositionsGateway, type PositionsGateway } from './positions-gateway';
 
 function parseConnectorIds(value: string): number[] {
   return value
@@ -23,19 +23,20 @@ function build() {
   // env.ts garante estas variaveis quando OPEN_FINANCE_ENABLED=true, e so ai as rotas existem.
   const clientId = env.PLUGGY_CLIENT_ID as string;
   const pluggy = new PluggyClient({ baseUrl: env.PLUGGY_BASE_URL, clientId, clientSecret: env.PLUGGY_CLIENT_SECRET as string });
-  const wealth = new WealthServiceClient(env.WEALTH_SERVICE_URL as string);
+  // Em modo remote env.ts exige WEALTH_SERVICE_URL com a flag ligada; em local o gateway e sempre o do core.
+  const positions = getPositionsGateway() as PositionsGateway;
 
   return {
     service: new OpenFinanceService({
       pluggy,
-      wealth,
+      positions,
       gate: billingFeatureGateClient,
       consent: getInternalUserConsent,
       extraConnectorIds: parseConnectorIds(env.OPEN_FINANCE_EXTRA_CONNECTOR_IDS),
     }),
     sync: new OpenFinanceSyncService({
       pluggy,
-      wealth,
+      positions,
       gate: billingFeatureGateClient,
       consent: getInternalUserConsent,
       categories: new CategoryService(),

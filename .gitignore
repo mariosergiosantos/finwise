@@ -52,3 +52,4 @@ e2e/playwright-report/
 e2e/blob-report/
 
 fatura-paga-final*
+.claude/hooks/.cache/

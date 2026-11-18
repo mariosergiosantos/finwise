@@ -1,8 +1,8 @@
 # AGENTS.md
 
-Orientacoes para o Codex ao trabalhar neste microservico de financas.
+Orientações para agentes de IA ao trabalhar neste microservico de financas.
 
-Mantenha este arquivo pequeno. A camada procedural canonica fica em `.claude/`; a memoria duravel do projeto fica em `.agents/project/`.
+Mantenha este arquivo pequeno. Procedimentos, agents e hooks ficam no `.claude/` da raiz do monorepo (veja "Agentes e skills" abaixo).
 
 ## Visao Geral do Projeto
 
@@ -60,57 +60,24 @@ Regra operacional:
 - Acesso ao provedor de IA deve passar por `aiAdapter.generate`; nunca chame clientes de provedores diretamente dos modulos.
 - Trate JSON de IA como nao confiavel. Extraia defensivamente e valide antes de usar.
 
-## Roteamento de Skills
+## Agentes e skills
 
-Antes de editar, carregue a skill de menor escopo relevante em `.claude/skills/`:
+Agents, skills e hooks ficam no `.claude/` da **raiz do monorepo** (comece a sessão na raiz). Fluxo
+completo de uma feature: skill `dev-workflow`. Antes de commitar: skill `pre-commit`.
 
-- Modulos, rotas, controllers, schemas, services e comportamento de endpoints:
-  leia `.claude/skills/service-module.md`.
-- Prompts de IA, chamadas ao AIAdapter, parsing de JSON de modelos, categorizacao e insights:
-  leia `.claude/skills/ai-json-workflow.md`.
-- Calculos financeiros, analytics, orcamentos, categorias, regra 50-30-20 e resumos:
-  leia `.claude/skills/financial-domain-rules.md`.
-- Uploads de arquivos, parsing de faturas, parsing CSV/PDF e importacao de transacoes:
-  leia `.claude/skills/file-import-workflow.md`.
-- Schema Prisma, migracoes, relacoes, indices e seguranca de queries Prisma:
-  leia `.claude/skills/prisma-safe-change.md`.
-- Autenticacao, autorizacao, variaveis de ambiente, secrets, feature gates e rate limits:
-  leia `.claude/skills/security-review.md`.
-- Estrategia Jest, mocks, testes e gaps de cobertura:
-  leia `.claude/skills/testing-workflow.md`.
-- CI/CD, Docker, scripts npm, health checks e prontidao operacional:
-  leia `.claude/skills/operations-quality.md`.
-- Memoria do projeto, decisoes, roadmap, AGENTS.md, CLAUDE.md e governanca:
-  leia `.claude/skills/project-governance.md`.
+Skills mais usadas aqui (`.claude/skills/<nome>/SKILL.md`):
 
-## Sub-agentes Especialistas
+- `backend-module`: rotas, controllers, schemas Zod, services, checklist de endpoint e regras locais por serviço.
+- `backend-testing`: Jest, mocks, cobertura de 90%, caminhos de negação obrigatórios.
+- `finance-domain-rules`: cálculos de dinheiro, analytics, orçamentos, metas, fatura, patrimônio.
+- `ai-json-workflow`: aiAdapter, prompts, JSON de modelo, chat com os dados.
+- `file-import-workflow`: upload, parsing de fatura, importação, conciliação.
+- `prisma-safe-change`: schema, migrations aditivas (expand/contract), índices, enums.
+- `lgpd-privacy`: consentimento, export, exclusão e purge; dado pessoal novo.
+- `security-review`: auth, JWT interno Ed25519, gates, rate limit, logs, tokens.
+- `ops-quality`: Dockerfile, compose, gateway, CI/CD, env, health check.
 
-Os agentes em `.claude/agents/` sao descobertos e acionados automaticamente pelo Claude Code conforme o contexto da tarefa:
-
-| Agente | Quando acionar |
-|---|---|
-| `service-implementer` | Criar ou modificar rotas, controllers, schemas Zod, services em `src/modules` ou `src/lib` |
-| `test-engineer` | Escrever, corrigir ou revisar testes Jest, cobertura |
-| `security-reviewer` | Mudancas em auth, JWT, feature gates, uploads, rate limits, logs e variaveis de ambiente |
-| `ai-workflow-reviewer` | Prompts de IA, AIAdapter, parsing de JSON de IA, categorizacao e insights |
-| `finance-domain-reviewer` | Calculos financeiros, analytics, orcamentos, regra 50-30-20, categorias |
-| `import-workflow-reviewer` | Upload de arquivos, parsing de faturas, CSV/PDF, importacao de transacoes |
-| `data-prisma-reviewer` | Schema Prisma, migracoes, queries, relacoes, indices |
-| `ops-reviewer` | CI/CD, Docker, health checks, metricas, dependencias |
-| `architecture-governance-reviewer` | CLAUDE.md, AGENTS.md, principios de arquitetura, decisoes e governanca |
-
-## Slash Commands
-
-| Comando | Quando usar |
-|---|---|
-| `/pre-implementation` | Antes de desenhar ou iniciar a implementacao |
-| `/pre-commit` | Antes de finalizar ou commitar mudancas |
-| `/api-endpoint-review` | Ao adicionar ou alterar um endpoint |
-| `/ai-feature-review` | Ao adicionar ou alterar um fluxo de IA |
-| `/finance-domain-review` | Ao alterar analytics, orcamentos ou logica monetaria |
-| `/file-import-review` | Ao alterar upload, parser ou importacao de transacoes |
-| `/operational-change-review` | Ao alterar CI, Docker, scripts ou dependencias |
-| `/context-governance-review` | Ao alterar agentes, commands, skills ou documentacao |
+Agents úteis: `backend-implementer`, `test-engineer`, `code-reviewer`, `security-reviewer`.
 
 ## Regras de Arquitetura
 
@@ -151,16 +118,3 @@ Convencoes locais:
 - Valide variaveis de ambiente em `src/config/env.ts`.
 - Rotas de upload e de custo de IA precisam de controles de abuso e feature gate.
 - Retorne erros concisos para o cliente; mantenha diagnosticos detalhados nos logs fora de producao.
-
-## Politica de Contexto
-
-Os pontos de entrada sao `AGENTS.md` e `CLAUDE.md`.
-
-Distribuicao de contexto:
-
-- `.claude/skills/` - orientacoes procedurais e workflows por tarefa.
-- `.claude/commands/` - revisoes repetiveis e checklists operacionais.
-- `.claude/agents/` - papeis especialistas para execucao ou revisao focada.
-- `.agents/project/` - memoria duravel, principios, decisoes, estado atual e roadmap.
-
-Prefira o codigo-fonte a documentacao desatualizada quando houver conflito.

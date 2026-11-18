@@ -1,8 +1,8 @@
 # AGENTS.md
 
-Orientacoes para o Codex ao trabalhar neste microservico de notificacoes.
+Orientações para agentes de IA ao trabalhar neste microservico de notificacoes.
 
-Mantenha este arquivo pequeno. A camada procedural canonica fica em `.claude/`; a memoria duravel do projeto pode ficar em `.agents/project/` quando existir.
+Mantenha este arquivo pequeno. Procedimentos, agents e hooks ficam no `.claude/` da raiz do monorepo (veja "Agentes e skills" abaixo).
 
 ## Visao Geral do Projeto
 
@@ -36,17 +36,22 @@ npx prisma generate
 
 Os thresholds de cobertura ficam em `jest.config.js`. Nova funcionalidade deve manter 90% global e cobrir pelo menos 60% do fluxo funcional automatizado.
 
-## Roteamento de Skills
+## Agentes e skills
 
-Antes de editar, carregue a skill de menor escopo relevante em `.claude/skills/`:
+Agents, skills e hooks ficam no `.claude/` da **raiz do monorepo** (comece a sessão na raiz). Fluxo
+completo de uma feature: skill `dev-workflow`. Antes de commitar: skill `pre-commit`.
 
-- Modulos, rotas, schemas e services: `.claude/skills/service-module.md`.
-- Workers Redis Streams: `.claude/skills/redis-streams-worker.md`.
-- Schema Prisma e migracoes: `.claude/skills/prisma-safe-change.md`.
-- Service token, variaveis e logs: `.claude/skills/security-review.md`.
-- Testes Jest e cobertura: `.claude/skills/testing-workflow.md`.
-- Docker, health check e scripts: `.claude/skills/operations-quality.md`.
-- Governanca de contexto: `.claude/skills/project-governance.md`.
+Skills mais usadas aqui (`.claude/skills/<nome>/SKILL.md`):
+
+- `backend-module`: rotas, controllers, schemas Zod, services, checklist de endpoint e regras locais por serviço.
+- `backend-testing`: Jest, mocks, cobertura de 90%, caminhos de negação obrigatórios.
+- `redis-streams-worker`: workers e produtores de Redis Streams.
+- `prisma-safe-change`: schema, migrations aditivas (expand/contract), índices, enums.
+- `lgpd-privacy`: consentimento, export, exclusão e purge; dado pessoal novo.
+- `security-review`: auth, JWT interno Ed25519, gates, rate limit, logs, tokens.
+- `ops-quality`: Dockerfile, compose, gateway, CI/CD, env, health check.
+
+Agents úteis: `backend-implementer`, `test-engineer`, `code-reviewer`, `security-reviewer`.
 
 ## Regras de Arquitetura
 

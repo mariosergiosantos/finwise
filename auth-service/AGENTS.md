@@ -1,8 +1,8 @@
 # AGENTS.md
 
-Orientacoes para o Codex ao trabalhar neste microservico de autenticacao.
+Orientações para agentes de IA ao trabalhar neste microservico de autenticacao.
 
-Mantenha este arquivo pequeno. A camada procedural canonica fica em `.claude/`; a memoria duravel do projeto fica em `.agents/project/`.
+Mantenha este arquivo pequeno. Procedimentos, agents e hooks ficam no `.claude/` da raiz do monorepo (veja "Agentes e skills" abaixo).
 
 ## Visao Geral do Projeto
 
@@ -52,49 +52,22 @@ Regra operacional:
 - Abstracoes novas so entram quando removem repeticao real ou isolam complexidade real.
 - Nomes devem ser claros; funcoes e blocos devem permanecer pequenos; codigo morto ou especulativo deve ser removido.
 
-## Roteamento de Skills
+## Agentes e skills
 
-Antes de editar, carregue a skill de menor escopo relevante em `.claude/skills/`:
+Agents, skills e hooks ficam no `.claude/` da **raiz do monorepo** (comece a sessão na raiz). Fluxo
+completo de uma feature: skill `dev-workflow`. Antes de commitar: skill `pre-commit`.
 
-- Modulos, rotas, controllers, schemas, services e comportamento de endpoints:
-  leia `.claude/skills/service-module.md`.
-- Fluxos LGPD, consentimentos, exportacao de dados, exclusao de conta e `deletedAt`:
-  leia `.claude/skills/privacy-workflow.md`.
-- Schema Prisma, migracoes, relacoes, indices e seguranca de queries Prisma:
-  leia `.claude/skills/prisma-safe-change.md`.
-- Autenticacao, autorizacao, variaveis de ambiente, secrets, JWT, refresh tokens e rate limits:
-  leia `.claude/skills/security-review.md`.
-- Estrategia Jest, mocks, testes e gaps de cobertura:
-  leia `.claude/skills/testing-workflow.md`.
-- CI/CD, Docker, scripts npm, health checks e prontidao operacional:
-  leia `.claude/skills/operations-quality.md`.
-- Memoria do projeto, decisoes, roadmap, AGENTS.md, CLAUDE.md e governanca:
-  leia `.claude/skills/project-governance.md`.
+Skills mais usadas aqui (`.claude/skills/<nome>/SKILL.md`):
 
-## Sub-agentes Especialistas
+- `backend-module`: rotas, controllers, schemas Zod, services, checklist de endpoint e regras locais por serviço.
+- `backend-testing`: Jest, mocks, cobertura de 90%, caminhos de negação obrigatórios.
+- `lgpd-privacy`: consentimento, export, exclusão e purge; dado pessoal novo.
+- `security-review`: auth, JWT interno Ed25519, gates, rate limit, logs, tokens.
+- `prisma-safe-change`: schema, migrations aditivas (expand/contract), índices, enums.
+- `redis-streams-worker`: workers e produtores de Redis Streams.
+- `ops-quality`: Dockerfile, compose, gateway, CI/CD, env, health check.
 
-Os agentes em `.claude/agents/` sao descobertos e acionados automaticamente pelo Claude Code conforme o contexto da tarefa:
-
-| Agente | Quando acionar |
-|---|---|
-| `service-implementer` | Criar ou modificar rotas, controllers, schemas Zod, services em `src/modules` ou `src/lib` |
-| `test-engineer` | Escrever, corrigir ou revisar testes Jest, cobertura |
-| `security-reviewer` | Mudancas em auth, JWT, refresh tokens, rate limits, logs, variaveis de ambiente e LGPD |
-| `privacy-reviewer` | Consentimentos LGPD, exportacao de dados, exclusao de conta, `deletedAt` |
-| `data-prisma-reviewer` | Schema Prisma, migracoes, queries, relacoes, indices |
-| `ops-reviewer` | CI/CD, Docker, health checks, metricas, dependencias |
-| `architecture-governance-reviewer` | CLAUDE.md, AGENTS.md, principios de arquitetura, decisoes e governanca |
-
-## Slash Commands
-
-| Comando | Quando usar |
-|---|---|
-| `/pre-implementation` | Antes de desenhar ou iniciar a implementacao |
-| `/pre-commit` | Antes de finalizar ou commitar mudancas |
-| `/api-endpoint-review` | Ao adicionar ou alterar um endpoint |
-| `/privacy-review` | Ao alterar consentimentos, exportacao ou exclusao de conta |
-| `/operational-change-review` | Ao alterar CI, Docker, scripts ou dependencias |
-| `/context-governance-review` | Ao alterar agentes, commands, skills ou documentacao |
+Agents úteis: `backend-implementer`, `test-engineer`, `code-reviewer`, `security-reviewer`.
 
 ## Regras de Arquitetura
 
@@ -139,16 +112,3 @@ Convencoes locais:
   publicas confiadas (INTERNAL_JWT_PUBLIC_KEYS) com claims iss/aud/exp, via verifyServiceToken — nao
   mais um HMAC com segredo compartilhado pelos 7 servicos (achado I5, pentest 2026-09-26).
 - Retorne erros concisos para o cliente; mantenha diagnosticos detalhados nos logs fora de producao.
-
-## Politica de Contexto
-
-Os pontos de entrada sao `AGENTS.md` e `CLAUDE.md`.
-
-Distribuicao de contexto:
-
-- `.claude/skills/` - orientacoes procedurais e workflows por tarefa.
-- `.claude/commands/` - revisoes repetiveis e checklists operacionais.
-- `.claude/agents/` - papeis especialistas para execucao ou revisao focada.
-- `.agents/project/` - memoria duravel, principios, decisoes, estado atual e roadmap.
-
-Prefira o codigo-fonte a documentacao desatualizada quando houver conflito.

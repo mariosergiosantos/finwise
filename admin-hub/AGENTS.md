@@ -1,12 +1,12 @@
 # AGENTS.md
 
-Orientacoes para o Codex ao trabalhar neste painel administrativo.
+Orientações para agentes de IA ao trabalhar neste painel administrativo.
 
-Mantenha este arquivo pequeno. Carregue contexto especifico da tarefa em `.agents/skills/` apenas quando necessario.
+Mantenha este arquivo pequeno. Procedimentos, agents e hooks ficam no `.claude/` da raiz do monorepo (veja "Agentes e skills" abaixo).
 
 ## Visao Geral do Projeto
 
-Admin Hub e um SPA de administracao com React 19, TypeScript, Vite, Tailwind, shadcn/Radix, React Router e TanStack Query. Consome o admin-service em `VITE_ADMIN_API_URL` (padrao `http://localhost:3004`).
+Admin Hub e um SPA de administracao com React 19, TypeScript, Vite, Tailwind, shadcn/Radix, React Router e TanStack Query. Consome o admin-service em `VITE_ADMIN_API_URL` (padrao `http://localhost:4001`).
 
 Caminhos principais:
 
@@ -31,42 +31,20 @@ npm.cmd run test:coverage # Vitest com coverage
 npm.cmd run test:watch # Vitest modo watch
 ```
 
-## BLOQUEIO OBRIGATORIO - Antes de qualquer edicao de codigo
+## Agentes e skills
 
-**BLOCKING REQUIREMENT:** Nenhum arquivo pode ser editado sem antes executar estas duas etapas, nesta ordem:
+Agents, skills e hooks ficam no `.claude/` da **raiz do monorepo** (comece a sessão na raiz). Fluxo
+completo de uma feature: skill `dev-workflow`. Antes de commitar: skill `pre-commit`.
 
-1. **Leia o SKILL.md relevante** em `.agents/skills/` (escolha abaixo o de menor escopo).
-2. **Execute o checklist** `.agents/checklists/pre-implementation.md`.
+Skills mais usadas aqui (`.claude/skills/<nome>/SKILL.md`):
 
-Nao prossiga sem confirmar ambas as etapas. Isso nao e opcional.
+- `frontend-hooks`: `api.ts`, hooks de domínio, query keys, mutations, visão familiar.
+- `frontend-pages`: páginas, rotas, layout, formulários, gráficos, SEO.
+- `frontend-testing`: Vitest, testes de hooks e smoke tests, cobertura de 90%.
+- `security-review`: auth, JWT interno Ed25519, gates, rate limit, logs, tokens.
+- `ops-quality`: Dockerfile, compose, gateway, CI/CD, env, health check.
 
-## Roteamento de Skills
-
-| Area | SKILL.md a ler |
-|---|---|
-| `api.ts`, hooks, TanStack Query, query keys, fluxo de auth de admin | `.agents/skills/react-query-hooks/SKILL.md` |
-| Paginas, rotas, layout, convencoes de UI, shadcn, Recharts | `.agents/skills/page-development/SKILL.md` |
-| Testes Vitest, testes de hooks, smoke tests de paginas | `.agents/skills/testing-workflow/SKILL.md` |
-| Auth de admin, tokens, localStorage, RoleGate | `.agents/skills/security-review/SKILL.md` |
-| CI, Docker, Nginx, Vite, npm, pipeline de build | `.agents/skills/operations-quality/SKILL.md` |
-
-## Checklists
-
-| Momento | Checklist |
-|---|---|
-| Antes de qualquer edicao de codigo | `.agents/checklists/pre-implementation.md` <- **OBRIGATORIO** |
-| Antes de finalizar / commitar | `.agents/checklists/pre-commit.md` |
-| Adicionando nova feature ou dominio | `.agents/checklists/feature-review.md` |
-| Mudanca sensivel a seguranca | `.agents/checklists/security-review.md` |
-| Atualizacao de contexto de agente | `.agents/checklists/context-governance-review.md` |
-
-## Perfis de Agentes Especialistas
-
-- `.agents/agents/frontend-implementer.md`
-- `.agents/agents/test-engineer.md`
-- `.agents/agents/security-reviewer.md`
-- `.agents/agents/ux-reviewer.md`
-- `.agents/agents/architecture-governance-reviewer.md`
+Agents úteis: `frontend-implementer`, `test-engineer`, `code-reviewer`, `security-reviewer`, `qa-engineer`.
 
 ## Regras de Arquitetura
 
@@ -76,8 +54,8 @@ Nao prossiga sem confirmar ambas as etapas. Isso nao e opcional.
 - Queries autenticadas usam `enabled: !!admin`.
 - Mutations invalidam familias de query key afetadas no sucesso.
 - Estado de auth fica em `src/hooks/useAdminAuth.tsx` (React context).
-- Chaves de token: `admin-token` (access), `admin-refresh-token`.
-- Falha no refresh dispara `auth:logout` e limpa o localStorage.
+- Access token so em memoria (`setAccessToken` em `src/lib/api.ts`); refresh token em cookie HttpOnly (`credentials: 'include'`). Nada de token no localStorage.
+- Falha no refresh dispara `auth:logout` e zera o access token.
 - RoleGate controla visibilidade de UI por role (SUPERADMIN vs. SUPPORT).
 - Sem Redux ou Zustand.
 - Novos textos voltados ao usuario em pt-BR.
@@ -89,11 +67,3 @@ Nao prossiga sem confirmar ambas as etapas. Isso nao e opcional.
 - `VITE_ADMIN_API_URL` e configuracao publica, nao um secret.
 - Autorizacao de negocio pertence ao admin-service.
 - RoleGate oculta UI; backend e responsavel pela validacao de role real.
-
-## Politica de Contexto
-
-A memoria primaria do projeto fica em `.agents/project/`.
-
-Orientacoes procedurais pertencem a `.agents/skills/`, revisoes repetiveis a `.agents/checklists/`, prompts de especialistas a `.agents/agents/`, e estado duradouro a `.agents/project/`.
-
-Prefira o codigo-fonte a documentacao quando houver conflito.

@@ -362,6 +362,45 @@ describe('detectTransfers: crédito pendente no cartão (Ruling 19)', () => {
   });
 });
 
+describe('detectTransfers: crédito pendente exige evidência de fatura (Ruling 19/20)', () => {
+  const pendingCard = (description = 'Pagamento Efetuado', accountName = 'Cartão XP Visa Infinite') =>
+    tx({ id: 'i', accountId: 'cc', accountType: 'credit_card', accountName, type: 'income', status: 'pending', amountCents: 20000, description });
+
+  it('pendente no cartão × "Transferência enviada" confirmada: descartado, nem auto nem sugestão', () => {
+    const e = tx({ id: 'e', accountId: 'bk', amountCents: 20000, description: 'Transferência enviada' });
+    const r = detectTransfers([e, pendingCard()], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([]);
+    expect(r.pendingDiscarded).toEqual([{ expenseId: 'e', incomeId: 'i' }]);
+  });
+
+  it('pendente no cartão × PIX do titular: descartado, nem auto nem sugestão', () => {
+    const e = tx({ id: 'e', accountId: 'bk', amountCents: 20000, description: 'PIX ENVIADO - DES MARIO SERGIO ALMEIDA' });
+    const r = detectTransfers([e, pendingCard()], ['Mario Sergio Almeida Santos']);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([]);
+    expect(r.pendingDiscarded).toEqual([{ expenseId: 'e', incomeId: 'i' }]);
+  });
+
+  it('pendente no cartão × "Pagamento de fatura CLARO" (sem emissor): descartado', () => {
+    const e = tx({ id: 'e', accountId: 'bk', amountCents: 20000, description: 'Pagamento de fatura CLARO' });
+    const r = detectTransfers([e, pendingCard()], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.pendingDiscarded).toEqual([{ expenseId: 'e', incomeId: 'i' }]);
+  });
+
+  it('o mesmo crédito CONFIRMADO segue auto pelo texto genérico', () => {
+    const e = tx({ id: 'e', accountId: 'bk', amountCents: 20000, description: 'Pagamento de fatura CLARO' });
+    const r = detectTransfers([e, { ...pendingCard(), status: 'confirmed' }], []);
+    expect(r.autoPairs).toHaveLength(1);
+  });
+
+  it('pendente com caminho do emissor segue auto', () => {
+    const e = tx({ id: 'e', accountId: 'bk', amountCents: 20000, description: 'PAGTO ELETRON  COBRANCA - BANCO XP S.A' });
+    expect(detectTransfers([e, pendingCard()], []).autoPairs).toHaveLength(1);
+  });
+});
+
 describe('extractSentPixName', () => {
   it('extrai os dois formatos', () => {
     expect(extractSentPixName('PIX ENVIADO - DES MARIO SERGIO ALMEIDA')).toBe('MARIO SERGIO ALMEIDA');

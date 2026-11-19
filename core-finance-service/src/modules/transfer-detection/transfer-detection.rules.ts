@@ -131,6 +131,8 @@ function isBillPayment(expense: TransferCandidate, income: TransferCandidate): b
   if (income.accountType !== 'credit_card' || isRefund(income)) return false;
   // Nos dois caminhos o cartao precisa confirmar um pagamento recebido (corta cashback, ajuste, credito avulso).
   if (!CARD_SIDE_PAYMENT.test(normalizeText(income.description))) return false;
+  // Cartao pendente: so o caminho do emissor vale; o texto generico de fatura sozinho nao basta.
+  if (income.status === 'pending') return mentionsIssuer(expense, income);
   return hasGenuineBillText(expense) || mentionsIssuer(expense, income);
 }
 

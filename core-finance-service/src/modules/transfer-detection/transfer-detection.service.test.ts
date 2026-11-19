@@ -14,6 +14,7 @@ jest.mock('../../lib/prisma', () => ({
   },
 }));
 
+import * as rules from './transfer-detection.rules';
 import { prisma } from '../../lib/prisma';
 import { TransferDetectionService } from './transfer-detection.service';
 
@@ -122,21 +123,39 @@ describe('TransferDetectionService', () => {
   });
 
   it('carrega pendente só se for crédito de cartão: saída e crédito em conta corrente pendentes são descartados', async () => {
-    const pendingCardIncome = { ...tx('i9', 'a-card', 'income', 150.5, '2026-11-10', 'Pagamento Efetuado'), status: 'pending' };
-    const pendingBankIncome = { ...tx('i8', 'a-bank', 'income', 50, '2026-11-10', 'Transferência recebida'), status: 'pending' };
-    const pendingExpense = { ...tx('e8', 'a-bank', 'expense', 50, '2026-11-10', 'Transferência enviada'), status: 'pending' };
-    db.transaction.findMany.mockResolvedValue([pendingCardIncome, pendingBankIncome, pendingExpense]);
+    db.account.findMany.mockResolvedValue([
+      ...accounts,
+      { id: 'a-bank2', name: 'Bradesco', type: 'checking', holderName: null },
+    ]);
+    db.transaction.findMany.mockResolvedValue([
+      // crédito pendente em conta corrente, oposto a uma saída confirmada com indício de transferência
+      tx('e7', 'a-bank', 'expense', 50, '2026-11-10', 'Transferência enviada'),
+      { ...tx('i8', 'a-bank2', 'income', 50, '2026-11-10', 'Transferência recebida'), status: 'pending' },
+      // saída pendente com texto de fatura, oposta a um crédito confirmado no cartão
+      { ...tx('e8', 'a-bank', 'expense', 80, '2026-11-10', 'Pagamento de fatura cartao'), status: 'pending' },
+      tx('i7', 'a-card', 'income', 80, '2026-11-10', 'Pagamento recebido'),
+    ]);
+    const spy = jest.spyOn(rules, 'detectTransfers');
     const report = await service.detectForUser(USER);
-    expect(db.transaction.findMany.mock.calls[0][0].select).toMatchObject({ status: true });
+    // O serviço já descarta as pendentes indevidas antes das regras (defesa em profundidade).
+    const passed = (spy.mock.calls[0][0] as Array<{ id: string }>).map((c) => c.id);
+    expect(passed).toEqual(['e7', 'i7']);
+    spy.mockRestore();
     const ids = [...report.autoPairs, ...report.suggestedPairs].flatMap((p) => [p.expense.id, p.income.id]);
+    expect(report.autoPairs).toEqual([]);
     expect(ids).not.toContain('i8');
     expect(ids).not.toContain('e8');
   });
 
-  it('pendente em cartão pareia com débito confirmado quando há evidência de fatura', async () => {
+  it('carrega o crédito pendente do cartão como candidato (select traz status)', async () => {
+    db.account.findMany.mockResolvedValue([accounts[0], { ...accounts[1], name: 'Cartao XP' }]);
     const pendingCardIncome = { ...billIncome, id: 'i9', description: 'Pagamento Efetuado', status: 'pending' };
-    db.transaction.findMany.mockResolvedValue([billExpense, pendingCardIncome]);
+    db.transaction.findMany.mockResolvedValue([
+      { ...billExpense, description: 'PAGTO ELETRON  COBRANCA - BANCO XP S.A' },
+      pendingCardIncome,
+    ]);
     const report = await service.detectForUser(USER);
+    expect(db.transaction.findMany.mock.calls[0][0].select).toMatchObject({ status: true });
     expect(report.autoPairs.map((p) => p.income.id)).toEqual(['i9']);
   });
 

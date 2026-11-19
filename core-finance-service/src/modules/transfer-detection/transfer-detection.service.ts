@@ -59,6 +59,10 @@ const ELIGIBLE_LEG = {
   detectionLockedAt: null,
 } as const;
 
+// Aceite explicito do usuario: o lock so barra a deteccao automatica, nao a decisao dele.
+const { detectionLockedAt: _lock, ...ACCEPTABLE_LEG } = ELIGIBLE_LEG;
+void _lock;
+
 class LegConflictError extends Error {
   constructor() {
     super('Transaction legs are no longer eligible');
@@ -95,6 +99,7 @@ export class TransferDetectionService {
       accountId: { in: accounts.map((a) => a.id) },
       transferGroupId: null,
       ...COUNTED_IN_TOTALS,
+      pairedTransactionId: null,
       detectionLockedAt: null,
     };
     if (opts.sinceDays !== undefined) {
@@ -166,7 +171,7 @@ export class TransferDetectionService {
     const changed = new Set<string>();
     await prisma.$transaction(async (tx) => {
       for (const pair of autoPairs) {
-        await this.markPair(tx, userId, pair.expenseId, pair.incomeId, pair.reason);
+        await this.markPair(tx, userId, pair.expenseId, pair.incomeId, pair.reason, false);
         changed.add(pair.expenseId);
         changed.add(pair.incomeId);
       }
@@ -215,10 +220,12 @@ export class TransferDetectionService {
         if (action === 'dismiss') {
           // A palavra do usuario vale por transacao: nenhuma ponta citada volta a ser candidata.
           const cited = suggestion.incomeId ? [suggestion.expenseId, suggestion.incomeId] : [suggestion.expenseId];
-          await tx.transferSuggestion.update({
-            where: { id: suggestion.id },
+          // Condicional: uma corrida com aceite nao pode deixar as pontas marcadas com a sugestao recusada.
+          const dismissed = await tx.transferSuggestion.updateMany({
+            where: { id: suggestion.id, userId, status: 'pending' },
             data: { status: 'dismissed', resolvedAt },
           });
+          if (dismissed.count !== 1) return { notFound: true };
           await tx.transaction.updateMany({
             where: { userId, id: { in: cited } },
             data: { detectionLockedAt: resolvedAt },
@@ -227,11 +234,16 @@ export class TransferDetectionService {
         }
 
         if (suggestion.incomeId) {
-          await this.markPair(tx, userId, suggestion.expenseId, suggestion.incomeId, suggestion.reason);
+          await this.markPair(tx, userId, suggestion.expenseId, suggestion.incomeId, suggestion.reason, true);
         } else {
           const marked = await tx.transaction.updateMany({
-            where: { id: suggestion.expenseId, userId, ...ELIGIBLE_LEG },
-            data: { excludedFromTotals: true, exclusionReason: suggestion.reason, pairedTransactionId: null },
+            where: { id: suggestion.expenseId, userId, ...ACCEPTABLE_LEG },
+            data: {
+              excludedFromTotals: true,
+              exclusionReason: suggestion.reason,
+              pairedTransactionId: null,
+              detectionLockedAt: null,
+            },
           });
           if (marked.count !== 1) throw new LegConflictError();
         }
@@ -344,16 +356,20 @@ export class TransferDetectionService {
     expenseId: string,
     incomeId: string,
     reason: ExclusionReason,
+    explicit: boolean,
   ): Promise<void> {
+    // Aceite explicito ignora o lock (e o destrava); a deteccao automatica mantem a guarda completa.
+    const guard = explicit ? ACCEPTABLE_LEG : ELIGIBLE_LEG;
+    const unlock = explicit ? { detectionLockedAt: null } : {};
     // Nunca usa transferGroupId: o par detectado continua editavel e removivel como transacoes comuns.
     // As duas pontas precisam estar elegiveis; senao desfaz tudo (a transacao do $transaction reverte).
     const expense = await tx.transaction.updateMany({
-      where: { id: expenseId, userId, ...ELIGIBLE_LEG },
-      data: { excludedFromTotals: true, exclusionReason: reason, pairedTransactionId: incomeId },
+      where: { id: expenseId, userId, ...guard },
+      data: { excludedFromTotals: true, exclusionReason: reason, pairedTransactionId: incomeId, ...unlock },
     });
     const income = await tx.transaction.updateMany({
-      where: { id: incomeId, userId, ...ELIGIBLE_LEG },
-      data: { excludedFromTotals: true, exclusionReason: reason, pairedTransactionId: expenseId },
+      where: { id: incomeId, userId, ...guard },
+      data: { excludedFromTotals: true, exclusionReason: reason, pairedTransactionId: expenseId, ...unlock },
     });
     if (expense.count !== 1 || income.count !== 1) throw new LegConflictError();
   }

@@ -50,6 +50,7 @@ describe('TransferDetectionService', () => {
     db.transferSuggestion.findMany.mockResolvedValue([]);
     db.transferSuggestion.findFirst.mockResolvedValue(null);
     db.transaction.updateMany.mockResolvedValue({ count: 1 });
+    db.transferSuggestion.updateMany.mockResolvedValue({ count: 1 });
     db.$transaction.mockImplementation(async (fn: (client: unknown) => unknown) => fn(prisma));
   });
 
@@ -130,6 +131,7 @@ describe('TransferDetectionService', () => {
       accountId: { in: ['a-bank', 'a-card'] },
       transferGroupId: null,
       excludedFromTotals: false,
+      pairedTransactionId: null,
       detectionLockedAt: null,
     });
   });
@@ -244,13 +246,13 @@ describe('TransferDetectionService', () => {
       expect(calls).toContainEqual(
         expect.objectContaining({
           where: expect.objectContaining({ id: 'e1', userId: USER }),
-          data: { excludedFromTotals: true, exclusionReason: 'own_transfer', pairedTransactionId: 'i1' },
+          data: { excludedFromTotals: true, exclusionReason: 'own_transfer', pairedTransactionId: 'i1', detectionLockedAt: null },
         }),
       );
       expect(calls).toContainEqual(
         expect.objectContaining({
           where: expect.objectContaining({ id: 'i1', userId: USER }),
-          data: { excludedFromTotals: true, exclusionReason: 'own_transfer', pairedTransactionId: 'e1' },
+          data: { excludedFromTotals: true, exclusionReason: 'own_transfer', pairedTransactionId: 'e1', detectionLockedAt: null },
         }),
       );
       expect(db.transferSuggestion.update).toHaveBeenCalledWith({
@@ -274,7 +276,13 @@ describe('TransferDetectionService', () => {
 
       const calls = db.transaction.updateMany.mock.calls.map((c) => c[0]);
       expect(calls).toHaveLength(1);
-      expect(calls[0].data).toEqual({ excludedFromTotals: true, exclusionReason: 'own_transfer', pairedTransactionId: null });
+      expect(calls[0].data).toEqual({
+        excludedFromTotals: true,
+        exclusionReason: 'own_transfer',
+        pairedTransactionId: null,
+        detectionLockedAt: null,
+      });
+      expect(calls[0].where).not.toHaveProperty('detectionLockedAt');
       expect(db.transferSuggestion.updateMany.mock.calls[0][0].where.OR).toEqual([{ expenseId: 'e1' }]);
     });
 
@@ -283,8 +291,9 @@ describe('TransferDetectionService', () => {
       const result = await service.resolveSuggestion(USER, 's1', 'dismiss');
 
       expect(result).toEqual({ ok: true });
-      expect(db.transferSuggestion.update).toHaveBeenCalledWith({
-        where: { id: 's1' },
+      expect(db.transferSuggestion.updateMany).toHaveBeenCalledTimes(1);
+      expect(db.transferSuggestion.updateMany).toHaveBeenCalledWith({
+        where: { id: 's1', userId: USER, status: 'pending' },
         data: { status: 'dismissed', resolvedAt: NOW },
       });
       expect(db.transaction.updateMany).toHaveBeenCalledTimes(1);
@@ -292,7 +301,14 @@ describe('TransferDetectionService', () => {
         where: { userId: USER, id: { in: ['e1', 'i1'] } },
         data: { detectionLockedAt: NOW },
       });
-      expect(db.transferSuggestion.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('dismiss de sugestão que deixou de ser pendente (corrida) devolve notFound e não trava nada', async () => {
+      db.transferSuggestion.findFirst.mockResolvedValue(pair);
+      db.transferSuggestion.updateMany.mockResolvedValue({ count: 0 });
+
+      expect(await service.resolveSuggestion(USER, 's1', 'dismiss')).toEqual({ notFound: true });
+      expect(db.transaction.updateMany).not.toHaveBeenCalled();
     });
 
     it('accept com a entrada apagada (count 0) devolve conflict e não resolve a sugestão', async () => {
@@ -314,7 +330,6 @@ describe('TransferDetectionService', () => {
         excludedFromTotals: false,
         pairedTransactionId: null,
         transferGroupId: null,
-        detectionLockedAt: null,
       });
       expect(db.transferSuggestion.update).not.toHaveBeenCalled();
     });
@@ -558,6 +573,47 @@ describe('TransferDetectionService', () => {
       expect(report.suggestedPairs).toEqual([]);
       expect(report.selfPix).toEqual([]);
       expect(rows.find((r) => r.id === 'e1')).toMatchObject({ detectionLockedAt: NOW, excludedFromTotals: false });
+    });
+
+    it('recusar (e1,i1) e depois aceitar (e1,i2) funciona e destrava e1', async () => {
+      rows = [
+        row(tx('e1', 'a-bank', 'expense', 80, '2026-11-10', 'Saque')),
+        row(tx('i1', 'a-card', 'income', 80, '2026-11-10', 'Credito')),
+        row(tx('i2', 'a-card', 'income', 80, '2026-11-11', 'Credito')),
+      ];
+      const suggestion = (id: string, incomeId: string) => ({
+        id, userId: USER, kind: 'pair', expenseId: 'e1', incomeId, reason: 'own_transfer',
+      });
+      db.transferSuggestion.findFirst.mockResolvedValueOnce(suggestion('s1', 'i1')).mockResolvedValueOnce(suggestion('s2', 'i2'));
+
+      expect(await service.resolveSuggestion(USER, 's1', 'dismiss')).toEqual({ ok: true });
+      expect(rows[0]).toMatchObject({ detectionLockedAt: NOW });
+      expect(await service.resolveSuggestion(USER, 's2', 'accept')).toEqual({ ok: true });
+
+      expect(rows[0]).toMatchObject({ excludedFromTotals: true, pairedTransactionId: 'i2', detectionLockedAt: null });
+      expect(rows[2]).toMatchObject({ excludedFromTotals: true, pairedTransactionId: 'e1' });
+      expect(rows[1]).toMatchObject({ excludedFromTotals: false, detectionLockedAt: NOW });
+    });
+
+    it('aceitar com uma ponta já excluída continua devolvendo conflict', async () => {
+      rows = [
+        row(tx('e1', 'a-bank', 'expense', 80, '2026-11-10', 'Saque'), { excludedFromTotals: true, pairedTransactionId: 'x9' }),
+        row(tx('i2', 'a-card', 'income', 80, '2026-11-11', 'Credito')),
+      ];
+      db.transferSuggestion.findFirst.mockResolvedValue({
+        id: 's2', userId: USER, kind: 'pair', expenseId: 'e1', incomeId: 'i2', reason: 'own_transfer',
+      });
+      expect(await service.resolveSuggestion(USER, 's2', 'accept')).toEqual({ conflict: true });
+    });
+
+    it('linha contada com ponteiro pairedTransactionId velho não é carregada como candidata', async () => {
+      rows = [
+        row(tx('e1', 'a-bank', 'expense', 80, '2026-11-10', 'Transferência enviada'), { pairedTransactionId: 'velho' }),
+        row(tx('i1', 'a-card', 'income', 80, '2026-11-10', 'Transferência recebida')),
+      ];
+      const report = await service.detectForUser(USER, { apply: true });
+      expect(report.autoPairs).toEqual([]);
+      expect(rows[1]).toMatchObject({ excludedFromTotals: false });
     });
   });
 });

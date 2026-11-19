@@ -47,19 +47,20 @@ const PIX_RECEIVED = /^(PIX|TED|DOC|TRANSF(ERENCIA)?( PIX)?) RECEBID[OA]\b/;
 /** Quem recebe e empresa ou estabelecimento, nao pessoa. */
 const BUSINESS_MARKER = /\b(LTDA|EIRELI|MEI|EPP|S A|BANCO|PAGAMENTOS|INSTITUICAO|FINANCEIRA|COMERCIO|SERVICOS|MERCADO|SUPERMERCADO|PADARIA|FARMACIA|DROGARIA|POSTO|RESTAURANTE|LANCHONETE)\b/;
 
+// Pagamento de fatura: debito na conta ("Pagamento de fatura", boleto para o emissor do cartao) e credito
+// no cartao ("Pagamento recebido"). Fica em "PIX e Transferências" (sem tipo e sem rule_type): nao pertence
+// a nenhuma fatia do plano da renda e aceita despesa e receita. "Parcelamento de fatura" e financiamento.
 const cardBill = (): CategoryHint => ({
-  parent: 'Entre contas próprias',
+  parent: 'PIX e Transferências',
   sub: 'Pagamento de fatura do cartão',
   from: ['Empréstimos/Parcelas', 'Vendas/Reembolso'],
   allowExcluded: true,
 });
-// Debito na conta ("Pagamento de fatura", boleto para o emissor do cartao) e credito no cartao
-// ("Pagamento recebido"). "Parcelamento de fatura" e financiamento: fica de fora.
 const CARD_BILL_EXPENSE = /\bPAGAMENTO DE FATURA\b|\bFATURA PAGA\b|COBRANCA.*\b(BRADESCARD|ITAUCARD)\b/;
 const CARD_BILL_INCOME = /^PAGAMENTO RECEBIDO$|\bPAGAMENTO COM SALDO\b/;
 
 const ownTransfer = (): CategoryHint => ({
-  parent: 'Entre contas próprias',
+  parent: 'PIX e Transferências',
   sub: 'Transferência entre contas',
   from: ['Vendas/Reembolso', 'Empréstimos/Parcelas'],
   allowExcluded: true,
@@ -67,7 +68,7 @@ const ownTransfer = (): CategoryHint => ({
 // Texto que o proprio banco usa para transferencia entre contas do mesmo titular.
 const OWN_TRANSFER_TEXT = /\bENTRE CONTAS\b|\bMESMA TITULARIDADE\b/;
 
-type KeywordRule ={ type: HintType; pattern: RegExp; target: CategoryHint };
+type KeywordRule = { type: HintType; pattern: RegExp; target: CategoryHint };
 
 // Ordem importa: a primeira que casa vence (UBER EATS antes de UBER).
 const KEYWORD_RULES: KeywordRule[] = [

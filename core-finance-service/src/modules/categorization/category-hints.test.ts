@@ -42,7 +42,7 @@ describe('PIX/TED de e para pessoas', () => {
   });
 
   it('PIX com o nome do próprio titular é "Transferência entre contas", não pessoa', () => {
-    const own = { parent: 'Entre contas próprias', sub: 'Transferência entre contas', allowExcluded: true };
+    const own = { parent: 'PIX e Transferências', sub: 'Transferência entre contas', allowExcluded: true };
     expect(expense('PIX ENVIADO MARIO SERGIO ALMEIDA', ['Mario Sérgio Almeida'])).toMatchObject(own);
     expect(expense('PIX ENVIADO MARIO SERGIO ALM', ['Mario Sérgio Almeida'])).toMatchObject(own);
     expect(income('PIX RECEBIDO MARIO SERGIO ALMEIDA', ['MARIO SERGIO ALMEIDA'])).toMatchObject(own);
@@ -60,7 +60,7 @@ describe('PIX/TED de e para pessoas', () => {
 });
 
 describe('pagamento de fatura do cartão', () => {
-  const FATURA = { parent: 'Entre contas próprias', sub: 'Pagamento de fatura do cartão', allowExcluded: true };
+  const FATURA = { parent: 'PIX e Transferências', sub: 'Pagamento de fatura do cartão', allowExcluded: true };
 
   it('reconhece o débito na conta e o crédito no cartão', () => {
     expect(expense('Pagamento de fatura Fatura Paga Personnalite')).toMatchObject(FATURA);

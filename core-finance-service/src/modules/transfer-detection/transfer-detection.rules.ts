@@ -34,12 +34,18 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Textos de pagamento de fatura vistos nos dois lados (banco e cartao).
 // Evidencia vale so no texto da SAIDA (banco); o texto do lado do cartao nao prova nada.
-const EXPENSE_BILL_TEXT = /pagto eletron cobranca|pagamento de fatura|pagamento fatura/;
+// "pagto eletron cobranca" (Bradesco) e o texto de QUALQUER boleto: so vale pelo emissor.
+const EXPENSE_BILL_TEXT = /pagamento de fatura|pagamento fatura/;
+const CARD_SIDE_PAYMENT = /\bpagamentos?\b/;
 const PAYMENT_WORD = /\b(pagto|pagamento|boleto|cobranca)\b/;
 const GENERIC_ISSUER_WORDS = new Set([
   'cartao', 'card', 'credito', 'visa', 'mastercard', 'master', 'elo', 'amex', 'infinite', 'black',
   'platinum', 'gold', 'classic', 'standard', 'personnalite', 'uniclass', 'banco', 'bank', 's', 'a', 'sa',
+  // Palavras comuns do portugues e de pagamento: nunca identificam um emissor.
+  'de', 'do', 'da', 'dos', 'das', 'e', 'o', 'as', 'os', 'em', 'no', 'na', 'com', 'para', 'por', 'meu', 'minha',
+  'conta', 'pagamento', 'pagamentos', 'pagto', 'pago', 'pagar', 'boleto', 'cobranca', 'fatura',
 ]);
+const SHORT_ISSUER_ALLOW_LIST = new Set(['xp', 'nu', 'bb', 'c6']);
 const REFUND_TEXT = /estorno|reembolso|devolu/;
 const TRANSFER_TEXT = /transferencia (enviada|recebida)/;
 const PIX_SENT_DES = /^pix enviado\s*-\s*des\s+(.+)$/i;
@@ -56,12 +62,7 @@ function normalizeText(text: string): string {
 }
 
 function normalize(text: string): string[] {
-  return text
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .split(/[^a-z]+/)
-    .filter(Boolean);
+  return normalizeText(text).split(/[^a-z]+/).filter(Boolean);
 }
 
 export function extractSentPixName(description: string): string | null {
@@ -89,18 +90,24 @@ function isSelfPix(description: string, holderNames: string[]): boolean {
   return cited !== null && holderNames.some((holder) => matchesHolderName(cited, holder));
 }
 
-function issuerTokens(accountName: string): string[] {
+export function issuerTokens(accountName: string): string[] {
   return normalizeText(accountName)
     .split(/[^a-z0-9]+/)
-    .filter((word) => word.length >= 2 && !GENERIC_ISSUER_WORDS.has(word));
+    .filter((word) => /[a-z]/.test(word))
+    .filter((word) => !GENERIC_ISSUER_WORDS.has(word))
+    .filter((word) => word.length >= 3 || SHORT_ISSUER_ALLOW_LIST.has(word));
 }
 
-function hasBillText(expense: TransferCandidate, income: TransferCandidate): boolean {
+function mentionsIssuer(expense: TransferCandidate, income: TransferCandidate): boolean {
   const text = normalizeText(expense.description);
-  if (EXPENSE_BILL_TEXT.test(text) || CARD_PAYMENT_DESCRIPTION.test(text)) return true;
   if (!PAYMENT_WORD.test(text)) return false;
   const words = new Set(text.split(/[^a-z0-9]+/));
   return issuerTokens(income.accountName).some((token) => words.has(token));
+}
+
+function hasGenuineBillText(expense: TransferCandidate): boolean {
+  const text = normalizeText(expense.description);
+  return EXPENSE_BILL_TEXT.test(text) || CARD_PAYMENT_DESCRIPTION.test(text);
 }
 
 function isRefund(income: TransferCandidate): boolean {
@@ -108,7 +115,10 @@ function isRefund(income: TransferCandidate): boolean {
 }
 
 function isBillPayment(expense: TransferCandidate, income: TransferCandidate): boolean {
-  return income.accountType === 'credit_card' && hasBillText(expense, income) && !isRefund(income);
+  if (income.accountType !== 'credit_card' || isRefund(income)) return false;
+  if (hasGenuineBillText(expense)) return true;
+  // Via emissor: o cartao tambem precisa confirmar um pagamento recebido.
+  return mentionsIssuer(expense, income) && CARD_SIDE_PAYMENT.test(normalizeText(income.description));
 }
 
 function evidenceFor(
@@ -157,7 +167,7 @@ export function detectTransfers(candidates: TransferCandidate[], holderNames: st
       expenseId: expense.id,
       incomeId: income.id,
       reason:
-        evidence === 'bill_payment' || (evidence === null && income.accountType === 'credit_card' && hasBillText(expense, income))
+        evidence === 'bill_payment' || (evidence === null && income.accountType === 'credit_card' && (hasGenuineBillText(expense) || mentionsIssuer(expense, income)))
           ? 'bill_payment'
           : 'own_transfer',
       evidence,

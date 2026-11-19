@@ -36,7 +36,7 @@ function tx(id: string, accountId: string, type: 'expense' | 'income', amount: n
   return { id, accountId, type, amount, transactionDate: new Date(`${date}T00:00:00Z`), description };
 }
 
-const billExpense = tx('e1', 'a-bank', 'expense', 150.5, '2026-11-10', 'PAGTO ELETRON COBRANCA');
+const billExpense = tx('e1', 'a-bank', 'expense', 150.5, '2026-11-10', 'Pagamento de fatura cartao');
 const billIncome = tx('i1', 'a-card', 'income', 150.5, '2026-11-10', 'Pagamento recebido');
 
 describe('TransferDetectionService', () => {

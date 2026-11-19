@@ -1,5 +1,6 @@
 import {
   detectTransfers,
+  issuerTokens,
   extractSentPixName,
   matchesHolderName,
   type TransferCandidate,
@@ -24,7 +25,7 @@ function tx(over: Partial<TransferCandidate>): TransferCandidate {
 describe('detectTransfers', () => {
   it('pareia pagamento de fatura: Bradesco 523,70 + cartão XP "Pagamentos Validos Normais"', () => {
     const out = tx({ id: 'e', accountId: 'brad', amountCents: 52370, description: 'PAGTO ELETRON COBRANCA - BANCO XP S.A' });
-    const inc = tx({ id: 'i', accountId: 'xp', accountType: 'credit_card', type: 'income', amountCents: 52370, description: 'Pagamentos Validos Normais' });
+    const inc = tx({ id: 'i', accountId: 'xp', accountType: 'credit_card', accountName: 'Cartão XP Visa Infinite', type: 'income', amountCents: 52370, description: 'Pagamentos Validos Normais' });
     const r = detectTransfers([out, inc], []);
     expect(r.autoPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'bill_payment', evidence: 'bill_payment' }]);
     expect(r.suggestedPairs).toEqual([]);
@@ -158,7 +159,7 @@ describe('detectTransfers: endurecimento da evidência de fatura', () => {
   });
 
   it('sugestão sem evidência: bill_payment se saída tem texto de fatura (estorno no cartão)', () => {
-    const out = tx({ id: 'e', accountId: 'brad', amountCents: 30000, description: 'PAGTO ELETRON COBRANCA - CONDOMINIO' });
+    const out = tx({ id: 'e', accountId: 'brad', amountCents: 30000, description: 'Pagamento de fatura CONDOMINIO' });
     const r = detectTransfers([out, card({ description: 'ESTORNO LOJA' })], []);
     expect(r.autoPairs).toEqual([]);
     expect(r.suggestedPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'bill_payment', evidence: null }]);
@@ -219,6 +220,47 @@ describe('detectTransfers: dialetos reais de pagamento de fatura', () => {
   it('estorno no cartão nunca é auto, mesmo citando o emissor', () => {
     const r = detectTransfers([bank(52370, 'PAGTO ELETRON  COBRANCA - BANCO XP S A'), xp(52370, 'ESTORNO')], []);
     expect(r.autoPairs).toEqual([]);
+  });
+});
+
+describe('detectTransfers: emissor do cartão (Ruling 15)', () => {
+  const cardIn = (accountName: string, description = 'Pagamentos Validos Normais') =>
+    tx({ id: 'i', accountId: 'cc', accountType: 'credit_card', accountName, type: 'income', amountCents: 52370, description });
+  const out = (description: string) => tx({ id: 'e', accountId: 'bk', amountCents: 52370, description });
+
+  it('tokens derivados: stopwords e palavras genéricas saem', () => {
+    expect(issuerTokens('Cartão de Crédito')).toEqual([]);
+    expect(issuerTokens('Cartão XP Visa Infinite')).toEqual(['xp']);
+    expect(issuerTokens('Cartão Itaú Visa 1234')).toEqual(['itau']);
+    expect(issuerTokens('Minha Conta Pagamento Boleto Fatura')).toEqual([]);
+    expect(issuerTokens('Cartão Nubank')).toEqual(['nubank']);
+    expect(issuerTokens('Cartão C6 Black')).toEqual(['c6']);
+    expect(issuerTokens('Cartão ZZ')).toEqual([]);
+  });
+
+  it('"Cartão de Crédito" × boleto de terceiro fica sugestão', () => {
+    const r = detectTransfers([out('Pagamento de boleto ESCOLA ABC'), cardIn('Cartão de Crédito')], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toHaveLength(1);
+  });
+
+  it('Bradesco "PAGTO ELETRON  COBRANCA" de terceiro fica sugestão', () => {
+    const r = detectTransfers([out('PAGTO ELETRON  COBRANCA - ESCOLA ABC'), cardIn('Cartão de Crédito')], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toHaveLength(1);
+  });
+
+  it('emissor que também é beneficiário: cartão sem "pagamento" não confirma', () => {
+    const r = detectTransfers([out('PAG BOLETO MERCADO PAGO LOJA'), cardIn('Cartão Mercado Pago', 'Credito promocional')], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toHaveLength(1);
+  });
+
+  it('texto genuíno "pagamento de fatura" continua auto', () => {
+    const r = detectTransfers([out('Pagamento de fatura cartao')], []);
+    expect(r.autoPairs).toEqual([]);
+    const r2 = detectTransfers([out('Pagamento de fatura cartao'), cardIn('Cartão de Crédito')], []);
+    expect(r2.autoPairs).toHaveLength(1);
   });
 });
 

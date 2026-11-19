@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-/** Mesma semantica do `scope` do core-finance e do wealth: self (padrao), family ou o id de um membro. */
+/** Mesma semantica do `scope` do core-finance: self (padrao), family ou o id de um membro. */
 export const chatScopeSchema = z
   .union([z.literal('self'), z.literal('family'), z.string().uuid()])
   .default('self');

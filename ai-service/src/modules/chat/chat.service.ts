@@ -3,7 +3,7 @@ import { env } from '../../config/env';
 import { aiAdapter, NoChatProviderError, type AIAdapter, type AIProvider } from '../../lib/ai-adapter';
 import type { ChatMessage, ChatUsage } from '../../lib/ai-chat/types';
 import { createServiceLogger } from '../../lib/logger-instance';
-import { financeToolsClient, wealthToolsClient } from '../../lib/tools-http.client';
+import { financeToolsClient } from '../../lib/tools-http.client';
 import { ChatError, ChatTimeoutError, ChatUnavailableError, ConversationNotFoundError } from './chat.errors';
 import { buildPreinjectedPrompt, buildSystemPrompt, pickKeywordTools } from './chat.prompts';
 import { chatRepository, type ChatRepository } from './chat.repository';
@@ -110,7 +110,7 @@ export class ChatService {
     this.deps = {
       ai: deps?.ai ?? aiAdapter,
       repo: deps?.repo ?? chatRepository,
-      clients: deps?.clients ?? { finance: financeToolsClient, wealth: wealthToolsClient },
+      clients: deps?.clients ?? { finance: financeToolsClient },
       config: deps?.config ?? {
         maxSteps: env.AI_CHAT_MAX_STEPS,
         deadlineMs: env.AI_CHAT_DEADLINE_MS,
@@ -135,7 +135,7 @@ export class ChatService {
     // anterior foi parcial e fica de fora), as duas se juntam em vez de virarem dois turnos `user`.
     const messages = normalizeHistory([...previous, { role: 'user', content }]);
 
-    const tools = buildToolsFor({ features: input.features, wealthConfigured: this.deps.clients.wealth !== null });
+    const tools = buildToolsFor({ features: input.features });
     const executor = new ToolExecutor({
       userId,
       scope,

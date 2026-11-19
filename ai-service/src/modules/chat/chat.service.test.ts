@@ -23,13 +23,12 @@ const repo = {
   touchConversation: jest.fn(),
 };
 const finance = { post: jest.fn() };
-const wealth = { post: jest.fn() };
 
-const make = (over: { wealth?: unknown; maxSteps?: number; historyMessages?: number } = {}) =>
+const make = (over: { maxSteps?: number; historyMessages?: number } = {}) =>
   new ChatService({
     ai: ai as never,
     repo: repo as never,
-    clients: { finance: finance as unknown as ToolsHttpClient, wealth: (over.wealth === undefined ? wealth : over.wealth) as ToolsHttpClient | null },
+    clients: { finance: finance as unknown as ToolsHttpClient },
     config: { maxSteps: over.maxSteps ?? 5, deadlineMs: 80_000, historyMessages: over.historyMessages ?? 10, maxResultBytes: 6000 },
     now: () => new Date(clock),
   });
@@ -92,7 +91,6 @@ beforeEach(() => {
   repo.addMessage.mockImplementation(async (message: { content: string }) => ({ id: 'msg-id', content: message.content, createdAt: new Date(clock) }));
   repo.touchConversation.mockResolvedValue({});
   finance.post.mockResolvedValue({ totals: { expenses: 350 } });
-  wealth.post.mockResolvedValue({ totals: { invested: 1000 } });
 });
 
 describe('resposta direta', () => {
@@ -155,11 +153,10 @@ describe('resposta direta', () => {
 });
 
 describe('ferramentas oferecidas', () => {
-  it('sem wealth_management no plano (ou sem wealth-service) não oferece investimentos nem financiamentos', async () => {
+  it('sem wealth_management no plano não oferece investimentos nem financiamentos', async () => {
     const seen = script(final('ok'));
 
     await make().runTurn(input({ features: new Set(['ai_chat']) }));
-    await make({ wealth: null }).runTurn(input());
 
     for (const call of seen) expect(call.toolNames).not.toEqual(expect.arrayContaining(['get_investments']));
     expect(seen[0].toolNames).toContain('get_goals');
@@ -372,7 +369,7 @@ describe('sem provedor com tool calling (LM Studio em modo off)', () => {
     const result = await make().runTurn(input({ content: 'como estão meus investimentos?' }));
 
     expect(finance.post).toHaveBeenCalledWith('/internal/ai-tools/overview', expect.objectContaining({ userId: 'u1', scope: 'self' }));
-    expect(wealth.post).toHaveBeenCalledWith('/internal/ai-tools/investments', expect.objectContaining({ userId: 'u1' }));
+    expect(finance.post).toHaveBeenCalledWith('/internal/ai-tools/investments', expect.objectContaining({ userId: 'u1' }));
     const prompt = ai.generate.mock.calls[0][0] as string;
     expect(prompt).toContain('[get_financial_overview]');
     expect(prompt).toContain('[get_investments]');
@@ -385,12 +382,11 @@ describe('sem provedor com tool calling (LM Studio em modo off)', () => {
 
     await make().runTurn(input({ content: 'como estão meus investimentos?', features: new Set(['ai_chat']) }));
 
-    expect(wealth.post).not.toHaveBeenCalled();
+    expect(finance.post).not.toHaveBeenCalledWith('/internal/ai-tools/investments', expect.anything());
   });
 
   it('503 quando nenhuma consulta funciona ou quando a redação falha', async () => {
     finance.post.mockRejectedValue(new ToolHttpError(500, 'x'));
-    wealth.post.mockRejectedValue(new ToolHttpError(500, 'x'));
     await expect(make().runTurn(input({ content: 'investimentos' }))).rejects.toThrow(ChatUnavailableError);
     expect(ai.generate).not.toHaveBeenCalled();
 

@@ -9,13 +9,10 @@ import { FEATURE_KEYS, type FeatureKey } from '../../../lib/feature-keys';
  * pedido do front, injetados pelo executor. Um argumento desconhecido, inclusive um `userId`
  * inventado pelo modelo, e recusado.
  */
-export type ToolTarget = 'finance' | 'wealth';
-
 export interface ToolSpec {
   name: string;
   description: string;
   schema: z.ZodObject;
-  target: ToolTarget;
   path: string;
   /** Feature do plano exigida para oferecer a ferramenta. */
   requiredFeature?: FeatureKey;
@@ -51,7 +48,6 @@ export const TOOL_CATALOG: ToolSpec[] = [
     description:
       'Visão geral de um período: receitas, despesas, saldo, taxa de poupança, maiores categorias de gasto, orçamentos estourados, metas e saldos das contas. Use como ponto de partida em perguntas amplas ("como estou financeiramente?", "resumo do mês").',
     schema: strict({ ...periodFields }),
-    target: 'finance',
     path: '/internal/ai-tools/overview',
   },
   {
@@ -66,7 +62,6 @@ export const TOOL_CATALOG: ToolSpec[] = [
       sortBy: z.enum(['date_desc', 'amount_desc', 'amount_asc']).default('date_desc').describe('Ordenação: mais recentes, maiores ou menores valores.'),
       limit: z.number().int().min(1).max(25).default(10).describe('Quantidade de itens (máx. 25).'),
     }),
-    target: 'finance',
     path: '/internal/ai-tools/transactions/search',
   },
   {
@@ -80,14 +75,12 @@ export const TOOL_CATALOG: ToolSpec[] = [
       topN: z.number().int().min(1).max(20).default(10).describe('Quantos grupos mostrar (o resto vira "Outros").'),
       compareWithPreviousPeriod: z.boolean().default(false).describe('Compara com o período imediatamente anterior, de mesma duração.'),
     }),
-    target: 'finance',
     path: '/internal/ai-tools/transactions/aggregate',
   },
   {
     name: 'list_categories',
     description: 'Lista as categorias e subcategorias disponíveis. Use quando precisar do nome exato de uma categoria antes de filtrar.',
     schema: strict({ kind: z.enum(['income', 'expense']).optional().describe('Só categorias de receita ou de despesa.') }),
-    target: 'finance',
     path: '/internal/ai-tools/categories',
   },
   {
@@ -97,14 +90,12 @@ export const TOOL_CATALOG: ToolSpec[] = [
       month: z.number().int().min(1).max(12).optional().describe('Mês (1-12). Padrão: atual.'),
       year: z.number().int().min(2000).max(2100).optional().describe('Ano. Padrão: atual.'),
     }),
-    target: 'finance',
     path: '/internal/ai-tools/budgets',
   },
   {
     name: 'get_goals',
     description: 'Metas financeiras: alvo, valor atual, percentual, prazo, quanto falta e o aporte mensal necessário para cumpri-las.',
     schema: strict({ status: z.enum(['active', 'completed', 'archived']).optional().describe('Padrão: ativas e concluídas.') }),
-    target: 'finance',
     path: '/internal/ai-tools/goals',
   },
   {
@@ -112,7 +103,6 @@ export const TOOL_CATALOG: ToolSpec[] = [
     description:
       'Contas bancárias e cartões com saldo atual, e o saldo total em conta e a dívida total nos cartões. Conta do tipo investment guarda só o CAIXA; o valor investido está em get_investments e não deve ser somado a esse saldo.',
     schema: strict({}),
-    target: 'finance',
     path: '/internal/ai-tools/accounts',
   },
   {
@@ -120,14 +110,12 @@ export const TOOL_CATALOG: ToolSpec[] = [
     description:
       'Cartões de crédito: limite, limite usado, última fatura fechada, estimativa da fatura aberta (cartões conectados ao banco) e total de compras do mês corrente. Use para "qual minha fatura", "quanto já gastei no cartão".',
     schema: strict({ account: z.string().trim().min(1).max(60).optional().describe('Nome do cartão. Omita para todos.') }),
-    target: 'finance',
     path: '/internal/ai-tools/credit-cards',
   },
   {
     name: 'get_recurring_expenses',
     description: 'Lançamentos fixos e parcelados ativos (aluguel, assinaturas, parcelas), com próximo vencimento e total mensal comprometido.',
     schema: strict({}),
-    target: 'finance',
     path: '/internal/ai-tools/recurring',
   },
   {
@@ -135,7 +123,6 @@ export const TOOL_CATALOG: ToolSpec[] = [
     description:
       'Carteira de investimentos: total investido, valor atual, rentabilidade, alocação (por tipo ou instituição) e maiores posições. É separada do saldo das contas (get_accounts), incluindo contas de investimento, que mostram só o caixa.',
     schema: strict({ groupBy: z.enum(['type', 'institution']).default('type').describe('Como agrupar a alocação.') }),
-    target: 'wealth',
     path: '/internal/ai-tools/investments',
     requiredFeature: FEATURE_KEYS.WEALTH_MANAGEMENT,
   },
@@ -143,7 +130,6 @@ export const TOOL_CATALOG: ToolSpec[] = [
     name: 'get_financings',
     description: 'Financiamentos e empréstimos: dívida total, parcela mensal, parcelas restantes, juros e progresso de cada um.',
     schema: strict({ status: z.enum(['active', 'paid_off', 'cancelled']).default('active').describe('Padrão: ativos.') }),
-    target: 'wealth',
     path: '/internal/ai-tools/financings',
     requiredFeature: FEATURE_KEYS.WEALTH_MANAGEMENT,
   },
@@ -152,15 +138,11 @@ export const TOOL_CATALOG: ToolSpec[] = [
 export interface ToolAvailability {
   /** Features do plano do usuario (vindas do billing). */
   features: ReadonlySet<string>;
-  /** Se o wealth-service esta configurado neste ambiente. */
-  wealthConfigured: boolean;
 }
 
-/** Ferramentas que ESTE usuario pode usar: o plano e o ambiente filtram o catalogo. */
-export function buildToolsFor({ features, wealthConfigured }: ToolAvailability): ToolSpec[] {
-  return TOOL_CATALOG.filter(
-    (tool) => (!tool.requiredFeature || features.has(tool.requiredFeature)) && (tool.target !== 'wealth' || wealthConfigured),
-  );
+/** Ferramentas que ESTE usuario pode usar: o plano filtra o catalogo. */
+export function buildToolsFor({ features }: ToolAvailability): ToolSpec[] {
+  return TOOL_CATALOG.filter((tool) => !tool.requiredFeature || features.has(tool.requiredFeature));
 }
 
 /** JSON Schema dos argumentos para o provedor de IA (campos com default ficam opcionais). */

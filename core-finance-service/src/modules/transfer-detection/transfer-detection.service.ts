@@ -96,7 +96,7 @@ export class TransferDetectionService {
     const where: Prisma.TransactionWhereInput = {
       userId,
       accountId: { in: accounts.map((a) => a.id) },
-      status: 'confirmed',
+      status: { in: ['confirmed', 'pending'] },
       ...ELIGIBLE_LEG,
     };
     // Janela: so aplica/sugere par com ao menos uma perna desde `since`. As candidatas sao lidas com a janela
@@ -112,7 +112,15 @@ export class TransferDetectionService {
     // totals-filter: nao-se-aplica (where montado acima com ELIGIBLE_LEG, que ja traz COUNTED_IN_TOTALS; candidatas a par, nao soma)
     const rows = await prisma.transaction.findMany({
       where,
-      select: { id: true, accountId: true, type: true, amount: true, transactionDate: true, description: true },
+      select: {
+        id: true,
+        accountId: true,
+        type: true,
+        status: true,
+        amount: true,
+        transactionDate: true,
+        description: true,
+      },
     });
 
     const items = new Map<string, ReportItem>();
@@ -121,6 +129,10 @@ export class TransferDetectionService {
     for (const row of rows) {
       const account = row.accountId ? accountById.get(row.accountId) : undefined;
       if (!account || (row.type !== 'expense' && row.type !== 'income')) continue;
+      if (row.status !== 'confirmed') {
+        // Pendente so vale como credito no cartao (pagamento de fatura que o banco ainda nao confirmou).
+        if (row.status !== 'pending' || row.type !== 'income' || account.type !== 'credit_card') continue;
+      }
       const cents = Math.round(Number(row.amount) * 100);
       const date = toYmd(row.transactionDate);
       candidates.push({
@@ -128,6 +140,7 @@ export class TransferDetectionService {
         accountId: account.id,
         accountType: account.type as AccountType,
         accountName: account.name,
+        status: row.status,
         type: row.type,
         amountCents: cents,
         date,

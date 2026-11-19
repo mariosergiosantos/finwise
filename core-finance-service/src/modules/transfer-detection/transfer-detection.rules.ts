@@ -7,6 +7,8 @@ export interface TransferCandidate {
   accountType: AccountType;
   /** Usado so para casar o emissor do cartao; nunca logar. */
   accountName: string;
+  /** Pendente so entra como credito de cartao; qualquer par com perna pendente exige evidencia de fatura. */
+  status: 'confirmed' | 'pending';
   type: 'expense' | 'income';
   amountCents: number;
   date: string; // YYYY-MM-DD
@@ -27,6 +29,8 @@ export interface DetectionResult {
   suggestedPairs: PairVerdict[];
   selfPix: Array<{ transactionId: string }>;
   discardedCardPurchases: Array<{ expenseId: string; incomeId: string }>;
+  /** Pares com perna pendente sem evidencia de fatura: nao viram nem automatico nem sugestao. */
+  pendingDiscarded: Array<{ expenseId: string; incomeId: string }>;
 }
 
 export const MAX_DAY_DISTANCE = 2;
@@ -141,8 +145,12 @@ function evidenceFor(
   return null;
 }
 
-export function detectTransfers(candidates: TransferCandidate[], holderNames: string[]): DetectionResult {
-  const result: DetectionResult = { autoPairs: [], suggestedPairs: [], selfPix: [], discardedCardPurchases: [] };
+export function detectTransfers(allCandidates: TransferCandidate[], holderNames: string[]): DetectionResult {
+  // Pendente so vale como credito de cartao; qualquer outra pendente (saida, conta corrente) nao e candidata.
+  const candidates = allCandidates.filter(
+    (c) => c.status !== 'pending' || (c.type === 'income' && c.accountType === 'credit_card'),
+  );
+  const result: DetectionResult = { autoPairs: [], suggestedPairs: [], selfPix: [], discardedCardPurchases: [], pendingDiscarded: [] };
   const expenses = candidates.filter((c) => c.type === 'expense');
   const incomesByAmount = new Map<number, TransferCandidate[]>();
   for (const income of candidates.filter((c) => c.type === 'income')) {
@@ -182,6 +190,10 @@ export function detectTransfers(candidates: TransferCandidate[], holderNames: st
       evidence,
     };
     const oneToOne = degree.get(expense.id) === 1 && degree.get(income.id) === 1;
+    if ((expense.status === 'pending' || income.status === 'pending') && evidence !== 'bill_payment') {
+      result.pendingDiscarded.push({ expenseId: expense.id, incomeId: income.id });
+      continue;
+    }
     (oneToOne && evidence !== null ? result.autoPairs : result.suggestedPairs).push(verdict);
   }
 

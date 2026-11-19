@@ -18,6 +18,7 @@ function tx(over: Partial<TransferCandidate>): TransferCandidate {
     date: '2026-09-10',
     description: 'x',
     accountName: 'Conta',
+    status: 'confirmed',
     ...over,
   };
 }
@@ -312,6 +313,52 @@ describe('detectTransfers: estorno no lado do cartão nunca confirma pagamento (
     const r = detectTransfers([out('PAGTO ELETRON  COBRANCA - BANCO XP S A'), cardIn(cardText)], []);
     expect(r.autoPairs).toEqual([]);
     expect(r.suggestedPairs).toHaveLength(1);
+  });
+});
+
+describe('detectTransfers: crédito pendente no cartão (Ruling 19)', () => {
+  const xpPending = (amountCents: number, description: string, over: Partial<TransferCandidate> = {}) =>
+    tx({ id: 'i', accountId: 'xp', accountType: 'credit_card', accountName: 'Cartão XP Visa Infinite', type: 'income', status: 'pending', amountCents, description, ...over });
+
+  it('par real: débito Bradesco confirmado + "Pagamento Efetuado" pendente é auto bill_payment', () => {
+    const e = tx({ id: 'e', accountId: 'brad', amountCents: 146000, date: '2026-10-29', description: 'PAGTO ELETRON  COBRANCA - BANCO XP S.A' });
+    const r = detectTransfers([e, xpPending(146000, 'Pagamento Efetuado', { date: '2026-10-29' })], []);
+    expect(r.autoPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'bill_payment', evidence: 'bill_payment' }]);
+  });
+
+  it('crédito pendente sem confirmação de pagamento: nem auto nem sugestão', () => {
+    const e = tx({ id: 'e', accountId: 'brad', amountCents: 12800, description: 'Pagamento de fatura CLARO' });
+    const r = detectTransfers([e, xpPending(12800, 'CREDITO PROGRAMA CASHBACK')], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([]);
+  });
+
+  it('entrada pendente em conta corrente com transfer_text não pareia', () => {
+    const e = tx({ id: 'e', accountId: 'a', description: 'Transferência enviada' });
+    const i = tx({ id: 'i', accountId: 'b', type: 'income', status: 'pending', description: 'Transferência recebida' });
+    const r = detectTransfers([e, i], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([]);
+  });
+
+  it('saída pendente nunca pareia', () => {
+    const e = tx({ id: 'e', accountId: 'brad', status: 'pending', amountCents: 52370, description: 'PAGTO ELETRON  COBRANCA - BANCO XP S.A' });
+    const r = detectTransfers([e, xpPending(52370, 'Pagamento Efetuado')], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([]);
+  });
+
+  it('ambíguo: crédito pendente e duas saídas confirmadas iguais, nenhuma auto', () => {
+    const e1 = tx({ id: 'e1', accountId: 'brad', amountCents: 52370, description: 'PAGTO ELETRON  COBRANCA - BANCO XP S.A' });
+    const e2 = tx({ id: 'e2', accountId: 'itau', amountCents: 52370, description: 'PAGTO ELETRON  COBRANCA - BANCO XP S.A' });
+    const r = detectTransfers([e1, e2, xpPending(52370, 'Pagamento Efetuado')], []);
+    expect(r.autoPairs).toEqual([]);
+  });
+
+  it('descartados por pendência aparecem em pendingDiscarded', () => {
+    const e = tx({ id: 'e', accountId: 'brad', amountCents: 12800, description: 'Pagamento de fatura CLARO' });
+    const r = detectTransfers([e, xpPending(12800, 'CREDITO PROGRAMA CASHBACK')], []);
+    expect(r.pendingDiscarded).toEqual([{ expenseId: 'e', incomeId: 'i' }]);
   });
 });
 

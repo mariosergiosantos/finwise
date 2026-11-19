@@ -33,7 +33,7 @@ const accounts = [
 ];
 
 function tx(id: string, accountId: string, type: 'expense' | 'income', amount: number, date: string, description: string) {
-  return { id, accountId, type, amount, transactionDate: new Date(`${date}T00:00:00Z`), description };
+  return { id, accountId, type, status: 'confirmed', amount, transactionDate: new Date(`${date}T00:00:00Z`), description };
 }
 
 const billExpense = tx('e1', 'a-bank', 'expense', 150.5, '2026-11-10', 'Pagamento de fatura cartao');
@@ -121,6 +121,25 @@ describe('TransferDetectionService', () => {
     expect(db.transferSuggestion.updateMany).not.toHaveBeenCalled();
   });
 
+  it('carrega pendente só se for crédito de cartão: saída e crédito em conta corrente pendentes são descartados', async () => {
+    const pendingCardIncome = { ...tx('i9', 'a-card', 'income', 150.5, '2026-11-10', 'Pagamento Efetuado'), status: 'pending' };
+    const pendingBankIncome = { ...tx('i8', 'a-bank', 'income', 50, '2026-11-10', 'Transferência recebida'), status: 'pending' };
+    const pendingExpense = { ...tx('e8', 'a-bank', 'expense', 50, '2026-11-10', 'Transferência enviada'), status: 'pending' };
+    db.transaction.findMany.mockResolvedValue([pendingCardIncome, pendingBankIncome, pendingExpense]);
+    const report = await service.detectForUser(USER);
+    expect(db.transaction.findMany.mock.calls[0][0].select).toMatchObject({ status: true });
+    const ids = [...report.autoPairs, ...report.suggestedPairs].flatMap((p) => [p.expense.id, p.income.id]);
+    expect(ids).not.toContain('i8');
+    expect(ids).not.toContain('e8');
+  });
+
+  it('pendente em cartão pareia com débito confirmado quando há evidência de fatura', async () => {
+    const pendingCardIncome = { ...billIncome, id: 'i9', description: 'Pagamento Efetuado', status: 'pending' };
+    db.transaction.findMany.mockResolvedValue([billExpense, pendingCardIncome]);
+    const report = await service.detectForUser(USER);
+    expect(report.autoPairs.map((p) => p.income.id)).toEqual(['i9']);
+  });
+
   it('não considera candidatas já excluídas, com transferGroupId ou de conta de outro usuário', async () => {
     await service.detectForUser(USER);
 
@@ -129,7 +148,7 @@ describe('TransferDetectionService', () => {
     expect(where).toEqual({
       userId: USER,
       accountId: { in: ['a-bank', 'a-card'] },
-      status: 'confirmed',
+      status: { in: ['confirmed', 'pending'] },
       transferGroupId: null,
       excludedFromTotals: false,
       pairedTransactionId: null,
@@ -542,7 +561,6 @@ describe('TransferDetectionService', () => {
 
     const row = (base: ReturnType<typeof tx>, extra: Row = {}): Row => ({
       userId: USER,
-      status: 'confirmed',
       excludedFromTotals: false,
       transferGroupId: null,
       pairedTransactionId: null,

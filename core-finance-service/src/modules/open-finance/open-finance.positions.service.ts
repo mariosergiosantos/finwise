@@ -1,6 +1,7 @@
 import type { FinancingStatus, FinancingType, InvestmentStatus, InvestmentType, RateType } from '@prisma/client';
 import type { PluggyInvestment, PluggyLoan } from '../../lib/pluggy.client';
 import { prisma } from '../../lib/prisma';
+import { todayInBrazil } from '../../lib/recurrence';
 import { mapFinancing, mapInvestment } from './open-finance.position-mappers';
 import type { PositionsGateway } from './positions-gateway';
 
@@ -8,9 +9,12 @@ function toDate(value: string | null): Date | null {
   return value ? new Date(value) : null;
 }
 
-/** Data ausente fica de fora para valer o padrao do banco, ja que start_date e obrigatorio. */
-function startDateField(value: string | null): { startDate: Date } | Record<string, never> {
-  return value ? { startDate: new Date(value) } : {};
+/**
+ * start_date e obrigatorio. Sem data da Pluggy vale o dia de hoje em Brasilia: o padrao do banco
+ * (CURRENT_DATE, Postgres em UTC) ja e amanha depois das 21h.
+ */
+function startDateField(value: string | null): { startDate: Date } {
+  return { startDate: value ? new Date(value) : todayInBrazil() };
 }
 
 /** Posicoes de Open Finance gravadas nas tabelas do proprio core-finance-service. */

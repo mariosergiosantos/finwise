@@ -92,13 +92,18 @@ describe('LocalPositionsGateway.syncPositions', () => {
     expect(fin.update).not.toHaveProperty('accountId');
   });
 
-  it('sem startDate deixa o padrão do banco (não envia startDate)', async () => {
+  it('sem startDate cria com o dia de hoje em Brasília (não o dia UTC) e não mexe na data ao atualizar', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-19T00:30:00Z') }); // 18/11 21h30 em Brasília
     const { issueDate: _issueDate, ...withoutDate } = investment;
 
-    await gateway.syncPositions('user-1', 'conn-1', 'Nubank', [withoutDate as PluggyInvestment], []);
+    try {
+      await gateway.syncPositions('user-1', 'conn-1', 'Nubank', [withoutDate as PluggyInvestment], []);
+    } finally {
+      jest.useRealTimers();
+    }
 
     const call = db.investment.upsert.mock.calls[0][0];
-    expect(call.create).not.toHaveProperty('startDate');
+    expect(call.create.startDate).toEqual(new Date('2026-11-18'));
     expect(call.update).not.toHaveProperty('startDate');
   });
 });

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { assertAccountsOwnedBy, assertInstitutionOwnedBy } from '../../lib/account-ownership';
 import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
 import { prisma } from '../../lib/prisma';
+import { todayInBrazil } from '../../lib/recurrence';
 import {
   investmentSchema,
   listInvestmentsSchema,
@@ -147,7 +148,8 @@ export class InvestmentService {
         accountId: body.account_id ?? null,
         amount: body.amount,
         currentValue: body.current_value ?? body.amount,
-        startDate: new Date(body.start_date ?? new Date().toISOString().slice(0, 10)),
+        // Sem data informada vale o dia de hoje em Brasilia: o dia UTC ja e amanha depois das 21h.
+        startDate: body.start_date ? new Date(body.start_date) : todayInBrazil(),
         endDate: body.end_date ? new Date(body.end_date) : undefined,
         rate: body.rate ?? null,
         rateType: body.rate_type ?? null,

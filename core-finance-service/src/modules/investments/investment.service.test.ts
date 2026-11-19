@@ -146,6 +146,37 @@ describe('InvestmentService', () => {
     });
   });
 
+  describe('create: data de inicio padrao', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('sem start_date usa o dia de hoje em Brasilia, nao o dia UTC (depois das 21h)', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-19T00:30:00Z') }); // 18/11 21h30 em Brasilia
+      prismaMock.investment.create.mockResolvedValue({
+        id: 'inv-1', userId: 'user-1', name: 'Tesouro', type: 'fixed_income', institution: null,
+        amount: '1000', currentValue: '1000', startDate: new Date('2026-11-18'), status: 'active',
+      });
+
+      await service.create('user-1', { name: 'Tesouro', type: 'fixed_income', amount: 1000, status: 'active' });
+
+      const { startDate } = prismaMock.investment.create.mock.calls[0][0].data;
+      expect(startDate.toISOString().slice(0, 10)).toBe('2026-11-18');
+    });
+
+    it('com start_date grava a data informada', async () => {
+      prismaMock.investment.create.mockResolvedValue({
+        id: 'inv-1', userId: 'user-1', name: 'Tesouro', type: 'fixed_income', institution: null,
+        amount: '1000', currentValue: '1000', startDate: new Date('2026-03-05'), status: 'active',
+      });
+
+      await service.create('user-1', { name: 'Tesouro', type: 'fixed_income', amount: 1000, status: 'active', start_date: '2026-03-05' });
+
+      const { startDate } = prismaMock.investment.create.mock.calls[0][0].data;
+      expect(startDate.toISOString().slice(0, 10)).toBe('2026-03-05');
+    });
+  });
+
   it('should default current value to amount on create', async () => {
     prismaMock.investment.create.mockResolvedValue({
       id: 'inv-1',

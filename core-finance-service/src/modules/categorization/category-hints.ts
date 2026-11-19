@@ -13,6 +13,8 @@ export interface CategoryHint {
   sub: string;
   /** Subcategorias em que a transacao ja pode estar e ainda assim ser corrigida (ex.: ChatGPT em "Encargos/Impostos"). */
   from?: string[];
+  /** Vale tambem para linhas fora dos totais / transferencias: e justamente o que o pagamento de fatura e. */
+  allowExcluded?: boolean;
 }
 
 export interface HintInput {
@@ -45,7 +47,27 @@ const PIX_RECEIVED = /^(PIX|TED|DOC|TRANSF(ERENCIA)?( PIX)?) RECEBID[OA]\b/;
 /** Quem recebe e empresa ou estabelecimento, nao pessoa. */
 const BUSINESS_MARKER = /\b(LTDA|EIRELI|MEI|EPP|S A|BANCO|PAGAMENTOS|INSTITUICAO|FINANCEIRA|COMERCIO|SERVICOS|MERCADO|SUPERMERCADO|PADARIA|FARMACIA|DROGARIA|POSTO|RESTAURANTE|LANCHONETE)\b/;
 
-type KeywordRule = { type: HintType; pattern: RegExp; target: CategoryHint };
+const cardBill = (): CategoryHint => ({
+  parent: 'Entre contas próprias',
+  sub: 'Pagamento de fatura do cartão',
+  from: ['Empréstimos/Parcelas', 'Vendas/Reembolso'],
+  allowExcluded: true,
+});
+// Debito na conta ("Pagamento de fatura", boleto para o emissor do cartao) e credito no cartao
+// ("Pagamento recebido"). "Parcelamento de fatura" e financiamento: fica de fora.
+const CARD_BILL_EXPENSE = /\bPAGAMENTO DE FATURA\b|\bFATURA PAGA\b|COBRANCA.*\b(BRADESCARD|ITAUCARD)\b/;
+const CARD_BILL_INCOME = /^PAGAMENTO RECEBIDO$|\bPAGAMENTO COM SALDO\b/;
+
+const ownTransfer = (): CategoryHint => ({
+  parent: 'Entre contas próprias',
+  sub: 'Transferência entre contas',
+  from: ['Vendas/Reembolso', 'Empréstimos/Parcelas'],
+  allowExcluded: true,
+});
+// Texto que o proprio banco usa para transferencia entre contas do mesmo titular.
+const OWN_TRANSFER_TEXT = /\bENTRE CONTAS\b|\bMESMA TITULARIDADE\b/;
+
+type KeywordRule ={ type: HintType; pattern: RegExp; target: CategoryHint };
 
 // Ordem importa: a primeira que casa vence (UBER EATS antes de UBER).
 const KEYWORD_RULES: KeywordRule[] = [
@@ -78,15 +100,21 @@ export function suggestCategory(input: HintInput, options: HintOptions = {}): Ca
   const description = normalizeForHints(input.description);
   if (!description) return null;
 
-  if (input.type === 'expense' && PIX_SENT.test(description)) {
-    if (BUSINESS_MARKER.test(description) || isOwner(description, options.ownerNames ?? [])) return null;
-    return { ...SENT };
+  const pixSent = input.type === 'expense' && PIX_SENT.test(description);
+  const pixReceived = input.type === 'income' && PIX_RECEIVED.test(description);
+  if (pixSent || pixReceived) {
+    if (BUSINESS_MARKER.test(description)) return null;
+    // PIX/TED com o nome do proprio titular e transferencia entre as contas dele (fora dos totais
+    // quando a deteccao pareia; a categoria so nomeia o que e).
+    if (isOwner(description, options.ownerNames ?? [])) return ownTransfer();
+    return pixSent ? { ...SENT } : { ...RECEIVED, from: [...RECEIVED_FROM] };
   }
-  if (input.type === 'income' && PIX_RECEIVED.test(description)) {
-    if (BUSINESS_MARKER.test(description) || isOwner(description, options.ownerNames ?? [])) return null;
-    return { ...RECEIVED, from: [...RECEIVED_FROM] };
-  }
+  // Sentido oposto ao tipo (ex.: "PIX RECEBIDO" lancado como despesa): nao arrisca.
   if (PIX_SENT.test(description) || PIX_RECEIVED.test(description)) return null;
+
+  if (input.type === 'expense' && CARD_BILL_EXPENSE.test(description)) return cardBill();
+  if (input.type === 'income' && CARD_BILL_INCOME.test(description)) return cardBill();
+  if (OWN_TRANSFER_TEXT.test(description)) return ownTransfer();
 
   const rule = KEYWORD_RULES.find((candidate) => candidate.type === input.type && candidate.pattern.test(description));
   return rule ? { ...rule.target, ...(rule.target.from ? { from: [...rule.target.from] } : {}) } : null;

@@ -63,18 +63,18 @@ export function planCategoryBackfill(
   };
 
   for (const row of rows) {
-    if (
-      row.categoryLockedAt
-      || row.categorySource === 'user'
-      || row.excludedFromTotals
-      || row.transferGroupId
-      || row.goalContributionId
-    ) {
+    if (row.categoryLockedAt || row.categorySource === 'user') {
       plan.skipped.protegida++;
       continue;
     }
 
     const hint = suggestCategory({ description: row.description, type: row.type }, { ownerNames: options.ownerNames });
+    // Transferencia, aporte e linha fora dos totais so entram quando o palpite diz que e o caso dela
+    // (pagamento de fatura): categorizar nao muda o que ja foi excluido dos totais.
+    if ((row.excludedFromTotals || row.transferGroupId || row.goalContributionId) && !hint?.allowExcluded) {
+      plan.skipped.protegida++;
+      continue;
+    }
     if (!hint) {
       plan.skipped.sem_palpite++;
       continue;

@@ -216,6 +216,8 @@ DICAS (use quando a categoria existir na lista):
 - ChatGPT/OpenAI, GitHub, Google One, iCloud, Adobe, Notion e assinaturas de software: "Assinaturas" > "Software/IA/Nuvem" (nao e imposto nem taxa).
 - IOF e impostos: "Encargos/Impostos". Anuidade e tarifa bancaria: "Taxas/Juros".
 - Resgate de CDB/cofrinho/aplicacao: "Resgate de investimento". Rendimento pago: "Dividendos/Rendimentos".
+- Pagamento de fatura do cartao ("PAGAMENTO DE FATURA", "FATURA PAGA", boleto/cobranca para BRADESCARD ou ITAUCARD, e "PAGAMENTO RECEBIDO" no cartao): "Entre contas próprias" > "Pagamento de fatura do cartao", seja despesa ou receita. "PARCELAMENTO DE FATURA" e emprestimo, nao pagamento.
+- Transferencia entre contas do mesmo titular (texto "ENTRE CONTAS", "MESMA TITULARIDADE"): "Entre contas próprias" > "Transferencia entre contas". Nao confunda com PIX para outra pessoa.
 
 TRANSACOES (i = indice, t = tipo, d = descricao, v = valor em reais):
 ${rows.join('\n')}`;

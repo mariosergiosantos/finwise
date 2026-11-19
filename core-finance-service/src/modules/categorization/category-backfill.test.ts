@@ -23,6 +23,10 @@ const CATEGORIES: SystemCategory[] = [
   { id: 's-roupas', name: 'Roupas/Acessórios', parentId: 'c-compras' },
   { id: 'c-assin', name: 'Assinaturas', parentId: null },
   { id: 's-soft', name: 'Software/IA/Nuvem', parentId: 'c-assin' },
+  { id: 'c-entre', name: 'Entre contas próprias', parentId: null },
+  { id: 's-fatura', name: 'Pagamento de fatura do cartão', parentId: 'c-entre' },
+  { id: 's-transf', name: 'Transferência entre contas', parentId: 'c-entre' },
+  { id: 's-emprestimo', name: 'Empréstimos/Parcelas', parentId: 'c-outros' },
   { id: 'c-alim', name: 'Alimentação', parentId: null },
   { id: 's-super', name: 'Supermercado', parentId: 'c-alim' },
 ];
@@ -97,10 +101,33 @@ describe('planCategoryBackfill', () => {
     expect(result.skipped.protegida).toBe(5);
   });
 
-  it('PIX com o nome do titular é ignorado (--owner)', () => {
-    const result = plan([row({ id: 't1', description: 'PIX ENVIADO MARIO SERGIO ALM' })], ['Mario Sérgio Almeida']);
+  it('pagamento de fatura entra mesmo fora dos totais (é o motivo da exclusão) e sai de Empréstimos/Parcelas', () => {
+    const result = plan([
+      row({ id: 't1', description: 'Pagamento de fatura Fatura Paga', categoryId: 'c-outros', subCategoryId: 's-emprestimo', excludedFromTotals: true, categorySource: 'ai' }),
+      row({ id: 't2', type: 'income', description: 'Pagamento recebido', categoryId: 'c-rec', subCategoryId: 's-vendas', excludedFromTotals: true, categorySource: 'ai' }),
+    ]);
+    expect(result.changes.map((c) => c.target)).toEqual([
+      'Entre contas próprias > Pagamento de fatura do cartão',
+      'Entre contas próprias > Pagamento de fatura do cartão',
+    ]);
+    expect(result.skipped.protegida).toBe(0);
+  });
+
+  it('a escolha do usuário continua valendo até para pagamento de fatura', () => {
+    const result = plan([row({ id: 't1', description: 'PAGAMENTO DE FATURA', excludedFromTotals: true, categorySource: 'user' })]);
     expect(result.changes).toEqual([]);
-    expect(result.skipped.sem_palpite).toBe(1);
+    expect(result.skipped.protegida).toBe(1);
+  });
+
+  it('PIX com o nome do titular (--owner) vai para "Transferência entre contas", mesmo fora dos totais', () => {
+    const result = plan([
+      row({ id: 't1', description: 'PIX ENVIADO MARIO SERGIO ALM' }),
+      row({ id: 't2', type: 'income', description: 'PIX RECEBIDO MARIO SERGIO', categoryId: 'c-rec', subCategoryId: 's-vendas', excludedFromTotals: true, categorySource: 'ai' }),
+    ], ['Mario Sérgio Almeida']);
+    expect(result.changes.map((c) => c.target)).toEqual([
+      'Entre contas próprias > Transferência entre contas',
+      'Entre contas próprias > Transferência entre contas',
+    ]);
   });
 
   it('conta o que já está no destino e o que ficou sem palpite', () => {

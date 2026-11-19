@@ -155,6 +155,9 @@ describe('categorizeTransactionsBatch', () => {
     expect(prompt).toContain('"Enviado a pessoas"');
     expect(prompt).toContain('Marketplace/Lojas online');
     expect(prompt).toContain('Software/IA/Nuvem');
+    expect(prompt).toContain('Pagamento de fatura do cartao');
+    expect(prompt).toContain('PARCELAMENTO DE FATURA');
+    expect(prompt).toContain('Transferencia entre contas');
   });
 
   it('lê o cache antes da IA e não chama a IA quando tudo é conhecido', async () => {

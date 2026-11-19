@@ -28,9 +28,6 @@ async function loadRows(userId: string | undefined): Promise<BackfillRow[]> {
       where: {
         ...(userId ? { userId } : {}),
         categoryLockedAt: null,
-        excludedFromTotals: false,
-        transferGroupId: null,
-        goalContributionId: null,
         ...(cursor ? { id: { gt: cursor } } : {}),
       },
       orderBy: { id: 'asc' },

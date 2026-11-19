@@ -41,14 +41,47 @@ describe('PIX/TED de e para pessoas', () => {
     expect(expense('PIX DEVOLVIDO GABRIEL VIEIRA')).toBeNull();
   });
 
-  it('PIX com o nome do próprio titular fica de fora (é transferência entre contas)', () => {
-    expect(expense('PIX ENVIADO MARIO SERGIO ALMEIDA', ['Mario Sérgio Almeida'])).toBeNull();
-    expect(income('PIX RECEBIDO MARIO SERGIO ALMEIDA', ['MARIO SERGIO ALMEIDA'])).toBeNull();
+  it('PIX com o nome do próprio titular é "Transferência entre contas", não pessoa', () => {
+    const own = { parent: 'Entre contas próprias', sub: 'Transferência entre contas', allowExcluded: true };
+    expect(expense('PIX ENVIADO MARIO SERGIO ALMEIDA', ['Mario Sérgio Almeida'])).toMatchObject(own);
+    expect(expense('PIX ENVIADO MARIO SERGIO ALM', ['Mario Sérgio Almeida'])).toMatchObject(own);
+    expect(income('PIX RECEBIDO MARIO SERGIO ALMEIDA', ['MARIO SERGIO ALMEIDA'])).toMatchObject(own);
     expect(expense('PIX ENVIADO ANGELA MARIA', ['Mario Sérgio Almeida'])).toMatchObject({ sub: 'Enviado a pessoas' });
+  });
+
+  it('sem saber o titular, texto de "entre contas" do próprio banco também é transferência entre contas', () => {
+    expect(expense('TRANSFERENCIA ENTRE CONTAS')).toMatchObject({ sub: 'Transferência entre contas' });
+    expect(income('TED MESMA TITULARIDADE')).toMatchObject({ sub: 'Transferência entre contas' });
   });
 
   it('nome de titular vazio não bloqueia nada', () => {
     expect(expense('PIX ENVIADO ANGELA', ['  ', ''])).toMatchObject({ sub: 'Enviado a pessoas' });
+  });
+});
+
+describe('pagamento de fatura do cartão', () => {
+  const FATURA = { parent: 'Entre contas próprias', sub: 'Pagamento de fatura do cartão', allowExcluded: true };
+
+  it('reconhece o débito na conta e o crédito no cartão', () => {
+    expect(expense('Pagamento de fatura Fatura Paga Personnalite')).toMatchObject(FATURA);
+    expect(expense('PAGAMENTO DE FATURA')).toMatchObject(FATURA);
+    expect(expense('PAGTO ELETRON COBRANCA - BANCO BRADESCARD S/A - DOCTO: 141')).toMatchObject(FATURA);
+    expect(income('Pagamento recebido')).toMatchObject(FATURA);
+    expect(income('PAGAMENTO COM SALDO EM CONTA')).toMatchObject(FATURA);
+  });
+
+  it('pode sair de onde a IA costuma colocar (Empréstimos/Parcelas, Vendas/Reembolso)', () => {
+    expect(expense('PAGAMENTO DE FATURA')?.from).toEqual(expect.arrayContaining(['Empréstimos/Parcelas']));
+    expect(income('Pagamento recebido')?.from).toEqual(expect.arrayContaining(['Vendas/Reembolso']));
+  });
+
+  it('parcelamento de fatura é financiamento, não pagamento de fatura', () => {
+    expect(expense('PARCELAMEN FATURA')).toBeNull();
+    expect(expense('PARCELAMENTO DE FATURA')).toBeNull();
+  });
+
+  it('o sentido segue o tipo (crédito no cartão é receita; "pagamento recebido" como despesa não)', () => {
+    expect(expense('Pagamento recebido')).toBeNull();
   });
 });
 

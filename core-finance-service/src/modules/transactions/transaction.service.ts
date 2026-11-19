@@ -224,6 +224,7 @@ export class TransactionService {
   ): Promise<{ rows: ExportableTransaction[]; truncated: boolean }> {
     const where = applyListFilters(transactionScopeWhere(asScope(userIdOrScope)), filters);
 
+    // totals-filter: nao-se-aplica (exportacao: mesmos filtros da listagem, mostra tudo)
     const rows = await prisma.transaction.findMany({
       where,
       orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
@@ -333,6 +334,7 @@ export class TransactionService {
       where: { userId: scope.requesterId, ...NEEDS_REVIEW_WHERE },
     });
 
+    // totals-filter: nao-se-aplica (o where ja inclui COUNTED_IN_TOTALS (montado acima))
     const data = await prisma.transaction.findMany({
       where,
       select: {

@@ -105,6 +105,7 @@ export class TransferDetectionService {
       where.transactionDate = { gte: new Date(`${since}T00:00:00Z`) };
     }
 
+    // totals-filter: nao-se-aplica (o where ja inclui COUNTED_IN_TOTALS (montado acima); candidatas a par, nao soma)
     const rows = await prisma.transaction.findMany({
       where,
       select: { id: true, accountId: true, type: true, amount: true, transactionDate: true, description: true },

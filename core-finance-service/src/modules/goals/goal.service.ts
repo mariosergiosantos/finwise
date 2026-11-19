@@ -558,6 +558,7 @@ export class GoalService {
     if (accountIds.length === 0) return new Map();
 
     const accounts = await prisma.account.findMany({ where: { userId, id: { in: accountIds } } });
+    // totals-filter: nao-se-aplica (saldo da conta: todo movimento move o saldo)
     const transactions = await prisma.transaction.findMany({
       where: { userId, status: 'confirmed', accountId: { in: accountIds } },
       select: { accountId: true, type: true, amount: true },

@@ -56,6 +56,7 @@ export class OpenFinanceCardsService {
    */
   async getCommitments(userId: string): Promise<{ total: number; months: Array<{ month: string; amount: number }> }> {
     const now = this.now();
+    // totals-filter: nao-se-aplica (parcelas de cartao a vencer: nao e total de receita ou despesa)
     const rows = await prisma.transaction.findMany({
       where: {
         userId,

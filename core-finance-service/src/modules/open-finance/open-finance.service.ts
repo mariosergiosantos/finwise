@@ -256,6 +256,7 @@ export class OpenFinanceService {
   private async detachLocalData(userId: string, connectionId: string): Promise<void> {
     const accounts = await prisma.account.findMany({ where: { userId, connectionId } });
     const accountIds = accounts.map((account) => account.id);
+    // totals-filter: nao-se-aplica (saldo da conta ao desconectar: todo movimento move o saldo)
     const transactions = await prisma.transaction.findMany({
       where: { userId, status: 'confirmed', accountId: { in: accountIds } },
       select: { accountId: true, type: true, amount: true },

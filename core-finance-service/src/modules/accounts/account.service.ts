@@ -282,6 +282,7 @@ export class AccountService {
       orderBy: { name: 'asc' },
     });
 
+    // totals-filter: nao-se-aplica (saldo da conta: todo movimento move o saldo)
     const transactions = await prisma.transaction.findMany({
       where: {
         userId: { in: scopeUserIds(scope) },

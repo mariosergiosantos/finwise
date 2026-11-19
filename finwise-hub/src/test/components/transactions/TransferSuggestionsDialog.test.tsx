@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TransferSuggestionsDialog } from "@/components/transactions/TransferSuggestionsDialog";
-import { useTransferSuggestions, useResolveTransferSuggestion, type TransferSuggestion } from "@/hooks/useTransferSuggestions";
+import { useTransferSuggestions, useResolveTransferSuggestion, useDismissTransferSuggestions, type TransferSuggestion } from "@/hooks/useTransferSuggestions";
 
 vi.mock("@/hooks/useTransferSuggestions");
 vi.mock("@/hooks/useValuesVisibility", () => ({ useFormatCurrency: () => (v: number) => `R$ ${v}` }));
@@ -16,9 +16,11 @@ const alt1: TransferSuggestion = { id: "s3", kind: "pair", reason: "own_transfer
 const alt2: TransferSuggestion = { id: "s4", kind: "pair", reason: "own_transfer", expense: expense("e3"), income: income("i4", "Banco B") };
 
 const mutateAsync = vi.fn();
-const setup = (state: Record<string, unknown>, pending = false) => {
+const dismissAsync = vi.fn();
+const setup = (state: Record<string, unknown>, pending = false, dismissPending = false) => {
   vi.mocked(useTransferSuggestions).mockReturnValue({ isLoading: false, isError: false, data: [], refetch: vi.fn(), ...state } as never);
   vi.mocked(useResolveTransferSuggestion).mockReturnValue({ mutateAsync, isPending: pending } as never);
+  vi.mocked(useDismissTransferSuggestions).mockReturnValue({ mutateAsync: dismissAsync, isPending: dismissPending } as never);
   const onClose = vi.fn();
   render(<TransferSuggestionsDialog open onClose={onClose} />);
   return onClose;
@@ -27,6 +29,7 @@ const setup = (state: Record<string, unknown>, pending = false) => {
 beforeEach(() => {
   vi.clearAllMocks();
   mutateAsync.mockResolvedValue({ ok: true });
+  dismissAsync.mockResolvedValue([]);
 });
 
 describe("TransferSuggestionsDialog", () => {
@@ -61,7 +64,7 @@ describe("TransferSuggestionsDialog", () => {
     setup({ data: [selfPix] });
     expect(screen.getByText("Parece um PIX para você mesmo (a conta de destino não está no app)")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Não é transferência" }));
-    expect(mutateAsync).toHaveBeenCalledWith({ id: "s2", action: "dismiss" });
+    expect(dismissAsync).toHaveBeenCalledWith(["s2"]);
   });
 
   it("agrupa alternativas da mesma saída e confirma só a escolhida", async () => {
@@ -79,8 +82,15 @@ describe("TransferSuggestionsDialog", () => {
   it("descarta todas as alternativas do grupo", async () => {
     setup({ data: [alt1, alt2] });
     await userEvent.click(screen.getByRole("button", { name: "Não é transferência" }));
-    expect(mutateAsync).toHaveBeenCalledWith({ id: "s3", action: "dismiss" });
-    expect(mutateAsync).toHaveBeenCalledWith({ id: "s4", action: "dismiss" });
+    expect(dismissAsync).toHaveBeenCalledTimes(1);
+    expect(dismissAsync).toHaveBeenCalledWith(["s3", "s4"]);
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("desabilita os botões do grupo enquanto o lote de descarte está pendente", () => {
+    setup({ data: [alt1, alt2] }, false, true);
+    expect(screen.getByRole("button", { name: "Confirmar transferência" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Não é transferência" })).toBeDisabled();
   });
 
   it("desabilita os botões enquanto processa", () => {

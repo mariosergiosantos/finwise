@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import {
+  useDismissTransferSuggestions,
   useResolveTransferSuggestion,
   useTransferSuggestions,
   type TransferSuggestion,
@@ -32,6 +33,8 @@ function groupByExpense(suggestions: TransferSuggestion[]): SuggestionGroup[] {
 function SuggestionCard({ group }: { group: SuggestionGroup }) {
   const formatCurrency = useFormatCurrency();
   const resolve = useResolveTransferSuggestion();
+  const dismiss = useDismissTransferSuggestions();
+  const busy = resolve.isPending || dismiss.isPending;
   const [chosenId, setChosenId] = useState<string | null>(null);
 
   const [first] = group.suggestions;
@@ -44,8 +47,8 @@ function SuggestionCard({ group }: { group: SuggestionGroup }) {
       if (action === "accept") {
         await resolve.mutateAsync({ id: selectedId as string, action });
       } else {
-        // "Não é transferência" vale para a saída: descarta todas as alternativas.
-        await Promise.all(group.suggestions.map((s) => resolve.mutateAsync({ id: s.id, action })));
+        // "Não é transferência" vale para a saída: descarta todas as alternativas num lote só.
+        await dismiss.mutateAsync(group.suggestions.map((s) => s.id));
       }
     } catch {
       // O hook já avisa o usuário e atualiza a lista.
@@ -93,10 +96,10 @@ function SuggestionCard({ group }: { group: SuggestionGroup }) {
       )}
 
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" size="sm" disabled={resolve.isPending} onClick={() => run("dismiss")}>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => run("dismiss")}>
           Não é transferência
         </Button>
-        <Button type="button" size="sm" disabled={resolve.isPending || !selectedId} onClick={() => run("accept")}>
+        <Button type="button" size="sm" disabled={busy || !selectedId} onClick={() => run("accept")}>
           Confirmar transferência
         </Button>
       </div>

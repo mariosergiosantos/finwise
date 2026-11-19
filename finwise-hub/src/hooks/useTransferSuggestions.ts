@@ -58,6 +58,10 @@ const AFFECTED_FAMILIES = [
   "goals-summary",
 ];
 
+function invalidateAffected(queryClient: ReturnType<typeof useQueryClient>) {
+  for (const key of AFFECTED_FAMILIES) queryClient.invalidateQueries({ queryKey: [key] });
+}
+
 /** Confirma (a transação sai dos totais) ou descarta (continua contando) uma sugestão. */
 export function useResolveTransferSuggestion() {
   const queryClient = useQueryClient();
@@ -66,7 +70,7 @@ export function useResolveTransferSuggestion() {
     mutationFn: async ({ id, action }: { id: string; action: TransferSuggestionAction }) =>
       api.post<{ ok: boolean }>(`/transactions/transfer-suggestions/${id}/${action}`, {}),
     onSuccess: () => {
-      for (const key of AFFECTED_FAMILIES) queryClient.invalidateQueries({ queryKey: [key] });
+      invalidateAffected(queryClient);
     },
     onError: (error: unknown) => {
       const gone = error instanceof ApiError && (error.status === 404 || error.status === 409);
@@ -74,5 +78,35 @@ export function useResolveTransferSuggestion() {
       // A sugestão sumiu ou mudou: atualiza a lista para ela desaparecer.
       queryClient.invalidateQueries({ queryKey: ["transfer-suggestions"] });
     },
+  });
+}
+
+/**
+ * Descarta várias sugestões de uma vez (ex.: as alternativas de uma saída ambígua). É um único
+ * estado pendente, no máximo um aviso e uma só rodada de invalidação. Um 404 significa que a
+ * sugestão já saiu da lista, então conta como sucesso.
+ */
+export function useDismissTransferSuggestions() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (ids: string[]) => {
+      const results = await Promise.allSettled(
+        ids.map((id) => api.post<{ ok: boolean }>(`/transactions/transfer-suggestions/${id}/dismiss`, {})),
+      );
+      const failures = results.filter(
+        (r) => r.status === "rejected" && !(r.reason instanceof ApiError && r.reason.status === 404),
+      ).length;
+      if (failures > 0) {
+        toast.error(
+          failures === 1
+            ? "1 sugestão não pôde ser dispensada."
+            : `${failures} sugestões não puderam ser dispensadas.`,
+        );
+      }
+      return { failures };
+    },
+    // Sucesso ou não, a lista é recarregada.
+    onSettled: () => invalidateAffected(queryClient),
   });
 }

@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
+import { useDataScope } from "@/hooks/useDataScope";
 import {
   useTransactions,
   useTransactionsSummary,
@@ -16,7 +17,7 @@ import {
 } from "@/hooks/useTransactions";
 import { useAccounts } from "@/hooks/useAccounts";
 import Transactions from "@/pages/Transactions";
-import { useTransferSuggestions, useResolveTransferSuggestion } from "@/hooks/useTransferSuggestions";
+import { useTransferSuggestions, useResolveTransferSuggestion, useDismissTransferSuggestions } from "@/hooks/useTransferSuggestions";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { saveBlob } from "@/lib/download";
 import { toast as sonnerToast } from "sonner";
@@ -33,6 +34,10 @@ vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }));
 vi.mock("@/hooks/useAuth");
+vi.mock("@/hooks/useDataScope", async () => ({
+  ...(await vi.importActual<typeof import("@/hooks/useDataScope")>("@/hooks/useDataScope")),
+  useDataScope: vi.fn(),
+}));
 vi.mock("@/hooks/useTransactions");
 vi.mock("@/hooks/useTransferSuggestions");
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: vi.fn(() => false) }));
@@ -59,6 +64,7 @@ vi.mock("@/hooks/useAccounts", async () => {
   return { ...actual, useAccounts: vi.fn(), useOwnAccounts: vi.fn(() => ({ data: [] })) };
 });
 
+const scopeValue = (scope: string) => ({ scope, setScope: vi.fn(), members: [], isFamilyAvailable: false, ownerLabel: () => null, isReadOnly: () => false, canShare: false });
 const q = (data: unknown) => ({ data, isLoading: false, isError: false, error: null } as any);
 const m = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
 
@@ -98,8 +104,10 @@ beforeEach(() => {
   vi.mocked(useExportTransactions).mockReturnValue(m());
   vi.mocked(needsReview).mockImplementation(realNeedsReview);
   vi.mocked(useAccounts).mockReturnValue(q([]));
+  vi.mocked(useDataScope).mockReturnValue(scopeValue("self") as never);
   vi.mocked(useTransferSuggestions).mockReturnValue(q([]));
   vi.mocked(useResolveTransferSuggestion).mockReturnValue(m());
+  vi.mocked(useDismissTransferSuggestions).mockReturnValue(m());
 });
 
 describe("Transactions page — transacoes conectadas", () => {
@@ -641,6 +649,13 @@ describe("Transactions: sugestões de transferência", () => {
     vi.mocked(useTransferSuggestions).mockReturnValue(q([suggestion]));
     render(<MemoryRouter><Transactions /></MemoryRouter>);
     expect(screen.getByText("1 possível transferência entre suas contas")).toBeInTheDocument();
+  });
+
+  it("esconde a faixa fora do escopo próprio mesmo com itens", () => {
+    vi.mocked(useDataScope).mockReturnValue(scopeValue("family") as never);
+    vi.mocked(useTransferSuggestions).mockReturnValue(q([suggestion]));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.queryByText(/possíve(l|is) transferência/)).not.toBeInTheDocument();
   });
 
   it("esconde a faixa enquanto carrega", () => {

@@ -617,3 +617,56 @@ describe('TransferDetectionService', () => {
     });
   });
 });
+
+describe('TransferDetectionService.listPendingSuggestions', () => {
+  const service = new TransferDetectionService({ now: () => NOW });
+
+  beforeEach(() => jest.resetAllMocks());
+
+  it('junta as transacoes e contas, pula pernas que sumiram ou ja sairam dos totais, sem dados do titular', async () => {
+    db.transferSuggestion.findMany.mockResolvedValue([
+      { id: 's1', kind: 'pair', reason: 'own_transfer', expenseId: 'e1', incomeId: 'i1', createdAt: NOW },
+      { id: 's2', kind: 'self_pix', reason: 'own_transfer', expenseId: 'e2', incomeId: null, createdAt: NOW },
+      { id: 's3', kind: 'pair', reason: 'own_transfer', expenseId: 'gone', incomeId: 'i1', createdAt: NOW },
+      { id: 's4', kind: 'pair', reason: 'own_transfer', expenseId: 'e1', incomeId: 'excluded', createdAt: NOW },
+    ]);
+    db.transaction.findMany.mockResolvedValue([
+      tx('e1', 'a-bank', 'expense', 150.5, '2026-11-10', 'PIX'),
+      tx('i1', 'a-card', 'income', 150.5, '2026-11-10', 'Pagamento'),
+      tx('e2', 'a-bank', 'expense', 20, '2026-11-11', 'PIX MARIA'),
+    ]);
+    db.account.findMany.mockResolvedValue(accounts);
+
+    const result = await service.listPendingSuggestions(USER);
+
+    expect(db.transferSuggestion.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: USER, status: 'pending' } }),
+    );
+    expect(db.transaction.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ userId: USER, excludedFromTotals: false }) }),
+    );
+    expect(result).toEqual([
+      {
+        id: 's1',
+        kind: 'pair',
+        reason: 'own_transfer',
+        expense: { id: 'e1', date: '2026-11-10', amount: 150.5, description: 'PIX', accountName: 'Itau' },
+        income: { id: 'i1', date: '2026-11-10', amount: 150.5, description: 'Pagamento', accountName: 'Cartao' },
+      },
+      {
+        id: 's2',
+        kind: 'self_pix',
+        reason: 'own_transfer',
+        expense: { id: 'e2', date: '2026-11-11', amount: 20, description: 'PIX MARIA', accountName: 'Itau' },
+        income: null,
+      },
+    ]);
+    expect(JSON.stringify(result)).not.toContain('Maria Silva');
+  });
+
+  it('nao consulta transacoes quando nao ha sugestoes', async () => {
+    db.transferSuggestion.findMany.mockResolvedValue([]);
+    expect(await service.listPendingSuggestions(USER)).toEqual([]);
+    expect(db.transaction.findMany).not.toHaveBeenCalled();
+  });
+});

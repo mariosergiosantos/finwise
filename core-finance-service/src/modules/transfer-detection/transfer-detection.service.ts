@@ -36,11 +36,9 @@ export interface DetectionReport {
 export interface SuggestionDto {
   id: string;
   kind: 'pair' | 'self_pix';
-  status: 'pending' | 'accepted' | 'dismissed';
   reason: ExclusionReason;
   expense: ReportItem;
   income: ReportItem | null;
-  createdAt: Date;
 }
 
 export interface DetectOptions {
@@ -202,6 +200,43 @@ export class TransferDetectionService {
     });
     report.changedTransactionIds = [...changed];
     return report;
+  }
+
+  async listPendingSuggestions(userId: string): Promise<SuggestionDto[]> {
+    const suggestions = await prisma.transferSuggestion.findMany({
+      where: { userId, status: 'pending' },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (suggestions.length === 0) return [];
+
+    const ids = [...new Set(suggestions.flatMap((s) => (s.incomeId ? [s.expenseId, s.incomeId] : [s.expenseId])))];
+    // Sem FK nas pontas: a perna pode ter sumido ou ja ter saido dos totais; nesses casos a sugestao esta velha.
+    const rows = await prisma.transaction.findMany({
+      where: { userId, id: { in: ids }, excludedFromTotals: false },
+      select: { id: true, accountId: true, amount: true, transactionDate: true, description: true },
+    });
+    const accounts = await prisma.account.findMany({ where: { userId }, select: { id: true, name: true } });
+    const accountName = new Map(accounts.map((a) => [a.id, a.name]));
+
+    const items = new Map<string, ReportItem>();
+    for (const row of rows) {
+      items.set(row.id, {
+        id: row.id,
+        date: toYmd(row.transactionDate),
+        amount: Math.round(Number(row.amount) * 100) / 100,
+        description: row.description,
+        accountName: (row.accountId && accountName.get(row.accountId)) || '',
+      });
+    }
+
+    const result: SuggestionDto[] = [];
+    for (const s of suggestions) {
+      const expense = items.get(s.expenseId);
+      const income = s.incomeId ? items.get(s.incomeId) : null;
+      if (!expense || (s.incomeId && !income)) continue;
+      result.push({ id: s.id, kind: s.kind, reason: s.reason, expense, income: income ?? null });
+    }
+    return result;
   }
 
   async resolveSuggestion(

@@ -30,9 +30,6 @@ enum TransactionStatus {
   @@map("transaction_status")
 }
 
-// Quem definiu a categoria da transacao. Base da fila "A revisar" e do aprendizado:
-// user = escolha explicita; rule = regra aprendida do usuario; provider = categoria do banco
-// (Pluggy); ai = sugestao da IA (pode precisar de revisao).
 enum ExclusionReason {
   bill_payment
   own_transfer
@@ -58,6 +55,9 @@ enum TransferSuggestionStatus {
   @@map("transfer_suggestion_status")
 }
 
+// Quem definiu a categoria da transacao. Base da fila "A revisar" e do aprendizado:
+// user = escolha explicita; rule = regra aprendida do usuario; provider = categoria do banco
+// (Pluggy); ai = sugestao da IA (pode precisar de revisao).
 enum CategorySource {
   user
   rule
@@ -689,6 +689,10 @@ model Financing {
 
 // Sugestao de transferencia entre contas proprias aguardando confirmacao do usuario.
 // pair: saida + entrada; self_pix: so a saida (incomeId nulo, unico por expenseId via indice parcial no SQL).
+// ATENCAO: o indice parcial unico "transfer_suggestions_expense_self_pix_key" (expense_id WHERE income_id IS NULL)
+// e criado no SQL da migration 20261119120000_add_transfer_detection e NAO e representavel aqui. Por isso o
+// `prisma migrate dev` vai querer dropa-lo: apague a linha DROP INDEX "transfer_suggestions_expense_self_pix_key"
+// de toda migration gerada (o `migrate deploy` nao e afetado).
 model TransferSuggestion {
   id         String                   @id @default(uuid()) @db.Uuid
   userId     String                   @db.Uuid @map("user_id")

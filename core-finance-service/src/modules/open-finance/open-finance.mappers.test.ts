@@ -243,6 +243,10 @@ describe('mapAccount', () => {
     expect(mapAccount({ ...baseAccount, owner: owner as never }).holderName).toBeNull();
   });
 
+  it('apos truncar, remove o espaco que sobrar na ponta', () => {
+    expect(mapAccount({ ...baseAccount, owner: `${'A'.repeat(119)} B` }).holderName).toBe('A'.repeat(119));
+  });
+
   it('trunca holderName em 120 caracteres', () => {
     expect(mapAccount({ ...baseAccount, owner: 'A'.repeat(200) }).holderName).toHaveLength(120);
   });

@@ -83,7 +83,9 @@ function optionalNumber(value: Prisma.Decimal | null | undefined): number | null
   return value === null || value === undefined ? null : Number(value);
 }
 
-function mapAccount({ externalId: _externalId, ...account }: AccountRecord): MappedAccount {
+// externalId e holderName (nome civil do titular, dado pessoal) ficam so no backend:
+// a visao familiar entregaria o nome ao membro com quem a conta e compartilhada.
+function mapAccount({ externalId: _externalId, holderName: _holderName, ...account }: AccountRecord): MappedAccount {
   return {
     ...account,
     institutionName: account.institution?.name ?? account.institutionName,

@@ -565,6 +565,20 @@ describe('syncItem', () => {
     }));
   });
 
+  it('sem owner na resposta do banco, o update limpa o titular guardado (holderName null)', async () => {
+    const { service, deps } = buildService();
+    deps.pluggy.listAccounts.mockResolvedValue([
+      { id: 'p-acc', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta', balance: 10 },
+    ]);
+
+    await service.syncItem('item-1');
+
+    expect(db.account.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { externalId: 'p-acc' },
+      update: expect.objectContaining({ holderName: null }),
+    }));
+  });
+
   describe('conta de investimentos da conexão', () => {
     it('cria a conta de investimentos quando há posições e atrela as posições a ela', async () => {
       const { service, deps } = buildService();

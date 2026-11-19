@@ -54,7 +54,7 @@ describe('POST /internal/financial-insights — allowlist de emissor', () => {
     const response = await app.inject({
       method: 'POST',
       url: '/internal/financial-insights',
-      payload: { userId, context: {} },
+      payload: { userId, context: { signals: [] } },
       headers: internalServiceHeader('core-finance-service'),
     });
 

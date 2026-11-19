@@ -79,6 +79,14 @@ model FinancialInsight {
   description   String   @db.VarChar(240)
   savingsAmount Decimal  @default(0) @map("savings_amount") @db.Decimal(12, 2)
   type          String   @db.VarChar(20)
+  /// "O que fazer" do card. Colunas abaixo anulaveis: linhas antigas ficam com null (migration aditiva).
+  action        String?  @db.VarChar(200)
+  /// 1 (mais importante) a 3; a lista ordena por priority com os nulos no fim.
+  priority      Int?
+  /// kind do sinal do core-finance que originou o insight (null na dica geral).
+  signalKind    String?  @db.VarChar(40) @map("signal_kind")
+  /// Tela do app para onde o card leva (budgets, analysis, goals...), copiada do sinal.
+  target        String?  @db.VarChar(30)
   createdAt     DateTime @default(now()) @map("created_at")
 
   @@index([userId])

@@ -1,9 +1,7 @@
-const buildInsightsContextMock = jest.fn();
+const buildContextMock = jest.fn();
 
-jest.mock('../analytics/analytics.service', () => ({
-  AnalyticsService: jest.fn().mockImplementation(() => ({
-    buildInsightsContext: buildInsightsContextMock,
-  })),
+jest.mock('../analytics/insights/insights-context.service', () => ({
+  insightsContextService: { build: (...args: unknown[]) => buildContextMock(...args) },
 }));
 
 import { randomUUID } from 'node:crypto';
@@ -45,7 +43,8 @@ describe('GET /internal/sync/analytics-context', () => {
   });
 
   it('allows the allowed issuer (ai-service) through the guard', async () => {
-    buildInsightsContextMock.mockResolvedValue({ ok: true });
+    const context = { period: { focus: 'current_month' }, summary: { income: 0 }, signals: [] };
+    buildContextMock.mockResolvedValue(context);
 
     const response = await app.inject({
       method: 'GET',
@@ -54,7 +53,8 @@ describe('GET /internal/sync/analytics-context', () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(buildInsightsContextMock).toHaveBeenCalledWith(userId);
+    expect(response.json()).toEqual(context);
+    expect(buildContextMock).toHaveBeenCalledWith(userId);
   });
 
   it('rejects a non-UUID userId (400) instead of reaching the service', async () => {
@@ -65,7 +65,7 @@ describe('GET /internal/sync/analytics-context', () => {
     });
 
     expect(response.statusCode).toBe(400);
-    expect(buildInsightsContextMock).not.toHaveBeenCalled();
+    expect(buildContextMock).not.toHaveBeenCalled();
   });
 
   it('rejects a missing userId (400)', async () => {

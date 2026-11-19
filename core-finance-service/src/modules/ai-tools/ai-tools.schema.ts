@@ -17,7 +17,8 @@ const identity = {
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use o formato YYYY-MM-DD');
 
 const periodFields = {
-  period: z.enum(PERIODS).default('current_month'),
+  // Sem padrao aqui: o resolvePeriod precisa saber se o periodo veio (datas sem periodo = "custom").
+  period: z.enum(PERIODS).optional(),
   from: day.optional(),
   to: day.optional(),
 };

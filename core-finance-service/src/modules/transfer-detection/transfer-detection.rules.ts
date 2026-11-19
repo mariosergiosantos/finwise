@@ -5,6 +5,8 @@ export interface TransferCandidate {
   id: string;
   accountId: string;
   accountType: AccountType;
+  /** Usado so para casar o emissor do cartao; nunca logar. */
+  accountName: string;
   type: 'expense' | 'income';
   amountCents: number;
   date: string; // YYYY-MM-DD
@@ -32,11 +34,26 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Textos de pagamento de fatura vistos nos dois lados (banco e cartao).
 // Evidencia vale so no texto da SAIDA (banco); o texto do lado do cartao nao prova nada.
-const EXPENSE_BILL_TEXT = /pagto eletron cobranca|pagamento de fatura|pagamento fatura/i;
-const REFUND_TEXT = /estorno|reembolso|devolu/i;
-const TRANSFER_TEXT = /transfer[eê]ncia (enviada|recebida)/i;
+const EXPENSE_BILL_TEXT = /pagto eletron cobranca|pagamento de fatura|pagamento fatura/;
+const PAYMENT_WORD = /\b(pagto|pagamento|boleto|cobranca)\b/;
+const GENERIC_ISSUER_WORDS = new Set([
+  'cartao', 'card', 'credito', 'visa', 'mastercard', 'master', 'elo', 'amex', 'infinite', 'black',
+  'platinum', 'gold', 'classic', 'standard', 'personnalite', 'uniclass', 'banco', 'bank', 's', 'a', 'sa',
+]);
+const REFUND_TEXT = /estorno|reembolso|devolu/;
+const TRANSFER_TEXT = /transferencia (enviada|recebida)/;
 const PIX_SENT_DES = /^pix enviado\s*-\s*des\s+(.+)$/i;
 const PIX_SENT_TO = /^pix enviado para\s+(.+)$/i;
+
+// Minusculas, sem acento, espacos colapsados: base de toda regra de texto.
+function normalizeText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 function normalize(text: string): string[] {
   return text
@@ -48,7 +65,7 @@ function normalize(text: string): string[] {
 }
 
 export function extractSentPixName(description: string): string | null {
-  const text = description.trim();
+  const text = description.replace(/\s+/g, ' ').trim();
   const match = PIX_SENT_DES.exec(text) ?? PIX_SENT_TO.exec(text);
   const name = match?.[1]?.trim();
   return name ? name : null;
@@ -72,16 +89,26 @@ function isSelfPix(description: string, holderNames: string[]): boolean {
   return cited !== null && holderNames.some((holder) => matchesHolderName(cited, holder));
 }
 
-function hasBillText(expense: TransferCandidate): boolean {
-  return EXPENSE_BILL_TEXT.test(expense.description) || CARD_PAYMENT_DESCRIPTION.test(expense.description.trim());
+function issuerTokens(accountName: string): string[] {
+  return normalizeText(accountName)
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length >= 2 && !GENERIC_ISSUER_WORDS.has(word));
+}
+
+function hasBillText(expense: TransferCandidate, income: TransferCandidate): boolean {
+  const text = normalizeText(expense.description);
+  if (EXPENSE_BILL_TEXT.test(text) || CARD_PAYMENT_DESCRIPTION.test(text)) return true;
+  if (!PAYMENT_WORD.test(text)) return false;
+  const words = new Set(text.split(/[^a-z0-9]+/));
+  return issuerTokens(income.accountName).some((token) => words.has(token));
 }
 
 function isRefund(income: TransferCandidate): boolean {
-  return REFUND_TEXT.test(income.description.normalize('NFD').replace(/[̀-ͯ]/g, ''));
+  return REFUND_TEXT.test(normalizeText(income.description));
 }
 
 function isBillPayment(expense: TransferCandidate, income: TransferCandidate): boolean {
-  return income.accountType === 'credit_card' && hasBillText(expense) && !isRefund(income);
+  return income.accountType === 'credit_card' && hasBillText(expense, income) && !isRefund(income);
 }
 
 function evidenceFor(
@@ -90,7 +117,7 @@ function evidenceFor(
   holderNames: string[],
 ): PairEvidence | null {
   if (isBillPayment(expense, income)) return 'bill_payment';
-  if (TRANSFER_TEXT.test(expense.description) || TRANSFER_TEXT.test(income.description)) return 'transfer_text';
+  if (TRANSFER_TEXT.test(normalizeText(expense.description)) || TRANSFER_TEXT.test(normalizeText(income.description))) return 'transfer_text';
   if (isSelfPix(expense.description, holderNames) || isSelfPix(income.description, holderNames)) return 'holder_name';
   return null;
 }
@@ -130,7 +157,7 @@ export function detectTransfers(candidates: TransferCandidate[], holderNames: st
       expenseId: expense.id,
       incomeId: income.id,
       reason:
-        evidence === 'bill_payment' || (evidence === null && income.accountType === 'credit_card' && hasBillText(expense))
+        evidence === 'bill_payment' || (evidence === null && income.accountType === 'credit_card' && hasBillText(expense, income))
           ? 'bill_payment'
           : 'own_transfer',
       evidence,

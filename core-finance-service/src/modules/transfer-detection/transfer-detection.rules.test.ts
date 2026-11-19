@@ -16,6 +16,7 @@ function tx(over: Partial<TransferCandidate>): TransferCandidate {
     amountCents: 10000,
     date: '2026-09-10',
     description: 'x',
+    accountName: 'Conta',
     ...over,
   };
 }
@@ -176,6 +177,48 @@ describe('detectTransfers: endurecimento da evidência de fatura', () => {
     const r = detectTransfers([out, inc], []);
     expect(r.autoPairs).toEqual([]);
     expect(r.suggestedPairs).toEqual([]);
+  });
+});
+
+describe('detectTransfers: dialetos reais de pagamento de fatura', () => {
+  const xp = (amountCents: number, description = 'Pagamentos Validos Normais', over: Partial<TransferCandidate> = {}) =>
+    tx({ id: 'i', accountId: 'xp', accountType: 'credit_card', accountName: 'Cartão XP Visa Infinite', type: 'income', amountCents, description, ...over });
+  const bank = (amountCents: number, description: string, over: Partial<TransferCandidate> = {}) =>
+    tx({ id: 'e', accountId: 'brad', amountCents, description, ...over });
+
+  it.each([
+    [476102, 'PAGTO ELETRON  COBRANCA - BANCO XP S A'],
+    [172065, 'PAGTO ELETRON  COBRANCA - BANCO XP S.A'],
+    [52370, 'PAGTO ELETRON  COBRANCA - BANCO XP S A'],
+    [146000, 'PAGTO ELETRON  COBRANCA - BANCO XP S.A'],
+    [56203, 'Pagamento de boleto PAG BOLETO BANCO XP'],
+  ])('%i "%s" é auto bill_payment', (cents, desc) => {
+    for (const cardText of ['Pagamentos Validos Normais', 'Pagamento Efetuado']) {
+      const r = detectTransfers([bank(cents, desc), xp(cents, cardText)], []);
+      expect(r.autoPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'bill_payment', evidence: 'bill_payment' }]);
+    }
+  });
+
+  it('boleto de terceiro que não cita o emissor fica sugestão', () => {
+    const r = detectTransfers([bank(52370, 'Pagamento de boleto ESCOLA ABC'), xp(52370)], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toHaveLength(1);
+  });
+
+  it('boleto citando xp com entrada em conta corrente não é evidência de fatura', () => {
+    const inc = xp(52370, 'Pix recebido', { accountType: 'checking', accountName: 'XP Conta' });
+    const r = detectTransfers([bank(52370, 'Pagamento de boleto BANCO XP'), inc], []);
+    expect(r.autoPairs).toEqual([]);
+  });
+
+  it('token do emissor só como substring ("xpto") não casa com "xp"', () => {
+    const r = detectTransfers([bank(52370, 'Pagamento de boleto XPTO LTDA'), xp(52370)], []);
+    expect(r.autoPairs).toEqual([]);
+  });
+
+  it('estorno no cartão nunca é auto, mesmo citando o emissor', () => {
+    const r = detectTransfers([bank(52370, 'PAGTO ELETRON  COBRANCA - BANCO XP S A'), xp(52370, 'ESTORNO')], []);
+    expect(r.autoPairs).toEqual([]);
   });
 });
 

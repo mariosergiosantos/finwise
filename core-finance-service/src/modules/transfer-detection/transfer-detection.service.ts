@@ -121,6 +121,7 @@ export class TransferDetectionService {
         id: row.id,
         accountId: account.id,
         accountType: account.type as AccountType,
+        accountName: account.name,
         type: row.type,
         amountCents: cents,
         date,

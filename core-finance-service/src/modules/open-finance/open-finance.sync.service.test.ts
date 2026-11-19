@@ -27,12 +27,19 @@ jest.mock('../../lib/prisma', () => ({
   },
 }));
 
+jest.mock('../transfer-detection/transfer-detection.service', () => ({
+  transferDetectionService: { detectForUser: jest.fn(), unflagPair: jest.fn() },
+}));
+
 import { prisma } from '../../lib/prisma';
+import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import type { PluggyItem, PluggyTransaction } from '../../lib/pluggy.client';
 import { OpenFinanceSyncService, SyncPendingError } from './open-finance.sync.service';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const detectForUser = transferDetectionService.detectForUser as jest.Mock;
+const unflagPair = transferDetectionService.unflagPair as jest.Mock;
 
 const categories = [
   { id: 'alimentacao', name: 'Alimentação', parent_id: null },
@@ -120,6 +127,8 @@ beforeEach(() => {
   db.account.upsert.mockResolvedValue({ id: 'acc-1', type: 'checking' });
   db.account.findUnique.mockResolvedValue({ id: 'acc-1', userId: USER_ID });
   db.openFinanceConnection.update.mockResolvedValue(connection);
+  detectForUser.mockResolvedValue({});
+  unflagPair.mockResolvedValue(undefined);
 });
 
 describe('upsertTransactions', () => {
@@ -519,6 +528,29 @@ describe('removeTransactions', () => {
     });
   });
 
+  it('linha de par detectado: unflagPair antes de apagar, para a parceira voltar a contar', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockResolvedValue([
+      { id: 'local-1', accountId: 'acc-1', externalProviderId: 'p', fingerprint: 'f', categoryId: 'c', subCategoryId: 's', categoryLockedAt: null, pairedTransactionId: 'local-2' },
+      { id: 'local-3', accountId: 'acc-1', externalProviderId: 'p', fingerprint: 'f', categoryId: 'c', subCategoryId: 's', categoryLockedAt: null, pairedTransactionId: null },
+    ]);
+
+    await service.removeTransactions(USER_ID, ['tx-1', 'tx-3']);
+
+    expect(unflagPair).toHaveBeenCalledTimes(1);
+    expect(unflagPair).toHaveBeenCalledWith(USER_ID, 'local-1');
+    expect(unflagPair.mock.invocationCallOrder[0]).toBeLessThan(db.transaction.deleteMany.mock.invocationCallOrder[0]);
+  });
+
+  it('falha do unflagPair não impede a remoção (loga e segue)', async () => {
+    const { service } = buildService();
+    unflagPair.mockRejectedValue(new Error('x'));
+    db.transaction.findMany.mockResolvedValue([{ id: 'local-1', accountId: 'acc-1', externalProviderId: 'p', fingerprint: 'f', categoryId: 'c', subCategoryId: 's', categoryLockedAt: null, pairedTransactionId: 'local-2' }]);
+
+    await expect(service.removeTransactions(USER_ID, ['tx-1'])).resolves.toBeUndefined();
+    expect(db.transaction.deleteMany).toHaveBeenCalled();
+  });
+
   it('e idempotente para ids ja removidos', async () => {
     const { service } = buildService();
 
@@ -528,6 +560,28 @@ describe('removeTransactions', () => {
 });
 
 describe('syncItem', () => {
+  it('syncFromItem chama detectForUser(userId, { sinceDays: 7, apply: true }) depois das contas', async () => {
+    const { service, deps } = buildService();
+    deps.pluggy.listAccounts.mockResolvedValue([{ id: 'p-acc', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta', balance: 10 }]);
+
+    await service.syncItem('item-1');
+
+    expect(detectForUser).toHaveBeenCalledWith(USER_ID, { sinceDays: 7, apply: true });
+    expect(detectForUser.mock.invocationCallOrder[0]).toBeGreaterThan(db.account.upsert.mock.invocationCallOrder[0]);
+    expect(detectForUser.mock.invocationCallOrder[0]).toBeGreaterThan(deps.positions.syncPositions.mock.invocationCallOrder[0]);
+  });
+
+  it('falha da detecção não derruba o sync (loga e segue)', async () => {
+    const { service } = buildService();
+    detectForUser.mockRejectedValue(new Error('boom com Maria R$ 10'));
+
+    await expect(service.syncItem('item-1')).resolves.toBeUndefined();
+
+    const logged = JSON.stringify((console.warn as jest.Mock).mock.calls);
+    expect(logged).toContain(USER_ID);
+    expect(logged).not.toContain('Maria');
+  });
+
   it('sincroniza contas, transacoes e posicoes e marca a conexao como ativa', async () => {
     const { service, deps } = buildService();
     deps.pluggy.listAccounts.mockResolvedValue([{ id: 'p-acc', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta', balance: 10 }]);

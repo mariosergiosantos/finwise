@@ -18,6 +18,7 @@ import { institutionStyleFrom, mapAccount, mapTransaction, toCalendarDate, type 
 import { isConfidentMatch } from '../reconciliation/statement-matcher';
 import { resolvePluggyCategory } from './pluggy-category-map';
 import type { PositionsGateway } from './positions-gateway';
+import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RESYNC_OVERLAP_DAYS = 7;
@@ -219,6 +220,17 @@ export class OpenFinanceSyncService {
         lastSyncedAt: this.now(),
       },
     });
+
+    await this.detectTransfers(connection.userId);
+  }
+
+  /** Melhor esforco: a deteccao de transferencias nunca derruba o sync. */
+  private async detectTransfers(userId: string): Promise<void> {
+    try {
+      await transferDetectionService.detectForUser(userId, { sinceDays: 7, apply: true });
+    } catch {
+      console.warn('[OpenFinance] deteccao de transferencias falhou para o usuario', userId);
+    }
   }
 
   async upsertTransactions(account: LocalAccount, transactions: PluggyTransaction[], options: UpsertOptions): Promise<void> {
@@ -270,6 +282,16 @@ export class OpenFinanceSyncService {
     const rows = await prisma.transaction.findMany({
       where: { userId, source: 'open_finance', externalId: { in: pluggyIds } },
     });
+
+    // Linha de um par detectado: a parceira nao pode ficar escondida dos totais para sempre.
+    for (const row of rows) {
+      if (!row.pairedTransactionId) continue;
+      try {
+        await transferDetectionService.unflagPair(userId, row.id);
+      } catch {
+        console.warn('[OpenFinance] nao foi possivel desfazer o par antes da remocao, usuario', userId);
+      }
+    }
 
     for (const row of rows) {
       if (!row.accountId) continue;

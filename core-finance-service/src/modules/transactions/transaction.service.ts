@@ -590,6 +590,12 @@ export class TransactionService {
       existing.id,
     );
 
+    // Desfazer uma exclusao (da deteccao ou do banco) trava a transacao e o par contra nova deteccao.
+    // Vem ANTES da gravacao: se falhar, a edicao nao acontece e nada fica destravado.
+    if (editable.excludedFromTotals === false && existing.excludedFromTotals) {
+      await transferDetectionService.unflagPair(userId, id);
+    }
+
     const data = await prisma.transaction.update({
       where: { id },
       data: {
@@ -603,7 +609,7 @@ export class TransactionService {
         status: editable.status as TransactionStatus,
         accountId: editable.accountId,
         excludedFromTotals: editable.excludedFromTotals,
-        // true e decisao do usuario ('manual'); false apaga o motivo anterior (o unflagPair abaixo trava a deteccao).
+        // true e decisao do usuario ('manual'); false apaga o motivo anterior (o unflagPair acima trava a deteccao).
         ...(editable.excludedFromTotals === undefined
           ? {}
           : { exclusionReason: editable.excludedFromTotals ? ('manual' as const) : null }),
@@ -617,11 +623,6 @@ export class TransactionService {
         account: { select: { id: true, name: true, type: true } },
       },
     });
-
-    // Desfazer uma exclusao (da deteccao ou do banco) trava a transacao e o par contra nova deteccao.
-    if (editable.excludedFromTotals === false && existing.excludedFromTotals) {
-      await transferDetectionService.unflagPair(userId, id);
-    }
 
     const similarCount = categoryFields?.categoryId
       ? await this.learnAndCountSimilar(userId, data, categoryFields.categoryId, categoryFields.subCategoryId)
@@ -713,6 +714,12 @@ export class TransactionService {
     if (existing.transferGroupId) {
       await prisma.transaction.deleteMany({ where: { userId, transferGroupId: existing.transferGroupId } });
       return { ok: true };
+    }
+
+    // Par detectado automaticamente: a decisao do usuario vence. A parceira volta a contar e as duas
+    // ficam travadas contra nova deteccao (e a sugestao dismissed e gravada).
+    if (existing.pairedTransactionId) {
+      await transferDetectionService.unflagPair(userId, id);
     }
 
     await prisma.transaction.delete({ where: { id } });
@@ -849,7 +856,18 @@ export class TransactionService {
       },
     });
 
+    await this.runDetection(userId, log);
+
     return { uploaded: results };
+  }
+
+  /** Melhor esforco: a deteccao de transferencias nunca faz a importacao falhar. */
+  private async runDetection(userId: string, log: Log): Promise<void> {
+    try {
+      await transferDetectionService.detectForUser(userId, { sinceDays: 7, apply: true });
+    } catch {
+      log.warn({ userId }, 'Deteccao de transferencias falhou apos a importacao');
+    }
   }
 }
 

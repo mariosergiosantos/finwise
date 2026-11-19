@@ -98,6 +98,23 @@ describe('TransactionService com transacoes conectadas', () => {
     expect(transferDetectionService.unflagPair).toHaveBeenCalledWith('user-1', 'tx-1');
   });
 
+  it('unflagPair roda ANTES de gravar a edicao', async () => {
+    db.transaction.findFirst.mockResolvedValue({ ...connected, excludedFromTotals: true });
+
+    await buildService().update('tx-1', 'user-1', { excludedFromTotals: false } as never);
+
+    expect((transferDetectionService.unflagPair as jest.Mock).mock.invocationCallOrder[0])
+      .toBeLessThan(db.transaction.update.mock.invocationCallOrder[0]);
+  });
+
+  it('unflagPair que falha aborta o update sem gravar', async () => {
+    db.transaction.findFirst.mockResolvedValue({ ...connected, excludedFromTotals: true });
+    (transferDetectionService.unflagPair as jest.Mock).mockRejectedValue(new Error('db'));
+
+    await expect(buildService().update('tx-1', 'user-1', { excludedFromTotals: false } as never)).rejects.toThrow('db');
+    expect(db.transaction.update).not.toHaveBeenCalled();
+  });
+
   it('false numa transacao que ja contava nos totais nao aciona unflagPair', async () => {
     db.transaction.findFirst.mockResolvedValue({ ...connected, excludedFromTotals: false });
 

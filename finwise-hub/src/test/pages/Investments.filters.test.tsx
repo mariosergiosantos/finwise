@@ -51,7 +51,13 @@ vi.mock("@/components/ui/select", () => ({
 }));
 
 vi.mock("@/hooks/useInstitutions", () => ({
-  useInstitutions: () => ({ data: [], isLoading: false }),
+  useInstitutions: () => ({
+    data: [
+      { id: "i1", name: "XP", sigla: "XP", color: "#000" },
+      { id: "i2", name: "Nubank", sigla: "NU", color: "#800" },
+    ],
+    isLoading: false,
+  }),
   useCreateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteInstitution: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -152,12 +158,42 @@ describe("Investments page — filtros", () => {
     await waitFor(() => expect(lastFilters()?.search).toBe("tesouro"));
   });
 
-  it("filtra por instituição", async () => {
+  it("filtra por instituição escolhida no combo, e 'Todas' remove o filtro", () => {
     renderPage();
+    const select = screen.getByLabelText("Filtrar por instituição");
+
+    expect(screen.getByRole("option", { name: "Nubank" })).toBeTruthy();
+    fireEvent.change(select, { target: { value: "XP" } });
+    expect(lastFilters()?.institution).toBe("XP");
+
+    fireEvent.change(select, { target: { value: "all" } });
+    expect(lastFilters()?.institution).toBe("");
+  });
+
+  it("mostra o total da busca só com filtro, consultando o resumo filtrado", () => {
+    renderPage();
+    expect(screen.queryByRole("region", { name: "Total da busca" })).toBeNull();
 
     fireEvent.change(screen.getByLabelText("Filtrar por instituição"), { target: { value: "XP" } });
 
-    await waitFor(() => expect(lastFilters()?.institution).toBe("XP"));
+    const total = screen.getByRole("region", { name: "Total da busca" });
+    expect(total.textContent).toContain("1 ativo(s)");
+    expect(total.textContent).toContain("Valor atual");
+    expect(useInvestmentsSummary).toHaveBeenLastCalledWith({
+      enabled: true,
+      filters: { search: "", institution: "XP", type: "" },
+    });
+  });
+
+  it("'Limpar filtros' volta o combo de instituição para 'Todas'", () => {
+    renderPage();
+    const select = screen.getByLabelText("Filtrar por instituição") as HTMLSelectElement;
+
+    fireEvent.change(select, { target: { value: "XP" } });
+    fireEvent.click(screen.getByRole("button", { name: /Limpar filtros/i }));
+
+    expect(select.value).toBe("all");
+    expect(screen.queryByRole("region", { name: "Total da busca" })).toBeNull();
   });
 
   it("filtra por tipo de alocação e 'Todos os tipos' remove o filtro", () => {

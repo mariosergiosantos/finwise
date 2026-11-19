@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { scopeQuerySchema } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { DATA_ROUTE_RATE_LIMIT } from '../../lib/rate-limit-policies';
 import { idParamSchema } from '../../lib/schemas';
@@ -11,6 +10,7 @@ import { InvestmentController } from './investment.controller';
 import {
   investmentSchema,
   listInvestmentsSchema,
+  summaryInvestmentsSchema,
   updateInvestmentSchema,
 } from './investment.schema';
 
@@ -43,7 +43,7 @@ export async function investmentRoutes(app: FastifyInstance) {
         tags: ['Investments'],
         summary: 'Resumo de investimentos',
         security: [{ bearerAuth: [] }],
-        querystring: scopeQuerySchema,
+        querystring: summaryInvestmentsSchema,
       },
     },
     InvestmentController.summary,

@@ -37,6 +37,14 @@ export const listInvestmentsSchema = paginationSchema.extend({
   scope: scopeParamSchema,
 });
 
+/** Resumo da carteira, opcionalmente restrito pelos mesmos filtros de nome, instituicao e tipo da lista. */
+export const summaryInvestmentsSchema = listInvestmentsSchema.pick({
+  type: true,
+  search: true,
+  institution: true,
+  scope: true,
+});
+
 export const investmentSchema = z.object({
   name: z.string().min(1).describe('Nome do investimento'),
   type: investmentTypeSchema.default('fixed_income'),

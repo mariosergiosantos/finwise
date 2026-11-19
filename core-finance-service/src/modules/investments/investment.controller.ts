@@ -1,10 +1,11 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
+import { resolveDataScope } from '../../lib/data-scope';
 import { idParamSchema } from '../../lib/schemas';
 import {
   investmentSchema,
   listInvestmentsSchema,
+  summaryInvestmentsSchema,
   updateInvestmentSchema,
 } from './investment.schema';
 import { investmentService } from './investment.service';
@@ -81,8 +82,8 @@ export class InvestmentController {
   }
 
   static async summary(request: FastifyRequest, reply: FastifyReply) {
-    const { scope } = scopeQuerySchema.parse(request.query ?? {});
-    const result = await investmentService.summary(await resolveDataScope(request.user.sub, scope));
+    const { scope, ...filters } = summaryInvestmentsSchema.parse(request.query ?? {});
+    const result = await investmentService.summary(await resolveDataScope(request.user.sub, scope), filters);
     return reply.send(result);
   }
 }

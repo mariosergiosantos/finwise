@@ -72,7 +72,12 @@ function normalize(text: string): string[] {
 export function extractSentPixName(description: string): string | null {
   const text = description.replace(/\s+/g, ' ').trim();
   const match = PIX_SENT_DES.exec(text) ?? PIX_SENT_TO.exec(text);
-  const name = match?.[1]?.trim();
+  const words = (match?.[1] ?? '').trim().split(' ').filter(Boolean);
+  // O extrato do Bradesco poe a data e o documento depois do nome ("... ALMEIDA 29/10 - DOCTO: 921586"):
+  // o nome acaba na primeira palavra com digito ou em "docto". Sem esse corte o nome citado ganha palavras
+  // a mais e deixa de ser prefixo do nome completo do titular.
+  const end = words.findIndex((word) => /\d/.test(word) || /^docto:?$/i.test(word));
+  const name = (end === -1 ? words : words.slice(0, end)).join(' ');
   return name ? name : null;
 }
 

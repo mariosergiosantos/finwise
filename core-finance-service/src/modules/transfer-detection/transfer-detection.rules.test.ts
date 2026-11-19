@@ -102,6 +102,15 @@ describe('detectTransfers', () => {
     expect(r.selfPix).toEqual([{ transactionId: 'e' }]);
   });
 
+  it('extrato real do Bradesco com data e DOCTO depois do nome vira selfPix', () => {
+    const out = tx({ id: 'e', description: 'PIX ENVIADO - DES  MARIO SERGIO ALMEIDA  29/10 - DOCTO: 921586' });
+    const r = detectTransfers([out], ['Mario Sergio Almeida Santos']);
+    expect(r.selfPix).toEqual([{ transactionId: 'e' }]);
+  });
+  it('PIX do Bradesco para OUTRA pessoa com data e DOCTO não é selfPix', () => {
+    const out = tx({ id: 'e', description: 'PIX ENVIADO - DES  JOAO DA SILVA  04/09 - DOCTO: 711397' });
+    expect(detectTransfers([out], ['Mario Sergio Almeida Santos']).selfPix).toEqual([]);
+  });
   it('"Pix enviado para Mario Sergio Almeida Santos" também é selfPix', () => {
     const out = tx({ id: 'e', description: 'Pix enviado para Mario Sergio Almeida Santos' });
     const r = detectTransfers([out], ['Mario Sergio Almeida Santos']);
@@ -310,6 +319,14 @@ describe('extractSentPixName', () => {
   it('extrai os dois formatos', () => {
     expect(extractSentPixName('PIX ENVIADO - DES MARIO SERGIO ALMEIDA')).toBe('MARIO SERGIO ALMEIDA');
     expect(extractSentPixName('Pix enviado para Mario Sergio')).toBe('Mario Sergio');
+  });
+  // Texto real do extrato do Bradesco: depois do nome vem a data e o documento.
+  it('corta o nome antes da data e do documento (extrato real do Bradesco)', () => {
+    expect(extractSentPixName('PIX ENVIADO - DES  MARIO SERGIO ALMEIDA  29/10 - DOCTO: 921586')).toBe('MARIO SERGIO ALMEIDA');
+    expect(extractSentPixName('PIX ENVIADO - DES JOAO DA SILVA 04/09 - DOCTO: 711397')).toBe('JOAO DA SILVA');
+  });
+  it('sem nome antes da data devolve null', () => {
+    expect(extractSentPixName('PIX ENVIADO - DES 29/10 - DOCTO: 921586')).toBeNull();
   });
   it('devolve null para outros textos', () => {
     expect(extractSentPixName('Pix recebido Andreia')).toBeNull();

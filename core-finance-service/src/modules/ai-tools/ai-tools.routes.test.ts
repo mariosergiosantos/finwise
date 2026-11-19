@@ -123,9 +123,12 @@ describe('validação dos argumentos das ferramentas', () => {
     expect(serviceMocks.searchTransactions).not.toHaveBeenCalled();
   });
 
-  it('aplica os padrões (período, ordenação e limite)', async () => {
-    await post('/transactions/search', { userId });
-    expect(serviceMocks.searchTransactions.mock.calls[0][1]).toMatchObject({ period: 'current_month', sortBy: 'date_desc', limit: 10 });
+  it('aplica os padrões (ordenação e limite) e deixa o período para o resolvePeriod', async () => {
+    await post('/transactions/search', { userId, from: '2026-07-01', to: '2026-10-31' });
+    const args = serviceMocks.searchTransactions.mock.calls[0][1];
+    expect(args).toMatchObject({ sortBy: 'date_desc', limit: 10, from: '2026-07-01', to: '2026-10-31' });
+    // Sem padrão no schema: assim o resolvePeriod sabe que o período não veio e usa as datas.
+    expect(args.period).toBeUndefined();
   });
 
   it('um erro de período inválido vindo do service vira 400', async () => {

@@ -75,7 +75,10 @@ describe('catálogo de ferramentas', () => {
   });
 
   it('aplica padrões e valida limites dos argumentos', () => {
-    expect(byName('search_transactions').schema.parse({})).toMatchObject({ period: 'current_month', sortBy: 'date_desc', limit: 10 });
+    expect(byName('search_transactions').schema.parse({})).toMatchObject({ sortBy: 'date_desc', limit: 10 });
+    // O período não ganha padrão aqui: from/to sem period precisa chegar ao core como intervalo exato.
+    expect(byName('search_transactions').schema.parse({ from: '2026-07-01', to: '2026-10-31' })).not.toHaveProperty('period');
+    expect(byName('aggregate_transactions').schema.parse({ groupBy: 'month', from: '2026-07-01', to: '2026-10-31' })).not.toHaveProperty('period');
     expect(byName('search_transactions').schema.safeParse({ limit: 26 }).success).toBe(false);
     expect(byName('aggregate_transactions').schema.safeParse({}).success).toBe(false);
     expect(byName('aggregate_transactions').schema.parse({ groupBy: 'category' })).toMatchObject({ topN: 10, compareWithPreviousPeriod: false });
@@ -126,8 +129,8 @@ describe('ToolExecutor', () => {
     const result = await executor.execute({ id: 'c1', name: 'aggregate_transactions', args: { groupBy: 'category', category: 'Mercado' } });
 
     expect(result).toEqual({ content: '{"totals":{"expenses":10}}', isError: false });
+    // Sem period: o core decide (mês atual, ou "custom" se vierem datas).
     expect(finance.post).toHaveBeenCalledWith('/internal/ai-tools/transactions/aggregate', {
-      period: 'current_month',
       groupBy: 'category',
       category: 'Mercado',
       topN: 10,

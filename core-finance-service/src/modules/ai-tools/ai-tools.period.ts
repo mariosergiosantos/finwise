@@ -67,7 +67,16 @@ function describe(from: Date, to: Date): ResolvedPeriod {
 export function resolvePeriod(input: PeriodInput, now: Date = new Date()): ResolvedPeriod {
   const year = now.getUTCFullYear();
   const month = now.getUTCMonth();
-  const period = input.period ?? 'current_month';
+  const hasDates = input.from !== undefined || input.to !== undefined;
+
+  // O modelo costuma mandar so as datas, sem "custom". Ignora-las devolvia o mes atual com o
+  // rotulo do periodo pedido ("julho a outubro" virava novembro), entao datas sem periodo
+  // sao um intervalo exato, e datas junto de um periodo nomeado sao recusadas.
+  if (hasDates && input.period !== undefined && input.period !== 'custom') {
+    throw badRequest('As datas "from"/"to" só valem com o período "custom". Para um intervalo exato use "custom" com from e to; para um período nomeado, não envie datas.');
+  }
+
+  const period = input.period ?? (hasDates ? 'custom' : 'current_month');
 
   switch (period) {
     case 'current_month':

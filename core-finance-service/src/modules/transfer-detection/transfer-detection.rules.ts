@@ -31,7 +31,9 @@ const MAX_DAY_DISTANCE = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Textos de pagamento de fatura vistos nos dois lados (banco e cartao).
-const BILL_PAYMENT_TEXT = /pagamentos? v[aá]lidos? normais|pagto eletron cobranca|pagamento de fatura|pagamento recebido/i;
+// Evidencia vale so no texto da SAIDA (banco); o texto do lado do cartao nao prova nada.
+const EXPENSE_BILL_TEXT = /pagto eletron cobranca|pagamento de fatura|pagamento fatura/i;
+const REFUND_TEXT = /estorno|reembolso|devolu/i;
 const TRANSFER_TEXT = /transfer[eê]ncia (enviada|recebida)/i;
 const PIX_SENT_DES = /^pix enviado\s*-\s*des\s+(.+)$/i;
 const PIX_SENT_TO = /^pix enviado para\s+(.+)$/i;
@@ -61,6 +63,7 @@ export function matchesHolderName(citedName: string, holderName: string): boolea
 }
 
 function dayNumber(date: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return NaN;
   return Math.floor(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
 }
 
@@ -69,17 +72,24 @@ function isSelfPix(description: string, holderNames: string[]): boolean {
   return cited !== null && holderNames.some((holder) => matchesHolderName(cited, holder));
 }
 
+function hasBillText(expense: TransferCandidate): boolean {
+  return EXPENSE_BILL_TEXT.test(expense.description) || CARD_PAYMENT_DESCRIPTION.test(expense.description.trim());
+}
+
+function isRefund(income: TransferCandidate): boolean {
+  return REFUND_TEXT.test(income.description.normalize('NFD').replace(/[̀-ͯ]/g, ''));
+}
+
+function isBillPayment(expense: TransferCandidate, income: TransferCandidate): boolean {
+  return income.accountType === 'credit_card' && hasBillText(expense) && !isRefund(income);
+}
+
 function evidenceFor(
   expense: TransferCandidate,
   income: TransferCandidate,
   holderNames: string[],
 ): PairEvidence | null {
-  const isBill =
-    income.accountType === 'credit_card' &&
-    (BILL_PAYMENT_TEXT.test(income.description) ||
-      CARD_PAYMENT_DESCRIPTION.test(income.description.trim()) ||
-      BILL_PAYMENT_TEXT.test(expense.description));
-  if (isBill) return 'bill_payment';
+  if (isBillPayment(expense, income)) return 'bill_payment';
   if (TRANSFER_TEXT.test(expense.description) || TRANSFER_TEXT.test(income.description)) return 'transfer_text';
   if (isSelfPix(expense.description, holderNames) || isSelfPix(income.description, holderNames)) return 'holder_name';
   return null;
@@ -102,7 +112,7 @@ export function detectTransfers(candidates: TransferCandidate[], holderNames: st
   for (const expense of expenses) {
     for (const income of incomesByAmount.get(expense.amountCents) ?? []) {
       if (income.accountId === expense.accountId) continue;
-      if (Math.abs(dayNumber(income.date) - dayNumber(expense.date)) > MAX_DAY_DISTANCE) continue;
+      if (!(Math.abs(dayNumber(income.date) - dayNumber(expense.date)) <= MAX_DAY_DISTANCE)) continue;
       bump(expense.id);
       bump(income.id);
       if (expense.accountType === 'credit_card') {
@@ -119,7 +129,10 @@ export function detectTransfers(candidates: TransferCandidate[], holderNames: st
     const verdict: PairVerdict = {
       expenseId: expense.id,
       incomeId: income.id,
-      reason: income.accountType === 'credit_card' ? 'bill_payment' : 'own_transfer',
+      reason:
+        evidence === 'bill_payment' || (evidence === null && income.accountType === 'credit_card' && hasBillText(expense))
+          ? 'bill_payment'
+          : 'own_transfer',
       evidence,
     };
     const oneToOne = degree.get(expense.id) === 1 && degree.get(income.id) === 1;

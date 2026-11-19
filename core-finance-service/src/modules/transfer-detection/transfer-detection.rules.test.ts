@@ -139,6 +139,46 @@ describe('detectTransfers', () => {
   });
 });
 
+describe('detectTransfers: endurecimento da evidência de fatura', () => {
+  const card = (over: Partial<TransferCandidate> = {}) =>
+    tx({ id: 'i', accountId: 'xp', accountType: 'credit_card', type: 'income', amountCents: 30000, description: 'Pagamentos Validos Normais', ...over });
+
+  it('texto de fatura só no lado do cartão não basta: vira sugestão', () => {
+    const out = tx({ id: 'e', accountId: 'brad', amountCents: 30000, description: 'PIX ENVIADO - DES JOAO' });
+    const r = detectTransfers([out, card()], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toHaveLength(1);
+  });
+
+  it('reason é bill_payment só com evidência de fatura; transfer_text no cartão é own_transfer', () => {
+    const out = tx({ id: 'e', accountId: 'brad', amountCents: 30000, description: 'Transferência enviada' });
+    const r = detectTransfers([out, card({ description: 'Transferência recebida' })], []);
+    expect(r.autoPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'own_transfer', evidence: 'transfer_text' }]);
+  });
+
+  it('sugestão sem evidência: bill_payment se saída tem texto de fatura (estorno no cartão)', () => {
+    const out = tx({ id: 'e', accountId: 'brad', amountCents: 30000, description: 'PAGTO ELETRON COBRANCA - CONDOMINIO' });
+    const r = detectTransfers([out, card({ description: 'ESTORNO LOJA' })], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'bill_payment', evidence: null }]);
+  });
+
+  it('estorno acentuado ou reembolso no cartão nunca é auto', () => {
+    const out = tx({ id: 'e', accountId: 'brad', amountCents: 30000, description: 'PAGTO ELETRON COBRANCA - ESCOLA' });
+    for (const d of ['Estorno', 'Reembolso compra', 'Devolução']) {
+      expect(detectTransfers([out, card({ description: d })], []).autoPairs).toEqual([]);
+    }
+  });
+
+  it('data malformada não pareia', () => {
+    const out = tx({ id: 'e', accountId: 'a', description: 'Transferência enviada', date: '2026-09-10T12:00:00Z' });
+    const inc = tx({ id: 'i', accountId: 'b', type: 'income', description: 'Transferência recebida' });
+    const r = detectTransfers([out, inc], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([]);
+  });
+});
+
 describe('extractSentPixName', () => {
   it('extrai os dois formatos', () => {
     expect(extractSentPixName('PIX ENVIADO - DES MARIO SERGIO ALMEIDA')).toBe('MARIO SERGIO ALMEIDA');

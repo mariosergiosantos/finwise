@@ -52,7 +52,7 @@ const DESCRIPTION_MAX = 40;
 
 function money(value: number): string {
   // Intl usa espaço não separável entre R$ e o número; normaliza para facilitar leitura/teste.
-  return brl.format(value).replace(/ /g, ' ');
+  return brl.format(value).replace(/\u00a0/g, ' ');
 }
 
 function line(item: ReportItem): string {

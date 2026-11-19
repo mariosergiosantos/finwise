@@ -359,6 +359,35 @@ describe('InvestmentService', () => {
       count: 3,
     });
   });
+
+  it('restringe o resumo por nome, instituição e tipo, sempre só dos ativos', async () => {
+    prismaMock.investment.findMany.mockResolvedValue([]);
+
+    await service.summary('user-1', { search: 'cdb', institution: 'XP', type: 'fixed_income' });
+
+    expect(prismaMock.investment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: 'active',
+          type: 'fixed_income',
+          name: { contains: 'cdb', mode: 'insensitive' },
+          institution: { contains: 'XP', mode: 'insensitive' },
+        }),
+      }),
+    );
+  });
+
+  it('sem filtros o resumo não restringe nome, instituição nem tipo', async () => {
+    prismaMock.investment.findMany.mockResolvedValue([]);
+
+    await service.summary('user-1');
+
+    const where = (prismaMock.investment.findMany.mock.calls.at(-1)?.[0] as any).where;
+    expect(where).toMatchObject({ status: 'active' });
+    expect(where).not.toHaveProperty('name');
+    expect(where).not.toHaveProperty('institution');
+    expect(where).not.toHaveProperty('type');
+  });
 });
 
 describe('InvestmentService: vínculos com conta e instituição são do próprio usuário', () => {

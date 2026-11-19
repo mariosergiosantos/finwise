@@ -37,6 +37,7 @@ import { InvestmentAccountSelect } from "@/components/accounts/InvestmentAccount
 import { investmentAccountLabel } from "@/components/accounts/investment-account-label";
 import { useAuth } from "@/hooks/useAuth";
 import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary, type Investment } from "@/hooks/useInvestments";
+import { useInstitutions } from "@/hooks/useInstitutions";
 import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
 import { parseCurrencyInput } from "@/lib/utils";
@@ -78,14 +79,14 @@ export default function Investments() {
 
   // Filtros da lista. Resgatados ficam ocultos até o usuário pedir; texto só consulta após uma pausa.
   const [searchInput, setSearchInput] = useState("");
-  const [institutionInput, setInstitutionInput] = useState("");
+  // Instituição vem de um combo com as instituições do sistema: vale na hora, sem pausa.
+  const [institutionFilter, setInstitutionFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [includeRedeemed, setIncludeRedeemed] = useState(false);
   const debouncedSearch = useDebouncedValue(searchInput.trim());
-  const debouncedInstitution = useDebouncedValue(institutionInput.trim());
   // Campo esvaziado (ou "Limpar filtros") vale na hora; só a digitação espera a pausa.
   const search = searchInput.trim() === "" ? "" : debouncedSearch;
-  const institutionFilter = institutionInput.trim() === "" ? "" : debouncedInstitution;
+  const { data: institutions = [] } = useInstitutions();
 
   // Filtro novo pode deixar a página atual vazia: sempre recomeça da primeira.
   useEffect(() => { setPage(1); }, [search, institutionFilter, typeFilter, includeRedeemed]);
@@ -96,15 +97,20 @@ export default function Investments() {
     type: typeFilter,
     includeRedeemed,
   });
-  const hasNarrowingFilter = Boolean(searchInput || institutionInput || typeFilter);
+  const hasNarrowingFilter = Boolean(searchInput || institutionFilter || typeFilter);
   const hasActiveFilter = hasNarrowingFilter || includeRedeemed;
   const clearFilters = () => {
     setSearchInput("");
-    setInstitutionInput("");
+    setInstitutionFilter("");
     setTypeFilter("");
     setIncludeRedeemed(false);
   };
   const { data: summary, isLoading: summaryLoading, error: summaryError } = useInvestmentsSummary();
+  // Total só do que bate com a busca; a consulta fica parada enquanto não há filtro.
+  const { data: filteredSummary, isLoading: filteredLoading } = useInvestmentsSummary({
+    enabled: hasNarrowingFilter,
+    filters: { search, institution: institutionFilter, type: typeFilter },
+  });
   const createInvestment = useCreateInvestment();
   const updateInvestment = useUpdateInvestment();
   const deleteInvestment = useDeleteInvestment();
@@ -352,17 +358,18 @@ export default function Investments() {
                   maxLength={100}
                 />
               </div>
-              <div className="relative">
-                <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                <Input
-                  aria-label="Filtrar por instituição"
-                  placeholder="Instituição"
-                  className="pl-9"
-                  value={institutionInput}
-                  onChange={e => setInstitutionInput(e.target.value)}
-                  maxLength={100}
-                />
-              </div>
+              <Select value={institutionFilter || "all"} onValueChange={v => setInstitutionFilter(v === "all" ? "" : v)} aria-label="Filtrar por instituição">
+                <SelectTrigger aria-label="Filtrar por instituição">
+                  <Building2 className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <SelectValue placeholder="Instituição" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todas as instituições</SelectItem>
+                  {institutions.map(i => (
+                    <SelectItem key={i.id} value={i.name}>{i.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Select value={typeFilter || "all"} onValueChange={v => setTypeFilter(v === "all" ? "" : v)} aria-label="Tipo de alocação">
                 <SelectTrigger aria-label="Tipo de alocação"><SelectValue placeholder="Tipo de alocação" /></SelectTrigger>
                 <SelectContent>
@@ -384,6 +391,24 @@ export default function Investments() {
                 </Button>
               )}
             </div>
+            {hasNarrowingFilter && (
+              <section aria-label="Total da busca" className="mb-4 rounded-lg border bg-muted/30 p-4">
+                <p className="mb-3 text-sm font-medium text-muted-foreground">
+                  Total da busca · {filteredSummary?.count ?? 0} ativo(s)
+                </p>
+                <StatRow>
+                  <Stat label="Valor atual" value={formatCurrency(filteredSummary?.totalCurrentValue ?? 0)} loading={filteredLoading} />
+                  <Stat label="Investido" value={formatCurrency(filteredSummary?.totalInvested ?? 0)} loading={filteredLoading} />
+                  <Stat
+                    label="Rendimento"
+                    value={formatCurrency(filteredSummary?.totalReturns ?? 0)}
+                    tone={(filteredSummary?.totalReturns ?? 0) >= 0 ? 'positive' : 'negative'}
+                    hint={filteredSummary && filteredSummary.totalInvested > 0 ? `${filteredSummary.returnPercentage.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}% sobre o investido` : undefined}
+                    loading={filteredLoading}
+                  />
+                </StatRow>
+              </section>
+            )}
 
             {loading ? (
               <div className="space-y-4">

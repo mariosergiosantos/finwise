@@ -131,6 +131,22 @@ describe('InvestmentController', () => {
     expect(reply.send).toHaveBeenCalledWith({ totalInvested: 100 });
   });
 
+  it('repassa os filtros da query ao resumo, separados do escopo', async () => {
+    serviceMock.summary.mockResolvedValue({ totalInvested: 10 } as any);
+    const reply = createReply();
+
+    await InvestmentController.summary(
+      { user: { sub: 'user-1' }, query: { search: ' cdb ', institution: 'XP', type: 'funds' } } as any,
+      reply as any,
+    );
+
+    expect(serviceMock.summary).toHaveBeenLastCalledWith(expect.anything(), {
+      search: 'cdb',
+      institution: 'XP',
+      type: 'funds',
+    });
+  });
+
   it('should return 204 on delete success', async () => {
     serviceMock.delete.mockResolvedValue({ ok: true });
     const reply = createReply();

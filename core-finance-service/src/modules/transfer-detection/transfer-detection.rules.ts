@@ -1,0 +1,137 @@
+import type { AccountType } from '@prisma/client';
+import { CARD_PAYMENT_DESCRIPTION } from '../open-finance/open-finance.mappers';
+
+export interface TransferCandidate {
+  id: string;
+  accountId: string;
+  accountType: AccountType;
+  type: 'expense' | 'income';
+  amountCents: number;
+  date: string; // YYYY-MM-DD
+  description: string;
+}
+
+export type PairEvidence = 'bill_payment' | 'transfer_text' | 'holder_name';
+
+export interface PairVerdict {
+  expenseId: string;
+  incomeId: string;
+  reason: 'bill_payment' | 'own_transfer';
+  evidence: PairEvidence | null;
+}
+
+export interface DetectionResult {
+  autoPairs: PairVerdict[];
+  suggestedPairs: PairVerdict[];
+  selfPix: Array<{ transactionId: string }>;
+  discardedCardPurchases: Array<{ expenseId: string; incomeId: string }>;
+}
+
+const MAX_DAY_DISTANCE = 2;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Textos de pagamento de fatura vistos nos dois lados (banco e cartao).
+const BILL_PAYMENT_TEXT = /pagamentos? v[aá]lidos? normais|pagto eletron cobranca|pagamento de fatura|pagamento recebido/i;
+const TRANSFER_TEXT = /transfer[eê]ncia (enviada|recebida)/i;
+const PIX_SENT_DES = /^pix enviado\s*-\s*des\s+(.+)$/i;
+const PIX_SENT_TO = /^pix enviado para\s+(.+)$/i;
+
+function normalize(text: string): string[] {
+  return text
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+}
+
+export function extractSentPixName(description: string): string | null {
+  const text = description.trim();
+  const match = PIX_SENT_DES.exec(text) ?? PIX_SENT_TO.exec(text);
+  const name = match?.[1]?.trim();
+  return name ? name : null;
+}
+
+export function matchesHolderName(citedName: string, holderName: string): boolean {
+  const cited = normalize(citedName);
+  const holder = normalize(holderName);
+  const [short, long] = cited.length <= holder.length ? [cited, holder] : [holder, cited];
+  if (short.length < 2) return false;
+  return short.every((word, index) => long[index] === word);
+}
+
+function dayNumber(date: string): number {
+  return Math.floor(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
+}
+
+function isSelfPix(description: string, holderNames: string[]): boolean {
+  const cited = extractSentPixName(description);
+  return cited !== null && holderNames.some((holder) => matchesHolderName(cited, holder));
+}
+
+function evidenceFor(
+  expense: TransferCandidate,
+  income: TransferCandidate,
+  holderNames: string[],
+): PairEvidence | null {
+  const isBill =
+    income.accountType === 'credit_card' &&
+    (BILL_PAYMENT_TEXT.test(income.description) ||
+      CARD_PAYMENT_DESCRIPTION.test(income.description.trim()) ||
+      BILL_PAYMENT_TEXT.test(expense.description));
+  if (isBill) return 'bill_payment';
+  if (TRANSFER_TEXT.test(expense.description) || TRANSFER_TEXT.test(income.description)) return 'transfer_text';
+  if (isSelfPix(expense.description, holderNames) || isSelfPix(income.description, holderNames)) return 'holder_name';
+  return null;
+}
+
+export function detectTransfers(candidates: TransferCandidate[], holderNames: string[]): DetectionResult {
+  const result: DetectionResult = { autoPairs: [], suggestedPairs: [], selfPix: [], discardedCardPurchases: [] };
+  const expenses = candidates.filter((c) => c.type === 'expense');
+  const incomesByAmount = new Map<number, TransferCandidate[]>();
+  for (const income of candidates.filter((c) => c.type === 'income')) {
+    const list = incomesByAmount.get(income.amountCents) ?? [];
+    list.push(income);
+    incomesByAmount.set(income.amountCents, list);
+  }
+
+  const pairs: Array<{ expense: TransferCandidate; income: TransferCandidate }> = [];
+  const degree = new Map<string, number>();
+  const bump = (id: string) => degree.set(id, (degree.get(id) ?? 0) + 1);
+
+  for (const expense of expenses) {
+    for (const income of incomesByAmount.get(expense.amountCents) ?? []) {
+      if (income.accountId === expense.accountId) continue;
+      if (Math.abs(dayNumber(income.date) - dayNumber(expense.date)) > MAX_DAY_DISTANCE) continue;
+      bump(expense.id);
+      bump(income.id);
+      if (expense.accountType === 'credit_card') {
+        // Compra no cartao nunca e transferencia: so registra o descarte.
+        result.discardedCardPurchases.push({ expenseId: expense.id, incomeId: income.id });
+      } else {
+        pairs.push({ expense, income });
+      }
+    }
+  }
+
+  for (const { expense, income } of pairs) {
+    const evidence = evidenceFor(expense, income, holderNames);
+    const verdict: PairVerdict = {
+      expenseId: expense.id,
+      incomeId: income.id,
+      reason: income.accountType === 'credit_card' ? 'bill_payment' : 'own_transfer',
+      evidence,
+    };
+    const oneToOne = degree.get(expense.id) === 1 && degree.get(income.id) === 1;
+    (oneToOne && evidence !== null ? result.autoPairs : result.suggestedPairs).push(verdict);
+  }
+
+  const autoExpenses = new Set(result.autoPairs.map((p) => p.expenseId));
+  for (const expense of expenses) {
+    if (!autoExpenses.has(expense.id) && isSelfPix(expense.description, holderNames)) {
+      result.selfPix.push({ transactionId: expense.id });
+    }
+  }
+
+  return result;
+}

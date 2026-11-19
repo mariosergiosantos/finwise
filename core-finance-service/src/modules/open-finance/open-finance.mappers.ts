@@ -11,7 +11,7 @@ const EXCLUDED_OPERATIONS = new Set(['PAGAMENTO_FATURA', 'RESGATE_APLIC_FINANCEI
 const CARD_PAYMENT_CATEGORY = /credit card payment|pagamento com cart[aã]o de cr[eé]dito/i;
 // Pagamento da fatura debitado da conta do banco: chega no cartao como credito "OUTROS" ("PAGAMENTO COM SALDO").
 const CARD_PAYMENT_FROM_ACCOUNT = /pagamento via conta/i;
-const CARD_PAYMENT_DESCRIPTION = /^pagamento com saldo/i;
+export const CARD_PAYMENT_DESCRIPTION = /^pagamento com saldo/i;
 
 const ACCOUNT_TYPE_BY_SUBTYPE: Record<string, AccountType> = {
   CHECKING_ACCOUNT: 'checking',

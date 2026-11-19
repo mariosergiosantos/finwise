@@ -1,0 +1,164 @@
+import {
+  detectTransfers,
+  extractSentPixName,
+  matchesHolderName,
+  type TransferCandidate,
+} from './transfer-detection.rules';
+
+let seq = 0;
+function tx(over: Partial<TransferCandidate>): TransferCandidate {
+  seq += 1;
+  return {
+    id: `t${seq}`,
+    accountId: 'a1',
+    accountType: 'checking',
+    type: 'expense',
+    amountCents: 10000,
+    date: '2026-09-10',
+    description: 'x',
+    ...over,
+  };
+}
+
+describe('detectTransfers', () => {
+  it('pareia pagamento de fatura: Bradesco 523,70 + cartão XP "Pagamentos Validos Normais"', () => {
+    const out = tx({ id: 'e', accountId: 'brad', amountCents: 52370, description: 'PAGTO ELETRON COBRANCA - BANCO XP S.A' });
+    const inc = tx({ id: 'i', accountId: 'xp', accountType: 'credit_card', type: 'income', amountCents: 52370, description: 'Pagamentos Validos Normais' });
+    const r = detectTransfers([out, inc], []);
+    expect(r.autoPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'bill_payment', evidence: 'bill_payment' }]);
+    expect(r.suggestedPairs).toEqual([]);
+  });
+
+  it('pareia "Transferência enviada/recebida" XP→XP 156,99', () => {
+    const out = tx({ id: 'e', accountId: 'xp1', amountCents: 15699, description: 'Transferência enviada' });
+    const inc = tx({ id: 'i', accountId: 'xp2', type: 'income', amountCents: 15699, description: 'Transferência recebida' });
+    const r = detectTransfers([out, inc], []);
+    expect(r.autoPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'own_transfer', evidence: 'transfer_text' }]);
+  });
+
+  it('descarta compra no cartão: PERSONNALITE R$ 50 "BECO HEXAGONAL" × "Pix recebido Andreia" itaú', () => {
+    const out = tx({ id: 'e', accountId: 'pers', accountType: 'credit_card', amountCents: 5000, description: 'BECO HEXAGONAL' });
+    const inc = tx({ id: 'i', accountId: 'itau', type: 'income', amountCents: 5000, description: 'Pix recebido Andreia' });
+    const r = detectTransfers([out, inc], []);
+    expect(r.discardedCardPurchases).toEqual([{ expenseId: 'e', incomeId: 'i' }]);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([]);
+  });
+
+  it('descarta compra no cartão: R$ 40 estacionamento, 2 dias', () => {
+    const out = tx({ id: 'e', accountId: 'pers', accountType: 'credit_card', amountCents: 4000, date: '2026-09-10', description: 'ESTACIONAMENTO' });
+    const inc = tx({ id: 'i', accountId: 'itau', type: 'income', amountCents: 4000, date: '2026-09-12', description: 'Pix recebido Andreia' });
+    const r = detectTransfers([out, inc], []);
+    expect(r.discardedCardPurchases).toEqual([{ expenseId: 'e', incomeId: 'i' }]);
+    expect(r.suggestedPairs).toEqual([]);
+  });
+
+  it('boleto itaú 1.070,16 × "PIX RECEBIDO - REM VALDEMIR" bradesco, mesma data, é sugestão', () => {
+    const out = tx({ id: 'e', accountId: 'itau', amountCents: 107016, description: 'BOLETO PAGO' });
+    const inc = tx({ id: 'i', accountId: 'brad', type: 'income', amountCents: 107016, description: 'PIX RECEBIDO - REM VALDEMIR' });
+    const r = detectTransfers([out, inc], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'own_transfer', evidence: null }]);
+  });
+
+  it('ambíguo: uma saída casa com duas entradas de mesmo valor, ambas sugeridas, mesmo com indício', () => {
+    const out = tx({ id: 'e', accountId: 'a', description: 'Transferência enviada' });
+    const i1 = tx({ id: 'i1', accountId: 'b', type: 'income', description: 'Transferência recebida' });
+    const i2 = tx({ id: 'i2', accountId: 'c', type: 'income', description: 'Transferência recebida' });
+    const r = detectTransfers([out, i1, i2], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs.map((p) => p.incomeId).sort()).toEqual(['i1', 'i2']);
+  });
+
+  it('3 dias de distância não pareia', () => {
+    const out = tx({ accountId: 'a', date: '2026-09-10', description: 'Transferência enviada' });
+    const inc = tx({ accountId: 'b', type: 'income', date: '2026-09-13', description: 'Transferência recebida' });
+    const r = detectTransfers([out, inc], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([]);
+  });
+
+  it('valor 100,01 × 100,00 não pareia', () => {
+    const out = tx({ accountId: 'a', amountCents: 10001, description: 'Transferência enviada' });
+    const inc = tx({ accountId: 'b', type: 'income', amountCents: 10000, description: 'Transferência recebida' });
+    const r = detectTransfers([out, inc], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([]);
+  });
+
+  it('mesma conta não pareia', () => {
+    const out = tx({ accountId: 'a', description: 'Transferência enviada' });
+    const inc = tx({ accountId: 'a', type: 'income', description: 'Transferência recebida' });
+    const r = detectTransfers([out, inc], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([]);
+  });
+
+  it('PIX ENVIADO - DES MARIO SERGIO ALMEIDA com titular completo vira selfPix', () => {
+    const out = tx({ id: 'e', description: 'PIX ENVIADO - DES MARIO SERGIO ALMEIDA' });
+    const r = detectTransfers([out], ['Mario Sergio Almeida Santos']);
+    expect(r.selfPix).toEqual([{ transactionId: 'e' }]);
+  });
+
+  it('"Pix enviado para Mario Sergio Almeida Santos" também é selfPix', () => {
+    const out = tx({ id: 'e', description: 'Pix enviado para Mario Sergio Almeida Santos' });
+    const r = detectTransfers([out], ['Mario Sergio Almeida Santos']);
+    expect(r.selfPix).toEqual([{ transactionId: 'e' }]);
+  });
+
+  it('"Wellhub Mario Sergio A" não é selfPix', () => {
+    const out = tx({ id: 'e', description: 'Wellhub Mario Sergio A' });
+    expect(detectTransfers([out], ['Mario Sergio Almeida Santos']).selfPix).toEqual([]);
+  });
+
+  it('sem titulares: sem selfPix e sem pareamento por nome, sem lançar erro', () => {
+    const out = tx({ id: 'e', accountId: 'a', description: 'Pix enviado para Mario Sergio Almeida Santos' });
+    const inc = tx({ id: 'i', accountId: 'b', type: 'income', description: 'Pix recebido' });
+    const r = detectTransfers([out, inc], []);
+    expect(r.selfPix).toEqual([]);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'own_transfer', evidence: null }]);
+  });
+
+  it('nome do titular com par 1:1 vira auto com evidência holder_name', () => {
+    const out = tx({ id: 'e', accountId: 'a', description: 'Pix enviado para Mario Sergio Almeida Santos' });
+    const inc = tx({ id: 'i', accountId: 'b', type: 'income', description: 'Pix recebido' });
+    const r = detectTransfers([out, inc], ['Mario Sergio Almeida Santos']);
+    expect(r.autoPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'own_transfer', evidence: 'holder_name' }]);
+  });
+
+  it('nome do titular sozinho sem par 1:1 nunca é auto', () => {
+    const out = tx({ id: 'e', accountId: 'a', description: 'Pix enviado para Mario Sergio Almeida Santos' });
+    const i1 = tx({ id: 'i1', accountId: 'b', type: 'income', description: 'Pix recebido' });
+    const i2 = tx({ id: 'i2', accountId: 'c', type: 'income', description: 'Pix recebido' });
+    const r = detectTransfers([out, i1, i2], ['Mario Sergio Almeida Santos']);
+    expect(r.autoPairs).toEqual([]);
+    const solo = detectTransfers([out], ['Mario Sergio Almeida Santos']);
+    expect(solo.autoPairs).toEqual([]);
+    expect(solo.suggestedPairs).toEqual([]);
+  });
+});
+
+describe('extractSentPixName', () => {
+  it('extrai os dois formatos', () => {
+    expect(extractSentPixName('PIX ENVIADO - DES MARIO SERGIO ALMEIDA')).toBe('MARIO SERGIO ALMEIDA');
+    expect(extractSentPixName('Pix enviado para Mario Sergio')).toBe('Mario Sergio');
+  });
+  it('devolve null para outros textos', () => {
+    expect(extractSentPixName('Pix recebido Andreia')).toBeNull();
+    expect(extractSentPixName('Wellhub Mario Sergio A')).toBeNull();
+  });
+});
+
+describe('matchesHolderName', () => {
+  it('ignora acento e caixa; prefixo em qualquer direção', () => {
+    expect(matchesHolderName('MÁRIO SERGIO', 'Mario Sergio Almeida Santos')).toBe(true);
+    expect(matchesHolderName('Mario Sergio Almeida Santos Junior', 'Mario Sergio Almeida Santos')).toBe(true);
+  });
+  it('exige ao menos 2 palavras e mesmo primeiro nome', () => {
+    expect(matchesHolderName('Mario', 'Mario Sergio Almeida')).toBe(false);
+    expect(matchesHolderName('Sergio Mario', 'Mario Sergio')).toBe(false);
+    expect(matchesHolderName('Mario Sergio A', 'Mario Sergio Almeida')).toBe(false);
+    expect(matchesHolderName('Mario Sergio', '')).toBe(false);
+  });
+});

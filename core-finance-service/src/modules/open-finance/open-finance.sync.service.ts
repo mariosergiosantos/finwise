@@ -283,11 +283,11 @@ export class OpenFinanceSyncService {
       where: { userId, source: 'open_finance', externalId: { in: pluggyIds } },
     });
 
-    // Linha de um par detectado: a parceira nao pode ficar escondida dos totais para sempre.
-    for (const row of rows) {
-      if (!row.pairedTransactionId) continue;
-      // Sem try/catch: se falhar, nada foi gravado e o webhook e reprocessado (a parceira nao fica escondida).
-      await transferDetectionService.unflagPair(userId, row.id);
+    // Linha de um par detectado: a parceira nao pode ficar escondida dos totais para sempre. Remocao pelo banco
+    // nao e decisao do usuario: solta a parceira sem travar a deteccao nem gravar dismissed (nao e unflagPair).
+    // Sem try/catch: se falhar, nada foi gravado e o webhook e reprocessado (a parceira nao fica escondida).
+    if (rows.length > 0) {
+      await transferDetectionService.releasePartners(userId, rows.map((row) => row.id));
     }
 
     for (const row of rows) {

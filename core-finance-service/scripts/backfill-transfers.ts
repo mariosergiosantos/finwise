@@ -100,6 +100,7 @@ async function main(): Promise<void> {
       detect: (id) => transferDetectionService.detectForUser(id, { apply: true }),
       classify: classifyLegacyReasons,
       writeFile: (file, data) => writeFileSync(file, data),
+      printFallback: (text) => console.error(text),
       now: () => new Date(),
     });
     console.log(formatReport(result.report));

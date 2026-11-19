@@ -28,7 +28,7 @@ jest.mock('../../lib/prisma', () => ({
 }));
 
 jest.mock('../transfer-detection/transfer-detection.service', () => ({
-  transferDetectionService: { detectForUser: jest.fn(), unflagPair: jest.fn() },
+  transferDetectionService: { detectForUser: jest.fn(), unflagPair: jest.fn(), releasePartners: jest.fn() },
 }));
 
 import { prisma } from '../../lib/prisma';
@@ -40,6 +40,7 @@ const USER_ID = '11111111-1111-4111-8111-111111111111';
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const detectForUser = transferDetectionService.detectForUser as jest.Mock;
 const unflagPair = transferDetectionService.unflagPair as jest.Mock;
+const releasePartners = transferDetectionService.releasePartners as jest.Mock;
 
 const categories = [
   { id: 'alimentacao', name: 'Alimentação', parent_id: null },
@@ -129,6 +130,7 @@ beforeEach(() => {
   db.openFinanceConnection.update.mockResolvedValue(connection);
   detectForUser.mockResolvedValue({});
   unflagPair.mockResolvedValue(undefined);
+  releasePartners.mockResolvedValue(undefined);
 });
 
 describe('upsertTransactions', () => {
@@ -528,7 +530,7 @@ describe('removeTransactions', () => {
     });
   });
 
-  it('linha de par detectado: unflagPair antes de apagar, para a parceira voltar a contar', async () => {
+  it('linha de par detectado: solta a parceira (sem lock nem dismissal) antes de apagar', async () => {
     const { service } = buildService();
     db.transaction.findMany.mockResolvedValue([
       { id: 'local-1', accountId: 'acc-1', externalProviderId: 'p', fingerprint: 'f', categoryId: 'c', subCategoryId: 's', categoryLockedAt: null, pairedTransactionId: 'local-2' },
@@ -537,14 +539,16 @@ describe('removeTransactions', () => {
 
     await service.removeTransactions(USER_ID, ['tx-1', 'tx-3']);
 
-    expect(unflagPair).toHaveBeenCalledTimes(1);
-    expect(unflagPair).toHaveBeenCalledWith(USER_ID, 'local-1');
-    expect(unflagPair.mock.invocationCallOrder[0]).toBeLessThan(db.transaction.deleteMany.mock.invocationCallOrder[0]);
+    // Remoção pelo banco não é decisão do usuário: nada de unflagPair (que trava e grava dismissed).
+    expect(unflagPair).not.toHaveBeenCalled();
+    expect(releasePartners).toHaveBeenCalledTimes(1);
+    expect(releasePartners).toHaveBeenCalledWith(USER_ID, ['local-1', 'local-3']);
+    expect(releasePartners.mock.invocationCallOrder[0]).toBeLessThan(db.transaction.deleteMany.mock.invocationCallOrder[0]);
   });
 
-  it('falha do unflagPair propaga e não grava tombstone nem apaga (o webhook é reprocessado)', async () => {
+  it('falha ao soltar a parceira propaga e não grava tombstone nem apaga (o webhook é reprocessado)', async () => {
     const { service } = buildService();
-    unflagPair.mockRejectedValue(new Error('x'));
+    releasePartners.mockRejectedValue(new Error('x'));
     db.transaction.findMany.mockResolvedValue([{ id: 'local-1', accountId: 'acc-1', externalProviderId: 'p', fingerprint: 'f', categoryId: 'c', subCategoryId: 's', categoryLockedAt: null, pairedTransactionId: 'local-2' }]);
 
     await expect(service.removeTransactions(USER_ID, ['tx-1'])).rejects.toThrow('x');

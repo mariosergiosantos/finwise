@@ -61,12 +61,12 @@ describe('InternalUserDataService.export', () => {
 
   it('mantém o titular nas contas e as colunas de transferência nas transações (linhas completas, sem select)', async () => {
     p.account.findMany.mockResolvedValue([{ id: 'a1', holderName: 'Maria da Silva' }]);
-    p.transaction.findMany.mockResolvedValue([{ id: 't1', exclusionReason: 'transfer', pairedTransactionId: 't2', detectionLockedAt: null }]);
+    p.transaction.findMany.mockResolvedValue([{ id: 't1', exclusionReason: 'own_transfer', pairedTransactionId: 't2', detectionLockedAt: null }]);
 
     const data = await service.export('user-1');
 
     expect(data.accounts[0]).toMatchObject({ holderName: 'Maria da Silva' });
-    expect(data.transactions[0]).toMatchObject({ exclusionReason: 'transfer', pairedTransactionId: 't2' });
+    expect(data.transactions[0]).toMatchObject({ exclusionReason: 'own_transfer', pairedTransactionId: 't2' });
     expect(p.account.findMany.mock.calls[0][0].select).toBeUndefined();
     expect(p.transaction.findMany.mock.calls[0][0].select).toBeUndefined();
   });

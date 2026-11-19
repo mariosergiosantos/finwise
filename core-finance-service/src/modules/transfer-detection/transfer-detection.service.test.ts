@@ -126,9 +126,10 @@ describe('TransferDetectionService', () => {
 
     expect(db.account.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: USER } }));
     const where = db.transaction.findMany.mock.calls[0][0].where;
-    expect(where).toMatchObject({
+    expect(where).toEqual({
       userId: USER,
       accountId: { in: ['a-bank', 'a-card'] },
+      status: 'confirmed',
       transferGroupId: null,
       excludedFromTotals: false,
       pairedTransactionId: null,
@@ -136,10 +137,11 @@ describe('TransferDetectionService', () => {
     });
   });
 
-  it('só lê transações dos últimos sinceDays dias quando informado', async () => {
+  it('só lê transações dos últimos sinceDays dias (alargados em 2x a distância máxima) quando informado', async () => {
     await service.detectForUser(USER, { sinceDays: 30 });
+    // since = 2026-10-20; lido desde 4 dias antes para o grau das pernas de borda ser exato.
     expect(db.transaction.findMany.mock.calls[0][0].where.transactionDate).toEqual({
-      gte: new Date('2026-10-20T00:00:00Z'),
+      gte: new Date('2026-10-16T00:00:00Z'),
     });
 
     db.transaction.findMany.mockClear();
@@ -195,9 +197,9 @@ describe('TransferDetectionService', () => {
     it('par ou selfPix com sugestão dismissed é ignorado', async () => {
       db.transaction.findMany.mockResolvedValue([...ambiguous, billExpense, billIncome]);
       db.transferSuggestion.findMany.mockResolvedValue([
-        { expenseId: 'e1', incomeId: 'i1' },
-        { expenseId: 'e1', incomeId: 'i2' },
-        { expenseId: 'e1', incomeId: null },
+        { expenseId: 'e1', incomeId: 'i1', status: 'dismissed' },
+        { expenseId: 'e1', incomeId: 'i2', status: 'dismissed' },
+        { expenseId: 'e1', incomeId: null, status: 'dismissed' },
       ]);
       const report = await service.detectForUser(USER, { apply: true });
 
@@ -206,12 +208,12 @@ describe('TransferDetectionService', () => {
       expect(db.transferSuggestion.upsert).not.toHaveBeenCalled();
       expect(db.transferSuggestion.create).not.toHaveBeenCalled();
       expect(db.transferSuggestion.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { userId: USER, status: 'dismissed' } }),
+        expect.objectContaining({ where: { userId: USER, status: { in: ['dismissed', 'pending'] } } }),
       );
     });
 
     it('auto-par com sugestão dismissed não é aplicado', async () => {
-      db.transferSuggestion.findMany.mockResolvedValue([{ expenseId: 'e1', incomeId: 'i1' }]);
+      db.transferSuggestion.findMany.mockResolvedValue([{ expenseId: 'e1', incomeId: 'i1', status: 'dismissed' }]);
       const report = await service.detectForUser(USER, { apply: true });
 
       expect(report.autoPairs).toEqual([]);
@@ -419,6 +421,41 @@ describe('TransferDetectionService', () => {
     });
   });
 
+  describe('releasePartners (remoção que não é decisão do usuário)', () => {
+    it('solta só as parceiras fora do lote: sem lock e sem dismissal', async () => {
+      await service.releasePartners(USER, ['e1', 'e2']);
+
+      expect(db.transaction.updateMany).toHaveBeenCalledTimes(1);
+      expect(db.transaction.updateMany).toHaveBeenCalledWith({
+        where: {
+          userId: USER,
+          pairedTransactionId: { in: ['e1', 'e2'] },
+          id: { notIn: ['e1', 'e2'] },
+          transferGroupId: null,
+          exclusionReason: { in: ['own_transfer', 'bill_payment'] },
+        },
+        data: { excludedFromTotals: false, exclusionReason: null, pairedTransactionId: null },
+      });
+      expect(db.$transaction).not.toHaveBeenCalled();
+      expect(db.transferSuggestion.upsert).not.toHaveBeenCalled();
+      expect(db.transferSuggestion.create).not.toHaveBeenCalled();
+      expect(db.transferSuggestion.update).not.toHaveBeenCalled();
+      expect(db.transferSuggestion.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('usa o client recebido (transação do chamador)', async () => {
+      const client = { transaction: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) } };
+      await service.releasePartners(USER, ['e1'], client as never);
+      expect(client.transaction.updateMany).toHaveBeenCalledTimes(1);
+      expect(db.transaction.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('lista vazia não consulta o banco', async () => {
+      await service.releasePartners(USER, []);
+      expect(db.transaction.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe('undo', () => {
     const detectionReasons = { in: ['own_transfer', 'bill_payment'] };
 
@@ -477,12 +514,14 @@ describe('TransferDetectionService', () => {
 
     const matches = (row: Row, where: Row): boolean =>
       Object.entries(where).every(([key, cond]) => {
+        if (key === 'OR') return (cond as Row[]).some((w) => matches(row, w));
         const value = row[key] ?? null;
         if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
           const c = cond as Row;
           if ('in' in c) return (c.in as unknown[]).includes(value);
+          if ('notIn' in c) return !(c.notIn as unknown[]).includes(value);
           if ('not' in c) return value !== c.not;
-          if ('gte' in c) return true;
+          if ('gte' in c) return value instanceof Date && value >= (c.gte as Date);
         }
         return value === cond;
       });
@@ -503,6 +542,7 @@ describe('TransferDetectionService', () => {
 
     const row = (base: ReturnType<typeof tx>, extra: Row = {}): Row => ({
       userId: USER,
+      status: 'confirmed',
       excludedFromTotals: false,
       transferGroupId: null,
       pairedTransactionId: null,
@@ -614,6 +654,135 @@ describe('TransferDetectionService', () => {
       const report = await service.detectForUser(USER, { apply: true });
       expect(report.autoPairs).toEqual([]);
       expect(rows[1]).toMatchObject({ excludedFromTotals: false });
+    });
+
+    it('candidata precisa estar confirmed (pending/review não pareia)', async () => {
+      rows = [
+        transferText('e1', 'a-bank', 'expense'),
+        { ...transferText('i1', 'a-card', 'income'), status: 'pending' },
+      ];
+      const report = await service.detectForUser(USER, { apply: true });
+      expect(report.autoPairs).toEqual([]);
+      expect(report.suggestedPairs).toEqual([]);
+    });
+
+    it('releasePartners devolve a parceira aos totais sem travar a detecção dela', async () => {
+      rows = [
+        { ...transferText('e1', 'a-bank', 'expense'), excludedFromTotals: true, exclusionReason: 'own_transfer', pairedTransactionId: 'i1' },
+        { ...transferText('i1', 'a-card', 'income'), excludedFromTotals: true, exclusionReason: 'own_transfer', pairedTransactionId: 'e1' },
+        { ...transferText('m1', 'a-card', 'income'), excludedFromTotals: true, exclusionReason: 'manual', pairedTransactionId: 'e1' },
+      ];
+      await service.releasePartners(USER, ['e1']);
+
+      expect(rows[1]).toMatchObject({ excludedFromTotals: false, exclusionReason: null, pairedTransactionId: null, detectionLockedAt: null });
+      // A palavra do usuário (manual) fica; a linha que vai ser apagada não é tocada.
+      expect(rows[2]).toMatchObject({ excludedFromTotals: true, exclusionReason: 'manual' });
+      expect(rows[0]).toMatchObject({ excludedFromTotals: true, pairedTransactionId: 'i1' });
+    });
+
+    describe('janela deslizante não transforma sugestão ambígua em automático (C1)', () => {
+      let suggestions: Row[];
+      // NOW = 2026-11-19: sinceDays 9 => desde 2026-11-10 (dia 0); sinceDays 8 => desde 2026-11-11 (dia 1).
+      const E = () => row(tx('e', 'a-bank', 'expense', 500, '2026-11-11', 'Transferência enviada'));
+      const I1 = () => row(tx('i1', 'a-card', 'income', 500, '2026-11-10', 'Pix recebido'));
+      const I2 = () => row(tx('i2', 'a-card', 'income', 500, '2026-11-12', 'Pix recebido'));
+
+      beforeEach(() => {
+        suggestions = [];
+        let seq = 0;
+        db.transferSuggestion.findMany.mockImplementation(async ({ where }: { where: Row }) =>
+          suggestions.filter((s) => matches(s, where)),
+        );
+        db.transferSuggestion.findFirst.mockImplementation(async ({ where }: { where: Row }) =>
+          suggestions.find((s) => matches(s, where)) ?? null,
+        );
+        db.transferSuggestion.upsert.mockImplementation(
+          async ({ where, create }: { where: { expenseId_incomeId: Row }; create: Row }) => {
+            const found = suggestions.find((s) => matches(s, where.expenseId_incomeId));
+            if (found) return found;
+            seq += 1;
+            const created = { id: `s${seq}`, status: 'pending', ...create };
+            suggestions.push(created);
+            return created;
+          },
+        );
+        db.transferSuggestion.updateMany.mockImplementation(async ({ where, data }: { where: Row; data: Row }) => {
+          const hit = suggestions.filter((s) => matches(s, where));
+          hit.forEach((s) => Object.assign(s, data));
+          return { count: hit.length };
+        });
+      });
+
+      it('duas rodadas com since diferente: a segunda não marca nem aceita as sugestões pendentes', async () => {
+        rows = [E(), I1(), I2()];
+        const first = await service.detectForUser(USER, { apply: true, sinceDays: 9 });
+        expect(first.autoPairs).toEqual([]);
+        expect(suggestions.map((s) => [s.incomeId, s.status]).sort()).toEqual([
+          ['i1', 'pending'],
+          ['i2', 'pending'],
+        ]);
+
+        const second = await service.detectForUser(USER, { apply: true, sinceDays: 8 });
+        expect(second.autoPairs).toEqual([]);
+        expect(second.changedTransactionIds).toEqual([]);
+        expect(rows.every((r) => r.excludedFromTotals === false)).toBe(true);
+        expect(suggestions.map((s) => s.status)).toEqual(['pending', 'pending']);
+      });
+
+      it('corrida: recusar logo depois da rodada que desliza a janela continua funcionando', async () => {
+        rows = [E(), I1(), I2()];
+        await service.detectForUser(USER, { apply: true, sinceDays: 9 });
+        await service.detectForUser(USER, { apply: true, sinceDays: 8 });
+
+        const target = suggestions.find((s) => s.incomeId === 'i1') as Row;
+        expect(await service.resolveSuggestion(USER, target.id as string, 'dismiss')).toEqual({ ok: true });
+        expect(target.status).toBe('dismissed');
+        expect(rows.find((r) => r.id === 'e')).toMatchObject({ excludedFromTotals: false, detectionLockedAt: NOW });
+      });
+
+      it('grau calculado com a vizinhança inteira: perna fora da janela ainda conta na ambiguidade', async () => {
+        rows = [E(), I1(), I2()];
+        const report = await service.detectForUser(USER, { sinceDays: 8 });
+        expect(report.autoPairs).toEqual([]);
+        expect(report.suggestedPairs.map((p) => p.income.id).sort()).toEqual(['i1', 'i2']);
+      });
+
+      it('grau da perna de fora também é exato: entrada fora da janela que casa com outra saída mais antiga', async () => {
+        // e (dia 1, na janela) x i1 (dia 0); i1 também casa com e0 (dia -2). i1 tem grau 2 => sugestão.
+        rows = [
+          row(tx('e', 'a-bank', 'expense', 500, '2026-11-11', 'Transferência enviada')),
+          row(tx('i1', 'a-card', 'income', 500, '2026-11-09', 'Pix recebido')),
+          row(tx('e0', 'a-bank', 'expense', 500, '2026-11-07', 'Saque')),
+        ];
+        const report = await service.detectForUser(USER, { sinceDays: 8 });
+        expect(report.autoPairs).toEqual([]);
+        expect(report.suggestedPairs.map((p) => p.expense.id)).toEqual(['e']);
+      });
+
+      it('par com as duas pernas fora da janela não é aplicado nem sugerido', async () => {
+        rows = [
+          row(tx('e', 'a-bank', 'expense', 500, '2026-11-09', 'Transferência enviada')),
+          row(tx('i', 'a-card', 'income', 500, '2026-11-09', 'Transferência recebida')),
+        ];
+        const report = await service.detectForUser(USER, { apply: true, sinceDays: 8 });
+        expect(report.autoPairs).toEqual([]);
+        expect(report.suggestedPairs).toEqual([]);
+        expect(rows.every((r) => r.excludedFromTotals === false)).toBe(true);
+      });
+
+      it('auto-par que toca perna de sugestão pendente vira sugestão (sem marcar)', async () => {
+        // A outra entrada (i1) sumiu (apagada pelo banco); a sugestão e-i1 velha ainda está pendente.
+        rows = [E(), I2()];
+        suggestions = [
+          { id: 'old', userId: USER, kind: 'pair', status: 'pending', expenseId: 'e', incomeId: 'i1', reason: 'own_transfer' },
+        ];
+        const report = await service.detectForUser(USER, { apply: true });
+        expect(report.autoPairs).toEqual([]);
+        expect(report.suggestedPairs.map((p) => p.income.id)).toEqual(['i2']);
+        expect(rows.every((r) => r.excludedFromTotals === false)).toBe(true);
+        expect(suggestions.find((s) => s.id === 'old')).toMatchObject({ status: 'pending' });
+        expect(suggestions.find((s) => s.incomeId === 'i2')).toMatchObject({ status: 'pending' });
+      });
     });
   });
 });

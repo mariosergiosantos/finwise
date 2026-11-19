@@ -36,6 +36,8 @@ export interface ApplyDeps {
   detect: (userId: string) => Promise<DetectionReport>;
   classify: (userId: string) => Promise<string[]>;
   writeFile: (file: string, data: string) => void;
+  /** Reserva quando o arquivo de desfazer nao pode ser gravado (disco somente leitura, sem permissao). */
+  printFallback: (text: string) => void;
   now: () => Date;
 }
 
@@ -51,16 +53,23 @@ export async function runApply(userId: string, deps: ApplyDeps): Promise<ApplyRe
   const report = await deps.detect(userId);
   const generatedAt = deps.now().toISOString();
   const file = `backfill-transfers-${generatedAt.replace(/[:.]/g, '-')}.json`;
-  const save = (legacy: string[]) =>
-    deps.writeFile(
-      file,
-      JSON.stringify(
-        { userId, generatedAt, changedTransactionIds: report.changedTransactionIds, legacyLabeledTransactionIds: legacy },
-        null,
-        2,
-      ),
+  const content = (legacy: string[]) =>
+    JSON.stringify(
+      { userId, generatedAt, changedTransactionIds: report.changedTransactionIds, legacyLabeledTransactionIds: legacy },
+      null,
+      2,
     );
-  save([]);
+  const save = (legacy: string[]) => deps.writeFile(file, content(legacy));
+  try {
+    save([]);
+  } catch (error) {
+    // A deteccao ja foi gravada: sem o arquivo, os ids alterados so existem aqui. Imprime para nao perde-los.
+    deps.printFallback(
+      `Não foi possível gravar o arquivo de desfazer (${file}). Guarde este conteúdo e salve-o num arquivo para usar com --undo:
+${content([])}`,
+    );
+    throw new Error(`Falha ao gravar o arquivo de desfazer: ${(error as Error).message}`);
+  }
   try {
     const legacy = await deps.classify(userId);
     save(legacy);

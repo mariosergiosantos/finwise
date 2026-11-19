@@ -3,6 +3,7 @@ import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
 import { prisma } from '../../lib/prisma';
 import {
   detectTransfers,
+  MAX_DAY_DISTANCE,
   type PairEvidence,
   type PairVerdict,
   type TransferCandidate,
@@ -51,7 +52,7 @@ const UNFLAGGED = { excludedFromTotals: false, exclusionReason: null, pairedTran
 const DETECTION_REASONS: ExclusionReason[] = ['own_transfer', 'bill_payment'];
 // Perna elegivel para ser marcada: ainda conta nos totais, sem par, fora de transferencia e sem a palavra do usuario.
 const ELIGIBLE_LEG = {
-  excludedFromTotals: false,
+  ...COUNTED_IN_TOTALS,
   pairedTransactionId: null,
   transferGroupId: null,
   detectionLockedAt: null,
@@ -95,23 +96,27 @@ export class TransferDetectionService {
     const where: Prisma.TransactionWhereInput = {
       userId,
       accountId: { in: accounts.map((a) => a.id) },
-      transferGroupId: null,
-      ...COUNTED_IN_TOTALS,
-      pairedTransactionId: null,
-      detectionLockedAt: null,
+      status: 'confirmed',
+      ...ELIGIBLE_LEG,
     };
+    // Janela: so aplica/sugere par com ao menos uma perna desde `since`. As candidatas sao lidas com a janela
+    // alargada em 2x a distancia maxima, para o grau (ambiguidade) das DUAS pernas ser calculado sobre a
+    // vizinhanca inteira: a perna de dentro tem vizinhas ate since-2, e essas, ate since-4.
+    let since: string | null = null;
     if (opts.sinceDays !== undefined) {
-      const since = toYmd(new Date(this.now().getTime() - opts.sinceDays * DAY_MS));
-      where.transactionDate = { gte: new Date(`${since}T00:00:00Z`) };
+      const sinceMs = this.now().getTime() - opts.sinceDays * DAY_MS;
+      since = toYmd(new Date(sinceMs));
+      const widened = toYmd(new Date(sinceMs - 2 * MAX_DAY_DISTANCE * DAY_MS));
+      where.transactionDate = { gte: new Date(`${widened}T00:00:00Z`) };
     }
-
-    // totals-filter: nao-se-aplica (o where ja inclui COUNTED_IN_TOTALS (montado acima); candidatas a par, nao soma)
+    // totals-filter: nao-se-aplica (where montado acima com ELIGIBLE_LEG, que ja traz COUNTED_IN_TOTALS; candidatas a par, nao soma)
     const rows = await prisma.transaction.findMany({
       where,
       select: { id: true, accountId: true, type: true, amount: true, transactionDate: true, description: true },
     });
 
     const items = new Map<string, ReportItem>();
+    const inWindow = (id: string) => since === null || (items.get(id)?.date ?? '') >= since;
     const candidates: TransferCandidate[] = [];
     for (const row of rows) {
       const account = row.accountId ? accountById.get(row.accountId) : undefined;
@@ -131,11 +136,19 @@ export class TransferDetectionService {
       items.set(row.id, { id: row.id, date, amount: cents / 100, description: row.description, accountName: account.name });
     }
 
-    const dismissedRows = await prisma.transferSuggestion.findMany({
-      where: { userId, status: 'dismissed' },
-      select: { expenseId: true, incomeId: true },
+    const storedSuggestions = await prisma.transferSuggestion.findMany({
+      where: { userId, status: { in: ['dismissed', 'pending'] } },
+      select: { expenseId: true, incomeId: true, status: true },
     });
-    const dismissed = new Set(dismissedRows.map((s) => pairKey(s.expenseId, s.incomeId)));
+    const dismissed = new Set(
+      storedSuggestions.filter((s) => s.status === 'dismissed').map((s) => pairKey(s.expenseId, s.incomeId)),
+    );
+    // Perna de sugestao pendente espera a decisao do usuario: nunca vira automatica por baixo dela.
+    const pendingLegs = new Set(
+      storedSuggestions
+        .filter((s) => s.status === 'pending')
+        .flatMap((s) => (s.incomeId ? [s.expenseId, s.incomeId] : [s.expenseId])),
+    );
 
     const result = detectTransfers(candidates, holderNames);
     const item = (id: string) => items.get(id) as ReportItem;
@@ -145,14 +158,23 @@ export class TransferDetectionService {
       reason: verdict.reason,
       evidence: verdict.evidence,
     });
-    const notDismissed = (verdict: PairVerdict) => !dismissed.has(pairKey(verdict.expenseId, verdict.incomeId));
+    const keep = (verdict: { expenseId: string; incomeId: string }) =>
+      (inWindow(verdict.expenseId) || inWindow(verdict.incomeId)) &&
+      !dismissed.has(pairKey(verdict.expenseId, verdict.incomeId));
+    const touchesPending = (verdict: PairVerdict) => pendingLegs.has(verdict.expenseId) || pendingLegs.has(verdict.incomeId);
 
-    const autoPairs = result.autoPairs.filter(notDismissed);
-    const suggestedPairs = result.suggestedPairs.filter(notDismissed);
+    const autoPairs = result.autoPairs.filter((p) => keep(p) && !touchesPending(p));
+    const suggestedPairs = [
+      ...result.suggestedPairs.filter(keep),
+      ...result.autoPairs.filter((p) => keep(p) && touchesPending(p)),
+    ];
     // Saida que ja tem sugestao de par (mesmo recusada) nao ganha uma segunda sugestao self_pix.
-    const expensesWithPair = new Set(result.suggestedPairs.map((p) => p.expenseId));
+    const expensesWithPair = new Set([...result.suggestedPairs, ...suggestedPairs].map((p) => p.expenseId));
     const selfPix = result.selfPix.filter(
-      (s) => !expensesWithPair.has(s.transactionId) && !dismissed.has(pairKey(s.transactionId, null)),
+      (s) =>
+        inWindow(s.transactionId) &&
+        !expensesWithPair.has(s.transactionId) &&
+        !dismissed.has(pairKey(s.transactionId, null)),
     );
 
     const report: DetectionReport = {
@@ -160,7 +182,7 @@ export class TransferDetectionService {
       autoPairs: autoPairs.map(toPair),
       suggestedPairs: suggestedPairs.map(toPair),
       selfPix: selfPix.map((s) => item(s.transactionId)),
-      discardedCardPurchases: result.discardedCardPurchases.map((d) =>
+      discardedCardPurchases: result.discardedCardPurchases.filter((d) => inWindow(d.expenseId) || inWindow(d.incomeId)).map((d) =>
         toPair({ expenseId: d.expenseId, incomeId: d.incomeId, reason: 'own_transfer', evidence: null }),
       ),
       changedTransactionIds: [],
@@ -352,6 +374,29 @@ export class TransferDetectionService {
           data: { userId, kind: 'self_pix', status: 'dismissed', expenseId: current.id, incomeId: null, reason, resolvedAt },
         });
       }
+    });
+  }
+
+  /**
+   * Remocao que NAO e decisao do usuario (banco apagou a linha, conexao ou arquivo excluido): devolve aos
+   * totais a parceira de par detectado de cada id, fora do proprio lote. Sem lock e sem dismissal (diferente
+   * do unflagPair). Linha que o usuario marcou depois (manual) ou transferencia (grupo) fica como esta.
+   */
+  async releasePartners(
+    userId: string,
+    transactionIds: string[],
+    client: Pick<Prisma.TransactionClient, 'transaction'> = prisma,
+  ): Promise<void> {
+    if (transactionIds.length === 0) return;
+    await client.transaction.updateMany({
+      where: {
+        userId,
+        pairedTransactionId: { in: transactionIds },
+        id: { notIn: transactionIds },
+        transferGroupId: null,
+        exclusionReason: { in: DETECTION_REASONS },
+      },
+      data: { ...UNFLAGGED },
     });
   }
 

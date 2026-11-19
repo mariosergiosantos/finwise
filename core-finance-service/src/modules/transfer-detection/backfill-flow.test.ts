@@ -53,6 +53,7 @@ describe('runApply', () => {
       detect: async () => report(['a']),
       classify: async () => ['z'],
       writeFile: (file, data) => writes.push({ file, data: JSON.parse(data) }),
+      printFallback: jest.fn(),
       now,
     });
     expect(writes).toHaveLength(2);
@@ -73,6 +74,7 @@ describe('runApply', () => {
         throw boom;
       },
       writeFile: (_file, data) => writes.push(data),
+      printFallback: jest.fn(),
       now,
     });
     expect(writes).toHaveLength(1);
@@ -81,10 +83,30 @@ describe('runApply', () => {
     expect(result.file).toMatch(/^backfill-transfers-.*\.json$/);
   });
 
+  it('se a PRIMEIRA gravação do arquivo falha, imprime os ids alterados como reserva e falha', async () => {
+    const printed: string[] = [];
+    const classify = jest.fn();
+    await expect(
+      runApply('u1', {
+        detect: async () => report(['a', 'b']),
+        classify,
+        writeFile: () => {
+          throw new Error('EROFS: read-only file system');
+        },
+        printFallback: (text) => printed.push(text),
+        now,
+      }),
+    ).rejects.toThrow('arquivo de desfazer');
+    expect(printed).toHaveLength(1);
+    const json = JSON.parse(printed[0].slice(printed[0].indexOf('{')));
+    expect(json).toMatchObject({ userId: 'u1', changedTransactionIds: ['a', 'b'] });
+    expect(classify).not.toHaveBeenCalled();
+  });
+
   it('se a detecção falha, nada é gravado', async () => {
     const writeFile = jest.fn();
     await expect(
-      runApply('u1', { detect: async () => { throw new Error('x'); }, classify: async () => [], writeFile, now }),
+      runApply('u1', { detect: async () => { throw new Error('x'); }, classify: async () => [], writeFile, printFallback: jest.fn(), now }),
     ).rejects.toThrow('x');
     expect(writeFile).not.toHaveBeenCalled();
   });

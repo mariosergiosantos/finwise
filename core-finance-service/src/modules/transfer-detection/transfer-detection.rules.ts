@@ -29,24 +29,28 @@ export interface DetectionResult {
   discardedCardPurchases: Array<{ expenseId: string; incomeId: string }>;
 }
 
-const MAX_DAY_DISTANCE = 2;
+export const MAX_DAY_DISTANCE = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Textos de pagamento de fatura vistos nos dois lados (banco e cartao).
-// Evidencia vale so no texto da SAIDA (banco); o texto do lado do cartao nao prova nada.
+// A evidencia nasce no texto da SAIDA (banco) e precisa SEMPRE da confirmacao do lado do cartao
+// (credito com texto de pagamento recebido): sozinho, nenhum dos lados prova nada.
 // "pagto eletron cobranca" (Bradesco) e o texto de QUALQUER boleto: so vale pelo emissor.
 const EXPENSE_BILL_TEXT = /pagamento de fatura|pagamento fatura/;
-const CARD_SIDE_PAYMENT = /\bpagamentos?\b/;
+// "pagto" cobre o texto do cartao Bradesco ("PAGTO. POR DEB EM C/C").
+const CARD_SIDE_PAYMENT = /\b(pagamentos?|pagto)\b/;
 const PAYMENT_WORD = /\b(pagto|pagamento|boleto|cobranca)\b/;
 const GENERIC_ISSUER_WORDS = new Set([
   'cartao', 'card', 'credito', 'visa', 'mastercard', 'master', 'elo', 'amex', 'infinite', 'black',
   'platinum', 'gold', 'classic', 'standard', 'personnalite', 'uniclass', 'banco', 'bank', 's', 'a', 'sa',
+  'credit', 'debit', 'club', 'internacional', 'pass', 'signature', 'titanium',
   // Palavras comuns do portugues e de pagamento: nunca identificam um emissor.
   'de', 'do', 'da', 'dos', 'das', 'e', 'o', 'as', 'os', 'em', 'no', 'na', 'com', 'para', 'por', 'meu', 'minha',
   'conta', 'pagamento', 'pagamentos', 'pagto', 'pago', 'pagar', 'boleto', 'cobranca', 'fatura',
 ]);
 const SHORT_ISSUER_ALLOW_LIST = new Set(['xp', 'nu', 'bb', 'c6']);
-const REFUND_TEXT = /estorno|reembolso|devolu/;
+// Sobre o texto normalizado: pega estorno/estornado, reembolso/reembolsado, devolucao/devolvido.
+const REFUND_TEXT = /estorn|reembols|devol/;
 const TRANSFER_TEXT = /transferencia (enviada|recebida)/;
 const PIX_SENT_DES = /^pix enviado\s*-\s*des\s+(.+)$/i;
 const PIX_SENT_TO = /^pix enviado para\s+(.+)$/i;
@@ -116,9 +120,9 @@ function isRefund(income: TransferCandidate): boolean {
 
 function isBillPayment(expense: TransferCandidate, income: TransferCandidate): boolean {
   if (income.accountType !== 'credit_card' || isRefund(income)) return false;
-  if (hasGenuineBillText(expense)) return true;
-  // Via emissor: o cartao tambem precisa confirmar um pagamento recebido.
-  return mentionsIssuer(expense, income) && CARD_SIDE_PAYMENT.test(normalizeText(income.description));
+  // Nos dois caminhos o cartao precisa confirmar um pagamento recebido (corta cashback, ajuste, credito avulso).
+  if (!CARD_SIDE_PAYMENT.test(normalizeText(income.description))) return false;
+  return hasGenuineBillText(expense) || mentionsIssuer(expense, income);
 }
 
 function evidenceFor(

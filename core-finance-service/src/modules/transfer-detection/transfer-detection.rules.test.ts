@@ -158,18 +158,11 @@ describe('detectTransfers: endurecimento da evidência de fatura', () => {
     expect(r.autoPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'own_transfer', evidence: 'transfer_text' }]);
   });
 
-  it('sugestão sem evidência: bill_payment se saída tem texto de fatura (estorno no cartão)', () => {
+  it('sugestão sem evidência: reason bill_payment se a saída tem texto de fatura e a entrada é no cartão', () => {
     const out = tx({ id: 'e', accountId: 'brad', amountCents: 30000, description: 'Pagamento de fatura CONDOMINIO' });
-    const r = detectTransfers([out, card({ description: 'ESTORNO LOJA' })], []);
+    const r = detectTransfers([out, card({ description: 'Ajuste a credito' })], []);
     expect(r.autoPairs).toEqual([]);
     expect(r.suggestedPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'bill_payment', evidence: null }]);
-  });
-
-  it('estorno acentuado ou reembolso no cartão nunca é auto', () => {
-    const out = tx({ id: 'e', accountId: 'brad', amountCents: 30000, description: 'PAGTO ELETRON COBRANCA - ESCOLA' });
-    for (const d of ['Estorno', 'Reembolso compra', 'Devolução']) {
-      expect(detectTransfers([out, card({ description: d })], []).autoPairs).toEqual([]);
-    }
   });
 
   it('data malformada não pareia', () => {
@@ -217,9 +210,11 @@ describe('detectTransfers: dialetos reais de pagamento de fatura', () => {
     expect(r.autoPairs).toEqual([]);
   });
 
-  it('estorno no cartão nunca é auto, mesmo citando o emissor', () => {
-    const r = detectTransfers([bank(52370, 'PAGTO ELETRON  COBRANCA - BANCO XP S A'), xp(52370, 'ESTORNO')], []);
-    expect(r.autoPairs).toEqual([]);
+  it('cartão Bradesco "PAGTO. POR DEB EM C/C" confirma o pagamento', () => {
+    const r = detectTransfers([bank(52370, 'PAGTO ELETRON  COBRANCA - BANCO XP S A'), xp(52370, 'PAGTO. POR DEB EM C/C')], []);
+    expect(r.autoPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'bill_payment', evidence: 'bill_payment' }]);
+    const r2 = detectTransfers([bank(52370, 'Pagamento de fatura'), xp(52370, 'PAGTO. POR DEB EM C/C')], []);
+    expect(r2.autoPairs).toHaveLength(1);
   });
 });
 
@@ -236,6 +231,12 @@ describe('detectTransfers: emissor do cartão (Ruling 15)', () => {
     expect(issuerTokens('Cartão Nubank')).toEqual(['nubank']);
     expect(issuerTokens('Cartão C6 Black')).toEqual(['c6']);
     expect(issuerTokens('Cartão ZZ')).toEqual([]);
+  });
+
+  it('palavras genéricas em inglês e de categoria do cartão também saem (M-a)', () => {
+    expect(issuerTokens('Credit Card Signature Titanium')).toEqual([]);
+    expect(issuerTokens('Debit Club Internacional Pass')).toEqual([]);
+    expect(issuerTokens('Cartão Santander Internacional Titanium')).toEqual(['santander']);
   });
 
   it('"Cartão de Crédito" × boleto de terceiro fica sugestão', () => {
@@ -261,6 +262,47 @@ describe('detectTransfers: emissor do cartão (Ruling 15)', () => {
     expect(r.autoPairs).toEqual([]);
     const r2 = detectTransfers([out('Pagamento de fatura cartao'), cardIn('Cartão de Crédito')], []);
     expect(r2.autoPairs).toHaveLength(1);
+  });
+});
+
+describe('detectTransfers: caminho (a) "pagamento de fatura" também exige o lado do cartão (M-d)', () => {
+  const out = (description: string) => tx({ id: 'e', accountId: 'bk', amountCents: 8990, description });
+  const cardIn = (description: string) =>
+    tx({ id: 'i', accountId: 'cc', accountType: 'credit_card', accountName: 'Cartão Nubank', type: 'income', amountCents: 8990, description });
+
+  it.each([
+    ['Pagamento de fatura CLARO', 'Cashback'],
+    ['Pagamento de fatura CONDOMINIO', 'Ajuste a credito'],
+    ['PAGAMENTO COM SALDO', 'Credito de anuidade'],
+  ])('"%s" × crédito "%s" no cartão fica sugestão', (expenseText, cardText) => {
+    const r = detectTransfers([out(expenseText), cardIn(cardText)], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'bill_payment', evidence: null }]);
+  });
+
+  it('com o cartão confirmando o pagamento continua auto', () => {
+    const r = detectTransfers([out('Pagamento de fatura'), cardIn('Pagamento recebido')], []);
+    expect(r.autoPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'bill_payment', evidence: 'bill_payment' }]);
+  });
+});
+
+describe('detectTransfers: estorno no lado do cartão nunca confirma pagamento (M-b/M-c)', () => {
+  // Cada texto tem "pagamento" (passaria no CARD_SIDE_PAYMENT) E uma palavra de estorno: só o isRefund barra.
+  const refundTexts = ['Pagamento estornado', 'Estorno de pagamento', 'reembolso de pagamento', 'Pagamento devolvido', 'Devolução de pagamento'];
+  const cardIn = (description: string) =>
+    tx({ id: 'i', accountId: 'xp', accountType: 'credit_card', accountName: 'Cartão XP Visa Infinite', type: 'income', amountCents: 52370, description });
+  const out = (description: string) => tx({ id: 'e', accountId: 'brad', amountCents: 52370, description });
+
+  it.each(refundTexts)('caminho (a): "Pagamento de fatura" × "%s" não é auto', (cardText) => {
+    const r = detectTransfers([out('Pagamento de fatura'), cardIn(cardText)], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toHaveLength(1);
+  });
+
+  it.each(refundTexts)('caminho (b): boleto citando o emissor × "%s" não é auto', (cardText) => {
+    const r = detectTransfers([out('PAGTO ELETRON  COBRANCA - BANCO XP S A'), cardIn(cardText)], []);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toHaveLength(1);
   });
 });
 

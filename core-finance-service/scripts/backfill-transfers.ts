@@ -13,6 +13,7 @@ import {
   formatReport,
   parseBackfillArgs,
 } from '../src/modules/transfer-detection/backfill-report';
+import { parseUndoFile, runApply } from '../src/modules/transfer-detection/backfill-flow';
 import { transferDetectionService } from '../src/modules/transfer-detection/transfer-detection.service';
 
 const UNDO_WARNING =
@@ -68,10 +69,22 @@ async function main(): Promise<void> {
   }
 
   if (args.undoFile) {
-    const parsed = JSON.parse(readFileSync(args.undoFile, 'utf8')) as { changedTransactionIds?: string[] };
-    const ids = parsed.changedTransactionIds ?? [];
-    await transferDetectionService.undo(args.userId as string, ids);
-    console.log(`Desfeito: ${ids.length} transações revisadas em ${args.undoFile}.`);
+    let undo;
+    try {
+      undo = parseUndoFile(readFileSync(args.undoFile, 'utf8'), args.userId as string);
+    } catch (error) {
+      console.error(`Erro: ${(error as Error).message}`);
+      process.exitCode = 1;
+      return;
+    }
+    await transferDetectionService.undo(args.userId as string, undo.changedTransactionIds);
+    console.log(`Desfeito: ${undo.changedTransactionIds.length} transações revisadas em ${args.undoFile}.`);
+    if (undo.legacyLabeledTransactionIds.length > 0) {
+      console.log(
+        `Nota: ${undo.legacyLabeledTransactionIds.length} rótulos de motivo em linhas que já estavam fora dos totais ` +
+          'NÃO foram revertidos (as linhas continuam fora dos totais, só o motivo foi preenchido).',
+      );
+    }
     console.log(UNDO_WARNING);
     return;
   }
@@ -82,19 +95,25 @@ async function main(): Promise<void> {
     return;
   }
 
-  const report = await transferDetectionService.detectForUser(args.userId, { apply: args.apply });
-  console.log(formatReport(report));
-
   if (args.apply) {
-    const classifiedTransactionIds = await classifyLegacyReasons(args.userId);
-    const file = `backfill-transfers-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-    writeFileSync(
-      file,
-      JSON.stringify({ userId: args.userId, changedTransactionIds: report.changedTransactionIds, classifiedTransactionIds }, null, 2),
-    );
-    console.log(`\nMotivos preenchidos em linhas antigas: ${classifiedTransactionIds.length}`);
-    console.log(`Arquivo para desfazer: ${file}`);
+    const result = await runApply(args.userId, {
+      detect: (id) => transferDetectionService.detectForUser(id, { apply: true }),
+      classify: classifyLegacyReasons,
+      writeFile: (file, data) => writeFileSync(file, data),
+      now: () => new Date(),
+    });
+    console.log(formatReport(result.report));
+    console.log(`\nArquivo para desfazer: ${result.file}`);
+    if (result.classifyError) {
+      console.error(`Falha ao classificar motivos antigos: ${result.classifyError.message}`);
+      console.error(`A detecção já foi gravada; para desfazer use --undo ${result.file}`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`Motivos preenchidos em linhas antigas: ${result.legacyLabeledTransactionIds.length} (o --undo não os reverte)`);
   } else {
+    const report = await transferDetectionService.detectForUser(args.userId, { apply: false });
+    console.log(formatReport(report));
     console.log('\nNada foi gravado. Use --apply para gravar.');
   }
 }

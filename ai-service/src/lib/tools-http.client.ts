@@ -14,7 +14,7 @@ export class ToolHttpError extends Error {
 }
 
 /**
- * Cliente das ferramentas de consulta (`/internal/ai-tools/*`) do core-finance e do wealth.
+ * Cliente das ferramentas de consulta (`/internal/ai-tools/*`) do core-finance-service.
  * Autentica com JWT interno Ed25519 de curta duracao; o `userId` e o `scope` seguem no corpo,
  * ja validados pelo orquestrador, e o servico de dados os revalida (`resolveDataScope`).
  */
@@ -49,5 +49,3 @@ export class ToolsHttpClient {
 
 export const financeToolsClient = new ToolsHttpClient(env.CORE_FINANCE_SERVICE_URL, 'core-finance-service');
 
-/** `null` quando WEALTH_SERVICE_URL nao esta configurada: as ferramentas de patrimonio ficam de fora. */
-export const wealthToolsClient = env.WEALTH_SERVICE_URL ? new ToolsHttpClient(env.WEALTH_SERVICE_URL, 'wealth-service') : null;

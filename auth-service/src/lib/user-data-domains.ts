@@ -20,7 +20,6 @@ export function defaultUserDataDomains(): UserDataDomain[] {
   return [
     { name: 'core-finance-service', baseUrl: env.CORE_FINANCE_SERVICE_URL, kind: 'by-user' },
     { name: 'billing-service', baseUrl: env.BILLING_SERVICE_URL, kind: 'by-user' },
-    { name: 'wealth-service', baseUrl: env.WEALTH_SERVICE_URL, kind: 'by-user' },
     { name: 'ai-service', baseUrl: env.AI_SERVICE_URL, kind: 'by-user' },
     { name: 'notification-service', baseUrl: env.NOTIFICATION_SERVICE_URL, kind: 'by-recipient' },
   ];

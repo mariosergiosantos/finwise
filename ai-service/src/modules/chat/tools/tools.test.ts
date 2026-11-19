@@ -95,34 +95,30 @@ describe('catálogo de ferramentas', () => {
 
   it('o plano e o ambiente filtram as ferramentas oferecidas', () => {
     const base = new Set(['ai_chat']);
-    const names = (features: Set<string>, wealthConfigured: boolean) => buildToolsFor({ features, wealthConfigured }).map((tool) => tool.name);
+    const names = (features: Set<string>) => buildToolsFor({ features }).map((tool) => tool.name);
 
-    expect(names(base, true)).not.toContain('get_investments');
-    expect(names(base, true)).toContain('aggregate_transactions');
-    expect(names(new Set(['ai_chat', 'wealth_management']), true)).toEqual(expect.arrayContaining(['get_investments', 'get_financings']));
-    // wealth-service não configurado: nunca oferece, mesmo com o plano
-    expect(names(new Set(['wealth_management']), false)).not.toContain('get_investments');
+    expect(names(base)).not.toContain('get_investments');
+    expect(names(base)).toContain('aggregate_transactions');
+    expect(names(new Set(['ai_chat', 'wealth_management']))).toEqual(expect.arrayContaining(['get_investments', 'get_financings']));
   });
 });
 
 describe('ToolExecutor', () => {
   const userId = '11111111-1111-4111-8111-111111111111';
   const finance = { post: jest.fn() };
-  const wealth = { post: jest.fn() };
 
-  const makeExecutor = (over: { wealth?: unknown; maxResultBytes?: number; features?: string[] } = {}) =>
+  const makeExecutor = (over: { maxResultBytes?: number; features?: string[] } = {}) =>
     new ToolExecutor({
       userId,
       scope: 'family',
-      tools: buildToolsFor({ features: new Set(over.features ?? ['wealth_management']), wealthConfigured: true }),
-      clients: { finance: finance as unknown as ToolsHttpClient, wealth: (over.wealth === undefined ? wealth : over.wealth) as ToolsHttpClient | null },
+      tools: buildToolsFor({ features: new Set(over.features ?? ['wealth_management']) }),
+      clients: { finance: finance as unknown as ToolsHttpClient },
       maxResultBytes: over.maxResultBytes ?? 6000,
     });
 
   beforeEach(() => {
     jest.resetAllMocks();
     finance.post.mockResolvedValue({ totals: { expenses: 10 } });
-    wealth.post.mockResolvedValue({ totals: { invested: 5 } });
   });
 
   it('injeta userId e scope reais e devolve o resultado como JSON', async () => {
@@ -142,10 +138,9 @@ describe('ToolExecutor', () => {
     expect(executor.trace).toEqual([expect.objectContaining({ tool: 'aggregate_transactions', ok: true, args: { groupBy: 'category', category: 'Mercado' } })]);
   });
 
-  it('roteia ferramentas de patrimônio para o wealth-service', async () => {
+  it('roteia as ferramentas de patrimônio para o core-finance-service', async () => {
     await makeExecutor().execute({ id: 'c1', name: 'get_investments', args: {} });
-    expect(wealth.post).toHaveBeenCalledWith('/internal/ai-tools/investments', { groupBy: 'type', userId, scope: 'family' });
-    expect(finance.post).not.toHaveBeenCalled();
+    expect(finance.post).toHaveBeenCalledWith('/internal/ai-tools/investments', { groupBy: 'type', userId, scope: 'family' });
   });
 
   it('recusa ferramenta fora da lista permitida, sem chamar nenhum serviço', async () => {
@@ -157,7 +152,6 @@ describe('ToolExecutor', () => {
     expect(JSON.parse(result.content).error).toContain('não disponível');
     expect((await executor.execute({ id: 'c2', name: 'drop_table', args: {} })).isError).toBe(true);
     expect(finance.post).not.toHaveBeenCalled();
-    expect(wealth.post).not.toHaveBeenCalled();
     expect(executor.trace.every((entry) => !entry.ok)).toBe(true);
   });
 
@@ -210,11 +204,6 @@ describe('ToolExecutor', () => {
     // erros não ficam em cache: a mesma chamada tenta de novo e funciona
     expect((await executor.execute({ id: 'c4', name: 'get_accounts', args: {} })).isError).toBe(false);
     expect(finance.post).toHaveBeenCalledTimes(4);
-  });
-
-  it('wealth-service ausente: a ferramenta responde que não está disponível', async () => {
-    const result = await makeExecutor({ wealth: null }).execute({ id: 'c1', name: 'get_financings', args: {} });
-    expect(JSON.parse(result.content).error).toContain('não está disponível');
   });
 
   it('reduz resultados grandes ao orçamento de bytes', async () => {

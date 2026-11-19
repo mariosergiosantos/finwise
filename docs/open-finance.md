@@ -14,7 +14,7 @@ finwise-hub ── POST /open-finance/connect-token ──> core ──> Pluggy
      └─ widget (pluggy-connect-sdk, iframe connect.pluggy.ai) ──> Pluggy
 Pluggy ── webhook ──> gateway ──> core: valida segredo, grava inbox, responde 200
                                     └─ worker lê a API e grava no core
-                                          └─ POST /internal/open-finance/positions ──> wealth
+                                          └─ posições (investimentos e financiamentos) gravadas no core
 ```
 
 - O código vive em `core-finance-service/src/modules/open-finance/`. O core é dono da conexão.
@@ -78,7 +78,7 @@ worker: item ainda UPDATING/LOGIN_IN_PROGRESS? falha e o backoff reagenda : rel�
    PLUGGY_CLIENT_ID=<client-id>
    PLUGGY_CLIENT_SECRET=<client-secret>
    PLUGGY_WEBHOOK_SECRET=<min-32-chars>
-   WEALTH_SERVICE_URL=http://wealth-service:3005
+   WEALTH_POSITIONS_MODE=local   # posições no próprio core; `remote` (padrão) só até o cutover do wealth-service
    ```
 
 3. Suba a stack em container (`./scripts/start-stack.sh --build`): `npm run dev` não passa pelo
@@ -115,8 +115,7 @@ Gratuito, até 5 conexões do mesmo titular e sem uso comercial. Conecte os banc
 - [x] LGPD completa: export federado e purge de 30 dias (ondas 4 e 6). As conexões são revogadas no
       `DELETE /me` e os dados locais saem no purge definitivo.
 - [ ] `PAYMENTS_ENABLED` ligado, com I3, I4 e I5 resolvidos.
-- [ ] Definir `OPEN_FINANCE_ENABLED` e as credenciais no host, com `INTERNAL_JWT_PUBLIC_KEYS`
-      contendo a chave do core-finance-service no wealth-service.
+- [ ] Definir `OPEN_FINANCE_ENABLED` e as credenciais no host.
 
 ## Conciliação com a fatura em arquivo
 

@@ -1,7 +1,7 @@
 import http from 'node:http';
 
 /**
- * Faz o papel de core-finance, wealth, ai e notification (o billing e o WireMock): servidores HTTP
+ * Faz o papel de core-finance, ai e notification (o billing e o WireMock): servidores HTTP
  * de verdade nas portas que o .env.integration aponta, para o auth-service chamar como chamaria os
  * originais. Cada um guarda o que recebeu e pode ser "derrubado" para simular falha.
  */
@@ -16,7 +16,6 @@ export type Downstream = {
 
 const SERVICES: Array<{ name: string; envVar: string }> = [
   { name: 'core-finance-service', envVar: 'CORE_FINANCE_SERVICE_URL' },
-  { name: 'wealth-service', envVar: 'WEALTH_SERVICE_URL' },
   { name: 'ai-service', envVar: 'AI_SERVICE_URL' },
   { name: 'notification-service', envVar: 'NOTIFICATION_SERVICE_URL' },
 ];

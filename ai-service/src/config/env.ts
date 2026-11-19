@@ -42,9 +42,6 @@ const envSchema = z
     AUTH_SERVICE_URL: z.url(),
     BILLING_SERVICE_URL: z.url(),
     CORE_FINANCE_SERVICE_URL: z.url(),
-    // Chat com os dados: o wealth-service e opcional. Sem ele as ferramentas de investimentos e
-    // financiamentos simplesmente nao sao oferecidas a IA (o resto do chat segue funcionando).
-    WEALTH_SERVICE_URL: optionalUrl,
     // Ordem de tentativa dos provedores de IA (o primeiro que responder vence).
     // Mantenha `lmstudio` por ultimo para ele servir de fallback local.
     AI_PROVIDERS: z.string().min(1).default('gemini,lmstudio'),

@@ -29,23 +29,18 @@ import { chartTheme, formatAxisValue } from "@/lib/chart-theme";
 import { cn } from "@/lib/utils";
 import { MonthNavigator } from "@/components/data/MonthNavigator";
 import { compareWithPrevious, currentPeriod, isSamePeriod, periodLabel, previousPeriod, type MonthPeriod } from "@/lib/period";
+import { insightSavings, insightTargetLink, sortInsights, type Insight, type InsightType } from "@/lib/insights";
 
-interface Insight {
-  id: string;
-  type: 'saving' | 'alert' | 'general';
-  title: string;
-  description: string;
-  savingsAmount: number;
-}
 
 const WEALTH_LOCKED_TEXT = "Disponível nos planos pagos";
 // Orçamentos exibidos no painel: os mais próximos do limite. O restante fica em /budgets.
 const BUDGETS_ON_DASHBOARD = 4;
 
-const INSIGHT_LABEL: Record<Insight["type"], { text: string; variant: "positive" | "warning" | "neutral" }> = {
+const INSIGHT_LABEL: Record<InsightType, { text: string; variant: "positive" | "warning" | "neutral" }> = {
   saving: { text: "Economia", variant: "positive" },
   alert: { text: "Atenção", variant: "warning" },
-  general: { text: "Dica", variant: "neutral" },
+  tip: { text: "Dica", variant: "neutral" },
+  achievement: { text: "Conquista", variant: "positive" },
 };
 
 const INCOME_COLOR = chartTheme.series[0];
@@ -78,17 +73,34 @@ function BudgetProgressItem({ category, limit, spent }: { category: string; limi
 
 function InsightItem({ insight }: { insight: Insight }) {
   const formatCurrency = useFormatCurrency();
-  const label = INSIGHT_LABEL[insight.type] ?? INSIGHT_LABEL.general;
+  // Tipo fora do contrato (linhas antigas gravadas como "general") cai em "Dica".
+  const label = Object.prototype.hasOwnProperty.call(INSIGHT_LABEL, insight.type) ? INSIGHT_LABEL[insight.type] : INSIGHT_LABEL.tip;
+  const savings = insightSavings(insight.savingsAmount);
+  const link = insightTargetLink(insight.target);
 
   return (
-    <li className="py-4 first:pt-0 last:pb-0">
+    <li className="min-w-0 py-4 first:pt-0 last:pb-0">
       <Badge variant={label.variant}>{label.text}</Badge>
-      <p className="mt-2 text-sm font-medium text-foreground">{insight.title}</p>
-      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{insight.description}</p>
-      {insight.savingsAmount > 0 && (
-        <p className="mt-2 text-xs font-medium text-positive">
-          Economia: {formatCurrency(insight.savingsAmount)}/ano
+      <p className="mt-2 break-words text-sm font-medium text-foreground">{insight.title}</p>
+      <p className="mt-1 break-words text-sm leading-relaxed text-muted-foreground">{insight.description}</p>
+      {insight.action && (
+        <p className="mt-3 break-words rounded-md bg-muted px-3 py-2 text-sm leading-relaxed text-foreground">
+          <span className="font-medium">O que fazer:</span> {insight.action}
         </p>
+      )}
+      {(savings > 0 || link) && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          {savings > 0 && (
+            <p className="text-xs font-medium text-positive">
+              Economia: {formatCurrency(savings)}/ano
+            </p>
+          )}
+          {link && (
+            <Link to={link.to} className="text-xs font-medium text-primary hover:underline">
+              {link.label}
+            </Link>
+          )}
+        </div>
       )}
     </li>
   );
@@ -136,9 +148,11 @@ export default function Dashboard() {
   const previous = previousPeriod(period);
   const { data: dashData, isLoading: dashLoading } = useDashboardData(period);
   const { data: budgetsData, isLoading: budgetsLoading } = useBudgets(period.month, period.year);
-  const { data: spending } = useBudgetSpending(period.month, period.year);
+  const { data: spendingData } = useBudgetSpending(period.month, period.year);
+  const spending = spendingData as Record<string, number> | undefined;
   const { data: investmentsSummary, isLoading: invLoading, error: invError } = useInvestmentsSummary();
-  const { data: financingsSummary, isLoading: finLoading, error: finError } = useFinancingsSummary();
+  const { data: financingsData, isLoading: finLoading, error: finError } = useFinancingsSummary();
+  const financingsSummary = financingsData as { totalDebt?: number; totalMonthlyPayment?: number } | undefined;
   const { data: accountsSummary, isLoading: accountsLoading } = useAccountsSummary();
   const { data: goalsSummary, isLoading: goalsLoading } = useGoalsSummary();
 
@@ -181,7 +195,8 @@ export default function Dashboard() {
   const { data: dbInsights, isLoading: insightsLoading } = useAIInsights();
   const generateInsights = useGenerateAIInsights();
 
-  const currentInsights = dbInsights ?? [];
+  // O ai-service já ordena, mas a tela não depende disso: prioridade primeiro, sem prioridade no fim.
+  const currentInsights = sortInsights((dbInsights ?? []) as Insight[]);
   // Insights de IA são pagos (402 no ai-service). Sem este aviso o botão "Gerar agora"
   // falhava em silêncio no plano gratuito.
   const insightsLocked = !hasPlanFeature(user, "ai_categorization");
@@ -454,7 +469,7 @@ export default function Dashboard() {
                   />
                 ) : (
                   <ul className="divide-y">
-                    {currentInsights.map((insight: Insight) => (
+                    {currentInsights.map((insight) => (
                       <InsightItem key={insight.id} insight={insight} />
                     ))}
                   </ul>

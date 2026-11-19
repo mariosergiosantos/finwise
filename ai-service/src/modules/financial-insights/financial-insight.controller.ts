@@ -1,7 +1,12 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { enforceAiConsent } from '../../lib/ai-consent';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
-import { coreFinanceServiceClient } from '../../lib/core-finance-service.client';
+import {
+  coreFinanceServiceClient,
+  InvalidInsightsContextError,
+  parseInsightsContext,
+  type InsightsContext,
+} from '../../lib/core-finance-service.client';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { InvalidAiResponseError } from './financial-insight.errors';
 import {
@@ -23,7 +28,19 @@ export async function generateFinancialInsightsHandler(
     return reply.status(400).send({ message: 'Validation Error', errors: parsed.error.issues });
   }
 
-  const { userId, context } = parsed.data;
+  const { userId } = parsed.data;
+  // Mesmo parse tolerante do cliente do core: sinal malformado sai, contexto antigo segue valendo.
+  let context: InsightsContext;
+  try {
+    ({ context } = parseInsightsContext(parsed.data.context));
+  } catch {
+    // parseInsightsContext só lança InvalidInsightsContextError.
+    return reply.status(400).send({
+      message: 'Validation Error',
+      errors: [{ path: ['context'], message: 'Contexto de insights inválido' }],
+    });
+  }
+
   if (!(await enforceAiConsent(request, reply, userId))) {
     return reply;
   }
@@ -81,12 +98,17 @@ export async function generateInsightsForUserHandler(request: FastifyRequest, re
 
   try {
     const context = await coreFinanceServiceClient.getAnalyticsContext(userId);
-    const insights = await financialInsightsService.generate(userId, context as unknown as Record<string, unknown>);
+    const insights = await financialInsightsService.generate(userId, context);
     return reply.status(200).send(insights);
   } catch (err) {
     if (err instanceof InvalidAiResponseError) {
       request.log.warn({ err, userId }, 'AI returned an invalid insights response');
       return reply.status(502).send({ message: err.message });
+    }
+    // Contexto do core inválido ou do formato antigo: nada foi apagado; 502, não 500.
+    if (err instanceof InvalidInsightsContextError) {
+      request.log.warn({ err, userId }, 'core-finance returned an invalid insights context');
+      return reply.status(502).send({ message: 'Não foi possível gerar os insights agora. Tente novamente.' });
     }
     request.log.error({ err, userId }, 'Failed to generate AI insights');
     return reply.status(500).send({ message: 'Erro ao gerar insights financeiros.' });

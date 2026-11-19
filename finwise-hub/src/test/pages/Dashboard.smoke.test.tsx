@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { useDashboardData } from "@/hooks/useDashboard";
@@ -340,5 +340,76 @@ describe("Dashboard page — smoke tests", () => {
 
     expect(screen.queryByText("Disponível nos planos pagos")).not.toBeInTheDocument();
     expect(screen.getByText("Saldo + Invest - Dívidas")).toBeInTheDocument();
+  });
+});
+
+describe("Dashboard — card de Insights", () => {
+  const renderDashboard = () => render(<MemoryRouter><Dashboard /></MemoryRouter>);
+  const insightItem = (title: string) => screen.getByText(title).closest("li") as HTMLElement;
+
+  it("mostra a ação, a etiqueta de conquista e o link para a tela do insight", () => {
+    vi.mocked(useAIInsights).mockReturnValue(q([
+      {
+        id: "i1", type: "achievement", title: "Meta de reserva batida", description: "Você completou a reserva.",
+        savingsAmount: "0", action: "Defina a próxima meta de investimento.", priority: 1, signalKind: "goal_reached",
+        target: "goals", createdAt: "2026-11-18T10:00:00.000Z",
+      },
+    ]));
+    renderDashboard();
+
+    expect(screen.getByText("Conquista")).toBeInTheDocument();
+    expect(screen.getByText("Meta de reserva batida")).toBeInTheDocument();
+    expect(screen.getByText("O que fazer:")).toBeInTheDocument();
+    expect(screen.getByText("Defina a próxima meta de investimento.")).toBeInTheDocument();
+    expect(within(insightItem("Meta de reserva batida")).getByRole("link", { name: "Ver metas" })).toHaveAttribute("href", "/goals");
+    expect(screen.queryByText(/Economia:/)).not.toBeInTheDocument();
+  });
+
+  it("linha antiga, sem os campos novos, aparece como antes", () => {
+    vi.mocked(useAIInsights).mockReturnValue(q([
+      { id: "old", type: "saving", title: "Economize", description: "Reduza gastos", savingsAmount: 200 },
+    ]));
+    renderDashboard();
+
+    expect(screen.getByText("Economia")).toBeInTheDocument();
+    expect(screen.getByText("Economize")).toBeInTheDocument();
+    expect(screen.getByText("Reduza gastos")).toBeInTheDocument();
+    expect(screen.getByText(/Economia: R\$\s*200,00\/ano/)).toBeInTheDocument();
+    expect(screen.queryByText("O que fazer:")).not.toBeInTheDocument();
+    expect(within(insightItem("Economize")).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("target desconhecido não vira link, e tipo desconhecido cai em Dica", () => {
+    vi.mocked(useAIInsights).mockReturnValue(q([
+      { id: "x", type: "general", title: "Revise a assinatura", description: "Desc", savingsAmount: null, action: null, priority: null, signalKind: null, target: "settings" },
+    ]));
+    renderDashboard();
+
+    expect(screen.getByText("Dica")).toBeInTheDocument();
+    expect(within(insightItem("Revise a assinatura")).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("savingsAmount em string (Decimal) mostra o valor por ano", () => {
+    vi.mocked(useAIInsights).mockReturnValue(q([
+      { id: "s", type: "saving", title: "Corte o streaming duplicado", description: "Desc", savingsAmount: "1200.00", target: "transactions", priority: 2 },
+    ]));
+    renderDashboard();
+
+    expect(screen.getByText(/Economia: R\$\s*1\.200,00\/ano/)).toBeInTheDocument();
+    expect(within(insightItem("Corte o streaming duplicado")).getByRole("link", { name: "Ver transações" })).toHaveAttribute("href", "/transactions");
+  });
+
+  it("ordena por priority, com os sem priority no fim", () => {
+    vi.mocked(useAIInsights).mockReturnValue(q([
+      { id: "a", type: "tip", title: "Sem prioridade", description: "d", savingsAmount: 0 },
+      { id: "b", type: "alert", title: "Prioridade 3", description: "d", savingsAmount: 0, priority: 3 },
+      { id: "c", type: "alert", title: "Prioridade 1", description: "d", savingsAmount: 0, priority: 1, target: "budgets" },
+    ]));
+    renderDashboard();
+
+    const items = within(insightItem("Sem prioridade").closest("ul") as HTMLElement).getAllByRole("listitem");
+    expect(items.map(li => li.querySelector("p")?.textContent)).toEqual(["Prioridade 1", "Prioridade 3", "Sem prioridade"]);
+    expect(screen.getAllByText("Atenção")).toHaveLength(2);
+    expect(within(insightItem("Prioridade 1")).getByRole("link", { name: "Ver orçamentos" })).toHaveAttribute("href", "/budgets");
   });
 });

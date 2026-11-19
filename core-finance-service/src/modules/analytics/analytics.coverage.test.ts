@@ -107,6 +107,26 @@ describe('getSaaSHunter', () => {
     txFindMany.mockResolvedValue([]);
     expect(await service.getSaaSHunter('user-1')).toEqual([]);
   });
+
+  // Parcela não é assinatura: "SAMSUNG 07/21", "08/21"... viravam a mesma "assinatura" mensal
+  // (os dígitos somem na normalização) e inflavam o total de assinaturas dos insights.
+  it('ignora parcelas: busca só sem parcelamento e até hoje, e descarta descrição com N/M', async () => {
+    txFindMany.mockResolvedValue([
+      { id: '1', description: 'SAMSUNG NO ITAU   07/21', amount: '204.80', transactionDate: new Date('2026-01-01') },
+      { id: '2', description: 'SAMSUNG NO ITAU   08/21', amount: '204.80', transactionDate: new Date('2026-01-31') },
+      { id: '3', description: 'PARC*AMAZON 1/3', amount: '100', transactionDate: new Date('2026-01-01') },
+      { id: '4', description: 'PARC*AMAZON 2/3', amount: '100', transactionDate: new Date('2026-01-31') },
+      { id: '5', description: 'NETFLIX', amount: '39.90', transactionDate: new Date('2026-01-01') },
+      { id: '6', description: 'NETFLIX', amount: '39.90', transactionDate: new Date('2026-01-31') },
+    ]);
+
+    const result = await service.getSaaSHunter('user-1');
+
+    expect(result.map((s) => s.name)).toEqual(['NETFLIX']);
+    const where = txFindMany.mock.calls[0][0].where;
+    expect(where.AND).toEqual([{ OR: [{ installmentsTotal: null }, { installmentsTotal: { lte: 1 } }] }]);
+    expect(where.transactionDate.lte).toBeInstanceOf(Date);
+  });
 });
 
 describe('getBudgetVariance', () => {

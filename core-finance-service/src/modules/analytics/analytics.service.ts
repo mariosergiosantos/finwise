@@ -10,6 +10,8 @@ import { findFutureContributions } from './future-contributions';
 import { bucketOf, buildIncomeBuckets, percentOf, type BucketKey } from './income-buckets';
 
 const SAAS_HUNTER_TRANSACTION_LIMIT = 1000;
+/** "07/21", "1/3": marca de parcela na descricao do extrato. */
+const INSTALLMENT_MARKER = /\b\d{1,2}\s*\/\s*\d{1,2}\b/;
 /** Meses anteriores usados como base no bloco "O que mudou" da tela de Analise. */
 const COMPARISON_MONTHS = 3;
 const TOP_CATEGORY_CHANGES = 6;
@@ -20,15 +22,6 @@ const round1 = (value: number) => Math.round(value * 10) / 10;
 @Logged('Analytics')
 export class AnalyticsService {
   private logger!: ContextualLogger;
-
-  private sanitizePromptText(text: string): string {
-    return text
-      .replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, '[CPF]')
-      .replace(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g, '[CNPJ]')
-      .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[EMAIL]')
-      .replace(/\b\d{10,}\b/g, '[NUM_CONTA]')
-      .trim();
-  }
 
   /**
    * Na visao familiar varios membros podem orcar a mesma categoria: soma os limites.
@@ -115,16 +108,22 @@ export class AnalyticsService {
   }
 
   async getSaaSHunter(userIdOrScope: string | DataScope) {
-    const ninetyDaysAgo = new Date();
+    const now = new Date();
+    const ninetyDaysAgo = new Date(now);
     ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
 
+    // Parcela nao e assinatura: as parcelas de uma compra tem o mesmo valor todo mes e, sem os
+    // digitos da descricao, viravam uma "assinatura". Fora tambem as parcelas futuras ja lancadas.
     const transactions = await prisma.transaction.findMany({
       where: {
         ...transactionScopeWhere(asScope(userIdOrScope)),
         ...COUNTED_IN_TOTALS,
         type: 'expense',
+        // AND, nao OR solto: o escopo (transactionScopeWhere) ja usa a chave OR no topo.
+        AND: [{ OR: [{ installmentsTotal: null }, { installmentsTotal: { lte: 1 } }] }],
         transactionDate: {
           gte: ninetyDaysAgo,
+          lte: now,
         },
       },
       select: { id: true, description: true, amount: true, transactionDate: true },
@@ -136,6 +135,8 @@ export class AnalyticsService {
 
     for (const transaction of transactions ?? []) {
       const rawDescription = transaction.description || '';
+      // Importacao sem os campos de parcela: o "07/21" da descricao denuncia a parcela.
+      if (INSTALLMENT_MARKER.test(rawDescription)) continue;
       const normalizedDescription = rawDescription.replace(/[^a-zA-Z\s]/g, '').trim().toUpperCase();
       if (!normalizedDescription) continue;
 
@@ -297,44 +298,6 @@ export class AnalyticsService {
     }
 
     return results;
-  }
-
-  async buildInsightsContext(userId: string) {
-    const month = new Date().getMonth() + 1;
-    const year = new Date().getFullYear();
-
-    const [rule503020, saas, variance, rawTransactions] = await Promise.all([
-      this.getRule503020(userId, month, year),
-      this.getSaaSHunter(userId),
-      this.getBudgetVariance(userId, month, year),
-      prisma.transaction.findMany({
-        where: { userId, ...COUNTED_IN_TOTALS },
-        select: {
-          description: true,
-          amount: true,
-          type: true,
-          transactionDate: true,
-          category: { select: { name: true } },
-        },
-        orderBy: { transactionDate: 'desc' },
-        take: 70,
-      }),
-    ]);
-
-    const transactions = rawTransactions.map((transaction) => ({
-      description: this.sanitizePromptText(transaction.description),
-      amount: Number(transaction.amount),
-      type: transaction.type,
-      category: transaction.category?.name ?? 'Outros',
-      transactionDate: transaction.transactionDate,
-    }));
-
-    return {
-      summary: rule503020,
-      subscriptions: saas,
-      budgets_variance: variance,
-      recent_transactions: transactions,
-    };
   }
 
   /**

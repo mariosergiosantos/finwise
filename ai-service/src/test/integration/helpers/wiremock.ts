@@ -22,6 +22,42 @@ async function postMapping(baseUrl: string, mapping: unknown): Promise<void> {
   }
 }
 
+/** Trecho presente nos dois prompts de insights (papel do modelo). */
+export const INSIGHTS_PROMPT_MARKER = 'consultor financeiro brasileiro';
+
+/** Contexto de insights devolvido pelo core-finance stubado (formato novo, com sinais). */
+export const INSIGHTS_CONTEXT_STUB = {
+  period: {
+    today: '2026-11-18',
+    dayOfMonth: 18,
+    daysInMonth: 30,
+    focus: 'current_month',
+    label: 'novembro de 2026 (dia 18 de 30)',
+    from: '2026-11-01',
+    to: '2026-11-30',
+  },
+  summary: {
+    income: 8000,
+    expenses: 5200.5,
+    net: 2799.5,
+    savingsRatePercent: 35,
+    projectedMonthExpenses: 8600,
+    avgMonthlyExpenses: 7900,
+    monthsOfHistory: 6,
+    transactionCount: 84,
+  },
+  signals: [
+    {
+      id: 'budget_over:Delivery',
+      kind: 'budget_over',
+      severity: 'high',
+      facts: { category: 'Delivery', spent: 812.4, spentLabel: 'R$ 812,40', limit: 600, limitLabel: 'R$ 600,00' },
+      estimatedMonthlySavings: 212.4,
+      target: 'budgets',
+    },
+  ],
+};
+
 /** Path do provedor de IA local (LM Studio, API compativel com OpenAI). */
 const AI_CHAT_COMPLETIONS_PATH = '/v1/chat/completions';
 
@@ -102,24 +138,41 @@ export async function registerAiServiceStubs(baseUrl: string): Promise<void> {
     },
   });
 
-  // core-finance — contexto de analytics
+  // core-finance — contexto de analytics com sinais pré-calculados (contrato 1 do plano
+  // docs/superpowers/plans/2026-11-18-insights-mais-valor.md)
   await postMapping(baseUrl, {
     request: { method: 'GET', urlPath: '/internal/sync/analytics-context' },
     response: {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
-      jsonBody: { summary: {}, subscriptions: [], budgets_variance: [], recent_transactions: [] },
+      jsonBody: INSIGHTS_CONTEXT_STUB,
     },
   });
 
-  // IA — insights financeiros
+  // IA — insights financeiros. Casa com os dois prompts (com sinais e de primeiros passos).
+  // O item com signalId só sobrevive quando o sinal existe no contexto; o de signalId null
+  // (dica geral) sempre sobrevive, então todo contexto gera ao menos 1 insight.
   await postMapping(
     baseUrl,
     aiGenerateMapping(
-      'Financas Pessoais',
+      INSIGHTS_PROMPT_MARKER,
       JSON.stringify([
-        { title: 'Reduza delivery', description: 'Gastos com delivery altos neste mes.', savingsAmount: 120, type: 'saving' },
-        { title: 'Reserva em dia', description: 'Mantenha aportes mensais.', savingsAmount: 0, type: 'tip' },
+        {
+          signalId: INSIGHTS_CONTEXT_STUB.signals[0].id,
+          title: 'Delivery passou do orçamento',
+          description: 'Você gastou R$ 812,40 em Delivery, acima do limite de R$ 600,00.',
+          action: 'Revise os pedidos de Delivery desta semana.',
+          type: 'alert',
+          priority: 1,
+        },
+        {
+          signalId: null,
+          title: 'Reserva em dia',
+          description: 'Mantenha aportes mensais.',
+          action: 'Crie uma meta de reserva de emergência.',
+          type: 'tip',
+          priority: 3,
+        },
       ]),
     ),
   );
@@ -171,6 +224,26 @@ export async function stubBillingFeaturesForUser(
         features: featureKeys.map((featureKey) => ({ featureKey, limit: null })),
         generatedAt: new Date().toISOString(),
       },
+    },
+  });
+}
+
+/**
+ * Contexto de insights no formato do core antigo (sem period e sem signals) só para `userId`.
+ * Prioridade 1 vence o stub genérico do contexto novo.
+ */
+export async function stubLegacyInsightsContextForUser(baseUrl: string, userId: string): Promise<void> {
+  await postMapping(baseUrl, {
+    priority: 1,
+    request: {
+      method: 'GET',
+      urlPath: '/internal/sync/analytics-context',
+      queryParameters: { userId: { equalTo: userId } },
+    },
+    response: {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+      jsonBody: { summary: {}, subscriptions: [], budgets_variance: [], recent_transactions: [] },
     },
   });
 }

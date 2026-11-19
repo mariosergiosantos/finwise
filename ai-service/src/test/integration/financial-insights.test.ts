@@ -4,18 +4,28 @@ import type { PrismaClient } from '@prisma/client';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
 import { internalServiceHeader, bearerHeader, TEST_USER_ID } from './helpers/auth';
 import {
+  INSIGHTS_CONTEXT_STUB,
   aiProviderStubBaseUrl,
   stubAiInsightsResponse,
   stubBillingFailureForUser,
   stubBillingFeaturesForUser,
   stubConsentFailureForUser,
   stubConsentForUser,
+  stubLegacyInsightsContextForUser,
 } from './helpers/wiremock';
 
 // Todos os serviços externos apontam para o mesmo WireMock (.env.integration).
 const BILLING = process.env.BILLING_SERVICE_URL!;
 const AI = aiProviderStubBaseUrl();
 const AUTH = process.env.AUTH_SERVICE_URL!;
+
+/**
+ * Contexto sem sinais com o marcador no rótulo do período: o rótulo vai para o prompt (que é
+ * o que o WireMock casa), e sem sinais o prompt é o de primeiros passos.
+ */
+function markerContext(marker: string) {
+  return { period: { label: marker, focus: 'last_closed_month' }, signals: [] };
+}
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -46,7 +56,7 @@ describe('Jornada: insights financeiros internos (service token, IA stubada)', (
       method: 'POST',
       url: '/internal/financial-insights',
       headers: internalServiceHeader(),
-      payload: { userId: TEST_USER_ID, context: { summary: { totalIncome: 5000 } } },
+      payload: { userId: TEST_USER_ID, context: INSIGHTS_CONTEXT_STUB },
     });
     expect(gen.statusCode).toBe(200);
     expect(gen.json().insights.length).toBeGreaterThanOrEqual(1);
@@ -81,8 +91,21 @@ describe('Jornada: insights públicos do usuário (JWT)', () => {
       headers: bearerHeader(app),
     });
     expect(res.statusCode).toBe(200);
-    expect(Array.isArray(res.json())).toBe(true);
-    expect(res.json().length).toBeGreaterThanOrEqual(1);
+    // O stub do core manda 1 sinal; a IA stubada devolve 1 item desse sinal e 1 dica geral.
+    const insights = res.json();
+    expect(insights).toHaveLength(2);
+    expect(insights[0]).toMatchObject({
+      title: 'Delivery passou do orçamento',
+      type: 'alert',
+      priority: 1,
+      action: 'Revise os pedidos de Delivery desta semana.',
+      signalKind: 'budget_over',
+      target: INSIGHTS_CONTEXT_STUB.signals[0].target,
+    });
+    // Economia anual vem do sinal (estimatedMonthlySavings * 12), nunca do modelo.
+    expect(Number(insights[0].savingsAmount)).toBe(2548.8);
+    expect(insights[1]).toMatchObject({ title: 'Reserva em dia', priority: 3, signalKind: null, target: null });
+    expect(Number(insights[1].savingsAmount)).toBe(0);
   });
 
   it('lista insights do usuário autenticado via JWT', async () => {
@@ -97,6 +120,35 @@ describe('Jornada: insights públicos do usuário (JWT)', () => {
   it('bloqueia listagem pública sem JWT (401)', async () => {
     const res = await app.inject({ method: 'GET', url: '/ai-insights/' });
     expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('Jornada: contexto do core antigo não troca insights reais por dicas genéricas', () => {
+  it('rota pública responde 502 e preserva os insights já gravados', async () => {
+    const userId = randomUUID();
+    await stubBillingFeaturesForUser(BILLING, userId, ['ai_categorization']);
+    const first = await app.inject({ method: 'POST', url: '/ai-insights/generate', headers: bearerHeader(app, userId) });
+    expect(first.statusCode).toBe(200);
+    const before = await prisma.financialInsight.count({ where: { userId } });
+
+    await stubLegacyInsightsContextForUser(BILLING, userId);
+    const res = await app.inject({ method: 'POST', url: '/ai-insights/generate', headers: bearerHeader(app, userId) });
+
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toEqual({ message: 'Não foi possível gerar os insights agora. Tente novamente.' });
+    expect(await prisma.financialInsight.count({ where: { userId } })).toBe(before);
+  });
+
+  it('rota interna responde 400 sem chamar a IA', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/internal/financial-insights',
+      headers: internalServiceHeader(),
+      payload: { userId: TEST_USER_ID, context: { summary: {}, subscriptions: [], recent_transactions: [] } },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(await prisma.financialInsight.count({ where: { userId: TEST_USER_ID } })).toBe(0);
   });
 });
 
@@ -142,7 +194,7 @@ describe('Jornada: resposta da IA fora do contrato (bug 11)', () => {
       method: 'POST',
       url: '/internal/financial-insights',
       headers: internalServiceHeader(),
-      payload: { userId: TEST_USER_ID, context: { marker } },
+      payload: { userId: TEST_USER_ID, context: markerContext(marker) },
     });
 
     expect(res.statusCode).toBe(200);
@@ -157,7 +209,7 @@ describe('Jornada: resposta da IA fora do contrato (bug 11)', () => {
       method: 'POST',
       url: '/internal/financial-insights',
       headers: internalServiceHeader(),
-      payload: { userId: TEST_USER_ID, context: { marker } },
+      payload: { userId: TEST_USER_ID, context: markerContext(marker) },
     });
 
     expect(res.statusCode).toBe(502);
@@ -218,7 +270,7 @@ describe('Jornada: insights internos exigem userId e consentimento (bug 9)', () 
       method: 'POST',
       url: '/internal/financial-insights',
       headers: internalServiceHeader(),
-      payload: { userId, context: {} },
+      payload: { userId, context: markerContext(`consent-${userId}`) },
     });
 
     expect(res.statusCode).toBe(403);
@@ -236,13 +288,13 @@ describe('Jornada: GET /internal/financial-insights exige userId válido (bug 15
       method: 'POST',
       url: '/internal/financial-insights',
       headers: internalServiceHeader(),
-      payload: { userId: userA, context: { marker: `bug15-a-${userA}` } },
+      payload: { userId: userA, context: markerContext(`bug15-a-${userA}`) },
     });
     await app.inject({
       method: 'POST',
       url: '/internal/financial-insights',
       headers: internalServiceHeader(),
-      payload: { userId: userB, context: { marker: `bug15-b-${userB}` } },
+      payload: { userId: userB, context: markerContext(`bug15-b-${userB}`) },
     });
 
     const res = await app.inject({
@@ -262,13 +314,13 @@ describe('Jornada: GET /internal/financial-insights exige userId válido (bug 15
       method: 'POST',
       url: '/internal/financial-insights',
       headers: internalServiceHeader(),
-      payload: { userId: userA, context: { marker: `bug15-a-${userA}` } },
+      payload: { userId: userA, context: markerContext(`bug15-a-${userA}`) },
     });
     await app.inject({
       method: 'POST',
       url: '/internal/financial-insights',
       headers: internalServiceHeader(),
-      payload: { userId: userB, context: { marker: `bug15-b-${userB}` } },
+      payload: { userId: userB, context: markerContext(`bug15-b-${userB}`) },
     });
 
     const res = await app.inject({

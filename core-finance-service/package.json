@@ -14,6 +14,7 @@
     "test:coverage": "jest --coverage --forceExit",
     "test:integration": "bash scripts/test-integration-podman.sh",
     "test:integration:ci": "jest --config jest.integration.config.js --runInBand",
+    "backfill:categories": "tsx --env-file=.env scripts/backfill-categories.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

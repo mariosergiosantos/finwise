@@ -129,7 +129,7 @@ export async function registerAiServiceStubs(baseUrl: string): Promise<void> {
     baseUrl,
     aiGenerateMapping(
       // Abertura do prompt de categorizacao em blocos. Codigos conforme `sampleCategories`
-      // (helpers/auth.ts): 1 Alimentação -> 1.1 Restaurantes; 2 Outros -> 2.1 Outros/Não Classificado.
+      // (helpers/auth.ts): 1 Alimentação -> 1.1 Restaurantes; 2 Outros -> 2.1 Não Classificado.
       'classifica transacoes de extrato',
       JSON.stringify([{ i: 0, c: '1.1', conf: 0.9 }]),
     ),

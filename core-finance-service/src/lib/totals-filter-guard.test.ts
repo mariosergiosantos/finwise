@@ -7,13 +7,17 @@
  *
  * Limite da heuristica: e uma varredura de TEXTO, nao AST. Olha o corpo da chamada
  * `.transaction.(aggregate|groupBy|findMany|findFirst|count)(...)` e, se ele le dinheiro (`amount`,
- * `_sum`, `_avg`), exige `COUNTED_IN_TOTALS`/`excludedFromTotals` ali dentro OU a anotacao
- * `// totals-filter: nao-se-aplica (<motivo>)` nas 3 linhas anteriores. Uma consulta que monta o
- * `where` em outro lugar (variavel, funcao) nao e vista: nesse caso ANOTE, nao presuma.
+ * `_sum`, `_avg`), exige `COUNTED_IN_TOTALS` ou `excludedFromTotals: false` ali dentro, fora de comentario,
+ * OU a anotacao `// totals-filter: nao-se-aplica (<motivo>)` nas 3 linhas anteriores. Mencao no select,
+ * `excludedFromTotals: true` ou comentario nao contam.
+ *
+ * O que ela NAO ve (detalhes em totals-filter-scan.ts): SQL cru (`$queryRaw`), `findUnique`, `updateMany`,
+ * `deleteMany`, transacoes lidas por `include` de outro model, filtro depois das 25 primeiras linhas da
+ * chamada e `where` montado em outro lugar (variavel, funcao): nesses casos ANOTE, nao presuma.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { findUnfilteredTotalsQueries } from './totals-filter-scan';
+import { findUnfilteredTotalsQueries, scanTotalsQueries } from './totals-filter-scan';
 
 const SRC = path.resolve(__dirname, '..');
 
@@ -62,13 +66,46 @@ describe('guarda do filtro de totais', () => {
     expect(findUnfilteredTotalsQueries(src)).toEqual([expect.objectContaining({ line: 2 })]);
   });
 
+  it('mencionar excludedFromTotals so no select nao conta como filtro', () => {
+    const src = `await prisma.transaction.findMany({\n  where: { userId },\n  select: { amount: true, excludedFromTotals: true },\n});`;
+    expect(findUnfilteredTotalsQueries(src)).toEqual([expect.objectContaining({ line: 1 })]);
+  });
+
+  it('excludedFromTotals: true nao conta como filtro', () => {
+    const src = `await prisma.transaction.aggregate({ where: { userId, excludedFromTotals: true }, _sum: { amount: true } });`;
+    expect(findUnfilteredTotalsQueries(src)).toEqual([expect.objectContaining({ line: 1 })]);
+  });
+
+  it('filtro citado so num comentario dentro da chamada nao conta', () => {
+    const src = [
+      'await prisma.transaction.aggregate({',
+      '  // falta COUNTED_IN_TOTALS aqui (excludedFromTotals: false)',
+      '  where: { userId }, /* ...COUNTED_IN_TOTALS */',
+      '  _sum: { amount: true },',
+      '});',
+    ].join('\n');
+    expect(findUnfilteredTotalsQueries(src)).toEqual([expect.objectContaining({ line: 1 })]);
+  });
+
+  it('conta as chamadas vistas', () => {
+    const src = `await prisma.transaction.count({ where: { userId } });\nawait tx.transaction.findMany({ where: { userId, ...COUNTED_IN_TOTALS }, select: { amount: true } });`;
+    expect(scanTotalsQueries(src)).toEqual({ calls: 2, offenders: [] });
+  });
+
   it('toda consulta de soma em src/ usa o filtro ou esta anotada', () => {
     const offenders: string[] = [];
-    for (const file of listSources(SRC)) {
-      for (const o of findUnfilteredTotalsQueries(readFileSync(file, 'utf8'))) {
+    const files = listSources(SRC);
+    let calls = 0;
+    for (const file of files) {
+      const scan = scanTotalsQueries(readFileSync(file, 'utf8'));
+      calls += scan.calls;
+      for (const o of scan.offenders) {
         offenders.push(`${path.relative(SRC, file).split(path.sep).join('/')}:${o.line}  ${o.snippet}`);
       }
     }
+    // A varredura precisa ter visto o codigo de verdade: um caminho errado passaria sem olhar nada.
+    expect(files.length).toBeGreaterThan(50);
+    expect(calls).toBeGreaterThan(20);
     if (offenders.length > 0) {
       throw new Error(
         `Consultas em Transaction que leem dinheiro sem filtro de totais:\n${offenders.join('\n')}\n\n` +

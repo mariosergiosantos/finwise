@@ -65,8 +65,7 @@ export async function runApply(userId: string, deps: ApplyDeps): Promise<ApplyRe
   } catch (error) {
     // A deteccao ja foi gravada: sem o arquivo, os ids alterados so existem aqui. Imprime para nao perde-los.
     deps.printFallback(
-      `Não foi possível gravar o arquivo de desfazer (${file}). Guarde este conteúdo e salve-o num arquivo para usar com --undo:
-${content([])}`,
+      `Não foi possível gravar o arquivo de desfazer (${file}). Guarde este conteúdo e salve-o num arquivo para usar com --undo:\n${content([])}`,
     );
     throw new Error(`Falha ao gravar o arquivo de desfazer: ${(error as Error).message}`);
   }

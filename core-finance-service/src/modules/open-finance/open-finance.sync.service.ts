@@ -471,8 +471,8 @@ export class OpenFinanceSyncService {
     known: KnownCategory | null,
     extra: { importedFileId?: null } = {},
   ): Promise<void> {
-    // excludedFromTotals so e definido na criacao: depois disso a palavra e do usuario.
-    const { excludedFromTotals: _excluded, ...fields } = row;
+    // excludedFromTotals e exclusionReason so sao definidos na criacao: depois disso a palavra e do usuario.
+    const { excludedFromTotals: _excluded, exclusionReason: _reason, ...fields } = row;
     const category = !match.categoryId && !match.categoryLockedAt ? known : null;
 
     await prisma.transaction.update({

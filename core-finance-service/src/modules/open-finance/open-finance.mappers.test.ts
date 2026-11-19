@@ -1,6 +1,7 @@
 import type { PluggyAccount, PluggyTransaction } from '../../lib/pluggy.client';
 import {
   buildFingerprint,
+  exclusionReasonFor,
   institutionStyleFrom,
   isExcludedFromTotals,
   mapAccount,
@@ -35,6 +36,16 @@ describe('toCalendarDate', () => {
   it('converte para o fuso do Brasil quando ha horario', () => {
     expect(toCalendarDate('2026-10-10T02:30:00.000Z').toISOString()).toBe('2026-10-09T00:00:00.000Z');
     expect(toCalendarDate('2026-10-10T18:00:00.000Z').toISOString()).toBe('2026-10-10T00:00:00.000Z');
+  });
+});
+
+describe('mapTransaction (motivo da exclusao)', () => {
+  it('inclui exclusionReason junto de excludedFromTotals', () => {
+    expect(mapTransaction({ ...baseTransaction, operationType: 'PAGAMENTO_FATURA' })).toMatchObject({
+      excludedFromTotals: true,
+      exclusionReason: 'bill_payment',
+    });
+    expect(mapTransaction(baseTransaction)).toMatchObject({ excludedFromTotals: false, exclusionReason: null });
   });
 });
 
@@ -152,6 +163,29 @@ describe('isExcludedFromTotals', () => {
   it('mantem compras comuns e transferencias a terceiros nos totais', () => {
     expect(isExcludedFromTotals({ ...baseTransaction, categoryId: '10000000' })).toBe(false);
     expect(isExcludedFromTotals({ ...baseTransaction, categoryId: '05080000', operationType: 'TED' })).toBe(false);
+  });
+});
+
+describe('exclusionReasonFor', () => {
+  it('pagamento de fatura (operacao, categoria, "pagamento via conta" e descricao) vira bill_payment', () => {
+    expect(exclusionReasonFor({ ...baseTransaction, operationType: 'PAGAMENTO_FATURA' })).toBe('bill_payment');
+    expect(exclusionReasonFor({ ...baseTransaction, category: 'Credit card payment' })).toBe('bill_payment');
+    const credit = { ...baseTransaction, type: 'CREDIT' as const };
+    expect(exclusionReasonFor({ ...credit, operationTypeAdditionalInfo: 'Pagamento via conta' })).toBe('bill_payment');
+    expect(exclusionReasonFor({ ...credit, description: 'PAGAMENTO COM SALDO' })).toBe('bill_payment');
+  });
+
+  it('transferencia da mesma pessoa vira own_transfer', () => {
+    expect(exclusionReasonFor({ ...baseTransaction, categoryId: '04010000' })).toBe('own_transfer');
+  });
+
+  it('aplicacao e resgate viram investment; rendimento e movimento comum ficam sem motivo', () => {
+    expect(exclusionReasonFor({ ...baseTransaction, categoryId: '03020000' })).toBe('investment');
+    expect(exclusionReasonFor({ ...baseTransaction, operationType: 'RESGATE_APLIC_FINANCEIRA' })).toBe('investment');
+    expect(
+      exclusionReasonFor({ ...baseTransaction, categoryId: '03060000', operationType: 'RENDIMENTO_APLIC_FINANCEIRA' }),
+    ).toBeNull();
+    expect(exclusionReasonFor({ ...baseTransaction, categoryId: '10000000' })).toBeNull();
   });
 });
 

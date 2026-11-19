@@ -277,6 +277,7 @@ describe('upsertTransactions', () => {
     await service.upsertTransactions(account, [pluggyTx({ operationType: 'PAGAMENTO_FATURA' })], { firstSync: false });
 
     expect(db.transaction.update.mock.calls[0][0].data).not.toHaveProperty('excludedFromTotals');
+    expect(db.transaction.update.mock.calls[0][0].data).not.toHaveProperty('exclusionReason');
   });
 
   it('restaura a categoria do tombstone quando a linha volta com id novo', async () => {

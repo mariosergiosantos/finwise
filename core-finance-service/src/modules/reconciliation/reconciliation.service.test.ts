@@ -284,7 +284,7 @@ describe('ReconciliationService.apply', () => {
 
     expect(updateMany).toHaveBeenCalledWith({
       where: { id: { in: ['tx-sobra'] }, userId: 'user-1', accountId: 'card-1' },
-      data: { excludedFromTotals: true },
+      data: { excludedFromTotals: true, exclusionReason: 'bill_payment' },
     });
     expect(result).toMatchObject({ added: 0, excluded: 1, importedFileId: null, skipped: { lines: [4, 99], ids: ['tx-1', 'id-que-nao-existe'] } });
     expect(importedFileCreate).not.toHaveBeenCalled();

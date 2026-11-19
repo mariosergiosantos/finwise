@@ -16,6 +16,7 @@ import type { AiTransaction, ExistingCategory } from '../../lib/ai-service.clien
 import { aiServiceClient } from '../../lib/ai-service.client';
 import { categorizationRuleService } from '../categorization/categorization-rule.service';
 import { transactionCategorizer } from '../categorization/transaction-categorizer';
+import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { invoiceMonthWhere, monthRangeFilter } from './invoice-month';
 import type { ExportableTransaction } from './transaction-csv';
 import type { listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
@@ -602,6 +603,10 @@ export class TransactionService {
         status: editable.status as TransactionStatus,
         accountId: editable.accountId,
         excludedFromTotals: editable.excludedFromTotals,
+        // true e decisao do usuario ('manual'); false apaga o motivo anterior (o unflagPair abaixo trava a deteccao).
+        ...(editable.excludedFromTotals === undefined
+          ? {}
+          : { exclusionReason: editable.excludedFromTotals ? ('manual' as const) : null }),
         categoryLockedAt: isConnected && categoryFields ? new Date() : undefined,
         merchantKey: editable.description !== undefined ? merchantKey(editable.description) : undefined,
         ...(categoryFields?.categoryId ? { categorySource: 'user' as const, categoryConfidence: null } : {}),
@@ -612,6 +617,11 @@ export class TransactionService {
         account: { select: { id: true, name: true, type: true } },
       },
     });
+
+    // Desfazer uma exclusao (da deteccao ou do banco) trava a transacao e o par contra nova deteccao.
+    if (editable.excludedFromTotals === false && existing.excludedFromTotals) {
+      await transferDetectionService.unflagPair(userId, id);
+    }
 
     const similarCount = categoryFields?.categoryId
       ? await this.learnAndCountSimilar(userId, data, categoryFields.categoryId, categoryFields.subCategoryId)

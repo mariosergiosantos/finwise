@@ -263,7 +263,7 @@ export class ReconciliationService {
         if (toExclude.length > 0) {
           await tx.transaction.updateMany({
             where: { id: { in: toExclude }, userId: input.userId, accountId: input.accountId },
-            data: { excludedFromTotals: true },
+            data: { excludedFromTotals: true, exclusionReason: 'bill_payment' },
           });
         }
 

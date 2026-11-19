@@ -5,11 +5,16 @@ jest.mock('../../lib/prisma', () => ({
   },
 }));
 
+jest.mock('../transfer-detection/transfer-detection.service', () => ({
+  transferDetectionService: { unflagPair: jest.fn() },
+}));
+
 jest.mock('../../lib/account-ownership', () => ({
   assertAccountsOwnedBy: jest.fn(),
 }));
 
 import { prisma } from '../../lib/prisma';
+import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { TransactionService } from './transaction.service';
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
@@ -77,7 +82,37 @@ describe('TransactionService com transacoes conectadas', () => {
 
     const { data } = db.transaction.update.mock.calls[0][0];
     expect(data.excludedFromTotals).toBe(true);
+    expect(data.exclusionReason).toBe('manual');
     expect(data.categoryLockedAt).toBeUndefined();
+    expect(transferDetectionService.unflagPair).not.toHaveBeenCalled();
+  });
+
+  it('voltar para os totais limpa o motivo e trava a deteccao via unflagPair, mesmo sem par', async () => {
+    db.transaction.findFirst.mockResolvedValue({ ...connected, excludedFromTotals: true, exclusionReason: 'bill_payment' });
+
+    await buildService().update('tx-1', 'user-1', { excludedFromTotals: false } as never);
+
+    const { data } = db.transaction.update.mock.calls[0][0];
+    expect(data.excludedFromTotals).toBe(false);
+    expect(data.exclusionReason).toBeNull();
+    expect(transferDetectionService.unflagPair).toHaveBeenCalledWith('user-1', 'tx-1');
+  });
+
+  it('false numa transacao que ja contava nos totais nao aciona unflagPair', async () => {
+    db.transaction.findFirst.mockResolvedValue({ ...connected, excludedFromTotals: false });
+
+    await buildService().update('tx-1', 'user-1', { excludedFromTotals: false } as never);
+
+    expect(transferDetectionService.unflagPair).not.toHaveBeenCalled();
+  });
+
+  it('a listagem devolve exclusionReason para a tela mostrar o motivo', async () => {
+    db.transaction.findMany.mockResolvedValue([{ ...connected, transactionDate: new Date('2026-10-10'), exclusionReason: 'own_transfer' }]);
+    (prisma as any).transaction.count = jest.fn().mockResolvedValue(1);
+
+    const result = await buildService().list('user-1', {} as never);
+
+    expect(result.data[0].exclusionReason).toBe('own_transfer');
   });
 
   it('transacao manual continua totalmente editavel e sem trava', async () => {

@@ -45,7 +45,7 @@ const RECEIVED: CategoryHint = { parent: PIX_TARGET, sub: 'Recebido de pessoas' 
 const PIX_SENT = /^(PIX|TED|DOC|TRANSF(ERENCIA)?( PIX)?) ENVIAD[OA]\b/;
 const PIX_RECEIVED = /^(PIX|TED|DOC|TRANSF(ERENCIA)?( PIX)?) RECEBID[OA]\b/;
 /** Quem recebe e empresa ou estabelecimento, nao pessoa. */
-const BUSINESS_MARKER = /\b(LTDA|EIRELI|MEI|EPP|S A|BANCO|PAGAMENTOS|INSTITUICAO|FINANCEIRA|COMERCIO|SERVICOS|MERCADO|SUPERMERCADO|PADARIA|FARMACIA|DROGARIA|POSTO|RESTAURANTE|LANCHONETE)\b/;
+const BUSINESS_MARKER = /\b(LTDA|EIRELI|MEI|EPP|S A|SA|FUNDO|BANCO|PAGAMENTOS|INSTITUICAO|FINANCEIRA|COMERCIO|SERVICOS|MERCADO|SUPERMERCADO|PADARIA|FARMACIA|DROGARIA|POSTO|RESTAURANTE|LANCHONETE)\b/;
 
 // Pagamento de fatura: debito na conta ("Pagamento de fatura", boleto para o emissor do cartao) e credito
 // no cartao ("Pagamento recebido"). Fica em "PIX e Transferências" (sem tipo e sem rule_type): nao pertence
@@ -68,7 +68,9 @@ const ownTransfer = (): CategoryHint => ({
 // Texto que o proprio banco usa para transferencia entre contas do mesmo titular.
 const OWN_TRANSFER_TEXT = /\bENTRE CONTAS\b|\bMESMA TITULARIDADE\b/;
 
-type KeywordRule = { type: HintType; pattern: RegExp; target: CategoryHint };
+const NOT_A_PURCHASE = /\b(DESCONTO|ANTECIPACAO|ESTORNO|REEMBOLSO)\b/;
+
+type KeywordRule ={ type: HintType; pattern: RegExp; target: CategoryHint };
 
 // Ordem importa: a primeira que casa vence (UBER EATS antes de UBER).
 const KEYWORD_RULES: KeywordRule[] = [
@@ -79,7 +81,7 @@ const KEYWORD_RULES: KeywordRule[] = [
   { type: 'expense', pattern: /DROGARIA|DROGASIL|RAIA|PACHECO|PAGUE MENOS|FARMACIA/, target: { parent: 'Saúde', sub: 'Farmácia' } },
   { type: 'expense', pattern: /\bALURA\b|CURSOFLUEN|ASIMOV ACADEMY|UDEMY|COURSERA|ROCKETSEAT/, target: { parent: 'Educação', sub: 'Cursos/Workshop' } },
   { type: 'expense', pattern: /SPOTIFY|NETFLIX|DISNEY ?PLUS|HBO ?MAX|PRIME ?VIDEO|YOUTUBE ?PREMIUM/, target: { parent: 'Lazer/Entretenimento', sub: 'Streaming (Netflix/Spotify)' } },
-  { type: 'expense', pattern: /OPENAI|CHATGPT|ANTHROPIC|GITHUB|ICLOUD|ADOBE|NOTION|DROPBOX/, target: { parent: 'Assinaturas', sub: 'Software/IA/Nuvem', from: ['Encargos/Impostos'] } },
+  { type: 'expense', pattern: /OPENAI|CHATGPT|ANTHROPIC|GITHUB|ICLOUD|ADOBE|NOTION|DROPBOX|\bAWS\b|AMAZON WEB/, target: { parent: 'Assinaturas', sub: 'Software/IA/Nuvem', from: ['Encargos/Impostos'] } },
   { type: 'expense', pattern: /\bIOF\b/, target: { parent: 'Outros', sub: 'Encargos/Impostos' } },
   { type: 'expense', pattern: /AMAZON|MERCADOLIVRE|MERCADO LIVRE|SHOPEE|KABUM|CASASBAHIA|MAGALU|MAGAZINELUIZA|ALIEXPRESS|SHEIN/, target: { parent: 'Compras', sub: 'Marketplace/Lojas online' } },
   { type: 'expense', pattern: /SAMSUNG/, target: { parent: 'Compras', sub: 'Eletrônicos/Hardware' } },
@@ -116,6 +118,9 @@ export function suggestCategory(input: HintInput, options: HintOptions = {}): Ca
   if (input.type === 'expense' && CARD_BILL_EXPENSE.test(description)) return cardBill();
   if (input.type === 'income' && CARD_BILL_INCOME.test(description)) return cardBill();
   if (OWN_TRANSFER_TEXT.test(description)) return ownTransfer();
+
+  // Desconto, antecipacao, estorno e reembolso do lojista nao sao a compra: deixa para a IA.
+  if (NOT_A_PURCHASE.test(description)) return null;
 
   const rule = KEYWORD_RULES.find((candidate) => candidate.type === input.type && candidate.pattern.test(description));
   return rule ? { ...rule.target, ...(rule.target.from ? { from: [...rule.target.from] } : {}) } : null;

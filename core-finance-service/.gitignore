@@ -6,3 +6,4 @@ coverage
 
 # Arquivos de desfazer dos backfills (podem ter descricoes de extrato)
 backfill-*.json
+learn-rules-*.json

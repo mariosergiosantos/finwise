@@ -15,6 +15,7 @@
     "test:integration": "bash scripts/test-integration-podman.sh",
     "test:integration:ci": "jest --config jest.integration.config.js --runInBand",
     "backfill:categories": "tsx --env-file=.env scripts/backfill-categories.ts",
+    "learn:category-rules": "tsx --env-file=.env scripts/learn-category-rules.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

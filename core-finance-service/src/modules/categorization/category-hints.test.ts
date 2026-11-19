@@ -126,3 +126,27 @@ describe('estabelecimentos conhecidos', () => {
     expect(expense('')).toBeNull();
   });
 });
+
+describe('o que parece compra mas não é', () => {
+  it('Amazon AWS é nuvem, não marketplace', () => {
+    expect(expense('Amazon Aws Servicos Br')).toMatchObject({ parent: 'Assinaturas', sub: 'Software/IA/Nuvem' });
+    expect(expense('AWS EMEA')).toMatchObject({ sub: 'Software/IA/Nuvem' });
+  });
+
+  it('desconto, antecipação, estorno e reembolso do lojista não viram compra', () => {
+    expect(expense('Desconto Antecipação KaBuM')).toBeNull();
+    expect(expense('ESTORNO AMAZON BR')).toBeNull();
+    expect(expense('REEMBOLSO SHOPEE')).toBeNull();
+  });
+
+  it('a compra normal no mesmo lojista continua marketplace', () => {
+    expect(expense('KaBuM - NuPay - Parcela 7/8')).toMatchObject({ sub: 'Marketplace/Lojas online' });
+  });
+});
+
+describe('PIX de empresa que parece nome de pessoa', () => {
+  it('"SA" e fundos garantidores são empresa, não pessoa', () => {
+    expect(income('PIX RECEBIDO REM Méliuz SA')).toBeNull();
+    expect(income('TED RECEBIDA FUNDO GARANTIDOR DE CREDITOS')).toBeNull();
+  });
+});

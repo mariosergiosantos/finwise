@@ -234,6 +234,18 @@ describe('mapAccount', () => {
   it('nao quebra sem numero', () => {
     expect(mapAccount({ ...baseAccount, number: null }).lastFour).toBeNull();
   });
+
+  it('le owner como holderName, com trim', () => {
+    expect(mapAccount({ ...baseAccount, owner: '  Maria da Silva  ' }).holderName).toBe('Maria da Silva');
+  });
+
+  it.each([undefined, null, '', '   ', 42])('holderName e null quando owner e %p', (owner) => {
+    expect(mapAccount({ ...baseAccount, owner: owner as never }).holderName).toBeNull();
+  });
+
+  it('trunca holderName em 120 caracteres', () => {
+    expect(mapAccount({ ...baseAccount, owner: 'A'.repeat(200) }).holderName).toHaveLength(120);
+  });
 });
 
 describe('institutionStyleFrom', () => {

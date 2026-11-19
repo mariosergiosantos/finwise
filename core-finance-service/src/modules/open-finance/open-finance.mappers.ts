@@ -52,7 +52,10 @@ export type MappedAccount = {
   closeDate: Date | null;
   dueDate: Date | null;
   lastFour: string | null;
+  holderName: string | null;
 };
+
+const HOLDER_NAME_MAX = 120;
 
 /**
  * Datas sem horario chegam como meia-noite UTC e sao o proprio dia: converter para GMT-3
@@ -137,6 +140,12 @@ function optionalDate(value?: string | null): Date | null {
   return value ? toCalendarDate(value) : null;
 }
 
+function holderNameFrom(owner: unknown): string | null {
+  if (typeof owner !== 'string') return null;
+  const trimmed = owner.trim().slice(0, HOLDER_NAME_MAX).trim();
+  return trimmed || null;
+}
+
 export function mapAccount(account: PluggyAccount): MappedAccount {
   return {
     source: 'open_finance',
@@ -148,8 +157,9 @@ export function mapAccount(account: PluggyAccount): MappedAccount {
     availableCreditLimit: account.creditData?.availableCreditLimit ?? null,
     closeDate: optionalDate(account.creditData?.balanceCloseDate),
     dueDate: optionalDate(account.creditData?.balanceDueDate),
-    // Numero completo e titular nao sao guardados: nada na aplicacao precisa deles.
+    // Numero completo nao e guardado. O titular serve para reconhecer PIX para si mesmo.
     lastFour: lastFourDigits(account.number),
+    holderName: holderNameFrom(account.owner),
   };
 }
 

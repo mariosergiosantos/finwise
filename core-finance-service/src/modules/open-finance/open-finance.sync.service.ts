@@ -333,7 +333,8 @@ export class OpenFinanceSyncService {
     const local = await prisma.account.upsert({
       where: { externalId: account.id },
       // Nome e compartilhamento ficam como a pessoa definiu.
-      update: { ...balanceFields, connectionId: connection.id, institutionId },
+      // O titular e dado do banco (nao editavel pela pessoa): atualiza sempre.
+      update: { ...balanceFields, holderName: mapped.holderName, connectionId: connection.id, institutionId },
       create: {
         ...mapped,
         ...balanceFields,

@@ -550,6 +550,21 @@ describe('syncItem', () => {
     });
   });
 
+  it('grava o titular da conta (owner) no create e no update', async () => {
+    const { service, deps } = buildService();
+    deps.pluggy.listAccounts.mockResolvedValue([
+      { id: 'p-acc', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta', balance: 10, owner: 'Maria da Silva' },
+    ]);
+
+    await service.syncItem('item-1');
+
+    expect(db.account.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { externalId: 'p-acc' },
+      update: expect.objectContaining({ holderName: 'Maria da Silva' }),
+      create: expect.objectContaining({ holderName: 'Maria da Silva' }),
+    }));
+  });
+
   describe('conta de investimentos da conexão', () => {
     it('cria a conta de investimentos quando há posições e atrela as posições a ela', async () => {
       const { service, deps } = buildService();

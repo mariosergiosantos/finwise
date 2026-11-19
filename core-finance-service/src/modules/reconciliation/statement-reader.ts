@@ -42,7 +42,7 @@ function normalizeHeader(header: Cell | undefined): string {
 
 function decode(buffer: Buffer): string {
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(buffer).replace(/^﻿/, '');
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer).replace(/^\uFEFF/, '');
   } catch {
     // Exportacoes de banco costumam vir em Windows-1252.
     return new TextDecoder('windows-1252').decode(buffer);

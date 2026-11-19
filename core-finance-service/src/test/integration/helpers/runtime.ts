@@ -50,6 +50,8 @@ export async function resetIntegrationDatabase(prisma: PrismaClient): Promise<vo
   //     limpamos aqui para nao vazar contas entre testes)
   //   categories (self-FK parent_id: deleteMany cobre tudo numa unica operacao)
   await prisma.$transaction([
+    prisma.investment.deleteMany(),
+    prisma.financing.deleteMany(),
     prisma.goalContribution.deleteMany(),
     prisma.goal.deleteMany(),
     prisma.budget.deleteMany(),

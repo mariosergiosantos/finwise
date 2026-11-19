@@ -148,7 +148,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
       {
         heading: "Como montar um orçamento pessoal",
         paragraphs: [
-          "Comece pelas despesas fixas (moradia, contas, transporte) e reserve uma parte da renda para poupança antes de definir os gastos variáveis. Uma referência conhecida é a regra 50-30-20: 50% para necessidades, 30% para desejos e 20% para objetivos financeiros. Nos planos pagos, o FinWise calcula essa divisão a partir das suas transações.",
+          "Comece pelas despesas fixas (moradia, contas, transporte) e reserve uma parte da renda para poupança antes de definir os gastos variáveis. Uma referência conhecida é a regra 50-30-20: 50% para necessidades, 30% para desejos e 20% para objetivos financeiros. Nos planos pagos, o FinWise calcula essa divisão a partir das suas transações, e você pode trocar os percentuais pelos que fazem sentido para você, como 60-20-20 ou 70-20-10.",
         ],
       },
     ],
@@ -436,7 +436,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
     name: "Categorização com IA",
     title: "Categorização automática de gastos com IA | FinWise",
     description:
-      "A IA do FinWise categoriza seus gastos, detecta assinaturas recorrentes e mostra a divisão 50-30-20 da sua renda, com insights para economizar.",
+      "A IA do FinWise categoriza seus gastos, detecta assinaturas recorrentes e mostra a divisão da sua renda (50-30-20 ou a sua), com insights para economizar.",
     eyebrow: "Inteligência artificial",
     h1: "Categorização de gastos com inteligência artificial",
     intro: [
@@ -456,7 +456,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
         paragraphs: ["Quando você pede, a IA lê seus lançamentos e resume o que merece atenção."],
         bullets: [
           "Detecção de assinaturas e cobranças recorrentes, como streaming, apps e academia.",
-          "Análise 50-30-20: necessidades, desejos e objetivos financeiros.",
+          "Divisão da renda entre essencial, estilo de vida e futuro, no 50-30-20 ou nos percentuais que você escolher.",
           "Variação de gastos em relação ao mês anterior.",
           "Destaque para os orçamentos que passaram de 80% do limite.",
         ],
@@ -471,7 +471,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
     steps: [
       { title: "Importe ou lance os gastos", text: "A IA trabalha sobre as suas transações." },
       { title: "Revise as sugestões", text: "Ajuste as categorias que quiser antes de confirmar." },
-      { title: "Leia os insights", text: "Veja assinaturas, a divisão 50-30-20 e as variações do mês." },
+      { title: "Leia os insights", text: "Veja assinaturas, a divisão da renda e as variações do mês." },
       { title: "Ajuste o orçamento", text: "Use o que a IA encontrou para definir limites mais realistas." },
     ],
     faq: [
@@ -486,7 +486,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
       {
         question: "O que é a regra 50-30-20?",
         answer:
-          "É uma referência de orçamento que destina 50% da renda a necessidades, 30% a desejos e 20% a objetivos financeiros, como poupança e investimentos. O FinWise calcula a sua divisão a partir das transações.",
+          "É uma referência de orçamento que destina 50% da renda a necessidades, 30% a desejos e 20% a objetivos financeiros, como poupança e investimentos. O FinWise calcula a sua divisão a partir das transações, e você pode usar outros percentuais, como 60-20-20.",
       },
     ],
     related: ["open-finance", "importacao-de-extratos", "controle-de-gastos"],

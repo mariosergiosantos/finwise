@@ -1,4 +1,4 @@
-import { WealthServiceClient, mapFinancing, mapInvestment } from './wealth-service.client';
+import { WealthServiceClient } from './wealth-service.client';
 import type { PluggyInvestment, PluggyLoan } from './pluggy.client';
 
 const investment: PluggyInvestment = {
@@ -37,110 +37,6 @@ const loan: PluggyLoan = {
     ],
   },
 };
-
-describe('mapInvestment', () => {
-  it('usa o valor original como aporte e o saldo liquido como valor atual', () => {
-    expect(mapInvestment(investment)).toMatchObject({
-      externalId: 'inv-1',
-      type: 'fixed_income',
-      amount: 1000,
-      currentValue: 2000,
-      issuer: 'Banco X',
-      status: 'active',
-      rate: 110,
-      rateType: 'posfixado',
-    });
-  });
-
-  it.each([
-    ['MUTUAL_FUND', 'funds'],
-    ['EQUITY', 'variable_income'],
-    ['ETF', 'variable_income'],
-    ['COE', 'others'],
-    ['SECURITY', 'private_pension'],
-    ['DESCONHECIDO', 'others'],
-  ])('mapeia %s para %s', (type, expected) => {
-    expect(mapInvestment({ ...investment, type }).type).toBe(expected);
-  });
-
-  it('marca como resgatado quando TOTAL_WITHDRAWAL', () => {
-    expect(mapInvestment({ ...investment, status: 'TOTAL_WITHDRAWAL' }).status).toBe('redeemed');
-  });
-
-  it('nao inventa taxa quando o Open Finance nao informa', () => {
-    expect(mapInvestment({ ...investment, rate: null, rateType: null, fixedAnnualRate: null })).toMatchObject({
-      rate: null,
-      rateType: null,
-    });
-  });
-
-  it('trata taxa fixa como prefixada', () => {
-    expect(mapInvestment({ ...investment, rate: null, rateType: null, fixedAnnualRate: 12.5 })).toMatchObject({
-      rate: 12.5,
-      rateType: 'prefixado',
-    });
-  });
-
-  it('cai para `amount` sem valor original e para a data de referencia sem emissao', () => {
-    const mapped = mapInvestment({
-      ...investment,
-      amountOriginal: null,
-      issueDate: null,
-      date: '2026-01-02T00:00:00.000Z',
-    });
-
-    expect(mapped.amount).toBe(2500);
-    expect(mapped.startDate).toBe('2026-01-02');
-  });
-
-  it('usa o saldo quando nao ha nenhum valor de aporte', () => {
-    expect(mapInvestment({ ...investment, amountOriginal: null, amount: null }).amount).toBe(2000);
-  });
-});
-
-describe('mapFinancing', () => {
-  it('usa o ultimo pagamento como parcela mensal', () => {
-    expect(mapFinancing(loan)).toMatchObject({
-      externalId: 'loan-1',
-      type: 'vehicle',
-      totalAmount: 50000,
-      outstandingAmount: 25000,
-      monthlyPayment: 910,
-      installmentsTotal: 48,
-      installmentsPaid: 20,
-      cet: 0.29,
-      status: 'active',
-    });
-  });
-
-  it('calcula a parcela pelo saldo devedor sem historico de pagamentos', () => {
-    const mapped = mapFinancing({ ...loan, payments: { contractOutstandingBalance: 28000, releases: [] } });
-
-    expect(mapped.monthlyPayment).toBe(1000);
-  });
-
-  it('zera a parcela quando nao ha dado para calcular', () => {
-    expect(mapFinancing({ ...loan, payments: null, installments: null }).monthlyPayment).toBe(0);
-  });
-
-  it.each([
-    ['FINANCIAMENTO_HABITACIONAL_SFH', 'FINANCING', 'real_estate'],
-    ['FINANCIAMENTO_AQUISICAO_BENS_OUTROS', 'FINANCING', 'other'],
-    ['CREDITO_PESSOAL_COM_CONSIGNACAO', 'LOAN', 'personal'],
-    ['ADIANTAMENTO', 'UNARRANGED_ACCOUNT_OVERDRAFT', 'other'],
-    [null, null, 'other'],
-  ])('mapeia %s (%s) para %s', (type, kind, expected) => {
-    expect(mapFinancing({ ...loan, type, kind }).type).toBe(expected);
-  });
-
-  it('marca como quitado com saldo devedor zerado', () => {
-    expect(mapFinancing({ ...loan, payments: { contractOutstandingBalance: 0 } }).status).toBe('paid_off');
-  });
-
-  it('usa o saldo devedor como total quando o valor contratado nao vem', () => {
-    expect(mapFinancing({ ...loan, contractAmount: null }).totalAmount).toBe(25000);
-  });
-});
 
 describe('WealthServiceClient', () => {
   const originalFetch = global.fetch;

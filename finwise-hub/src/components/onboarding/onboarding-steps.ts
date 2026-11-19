@@ -18,7 +18,7 @@ export const ONBOARDING_STEP_META: Record<OnboardingStep, OnboardingStepMeta> = 
   categories: {
     title: "Conheça suas categorias",
     heading: "Suas categorias já estão prontas",
-    description: "O FinWise já vem com categorias organizadas pela regra 50-30-20. Você pode ajustá-las depois em Configurações.",
+    description: "O FinWise já vem com categorias organizadas pela regra 50-30-20. Depois você pode trocar os percentuais na Análise e o tipo das categorias em Configurações.",
   },
   transaction: {
     title: "Lance sua primeira transação",

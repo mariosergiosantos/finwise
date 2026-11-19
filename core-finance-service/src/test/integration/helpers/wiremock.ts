@@ -121,6 +121,7 @@ export function proFeatures(): SubscriptionFeatureInfo[] {
     { featureKey: 'advanced_analytics', limit: null },
     { featureKey: 'accounts_active', limit: null },
     { featureKey: 'goals_active', limit: null },
+    { featureKey: 'wealth_management', limit: null },
   ];
 }
 

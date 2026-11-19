@@ -28,6 +28,19 @@ describe('checkFeature', () => {
     expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({ featureKey: 'budgets_active' }));
   });
 
+  it('com o gate fora do ar não libera: lança erro 503 e não responde 402', async () => {
+    const gate = { hasFeatureAccess: jest.fn().mockRejectedValue(new Error('billing down')) };
+    const reply = makeReply();
+
+    await expect(
+      checkFeature('wealth_management' as any, gate)({ user: { sub: 'user-1' }, log: { warn: jest.fn() } } as any, reply),
+    ).rejects.toMatchObject({
+      statusCode: 503,
+      message: 'Não foi possível verificar o seu plano agora. Tente novamente em instantes.',
+    });
+    expect(reply.status).not.toHaveBeenCalled();
+  });
+
   it('usa o gate padrão (billing client) quando não injetado', async () => {
     const { billingFeatureGateClient } = require('../lib/billing-service.client');
     (billingFeatureGateClient.hasFeatureAccess as jest.Mock).mockResolvedValue(true);

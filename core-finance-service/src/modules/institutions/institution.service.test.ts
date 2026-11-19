@@ -8,6 +8,9 @@ jest.mock('../../lib/prisma', () => ({
       delete: jest.fn(),
     },
     account: { count: jest.fn() },
+    investment: { updateMany: jest.fn() },
+    financing: { updateMany: jest.fn() },
+    $transaction: jest.fn(),
   },
 }));
 
@@ -21,7 +24,13 @@ const knownError = (code: string) =>
   new Prisma.PrismaClientKnownRequestError('erro', { code, clientVersion: '7.0.0' });
 
 describe('InstitutionService', () => {
-  beforeEach(() => jest.resetAllMocks());
+  beforeEach(() => {
+    jest.resetAllMocks();
+    // Sem tx dedicado, a transacao interativa roda no proprio client mockado.
+    (prisma.$transaction as jest.Mock).mockImplementation((fn: (tx: unknown) => unknown) => fn(prisma));
+    (prisma.investment.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+    (prisma.financing.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+  });
 
   it('lista instituicoes do usuario ordenadas por nome', async () => {
     (prisma.institution.findMany as jest.Mock).mockResolvedValue([{ id: 'i1' }]);
@@ -74,6 +83,49 @@ describe('InstitutionService', () => {
       expect(prisma.institution.update).toHaveBeenCalledWith({
         where: { id: 'i1', userId: 'user-1' },
         data: { name: 'Novo' },
+      });
+    });
+
+    describe('cópia do nome nas posições (investimentos e financiamentos)', () => {
+      const makeTx = () => ({
+        institution: { update: jest.fn().mockResolvedValue({ id: 'i1', name: 'Itaú Unibanco' }) },
+        investment: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+        financing: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      });
+
+      it('renomear atualiza o texto institution das posições do usuário na mesma transação', async () => {
+        const tx = makeTx();
+        (prisma.$transaction as jest.Mock).mockImplementationOnce((fn: (t: unknown) => unknown) => fn(tx));
+
+        await new InstitutionService(null).update('user-1', 'i1', { name: ' Itaú Unibanco ' });
+
+        const expected = { where: { userId: 'user-1', institutionId: 'i1' }, data: { institution: 'Itaú Unibanco' } };
+        expect(tx.institution.update).toHaveBeenCalledWith({ where: { id: 'i1', userId: 'user-1' }, data: { name: ' Itaú Unibanco ' } });
+        expect(tx.investment.updateMany).toHaveBeenCalledWith(expected);
+        expect(tx.financing.updateMany).toHaveBeenCalledWith(expected);
+        // Nada fora da transação: tudo passou pelo tx.
+        expect(prisma.institution.update).not.toHaveBeenCalled();
+        expect(prisma.investment.updateMany).not.toHaveBeenCalled();
+        expect(prisma.financing.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('sem mudança de nome não abre transação nem mexe nas posições', async () => {
+        (prisma.institution.update as jest.Mock).mockResolvedValue({ id: 'i1', name: 'Itaú' });
+
+        await new InstitutionService(null).update('user-1', 'i1', { color: '#fff', sigla: 'it' });
+
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+        expect(prisma.investment.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('se a cópia nas posições falha, o erro sobe e o rename não é dado como feito', async () => {
+        const tx = makeTx();
+        tx.financing.updateMany.mockRejectedValue(new Error('db caiu'));
+        (prisma.$transaction as jest.Mock).mockImplementationOnce((fn: (t: unknown) => unknown) => fn(tx));
+        const follower = { renameInstitution: jest.fn() };
+
+        await expect(new InstitutionService(follower).update('user-1', 'i1', { name: 'Novo' })).rejects.toThrow('db caiu');
+        expect(follower.renameInstitution).not.toHaveBeenCalled();
       });
     });
 

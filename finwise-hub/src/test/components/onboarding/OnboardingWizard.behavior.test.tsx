@@ -138,7 +138,7 @@ describe("passo de categorias", () => {
 
     expect(screen.getByText("50% Essencial")).toBeInTheDocument();
     expect(screen.getByText("30% Estilo de vida")).toBeInTheDocument();
-    expect(screen.getByText("20% Financeiro")).toBeInTheDocument();
+    expect(screen.getByText("20% Futuro")).toBeInTheDocument();
     expect(screen.getByText("Alimentação")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Entendi" }));

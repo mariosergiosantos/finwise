@@ -33,6 +33,8 @@ module.exports = {
     '!src/**/*.routes.ts',
     '!src/**/*.controller.ts',
     '!src/workers/**',
+    // Ferramental do cutover do wealth-service (sai junto com ele); coberto pelo teste de integracao.
+    '!src/scripts/**',
   ],
   coverageDirectory: 'coverage',
   coverageReporters: ['text', 'lcov', 'html'],

@@ -1,5 +1,4 @@
 import { Prisma } from '@prisma/client';
-import { env } from '../../config/env';
 import { resolveAccountBalance } from '../../lib/account-balance';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { asScope, ownedScopeWhere, scopeUserIds, type DataScope } from '../../lib/data-scope';
@@ -7,7 +6,7 @@ import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { assertInstitutionOwnedBy } from '../../lib/account-ownership';
 import { countActiveAccounts } from '../../lib/plan-usage';
 import { prisma } from '../../lib/prisma';
-import { WealthServiceClient } from '../../lib/wealth-service.client';
+import { getPositionsGateway } from '../open-finance/positions-gateway';
 import {
   buildCreditCardOverview,
   monthsRange,
@@ -100,19 +99,15 @@ function sumCents(values: number[]): number {
   return values.reduce((sum, value) => sum + Math.round(value * 100), 0) / 100;
 }
 
-/** Quem sabe quantos investimentos (wealth-service) estao atrelados a uma conta de investimento. */
+/** Quem sabe quantos investimentos estao atrelados a uma conta de investimento (wealth-service ou o proprio core). */
 export interface InvestmentPositionsCounter {
   countPositionsByAccount(userId: string, accountId: string): Promise<number>;
-}
-
-function defaultPositionsCounter(): InvestmentPositionsCounter | null {
-  return env.WEALTH_SERVICE_URL ? new WealthServiceClient(env.WEALTH_SERVICE_URL) : null;
 }
 
 export class AccountService {
   constructor(
     private readonly now: () => Date = () => new Date(),
-    private readonly positions: InvestmentPositionsCounter | null = defaultPositionsCounter(),
+    private readonly positions: InvestmentPositionsCounter | null = getPositionsGateway(),
   ) {}
 
   async list(userIdOrScope: string | DataScope, includeArchived: boolean): Promise<MappedAccount[]> {

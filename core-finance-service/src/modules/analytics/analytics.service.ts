@@ -5,8 +5,17 @@ import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
 import { asScope, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
 import { prisma } from '../../lib/prisma';
 import { findEffectiveBudgets } from '../budgets/effective-budgets';
+import { incomePlanService } from '../income-plan/income-plan.service';
+import { findFutureContributions } from './future-contributions';
+import { bucketOf, buildIncomeBuckets, percentOf, type BucketKey } from './income-buckets';
 
 const SAAS_HUNTER_TRANSACTION_LIMIT = 1000;
+/** Meses anteriores usados como base no bloco "O que mudou" da tela de Analise. */
+const COMPARISON_MONTHS = 3;
+const TOP_CATEGORY_CHANGES = 6;
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+const round1 = (value: number) => Math.round(value * 10) / 10;
 
 @Logged('Analytics')
 export class AnalyticsService {
@@ -47,58 +56,61 @@ export class AnalyticsService {
     return { startDate, endDate };
   }
 
+  /**
+   * Divisao da renda do mes nas tres fatias do plano do usuario (padrao 50-30-20). Futuro soma as
+   * despesas em categorias FINANCIAL_GOALS, os aportes em metas e as transferencias para contas de
+   * investimento. Despesa em categoria sem tipo fica em `unclassifiedPercent`, fora das fatias.
+   */
   async getRule503020(userIdOrScope: string | DataScope, month: number, year: number) {
     const scope = asScope(userIdOrScope);
     const { startDate, endDate } = this.monthRange(year, month);
 
-    this.logger?.debug({ userId: scope.requesterId, scopeMode: scope.mode, startDate, endDate }, 'Querying 50-30-20 rule data');
+    this.logger?.debug({ userId: scope.requesterId, scopeMode: scope.mode, startDate, endDate }, 'Querying income plan rule data');
 
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        ...transactionScopeWhere(scope),
-        ...COUNTED_IN_TOTALS,
-        transactionDate: { gte: startDate, lte: endDate },
-      },
-      select: {
-        id: true,
-        amount: true,
-        type: true,
-        transactionDate: true,
-        category: { select: { ruleType: true } },
-        subCategory: { select: { ruleType: true } },
-      },
-    });
+    const [transactions, plan, contributions] = await Promise.all([
+      prisma.transaction.findMany({
+        where: {
+          ...transactionScopeWhere(scope),
+          ...COUNTED_IN_TOTALS,
+          transactionDate: { gte: startDate, lte: endDate },
+        },
+        select: {
+          id: true,
+          amount: true,
+          type: true,
+          transactionDate: true,
+          category: { select: { ruleType: true } },
+          subCategory: { select: { ruleType: true } },
+        },
+      }),
+      incomePlanService.get(scope.requesterId),
+      findFutureContributions(scope, startDate, endDate),
+    ]);
 
     let totalIncome = 0;
-    let essential = 0;
-    let lifestyle = 0;
-    let savings = 0;
+    let unclassified = 0;
+    const expenseByBucket: Record<BucketKey, number> = { essential: 0, lifestyle: 0, future: 0 };
 
     for (const transaction of transactions ?? []) {
       const amount = Number(transaction.amount);
       if (transaction.type === 'income') {
         totalIncome += amount;
-      } else {
-        const ruleType = transaction.category?.ruleType ?? transaction.subCategory?.ruleType ?? null;
-        if (ruleType === 'ESSENTIAL') {
-          essential += amount;
-        } else if (ruleType === 'FINANCIAL_GOALS') {
-          savings += amount;
-        } else {
-          lifestyle += amount;
-        }
+        continue;
       }
+      const bucket = bucketOf(transaction);
+      if (bucket) expenseByBucket[bucket] += amount;
+      else unclassified += amount;
     }
 
-    const essentialPercent = totalIncome > 0 ? (essential / totalIncome) * 100 : 0;
-    const lifestylePercent = totalIncome > 0 ? (lifestyle / totalIncome) * 100 : 0;
-    const savingsPercent = totalIncome > 0 ? (savings / totalIncome) * 100 : 0;
+    const [essential, lifestyle, future] = buildIncomeBuckets(totalIncome, expenseByBucket, contributions, plan);
 
     return {
-      totalIncome: Math.round(totalIncome * 100) / 100,
-      essentialPercent: Math.round(essentialPercent),
-      lifestylePercent: Math.round(lifestylePercent),
-      savingsPercent: Math.round(savingsPercent),
+      totalIncome: round2(totalIncome),
+      essentialPercent: Math.round(essential.percent),
+      lifestylePercent: Math.round(lifestyle.percent),
+      savingsPercent: Math.round(future.percent),
+      unclassifiedPercent: Math.round(percentOf(unclassified, totalIncome)),
+      targets: { essential: plan.essentialPct, lifestyle: plan.lifestylePct, future: plan.futurePct },
     };
   }
 
@@ -174,6 +186,7 @@ export class AnalyticsService {
         result.push({
           name,
           lastAmount: last.amount,
+          previousAmount: sorted[sorted.length - 2].amount,
           nextExpectedDate: nextExpectedDate.toISOString().split('T')[0],
           status: hasIncreased ? 'increased' : hasDuplicate ? 'duplicate' : 'active',
         });
@@ -324,35 +337,50 @@ export class AnalyticsService {
     };
   }
 
+  /**
+   * Tudo da tela de Analise em uma chamada, nos tres blocos dela:
+   * - "Estou no plano?": `plan`, `buckets` (fatias contra o plano) e `unclassified` (sem tipo);
+   * - "O que mudou": `changes` (mes contra a media dos meses anteriores), `spendingByCategory`
+   *   e `topSubcategories`;
+   * - "Onde economizar": `savingsOpportunities` (assinaturas que subiram ou duplicaram e
+   *   orcamentos estourados).
+   * `financialRule`, `saasAnalysis` e `budgetAccuracy` seguem no retorno por compatibilidade.
+   */
   async getOverview(userIdOrScope: string | DataScope, month: number, year: number) {
     const scope = asScope(userIdOrScope);
     const { startDate, endDate } = this.monthRange(year, month);
+    const comparisonStart = new Date(Date.UTC(year, month - 1 - COMPARISON_MONTHS, 1));
+    const scopeWhere = transactionScopeWhere(scope);
 
-    const [periodTransactions, rawBudgets, saasAnalysis] = await Promise.all([
+    const [periodTransactions, previousExpenses, rawBudgets, saasAnalysis, plan, contributions] = await Promise.all([
       prisma.transaction.findMany({
-        where: { ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS, transactionDate: { gte: startDate, lte: endDate } },
+        where: { ...scopeWhere, ...COUNTED_IN_TOTALS, transactionDate: { gte: startDate, lte: endDate } },
         select: {
           amount: true,
           type: true,
-          account: { select: { name: true, institution: { select: { name: true } } } },
-          category: { select: { id: true, name: true, ruleType: true } },
+          category: { select: { id: true, name: true, ruleType: true, isSystem: true } },
           subCategory: { select: { id: true, name: true, ruleType: true } },
         },
       }),
+      prisma.transaction.findMany({
+        where: { ...scopeWhere, ...COUNTED_IN_TOTALS, type: 'expense', transactionDate: { gte: comparisonStart, lt: startDate } },
+        select: { amount: true, transactionDate: true, category: { select: { name: true } } },
+      }),
       findEffectiveBudgets(scope, month, year),
       this.getSaaSHunter(scope),
+      incomePlanService.get(scope.requesterId),
+      findFutureContributions(scope, startDate, endDate),
     ]);
     const budgets = this.mergeBudgetsByCategory(rawBudgets);
 
     let totalSpent = 0;
     let totalIncome = 0;
-    let essential = 0;
-    let lifestyle = 0;
-    let savings = 0;
+    const expenseByBucket: Record<BucketKey, number> = { essential: 0, lifestyle: 0, future: 0 };
+    // `isSystem`: categoria padrao, que o usuario nao edita; a saida e escolher a subcategoria.
+    const unclassifiedMap = new Map<string, { id: string | null; name: string; isSystem: boolean; amount: number }>();
 
     const categoryMap: Record<string, number> = {};
     const subcategoryMap: Record<string, { amount: number; category: string }> = {};
-    const institutionMap: Record<string, number> = {};
 
     for (const transaction of periodTransactions) {
       const amount = Number(transaction.amount);
@@ -364,13 +392,19 @@ export class AnalyticsService {
 
       totalSpent += amount;
 
-      const ruleType = transaction.category?.ruleType ?? transaction.subCategory?.ruleType ?? null;
-      if (ruleType === 'ESSENTIAL') {
-        essential += amount;
-      } else if (ruleType === 'FINANCIAL_GOALS') {
-        savings += amount;
+      const bucket = bucketOf(transaction);
+      if (bucket) {
+        expenseByBucket[bucket] += amount;
       } else {
-        lifestyle += amount;
+        const key = transaction.category?.id ?? 'none';
+        const current = unclassifiedMap.get(key) ?? {
+          id: transaction.category?.id ?? null,
+          name: transaction.category?.name ?? 'Sem categoria',
+          isSystem: transaction.category?.isSystem ?? false,
+          amount: 0,
+        };
+        current.amount += amount;
+        unclassifiedMap.set(key, current);
       }
 
       const category = transaction.category?.name ?? 'Outros';
@@ -381,36 +415,24 @@ export class AnalyticsService {
         if (!subcategoryMap[subcategory]) subcategoryMap[subcategory] = { amount: 0, category };
         subcategoryMap[subcategory].amount += amount;
       }
-
-      const institution = transaction.account?.institution?.name || transaction.account?.name || 'Nao informado';
-      institutionMap[institution] = (institutionMap[institution] || 0) + amount;
     }
 
-    const essentialPercent = totalIncome > 0 ? (essential / totalIncome) * 100 : 0;
-    const lifestylePercent = totalIncome > 0 ? (lifestyle / totalIncome) * 100 : 0;
-    const savingsPercent = totalIncome > 0 ? (savings / totalIncome) * 100 : 0;
+    const buckets = buildIncomeBuckets(totalIncome, expenseByBucket, contributions, plan);
+    const [essentialBucket, lifestyleBucket, futureBucket] = buckets;
+
+    const unclassifiedCategories = [...unclassifiedMap.values()]
+      .map((entry) => ({ ...entry, amount: round2(entry.amount) }))
+      .sort((a, b) => b.amount - a.amount);
+    const unclassifiedAmount = round2(unclassifiedCategories.reduce((sum, entry) => sum + entry.amount, 0));
 
     const financialRule = {
-      totalIncome: Math.round(totalIncome * 100) / 100,
-      essential: Math.round(essential * 100) / 100,
-      lifestyle: Math.round(lifestyle * 100) / 100,
-      savings: Math.round(savings * 100) / 100,
-      essentialPercent: Math.round(essentialPercent * 10) / 10,
-      lifestylePercent: Math.round(lifestylePercent * 10) / 10,
-      savingsPercent: Math.round(savingsPercent * 10) / 10,
-    };
-
-    const essentialOk = essentialPercent <= 50;
-    const lifestyleOk = lifestylePercent <= 30;
-    const savingsOk = savingsPercent >= 20;
-    const healthScore = (essentialOk ? 33 : Math.max(0, 33 - Math.round((essentialPercent - 50) / 2)))
-      + (lifestyleOk ? 33 : Math.max(0, 33 - Math.round((lifestylePercent - 30) / 2)))
-      + (savingsOk ? 34 : Math.max(0, Math.round((savingsPercent / 20) * 34)));
-
-    const healthGoal = {
-      score: Math.min(100, Math.max(0, healthScore)),
-      status: healthScore >= 80 ? 'excellent' : healthScore >= 60 ? 'good' : healthScore >= 40 ? 'warning' : 'critical' as string,
-      details: { essentialOk, lifestyleOk, savingsOk },
+      totalIncome: round2(totalIncome),
+      essential: essentialBucket.amount,
+      lifestyle: lifestyleBucket.amount,
+      savings: futureBucket.amount,
+      essentialPercent: essentialBucket.percent,
+      lifestylePercent: lifestyleBucket.percent,
+      savingsPercent: futureBucket.percent,
     };
 
     const budgetAccuracy = budgets.map((budget) => {
@@ -422,9 +444,9 @@ export class AnalyticsService {
         category: categoryName,
         categoryId: budget.category?.id,
         budgetLimit: limit,
-        actualSpent: Math.round(spent * 100) / 100,
-        remaining: Math.round(remaining * 100) / 100,
-        varianceAmount: Math.round(Math.abs(remaining) * 100) / 100,
+        actualSpent: round2(spent),
+        remaining: round2(remaining),
+        varianceAmount: round2(Math.abs(remaining)),
         variancePercentage: limit > 0 ? Math.round((spent / limit) * 1000) / 10 : 0,
         isOverBudget: spent > limit,
       };
@@ -433,7 +455,7 @@ export class AnalyticsService {
     const spendingByCategory = Object.entries(categoryMap)
       .map(([category, amount]) => ({
         category,
-        amount: Math.round(amount * 100) / 100,
+        amount: round2(amount),
         percentage: totalSpent > 0 ? Math.round((amount / totalSpent) * 1000) / 10 : 0,
       }))
       .sort((a, b) => b.amount - a.amount);
@@ -442,31 +464,97 @@ export class AnalyticsService {
       .map(([subcategory, { amount, category }]) => ({
         subcategory,
         category,
-        amount: Math.round(amount * 100) / 100,
+        amount: round2(amount),
         percentage: totalSpent > 0 ? Math.round((amount / totalSpent) * 1000) / 10 : 0,
       }))
       .sort((a, b) => b.amount - a.amount)
       .slice(0, 10);
 
-    const spendingByInstitution = Object.entries(institutionMap)
-      .map(([institution, amount]) => ({
-        institution,
-        amount: Math.round(amount * 100) / 100,
-        percentage: totalSpent > 0 ? Math.round((amount / totalSpent) * 1000) / 10 : 0,
-      }))
-      .sort((a, b) => b.amount - a.amount);
+    const savingsOpportunities = [
+      ...saasAnalysis
+        .filter((subscription) => subscription.status !== 'active')
+        .map((subscription) => ({
+          kind: subscription.status === 'increased' ? 'subscription_increased' as const : 'subscription_duplicate' as const,
+          name: subscription.name,
+          amount: subscription.lastAmount,
+          previousAmount: subscription.previousAmount,
+        })),
+      ...budgetAccuracy
+        .filter((budget) => budget.isOverBudget)
+        .map((budget) => ({
+          kind: 'budget_over' as const,
+          name: budget.category,
+          amount: budget.actualSpent,
+          budgetLimit: budget.budgetLimit,
+          excess: budget.varianceAmount,
+        })),
+    ];
 
     return {
       period: { month, year },
-      totalSpent: Math.round(totalSpent * 100) / 100,
-      totalIncome: Math.round(totalIncome * 100) / 100,
+      totalSpent: round2(totalSpent),
+      totalIncome: round2(totalIncome),
+      plan,
+      buckets,
+      unclassified: {
+        amount: unclassifiedAmount,
+        percent: percentOf(unclassifiedAmount, totalIncome),
+        categories: unclassifiedCategories,
+      },
+      changes: this.compareWithPreviousMonths(totalSpent, categoryMap, previousExpenses),
+      savingsOpportunities,
       financialRule,
-      healthGoal,
       saasAnalysis,
       budgetAccuracy,
       spendingByCategory,
       topSubcategories,
-      spendingByInstitution,
+    };
+  }
+
+  /**
+   * Gasto do mes contra a media dos meses anteriores. A media divide so pelos meses que tiveram
+   * gasto: quem comecou a usar o app ha um mes nao ve uma "queda" falsa por meses vazios.
+   */
+  private compareWithPreviousMonths(
+    totalSpent: number,
+    currentByCategory: Record<string, number>,
+    previousExpenses: Array<{ amount: unknown; transactionDate: Date; category: { name: string } | null }>,
+  ) {
+    const months = new Set<string>();
+    const previousByCategory: Record<string, number> = {};
+    let previousTotal = 0;
+
+    for (const expense of previousExpenses) {
+      const amount = Number(expense.amount);
+      const date = new Date(expense.transactionDate);
+      months.add(`${date.getUTCFullYear()}-${date.getUTCMonth()}`);
+      previousTotal += amount;
+      const category = expense.category?.name ?? 'Outros';
+      previousByCategory[category] = (previousByCategory[category] || 0) + amount;
+    }
+
+    const monthsCompared = months.size;
+    if (monthsCompared === 0) {
+      return { monthsCompared: 0, previousAverage: null, deltaPercent: null, categories: [] };
+    }
+
+    const previousAverage = previousTotal / monthsCompared;
+    const names = new Set([...Object.keys(currentByCategory), ...Object.keys(previousByCategory)]);
+    const categories = [...names]
+      .map((category) => {
+        const current = currentByCategory[category] || 0;
+        const average = (previousByCategory[category] || 0) / monthsCompared;
+        return { category, current: round2(current), average: round2(average), delta: round2(current - average) };
+      })
+      .filter((entry) => entry.delta !== 0)
+      .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+      .slice(0, TOP_CATEGORY_CHANGES);
+
+    return {
+      monthsCompared,
+      previousAverage: round2(previousAverage),
+      deltaPercent: previousAverage > 0 ? round1(((totalSpent - previousAverage) / previousAverage) * 100) : null,
+      categories,
     };
   }
 }

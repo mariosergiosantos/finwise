@@ -9,9 +9,7 @@ import type {
   PluggyAccount,
   PluggyBill,
   PluggyClient,
-  PluggyInvestment,
   PluggyItem,
-  PluggyLoan,
   PluggyTransaction,
 } from '../../lib/pluggy.client';
 import { hasRoomForConnection, type AllowanceGate } from './open-finance.allowance';
@@ -19,6 +17,7 @@ import { MEUPLUGGY_CONNECTOR_ID, resolveBankFromAccounts, type ResolvedBank } fr
 import { institutionStyleFrom, mapAccount, mapTransaction, toCalendarDate, type MappedTransaction } from './open-finance.mappers';
 import { isConfidentMatch } from '../reconciliation/statement-matcher';
 import { resolvePluggyCategory } from './pluggy-category-map';
+import type { PositionsGateway } from './positions-gateway';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RESYNC_OVERLAP_DAYS = 7;
@@ -62,17 +61,7 @@ type PluggyReader = Pick<
 
 export type SyncDeps = {
   pluggy: PluggyReader;
-  wealth: {
-    syncPositions(
-      userId: string,
-      connectionId: string,
-      institution: string,
-      investments: PluggyInvestment[],
-      loans: PluggyLoan[],
-      institutionId?: string,
-      accountId?: string,
-    ): Promise<void>;
-  };
+  positions: Pick<PositionsGateway, 'syncPositions'>;
   gate: AllowanceGate & {
     getFeatureLimit(userId: string, featureKey: string): Promise<number | null | undefined>;
     hasFeatureAccess(userId: string, featureKey: string): Promise<boolean>;
@@ -208,7 +197,7 @@ export class OpenFinanceSyncService {
     // Os investimentos chegam por conexao, nao por conta: ficam atrelados a uma conta de investimentos da
     // instituicao (criada aqui quando ainda nao existe).
     const investmentAccountId = investments.length > 0 ? (await this.upsertInvestmentAccount(connection, institution.id)).id : undefined;
-    await this.deps.wealth.syncPositions(
+    await this.deps.positions.syncPositions(
       connection.userId,
       connection.id,
       institutionName,

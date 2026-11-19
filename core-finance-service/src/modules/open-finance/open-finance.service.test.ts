@@ -37,7 +37,7 @@ function buildService(extraConnectorIds: number[] = []) {
     },
     consent: jest.fn().mockResolvedValue({ openFinance: true }),
     gate: { getSubscriptionInfo: jest.fn() },
-    wealth: {
+    positions: {
       deletePositions: jest.fn().mockResolvedValue(undefined),
       detachPositions: jest.fn().mockResolvedValue(undefined),
     },
@@ -423,7 +423,7 @@ describe('remove', () => {
     expect(deps.pluggy.deleteItem).toHaveBeenCalledWith('item-1');
     expect(db.openFinanceConnection.delete).toHaveBeenCalledWith({ where: { id: 'conn-1' } });
     expect(db.transaction.deleteMany).not.toHaveBeenCalled();
-    expect(deps.wealth.deletePositions).not.toHaveBeenCalled();
+    expect(deps.positions.deletePositions).not.toHaveBeenCalled();
   });
 
   it('transforma o historico mantido em dado manual, que a pessoa pode apagar depois', async () => {
@@ -445,7 +445,7 @@ describe('remove', () => {
       where: { id: 'acc-1' },
       data: { source: 'manual', externalId: null, providerBalance: null, initialBalance: 800 },
     });
-    expect(deps.wealth.detachPositions).toHaveBeenCalledWith(USER_ID, 'conn-1');
+    expect(deps.positions.detachPositions).toHaveBeenCalledWith(USER_ID, 'conn-1');
   });
 
   it('apaga transacoes, contas e posicoes quando pedido', async () => {
@@ -456,7 +456,7 @@ describe('remove', () => {
 
     expect(db.transaction.deleteMany).toHaveBeenCalledWith({ where: { userId: USER_ID, accountId: { in: ['acc-1'] } } });
     expect(db.account.deleteMany).toHaveBeenCalledWith({ where: { userId: USER_ID, id: { in: ['acc-1'] } } });
-    expect(deps.wealth.deletePositions).toHaveBeenCalledWith(USER_ID, 'conn-1');
+    expect(deps.positions.deletePositions).toHaveBeenCalledWith(USER_ID, 'conn-1');
   });
 
   it('nao apaga dados locais se a revogacao na Pluggy falhar', async () => {

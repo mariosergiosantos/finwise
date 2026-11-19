@@ -14,7 +14,7 @@ const STEPS = [
   {
     num: "3",
     title: "Analise e decida",
-    description: "Acompanhe orçamentos e metas e, nos planos pagos, a análise 50-30-20 e os insights da IA.",
+    description: "Acompanhe orçamentos e metas e, nos planos pagos, a divisão da renda (50-30-20 ou a sua) e os insights da IA.",
   },
 ];
 

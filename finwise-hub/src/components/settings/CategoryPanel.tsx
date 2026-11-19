@@ -14,8 +14,10 @@ import {
   useUpdateCategory,
   useDeleteCategory,
   useToggleCategoryVisibility,
+  type CategoryRuleType,
   type UserCategory,
 } from "@/hooks/useUserCategories";
+import { BUCKET_LABELS, RULE_TYPE_BUCKET, RULE_TYPE_OPTIONS } from "@/lib/income-plan";
 import { cn } from "@/lib/utils";
 
 const COLOR_PALETTE = [
@@ -28,9 +30,14 @@ interface FormState {
   parentId: string | null;
   icon: string;
   color: string;
+  ruleType: CategoryRuleType | null;
 }
 
-const DEFAULT_FORM: FormState = { name: '', parentId: null, icon: '', color: COLOR_PALETTE[0] };
+const DEFAULT_FORM: FormState = { name: '', parentId: null, icon: '', color: COLOR_PALETTE[0], ruleType: null };
+
+function ruleTypeLabel(ruleType?: CategoryRuleType | null) {
+  return ruleType ? BUCKET_LABELS[RULE_TYPE_BUCKET[ruleType]] : 'Sem tipo';
+}
 
 type Selection =
   | { type: 'system'; category: UserCategory }
@@ -90,6 +97,7 @@ export function CategoryPanel() {
       parentId: cat.parentId ?? null,
       icon: cat.icon ?? '',
       color: cat.color ?? COLOR_PALETTE[0],
+      ruleType: cat.ruleType ?? null,
     });
   }
 
@@ -105,6 +113,7 @@ export function CategoryPanel() {
           parentId: form.parentId || null,
           icon: form.icon || null,
           color: form.color || null,
+          ruleType: form.ruleType,
         });
         toast({ title: 'Categoria criada!' });
       } else if (selection?.type === 'user') {
@@ -114,6 +123,7 @@ export function CategoryPanel() {
           parentId: form.parentId || null,
           icon: form.icon || null,
           color: form.color || null,
+          ruleType: form.ruleType,
         });
         toast({ title: 'Categoria atualizada!' });
       }
@@ -283,6 +293,9 @@ export function CategoryPanel() {
           <div className="space-y-4">
             <p className="text-sm font-semibold">{selection.category.name}</p>
             <p className="text-xs text-muted-foreground">Categoria do sistema — somente leitura.</p>
+            <p className="text-xs text-muted-foreground">
+              Tipo no plano: <span className="font-medium text-foreground">{ruleTypeLabel(selection.category.ruleType)}</span>
+            </p>
             <div className="flex items-center justify-between rounded-lg border border-border p-3">
               <div>
                 <p className="text-sm font-medium">Visível nas transações</p>
@@ -403,6 +416,27 @@ export function CategoryPanel() {
                   )}
                 </SelectContent>
               </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="cat-rule-type">Tipo no plano</Label>
+              <Select
+                value={form.ruleType ?? 'none'}
+                onValueChange={v => setForm(f => ({ ...f, ruleType: v === 'none' ? null : (v as CategoryRuleType) }))}
+              >
+                <SelectTrigger id="cat-rule-type">
+                  <SelectValue placeholder="Sem tipo" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sem tipo</SelectItem>
+                  {RULE_TYPE_OPTIONS.map(option => (
+                    <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Em qual fatia da sua divisão da renda os gastos desta categoria entram, na tela de Análise.
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-3">

@@ -6,7 +6,7 @@ import { useUserCategories } from "@/hooks/useUserCategories";
 const RULE_EXPLAINER = [
   { label: "50% Essencial", description: "Moradia, transporte, saúde — o que não dá para cortar." },
   { label: "30% Estilo de vida", description: "Restaurante, lazer, compras — o que você escolhe gastar." },
-  { label: "20% Financeiro", description: "Poupança, investimentos e quitação de dívidas." },
+  { label: "20% Futuro", description: "Poupança, investimentos e quitação de dívidas." },
 ];
 
 export function CategoriesStep({ onDone }: { onDone: () => void }) {

@@ -2,35 +2,309 @@ import { yearOptions } from "@/lib/period";
 import { AppLayout } from "@/components/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import { Stat } from "@/components/data/Stat";
 import { BreakdownDonut } from "@/components/data/BreakdownDonut";
-import { chartTheme, seriesColor, formatAxisValue } from "@/lib/chart-theme";
-import { formatDate } from "@/lib/utils";
-import { useFormatCurrency, useValuesVisibility } from "@/hooks/useValuesVisibility";
+import { chartTheme, seriesColor } from "@/lib/chart-theme";
+import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
 import { useState, useMemo } from "react";
+import { Link } from "react-router-dom";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, CheckCircle2, XCircle } from "lucide-react";
-import { useAnalyticsOverview } from "@/hooks/useAnalytics";
-import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { AlertCircle, ArrowDownRight, ArrowUpRight, Pencil } from "lucide-react";
+import { useAnalyticsOverview, type AnalyticsOverview, type IncomeBucket, type SavingsOpportunity } from "@/hooks/useAnalytics";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
+import { IncomePlanDialog } from "@/components/analysis/IncomePlanDialog";
 import { isUpgradeRequiredError } from "@/lib/plan-gate";
+import { BUCKET_LABELS } from "@/lib/income-plan";
+import { cn } from "@/lib/utils";
 
-const HEALTH_STATUS_CONFIG = {
-  excellent: { label: 'Excelente', className: 'text-positive' },
-  good:      { label: 'Boa',       className: 'text-foreground' },
-  warning:   { label: 'Atenção',   className: 'text-warning'  },
-  critical:  { label: 'Crítica',   className: 'text-negative' },
+const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+
+// As fatias são categorias (identidade): paleta de séries em ordem fixa, não cores de estado.
+const BUCKET_COLOR: Record<IncomeBucket['key'], string> = {
+  essential: seriesColor(0),
+  lifestyle: seriesColor(1),
+  future: seriesColor(2),
 };
+
+type FormatCurrency = (value: number) => string;
+
+function bucketStatusText(bucket: IncomeBucket, formatCurrency: FormatCurrency) {
+  const gap = Math.abs(bucket.targetAmount - bucket.amount);
+  if (bucket.key === 'future') {
+    return bucket.status === 'ok'
+      ? { text: 'Meta da fatia atingida', tone: 'text-positive' }
+      : { text: `Faltam ${formatCurrency(gap)}`, tone: 'text-negative' };
+  }
+  return bucket.status === 'ok'
+    ? { text: `Sobram ${formatCurrency(gap)}`, tone: 'text-muted-foreground' }
+    : { text: `${formatCurrency(gap)} acima do plano`, tone: 'text-negative' };
+}
+
+function BucketRow({ bucket, formatCurrency }: { bucket: IncomeBucket; formatCurrency: FormatCurrency }) {
+  const status = bucketStatusText(bucket, formatCurrency);
+  return (
+    <div className="space-y-1.5" data-testid={`bucket-${bucket.key}`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+          <span aria-hidden className="h-2 w-2 rounded-full" style={{ backgroundColor: BUCKET_COLOR[bucket.key] }} />
+          {BUCKET_LABELS[bucket.key]}
+        </p>
+        <p className="num text-sm text-foreground">
+          <span className="font-semibold">{bucket.percent}%</span>
+          <span className="text-muted-foreground"> de {bucket.targetPct}% · {formatCurrency(bucket.amount)}</span>
+        </p>
+      </div>
+      <div className="relative h-2 w-full overflow-hidden rounded-full bg-muted">
+        <div
+          className="h-full rounded-full"
+          style={{ width: `${Math.min(bucket.percent, 100)}%`, backgroundColor: BUCKET_COLOR[bucket.key] }}
+        />
+        <div
+          aria-hidden
+          className="absolute top-0 h-full w-0.5 bg-foreground/70"
+          style={{ left: `${Math.min(bucket.targetPct, 100)}%` }}
+        />
+      </div>
+      <p className={cn('num text-xs', status.tone)}>{status.text}</p>
+    </div>
+  );
+}
+
+function PlanBlock({ overview, isLoading, formatCurrency }: { overview?: AnalyticsOverview; isLoading: boolean; formatCurrency: FormatCurrency }) {
+  const [editing, setEditing] = useState(false);
+  const plan = overview?.plan;
+  const hasIncome = (overview?.totalIncome ?? 0) > 0;
+  const unclassified = overview?.unclassified;
+  const editable = unclassified?.categories.filter(c => c.id && !c.isSystem) ?? [];
+  const needsSubcategory = unclassified?.categories.filter(c => !c.id || c.isSystem) ?? [];
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0 pb-2">
+        <div>
+          <CardTitle>Estou no plano?</CardTitle>
+          {plan && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Seu plano: <span className="num font-medium text-foreground">{plan.essentialPct}-{plan.lifestylePct}-{plan.futurePct}</span>
+              {' '}(Essencial, Estilo de vida, Futuro)
+            </p>
+          )}
+        </div>
+        {plan && (
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setEditing(true)}>
+            <Pencil className="h-3.5 w-3.5" /> Editar plano
+          </Button>
+        )}
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <Skeleton className="h-32 w-full" />
+        ) : !hasIncome ? (
+          <div className="flex h-24 items-center justify-center text-center text-sm text-muted-foreground">
+            Nenhuma receita registrada neste mês. A divisão da renda precisa das receitas para calcular as fatias.
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {overview!.buckets.map(bucket => (
+              <BucketRow key={bucket.key} bucket={bucket} formatCurrency={formatCurrency} />
+            ))}
+            <p className="text-xs text-muted-foreground">
+              Futuro soma os gastos em categorias do tipo Futuro, os aportes em metas e o que foi transferido para contas de investimento.
+            </p>
+            {unclassified && unclassified.amount > 0 && (
+              <div className="space-y-1.5 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm" role="note">
+                <p className="flex items-center gap-1.5 font-medium text-foreground">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-warning" />
+                  <span className="num">{formatCurrency(unclassified.amount)}</span> sem tipo ficaram fora das fatias
+                </p>
+                {editable.length > 0 && (
+                  <p className="text-muted-foreground">
+                    {editable.map(c => c.name).join(', ')}:{' '}
+                    <Link to="/settings?tab=personalization" className="font-medium text-foreground underline underline-offset-2">
+                      definir o tipo da categoria
+                    </Link>
+                  </p>
+                )}
+                {needsSubcategory.length > 0 && (
+                  <p className="text-muted-foreground">
+                    {needsSubcategory.map(c => c.name).join(', ')}:{' '}
+                    <Link to="/transactions" className="font-medium text-foreground underline underline-offset-2">
+                      escolher a subcategoria das transações
+                    </Link>
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </CardContent>
+      {plan && <IncomePlanDialog open={editing} onOpenChange={setEditing} plan={plan} />}
+    </Card>
+  );
+}
+
+function ChangesBlock({ overview, isLoading, formatCurrency }: { overview?: AnalyticsOverview; isLoading: boolean; formatCurrency: FormatCurrency }) {
+  const changes = overview?.changes;
+  const categoryData = useMemo(
+    () => (overview?.spendingByCategory ?? []).map(d => ({ name: d.category, value: d.amount })),
+    [overview],
+  );
+  const subCategoryData = useMemo(
+    () => (overview?.topSubcategories ?? []).map(d => ({ name: d.subcategory, value: d.amount })),
+    [overview],
+  );
+
+  const hint = changes && changes.previousAverage !== null && changes.deltaPercent !== null
+    ? `${changes.deltaPercent > 0 ? '+' : ''}${changes.deltaPercent}% vs. média de ${changes.monthsCompared} ${changes.monthsCompared === 1 ? 'mês anterior' : 'meses anteriores'} (${formatCurrency(changes.previousAverage)})`
+    : 'Sem meses anteriores para comparar';
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle>O que mudou</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        <Stat
+          size="hero"
+          label="Total de gastos no mês"
+          value={formatCurrency(overview?.totalSpent ?? 0)}
+          hint={hint}
+          loading={isLoading}
+        />
+
+        {!isLoading && (changes?.categories.length ?? 0) > 0 && (
+          <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2" aria-label="Maiores variações por categoria">
+            {changes!.categories.map(change => {
+              const up = change.delta > 0;
+              const Icon = up ? ArrowUpRight : ArrowDownRight;
+              return (
+                <li key={change.category} className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5 text-sm">
+                  <span className="truncate text-foreground">{change.category}</span>
+                  <span className={cn('num flex shrink-0 items-center gap-1', up ? 'text-negative' : 'text-positive')}>
+                    <Icon className="h-3.5 w-3.5" aria-label={up ? 'Subiu' : 'Caiu'} />
+                    {up ? '+' : '−'}{formatCurrency(Math.abs(change.delta))}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-sm font-medium text-foreground">Gastos por categoria</p>
+            <div className="min-h-[300px] w-full">
+              {isLoading ? (
+                <Skeleton className="h-[300px] w-full" />
+              ) : categoryData.length > 0 ? (
+                <BreakdownDonut data={categoryData} formatValue={formatCurrency} label="Gastos por categoria" />
+              ) : (
+                <div className="flex h-[300px] items-center justify-center text-sm text-muted-foreground">
+                  Nenhum gasto encontrado neste período
+                </div>
+              )}
+            </div>
+          </div>
+          <div>
+            <p className="mb-2 text-sm font-medium text-foreground">Top subcategorias</p>
+            <div className="h-[300px] w-full">
+              {isLoading ? (
+                <Skeleton className="h-full w-full" />
+              ) : subCategoryData.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart layout="vertical" data={subCategoryData} margin={{ left: 40, right: 20 }}>
+                    <CartesianGrid horizontal={false} stroke={chartTheme.grid} />
+                    <XAxis type="number" hide />
+                    <YAxis
+                      dataKey="name"
+                      type="category"
+                      tick={{ ...chartTheme.tick, fill: 'hsl(var(--foreground))' }}
+                      width={100}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      formatter={(value: number) => formatCurrency(value)}
+                      cursor={{ fill: chartTheme.cursor }}
+                      contentStyle={{
+                        background: 'hsl(var(--popover))',
+                        border: '1px solid hsl(var(--border))',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Bar dataKey="value" fill={chartTheme.series[0]} radius={[0, 4, 4, 0]} barSize={18} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                  Nenhuma subcategoria identificada
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function opportunityText(item: SavingsOpportunity, formatCurrency: FormatCurrency) {
+  if (item.kind === 'subscription_increased') {
+    return { title: `${item.name} aumentou`, detail: `de ${formatCurrency(item.previousAmount)} para ${formatCurrency(item.amount)}`, to: '/transactions' };
+  }
+  if (item.kind === 'subscription_duplicate') {
+    return { title: `${item.name} cobrada em duplicidade`, detail: `duas cobranças de ${formatCurrency(item.amount)} em menos de 20 dias`, to: '/transactions' };
+  }
+  return { title: `Orçamento de ${item.name} estourado`, detail: `${formatCurrency(item.excess)} acima do limite de ${formatCurrency(item.budgetLimit)}`, to: '/budgets' };
+}
+
+function SavingsBlock({ overview, isLoading, formatCurrency }: { overview?: AnalyticsOverview; isLoading: boolean; formatCurrency: FormatCurrency }) {
+  const items = overview?.savingsOpportunities ?? [];
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle>Onde economizar</CardTitle>
+      </CardHeader>
+      <CardContent className="p-0">
+        {isLoading ? (
+          <div className="space-y-3 p-5 pt-2">
+            {[1, 2, 3].map(i => <Skeleton key={i} className="h-10 w-full" />)}
+          </div>
+        ) : items.length > 0 ? (
+          <ul className="divide-y border-t">
+            {items.map((item, index) => {
+              const text = opportunityText(item, formatCurrency);
+              return (
+                <li key={`${item.kind}-${item.name}-${index}`}>
+                  <Link to={text.to} className="flex items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-muted/50">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-foreground">{text.title}</p>
+                      <p className="num text-xs text-muted-foreground">{text.detail}</p>
+                    </div>
+                    <AlertCircle className="h-4 w-4 shrink-0 text-warning" aria-hidden />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <div className="px-5 pb-8 pt-2 text-center text-sm text-muted-foreground">
+            Nada fora do padrão neste mês: nenhuma assinatura subiu ou duplicou e nenhum orçamento estourou.
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 
 export default function Analysis() {
   const formatCurrency = useFormatCurrency();
-  const { hidden } = useValuesVisibility();
   const [selectedMonth, setSelectedMonth] = useState<string>(new Date().getMonth().toString());
   const [selectedYear, setSelectedYear] = useState<string>(new Date().getFullYear().toString());
 
@@ -39,375 +313,55 @@ export default function Analysis() {
 
   const { data: overview, isLoading, error } = useAnalyticsOverview(month, year);
 
-  // A tela inteira e uma feature paga (Analises Avancadas). Sem tratar o erro, `overview`
-  // ficava undefined no 402 e todo card renderizava o mesmo "vazio" de quem nao tem gasto
-  // ou receita nenhuma — enganoso pra quem tem transacoes reais no periodo. Mostra um
-  // convite pra upgrade em vez de fingir que nao ha dados.
-  const requiresUpgrade = isUpgradeRequiredError(error);
-
-  // Map backend arrays to { name, value } for Recharts
-  const categoryData = useMemo(
-    () => (overview?.spendingByCategory ?? []).map(d => ({ name: d.category, value: d.amount })),
-    [overview]
-  );
-  const subCategoryData = useMemo(
-    () => (overview?.topSubcategories ?? []).map(d => ({ name: d.subcategory, value: d.amount })),
-    [overview]
-  );
-  const institutionData = useMemo(
-    () => (overview?.spendingByInstitution ?? []).map(d => ({ name: d.institution, value: d.amount })),
-    [overview]
-  );
-
-  const rule = overview?.financialRule;
-  const health = overview?.healthGoal;
-  const hasIncome = (rule?.totalIncome ?? 0) > 0;
-
-  if (requiresUpgrade) {
+  // A tela inteira é uma feature paga (Análises Avançadas). Sem tratar o erro, `overview`
+  // ficava undefined no 402 e todo card renderizava o mesmo "vazio" de quem não tem gasto
+  // ou receita nenhuma — enganoso pra quem tem transações reais no período.
+  if (isUpgradeRequiredError(error)) {
     return (
-      <AppLayout title="Análise Financeira" subtitle="Insights detalhados dos seus gastos e instituições">
+      <AppLayout title="Análise Financeira" subtitle="Seu mês contra o seu plano, o que mudou e onde economizar">
         <UpgradeRequiredCard
           title="Análise disponível nos planos pagos"
-          description="Esta funcionalidade requer um plano superior. Faça upgrade para desbloquear a Regra 50-30-20, SaaS Hunter, acurácia de orçamento e os gráficos de gastos."
+          description="Esta funcionalidade requer um plano superior. Faça upgrade para dividir sua renda do seu jeito (50-30-20 ou a divisão que fizer sentido para você), ver o que mudou no mês e onde economizar."
         />
       </AppLayout>
     );
   }
 
-  const tooltipStyle = {
-    background: 'hsl(var(--popover))',
-    border: '1px solid hsl(var(--border))',
-    borderRadius: '6px',
-    fontSize: '12px',
-  };
-
-  // As três faixas da regra são categorias (identidade), por isso usam a paleta de
-  // séries em ordem fixa e não as cores de estado (verde/âmbar/vermelho).
-  const ruleBands = rule
-    ? [
-        { label: 'Essencial', target: 50, percent: rule.essentialPercent, amount: rule.essential, color: seriesColor(0) },
-        { label: 'Lifestyle', target: 30, percent: rule.lifestylePercent, amount: rule.lifestyle, color: seriesColor(1) },
-        { label: 'Financeiro', target: 20, percent: rule.savingsPercent, amount: rule.savings, color: seriesColor(2) },
-      ]
-    : [];
-
   return (
-    <AppLayout title="Análise Financeira" subtitle="Insights detalhados dos seus gastos e instituições">
-      <div className="space-y-8">
-
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <Stat
-            size="hero"
-            label="Total de gastos no período"
-            value={formatCurrency(overview?.totalSpent ?? 0)}
-            loading={isLoading}
-          />
-          <div className="flex items-end gap-3">
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Mês</Label>
-              <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-                <SelectTrigger className="h-9 w-[150px]">
-                  <SelectValue placeholder="Mês" />
-                </SelectTrigger>
-                <SelectContent>
-                  {['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'].map((m, i) => (
-                    <SelectItem key={i} value={i.toString()}>{m}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Ano</Label>
-              <Select value={selectedYear} onValueChange={setSelectedYear}>
-                <SelectTrigger className="h-9 w-[100px]">
-                  <SelectValue placeholder="Ano" />
-                </SelectTrigger>
-                <SelectContent>
-                  {yearOptions().map(y => (
-                    <SelectItem key={y} value={y.toString()}>{y}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+    <AppLayout title="Análise Financeira" subtitle="Seu mês contra o seu plano, o que mudou e onde economizar">
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-end justify-end gap-3">
+          <div className="space-y-1.5">
+            <Label className="text-xs text-muted-foreground">Mês</Label>
+            <Select value={selectedMonth} onValueChange={setSelectedMonth}>
+              <SelectTrigger className="h-9 w-[150px]">
+                <SelectValue placeholder="Mês" />
+              </SelectTrigger>
+              <SelectContent>
+                {MONTHS.map((m, i) => (
+                  <SelectItem key={i} value={i.toString()}>{m}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs text-muted-foreground">Ano</Label>
+            <Select value={selectedYear} onValueChange={setSelectedYear}>
+              <SelectTrigger className="h-9 w-[100px]">
+                <SelectValue placeholder="Ano" />
+              </SelectTrigger>
+              <SelectContent>
+                {yearOptions().map(y => (
+                  <SelectItem key={y} value={y.toString()}>{y}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
 
-        {/* ── REGRA 50-30-20 + META DE SAÚDE ───────────────────────────── */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <Card className="md:col-span-2">
-            <CardHeader className="pb-2">
-              <CardTitle>Saúde Financeira (Regra 50-30-20)</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {isLoading ? (
-                <Skeleton className="h-24 w-full" />
-              ) : hasIncome && rule ? (
-                <div className="space-y-6">
-                  <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-muted">
-                    {ruleBands.map(({ label, percent, color }, i) => (
-                      <div
-                        key={label}
-                        className="h-full"
-                        style={{
-                          width: `${Math.min(
-                            percent,
-                            Math.max(0, 100 - ruleBands.slice(0, i).reduce((sum, band) => sum + band.percent, 0)),
-                          )}%`,
-                          backgroundColor: color,
-                        }}
-                      />
-                    ))}
-                  </div>
-                  <div className="grid grid-cols-3 gap-4">
-                    {ruleBands.map(({ label, target, percent, amount, color }) => (
-                      <div key={label}>
-                        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                          <span aria-hidden className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
-                          {label} ({target}%)
-                        </p>
-                        <p className="num mt-1 text-2xl font-semibold tracking-tight text-foreground">{percent}%</p>
-                        <p className="num text-xs text-muted-foreground">{formatCurrency(amount)}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="h-24 flex items-center justify-center text-center text-sm text-muted-foreground">
-                  Nenhuma receita registrada para este período — a regra 50-30-20 requer receitas para calcular os percentuais.
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle>Meta de Saúde</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {isLoading ? (
-                <Skeleton className="h-24 w-full" />
-              ) : !hasIncome || !health ? (
-                <div className="flex items-center justify-center h-24">
-                  <p className="text-sm text-muted-foreground text-center">
-                    Registre receitas para avaliar sua saúde financeira.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="flex items-end justify-between">
-                    <div>
-                      <p className={`num text-4xl font-semibold tracking-tight ${HEALTH_STATUS_CONFIG[health.status].className}`}>
-                        {health.score}
-                      </p>
-                      <p className="text-xs text-muted-foreground">de 100</p>
-                    </div>
-                    <span className={`text-sm font-medium ${HEALTH_STATUS_CONFIG[health.status].className}`}>
-                      {HEALTH_STATUS_CONFIG[health.status].label}
-                    </span>
-                  </div>
-                  <div className="space-y-2 border-t pt-4 text-sm">
-                    {[
-                      { ok: health.details.essentialOk, label: 'Essencial ≤ 50%' },
-                      { ok: health.details.lifestyleOk, label: 'Lifestyle ≤ 30%' },
-                      { ok: health.details.savingsOk,   label: 'Economia ≥ 20%'  },
-                    ].map(({ ok, label }) => (
-                      <div key={label} className="flex items-center gap-2">
-                        {ok
-                          ? <CheckCircle2 className="h-4 w-4 text-positive shrink-0" aria-label="Atingida" />
-                          : <XCircle className="h-4 w-4 text-negative shrink-0" aria-label="Não atingida" />
-                        }
-                        <span className={ok ? 'text-foreground' : 'text-muted-foreground'}>{label}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* ── ASSINATURAS & ORÇAMENTO ──────────────────────────────────── */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-
-          <Card className="lg:col-span-1">
-            <CardHeader className="pb-2">
-              <CardTitle>Assinaturas recorrentes</CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="max-h-[400px] overflow-auto">
-                {isLoading ? (
-                  <div className="p-5 pt-2 space-y-4">
-                    {[1, 2, 3].map(i => <Skeleton key={i} className="h-10 w-full" />)}
-                  </div>
-                ) : (overview?.saasAnalysis?.length ?? 0) > 0 ? (
-                  <div className="divide-y border-t">
-                    {overview!.saasAnalysis.map((sub, i) => (
-                      <div key={i} className="px-5 py-3 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-foreground">{sub.name}</p>
-                          <p className="num text-xs text-muted-foreground">Próximo: {formatDate(sub.nextExpectedDate)}</p>
-                        </div>
-                        <div className="shrink-0 space-y-1 text-right">
-                          <p className="num text-sm font-medium text-foreground">{formatCurrency(sub.lastAmount)}</p>
-                          {sub.status !== 'active' && (
-                            <Badge variant={sub.status === 'increased' ? 'warning' : 'negative'}>
-                              {sub.status === 'increased' && <AlertCircle className="h-3 w-3 mr-1" />}
-                              {sub.status === 'increased' ? 'Aumentou' : 'Duplicada'}
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="px-5 pb-8 text-center text-muted-foreground text-sm">
-                    Nenhuma assinatura recorrente identificada.
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="lg:col-span-2">
-            <CardHeader className="pb-2">
-              <CardTitle>Orçado x gasto</CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              {isLoading ? (
-                <div className="p-5 pt-2 space-y-4">
-                  {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-8 w-full" />)}
-                </div>
-              ) : (overview?.budgetAccuracy?.length ?? 0) > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow className="hover:bg-transparent">
-                      <TableHead>Categoria</TableHead>
-                      <TableHead className="text-right">Orçado</TableHead>
-                      <TableHead className="text-right">Gasto</TableHead>
-                      <TableHead className="text-right">Situação</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {overview!.budgetAccuracy.map((v, i) => (
-                      <TableRow key={i}>
-                        <TableCell className="text-sm font-medium text-foreground">{v.category}</TableCell>
-                        <TableCell className="num text-right text-sm text-muted-foreground">{formatCurrency(v.budgetLimit)}</TableCell>
-                        <TableCell className="num text-right text-sm text-foreground">{formatCurrency(v.actualSpent)}</TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex flex-col items-end gap-1">
-                            <span className={`num text-xs ${v.isOverBudget ? 'font-medium text-negative' : 'text-muted-foreground'}`}>
-                              {v.isOverBudget
-                                ? `Excesso ${formatCurrency(Math.abs(v.remaining))}`
-                                : `Saldo ${formatCurrency(v.remaining)}`}
-                            </span>
-                            <Progress value={Math.min(v.variancePercentage, 100)} className={`h-1 w-20 ${v.isOverBudget ? 'bg-negative/20 [&>div]:bg-negative' : ''}`} />
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : (
-                <div className="px-5 pb-10 pt-4 text-center text-muted-foreground text-sm">
-                  Nenhum orçamento definido para este período.
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle>Gastos por categoria</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="min-h-[300px] w-full">
-                {isLoading ? (
-                  <Skeleton className="h-[300px] w-full" />
-                ) : categoryData.length > 0 ? (
-                  <BreakdownDonut data={categoryData} formatValue={formatCurrency} label="Gastos por categoria" />
-                ) : (
-                  <div className="h-[300px] flex items-center justify-center text-muted-foreground text-sm">
-                    Nenhum gasto encontrado neste período
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle>Top subcategorias</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="h-[300px] w-full">
-                {isLoading ? (
-                  <Skeleton className="h-full w-full" />
-                ) : subCategoryData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart layout="vertical" data={subCategoryData} margin={{ left: 40, right: 20 }}>
-                      <CartesianGrid horizontal={false} stroke={chartTheme.grid} />
-                      <XAxis type="number" hide />
-                      <YAxis
-                        dataKey="name"
-                        type="category"
-                        tick={{ ...chartTheme.tick, fill: 'hsl(var(--foreground))' }}
-                        width={100}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <Tooltip
-                        formatter={(value: number) => formatCurrency(value)}
-                        cursor={{ fill: chartTheme.cursor }}
-                        contentStyle={tooltipStyle}
-                      />
-                      <Bar dataKey="value" fill={chartTheme.series[0]} radius={[0, 4, 4, 0]} barSize={18} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
-                    Nenhuma subcategoria identificada
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="lg:col-span-2">
-            <CardHeader className="pb-2">
-              <CardTitle>Gastos por instituição</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="h-[250px] w-full">
-                {isLoading ? (
-                  <Skeleton className="h-full w-full" />
-                ) : institutionData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={institutionData} margin={{ top: 20, right: 20, bottom: 20 }}>
-                      <CartesianGrid vertical={false} stroke={chartTheme.grid} />
-                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={chartTheme.tick} />
-                      <YAxis axisLine={false} tickLine={false} tick={chartTheme.tick} tickFormatter={(v) => hidden ? "" : formatAxisValue(v)} />
-                      <Tooltip
-                        formatter={(value: number) => formatCurrency(value)}
-                        cursor={{ fill: chartTheme.cursor }}
-                        contentStyle={tooltipStyle}
-                      />
-                      <Bar dataKey="value" fill={chartTheme.series[0]} radius={[4, 4, 0, 0]} barSize={36} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
-                    Dados de instituição indisponíveis
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
-        </div>
+        <PlanBlock overview={overview} isLoading={isLoading} formatCurrency={formatCurrency} />
+        <ChangesBlock overview={overview} isLoading={isLoading} formatCurrency={formatCurrency} />
+        <SavingsBlock overview={overview} isLoading={isLoading} formatCurrency={formatCurrency} />
       </div>
     </AppLayout>
   );

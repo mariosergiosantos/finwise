@@ -57,7 +57,7 @@ export const PLAN_DEFINITIONS: Record<PlanKey, PlanDefinition> = {
     summary: "O upgrade certo para quem quer economizar tempo e tomar decisões com mais contexto.",
     benefits: [
       "Importe PDF e CSV sem digitação manual para manter tudo atualizado.",
-      "Receba insights com IA, análise 50-30-20 e leitura de padrões de consumo.",
+      "Receba insights com IA, divisão da renda (50-30-20 ou a sua) e leitura de padrões de consumo.",
       "Destrave transações e orçamentos ilimitados para crescer sem barreiras.",
     ],
     features: [
@@ -65,7 +65,7 @@ export const PLAN_DEFINITIONS: Record<PlanKey, PlanDefinition> = {
       { text: "Transações ilimitadas", included: true },
       { text: "Importação de PDF e CSV", included: true },
       { text: "Insights com IA", included: true },
-      { text: "Análise 50-30-20", included: true },
+      { text: "Divisão da renda (50-30-20 ou a sua)", included: true },
       { text: "Detecção de assinaturas", included: true },
       { text: "Investimentos e Financiamentos", included: true },
       { text: "Orçamentos ilimitados", included: true },

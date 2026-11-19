@@ -1,0 +1,28 @@
+---
+name: file-import-workflow
+description: Use ao alterar upload de arquivos, parsing de faturas PDF, CSV ou xlsx, importação de transações, arquivos importados ou conciliação de fatura no core-finance-service.
+---
+
+# Importação de arquivos (core-finance-service)
+
+Upload e parsing precisam ser seguros e resistentes a arquivo malformado.
+
+## Workflow
+
+1. Feature gate antes de aceitar o upload: `checkFeature(FEATURE_KEYS.INVOICE_PARSING)` (chave
+   `invoice_parsing`), como em `src/modules/invoices/invoice.routes.ts`.
+2. Valide tipo e tamanho; tipo não aceito devolve 400 na hora.
+3. Faça o parse com `src/lib/file-parser.ts`, dentro de try/catch.
+4. Erro de parsing: registre status `failed` em `ImportedFile`, sem propagar exceção não tratada.
+5. Categorize as transações extraídas pelo `TransactionCategorizer` (regras aprendidas → IA, skill
+   `ai-json-workflow`) e valide a categoria com Zod, com fallback para a categoria padrão.
+6. Salve com `userId` e `importedFileId`; atualize `ImportedFile` para `completed` com a contagem.
+7. Teste com arquivo inválido, arquivo vazio e IA indisponível.
+
+## Regras
+
+- `ImportedFile` reflete o status real (`processing`, `completed`, `failed`).
+- Data de cada lançamento importado = data da compra ou da parcela (ver `finance-domain-rules`).
+- Conciliação de fatura (`src/modules/reconciliation/`) compara o arquivo do banco (xlsx/csv) com a
+  fatura e usa o mesmo gate `invoice_parsing`.
+- Nunca registre em log o conteúdo do arquivo.

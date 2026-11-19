@@ -77,6 +77,16 @@ export const creditCardsBodySchema = z.object({
 
 export const recurringBodySchema = z.object({ ...identity });
 
+export const investmentsBodySchema = z.object({
+  ...identity,
+  groupBy: z.enum(['type', 'institution']).default('type'),
+});
+
+export const financingsBodySchema = z.object({
+  ...identity,
+  status: z.enum(['active', 'paid_off', 'cancelled']).default('active'),
+});
+
 export type OverviewArgs = z.infer<typeof overviewBodySchema>;
 export type SearchTransactionsArgs = z.infer<typeof searchTransactionsBodySchema>;
 export type AggregateTransactionsArgs = z.infer<typeof aggregateTransactionsBodySchema>;
@@ -84,3 +94,5 @@ export type CategoriesArgs = z.infer<typeof categoriesBodySchema>;
 export type BudgetsArgs = z.infer<typeof budgetsBodySchema>;
 export type GoalsArgs = z.infer<typeof goalsBodySchema>;
 export type CreditCardsArgs = z.infer<typeof creditCardsBodySchema>;
+export type InvestmentsArgs = z.infer<typeof investmentsBodySchema>;
+export type FinancingsArgs = z.infer<typeof financingsBodySchema>;

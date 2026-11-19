@@ -1,129 +1,169 @@
 # Relatório de negócio, produto e histórico de features
 
-Data: 2026-09-10
+Criado em: 2026-09-10
+Última revisão: **2026-11-17** (visão atual do produto após as ondas 1 a 7 de 2026-11-14/15, Open
+Finance, chat com os dados e conciliação de fatura)
 
 Escopo analisado: `auth-service`, `billing-service`, `core-finance-service`, `wealth-service`,
-`admin-service`, `ai-service`, `notification-service`, `finwise-hub`, `admin-hub`, `backend` (legado,
-referência).
+`admin-service`, `ai-service`, `notification-service`, `finwise-hub`, `admin-hub`.
 
-Este relatório complementa `RELATORIO_ARQUITETURA_SISTEMA.md` (foco em arquitetura/segurança/
-confiabilidade) com uma visão de **negócio e produto**: o que existe hoje, o que não faz sentido ou
-está incompleto, o que falta para o produto ficar utilizável por outras pessoas além do dono, e um
-histórico de features implementadas para servir de contexto às próximas implementações.
+Este relatório complementa `RELATORIO_ARQUITETURA_SISTEMA.md` (arquitetura/segurança/confiabilidade)
+com a visão de **negócio e produto**: o que existe, o que falta para lançar para outras pessoas além
+do dono, e o histórico de features. O detalhe das ondas de novembro está em
+`docs/analise-design-produto.md`.
 
 ## Sumário executivo
 
-O FinWise é um SaaS de finanças pessoais com uma base de produto sólida: transações, categorização
-hierárquica com regra 50-30-20, orçamentos, investimentos/financiamentos, importação de extrato/fatura
-com IA, e um painel administrativo com planos/promoções/cupons/auditoria. O maior problema estrutural
-era que **o billing era inteiramente simulado** — nenhuma integração com gateway de pagamento real, o
-que significava que o produto não conseguia cobrar de um cliente de verdade; **endereçado em
-2026-09-11** (ver histórico de features) com uma integração real via Stripe/Mercado Pago atrás de
-feature flag, mantendo o comportamento mockado como padrão seguro. Depois desse, os principais gaps
-eram: notificações de eventos de negócio não conectadas, ausência de metas financeiras, ausência de
-onboarding guiado, texto legal pendente de revisão jurídica, e ausência de conta bancária/cartão como
-entidade estruturada — destes, apenas o texto legal segue em aberto; os demais já foram endereçados
-(ver histórico de features).
+O FinWise deixou de ser "controle de gastos com IA" e virou um app de finanças pessoais completo
+para o padrão brasileiro: contas por instituição, cartão com fatura, transferência, fixos e
+parcelados, metas que movem dinheiro, Open Finance via Pluggy, conciliação da fatura com o arquivo
+do banco e um chat que responde perguntas sobre os próprios dados.
+
+Dos bloqueadores de lançamento público de setembro, **LGPD foi resolvido** (exportação completa e
+apagamento definitivo em 30 dias, 2026-11-14). Seguem bloqueando:
+
+1. **Textos jurídicos** (`[REVISAR COM JURÍDICO]` em 14 pontos do `finwise-hub`: razão social, CNPJ,
+   foro, e-mail de suporte, prazo de retenção fiscal).
+2. **Cobrança real nunca provada**: `PAYMENTS_ENABLED` desligado e dois defeitos confirmados no código
+   (I4: pagamento com falha de processamento não é reprocessado; I5: trocar de um plano pago para
+   outro deixa a assinatura antiga cobrando).
+3. **Open Finance em produção** depende de contrato e credenciais da Pluggy, embora os textos públicos
+   já o apresentem como disponível (decisão da onda 7).
+
+Muita coisa nova ainda **não está na `main`**: chat com os dados, instituições gerenciáveis, visão por
+fatura e conciliação vivem em branches empilhadas (ver arquitetura, seção 5).
 
 ## Diagnóstico por serviço/área
 
-### core-finance-service (transações do dia a dia)
+### core-finance-service (dia a dia)
 
-- **Transações**: CRUD completo, criação em lote, listagem com filtros/paginação, resumo, upload de
-  extrato/fatura (PDF/CSV) com extração e categorização via IA (rate limit + gate de plano).
-- **Categorias**: árvore hierárquica de categorias do sistema + customizadas por usuário, com regra de
-  classificação (ESSENCIAL / ESTILO DE VIDA / METAS FINANCEIRAS — base da regra 50-30-20).
-- **Orçamentos**: orçamento mensal por categoria.
-- **Analytics** (gated por plano): regra 50-30-20, "SaaS Hunter" (detecção de assinaturas recorrentes),
-  orçado vs. realizado, fluxo de caixa.
-- **Contas bancárias/cartões**: implementado em 2026-09-10 (ver histórico de features abaixo).
+- **Transações**: CRUD, lote, filtros, resumo, upload de extrato/fatura com IA, exportação CSV em
+  todos os planos (até 50.000 linhas, aviso quando corta), lista em cartões no celular.
+- **Modelo financeiro** (novo em novembro): transferência entre contas próprias, lançamentos fixos e
+  parcelados ("10x") com job que lança sozinho, orçamento que vale até mudar (versões por mês), painel
+  com escolha de mês e comparação com o anterior.
+- **Instituições e contas**: instituição (banco, corretora) é a fonte única; conta nasce ligada a ela e
+  zerada, o saldo vem das transações. Na branch do chat as instituições ficam gerenciáveis pelo usuário
+  e o investimento manual é atrelado a uma conta de investimento.
+- **Cartão de crédito**: detalhes do cartão, estatísticas no painel, pagamento de fatura fora do saldo
+  da conta. Em branch: mês pela data da compra, visão "por fatura" e **conciliação** com o xlsx/csv do
+  banco (comparar, aplicar correções, adoção no sync). Limite conhecido: faturas antigas do Itaú não
+  fecham pela Pluggy.
+- **Categorização que aprende**: regra do usuário primeiro, IA depois; fila "A revisar" com confirmar
+  e "aplicar às parecidas".
+- **Metas**: aporte pode mover dinheiro de uma conta (transferência ou saída fora dos totais).
+- **Medidor de uso do plano** ("32 de 50") com a mesma contagem do bloqueio.
+- **Open Finance** (Pluggy): conexão, sync sob demanda com cooldown, compromissos e faturas do cartão.
 
 ### wealth-service (patrimônio)
 
-- **Investimentos**: CRUD completo (tipos, status, taxa, resumo consolidado).
-- **Financiamentos**: CRUD completo, com ação de negócio própria de pagamento de parcela (quitação
-  automática ao zerar valor em aberto).
-- **Instituições financeiras**: CRUD de instituições e produtos vinculados — usado hoje só para
-  cadastro de apoio a investimentos/financiamentos, não para conta corrente do dia a dia.
+- Investimentos (com filtros e busca) e financiamentos (agora **editáveis**), gate `wealth_management`
+  (Pro/Família). Ferramentas somente leitura para o chat.
+- Instituições do wealth estão em transição: o investimento guarda o id da instituição do core e uma
+  cópia do nome; as tabelas antigas saem na fase 4 da migração.
 
 ### billing-service (planos e cobrança)
 
-- Gerencia 3 planos fixos (**FREE, PRO, FAMILY**) com feature-gating bem modelado via `PlanFeature`.
-- **Trial**: 7 dias, só no plano PRO, uso único por usuário.
-- **Cupons/promoções**: bem modelados (desconto percentual/fixo, validade, limite de resgates), com o
-  desconto agora de fato aplicado ao valor cobrado no checkout (não só registrado).
-- **Billing real implementado em 2026-09-11** (ver histórico de features), atrás da feature flag
-  `PAYMENTS_ENABLED`: com a flag desligada (padrão), o comportamento é exatamente o mockado de antes
-  (upgrade instantâneo e gratuito). Com a flag ligada, upgrade de plano pago exige checkout hospedado
-  no gateway (Stripe ou Mercado Pago, abstraídos atrás de uma interface comum); webhooks sincronizam
-  pagamento confirmado/falho/cancelamento com o entitlement do usuário; fatura, sessão de checkout e
-  evento de pagamento passam a ser modelos reais no schema.
+- 3 planos (FREE, PRO, FAMILY) com feature gating; nova feature `ai_chat`.
+- **Trial** de 7 dias acessível por botão (Pro e Família), lembrete por e-mail até 48h antes e faixa no
+  app nos dois últimos dias.
+- Plano escolhido na landing chega até o pagamento (`?plan=pro|family`); downgrade com diálogo que diz o
+  que muda, e quem paga pelo gateway sai ao fim do período.
+- Cobrança real (Stripe/Mercado Pago) atrás de `PAYMENTS_ENABLED`, desligada. Ver bloqueadores no
+  sumário.
 
-### ai-service (inteligência artificial)
+### ai-service (IA)
 
-- Duas features reais: **categorização automática de transações** (cache em camadas) e **geração de
-  insights financeiros**.
-- Gemini como provedor primário e LM Studio (modelos locais Qwen3 ou Gemma 4) como fallback;
-  Anthropic e OpenRouter também disponíveis. A ordem é configurável em `AI_PROVIDERS`
-  (atualizado em 2026-11-14: o fallback local era o Ollama).
-- **Sem nenhum provedor configurado**: categorização degrada silenciosamente para "Outros" com
-  confiança 0 (sem aviso claro ao usuário); insights simplesmente falham (exceção sobe ao endpoint).
+- Categorização em lote com máscara de dados pessoais; insights financeiros; **chat com os dados**
+  (perguntas como "quanto gastei com mercado em outubro?" respondidas com números calculados pelo
+  código, não pela IA), com recusa de assuntos fora de finanças, histórico por 90 dias e limite diário.
+- Provedores: Gemini, Anthropic, OpenRouter e LM Studio local (Qwen 3.5 9B).
+- Sem provedor configurado, a categorização ainda cai em "Outros" sem aviso claro (débito de UX).
 
-### notification-service (notificações)
+### notification-service
 
-- Modelo suporta 4 canais (EMAIL, SMS, WHATSAPP, PUSH), mas **só EMAIL via SMTP está de fato
-  implementado** — os outros três são stubs que sempre lançam erro.
-- **Integrado ao restante do sistema desde 2026-09-10** (ver histórico de features) — `auth-service`,
-  `billing-service` e `core-finance-service` chamam o serviço para e-mails transacionais de boas-vindas,
-  troca de plano, início de trial, orçamento estourado e meta atingida.
+- Só **e-mail** funciona; SMS/WhatsApp/Push aparecem como "Em breve" nas Configurações (não prometem
+  mais o que não existe).
+- E-mails: boas-vindas, código de confirmação de e-mail, recuperação e troca de senha, trial (início e
+  fim próximo), troca de plano, pagamento, orçamento estourado, meta atingida, convite de família, com o
+  novo visual e logo "fw".
+- Pedidos chegam por fila (Redis Stream) em vez de chamada direta: falha do serviço não perde e-mail.
 
-### admin-service (operação administrativa)
+### auth-service (conta e privacidade)
 
-- Cobre bem: gestão de admins (roles SUPERADMIN/SUPPORT), gestão de usuários finais (override manual
-  de assinatura, aplicar cupom), CRUD de planos/promoções/categorias padrão, e **auditoria completa e
-  obrigatória** em toda ação de escrita.
-- **Faltando**: nenhum dashboard de métricas de negócio (MRR, churn, usuários ativos, LTV) e nenhum
-  módulo de suporte ao cliente (tickets).
+- Cadastro com nome, confirmação de senha e senha visível; confirmação de e-mail por código (lembrete,
+  não bloqueio); recuperação de senha por código.
+- LGPD completa: exportação de tudo o que o FinWise guarda e apagamento definitivo em 30 dias, com
+  cancelamento da assinatura antes. Faturas ficam retidas por obrigação fiscal (prazo a definir com o
+  jurídico).
 
-### finwise-hub (frontend do usuário)
+### admin-service / admin-hub (operação)
 
-Páginas: Dashboard, Transações, Contas (nova, 2026-09-10), Importação, Análise, Orçamentos,
-Investimentos, Financiamentos, Configurações (perfil/segurança/privacidade/aparência/personalização/
-plano), páginas legais, landing page.
+- CRUD de admins, usuários, planos, features, promoções, cupons e categorias padrão, auditoria
+  obrigatória, recuperação de senha do admin, sinalização do ambiente.
+- O painel **já mostra MRR, assinantes, churn, ARPU e LTV** (a revisão de setembro dizia que não). O que
+  falta é **funil**: ativação, conversão de trial, onde o gratuito trava.
+- Sem módulo de atendimento (tickets).
 
-- **Onboarding**: checklist "Primeiros passos" no Dashboard desde 2026-09-11 (ver histórico de
-  features) — o usuário novo é conduzido a criar conta, transação e orçamento sem sair da tela.
-- **Incompleto**: `TermsOfService.tsx` tem `[REVISAR COM JURÍDICO — razão social]` pendente — bloqueador
-  de compliance antes de qualquer lançamento público. `PricingSection.tsx` cai para planos estáticos
-  hardcoded quando a API de planos não responde.
-- Boas features já presentes: dark mode, responsivo, code splitting por rota, planos/upgrade de
-  assinatura na UI, agora com checkout real (quando `PAYMENTS_ENABLED`), histórico de faturas e
-  cancelamento de assinatura na aba Plano das Configurações (ver histórico de features).
+### finwise-hub (usuário)
 
-### admin-hub (frontend administrativo)
+Telas: Painel, Transações, Contas, Importar, Análise, Orçamentos, Metas, Investimentos,
+Financiamentos, **Chat** (em branch), **Ajuda**, Configurações, páginas legais, landing e páginas
+públicas de funcionalidade pré-renderizadas para SEO (inclui Open Finance).
 
-Painel operacional completo de CRUD + auditoria (planos, features, promoções, cupons, usuários,
-categorias padrão, admins, log de auditoria). Dashboard é minimalista — só 3 contadores + log recente,
-sem gráficos de receita/crescimento; agora que o billing real existe (2026-09-11) há dados de fatura
-para medir, mas o dashboard de MRR/churn em si ainda não foi construído (item 9).
+- Novo visual nas telas do portal, do admin e da landing (2026-11-13), com seção de confiança.
+- Limite de plano com saída ("Ver planos"), telas pagas travadas na entrada com convite de upgrade,
+  textos alinhados ao que o produto faz.
+- Modo privacidade (ocultar valores) e formulários padronizados em diálogo central.
+- Ajuda dentro do app; o cartão "Falar com o suporte" só aparece se `VITE_SUPPORT_EMAIL` estiver no
+  build (o `cd.yml` ainda não passa).
 
 ## Gaps priorizados (para próximos ciclos)
 
-| # | Gap | Por que importa |
+| # | Gap | Situação em 2026-11-17 |
 |---|---|---|
-| 1 | ~~Billing real (gateway de pagamento)~~ | **Concluído em 2026-09-11** — ver histórico de features. |
-| 2 | ~~Contas bancárias/cartões com saldo~~ | **Concluído em 2026-09-10** — ver histórico de features. |
-| 3 | ~~Notificações de eventos de negócio~~ | **Concluído em 2026-09-10** — ver histórico de features. |
-| 4 | ~~Onboarding guiado~~ | **Concluído em 2026-09-11** — ver histórico de features. |
-| 5 | ~~Metas financeiras (goals)~~ | **Concluído em 2026-09-10** — ver histórico de features. |
-| 6 | Fechar textos legais | `TermsOfService.tsx` tem placeholder pendente de revisão jurídica — bloqueador de lançamento público. |
-| 7 | Importação Open Finance/OFX | Integração com a Pluggy implementada atrás de `OPEN_FINANCE_ENABLED` (desligada), ver `docs/open-finance.md`. Falta contrato e validação real; OFX segue fora. |
-| 8 | ~~Recorrência automática de transação~~ | **Concluído em 2026-11-14** — lançamentos fixos e parcelados (ver `docs/analise-design-produto.md`, onda 3). |
-| 9 | Dashboard de métricas de negócio no admin-hub | Agora viável — billing real (item 1) já existe e gera dados de fatura para medir MRR/churn. |
-| 10 | Central de notificação in-app / suporte ao cliente no admin | Nice-to-have, sem urgência imediata. |
-| 11 | Completar direitos LGPD (export federado + purge de conta) | **Aberto em 2026-09-23.** A exportação de dados (`POST /me/export`) regrediu na migração do monolito: hoje só traz dados do `auth-service` (perfil, consentimentos, preferências, plano) e deixa de fora transações, orçamentos, contas, metas, investimentos e financiamentos. A exclusão de conta só faz soft-delete no `auth_db` e nenhum job efetiva o purge de 30 dias nos demais bancos. Bloqueador de lançamento público, junto com o item 6. Detalhes técnicos em `RELATORIO_ARQUITETURA_SISTEMA.md` (seção P1 LGPD). |
+| 1 | ~~Billing real (gateway de pagamento)~~ | Implementado em 2026-09-11 atrás de flag. **Ligar** depende de I4/I5 e de rodada ao vivo (item 12). |
+| 2 | ~~Contas bancárias/cartões com saldo~~ | Concluído em 2026-09-10; instituição como pai em 2026-10-13. |
+| 3 | ~~Notificações de eventos de negócio~~ | Concluído em 2026-09-10; via fila desde 2026-11-12. |
+| 4 | ~~Onboarding guiado~~ | Concluído em 2026-09-11. |
+| 5 | ~~Metas financeiras~~ | Concluído em 2026-09-10; aporte move dinheiro desde 2026-11-15. |
+| 6 | Fechar textos legais | **Aberto, bloqueador de lançamento.** 14 marcações `[REVISAR COM JURÍDICO]`; incluir a retenção fiscal de faturas na Política de Privacidade. |
+| 7 | Open Finance / OFX | Pluggy implementado e decidido como ligado em prod; falta contrato/credenciais reais e conectar um banco de ponta a ponta. **OFX segue fora.** |
+| 8 | ~~Recorrência automática~~ | Concluído em 2026-11-14 (fixos e parcelados). |
+| 9 | Métricas de negócio no admin | **Parcial**: MRR/churn/ARPU/LTV existem; faltam funil, ativação e conversão de trial. |
+| 10 | Notificações in-app / suporte no admin | Aberto (D4). Ajuda in-app com e-mail de suporte já existe. |
+| 11 | ~~Direitos LGPD (export + purge)~~ | **Concluído em 2026-11-14.** |
+| 12 | Cobrança com defeitos conhecidos | **Novo.** I4 e I5 confirmados no código; Bug 13 (datas de período no Stripe). Bloqueia ligar `PAYMENTS_ENABLED`. |
+| 13 | Amostra de importação no gratuito (B6) | **Aberto, decisão de preço.** O gratuito ainda é digitação manual pura; o trial é hoje a única forma de ver o diferencial. |
+| 14 | Integrar o trabalho em branch | **Novo.** Chat, instituições gerenciáveis, visão por fatura e conciliação não estão na `main`; conciliação falta validar com a planilha real de setembro/2026. |
+| 15 | Chat com os dados: posição no plano e custo | **Novo.** Decidir em quais planos entra, limite diário e teto de custo; a recusa de assuntos fora de finanças é só regra de prompt. |
+| 16 | Exigir e-mail confirmado onde importa | **Novo.** Hoje é só lembrete; convites de família e alertas podem ir para endereço não confirmado. |
+| 17 | Pontas soltas das ondas | Cadastro manda 2 e-mails; topo de Transações acumula 4 botões e até 3 avisos; conta excluída segue com fixos rodando até o apagamento e não há como desfazer; login social e 2FA fora. |
 
 ## Histórico de features implementadas
+
+### 2026-10-13 a 2026-11-17 — resumo
+
+Detalhes de cada onda em `docs/analise-design-produto.md`; decisões técnicas em
+`RELATORIO_ARQUITETURA_SISTEMA.md` e nos docs citados.
+
+| Data | Feature | Observação |
+|---|---|---|
+| 2026-10-13 | Instituição como pai das contas; modo privacidade; formulários em diálogo central | Mergeados |
+| 2026-11-05/13 | Open Finance via Pluggy (conexões, sync, faturas do cartão, compromissos) | `docs/open-finance.md` |
+| 2026-11-12 | Recuperação de senha por código (usuário e admin) | |
+| 2026-11-13 | Novo visual, marca "fw", landing com seção de confiança, SEO técnico e páginas de funcionalidade | |
+| 2026-11-14 | Categorização que aprende + fila "A revisar" | |
+| 2026-11-14 | Onda 1: textos honestos, valores em reais corretos, limite de plano com saída | |
+| 2026-11-14 | Onda 2: botão de teste grátis, lembrete de fim do trial, plano escolhido até o pagamento, downgrade com regra | |
+| 2026-11-14 | Onda 3: orçamento que vale até mudar, transferência, fixos e parcelados, painel por mês | |
+| 2026-11-14 | Onda 4: LGPD completa, confirmação de e-mail, Ajuda, exportar CSV, lista no celular | |
+| 2026-11-14 | Onda 5: cadastro com nome, medidor de uso, editar financiamento | |
+| 2026-11-14 | Onda 6: correções da segunda varredura (código ao abrir o diálogo, exportações vencidas, CSV cortado, ano dinâmico, mensagens em pt-BR) | |
+| 2026-11-15 | Onda 7: aporte em meta move dinheiro; decisões sobre Open Finance, limite por data de criação e admin fora da LGPD | |
+| 2026-11-15 | Cartão de crédito: detalhes, estatísticas, patrimônio no painel; filtros de investimentos | `main` local, sem push |
+| 2026-11-15 | Chat com os dados; instituições gerenciáveis; conta de investimento atrelada | Branch `feat/chat-com-dados` |
+| 2026-11-16 | Visão por fatura e mês pela data da compra; conciliação da fatura com o arquivo do banco | Branches `fix/mes-pela-data-da-compra` e `feat/conciliacao-fatura` |
 
 ### 2026-09-22 — Visão familiar (dados em conjunto ou isolados)
 
@@ -495,31 +535,26 @@ os testes unitários novos do `goal-alert.service.ts` e dos pontos de disparo em
 
 ## Plano de ação recomendado (próximos ciclos)
 
-### Próximo ciclo: monetização real
+### Próximo ciclo: lançamento público
 
-1. ~~Integrar gateway de pagamento real (Stripe ou Mercado Pago, dado o mercado brasileiro) no
-   `billing-service` — modelar fatura/cobrança recorrente, webhooks de pagamento, aplicar de fato o
-   desconto de cupons já calculado.~~ Concluído em 2026-09-11 — ver histórico de features. Atrás da
-   feature flag `PAYMENTS_ENABLED`; ligar em produção é o próximo passo, quando houver conta real em um
-   dos gateways.
-2. Rodar `backfill:accounts` em produção quando a feature de contas for para o ar (ver pendência acima).
-3. ~~Ligar `notification-service` a eventos reais de negócio~~ Concluído em 2026-09-10 — ver histórico
-   de features.
+1. Fechar os textos jurídicos (gap 6), incluindo o prazo de retenção fiscal de faturas.
+2. Corrigir I4/I5 e fazer a rodada ao vivo de cobrança com Stripe ou Mercado Pago (gap 12); só então
+   ligar `PAYMENTS_ENABLED`.
+3. Integrar na `main` o trabalho em branch (gap 14), validando a conciliação com a planilha real.
+4. Fechar contrato/credenciais da Pluggy e conectar um banco de ponta a ponta, ou tirar o Open Finance
+   dos textos públicos até lá (gap 7).
+5. Passar `VITE_SUPPORT_EMAIL` no `cd.yml` para o contato da Ajuda aparecer em produção.
 
-### Ciclo seguinte: ativação e retenção
+### Ciclo seguinte: conversão e retenção
 
-1. ~~Onboarding guiado no `finwise-hub` (criar primeira conta, primeira categoria, primeira
-   transação).~~ Concluído em 2026-09-11 — ver histórico de features.
-2. ~~Metas financeiras (goals) como novo módulo, complementar a orçamentos, com e-mail de meta
-   atingida.~~ Concluído em 2026-09-10 — ver histórico de features.
-3. Fechar textos legais (`TermsOfService.tsx`) com jurídico antes de qualquer lançamento público.
-4. Completar os direitos LGPD antes de qualquer lançamento público: exportação de dados agregando
-   todos os serviços e job de purge que apague de fato os dados de contas excluídas (gap 11, aberto em
-   2026-09-23).
+1. Decidir a amostra de importação no gratuito (gap 13) e a posição do chat nos planos (gap 15).
+2. Funil no admin: ativação (onboarding concluído, primeira importação), conversão de trial, onde o
+   gratuito bate no limite (gap 9).
+3. Notificações dentro do app e resumo mensal por e-mail (gap 10).
+4. Exigir e-mail confirmado para convites de família (gap 16).
 
-### Ciclo seguinte: diferenciação competitiva
+### Ciclo seguinte: diferenciação
 
-1. Importação Open Finance/OFX no core-finance-service.
-2. Recorrência automática de transações fixas mensais.
-3. Dashboard de métricas de negócio (MRR, churn, ativos) no `admin-hub` — já viável, o billing real
-   (2026-09-11) gera os dados de fatura necessários.
+1. Importação OFX.
+2. Chat com os dados aberto a todos os planos pagos, com métricas de uso.
+3. Login social e 2FA.

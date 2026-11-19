@@ -2,7 +2,7 @@
 
 Orientações para agentes de IA ao trabalhar neste repositório.
 
-Mantenha este arquivo pequeno. Carregue contexto específico da tarefa em `.agents/skills/` apenas quando necessário.
+Mantenha este arquivo pequeno. Procedimentos, agents e hooks ficam no `.claude/` da raiz do monorepo (veja "Agentes e skills" abaixo).
 
 ## Visão Geral do Projeto
 
@@ -25,46 +25,32 @@ npm.cmd run dev        # Servidor de desenvolvimento Vite em :8080
 npm.cmd run build      # Build de produção
 npm.cmd run lint       # ESLint
 npm.cmd run test       # Vitest uma vez
-npm.cmd run test:covarage # Vitest com coverage
+npm.cmd run test:coverage # Vitest com coverage
 npm.cmd run test:watch # Vitest modo watch
 ```
 
-Para verificações de contexto:
+Para verificar o contexto de IA (agents, skills, AGENTS.md), na raiz do monorepo:
 
 ```powershell
-.\scripts\agent-health.cmd
+node scripts/check-agent-context.mjs
 ```
 
-## Roteamento de Skills
+## Agentes e skills
 
-Antes de editar, escolha a skill de menor escopo relevante:
+Agents, skills e hooks ficam no `.claude/` da **raiz do monorepo** (comece a sessão na raiz). Fluxo
+completo de uma feature: skill `dev-workflow`. Antes de commitar: skill `pre-commit`.
 
-- `api.ts`, hooks, TanStack Query, query keys, fluxo de auth, mutations:
-  leia `.agents/skills/react-query-hooks/SKILL.md`
-- Páginas, rotas, layout, convenções de UI, shadcn, Recharts:
-  leia `.agents/skills/page-development/SKILL.md`
-- Testes Vitest, testes de hooks, smoke tests de páginas, drift de testes:
-  leia `.agents/skills/testing-workflow/SKILL.md`
-- Fluxo de auth, tratamento de tokens, localStorage, uploads de arquivos, credenciais:
-  leia `.agents/skills/security-review/SKILL.md`
-- CI, Docker, Nginx, configuração Vite, scripts npm, pipeline de build:
-  leia `.agents/skills/operations-quality/SKILL.md`
+Skills mais usadas aqui (`.claude/skills/<nome>/SKILL.md`):
 
-## Checklists
+- `frontend-hooks`: `api.ts`, hooks de domínio, query keys, mutations, visão familiar.
+- `frontend-pages`: páginas, rotas, layout, formulários, gráficos, SEO.
+- `frontend-testing`: Vitest, testes de hooks e smoke tests, cobertura de 90%.
+- `security-review`: auth, JWT interno Ed25519, gates, rate limit, logs, tokens.
+- `ops-quality`: Dockerfile, compose, gateway, CI/CD, env, health check.
 
-- Antes de mudanças no código: `.agents/checklists/pre-implementation.md`
-- Antes de finalizar: `.agents/checklists/pre-commit.md`
-- Adicionando nova feature ou domínio: `.agents/checklists/feature-review.md`
-- Mudança sensível à segurança: `.agents/checklists/security-review.md`
-- Atualização de contexto de agente: `.agents/checklists/context-governance-review.md`
+Agents úteis: `frontend-implementer`, `test-engineer`, `code-reviewer`, `security-reviewer`, `qa-engineer`.
 
-## Perfis de Agentes Especialistas
-
-- `.agents/agents/frontend-implementer.md`
-- `.agents/agents/test-engineer.md`
-- `.agents/agents/security-reviewer.md`
-- `.agents/agents/ux-reviewer.md`
-- `.agents/agents/architecture-governance-reviewer.md`
+Estado, decisões e roadmap deste app ficam em `finwise-hub/.claude/project/`.
 
 ## Regras de Arquitetura
 
@@ -74,8 +60,8 @@ Antes de editar, escolha a skill de menor escopo relevante:
 - Queries autenticadas usam `enabled: !!user`.
 - Mutations invalidam famílias de query key afetadas no sucesso.
 - Estado de auth fica em `src/hooks/useAuth.tsx` (React context).
-- Chaves de token: `finwise-token` (access), `finwise-refresh-token`.
-- Falha no refresh dispara `auth:logout` e limpa o localStorage.
+- Access token só em memória (`setAccessToken` em `src/lib/api.ts`); refresh token em cookie HttpOnly (`credentials: 'include'`). Nada de token no localStorage (só o booleano `finwise-session-hint`).
+- Falha no refresh dispara `auth:logout` e zera o access token.
 - Sem Redux ou Zustand.
 - Novos textos voltados ao usuário em pt-BR.
 - Nova funcionalidade só termina com cobertura global mínima de `90%` em `statements` e `lines` no report do Vitest.
@@ -87,11 +73,3 @@ Antes de editar, escolha a skill de menor escopo relevante:
 - `VITE_API_URL` é configuração pública, não um secret.
 - Autorização de negócio pertence à API do backend.
 - Não defina `Content-Type` manualmente para uploads multipart.
-
-## Política de Contexto
-
-A memória primária do projeto fica em `.agents/project/`.
-
-Orientações procedurais pertencem a `.agents/skills/`, revisões repetíveis a `.agents/checklists/`, prompts de especialistas a `.agents/agents/`, e estado duradouro do projeto ou decisões a `.agents/project/`.
-
-Prefira o código-fonte à documentação quando houver conflito.

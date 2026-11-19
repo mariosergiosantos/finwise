@@ -117,6 +117,42 @@ describe('Jornada: instituicoes com contas filhas', () => {
     expect(removed.statusCode).toBe(204);
   });
 
+  it('renomear atualiza o texto institution das posições do dono e não toca nas de outro usuário', async () => {
+    const owner = makeUser(app);
+    const other = makeUser(app);
+    const institution = await prisma.institution.create({
+      data: { userId: owner.userId, name: 'Inter', sigla: 'INT', color: '#f60' },
+    });
+    const otherInstitution = await prisma.institution.create({
+      data: { userId: other.userId, name: 'Inter', sigla: 'INT', color: '#f60' },
+    });
+    const loan = { totalAmount: 1000, outstandingAmount: 800, monthlyPayment: 100, installmentsTotal: 10 };
+    await prisma.investment.createMany({
+      data: [
+        { userId: owner.userId, name: 'CDB', amount: 100, institution: 'Inter', institutionId: institution.id },
+        { userId: other.userId, name: 'CDB do outro', amount: 100, institution: 'Inter', institutionId: otherInstitution.id },
+        { userId: owner.userId, name: 'Sem instituição', amount: 100, institution: 'Texto livre' },
+      ],
+    });
+    await prisma.financing.create({
+      data: { userId: owner.userId, name: 'Carro', institution: 'Inter', institutionId: institution.id, ...loan },
+    });
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/institutions/${institution.id}`,
+      headers: authHeader(owner.token),
+      payload: { name: 'Banco Inter' },
+    });
+    expect(res.statusCode).toBe(200);
+
+    const byName = async (name: string) => (await prisma.investment.findFirstOrThrow({ where: { name } })).institution;
+    expect(await byName('CDB')).toBe('Banco Inter');
+    expect((await prisma.financing.findFirstOrThrow({ where: { name: 'Carro' } })).institution).toBe('Banco Inter');
+    expect(await byName('CDB do outro')).toBe('Inter');
+    expect(await byName('Sem instituição')).toBe('Texto livre');
+  });
+
   it('retorna 404 para instituicao de outro usuario e 401 sem token', async () => {
     const owner = makeUser(app);
     const intruder = makeUser(app);

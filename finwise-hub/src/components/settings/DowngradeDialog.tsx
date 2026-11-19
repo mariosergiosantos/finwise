@@ -62,7 +62,7 @@ export function DowngradeDialog({
               : "Você não poderá criar itens além do limite do Gratuito. O que já existe continua lá."}
           </li>
           <li>Investimentos e financiamentos ficam ocultos até você assinar de novo.</li>
-          <li>Importação de extratos, insights da IA e análise 50-30-20 deixam de estar disponíveis.</li>
+          <li>Importação de extratos, insights da IA e a tela de Análise (divisão da renda) deixam de estar disponíveis.</li>
           {isFamilyOwner && <li>Os membros do seu grupo perdem o acesso ao plano Família.</li>}
           {isTrial && <li>Você perde os dias que restam do teste e não poderá fazer outro teste grátis.</li>}
         </ul>

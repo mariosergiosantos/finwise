@@ -6,6 +6,7 @@ import { checkFeature } from '../../middlewares/check-feature';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { AnalyticsController } from './analytics.controller';
 import { analyticsQuerySchema, summaryQuerySchema } from './analytics.schema';
+import { updateIncomePlanSchema } from '../income-plan/income-plan.schema';
 
 export async function analyticsRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
@@ -81,5 +82,25 @@ export async function analyticsRoutes(app: FastifyInstance) {
         querystring: analyticsQuerySchema,
       },
     }, AnalyticsController.getOverview);
+
+    // Plano de divisao da renda (Essencial / Estilo de vida / Futuro) usado pela tela de Analise.
+    typedAdvancedApp.get('/income-plan', {
+      schema: {
+        tags: ['Analytics'],
+        summary: 'Plano de divisao da renda',
+        description: 'Percentuais escolhidos pelo usuario; sem escolha, devolve o padrao 50-30-20.',
+        security: [{ bearerAuth: [] }],
+      },
+    }, AnalyticsController.getIncomePlan);
+
+    typedAdvancedApp.put('/income-plan', {
+      schema: {
+        tags: ['Analytics'],
+        summary: 'Salvar plano de divisao da renda',
+        description: 'Os tres percentuais sao inteiros de 0 a 100 e precisam somar 100.',
+        security: [{ bearerAuth: [] }],
+        body: updateIncomePlanSchema,
+      },
+    }, AnalyticsController.updateIncomePlan);
   });
 }

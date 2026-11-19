@@ -10,7 +10,10 @@ const serviceMocks = {
   recurring: jest.fn(),
 };
 
-jest.mock('./ai-tools.service', () => ({ aiToolsService: serviceMocks }));
+const portfolioMocks = { investments: jest.fn(), financings: jest.fn() };
+
+jest.mock('./ai-tools.service', () => ({ ...jest.requireActual('./ai-tools.service'), aiToolsService: serviceMocks }));
+jest.mock('./ai-tools.portfolio.service', () => ({ portfolioAiToolsService: portfolioMocks }));
 
 const resolveDataScopeMock = jest.fn();
 jest.mock('../../lib/data-scope', () => ({
@@ -26,7 +29,9 @@ const userId = randomUUID();
 const memberId = randomUUID();
 const scope = { requesterId: userId, mode: 'self', sharedOwnerIds: [], includeOwn: true };
 
-const routes: Array<{ url: string; method: keyof typeof serviceMocks; body: Record<string, unknown> }> = [
+const allMocks = { ...serviceMocks, ...portfolioMocks };
+
+const routes: Array<{ url: string; method: keyof typeof allMocks; body: Record<string, unknown> }> = [
   { url: '/overview', method: 'overview', body: { period: 'last_3_months' } },
   { url: '/transactions/search', method: 'searchTransactions', body: { category: 'Mercado', limit: 5 } },
   { url: '/transactions/aggregate', method: 'aggregateTransactions', body: { groupBy: 'category', topN: 3 } },
@@ -36,6 +41,8 @@ const routes: Array<{ url: string; method: keyof typeof serviceMocks; body: Reco
   { url: '/accounts', method: 'accounts', body: {} },
   { url: '/credit-cards', method: 'creditCards', body: { account: 'roxo' } },
   { url: '/recurring', method: 'recurring', body: {} },
+  { url: '/investments', method: 'investments', body: { groupBy: 'institution' } },
+  { url: '/financings', method: 'financings', body: { status: 'paid_off' } },
 ];
 
 const post = (url: string, body: unknown, issuer: string | null = 'ai-service') =>
@@ -53,7 +60,7 @@ beforeAll(async () => {
 beforeEach(() => {
   jest.resetAllMocks();
   resolveDataScopeMock.mockResolvedValue(scope);
-  for (const mock of Object.values(serviceMocks)) mock.mockResolvedValue({ ok: true });
+  for (const mock of Object.values(allMocks)) mock.mockResolvedValue({ ok: true });
 });
 
 afterAll(async () => {
@@ -64,14 +71,14 @@ describe.each(routes)('POST /internal/ai-tools$url', ({ url, method, body }) => 
   it('exige o token de serviço (401) e o emissor ai-service (403)', async () => {
     expect((await post(url, { userId, ...body }, null)).statusCode).toBe(401);
     expect((await post(url, { userId, ...body }, 'billing-service')).statusCode).toBe(403);
-    expect(serviceMocks[method]).not.toHaveBeenCalled();
+    expect(allMocks[method]).not.toHaveBeenCalled();
     expect(resolveDataScopeMock).not.toHaveBeenCalled();
   });
 
   it('rejeita userId ausente ou inválido (400) antes de tocar nos dados', async () => {
     expect((await post(url, body)).statusCode).toBe(400);
     expect((await post(url, { userId: 'nao-uuid', ...body })).statusCode).toBe(400);
-    expect(serviceMocks[method]).not.toHaveBeenCalled();
+    expect(allMocks[method]).not.toHaveBeenCalled();
   });
 
   it('rejeita scope fora do formato self | family | uuid (400)', async () => {
@@ -85,7 +92,7 @@ describe.each(routes)('POST /internal/ai-tools$url', ({ url, method, body }) => 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ ok: true });
     expect(resolveDataScopeMock).toHaveBeenCalledWith(userId, memberId);
-    expect(serviceMocks[method].mock.calls[0][0]).toBe(scope);
+    expect(allMocks[method].mock.calls[0][0]).toBe(scope);
   });
 
   it('usa o escopo self quando o pedido não informa scope', async () => {
@@ -99,7 +106,7 @@ describe.each(routes)('POST /internal/ai-tools$url', ({ url, method, body }) => 
     const response = await post(url, { userId, scope: memberId, ...body });
 
     expect(response.statusCode).toBe(403);
-    expect(serviceMocks[method]).not.toHaveBeenCalled();
+    expect(allMocks[method]).not.toHaveBeenCalled();
   });
 });
 
@@ -126,5 +133,20 @@ describe('validação dos argumentos das ferramentas', () => {
     const response = await post('/overview', { userId, period: 'custom' });
     expect(response.statusCode).toBe(400);
     expect(response.json().message).toContain('custom');
+  });
+});
+
+describe('validação dos argumentos das ferramentas de patrimônio', () => {
+  it('recusa groupBy e status fora da lista (400) e aplica os padrões', async () => {
+    expect((await post('/investments', { userId, groupBy: 'banana' })).statusCode).toBe(400);
+    expect((await post('/financings', { userId, status: 'inexistente' })).statusCode).toBe(400);
+    expect(portfolioMocks.investments).not.toHaveBeenCalled();
+    expect(portfolioMocks.financings).not.toHaveBeenCalled();
+
+    await post('/investments', { userId });
+    await post('/financings', { userId });
+
+    expect(portfolioMocks.investments.mock.calls[0][1]).toMatchObject({ groupBy: 'type' });
+    expect(portfolioMocks.financings.mock.calls[0][1]).toMatchObject({ status: 'active' });
   });
 });

@@ -2,7 +2,7 @@
 
 Orientacoes de nivel raiz para agentes de IA ao trabalhar neste monorepo.
 
-Cada subprojeto possui seu proprio `AGENTS.md` e estrutura `.agents/` ou `.claude/` detalhados. Carregue apenas o relevante para a tarefa em andamento.
+Cada subprojeto possui seu proprio `AGENTS.md`. Agents, skills e hooks sao compartilhados e ficam no `.claude/` desta raiz (ver "Agentes, skills e fluxo de desenvolvimento" no fim). Carregue apenas o relevante para a tarefa em andamento.
 
 ## Projetos
 
@@ -155,8 +155,8 @@ notification-service (background)
 ```env
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/<nome_db>
 JWT_SECRET=<min 32 chars>
-# Achado I5 (pentest 2026-09-26): chave Ed25519 propria por servico, nao mais um
-# INTERNAL_JWT_SECRET compartilhado. Gere com scripts/generate-internal-keys.mjs.
+# Achado I5 (pentest 2026-09-26): chave Ed25519 propria por servico (o segredo HMAC
+# compartilhado de antes nao existe mais). Gere com scripts/generate-internal-keys.mjs.
 INTERNAL_JWT_PRIVATE_KEY=<jwk-privada-ed25519-deste-servico>
 INTERNAL_JWT_PUBLIC_KEYS=<json-mapa-servico-para-jwk-publica-dos-emissores-confiados>
 REDIS_URL=redis://localhost:6379
@@ -219,10 +219,8 @@ VITE_ADMIN_API_URL=http://localhost:4001
 | URL base da API (admin) | `admin-hub/.env` -> `VITE_ADMIN_API_URL` |
 | Gateway (rotas da API, dev e prod) | `docker/nginx/api-routes.conf` |
 | Gateway dev / prod | `docker/nginx/nginx.conf` / `docker/nginx/nginx.prod.conf` (prod: `app.*` com API em `/api`, `admin.*`) |
-| Chave do access token (usuario) | `finwise-token` no localStorage |
-| Chave do refresh token (usuario) | `finwise-refresh-token` no localStorage |
-| Chave do access token (admin) | `admin-token` no localStorage |
-| Chave do refresh token (admin) | `admin-refresh-token` no localStorage |
+| Access token (usuario e admin) | So em memoria, `setAccessToken` em `finwise-hub/src/lib/api.ts` e `admin-hub/src/lib/api.ts` (nunca no localStorage) |
+| Refresh token (usuario e admin) | Cookie HttpOnly emitido pelo auth-service / admin-service (`credentials: 'include'`) |
 | JWT de usuario (emissao) | `auth-service/src/modules/auth/auth.service.ts` |
 | JWT de admin (emissao) | `admin-service/src/modules/admin-auth/admin-auth.service.ts` |
 | Feature gates | `billing-service/src/lib/feature-keys.ts` |
@@ -230,7 +228,7 @@ VITE_ADMIN_API_URL=http://localhost:4001
 | Pedidos de notificacao (produtores) | Redis Stream `notifications.requests`; cliente em `<servico>/src/lib/notification-service.client.ts`; consumo em `notification-service/src/workers/intake.worker.ts` |
 | Fila de entrega (interna ao notification-service) | Redis Stream `notifications.delivery_requests` |
 | Regras de categorização (aprendizado) | `core-finance-service/src/modules/categorization/` (regras → IA); `merchantKey` espelhado em `ai-service/src/lib/merchant-key.ts` e `core-finance-service/src/lib/merchant-key.ts` (mantenha iguais) |
-| Chat com os dados ("Conversar com meus dados") | `ai-service/src/modules/chat/` (orquestrador do loop de tool calling, catálogo em `tools/tool-catalog.ts`, limites em `chat-limits.ts`); ferramentas somente leitura em `core-finance-service/src/modules/ai-tools/` e `wealth-service/src/modules/ai-tools/` (`/internal/ai-tools/*`, só emissor `ai-service`, escopo validado por `resolveDataScope`); feature `ai_chat` no billing; tela `finwise-hub/src/pages/Chat.tsx` + `useChat.ts`; gateway `/ai-chat` (timeout 90s). Ferramenta nova = entrada no catálogo + endpoint de consulta com teste de escopo familiar. Ver `docs/ai-chat.md` |
+| Chat com os dados ("Conversar com meus dados") | `ai-service/src/modules/chat/` (orquestrador do loop de tool calling, catálogo em `ai-service/src/modules/chat/tools/tool-catalog.ts`, limites em `chat-limits.ts`); ferramentas somente leitura em `core-finance-service/src/modules/ai-tools/` e `wealth-service/src/modules/ai-tools/` (`/internal/ai-tools/*`, só emissor `ai-service`, escopo validado por `resolveDataScope`); feature `ai_chat` no billing; tela `finwise-hub/src/pages/Chat.tsx` + `useChat.ts`; gateway `/ai-chat` (timeout 90s). Ferramenta nova = entrada no catálogo + endpoint de consulta com teste de escopo familiar. Ver `docs/ai-chat.md` |
 | Instituições (banco, corretora) | Fonte única: `core-finance-service/src/modules/institutions/`; contas apontam por FK. Toda conta é criada com `institutionId` (obrigatório na API e nos formulários) e **nasce zerada** (a API ignora `initialBalance` na criação; o saldo vem das transações). Investimentos e financiamentos (wealth, outro banco) guardam `institution_id` + cópia do nome em `institution`; ao renomear, o core chama `PATCH /internal/institutions/:id` no wealth (`wealth-service/src/modules/institutions/institution-sync.*`, só emissor `core-finance-service`, falha não desfaz o rename). Formulários usam `InstitutionNameSelect` (sem texto livre). Investimento manual fica atrelado direto a uma conta `investment` escolhida no formulário (`InvestmentAccountSelect`, que também cria a conta; `Investment.account_id` no wealth, sem FK; a instituição gravada no investimento é a da conta); no Open Finance o sync cria uma conta `investment` por conexão (`externalId: investments:<connectionId>`) e envia `accountId`. A conta guarda só o caixa (o investido vem do wealth, `byAccount`), então não há dupla contagem no patrimônio; excluir conta `investment` com posições devolve 409 (o core consulta `GET /internal/investments/count` no wealth) |
 | Open Finance (Pluggy) | `core-finance-service/src/modules/open-finance/`, ver `docs/open-finance.md` |
 | Recuperacao de senha (usuario) | `auth-service` `POST /auth/forgot-password` e `/auth/reset-password`; Redis `pwd_reset*:{email}` (`src/lib/password-reset-code.ts`); tela `finwise-hub` `/esqueci-senha` |
@@ -238,6 +236,7 @@ VITE_ADMIN_API_URL=http://localhost:4001
 | LGPD (exportar e apagar) | `auth-service/src/modules/privacy/` orquestra; cada serviço de dados expõe `/internal/users/:id/export` e `DELETE /internal/users/:id` (notification: `POST /internal/subject-data/export\|purge`); apagamento definitivo em `auth-service/src/modules/privacy/purge.service.ts` + `src/workers/purge.worker.ts`. Novo dado pessoal em qualquer serviço precisa entrar nessas rotas (o histórico do chat, `chat_conversations`/`chat_messages`, já entra no export/purge do ai-service) |
 | Confirmação de e-mail | `auth-service` `POST /auth/email-verification/send` e `/confirm`; Redis `email_verify*:{userId}` (`src/lib/email-verification-code.ts`); `emailVerified` em `/auth/me`; template `notification-service/src/templates/email-verification-code.template.ts`; faixa `finwise-hub/src/components/EmailVerificationBanner.tsx` |
 | Aporte em meta que move dinheiro | `core-finance-service/src/modules/goals/goal.service.ts` (`addContribution`, `fromAccountId`) + `transactions/transfer-legs.ts` (pontas); `transactions.goal_contribution_id`. Excluir aporte ou ponta desfaz tudo; fora dos totais e do limite do plano |
+| Plano de divisão da renda (Análise) | `core-finance-service` `GET/PUT /analytics/income-plan` (`src/modules/income-plan/`, tabela `user_income_plans`, sem linha = 50-30-20); fatias em `analytics/income-buckets.ts` (subcategoria vale antes da categoria; sem tipo = `unclassified`); Futuro inclui aportes em metas e transferências para contas `investment` (`analytics/future-contributions.ts`, único lugar que lê pontas fora dos totais); tela `finwise-hub/src/pages/Analysis.tsx` + `IncomePlanDialog`; tipo da categoria no `CategoryPanel`. Ver `docs/superpowers/specs/2026-11-17-analise-plano-personalizavel-design.md` |
 | Exportar transações (CSV) | `core-finance-service` `GET /transactions/export` (`src/lib/csv.ts`, `transaction-csv.ts`); `finwise-hub` `useExportTransactions` + `api.download` |
 | Templates de e-mail de senha | `notification-service/src/templates/password-reset-code.template.ts` e `password-changed.template.ts` |
 | Cache invalidation | `auth-service/src/workers/billing-events.worker.ts` |
@@ -249,6 +248,35 @@ VITE_ADMIN_API_URL=http://localhost:4001
 ## Orientacao para Agentes
 
 Para trabalho entre projetos, leia os AGENTS.md dos subprojetos relevantes.
-Para trabalho em um unico projeto, leia apenas o relevante e sua estrutura `.claude/` ou `.agents/`.
+Para trabalho em um unico projeto, leia apenas o `AGENTS.md` dele e as skills que a tarefa pede.
 
 Evite carregar multiplos AGENTS.md sem necessidade — carregue apenas o do projeto onde a tarefa ocorre.
+
+## Agentes, skills e fluxo de desenvolvimento
+
+Tudo fica em `.claude/` nesta raiz, porque as sessões começam aqui. O Claude Code só carrega agents
+e skills do `.claude/` da pasta onde a sessão começa. Os subprojetos não têm `.claude/agents`
+nem `.claude/skills` (a antiga pasta .agents dos hubs foi migrada para cá).
+
+| Agent (`.claude/agents/`) | Papel | Edita? |
+|---|---|---|
+| `backend-implementer` | Feature ou correção nos 7 serviços, com TDD | sim |
+| `frontend-implementer` | Feature ou correção no finwise-hub ou admin-hub, com TDD | sim |
+| `test-engineer` | Testes, lacunas de cobertura, teste que reproduz bug (Sonnet) | sim (só testes) |
+| `code-reviewer` | Bugs, contratos entre serviços, domínio, migrations, qualidade dos testes | não |
+| `security-reviewer` | Auth, JWT interno, gates, ownership, rate limit, logs, uploads | não |
+| `qa-engineer` | E2E do Playwright e exploratório no navegador (Chrome DevTools MCP) (Sonnet) | não |
+
+| Skill (`.claude/skills/`) | Quando |
+|---|---|
+| `dev-workflow` | Começo de feature ou correção não trivial: fluxo com os agents e as skills do superpowers |
+| `pre-commit` | Antes de commitar ou abrir PR: `node .claude/scripts/check-affected.mjs` + checklist |
+| `backend-module`, `backend-testing`, `prisma-safe-change`, `redis-streams-worker` | Backend em geral |
+| `finance-domain-rules`, `ai-json-workflow`, `file-import-workflow`, `lgpd-privacy` | Domínio |
+| `frontend-hooks`, `frontend-pages`, `frontend-testing` | Hubs |
+| `security-review`, `ops-quality` | Transversais |
+| `agent-governance` | Mexer em agents, skills, hooks ou AGENTS.md |
+
+Hooks (`.claude/settings.json`): ESLint no arquivo editado (PostToolUse) e `tsc --noEmit` nos projetos
+com `.ts` alterado ao fim do turno (Stop). Nos hubs, o typecheck só reprova erros nos arquivos
+alterados. Depois de mexer em qualquer arquivo de contexto, rode `node scripts/check-agent-context.mjs`.

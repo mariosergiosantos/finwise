@@ -12,6 +12,16 @@ jest.mock('../../lib/logger.decorator', () => ({
   Logged: () => (target: unknown) => target,
 }));
 
+jest.mock('../income-plan/income-plan.service', () => ({
+  incomePlanService: { get: async () => ({ essentialPct: 50, lifestylePct: 30, futurePct: 20, preset: '50-30-20', isCustomized: false }) },
+}));
+
+// Le de proposito as pontas fora dos totais (aportes e transferencias para investimento);
+// testado a parte em future-contributions.test.ts.
+jest.mock('./future-contributions', () => ({
+  findFutureContributions: async () => ({ goalContributions: 0, investmentTransfers: 0 }),
+}));
+
 import { prisma } from '../../lib/prisma';
 import { AnalyticsService } from './analytics.service';
 

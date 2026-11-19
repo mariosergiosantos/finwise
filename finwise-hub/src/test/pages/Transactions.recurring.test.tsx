@@ -28,6 +28,10 @@ vi.mock("@/components/AppLayout", () => ({
 }));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useTransactions");
+vi.mock("@/hooks/useTransferSuggestions", () => ({
+  useTransferSuggestions: () => ({ data: [], isLoading: false, isError: false, refetch: vi.fn() }),
+  useResolveTransferSuggestion: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
 vi.mock("@/hooks/useRecurring", () => ({
   useCreateRecurring: vi.fn(),
   useRecurring: () => ({ data: [], isLoading: false }),

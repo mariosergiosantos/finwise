@@ -33,8 +33,10 @@ import { useAuth } from "@/hooks/useAuth";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { saveBlob } from "@/lib/download";
 import { yearOptions } from "@/lib/period";
-import { useExportTransactions, useTransactions, useTransactionsSummary, type TransactionMonthView, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview } from "@/hooks/useTransactions";
+import { useExportTransactions, useTransactions, useTransactionsSummary, type TransactionMonthView, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview, EXCLUSION_REASON_LABEL } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
+import { TransferSuggestionsDialog } from "@/components/transactions/TransferSuggestionsDialog";
+import { useTransferSuggestions } from "@/hooks/useTransferSuggestions";
 import { TransferDialog } from "@/components/transactions/TransferDialog";
 import { RecurringDialog } from "@/components/transactions/RecurringDialog";
 import { TransactionRowActions } from "@/components/transactions/TransactionRowActions";
@@ -66,6 +68,7 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     status: tx.status === 'review' ? 'review' : tx.status,
     connected: tx.source === 'open_finance',
     excludedFromTotals: tx.excludedFromTotals ?? false,
+    exclusionReason: tx.exclusionReason ?? null,
     isTransfer: Boolean(tx.transferGroupId),
     isGoalContribution: Boolean(tx.goalContributionId),
     installment: tx.installmentNumber && tx.installmentsTotal ? `${tx.installmentNumber}/${tx.installmentsTotal}` : null,
@@ -477,7 +480,10 @@ export default function Transactions() {
 
   const { data: backendCategories = [] } = useFlatCategories();
   const { data: accounts = [] } = useAccounts();
-  const { isReadOnly } = useDataScope();
+  const { isReadOnly, scope } = useDataScope();
+  const { data: transferSuggestions, isLoading: suggestionsLoading } = useTransferSuggestions();
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const suggestionCount = scope === 'self' && !suggestionsLoading ? (transferSuggestions?.length ?? 0) : 0;
   // A escolha "por fatura" só vale com um cartão de crédito selecionado; sem ele o mês é o da compra.
   const cardSelected = accounts.find(a => a.id === accountFilter)?.type === 'credit_card';
   const monthView: TransactionMonthView = cardSelected ? monthViewChoice : 'purchase';
@@ -595,6 +601,17 @@ export default function Transactions() {
           </div>
 
           <TransactionsLimitHint />
+
+          {suggestionCount > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted px-3 py-2 text-sm text-foreground">
+              <span>
+                {suggestionCount === 1
+                  ? '1 possível transferência entre suas contas'
+                  : `${suggestionCount} possíveis transferências entre suas contas`}
+              </span>
+              <Button variant="outline" size="sm" onClick={() => setShowSuggestions(true)}>Revisar</Button>
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-2">
             <Select value={selectedMonth} onValueChange={setSelectedMonth}>
@@ -821,6 +838,7 @@ export default function Transactions() {
                               {tx.isGoalContribution
                                 ? <Badge variant="neutral">Aporte em meta</Badge>
                                 : tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
+                              {tx.exclusionReason && tx.excludedFromTotals && <Badge variant="neutral" title="Fora dos totais">{EXCLUSION_REASON_LABEL[tx.exclusionReason]}</Badge>}
                               {tx.installment && <Badge variant="neutral" aria-label={`Parcela ${tx.installment}`}>{tx.installment}</Badge>}
                               {tx.status !== 'confirmed' && (
                                 <Badge variant={tx.status === 'pending' ? 'neutral' : 'warning'}>
@@ -922,6 +940,7 @@ export default function Transactions() {
 
       <EditTransactionDrawer transaction={selectedTx} open={!!selectedTx} onClose={() => setSelectedTx(null)} />
       <NewTransactionDrawer open={showNew} onClose={() => setShowNew(false)} />
+      <TransferSuggestionsDialog open={showSuggestions} onClose={() => setShowSuggestions(false)} />
       <TransferDialog open={showTransfer} onClose={() => setShowTransfer(false)} />
       <RecurringDialog open={showRecurring} onClose={() => setShowRecurring(false)} />
     </AppLayout>

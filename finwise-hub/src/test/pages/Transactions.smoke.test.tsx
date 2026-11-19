@@ -16,6 +16,7 @@ import {
 } from "@/hooks/useTransactions";
 import { useAccounts } from "@/hooks/useAccounts";
 import Transactions from "@/pages/Transactions";
+import { useTransferSuggestions, useResolveTransferSuggestion } from "@/hooks/useTransferSuggestions";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { saveBlob } from "@/lib/download";
 import { toast as sonnerToast } from "sonner";
@@ -33,6 +34,7 @@ vi.mock("@/components/AppLayout", () => ({
 }));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useTransactions");
+vi.mock("@/hooks/useTransferSuggestions");
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: vi.fn(() => false) }));
 vi.mock("@/lib/download", () => ({ saveBlob: vi.fn() }));
 const toastMock = vi.hoisted(() => vi.fn());
@@ -96,6 +98,8 @@ beforeEach(() => {
   vi.mocked(useExportTransactions).mockReturnValue(m());
   vi.mocked(needsReview).mockImplementation(realNeedsReview);
   vi.mocked(useAccounts).mockReturnValue(q([]));
+  vi.mocked(useTransferSuggestions).mockReturnValue(q([]));
+  vi.mocked(useResolveTransferSuggestion).mockReturnValue(m());
 });
 
 describe("Transactions page — transacoes conectadas", () => {
@@ -614,5 +618,40 @@ describe("Transactions page — conta na lista", () => {
 
     expect(screen.getAllByText("Banco Bradesco | Conta corrente").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Banco Bradesco | Poupança").length).toBeGreaterThan(0);
+  });
+});
+
+describe("Transactions: sugestões de transferência", () => {
+  const suggestion = { id: "s1", kind: "pair", reason: "own_transfer", expense: { id: "e1", date: "2026-04-02", amount: 100, description: "PIX enviado", accountName: "Conta A" }, income: { id: "i1", date: "2026-04-02", amount: 100, description: "PIX recebido", accountName: "Conta B" } };
+
+  it("não mostra a faixa quando não há sugestões", () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.queryByText(/possíve(l|is) transferência/)).not.toBeInTheDocument();
+  });
+
+  it("mostra a faixa com o total e abre o diálogo em Revisar", async () => {
+    vi.mocked(useTransferSuggestions).mockReturnValue(q([suggestion, { ...suggestion, id: "s2", expense: { ...suggestion.expense, id: "e2" } }]));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.getByText("2 possíveis transferências entre suas contas")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Revisar" }));
+    expect(await screen.findByRole("heading", { name: "Possíveis transferências" })).toBeInTheDocument();
+  });
+
+  it("usa o singular com uma sugestão", () => {
+    vi.mocked(useTransferSuggestions).mockReturnValue(q([suggestion]));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.getByText("1 possível transferência entre suas contas")).toBeInTheDocument();
+  });
+
+  it("esconde a faixa enquanto carrega", () => {
+    vi.mocked(useTransferSuggestions).mockReturnValue({ ...q([suggestion]), isLoading: true });
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.queryByText(/possíve(l|is) transferência/)).not.toBeInTheDocument();
+  });
+
+  it("mostra o motivo da exclusão ao lado da transação", () => {
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [{ ...mockTransactions[0], excludedFromTotals: true, exclusionReason: "bill_payment" }], meta: { page: 1, limit: 20, total: 1 } }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.getAllByText("Pagamento de fatura").length).toBeGreaterThan(0);
   });
 });

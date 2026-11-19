@@ -1,3 +1,4 @@
+import { EXCLUSION_REASON_LABEL } from "@/hooks/useTransactions";
 import { OwnerBadge } from "@/components/OwnerBadge";
 import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/utils";
@@ -51,6 +52,7 @@ export function TransactionCard({ tx, onOpen, onConfirm, onDelete }: Transaction
           {tx.isGoalContribution
             ? <Badge variant="neutral">Aporte em meta</Badge>
             : tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
+          {tx.exclusionReason && tx.excludedFromTotals && <Badge variant="neutral" title="Fora dos totais">{EXCLUSION_REASON_LABEL[tx.exclusionReason]}</Badge>}
           {tx.installment && <Badge variant="neutral" aria-label={`Parcela ${tx.installment}`}>{tx.installment}</Badge>}
           {tx.status !== "confirmed" && (
             <Badge variant={tx.status === "pending" ? "neutral" : "warning"}>

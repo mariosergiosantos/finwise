@@ -56,6 +56,7 @@ const AFFECTED_FAMILIES = [
   "ai-insights",
   "goals",
   "goals-summary",
+  "financial-rule",
 ];
 
 function invalidateAffected(queryClient: ReturnType<typeof useQueryClient>) {

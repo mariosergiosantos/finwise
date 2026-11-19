@@ -483,7 +483,11 @@ export default function Transactions() {
   const { isReadOnly, scope } = useDataScope();
   const { data: transferSuggestions, isLoading: suggestionsLoading } = useTransferSuggestions();
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const suggestionCount = scope === 'self' && !suggestionsLoading ? (transferSuggestions?.length ?? 0) : 0;
+  // Conta por saída: um caso ambíguo (uma saída, várias entradas candidatas) é uma possível transferência só.
+  const suggestionCount =
+    scope === 'self' && !suggestionsLoading
+      ? new Set((transferSuggestions ?? []).map((suggestion) => suggestion.expense.id)).size
+      : 0;
   // A escolha "por fatura" só vale com um cartão de crédito selecionado; sem ele o mês é o da compra.
   const cardSelected = accounts.find(a => a.id === accountFilter)?.type === 'credit_card';
   const monthView: TransactionMonthView = cardSelected ? monthViewChoice : 'purchase';

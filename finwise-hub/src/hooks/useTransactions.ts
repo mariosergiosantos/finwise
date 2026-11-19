@@ -301,6 +301,8 @@ export function useUpdateTransaction() {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      // Voltar para os totais recusa a sugestao da transacao (e da parceira) no backend.
+      queryClient.invalidateQueries({ queryKey: ["transfer-suggestions"] });
     },
   });
 }
@@ -328,6 +330,8 @@ export function useDeleteTransaction() {
       return api.delete(`/transactions/${id}`);
     },
     onSuccess: () => {
+      // Sugestao com a transacao apagada fica velha e some da lista.
+      queryClient.invalidateQueries({ queryKey: ["transfer-suggestions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["plan-usage"] });

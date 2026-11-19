@@ -645,6 +645,14 @@ describe("Transactions: sugestões de transferência", () => {
     expect(await screen.findByRole("heading", { name: "Possíveis transferências" })).toBeInTheDocument();
   });
 
+  it("conta por saída: uma saída ambígua com duas entradas candidatas é 1 possível transferência", () => {
+    vi.mocked(useTransferSuggestions).mockReturnValue(
+      q([suggestion, { ...suggestion, id: "s2", income: { ...suggestion.income, id: "i2" } }]),
+    );
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.getByText("1 possível transferência entre suas contas")).toBeInTheDocument();
+  });
+
   it("usa o singular com uma sugestão", () => {
     vi.mocked(useTransferSuggestions).mockReturnValue(q([suggestion]));
     render(<MemoryRouter><Transactions /></MemoryRouter>);

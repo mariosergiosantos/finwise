@@ -66,7 +66,7 @@ describe("useResolveTransferSuggestion", () => {
     await act(async () => { await result.current.mutateAsync({ id: "s1", action }); });
     expect(api.post).toHaveBeenCalledWith(`/transactions/transfer-suggestions/s1/${action}`, {});
     const keys = spy.mock.calls.map((c) => (c[0] as { queryKey: string[] }).queryKey[0]);
-    for (const key of ["transfer-suggestions", "transactions", "transactions-summary", "dashboard", "accounts", "accounts-summary", "analytics-overview", "budget-spending", "budgets", "income-plan", "ai-insights", "monthly-stats", "goals", "goals-summary"]) {
+    for (const key of ["transfer-suggestions", "transactions", "transactions-summary", "dashboard", "accounts", "accounts-summary", "analytics-overview", "budget-spending", "budgets", "income-plan", "ai-insights", "monthly-stats", "goals", "goals-summary", "financial-rule"]) {
       expect(keys).toContain(key);
     }
   });

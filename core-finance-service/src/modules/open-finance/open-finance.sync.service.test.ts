@@ -542,13 +542,14 @@ describe('removeTransactions', () => {
     expect(unflagPair.mock.invocationCallOrder[0]).toBeLessThan(db.transaction.deleteMany.mock.invocationCallOrder[0]);
   });
 
-  it('falha do unflagPair não impede a remoção (loga e segue)', async () => {
+  it('falha do unflagPair propaga e não grava tombstone nem apaga (o webhook é reprocessado)', async () => {
     const { service } = buildService();
     unflagPair.mockRejectedValue(new Error('x'));
     db.transaction.findMany.mockResolvedValue([{ id: 'local-1', accountId: 'acc-1', externalProviderId: 'p', fingerprint: 'f', categoryId: 'c', subCategoryId: 's', categoryLockedAt: null, pairedTransactionId: 'local-2' }]);
 
-    await expect(service.removeTransactions(USER_ID, ['tx-1'])).resolves.toBeUndefined();
-    expect(db.transaction.deleteMany).toHaveBeenCalled();
+    await expect(service.removeTransactions(USER_ID, ['tx-1'])).rejects.toThrow('x');
+    expect(db.openFinanceTombstone.create).not.toHaveBeenCalled();
+    expect(db.transaction.deleteMany).not.toHaveBeenCalled();
   });
 
   it('e idempotente para ids ja removidos', async () => {
@@ -987,6 +988,26 @@ describe('handleEvent', () => {
 
     expect(deps.pluggy.listTransactions).toHaveBeenCalledWith('p-acc', { createdAtFrom: '2026-11-05T00:00:00.000Z' });
     expect(db.transaction.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('transactions/created roda a detecção uma vez por refresh, não por transação', async () => {
+    const { service, deps } = buildService();
+    db.account.findUnique.mockResolvedValue({ id: 'acc-1', userId: USER_ID });
+    deps.pluggy.listTransactions.mockResolvedValue([pluggyTx(), pluggyTx({ id: 'tx-2', providerId: 'prov-2' })]);
+
+    await service.handleEvent(event('transactions/created', { accountId: 'p-acc' }));
+
+    expect(detectForUser).toHaveBeenCalledTimes(1);
+    expect(detectForUser).toHaveBeenCalledWith(USER_ID, { sinceDays: 7, apply: true });
+  });
+
+  it('falha da detecção não faz o refresh por webhook falhar', async () => {
+    const { service, deps } = buildService();
+    db.account.findUnique.mockResolvedValue({ id: 'acc-1', userId: USER_ID });
+    deps.pluggy.listTransactions.mockResolvedValue([pluggyTx()]);
+    detectForUser.mockRejectedValue(new Error('boom'));
+
+    await expect(service.handleEvent(event('transactions/created', { accountId: 'p-acc' }))).resolves.toBeUndefined();
   });
 
   it('transactions/updated rele os ids informados', async () => {

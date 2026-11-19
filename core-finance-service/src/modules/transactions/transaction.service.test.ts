@@ -668,7 +668,7 @@ describe('TransactionService.delete', () => {
     expect(prisma.transaction.delete).not.toHaveBeenCalled();
   });
 
-  it('delete de transação com pairedTransactionId desmarca a parceira (volta a contar) e grava dismissed, antes de apagar', async () => {
+  it('delete de transação com pairedTransactionId chama unflagPair antes de apagar', async () => {
     (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1', source: 'manual', pairedTransactionId: 't2' });
     (prisma.transaction.delete as jest.Mock).mockResolvedValue({});
 

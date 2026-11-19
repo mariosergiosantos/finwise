@@ -286,11 +286,8 @@ export class OpenFinanceSyncService {
     // Linha de um par detectado: a parceira nao pode ficar escondida dos totais para sempre.
     for (const row of rows) {
       if (!row.pairedTransactionId) continue;
-      try {
-        await transferDetectionService.unflagPair(userId, row.id);
-      } catch {
-        console.warn('[OpenFinance] nao foi possivel desfazer o par antes da remocao, usuario', userId);
-      }
+      // Sem try/catch: se falhar, nada foi gravado e o webhook e reprocessado (a parceira nao fica escondida).
+      await transferDetectionService.unflagPair(userId, row.id);
     }
 
     for (const row of rows) {
@@ -612,6 +609,7 @@ export class OpenFinanceSyncService {
     }
 
     await this.upsertTransactions(local, await fetchTransactions(), { firstSync: false });
+    await this.detectTransfers(local.userId);
   }
 
   private async handleDeleted(itemId: string, transactionIds: string[]): Promise<void> {

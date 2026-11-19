@@ -177,6 +177,8 @@ services:
       PLUGGY_WEBHOOK_SECRET: ${PLUGGY_WEBHOOK_SECRET:-}
       PLUGGY_WEBHOOK_SECRET_PREVIOUS: ${PLUGGY_WEBHOOK_SECRET_PREVIOUS:-}
       OPEN_FINANCE_EXTRA_CONNECTOR_IDS: ${OPEN_FINANCE_EXTRA_CONNECTOR_IDS:-200}
+      # remote: posicoes no wealth-service; local: nas tabelas do proprio core (apos o cutover).
+      WEALTH_POSITIONS_MODE: ${WEALTH_POSITIONS_MODE:-remote}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

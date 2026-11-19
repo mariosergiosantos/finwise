@@ -384,6 +384,8 @@ model Transaction {
   exclusionReason    ExclusionReason? @map("exclusion_reason")
   // Outra ponta de uma transferencia detectada entre contas proprias. Sem FK: e so referencia.
   pairedTransactionId String?       @db.Uuid @map("paired_transaction_id")
+  // Quando o usuario desfaz ou recusa uma deteccao: a transacao nunca mais e candidata (a palavra dele vale por transacao).
+  detectionLockedAt   DateTime?     @map("detection_locked_at")
 
   // Ocorrencia gerada por um lancamento fixo ou parcelado. A regra apagada nao leva as
   // transacoes ja geradas (SetNull); o par (regra, data) e unico: gerar duas vezes e impossivel.

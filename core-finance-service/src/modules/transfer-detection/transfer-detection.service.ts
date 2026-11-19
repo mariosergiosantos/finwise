@@ -11,6 +11,7 @@ import {
 export interface ReportItem {
   id: string;
   date: string;
+  /** Valor em reais (não em centavos). */
   amount: number;
   description: string;
   accountName: string;
@@ -49,6 +50,20 @@ export interface DetectOptions {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UNFLAGGED = { excludedFromTotals: false, exclusionReason: null, pairedTransactionId: null } as const;
+const DETECTION_REASONS: ExclusionReason[] = ['own_transfer', 'bill_payment'];
+// Perna elegivel para ser marcada: ainda conta nos totais, sem par, fora de transferencia e sem a palavra do usuario.
+const ELIGIBLE_LEG = {
+  excludedFromTotals: false,
+  pairedTransactionId: null,
+  transferGroupId: null,
+  detectionLockedAt: null,
+} as const;
+
+class LegConflictError extends Error {
+  constructor() {
+    super('Transaction legs are no longer eligible');
+  }
+}
 
 function toYmd(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -80,6 +95,7 @@ export class TransferDetectionService {
       accountId: { in: accounts.map((a) => a.id) },
       transferGroupId: null,
       ...COUNTED_IN_TOTALS,
+      detectionLockedAt: null,
     };
     if (opts.sinceDays !== undefined) {
       const since = toYmd(new Date(this.now().getTime() - opts.sinceDays * DAY_MS));
@@ -154,6 +170,13 @@ export class TransferDetectionService {
         changed.add(pair.expenseId);
         changed.add(pair.incomeId);
       }
+      if (changed.size > 0) {
+        const ids = [...changed];
+        await tx.transferSuggestion.updateMany({
+          where: { userId, status: 'pending', OR: [{ expenseId: { in: ids } }, { incomeId: { in: ids } }] },
+          data: { status: 'accepted', resolvedAt: this.now() },
+        });
+      }
       for (const pair of suggestedPairs) {
         await tx.transferSuggestion.upsert({
           where: { expenseId_incomeId: { expenseId: pair.expenseId, incomeId: pair.incomeId } },
@@ -180,40 +203,54 @@ export class TransferDetectionService {
     userId: string,
     suggestionId: string,
     action: 'accept' | 'dismiss',
-  ): Promise<{ ok: true } | { notFound: true }> {
-    const suggestion = await prisma.transferSuggestion.findFirst({ where: { id: suggestionId, userId } });
-    if (!suggestion) return { notFound: true };
+  ): Promise<{ ok: true } | { notFound: true } | { conflict: true }> {
     const resolvedAt = this.now();
+    try {
+      return await prisma.$transaction(async (tx): Promise<{ ok: true } | { notFound: true }> => {
+        const suggestion = await tx.transferSuggestion.findFirst({
+          where: { id: suggestionId, userId, status: 'pending' },
+        });
+        if (!suggestion) return { notFound: true };
 
-    await prisma.$transaction(async (tx) => {
-      if (action === 'dismiss') {
+        if (action === 'dismiss') {
+          // A palavra do usuario vale por transacao: nenhuma ponta citada volta a ser candidata.
+          const cited = suggestion.incomeId ? [suggestion.expenseId, suggestion.incomeId] : [suggestion.expenseId];
+          await tx.transferSuggestion.update({
+            where: { id: suggestion.id },
+            data: { status: 'dismissed', resolvedAt },
+          });
+          await tx.transaction.updateMany({
+            where: { userId, id: { in: cited } },
+            data: { detectionLockedAt: resolvedAt },
+          });
+          return { ok: true };
+        }
+
+        if (suggestion.incomeId) {
+          await this.markPair(tx, userId, suggestion.expenseId, suggestion.incomeId, suggestion.reason);
+        } else {
+          const marked = await tx.transaction.updateMany({
+            where: { id: suggestion.expenseId, userId, ...ELIGIBLE_LEG },
+            data: { excludedFromTotals: true, exclusionReason: suggestion.reason, pairedTransactionId: null },
+          });
+          if (marked.count !== 1) throw new LegConflictError();
+        }
         await tx.transferSuggestion.update({
           where: { id: suggestion.id },
+          data: { status: 'accepted', resolvedAt },
+        });
+        const sameLeg: Prisma.TransferSuggestionWhereInput[] = [{ expenseId: suggestion.expenseId }];
+        if (suggestion.incomeId) sameLeg.push({ incomeId: suggestion.incomeId });
+        await tx.transferSuggestion.updateMany({
+          where: { userId, status: 'pending', id: { not: suggestion.id }, OR: sameLeg },
           data: { status: 'dismissed', resolvedAt },
         });
-        return;
-      }
-
-      if (suggestion.incomeId) {
-        await this.markPair(tx, userId, suggestion.expenseId, suggestion.incomeId, suggestion.reason);
-      } else {
-        await tx.transaction.updateMany({
-          where: { id: suggestion.expenseId, userId, transferGroupId: null },
-          data: { excludedFromTotals: true, exclusionReason: suggestion.reason, pairedTransactionId: null },
-        });
-      }
-      await tx.transferSuggestion.update({
-        where: { id: suggestion.id },
-        data: { status: 'accepted', resolvedAt },
+        return { ok: true };
       });
-      const sameLeg: Prisma.TransferSuggestionWhereInput[] = [{ expenseId: suggestion.expenseId }];
-      if (suggestion.incomeId) sameLeg.push({ incomeId: suggestion.incomeId });
-      await tx.transferSuggestion.updateMany({
-        where: { userId, status: 'pending', id: { not: suggestion.id }, OR: sameLeg },
-        data: { status: 'dismissed', resolvedAt },
-      });
-    });
-    return { ok: true };
+    } catch (error) {
+      if (error instanceof LegConflictError) return { conflict: true };
+      throw error;
+    }
   }
 
   async unflagPair(userId: string, transactionId: string): Promise<void> {
@@ -230,7 +267,7 @@ export class TransferDetectionService {
       for (const id of ids) {
         await tx.transaction.updateMany({
           where: { id, userId, transferGroupId: null },
-          data: { ...UNFLAGGED },
+          data: { ...UNFLAGGED, detectionLockedAt: resolvedAt },
         });
       }
 
@@ -272,10 +309,32 @@ export class TransferDetectionService {
   async undo(userId: string, transactionIds: string[]): Promise<void> {
     if (transactionIds.length === 0) return;
     await prisma.$transaction(async (tx) => {
+      // So desfaz marcas de deteccao: linha que o usuario marcou depois (manual) ou transferencia (grupo) fica.
+      const found = await tx.transaction.findMany({
+        where: { userId, id: { in: transactionIds }, transferGroupId: null, exclusionReason: { in: DETECTION_REASONS } },
+        select: { id: true, pairedTransactionId: true },
+      });
+      if (found.length === 0) return;
+      const ids = found.map((row) => row.id);
       await tx.transaction.updateMany({
-        where: { userId, id: { in: transactionIds }, transferGroupId: null },
+        where: { userId, id: { in: ids }, transferGroupId: null, exclusionReason: { in: DETECTION_REASONS } },
         data: { ...UNFLAGGED },
       });
+      const partnerIds = [
+        ...new Set(found.map((row) => row.pairedTransactionId).filter((id): id is string => !!id && !ids.includes(id))),
+      ];
+      if (partnerIds.length > 0) {
+        await tx.transaction.updateMany({
+          where: {
+            userId,
+            id: { in: partnerIds },
+            pairedTransactionId: { in: ids },
+            transferGroupId: null,
+            exclusionReason: { in: DETECTION_REASONS },
+          },
+          data: { ...UNFLAGGED },
+        });
+      }
     });
   }
 
@@ -287,14 +346,16 @@ export class TransferDetectionService {
     reason: ExclusionReason,
   ): Promise<void> {
     // Nunca usa transferGroupId: o par detectado continua editavel e removivel como transacoes comuns.
-    await tx.transaction.updateMany({
-      where: { id: expenseId, userId, transferGroupId: null },
+    // As duas pontas precisam estar elegiveis; senao desfaz tudo (a transacao do $transaction reverte).
+    const expense = await tx.transaction.updateMany({
+      where: { id: expenseId, userId, ...ELIGIBLE_LEG },
       data: { excludedFromTotals: true, exclusionReason: reason, pairedTransactionId: incomeId },
     });
-    await tx.transaction.updateMany({
-      where: { id: incomeId, userId, transferGroupId: null },
+    const income = await tx.transaction.updateMany({
+      where: { id: incomeId, userId, ...ELIGIBLE_LEG },
       data: { excludedFromTotals: true, exclusionReason: reason, pairedTransactionId: expenseId },
     });
+    if (expense.count !== 1 || income.count !== 1) throw new LegConflictError();
   }
 }
 

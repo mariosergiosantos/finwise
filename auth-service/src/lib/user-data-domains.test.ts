@@ -22,30 +22,31 @@ function lastCall() {
 beforeEach(() => fetchMock.mockReset());
 
 describe('defaultUserDataDomains', () => {
-  it('cobre os cinco serviços que guardam dado pessoal, a partir das URLs configuradas', () => {
+  it('cobre os quatro serviços que guardam dado pessoal (o patrimônio vive no core-finance-service), a partir das URLs configuradas', () => {
     const domains = defaultUserDataDomains();
 
     expect(domains.map((domain) => domain.name)).toEqual([
-      'core-finance-service', 'billing-service', 'wealth-service', 'ai-service', 'notification-service',
+      'core-finance-service', 'billing-service', 'ai-service', 'notification-service',
     ]);
+    expect(domains.map((domain) => domain.name)).not.toContain('wealth-service');
     expect(domains.find((d) => d.name === 'notification-service')?.kind).toBe('by-recipient');
-    expect(domains.filter((d) => d.kind === 'by-user')).toHaveLength(4);
+    expect(domains.filter((d) => d.kind === 'by-user')).toHaveLength(3);
   });
 });
 
 describe('exportDomain', () => {
-  const byUser = { name: 'wealth-service', baseUrl: 'http://wealth:3005', kind: 'by-user' as const };
+  const byUser = { name: 'core-finance-service', baseUrl: 'http://core:3002', kind: 'by-user' as const };
   const byRecipient = { name: 'notification-service', baseUrl: 'http://notif:3006', kind: 'by-recipient' as const };
 
   it('busca por id do usuário com um token interno assinado para o serviço de destino', async () => {
-    respond(200, { service: 'wealth-service', data: { investments: [1] } });
+    respond(200, { service: 'core-finance-service', data: { investments: [1] } });
 
     expect(await exportDomain(byUser, USER_ID, ['a@b.com'])).toEqual({ investments: [1] });
 
     const { url, init } = lastCall();
-    expect(url).toBe(`http://wealth:3005/internal/users/${USER_ID}/export`);
+    expect(url).toBe(`http://core:3002/internal/users/${USER_ID}/export`);
     expect(init.method).toBe('GET');
-    expect(tokenClaims(init.headers['x-service-token'])).toMatchObject({ iss: 'auth-service', aud: 'wealth-service' });
+    expect(tokenClaims(init.headers['x-service-token'])).toMatchObject({ iss: 'auth-service', aud: 'core-finance-service' });
   });
 
   it('notificações vão por destinatário, no corpo (e-mail e telefone não ficam na URL)', async () => {
@@ -62,10 +63,10 @@ describe('exportDomain', () => {
 
   it('qualquer resposta que não seja 2xx vira erro com o nome do serviço', async () => {
     respond(503);
-    await expect(exportDomain(byUser, USER_ID, [])).rejects.toThrow('wealth-service respondeu 503');
+    await expect(exportDomain(byUser, USER_ID, [])).rejects.toThrow('core-finance-service respondeu 503');
 
     respond(403);
-    await expect(exportDomain(byUser, USER_ID, [])).rejects.toThrow('wealth-service respondeu 403');
+    await expect(exportDomain(byUser, USER_ID, [])).rejects.toThrow('core-finance-service respondeu 403');
   });
 
   it('falha de rede também sobe', async () => {

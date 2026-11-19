@@ -150,7 +150,7 @@ describe('Jornada: exportacao reune os dados de todos os servicos', () => {
     const exported = await readExport(user.token, create.json().id);
     expect(exported.auth.profile.email).toBe(user.email);
     expect(Object.keys(exported.domains).sort()).toEqual([
-      'ai-service', 'billing-service', 'core-finance-service', 'notification-service', 'wealth-service',
+      'ai-service', 'billing-service', 'core-finance-service', 'notification-service',
     ]);
     expect(exported.domains['core-finance-service']).toEqual({ guardadoPor: 'core-finance-service' });
     expect(exported.domains['billing-service']).toEqual({ subscription: { plan: 'PRO' } });
@@ -163,7 +163,7 @@ describe('Jornada: exportacao reune os dados de todos os servicos', () => {
 
   it('se um servico estiver fora do ar o pedido falha (nao sai pacote incompleto) e a pessoa pode tentar de novo', async () => {
     const user = await registerUser(app);
-    downstream.failing.add('wealth-service');
+    downstream.failing.add('ai-service');
 
     const first = await app.inject({ method: 'POST', url: '/me/export', headers: authHeader(user.token) });
     expect(first.statusCode).toBe(201);
@@ -174,7 +174,7 @@ describe('Jornada: exportacao reune os dados de todos os servicos', () => {
     }
     const failed = await prisma.dataExportRequest.findUnique({ where: { id: first.json().id } });
     expect(failed).toMatchObject({ status: 'failed', filePath: null });
-    expect(failed?.error).toContain('wealth-service');
+    expect(failed?.error).toContain('ai-service');
 
     // Pedido que falhou nao conta no limite de 24h: o servico volta e a pessoa tenta de novo.
     downstream.failing.clear();
@@ -242,7 +242,7 @@ describe('Jornada: apagamento definitivo depois dos 30 dias', () => {
     expect(result).toMatchObject({ purged: 1, failed: 0 });
     // Cada servico recebeu o pedido de eliminacao.
     const purged = downstream.calls.filter((call) => call.method === 'DELETE' || call.path.endsWith('/purge'));
-    expect(purged.map((call) => call.service).sort()).toEqual(['ai-service', 'core-finance-service', 'notification-service', 'wealth-service']);
+    expect(purged.map((call) => call.service).sort()).toEqual(['ai-service', 'core-finance-service', 'notification-service']);
     expect(await countWiremockRequests(BILLING_URL, 'DELETE', `/internal/users/${user.userId}`)).toBe(1);
     expect(downstream.calls.find((call) => call.service === 'notification-service' && call.path.endsWith('/purge'))?.body).toEqual({ recipients: [user.email] });
     // E o auth-service apagou o usuario e tudo que dependia dele.

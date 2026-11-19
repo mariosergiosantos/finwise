@@ -14,7 +14,7 @@ finwise-hub  POST /ai-chat/messages {conversationId?, content, scope}
     loop (max 5 passos, 4 chamadas/passo, 10/pergunta, 80s):
       aiAdapter.chat(mensagens, ferramentas) -> pede ferramenta | responde
       ToolExecutor -> allowlist + Zod estrito -> HTTP interno (JWT Ed25519)
-         -> core-finance /internal/ai-tools/*   |   wealth /internal/ai-tools/*
+         -> core-finance /internal/ai-tools/*
 ```
 
 - **`userId` e `scope` nunca vêm do modelo.** O `userId` é o do JWT; o `scope` (`self`, `family` ou
@@ -31,8 +31,8 @@ finwise-hub  POST /ai-chat/messages {conversationId?, content, scope}
 
 `get_financial_overview`, `search_transactions`, `aggregate_transactions`, `list_categories`,
 `get_budgets_status`, `get_goals`, `get_accounts`, `get_credit_card_statement`,
-`get_recurring_expenses` (core-finance) e `get_investments`, `get_financings` (wealth; só com
-`wealth_management` no plano e `WEALTH_SERVICE_URL` configurada).
+`get_recurring_expenses`, `get_investments` e `get_financings` (todas no core-finance; as duas
+últimas só com `wealth_management` no plano).
 
 - Períodos nomeados são meses fechados **incluindo o mês atual** (`last_3_months` = atual + 2
   anteriores); `custom` usa `from`/`to` (máx. 24 meses). A data usada é a da compra, ou a da parcela (`transactionDate`),
@@ -61,7 +61,6 @@ finwise-hub  POST /ai-chat/messages {conversationId?, content, scope}
 
 | Variável | Padrão | Para quê |
 |---|---|---|
-| `WEALTH_SERVICE_URL` | — | Sem ela, investimentos e financiamentos não são oferecidos à IA |
 | `LMSTUDIO_TOOL_MODE` | `prompted` | `native` (tool_calls da API), `prompted` (protocolo JSON validado) ou `off` |
 | `AI_CHAT_MAX_STEPS` | 5 | Rodadas IA → ferramenta por pergunta (3 em modelo local) |
 | `AI_CHAT_DEADLINE_MS` | 80000 | Prazo total; deve ficar abaixo do timeout do gateway (90s) |

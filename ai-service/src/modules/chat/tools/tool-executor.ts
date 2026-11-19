@@ -26,7 +26,7 @@ export interface ToolExecutorContext {
   scope: string;
   /** Ferramentas permitidas NESTA requisicao (plano + ambiente). */
   tools: ToolSpec[];
-  clients: { finance: ToolsHttpClient; wealth: ToolsHttpClient | null };
+  clients: { finance: ToolsHttpClient };
   maxResultBytes: number;
 }
 
@@ -87,12 +87,7 @@ export class ToolExecutor {
       return cached;
     }
 
-    const client = spec.target === 'wealth' ? this.context.clients.wealth : this.context.clients.finance;
-    if (!client) {
-      const result = errorResult(`${spec.name} não está disponível neste ambiente.`);
-      this.record(call, started, result, false);
-      return result;
-    }
+    const client = this.context.clients.finance;
 
     let result: ToolExecution;
     try {

@@ -19,6 +19,7 @@ import { isConfidentMatch } from '../reconciliation/statement-matcher';
 import { resolvePluggyCategory } from './pluggy-category-map';
 import type { PositionsGateway } from './positions-gateway';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
+import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RESYNC_OVERLAP_DAYS = 7;
@@ -227,7 +228,7 @@ export class OpenFinanceSyncService {
   /** Melhor esforco: a deteccao de transferencias nunca derruba o sync. */
   private async detectTransfers(userId: string): Promise<void> {
     try {
-      await transferDetectionService.detectForUser(userId, { sinceDays: 7, apply: true });
+      await transferDetectionService.detectForUser(userId, { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true });
     } catch {
       console.warn('[OpenFinance] deteccao de transferencias falhou para o usuario', userId);
     }

@@ -79,7 +79,7 @@ Hub, página de Transações: faixa "N possíveis transferências entre suas con
 
 ## Quando roda
 
-- **Após cada sync do Open Finance**, sobre as transações novas e as dos últimos 7 dias ainda sem flag.
+- **Após cada sync do Open Finance**, sobre as transações novas e as dos últimos 40 dias ainda sem flag (o crédito de fatura do cartão fica pendente por semanas).
 - **Backfill único do histórico**: script em `core-finance-service/scripts/` com `--dry-run` por padrão (imprime a tabela de pares automáticos, sugestões e descartados, no formato já mostrado ao usuário), `--user <id>` e `--apply` explícito. `--apply` grava só os automáticos e cria as sugestões, e escreve num arquivo os ids alterados para desfazer. **Nada é gravado sem o usuário aprovar a lista do dry-run.**
 
 ## Guarda contra filtro esquecido
@@ -104,4 +104,4 @@ Teste Jest (`totals-filter-guard.test.ts`) que varre `src/**/*.ts` (sem testes) 
 
 ## Deixado ao construtor
 
-Nome exato das colunas e do enum, formato do arquivo de desfazer, tamanho da janela dos últimos 7 dias, como obter o nome do titular, e a heurística do teste de guarda.
+Nome exato das colunas e do enum, formato do arquivo de desfazer, tamanho da janela (hoje 40 dias, ver `transfer-detection.constants.ts`), como obter o nome do titular, e a heurística do teste de guarda.

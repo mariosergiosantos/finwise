@@ -1,3 +1,4 @@
+import { AUTO_DETECTION_WINDOW_DAYS } from './transfer-detection.constants';
 import type { AccountType, ExclusionReason, TransactionType } from '@prisma/client';
 import { CARD_PAYMENT_DESCRIPTION } from '../open-finance/open-finance.mappers';
 import type { DetectionReport, ReportItem, ReportPair } from './transfer-detection.service';
@@ -17,7 +18,7 @@ export const BACKFILL_HELP = `Uso: npm run backfill:transfers -- --user <id> [--
   --undo <arquivo> desfaz as marcações listadas no arquivo gerado por --apply
 
 ATENÇÃO: o --undo não registra descarte. O sync do Open Finance reexecuta a detecção
-nos últimos 7 dias, então os pares da última semana podem ser marcados de novo no
+nos últimos ${AUTO_DETECTION_WINDOW_DAYS} dias, então os pares desse período podem ser marcados de novo no
 próximo sync.`;
 
 export function parseBackfillArgs(argv: string[]): BackfillArgs {

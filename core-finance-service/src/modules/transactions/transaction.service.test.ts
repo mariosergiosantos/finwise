@@ -77,6 +77,7 @@ jest.mock('../transfer-detection/transfer-detection.service', () => ({
 
 import { prisma } from '../../lib/prisma';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
+import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { FileParser } from '../../lib/file-parser';
 import { aiServiceClient } from '../../lib/ai-service.client';
@@ -736,7 +737,7 @@ describe('TransactionService.processUpload', () => {
 
     await service.processUpload('user-1', buffer, 'text/csv', 'a.csv', log);
 
-    expect(detectForUser).toHaveBeenCalledWith('user-1', { sinceDays: 7, apply: true });
+    expect(detectForUser).toHaveBeenCalledWith('user-1', { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true });
     expect(detectForUser.mock.invocationCallOrder[0]).toBeGreaterThan((prisma.importedFile.update as jest.Mock).mock.invocationCallOrder[0]);
   });
 

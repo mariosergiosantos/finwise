@@ -33,6 +33,7 @@ jest.mock('../transfer-detection/transfer-detection.service', () => ({
 
 import { prisma } from '../../lib/prisma';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
+import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import type { PluggyItem, PluggyTransaction } from '../../lib/pluggy.client';
 import { OpenFinanceSyncService, SyncPendingError } from './open-finance.sync.service';
 
@@ -565,13 +566,13 @@ describe('removeTransactions', () => {
 });
 
 describe('syncItem', () => {
-  it('syncFromItem chama detectForUser(userId, { sinceDays: 7, apply: true }) depois das contas', async () => {
+  it('syncFromItem chama detectForUser(userId, { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true }) depois das contas', async () => {
     const { service, deps } = buildService();
     deps.pluggy.listAccounts.mockResolvedValue([{ id: 'p-acc', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta', balance: 10 }]);
 
     await service.syncItem('item-1');
 
-    expect(detectForUser).toHaveBeenCalledWith(USER_ID, { sinceDays: 7, apply: true });
+    expect(detectForUser).toHaveBeenCalledWith(USER_ID, { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true });
     expect(detectForUser.mock.invocationCallOrder[0]).toBeGreaterThan(db.account.upsert.mock.invocationCallOrder[0]);
     expect(detectForUser.mock.invocationCallOrder[0]).toBeGreaterThan(deps.positions.syncPositions.mock.invocationCallOrder[0]);
   });
@@ -1002,7 +1003,7 @@ describe('handleEvent', () => {
     await service.handleEvent(event('transactions/created', { accountId: 'p-acc' }));
 
     expect(detectForUser).toHaveBeenCalledTimes(1);
-    expect(detectForUser).toHaveBeenCalledWith(USER_ID, { sinceDays: 7, apply: true });
+    expect(detectForUser).toHaveBeenCalledWith(USER_ID, { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true });
   });
 
   it('falha da detecção não faz o refresh por webhook falhar', async () => {

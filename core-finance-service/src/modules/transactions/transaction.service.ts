@@ -17,6 +17,7 @@ import { aiServiceClient } from '../../lib/ai-service.client';
 import { categorizationRuleService } from '../categorization/categorization-rule.service';
 import { transactionCategorizer } from '../categorization/transaction-categorizer';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
+import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import { invoiceMonthWhere, monthRangeFilter } from './invoice-month';
 import type { ExportableTransaction } from './transaction-csv';
 import type { listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
@@ -866,7 +867,7 @@ export class TransactionService {
   /** Melhor esforco: a deteccao de transferencias nunca faz a importacao falhar. */
   private async runDetection(userId: string, log: Log): Promise<void> {
     try {
-      await transferDetectionService.detectForUser(userId, { sinceDays: 7, apply: true });
+      await transferDetectionService.detectForUser(userId, { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true });
     } catch {
       log.warn({ userId }, 'Deteccao de transferencias falhou apos a importacao');
     }

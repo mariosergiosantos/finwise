@@ -34,6 +34,10 @@ export interface SubscriptionInfo {
   isFamilyMember: boolean;
   familyGroupId: string | null;
   isFamilyOwner: boolean;
+  /** Fim do período já pago (ISO). Opcional: um snapshot antigo em cache não o traz. */
+  currentPeriodEnd?: string | null;
+  /** Cancelamento agendado: o acesso segue até `currentPeriodEnd` e a assinatura não renova. */
+  cancelAtPeriodEnd?: boolean;
 }
 
 export type TrialPlanType = Extract<PlanType, 'PRO' | 'FAMILY'>;
@@ -112,6 +116,8 @@ function buildFreeFallback(overrides?: Partial<SubscriptionInfo>): SubscriptionI
     isFamilyMember: false,
     familyGroupId: null,
     isFamilyOwner: false,
+    currentPeriodEnd: null,
+    cancelAtPeriodEnd: false,
     ...overrides,
   };
 }
@@ -680,6 +686,9 @@ export class BillingService {
           userId,
           buildFreeFallback({
             hadTrial: subscription.hadTrial,
+            // O teste termina "em silêncio" (o downgrade é aplicado na leitura): guardar o fim é o que
+            // deixa o app dizer "seu teste terminou em X".
+            trialEndsAt: subscription.trialEndsAt?.toISOString() ?? null,
           }),
         ),
       );
@@ -708,6 +717,8 @@ export class BillingService {
       isFamilyMember: false,
       familyGroupId: null,
       isFamilyOwner: false,
+      currentPeriodEnd: subscription.currentPeriodEnd?.toISOString() ?? null,
+      cancelAtPeriodEnd: subscription.cancelAtPeriodEnd ?? false,
     };
 
     const info = subscription.plan.type === PlanType.FREE

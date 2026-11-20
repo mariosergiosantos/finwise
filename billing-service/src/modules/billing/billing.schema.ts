@@ -41,6 +41,9 @@ export const subscriptionInfoSchema = z.object({
   isFamilyMember: z.boolean(),
   familyGroupId: z.string().uuid().nullable(),
   isFamilyOwner: z.boolean(),
+  // Com default: um snapshot antigo em cache não traz estes campos e não pode quebrar a resposta.
+  currentPeriodEnd: z.string().nullable().default(null),
+  cancelAtPeriodEnd: z.boolean().default(false),
 });
 
 export const trialActivatedSchema = z.object({

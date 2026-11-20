@@ -5,7 +5,7 @@ import { evaluateCouponEligibility } from '../../lib/coupon-eligibility';
 import { createServiceLogger } from '../../lib/logger-instance';
 import { notifyUser } from '../../lib/notify-user';
 import { getPaymentProvider } from '../../lib/payments/provider-factory';
-import type { PaymentWebhookEvent } from '../../lib/payments/payment-provider.interface';
+import { ReactivationNotSupportedError, type PaymentWebhookEvent } from '../../lib/payments/payment-provider.interface';
 import { prisma } from '../../lib/prisma';
 import { isUniqueConstraintError } from '../../lib/prisma-errors';
 import { billingService } from '../billing/billing.service';
@@ -39,6 +39,8 @@ export type CreateCheckoutResult =
 export type CancelSubscriptionResult =
   | { success: true; cancelAtPeriodEnd: boolean }
   | { success: false; statusCode: number; reason: string };
+
+export type ReactivateSubscriptionResult = CancelSubscriptionResult;
 
 export class PaymentService {
   getConfig(): BillingConfig {
@@ -146,6 +148,37 @@ export class PaymentService {
       periodEnd: invoice.periodEnd.toISOString(),
       hostedInvoiceUrl: invoice.hostedInvoiceUrl,
     }));
+  }
+
+  /** Desfaz o cancelamento agendado: a assinatura volta a renovar e o acesso não termina no fim do período. */
+  async reactivateSubscription(userId: string): Promise<ReactivateSubscriptionResult> {
+    const subscription = await prisma.userSubscription.findUnique({ where: { userId } });
+
+    if (!subscription) {
+      return { success: false, statusCode: 404, reason: 'Assinatura não encontrada.' };
+    }
+
+    if (!subscription.providerSubscriptionId) {
+      return { success: false, statusCode: 409, reason: 'Esta assinatura não está vinculada a um gateway de pagamento.' };
+    }
+
+    if (!subscription.cancelAtPeriodEnd) {
+      return { success: false, statusCode: 409, reason: 'Esta assinatura não está com cancelamento agendado.' };
+    }
+
+    try {
+      await getPaymentProvider().resumeSubscription(subscription.providerSubscriptionId);
+    } catch (error) {
+      if (error instanceof ReactivationNotSupportedError) {
+        return { success: false, statusCode: 409, reason: 'Este meio de pagamento não permite reativar. Assine de novo na aba Plano.' };
+      }
+      throw error;
+    }
+
+    await prisma.userSubscription.update({ where: { userId }, data: { cancelAtPeriodEnd: false } });
+    await billingService.invalidateCache(userId);
+
+    return { success: true, cancelAtPeriodEnd: false };
   }
 
   async cancelSubscription(userId: string): Promise<CancelSubscriptionResult> {

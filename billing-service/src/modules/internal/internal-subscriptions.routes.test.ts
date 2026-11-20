@@ -70,6 +70,75 @@ describe('GET /internal/subscriptions/:userId/features — allowlist de emissor'
   );
 });
 
+// O auth-service montava currentPlan com hadTrial/trialEndsAt/familia FIXOS (false/null) porque este
+// endpoint so devolvia o plano: o banner de "teste acabando" nunca tinha dado para aparecer.
+describe('GET /internal/subscriptions/:userId/features — snapshot completo', () => {
+  it('devolve teste, familia e cancelamento alem do plano e das features', async () => {
+    const trialEndsAt = '2026-11-25T00:00:00.000Z';
+    (billingService.getSubscriptionInfo as jest.Mock).mockResolvedValue({
+      planType: 'PRO',
+      effectivePlanType: 'PRO',
+      status: 'TRIAL',
+      features: [{ featureKey: 'ai_chat', limit: null }],
+      hadTrial: true,
+      trialEndsAt,
+      daysLeftInTrial: 5,
+      isFamilyMember: false,
+      familyGroupId: null,
+      isFamilyOwner: false,
+      currentPeriodEnd: '2026-12-20T00:00:00.000Z',
+      cancelAtPeriodEnd: true,
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/internal/subscriptions/${userId}/features`,
+      headers: internalServiceHeader('auth-service'),
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      userId,
+      planType: 'PRO',
+      hadTrial: true,
+      trialEndsAt,
+      daysLeftInTrial: 5,
+      isFamilyMember: false,
+      familyGroupId: null,
+      isFamilyOwner: false,
+      currentPeriodEnd: '2026-12-20T00:00:00.000Z',
+      cancelAtPeriodEnd: true,
+    });
+  });
+
+  it('um snapshot antigo em cache (sem os campos novos) continua valendo, com valores neutros', async () => {
+    (billingService.getSubscriptionInfo as jest.Mock).mockResolvedValue({
+      planType: 'FREE',
+      effectivePlanType: 'FREE',
+      status: 'ACTIVE',
+      features: [],
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/internal/subscriptions/${userId}/features`,
+      headers: internalServiceHeader('auth-service'),
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      hadTrial: false,
+      trialEndsAt: null,
+      daysLeftInTrial: null,
+      isFamilyMember: false,
+      familyGroupId: null,
+      isFamilyOwner: false,
+      currentPeriodEnd: null,
+      cancelAtPeriodEnd: false,
+    });
+  });
+});
+
 describe('GET /internal/subscriptions/:userId/family — allowlist de emissor', () => {
   it('rejects the request when x-service-token is missing (401)', async () => {
     const response = await app.inject({

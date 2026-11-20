@@ -40,6 +40,7 @@ import { PlanType, SubscriptionStatus } from '@prisma/client';
 import { getInternalUserById } from '../../lib/auth-service.client';
 import { createServiceLogger } from '../../lib/logger-instance';
 import { notifyUser } from '../../lib/notify-user';
+import { ReactivationNotSupportedError } from '../../lib/payments/payment-provider.interface';
 import { getPaymentProvider } from '../../lib/payments/provider-factory';
 import { prisma } from '../../lib/prisma';
 import { billingService } from '../billing/billing.service';
@@ -52,6 +53,7 @@ describe('PaymentService', () => {
     createCheckoutSession: jest.fn(),
     verifyAndParseWebhook: jest.fn(),
     cancelSubscription: jest.fn(),
+    resumeSubscription: jest.fn(),
   };
   const fakeLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
 
@@ -227,6 +229,61 @@ describe('PaymentService', () => {
       const [invoice] = await service.getInvoices('user-1');
       expect(invoice.paidAt).toBeNull();
       expect(invoice.hostedInvoiceUrl).toBeNull();
+    });
+  });
+
+  describe('reactivateSubscription', () => {
+    it('returns 404 when there is no subscription', async () => {
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.reactivateSubscription('user-1')).resolves.toEqual({
+        success: false,
+        statusCode: 404,
+        reason: 'Assinatura não encontrada.',
+      });
+    });
+
+    it('returns 409 when the subscription has no provider link', async () => {
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ providerSubscriptionId: null, cancelAtPeriodEnd: true });
+
+      await expect(service.reactivateSubscription('user-1')).resolves.toMatchObject({ success: false, statusCode: 409 });
+      expect(fakeProvider.resumeSubscription).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 when the cancellation is not scheduled (nothing to undo)', async () => {
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ providerSubscriptionId: 'sub_1', cancelAtPeriodEnd: false });
+
+      await expect(service.reactivateSubscription('user-1')).resolves.toEqual({
+        success: false,
+        statusCode: 409,
+        reason: 'Esta assinatura não está com cancelamento agendado.',
+      });
+      expect(fakeProvider.resumeSubscription).not.toHaveBeenCalled();
+    });
+
+    it('resumes at the provider, clears the flag locally and drops the cache', async () => {
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ providerSubscriptionId: 'sub_1', cancelAtPeriodEnd: true });
+      fakeProvider.resumeSubscription.mockResolvedValue(undefined);
+      (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
+
+      await expect(service.reactivateSubscription('user-1')).resolves.toEqual({ success: true, cancelAtPeriodEnd: false });
+
+      expect(fakeProvider.resumeSubscription).toHaveBeenCalledWith('sub_1');
+      expect(prisma.userSubscription.update).toHaveBeenCalledWith({ where: { userId: 'user-1' }, data: { cancelAtPeriodEnd: false } });
+      expect(billingService.invalidateCache).toHaveBeenCalledWith('user-1');
+    });
+
+    // Mercado Pago cancela na hora e de forma irreversivel: nao ha como "desfazer".
+    it('returns 409 asking for a new subscription when the gateway cannot reactivate', async () => {
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ providerSubscriptionId: 'sub_1', cancelAtPeriodEnd: true });
+      fakeProvider.resumeSubscription.mockRejectedValue(new ReactivationNotSupportedError('mercadopago'));
+
+      await expect(service.reactivateSubscription('user-1')).resolves.toEqual({
+        success: false,
+        statusCode: 409,
+        reason: 'Este meio de pagamento não permite reativar. Assine de novo na aba Plano.',
+      });
+      expect(prisma.userSubscription.update).not.toHaveBeenCalled();
     });
   });
 

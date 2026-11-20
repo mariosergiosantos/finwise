@@ -9,7 +9,7 @@ jest.mock('../../config/env', () => ({
 }));
 
 import { MercadoPagoProvider } from './mercadopago.provider';
-import { SubscriptionNotFoundError } from './payment-provider.interface';
+import { ReactivationNotSupportedError, SubscriptionNotFoundError } from './payment-provider.interface';
 
 function signNotification(dataId: string, requestId: string, ts: number, secret = 'mp-webhook-secret'): string {
   const manifest = `id:${dataId};request-id:${requestId};ts:${ts};`;
@@ -255,6 +255,14 @@ describe('MercadoPagoProvider', () => {
         providerEventId: 'merchant_order:mo-1',
         type: 'unknown',
       });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resumeSubscription', () => {
+    // O preapproval cancelado nao volta: nao ha "desfazer" (diferente do Stripe, que so agenda o fim do periodo).
+    it('is not supported: a cancelled preapproval cannot be resumed', async () => {
+      await expect(provider.resumeSubscription('pre-1')).rejects.toThrow(ReactivationNotSupportedError);
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });

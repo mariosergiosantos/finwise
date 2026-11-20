@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { env } from '../../config/env';
 import {
+  ReactivationNotSupportedError,
   SubscriptionNotFoundError,
   type CreateCheckoutInput,
   type CreateCheckoutResult,
@@ -101,6 +102,11 @@ export class MercadoPagoProvider implements PaymentProvider {
   // o status muda para `cancelled` imediatamente. `atPeriodEnd` é aceito só para satisfazer
   // a interface comum; o acesso pago real dura até `currentPeriodEnd` de qualquer forma,
   // já que não emitimos reembolso do ciclo em curso.
+  // O preapproval cancelado não volta: não existe "desfazer" (o Stripe só agenda o fim do período).
+  async resumeSubscription(_providerSubscriptionId: string): Promise<void> {
+    throw new ReactivationNotSupportedError('mercadopago');
+  }
+
   async cancelSubscription(providerSubscriptionId: string, _atPeriodEnd: boolean): Promise<void> {
     const response = await fetch(new URL(`/preapproval/${providerSubscriptionId}`, env.PAYMENT_API_BASE_URL), {
       method: 'PUT',

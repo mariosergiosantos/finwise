@@ -16,6 +16,14 @@ export class InternalSubscriptionsController {
       effectivePlanType: info.effectivePlanType,
       status: info.status,
       features: info.features,
+      hadTrial: info.hadTrial,
+      trialEndsAt: info.trialEndsAt,
+      daysLeftInTrial: info.daysLeftInTrial,
+      isFamilyMember: info.isFamilyMember,
+      familyGroupId: info.familyGroupId,
+      isFamilyOwner: info.isFamilyOwner,
+      currentPeriodEnd: info.currentPeriodEnd ?? null,
+      cancelAtPeriodEnd: info.cancelAtPeriodEnd ?? false,
       generatedAt: new Date().toISOString(),
     });
   }

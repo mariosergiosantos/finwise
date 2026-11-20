@@ -1159,6 +1159,67 @@ describe('BillingService', () => {
     expect(publishPlanUpdated).toHaveBeenCalledWith({ userId: 'user-1', newPlanType: PlanType.FREE });
   });
 
+  // O front precisa saber ate quando vai o acesso depois de cancelar: sem isto a aba Plano nao tinha como dizer.
+  it('exposes currentPeriodEnd and cancelAtPeriodEnd from the subscription', async () => {
+    const periodEnd = new Date('2026-12-20T00:00:00.000Z');
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      userId: 'user-1',
+      hadTrial: false,
+      status: SubscriptionStatus.ACTIVE,
+      trialEndsAt: null,
+      currentPeriodEnd: periodEnd,
+      cancelAtPeriodEnd: true,
+      plan: { type: PlanType.PRO, name: 'Pro', features: [] },
+    });
+    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null);
+
+    const result = await service.getSubscriptionInfo('user-1');
+
+    expect(result.currentPeriodEnd).toBe('2026-12-20T00:00:00.000Z');
+    expect(result.cancelAtPeriodEnd).toBe(true);
+  });
+
+  it('reports no period end and no cancellation for a subscription that was never billed', async () => {
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      userId: 'user-1',
+      hadTrial: false,
+      status: SubscriptionStatus.ACTIVE,
+      trialEndsAt: null,
+      currentPeriodEnd: null,
+      cancelAtPeriodEnd: false,
+      plan: { type: PlanType.PRO, name: 'Pro', features: [] },
+    });
+    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null);
+
+    const result = await service.getSubscriptionInfo('user-1');
+
+    expect(result.currentPeriodEnd).toBeNull();
+    expect(result.cancelAtPeriodEnd).toBe(false);
+  });
+
+  // O teste termina "em silencio": o downgrade e aplicado na leitura. Guardar o fim do teste no fallback
+  // e o que deixa o front dizer "seu teste terminou em X".
+  it('keeps the trial end date when an expired trial falls back to FREE', async () => {
+    const endedAt = new Date(Date.now() - 3_600_000);
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      userId: 'user-1',
+      hadTrial: true,
+      status: SubscriptionStatus.TRIAL,
+      trialEndsAt: endedAt,
+      plan: { type: PlanType.PRO, name: 'Pro', features: [] },
+    });
+    (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-free', type: PlanType.FREE, isActive: true });
+    (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
+    (prisma.familyMember.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.familyGroup.findUnique as jest.Mock).mockResolvedValue(null);
+
+    const result = await service.getSubscriptionInfo('user-1');
+
+    expect(result.effectivePlanType).toBe(PlanType.FREE);
+    expect(result.hadTrial).toBe(true);
+    expect(result.trialEndsAt).toBe(endedAt.toISOString());
+  });
+
   it('propagates an expired trial to the members of the owner group', async () => {
     (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
       userId: 'owner-1',

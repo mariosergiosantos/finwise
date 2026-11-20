@@ -4,7 +4,9 @@ import { AppFooter } from "@/components/AppFooter";
 import { DataScopeSelector } from "@/components/DataScopeSelector";
 import { TrialEndingBanner } from "@/components/TrialEndingBanner";
 import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
-import { Eye, EyeOff, Settings, LogOut } from "lucide-react";
+import { useState } from "react";
+import { Eye, EyeOff, Settings, LogOut, Plus } from "lucide-react";
+import { NewTransactionDialog } from "@/components/transactions/NewTransactionDialog";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useValuesVisibility } from "@/hooks/useValuesVisibility";
@@ -29,6 +31,8 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const { hidden, toggle } = useValuesVisibility();
+  // Lançar um gasto é o gesto mais frequente: o botão vale em qualquer tela, sem sair dela.
+  const [showNewTransaction, setShowNewTransaction] = useState(false);
   const visibilityLabel = hidden ? "Mostrar valores financeiros" : "Ocultar valores financeiros";
   const avatarUrl = user?.profile?.avatarUrl;
   const displayName = user?.profile?.displayName;
@@ -50,6 +54,10 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1">
+              <Button size="sm" className="mr-1 gap-1.5" aria-label="Nova transação" onClick={() => setShowNewTransaction(true)}>
+                <Plus className="h-4 w-4" aria-hidden />
+                <span className="hidden sm:inline">Nova transação</span>
+              </Button>
               <DataScopeSelector />
               <TooltipProvider>
               <Tooltip>
@@ -109,6 +117,7 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
             <div className="mx-auto w-full max-w-6xl">{children}</div>
           </main>
           <AppFooter />
+          {showNewTransaction && <NewTransactionDialog open onClose={() => setShowNewTransaction(false)} />}
         </div>
       </div>
     </SidebarProvider>

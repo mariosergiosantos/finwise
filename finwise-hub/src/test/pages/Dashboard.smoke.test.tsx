@@ -490,3 +490,72 @@ describe("Dashboard page — falha ao carregar o resumo", () => {
     expect(screen.getByRole("alert", { name: /resumo/i })).toBeInTheDocument();
   });
 });
+
+describe("Dashboard page — últimas transações", () => {
+  const tx = (id: string, description: string, amount: number, type: "income" | "expense", date: string, category = "Alimentação") =>
+    ({ id, description, amount, type, transactionDate: date, category, status: "confirmed" });
+
+  // O painel mostrava totais e gráficos, mas nenhum lançamento: para ver o que tinha acontecido era preciso ir a Transações.
+  function mockLatest(response: unknown) {
+    vi.mocked(useTransactions).mockImplementation(((month: string) =>
+      month === "all" ? q({ data: [], meta: { page: 1, limit: 1, total: 1 } }) : response) as never);
+  }
+  const latest = () => screen.getByRole("region", { name: /últimas transações/i });
+
+  it("lista as transações mais recentes do mês em exibição, com valor e data", () => {
+    mockLatest(q({
+      data: [tx("t1", "Padaria", 12.5, "expense", "2026-11-18T00:00:00.000Z"), tx("t2", "Salário", 5000, "income", "2026-11-05T00:00:00.000Z", "Receitas")],
+      meta: { page: 1, limit: 5, total: 2 },
+    }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    const items = within(latest()).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("Padaria");
+    expect(items[0]).toHaveTextContent("18/11/2026");
+    expect(items[0]).toHaveTextContent(/12,50/);
+    expect(items[1]).toHaveTextContent("Salário");
+  });
+
+  it("pede só as 5 mais recentes do mês escolhido", () => {
+    mockLatest(q({ data: [], meta: { page: 1, limit: 5, total: 0 } }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    const { month, year } = currentPeriod();
+    const calls = vi.mocked(useTransactions).mock.calls.filter(([m]) => m !== "all");
+    const lastCall = calls[calls.length - 1];
+    expect(lastCall).toEqual([String(month), String(year), 1, 5]);
+  });
+
+  it("'Ver todas' leva a Transações", () => {
+    mockLatest(q({ data: [tx("t1", "Padaria", 12.5, "expense", "2026-11-18T00:00:00.000Z")], meta: { page: 1, limit: 5, total: 9 } }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(within(latest()).getByRole("link", { name: /ver todas/i })).toHaveAttribute("href", "/transactions");
+  });
+
+  it("sem transações no mês, convida a lançar a primeira", () => {
+    mockLatest(q({ data: [], meta: { page: 1, limit: 5, total: 0 } }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(within(latest()).getByText(/nenhuma transação neste mês/i)).toBeInTheDocument();
+  });
+
+  it("mostra o carregamento", () => {
+    mockLatest({ data: undefined, isLoading: true, isError: false });
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(within(latest()).getByLabelText(/carregando/i)).toBeInTheDocument();
+  });
+
+  it("mostra o erro com 'Tentar de novo', não 'nenhuma transação'", () => {
+    const refetch = vi.fn();
+    mockLatest({ data: undefined, isLoading: false, isError: true, error: new Error("x"), refetch });
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(within(latest()).getByRole("alert")).toHaveTextContent(/não foi possível carregar as transações/i);
+    expect(within(latest()).queryByText(/nenhuma transação/i)).toBeNull();
+    fireEvent.click(within(latest()).getByRole("button", { name: /tentar de novo/i }));
+    expect(refetch).toHaveBeenCalled();
+  });
+});

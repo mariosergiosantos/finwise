@@ -413,3 +413,29 @@ describe("Dashboard — card de Insights", () => {
     expect(within(insightItem("Prioridade 1")).getByRole("link", { name: "Ver orçamentos" })).toHaveAttribute("href", "/budgets");
   });
 });
+
+describe("Dashboard page — falha ao carregar cards", () => {
+  const failed = (refetch = vi.fn()) => ({ data: undefined, isLoading: false, isError: true, error: new Error("x"), refetch } as any);
+
+  // Antes: a falha caía em "Nenhum orçamento definido" + "Criar orçamento", e a pessoa recriava.
+  it("orçamentos que falham mostram o erro com 'Tentar de novo', não 'Nenhum orçamento definido'", () => {
+    const refetch = vi.fn();
+    vi.mocked(useBudgets).mockReturnValue(failed(refetch));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/não foi possível carregar os orçamentos/i);
+    expect(screen.queryByText("Nenhum orçamento definido")).toBeNull();
+
+    fireEvent.click(within(alert).getByRole("button", { name: /tentar de novo/i }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("insights que falham mostram o erro, não 'Nenhum insight gerado ainda'", () => {
+    vi.mocked(useAIInsights).mockReturnValue(failed());
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/não foi possível carregar os insights/i);
+    expect(screen.queryByText("Nenhum insight gerado ainda")).toBeNull();
+  });
+});

@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { allBudgetsWithinLimit } from "@/lib/budget-status";
 import { EmptyState } from "@/components/data/EmptyState";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormDialog } from "@/components/ui/form-dialog";
@@ -48,8 +49,14 @@ export default function Budgets() {
   const now = new Date();
   const currentMonth = now.getMonth() + 1;
   const currentYear = now.getFullYear();
-  const { data: dbBudgets, isLoading } = useBudgets();
-  const { data: spending } = useBudgetSpending();
+  const { data: dbBudgets, isLoading, isError: budgetsError, refetch: refetchBudgets } = useBudgets();
+  const { data: spending, isError: spendingError, refetch: refetchSpending } = useBudgetSpending();
+  // Falhar ao carregar não é "nenhum orçamento": a tela diz isso e deixa tentar de novo.
+  const loadFailed = budgetsError || spendingError;
+  const retryLoad = () => {
+    if (budgetsError) refetchBudgets();
+    if (spendingError) refetchSpending();
+  };
   const upsertBudget = useUpsertBudget();
   const deleteBudget = useDeleteBudget();
   const { data: categories = [] } = useFlatCategories();
@@ -217,6 +224,12 @@ export default function Budgets() {
             Array.from({ length: 6 }).map((_, i) => (
               <Card key={i}><CardContent className="p-5"><Skeleton className="h-32 w-full" /></CardContent></Card>
             ))
+          ) : loadFailed ? (
+            <QueryErrorState
+              className="col-span-full"
+              title="Não foi possível carregar os orçamentos"
+              onRetry={retryLoad}
+            />
           ) : budgetItems.length === 0 ? (
             <EmptyState
               className="col-span-full"

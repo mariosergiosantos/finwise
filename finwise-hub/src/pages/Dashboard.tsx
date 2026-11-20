@@ -3,6 +3,7 @@ import { AppLayout } from "@/components/AppLayout";
 import { OnboardingChecklist } from "@/components/onboarding/OnboardingChecklist";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -147,8 +148,13 @@ export default function Dashboard() {
   const viewingCurrentMonth = isSamePeriod(period, currentPeriod());
   const previous = previousPeriod(period);
   const { data: dashData, isLoading: dashLoading } = useDashboardData(period);
-  const { data: budgetsData, isLoading: budgetsLoading } = useBudgets(period.month, period.year);
-  const { data: spendingData } = useBudgetSpending(period.month, period.year);
+  const { data: budgetsData, isLoading: budgetsLoading, isError: budgetsError, refetch: refetchBudgets } = useBudgets(period.month, period.year);
+  const { data: spendingData, isError: spendingError, refetch: refetchSpending } = useBudgetSpending(period.month, period.year);
+  const budgetsLoadFailed = budgetsError || spendingError;
+  const retryBudgets = () => {
+    if (budgetsError) refetchBudgets();
+    if (spendingError) refetchSpending();
+  };
   const spending = spendingData as Record<string, number> | undefined;
   const { data: investmentsSummary, isLoading: invLoading, error: invError } = useInvestmentsSummary();
   const { data: financingsData, isLoading: finLoading, error: finError } = useFinancingsSummary();
@@ -192,7 +198,7 @@ export default function Dashboard() {
 
   const chartData = dashData?.cashFlow ?? [];
 
-  const { data: dbInsights, isLoading: insightsLoading } = useAIInsights();
+  const { data: dbInsights, isLoading: insightsLoading, isError: insightsError, refetch: refetchInsights } = useAIInsights();
   const generateInsights = useGenerateAIInsights();
 
   // O ai-service já ordena, mas a tela não depende disso: prioridade primeiro, sem prioridade no fim.
@@ -384,7 +390,7 @@ export default function Dashboard() {
               <CardHeader className="flex-row items-start justify-between gap-4 space-y-0">
                 <div>
                   <CardTitle>Orçamentos</CardTitle>
-                  {budgetsHealthy ? (
+                  {budgetsHealthy && !budgetsLoadFailed ? (
                     <p className="mt-1 flex items-center gap-1.5 text-sm text-positive">
                       <CheckCircle2 aria-hidden className="h-4 w-4 shrink-0" /> Todos os orçamentos dentro do limite
                     </p>
@@ -407,6 +413,13 @@ export default function Dashboard() {
                   <div className="space-y-5">
                     {[1, 2, 3].map(i => <Skeleton key={i} className="h-10 w-full" />)}
                   </div>
+                ) : budgetsLoadFailed ? (
+                  <QueryErrorState
+                    title="Não foi possível carregar os orçamentos"
+                    description=""
+                    className="py-6"
+                    onRetry={retryBudgets}
+                  />
                 ) : budgetItems.length === 0 ? (
                   <EmptyState
                     title="Nenhum orçamento definido"
@@ -458,6 +471,13 @@ export default function Dashboard() {
                       </div>
                     ))}
                   </div>
+                ) : insightsError ? (
+                  <QueryErrorState
+                    title="Não foi possível carregar os insights"
+                    description=""
+                    className="py-6"
+                    onRetry={() => refetchInsights()}
+                  />
                 ) : currentInsights.length === 0 ? (
                   <EmptyState
                     title="Nenhum insight gerado ainda"

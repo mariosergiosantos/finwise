@@ -311,3 +311,19 @@ describe("Analysis page", () => {
     expect(screen.queryByRole("link", { name: /upgrade|planos/i })).not.toBeInTheDocument();
   });
 });
+
+describe("Analysis page — falha ao carregar", () => {
+  // Antes: qualquer erro que não fosse 402 deixava a tela em skeleton para sempre.
+  it("mostra o erro com 'Tentar de novo' quando a análise falha (não é falta de plano)", async () => {
+    const refetch = vi.fn();
+    vi.mocked(useAnalyticsOverview).mockReturnValue({
+      data: undefined, isLoading: false, isError: true, error: new ApiError("Erro interno", 500, null), refetch,
+    } as any);
+    render(<MemoryRouter><Analysis /></MemoryRouter>);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/não foi possível carregar/i);
+
+    fireEvent.click(screen.getByRole("button", { name: /tentar de novo/i }));
+    expect(refetch).toHaveBeenCalled();
+  });
+});

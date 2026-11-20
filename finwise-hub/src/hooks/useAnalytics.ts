@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useDataScope, withScope } from "@/hooks/useDataScope";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
+import { retryUnlessUpgradeRequired } from "@/lib/plan-gate";
 import { useAuth } from "@/hooks/useAuth";
 
 export function useMonthlyStats() {
@@ -22,7 +23,7 @@ export function useAIInsights() {
   return useQuery({
     queryKey: ["ai-insights", user?.id],
     queryFn: async () => {
-      return api.get<unknown[]>("/ai-insights").catch(() => []);
+      return api.get<unknown[]>("/ai-insights");
     },
     enabled: !!user,
   });
@@ -102,7 +103,7 @@ export function useAnalyticsOverview(month: number, year: number) {
     // novo não muda o resultado. Sem isto, o retry padrão do TanStack Query mantém a query
     // presa fora de `isError` por vários segundos, e Analysis.tsx nunca chega a mostrar o
     // convite de upgrade (fica preso no estado de "carregando").
-    retry: (_failureCount, error) => !(error instanceof ApiError && error.status === 402),
+    retry: retryUnlessUpgradeRequired,
   });
 }
 
@@ -153,7 +154,7 @@ export function useIncomePlan() {
     queryKey: ["income-plan", user?.id],
     queryFn: () => api.get<IncomePlan>("/analytics/income-plan"),
     enabled: !!user,
-    retry: (_failureCount, error) => !(error instanceof ApiError && error.status === 402),
+    retry: retryUnlessUpgradeRequired,
   });
 }
 

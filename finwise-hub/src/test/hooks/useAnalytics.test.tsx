@@ -73,15 +73,6 @@ describe("useAIInsights", () => {
     expect(result.current.data).toEqual(insights);
     expect(vi.mocked(api.get)).toHaveBeenCalledWith("/ai-insights");
   });
-
-  it("returns empty array when API fails", async () => {
-    vi.mocked(api.get).mockRejectedValue(new Error("Error"));
-
-    const { result } = renderHook(() => useAIInsights(), { wrapper: createWrapper() });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual([]);
-  });
 });
 
 describe("useGenerateAIInsights", () => {
@@ -208,5 +199,47 @@ describe("useUpdateIncomePlan", () => {
     });
     const keys = invalidate.mock.calls.map(([filters]) => (filters as { queryKey: unknown[] }).queryKey[0]);
     expect(keys).toEqual(expect.arrayContaining(["income-plan", "analytics-overview", "financial-rule"]));
+  });
+});
+
+// Um retry que só exclui o 402 e devolve `true` para o resto tenta para sempre: numa queda do
+// servidor (500/503/rede) a Análise ficava em skeleton, sem nunca chegar ao estado de erro.
+describe("retry das queries de análise — para depois de algumas falhas", () => {
+  function retryingWrapper() {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retryDelay: 1 } } });
+    return function Wrapper({ children }: { children: React.ReactNode }) {
+      return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+    };
+  }
+
+  it("useAnalyticsOverview vira erro depois da 1ª tentativa + 3 repetições num 500", async () => {
+    vi.mocked(api.get).mockRejectedValue(new ApiError("Erro interno", 500, null));
+
+    const { result } = renderHook(() => useAnalyticsOverview(9, 2026), { wrapper: retryingWrapper() });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledTimes(4);
+  });
+
+  it("useIncomePlan vira erro depois da 1ª tentativa + 3 repetições num 500", async () => {
+    vi.mocked(api.get).mockRejectedValue(new ApiError("Erro interno", 500, null));
+
+    const { result } = renderHook(() => useIncomePlan(), { wrapper: retryingWrapper() });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledTimes(4);
+  });
+});
+
+// Antes, `.catch(() => [])` transformava qualquer falha em "nenhum insight", e a tela não tinha
+// como distinguir "ainda não gerou" de "o servidor caiu".
+describe("useAIInsights — erro não vira lista vazia", () => {
+  it("propaga a falha da listagem", async () => {
+    vi.mocked(api.get).mockRejectedValue(new Error("fora do ar"));
+
+    const { result } = renderHook(() => useAIInsights(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
   });
 });

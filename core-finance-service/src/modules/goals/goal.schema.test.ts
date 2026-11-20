@@ -15,6 +15,13 @@ describe('listGoalsQuerySchema.includeArchived', () => {
     expect(listGoalsQuerySchema.parse({ includeArchived: 'true' }).includeArchived).toBe(true);
   });
 
+  // A rota valida a query e entrega o valor ja convertido; o controller chama parse de novo.
+  it('e idempotente: aceita o booleano que ele mesmo devolveu', () => {
+    const once = listGoalsQuerySchema.parse({ includeArchived: 'true' });
+    expect(listGoalsQuerySchema.parse(once).includeArchived).toBe(true);
+    expect(listGoalsQuerySchema.parse(listGoalsQuerySchema.parse({})).includeArchived).toBe(false);
+  });
+
   it('recusa valor que nao seja true ou false', () => {
     expect(() => listGoalsQuerySchema.parse({ includeArchived: 'talvez' })).toThrow();
   });

@@ -12,20 +12,29 @@ export function formatCurrency(value: number) {
 /**
  * Converte um valor monetário digitado em pt-BR para número.
  *
- * Aceita as duas formas que o usuário usa na prática: "1.250,50" (ponto como
- * separador de milhar) e "1250.50" (ponto como separador decimal). A presença
- * de vírgula é o que define o papel do ponto. Devolve `NaN` para entrada
- * inválida, como `parseFloat`.
+ * Aceita "1.250,50", "R$ 99,90", "12,5%" e "1250.50". Com vírgula, ela é o decimal e o ponto é
+ * milhar. Sem vírgula, o ponto seguido de exatamente 3 dígitos ("1.250", "1.234.567") é milhar:
+ * quem digita assim em pt-BR quer mil duzentos e cinquenta, não um e vinte e cinco. Outro ponto
+ * ("1.5", "12.50") é decimal. Devolve `NaN` para vazio ou para qualquer sobra que não seja número,
+ * em vez de aproveitar só o prefixo como o `parseFloat` faz ("10abc" virava 10).
  */
 export function parseCurrencyInput(value: string): number {
-  const trimmed = value.trim();
-  if (!trimmed) return NaN;
+  const cleaned = value
+    .replace(/R\$/gi, "")
+    .replace(/%/g, "")
+    .replace(/\s/g, "");
+  if (!cleaned) return NaN;
 
-  const normalized = trimmed.includes(",")
-    ? trimmed.replace(/\./g, "").replace(",", ".")
-    : trimmed;
+  let normalized: string;
+  if (cleaned.includes(",")) {
+    normalized = cleaned.replace(/\./g, "").replace(",", ".");
+  } else if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(cleaned)) {
+    normalized = cleaned.replace(/\./g, "");
+  } else {
+    normalized = cleaned;
+  }
 
-  return parseFloat(normalized);
+  return /^-?\d+(\.\d+)?$/.test(normalized) ? Number(normalized) : NaN;
 }
 
 export function formatDate(dateStr: string) {

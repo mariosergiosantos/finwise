@@ -187,6 +187,15 @@ export default function Investments() {
       toast({ title: "Selecione a conta de investimentos", variant: "destructive" });
       return;
     }
+    const amounts = [
+      parseCurrencyInput(formData.amount),
+      ...(formData.currentValue ? [parseCurrencyInput(formData.currentValue)] : []),
+      ...(formData.rate ? [parseCurrencyInput(formData.rate)] : []),
+    ];
+    if (amounts.some((value) => !Number.isFinite(value) || value < 0)) {
+      toast({ title: "Informe um valor válido, como 1.250,50", variant: "destructive" });
+      return;
+    }
 
     // A instituição do investimento é a da conta escolhida (cópia usada em filtros, resumo e chat).
     const account = accountsById.get(formData.accountId);

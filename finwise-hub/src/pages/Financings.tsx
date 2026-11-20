@@ -178,6 +178,16 @@ export default function Financings() {
       toast({ title: "Preencha todos os campos obrigatórios (incluindo Taxa e Datas)", variant: "destructive" });
       return;
     }
+    const amounts = [
+      parseCurrencyInput(formData.totalAmount),
+      parseCurrencyInput(formData.monthlyPayment),
+      parseCurrencyInput(formData.interestRate),
+      ...(formData.outstandingAmount ? [parseCurrencyInput(formData.outstandingAmount)] : []),
+    ];
+    if (amounts.some((value) => !Number.isFinite(value) || value < 0)) {
+      toast({ title: "Informe um valor válido, como 1.250,50", variant: "destructive" });
+      return;
+    }
 
     const payload = {
       name: formData.name,

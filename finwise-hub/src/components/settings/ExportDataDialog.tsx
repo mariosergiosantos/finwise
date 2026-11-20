@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download, ExternalLink } from "lucide-react";
+import { Download } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -12,7 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useExportRequests, useRequestExport, type ExportRequest } from "@/hooks/usePrivacy";
+import { useDownloadExport, useExportRequests, useRequestExport, type ExportRequest } from "@/hooks/usePrivacy";
 import { formatDate } from "@/lib/utils";
 
 const STATUS_LABEL: Record<ExportRequest["status"], string> = {
@@ -33,6 +33,7 @@ export function ExportDataDialog() {
   const [open, setOpen] = useState(false);
   const { data: requests, isLoading } = useExportRequests();
   const requestExport = useRequestExport();
+  const downloadExport = useDownloadExport();
 
   async function handleRequest() {
     await requestExport.mutateAsync();
@@ -62,8 +63,8 @@ export function ExportDataDialog() {
               <strong>Formato:</strong> JSON estruturado + CSVs por domínio.
             </p>
             <p className="mt-1">
-              <strong>Validade do link:</strong> conforme configurado pelo controlador. Após expirar, será
-              necessário solicitar novamente.
+              <strong>Validade do link:</strong> 7 dias depois de pronto. Depois disso, é preciso
+              solicitar de novo.
             </p>
           </div>
 
@@ -94,15 +95,17 @@ export function ExportDataDialog() {
                     <div className="flex items-center gap-2">
                       <Badge variant={STATUS_VARIANT[req.status]}>{STATUS_LABEL[req.status]}</Badge>
                       {req.status === "ready" && req.downloadUrl && (
-                        <a
-                          href={req.downloadUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-primary underline"
+                        <Button
+                          type="button"
+                          variant="link"
+                          size="sm"
+                          className="h-auto gap-1 p-0 text-xs"
+                          disabled={downloadExport.isPending}
+                          onClick={() => downloadExport.mutate(req.downloadUrl!)}
                         >
-                          Baixar
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
+                          <Download className="h-3 w-3" aria-hidden />
+                          {downloadExport.isPending ? "Baixando..." : "Baixar"}
+                        </Button>
                       )}
                     </div>
                   </li>

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { saveBlob } from "@/lib/download";
 import { useAuth } from "@/hooks/useAuth";
 
 export interface ConsentRecord {
@@ -57,6 +58,25 @@ export function useExportRequests() {
     queryKey: privacyKeys.exportRequests(user?.id),
     queryFn: () => api.get<ExportRequest[]>("/me/export/requests"),
     enabled: !!user,
+  });
+}
+
+const DEFAULT_EXPORT_FILENAME = "finwise-meus-dados.gz";
+
+/**
+ * Baixa o pacote de dados pronto. O link devolvido pelo backend é um caminho da API que exige o
+ * token (só em memória), então um <a href> não funciona: passa por `api.download`, que injeta o
+ * token e o prefixo da API, e entrega o arquivo pelo navegador.
+ */
+export function useDownloadExport() {
+  return useMutation({
+    mutationFn: async (downloadUrl: string) => {
+      const file = await api.download(downloadUrl);
+      saveBlob(file.blob, file.filename ?? DEFAULT_EXPORT_FILENAME);
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Erro ao baixar a exportação.");
+    },
   });
 }
 

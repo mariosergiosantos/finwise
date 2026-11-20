@@ -22,7 +22,7 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import { ArrowLeftRight, Download, Plus, Repeat, Search, Sparkles } from "lucide-react";
+import { ArrowLeftRight, Download, Plus, Repeat, Search, Sparkles, X } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
 import { formatDate, parseCurrencyInput } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
@@ -31,6 +31,7 @@ import { chartTheme } from "@/lib/chart-theme";
 import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { saveBlob } from "@/lib/download";
 import { yearOptions } from "@/lib/period";
 import { useExportTransactions, useTransactions, useTransactionsSummary, type TransactionMonthView, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview, EXCLUSION_REASON_LABEL } from "@/hooks/useTransactions";
@@ -458,6 +459,8 @@ export default function Transactions() {
   const deleteTx = useDeleteTransaction();
   const { toast } = useToast();
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search.trim());
+  const activeSearch = search.trim() === '' ? '' : debouncedSearch;
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [subCategoryFilter, setSubCategoryFilter] = useState('all');
   const [accountFilter, setAccountFilter] = useState('all');
@@ -491,10 +494,22 @@ export default function Transactions() {
   // A escolha "por fatura" só vale com um cartão de crédito selecionado; sem ele o mês é o da compra.
   const cardSelected = accounts.find(a => a.id === accountFilter)?.type === 'credit_card';
   const monthView: TransactionMonthView = cardSelected ? monthViewChoice : 'purchase';
-  const { data: dbTransactionsResponse, isLoading } = useTransactions(onlyReview ? 'all' : selectedMonth, onlyReview ? 'all' : selectedYear, page, limit, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter, onlyReview, monthView);
-  const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, search, subCategoryFilter, accountFilter, monthView);
+  const { data: dbTransactionsResponse, isLoading, isPlaceholderData } = useTransactions(onlyReview ? 'all' : selectedMonth, onlyReview ? 'all' : selectedYear, page, limit, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, onlyReview, monthView);
+  const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, monthView);
 
   const loading = isLoading || summaryLoading;
+  const filtersActive = search.trim() !== '' || categoryFilter !== 'all' || subCategoryFilter !== 'all'
+    || accountFilter !== 'all' || typeFilter !== 'all' || onlyReview;
+  // O período (mês e ano) não é filtro: fica como está.
+  const clearFilters = () => {
+    setSearch('');
+    setCategoryFilter('all');
+    setSubCategoryFilter('all');
+    setAccountFilter('all');
+    setTypeFilter('all');
+    setOnlyReview(false);
+    setPage(1);
+  };
   const reviewCount = summaryResponse?.needsReviewCount ?? 0;
 
   const dbTransactions = dbTransactionsResponse?.data;
@@ -549,7 +564,7 @@ export default function Transactions() {
         year: onlyReview ? 'all' : selectedYear,
         category: categoryFilter,
         type: typeFilter,
-        search,
+        search: activeSearch,
         subCategory: subCategoryFilter,
         accountId: accountFilter,
         onlyNeedsReview: onlyReview,
@@ -586,7 +601,7 @@ export default function Transactions() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="relative w-full sm:max-w-sm">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input placeholder="Buscar transações..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
+              <Input placeholder="Buscar transações..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} className="pl-9" />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" onClick={handleExport} disabled={exportTransactions.isPending} className="gap-2">
@@ -618,7 +633,7 @@ export default function Transactions() {
           )}
 
           <div className="flex flex-wrap gap-2">
-            <Select value={selectedMonth} onValueChange={setSelectedMonth}>
+            <Select value={selectedMonth} onValueChange={v => { setSelectedMonth(v); setPage(1); }}>
               <SelectTrigger className="h-8 w-[130px] text-[13px]">
                 <SelectValue placeholder="Mês" />
               </SelectTrigger>
@@ -630,7 +645,7 @@ export default function Transactions() {
               </SelectContent>
             </Select>
 
-            <Select value={selectedYear} onValueChange={setSelectedYear}>
+            <Select value={selectedYear} onValueChange={v => { setSelectedYear(v); setPage(1); }}>
               <SelectTrigger className="h-8 w-[90px] text-[13px]">
                 <SelectValue placeholder="Ano" />
               </SelectTrigger>
@@ -643,7 +658,7 @@ export default function Transactions() {
 
             <Select
               value={categoryFilter}
-              onValueChange={v => { setCategoryFilter(v); setSubCategoryFilter('all'); }}
+              onValueChange={v => { setCategoryFilter(v); setSubCategoryFilter('all'); setPage(1); }}
             >
               <SelectTrigger className="h-8 w-[160px] text-[13px]">
                 <SelectValue placeholder="Categoria" />
@@ -655,7 +670,7 @@ export default function Transactions() {
                 ))}
               </SelectContent>
             </Select>
-            <Select value={subCategoryFilter} onValueChange={setSubCategoryFilter}>
+            <Select value={subCategoryFilter} onValueChange={v => { setSubCategoryFilter(v); setPage(1); }}>
               <SelectTrigger className="h-8 w-[170px] text-[13px]"><SelectValue placeholder="Subcategoria" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todas subcategorias</SelectItem>
@@ -667,7 +682,7 @@ export default function Transactions() {
                 ))}
               </SelectContent>
             </Select>
-            <Select value={accountFilter} onValueChange={setAccountFilter}>
+            <Select value={accountFilter} onValueChange={v => { setAccountFilter(v); setPage(1); }}>
               <SelectTrigger className="h-8 w-auto min-w-[140px] max-w-[260px] text-[13px]"><SelectValue placeholder="Conta" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todas contas</SelectItem>
@@ -685,7 +700,7 @@ export default function Transactions() {
                 </SelectContent>
               </Select>
             )}
-            <Select value={typeFilter} onValueChange={setTypeFilter}>
+            <Select value={typeFilter} onValueChange={v => { setTypeFilter(v); setPage(1); }}>
               <SelectTrigger className="h-8 w-[120px] text-[13px]"><SelectValue placeholder="Tipo" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todos</SelectItem>
@@ -703,6 +718,11 @@ export default function Transactions() {
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 A revisar{reviewCount > 0 ? ` (${reviewCount})` : ''}
+              </Button>
+            )}
+            {filtersActive && (
+              <Button variant="ghost" size="sm" className="h-8 gap-1.5 text-[13px] text-muted-foreground" onClick={clearFilters}>
+                <X className="h-3.5 w-3.5" /> Limpar filtros
               </Button>
             )}
           </div>
@@ -784,7 +804,7 @@ export default function Transactions() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className={isPlaceholderData ? 'opacity-60 transition-opacity' : undefined} aria-busy={isPlaceholderData || undefined}>
           <CardContent className="p-0">
             {isMobile ? (
               <ul aria-label="Transações">

@@ -54,7 +54,7 @@ export function useBudgets(month?: number, year?: number) {
   return useQuery({
     queryKey: ["budgets", user?.id, scope, month ?? null, year ?? null],
     queryFn: async (): Promise<Budget[]> => {
-      const raw = await api.get<RawBudget[]>(withScope(`/budgets${period}`, scope)).catch(() => [] as RawBudget[]);
+      const raw = await api.get<RawBudget[]>(withScope(`/budgets${period}`, scope));
       return raw.map(b => ({
         ...b,
         categoryId: normalizeCategoryId(b),
@@ -104,7 +104,7 @@ export function useBudgetSpending(month?: number, year?: number) {
     queryKey: ["budget-spending", user?.id, scope, m, y],
     queryFn: async () => {
       // We can get this from an analytics endpoint
-      return api.get<Record<string, number>>(withScope(`/analytics/budget-spending?month=${m}&year=${y}`, scope)).catch(() => ({}));
+      return api.get<Record<string, number>>(withScope(`/analytics/budget-spending?month=${m}&year=${y}`, scope));
     },
     enabled: !!user,
   });

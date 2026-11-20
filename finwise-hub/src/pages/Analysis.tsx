@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Stat } from "@/components/data/Stat";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { BreakdownDonut } from "@/components/data/BreakdownDonut";
 import { chartTheme, seriesColor } from "@/lib/chart-theme";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
@@ -311,7 +312,7 @@ export default function Analysis() {
   const month = Number(selectedMonth) + 1;
   const year = Number(selectedYear);
 
-  const { data: overview, isLoading, error } = useAnalyticsOverview(month, year);
+  const { data: overview, isLoading, error, refetch, isFetching } = useAnalyticsOverview(month, year);
 
   // A tela inteira é uma feature paga (Análises Avançadas). Sem tratar o erro, `overview`
   // ficava undefined no 402 e todo card renderizava o mesmo "vazio" de quem não tem gasto
@@ -322,6 +323,20 @@ export default function Analysis() {
         <UpgradeRequiredCard
           title="Análise disponível nos planos pagos"
           description="Esta funcionalidade requer um plano superior. Faça upgrade para dividir sua renda do seu jeito (50-30-20 ou a divisão que fizer sentido para você), ver o que mudou no mês e onde economizar."
+        />
+      </AppLayout>
+    );
+  }
+
+  // Qualquer outra falha (servidor fora do ar, rede): diz que não carregou, em vez de deixar
+  // os cards vazios ou em skeleton para sempre.
+  if (error && !overview) {
+    return (
+      <AppLayout title="Análise Financeira" subtitle="Seu mês contra o seu plano, o que mudou e onde economizar">
+        <QueryErrorState
+          title="Não foi possível carregar a análise"
+          onRetry={() => refetch()}
+          retrying={isFetching}
         />
       </AppLayout>
     );

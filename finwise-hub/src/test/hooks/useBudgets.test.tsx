@@ -64,15 +64,6 @@ describe("useBudgets", () => {
     expect(result.current.fetchStatus).toBe("idle");
     expect(vi.mocked(api.get)).not.toHaveBeenCalled();
   });
-
-  it("returns empty array when API call fails (graceful fallback)", async () => {
-    vi.mocked(api.get).mockRejectedValue(new Error("Server error"));
-
-    const { result } = renderHook(() => useBudgets(), { wrapper: createWrapper() });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual([]);
-  });
 });
 
 describe("useUpsertBudget", () => {
@@ -127,5 +118,27 @@ describe("useBudgetSpending", () => {
     expect(vi.mocked(api.get)).toHaveBeenCalledWith(
       `/analytics/budget-spending?month=${expectedMonth}&year=${expectedYear}`
     );
+  });
+});
+
+// Antes, `.catch(() => [])` e `.catch(() => ({}))` escondiam a falha: a tela mostrava
+// "Nenhum orçamento definido" e "R$ 0 gasto" como se fosse a verdade.
+describe("orçamentos — erro não vira dado vazio", () => {
+  it("useBudgets propaga a falha da listagem", async () => {
+    vi.mocked(api.get).mockRejectedValue(new Error("fora do ar"));
+
+    const { result } = renderHook(() => useBudgets(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
+  });
+
+  it("useBudgetSpending propaga a falha do gasto por categoria", async () => {
+    vi.mocked(api.get).mockRejectedValue(new Error("fora do ar"));
+
+    const { result } = renderHook(() => useBudgetSpending(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
   });
 });

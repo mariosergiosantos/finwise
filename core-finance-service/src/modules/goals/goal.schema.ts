@@ -30,7 +30,12 @@ export const goalContributionParamsSchema = z.object({
 
 export const listGoalsQuerySchema = z.object({
   status: goalStatusSchema.optional(),
-  includeArchived: z.coerce.boolean().optional().default(false),
+  // Nao usar z.coerce.boolean(): Boolean('false') e true. A query chega como string. Aceita tambem
+  // o booleano ja convertido: a rota valida e substitui request.query, e o controller valida de novo.
+  includeArchived: z
+    .union([z.boolean(), z.enum(['true', 'false'])])
+    .default(false)
+    .transform((value) => value === true || value === 'true'),
   scope: scopeParamSchema,
 });
 

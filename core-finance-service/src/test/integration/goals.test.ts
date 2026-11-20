@@ -342,6 +342,14 @@ describe('Jornada: arquivar e reativar meta', () => {
     });
     expect(defaultList.json()).toHaveLength(0);
 
+    // O front sempre envia includeArchived=false explicito: tem que esconder as metas arquivadas.
+    const explicitFalse = await app.inject({
+      method: 'GET',
+      url: '/goals?includeArchived=false',
+      headers: authHeader(user.token),
+    });
+    expect(explicitFalse.json()).toHaveLength(0);
+
     const withArchived = await app.inject({
       method: 'GET',
       url: '/goals?includeArchived=true',

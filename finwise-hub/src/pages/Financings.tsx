@@ -233,7 +233,7 @@ export default function Financings() {
     }
   };
 
-  // Patrimônio é do plano pago: o wealth-service responde 402 para o FREE. Sem isto a
+  // Patrimônio é do plano pago: o core-finance-service responde 402 para o FREE. Sem isto a
   // tela mostrava a lista vazia como se o usuário não tivesse financiamentos.
   const requiresUpgrade = isUpgradeRequiredError(financingsError) || isUpgradeRequiredError(summaryError);
 

@@ -78,7 +78,6 @@ worker: item ainda UPDATING/LOGIN_IN_PROGRESS? falha e o backoff reagenda : rel�
    PLUGGY_CLIENT_ID=<client-id>
    PLUGGY_CLIENT_SECRET=<client-secret>
    PLUGGY_WEBHOOK_SECRET=<min-32-chars>
-   WEALTH_POSITIONS_MODE=local   # posições no próprio core; `remote` (padrão) só até o cutover do wealth-service
    ```
 
 3. Suba a stack em container (`./scripts/start-stack.sh --build`): `npm run dev` não passa pelo

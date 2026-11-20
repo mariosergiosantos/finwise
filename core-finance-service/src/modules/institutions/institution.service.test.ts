@@ -97,7 +97,7 @@ describe('InstitutionService', () => {
         const tx = makeTx();
         (prisma.$transaction as jest.Mock).mockImplementationOnce((fn: (t: unknown) => unknown) => fn(tx));
 
-        await new InstitutionService(null).update('user-1', 'i1', { name: ' Itaú Unibanco ' });
+        await service.update('user-1', 'i1', { name: ' Itaú Unibanco ' });
 
         const expected = { where: { userId: 'user-1', institutionId: 'i1' }, data: { institution: 'Itaú Unibanco' } };
         expect(tx.institution.update).toHaveBeenCalledWith({ where: { id: 'i1', userId: 'user-1' }, data: { name: ' Itaú Unibanco ' } });
@@ -112,7 +112,7 @@ describe('InstitutionService', () => {
       it('sem mudança de nome não abre transação nem mexe nas posições', async () => {
         (prisma.institution.update as jest.Mock).mockResolvedValue({ id: 'i1', name: 'Itaú' });
 
-        await new InstitutionService(null).update('user-1', 'i1', { color: '#fff', sigla: 'it' });
+        await service.update('user-1', 'i1', { color: '#fff', sigla: 'it' });
 
         expect(prisma.$transaction).not.toHaveBeenCalled();
         expect(prisma.investment.updateMany).not.toHaveBeenCalled();
@@ -122,58 +122,8 @@ describe('InstitutionService', () => {
         const tx = makeTx();
         tx.financing.updateMany.mockRejectedValue(new Error('db caiu'));
         (prisma.$transaction as jest.Mock).mockImplementationOnce((fn: (t: unknown) => unknown) => fn(tx));
-        const follower = { renameInstitution: jest.fn() };
 
-        await expect(new InstitutionService(follower).update('user-1', 'i1', { name: 'Novo' })).rejects.toThrow('db caiu');
-        expect(follower.renameInstitution).not.toHaveBeenCalled();
-      });
-    });
-
-    describe('propagação do novo nome ao wealth', () => {
-      const follower = { renameInstitution: jest.fn() };
-      const withFollower = new InstitutionService(follower);
-
-      beforeEach(() => follower.renameInstitution.mockReset().mockResolvedValue(undefined));
-
-      it('avisa o wealth com o nome já salvo quando o nome muda', async () => {
-        (prisma.institution.update as jest.Mock).mockResolvedValue({ id: 'i1', name: 'Itaú Unibanco' });
-
-        await withFollower.update('user-1', 'i1', { name: ' Itaú Unibanco ' });
-
-        expect(follower.renameInstitution).toHaveBeenCalledWith('user-1', 'i1', 'Itaú Unibanco');
-      });
-
-      it('não chama o wealth quando só cor ou sigla mudam', async () => {
-        (prisma.institution.update as jest.Mock).mockResolvedValue({ id: 'i1', name: 'Itaú' });
-
-        await withFollower.update('user-1', 'i1', { color: '#fff', sigla: 'it' });
-
-        expect(follower.renameInstitution).not.toHaveBeenCalled();
-      });
-
-      it('não chama o wealth quando o rename falha (notFound / duplicate)', async () => {
-        (prisma.institution.update as jest.Mock).mockRejectedValueOnce(knownError('P2025'));
-        await withFollower.update('user-1', 'i1', { name: 'X' });
-        (prisma.institution.update as jest.Mock).mockRejectedValueOnce(knownError('P2002'));
-        await withFollower.update('user-1', 'i1', { name: 'X' });
-
-        expect(follower.renameInstitution).not.toHaveBeenCalled();
-      });
-
-      it('mantém o rename mesmo se o wealth estiver fora do ar', async () => {
-        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-        (prisma.institution.update as jest.Mock).mockResolvedValue({ id: 'i1', name: 'Novo' });
-        follower.renameInstitution.mockRejectedValue(new Error('timeout'));
-
-        await expect(withFollower.update('user-1', 'i1', { name: 'Novo' })).resolves.toEqual({ id: 'i1', name: 'Novo' });
-        expect(warn).toHaveBeenCalled();
-        warn.mockRestore();
-      });
-
-      it('sem wealth configurado, só atualiza', async () => {
-        (prisma.institution.update as jest.Mock).mockResolvedValue({ id: 'i1', name: 'Novo' });
-
-        await expect(new InstitutionService(null).update('user-1', 'i1', { name: 'Novo' })).resolves.toEqual({ id: 'i1', name: 'Novo' });
+        await expect(service.update('user-1', 'i1', { name: 'Novo' })).rejects.toThrow('db caiu');
       });
     });
 

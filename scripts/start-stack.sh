@@ -26,7 +26,6 @@ SERVICES=(
   notification-service
   ai-service
   core-finance-service
-  wealth-service
   admin-service
   finwise-hub
   admin-hub
@@ -60,7 +59,7 @@ read_env_var() {
 export_internal_keys() {
   local svc prefix value
   for svc in auth-service billing-service notification-service ai-service \
-             core-finance-service wealth-service admin-service; do
+             core-finance-service admin-service; do
     prefix="$(echo "${svc}" | tr 'a-z-' 'A-Z_')_INTERNAL_JWT_PRIVATE_KEY"
     if [ -z "${!prefix:-}" ]; then
       value="$(read_env_var "$svc" INTERNAL_JWT_PRIVATE_KEY)"

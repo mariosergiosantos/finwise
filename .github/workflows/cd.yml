@@ -74,8 +74,6 @@ jobs:
               - 'admin-service/**'
             ai-service:
               - 'ai-service/**'
-            wealth-service:
-              - 'wealth-service/**'
             notification-service:
               - 'notification-service/**'
             finwise-hub:
@@ -96,7 +94,6 @@ jobs:
               "billing-service"
               "admin-service"
               "ai-service"
-              "wealth-service"
               "notification-service"
             )
           else
@@ -105,7 +102,6 @@ jobs:
             [[ "${{ steps.filter.outputs.billing-service }}" == "true" ]] && services+=("billing-service")
             [[ "${{ steps.filter.outputs.admin-service }}" == "true" ]] && services+=("admin-service")
             [[ "${{ steps.filter.outputs.ai-service }}" == "true" ]] && services+=("ai-service")
-            [[ "${{ steps.filter.outputs.wealth-service }}" == "true" ]] && services+=("wealth-service")
             [[ "${{ steps.filter.outputs.notification-service }}" == "true" ]] && services+=("notification-service")
           fi
 

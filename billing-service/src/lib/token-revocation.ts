@@ -7,7 +7,7 @@ import { redis } from './redis';
  * (15 min). auth-service grava `revoked_user:{userId}` no Redis compartilhado com
  * TTL igual ao tempo de vida do access token; este serviço consulta a mesma
  * chave em `app.authenticate` (src/app.ts) antes de aceitar a requisição. Mesma
- * chave e mesmo mecanismo já usados em core-finance-service, wealth-service e
+ * chave e mesmo mecanismo já usados em core-finance-service e
  * ai-service.
  */
 export function revokedUserKey(userId: string): string {

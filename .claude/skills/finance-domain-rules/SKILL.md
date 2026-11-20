@@ -1,12 +1,12 @@
 ---
 name: finance-domain-rules
-description: Use ao alterar cálculos financeiros, analytics, orçamentos, metas, transferências, parcelas, fatura do cartão, plano de divisão da renda (50-30-20) ou patrimônio (investimentos e financiamentos) no core-finance-service ou no wealth-service.
+description: Use ao alterar cálculos financeiros, analytics, orçamentos, metas, transferências, parcelas, fatura do cartão, plano de divisão da renda (50-30-20) ou patrimônio (investimentos e financiamentos) no core-finance-service.
 ---
 
 # Regras de domínio financeiro
 
 Cálculos de dinheiro precisam ser exatos e iguais em todas as telas. Primeiro vêm as regras do
-core-finance-service; as de patrimônio (wealth-service) estão no fim.
+core-finance-service; as de patrimônio (`src/modules/investments/` e `financings/`) estão no fim.
 
 ## Workflow
 
@@ -22,7 +22,7 @@ core-finance-service; as de patrimônio (wealth-service) estão no fim.
 
 - Valores monetarios em centavos (integer) ou decimal(15,2) para evitar floating-point.
 - Plano de divisao da renda (antiga regra 50-30-20): tres fatias, Essencial (`ESSENTIAL`, teto), Estilo de vida (`LIFESTYLE`, teto) e Futuro (`FINANCIAL_GOALS`, piso), com os percentuais do usuario em `user_income_plans` (sem linha = 50-30-20; soma sempre 100). Na visao familiar vale o plano de quem olha.
-- Futuro = despesas em categorias `FINANCIAL_GOALS` + aportes em metas (`goal_contributions.contributed_at` no mes) + liquido das transferencias para contas `investment` sem `goalContributionId` (ver `src/modules/analytics/future-contributions.ts`, o unico lugar que le de proposito pontas fora dos totais). Posicoes do wealth nao entram (nao tem historico de aportes).
+- Futuro = despesas em categorias `FINANCIAL_GOALS` + aportes em metas (`goal_contributions.contributed_at` no mes) + liquido das transferencias para contas `investment` sem `goalContributionId` (ver `src/modules/analytics/future-contributions.ts`, o unico lugar que le de proposito pontas fora dos totais). Posicoes de patrimonio nao entram (nao tem historico de aportes).
 - Despesa cuja categoria e subcategoria nao tem `ruleType` fica "sem tipo" (`unclassified`), nunca cai calada em Estilo de vida.
 - Orcamento mensal: uma linha por (userId, categoryId, month, year), tratada como versao que vale do mes dela em diante ate existir outra mais nova; `active = false` encerra a partir daquele mes. Escolha a versao antes de aplicar a visibilidade familiar.
 - Mes de um lancamento = `transactionDate` (data da compra ou da parcela), em lista, resumo, exportacao, analytics, orcamentos, alertas e chat. `billingDate` (mes da fatura do cartao) so entra nas telas de Cartoes (fatura em aberto, parcelas futuras). O Open Finance traz uma transacao por parcela, cada uma com a data da propria parcela.
@@ -49,15 +49,15 @@ core-finance-service; as de patrimônio (wealth-service) estão no fim.
   aporte e todas as pontas. Excluir a meta mantém as pontas (`goal_contribution_id` vira NULL).
 - Todo novo caminho que crie ou apague transações precisa respeitar esse vínculo.
 
-## Patrimônio (wealth-service)
+## Patrimônio (core-finance-service)
 
 - Dinheiro em `Decimal(15,2)`.
 - Patrimônio líquido = soma dos investimentos ativos − soma do saldo devedor dos financiamentos ativos.
 - Status terminais (`redeemed`, `matured`, `paid_off`, `cancelled`) ficam fora do patrimônio ativo.
-- Investimento manual fica atrelado a uma conta `investment` do core (`Investment.account_id`, sem FK).
-  A conta guarda só o caixa; o investido vem do wealth (`byAccount`), então não há dupla contagem.
-- Instituição: fonte única no core-finance (`src/modules/institutions/`); o wealth guarda
-  `institution_id` e uma cópia do nome, sincronizada por `PATCH /internal/institutions/:id`.
+- Investimento manual fica atrelado a uma conta `investment` do core (`Investment.accountId`, com FK).
+  A conta guarda só o caixa; o investido vem das posições (`byAccount`), então não há dupla contagem.
+- Instituição: fonte única no core-finance (`src/modules/institutions/`); investimentos e financiamentos guardam
+  `institutionId` (FK) e uma cópia do nome, atualizada na mesma transação do rename.
 - Teste os casos de borda: investimento zerado, financiamento quitado, taxa zero, status terminal.
 
 Enums de referência:

@@ -14,8 +14,7 @@
 #   <SERVICO>_INTERNAL_JWT_PRIVATE_KEY           chave privada Ed25519 de CADA servico
 #     (AUTH_SERVICE_INTERNAL_JWT_PRIVATE_KEY, CORE_FINANCE_SERVICE_INTERNAL_JWT_PRIVATE_KEY,
 #     BILLING_SERVICE_INTERNAL_JWT_PRIVATE_KEY, ADMIN_SERVICE_INTERNAL_JWT_PRIVATE_KEY,
-#     WEALTH_SERVICE_INTERNAL_JWT_PRIVATE_KEY, NOTIFICATION_SERVICE_INTERNAL_JWT_PRIVATE_KEY,
-#     AI_SERVICE_INTERNAL_JWT_PRIVATE_KEY) — gere todas com
+#     NOTIFICATION_SERVICE_INTERNAL_JWT_PRIVATE_KEY, AI_SERVICE_INTERNAL_JWT_PRIVATE_KEY) — gere todas com
 #     `node scripts/generate-internal-keys.mjs` (achado I5, pentest 2026-09-26).
 #
 # Uso:
@@ -51,7 +50,6 @@ x-backend-env: &backend-env
   AUTH_SERVICE_URL: http://auth-service:3001
   CORE_FINANCE_SERVICE_URL: http://core-finance-service:3002
   BILLING_SERVICE_URL: http://billing-service:3003
-  WEALTH_SERVICE_URL: http://wealth-service:3005
   AI_SERVICE_URL: http://ai-service:3007
   NOTIFICATION_SERVICE_URL: http://notification-service:3006
 
@@ -177,8 +175,6 @@ services:
       PLUGGY_WEBHOOK_SECRET: ${PLUGGY_WEBHOOK_SECRET:-}
       PLUGGY_WEBHOOK_SECRET_PREVIOUS: ${PLUGGY_WEBHOOK_SECRET_PREVIOUS:-}
       OPEN_FINANCE_EXTRA_CONNECTOR_IDS: ${OPEN_FINANCE_EXTRA_CONNECTOR_IDS:-200}
-      # remote: posicoes no wealth-service; local: nas tabelas do proprio core (apos o cutover).
-      WEALTH_POSITIONS_MODE: ${WEALTH_POSITIONS_MODE:-remote}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -238,25 +234,6 @@ services:
       retries: 3
       start_period: 40s
 
-  wealth-service:
-    <<: *service-defaults
-    networks: [edge, backend]
-    image: ghcr.io/${GHCR_OWNER}/wealth-service:${IMAGE_TAG:?defina IMAGE_TAG}
-    environment:
-      <<: *backend-env
-      PORT: 3005
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/wealth_db?schema=public
-      INTERNAL_JWT_PRIVATE_KEY: ${WEALTH_SERVICE_INTERNAL_JWT_PRIVATE_KEY:?defina WEALTH_SERVICE_INTERNAL_JWT_PRIVATE_KEY no .env do host}
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis: { condition: service_healthy }
-    healthcheck:
-      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3005/health']
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 40s
-
   notification-service:
     <<: *service-defaults
     # Fora da `edge`: só é chamado por outros serviços. `egress` dá a saída
@@ -308,7 +285,7 @@ services:
       LMSTUDIO_API_KEY: ${LMSTUDIO_API_KEY:-}
       AI_PROVIDERS: ${AI_PROVIDERS:-gemini}
       AI_PROVIDER_TIMEOUT_MS: ${AI_PROVIDER_TIMEOUT_MS:-25000}
-      # Chat com os dados (WEALTH_SERVICE_URL ja vem do bloco backend-env).
+      # Chat com os dados.
       LMSTUDIO_TOOL_MODE: ${LMSTUDIO_TOOL_MODE:-prompted}
       AI_CHAT_DAILY_LIMIT: ${AI_CHAT_DAILY_LIMIT:-100}
       AI_CHAT_RETENTION_DAYS: ${AI_CHAT_RETENTION_DAYS:-90}

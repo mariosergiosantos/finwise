@@ -3,7 +3,7 @@
 Criado em: 2026-05-30
 Última revisão: **2026-11-17** (reescrita consolidada sobre a revisão de 2026-10-13; cobre os 125 commits de 2026-10-13 a 2026-11-17)
 
-Escopo: `finwise-hub`, `admin-hub`, `auth-service`, `billing-service`, `core-finance-service`, `wealth-service`, `admin-service`, `ai-service`, `notification-service`, `docker/`, `.github/workflows/`, `e2e/` e `AGENTS.md` raiz.
+Escopo: `finwise-hub`, `admin-hub`, `auth-service`, `billing-service`, `core-finance-service`, `admin-service`, `ai-service`, `notification-service`, `docker/`, `.github/workflows/`, `e2e/` e `AGENTS.md` raiz.
 
 > Método desta revisão: leitura do código na branch `feat/conciliacao-fatura` (que contém a `main` local), `git log` desde 2026-10-13, `docs/analise-design-produto.md` (ondas 1 a 7), `docs/ai-chat.md`, `docs/open-finance.md` e os workflows. **Não foram reexecutados** builds, suítes de teste nem `npm audit`; números de teste/cobertura abaixo são os últimos medidos (com a data) ou contagem de arquivos.
 
@@ -15,7 +15,7 @@ Desde outubro o sistema ganhou três peças de arquitetura novas e fechou o maio
 
 - **LGPD federada (fechado):** exportação reúne os 5 serviços de dados e o apagamento definitivo roda por worker no `auth-service` (seção 3). Era o P1 principal da revisão anterior.
 - **Notificações por Redis Stream assinado:** os produtores não chamam mais o `notification-service` por HTTP; publicam em `notifications.requests` com assinatura Ed25519.
-- **Chat com os dados:** loop de tool calling no `ai-service` sobre ferramentas somente leitura no `core-finance` e no `wealth`, com escopo familiar revalidado no serviço dono do dado.
+- **Chat com os dados:** loop de tool calling no `ai-service` sobre ferramentas somente leitura no `core-finance` (inclui patrimônio), com escopo familiar revalidado no serviço dono do dado.
 - **Open Finance (Pluggy)** com sincronização, cooldown e adoção na conciliação; **conciliação de fatura** (xlsx/csv) e **visão por fatura** do cartão.
 
 O que segue aberto de relevante:
@@ -40,7 +40,7 @@ Qualitativamente o patamar subiu: o principal risco legal (LGPD) saiu da lista e
 |---|---|
 | Frontends | `finwise-hub` (React 18, :8080), `admin-hub` (React 19, :8081); novo visual e marca "fw" aplicados em 2026-11-13 |
 | Gateway | Nginx (:9000 dev; prod `app.*` com API em `/api` e `admin.*`), rotas em `docker/nginx/api-routes.conf`; rota sem dono = 404 JSON. Timeouts próprios: upload/faturas 60 s, `/ai-insights` 60 s, `/ai-chat` 90 s (95 s em prod) |
-| Backends | `auth` :3001, `core-finance` :3002, `billing` :3003, `ai` :3004, `wealth` :3005, `notification` :3006, `admin` :4001 (Fastify 5 + Prisma 7 + Postgres + Zod + Jest) |
+| Backends | `auth` :3001, `core-finance` :3002, `billing` :3003, `ai` :3004, `notification` :3006, `admin` :4001 (Fastify 5 + Prisma 7 + Postgres + Zod + Jest) |
 | Assíncrono | Redis Streams: `billing.plan_updated`, `notifications.requests` (pedido assinado Ed25519, XREADGROUP + XAUTOCLAIM), `notifications.delivery_requests` (entrega com retry), categorização/insights do ai-service |
 | Jobs | worker horário de purge LGPD (auth), lembrete de fim de trial (billing), lançamentos fixos/parcelados (core-finance), retenção do chat (ai) |
 | Rede em produção | segmentada em `edge` / `backend` / `egress` |
@@ -53,9 +53,9 @@ Qualitativamente o patamar subiu: o principal risco legal (LGPD) saiu da lista e
 - **Categorização com aprendizado** (2026-11-14): regras do usuário primeiro, IA depois; origem e confiança gravadas; fila "A revisar" e "aplicar às parecidas". Lote com cache lido, blocos e máscara de dados pessoais antes de mandar ao provedor.
 - **Chat com os dados** (`ai-service/src/modules/chat/`, `docs/ai-chat.md`): a IA escolhe ferramentas tipadas `.strict()`, o código calcula os números; o `scope` vem do pedido do front e é revalidado por `resolveDataScope` no serviço de dados (`/internal/ai-tools/*`, só emissor `ai-service`). Resultado das ferramentas não é persistido (só `tool_trace`), retenção de 90 dias, limite diário, feature `ai_chat` com migration no billing. Recusa assunto fora de finanças é **regra de prompt, não barreira**.
 
-### 2.3 Domínio de dados (core-finance e wealth)
+### 2.3 Domínio de dados (core-finance)
 
-- **Instituição → Contas:** instituição é fonte única no core; toda conta nasce com `institutionId` e saldo zerado (vem das transações). Investimento manual atrelado a uma conta `investment`; o wealth guarda `institution_id` + cópia do nome e recebe `PATCH /internal/institutions/:id` no rename (falha não desfaz). Excluir conta `investment` com posições responde 409 após consultar o wealth.
+- **Instituição → Contas:** instituição é fonte única no core; toda conta nasce com `institutionId` e saldo zerado (vem das transações). Investimento manual atrelado a uma conta `investment` (FK); investimentos e financiamentos guardam `institutionId` + cópia do nome, atualizada na mesma transação do rename. Excluir conta `investment` com posições responde 409 (contagem local). O `wealth-service` foi aposentado em 2026-11-19 e o patrimônio vive em `modules/investments/` e `modules/financings/` do core.
 - **Modelo financeiro** (2026-11-14/15): transferência (`transfer_group_id`, duas pontas fora dos totais), lançamentos fixos e parcelados (`recurring_transactions`, claim idempotente entre réplicas), orçamento por versões mensais (`effective-budgets.ts`), aporte em meta que move dinheiro (`goal_contribution_id`), medidor de uso (`GET /usage`, mesma contagem do bloqueio), exportação CSV com proteção contra injeção de fórmula.
 - **Cartão de crédito:** detalhes do cartão, estatísticas no painel, pagamento de fatura fora do saldo da conta (`exclude_card_payments_from_account`), visão "por fatura" e conciliação com arquivo do banco (`modules/reconciliation/`, `statement_data_source`). Na branch `fix/mes-pela-data-da-compra` o mês passa a ser a data da compra.
 - **Open Finance** (`modules/open-finance/`, `docs/open-finance.md`): Pluggy atrás de `OPEN_FINANCE_ENABLED` (prod assume `true` por padrão desde 2026-11-13), sync sob demanda com cooldown, conta `investment` por conexão. Limite da Pluggy: faturas antigas do Itaú não fecham.
@@ -91,6 +91,7 @@ Qualitativamente o patamar subiu: o principal risco legal (LGPD) saiu da lista e
 | 2026-11-14 | Modelo financeiro: transferência, recorrência/parcelas, orçamento por versões, painel por mês, CSV, medidor de uso | Ondas 3–5 em `docs/analise-design-produto.md` |
 | 2026-11-15 | Aporte em meta que move dinheiro; ferramentas de IA somente leitura; chat com os dados | Chat só em branch (seção 5) |
 | 2026-11-16 | Visão por fatura e conciliação de fatura | Só em branch (seção 5) |
+| 2026-11-19 | **`wealth-service` aposentado**: investimentos e financiamentos migraram para o `core-finance-service` (cutover local), serviço, CI, compose e scripts removidos | `docs/superpowers/plans/2026-11-17-unificar-wealth-no-core-finance.md`; descarte do `wealth_db` e das chaves em produção é manual |
 
 ### 3.2 Pendências da revisão anterior que deixaram de ser pendências
 
@@ -137,8 +138,8 @@ Ver seção 5. Quanto mais tempo o chat, a conciliação e a visão por fatura f
 
 ### P2 — Observabilidade
 
-- Os 7 `/health` devolvem `status: 'ok'` fixo (o auth inclui o status do Redis, mas sem mudar o `status`). Sem `/health/live` e `/health/ready`, sem métricas uniformes.
-- **M4 (aberto):** `createServiceLogger` resolve o logger na hora da chamada (`loggerInstance ?? pino({ enabled: false })`); módulos que criam o logger no carregamento, como `wealth/core-finance data-scope.ts`, ficam com logger desligado.
+- Os 6 `/health` devolvem `status: 'ok'` fixo (o auth inclui o status do Redis, mas sem mudar o `status`). Sem `/health/live` e `/health/ready`, sem métricas uniformes.
+- **M4 (aberto):** `createServiceLogger` resolve o logger na hora da chamada (`loggerInstance ?? pino({ enabled: false })`); módulos que criam o logger no carregamento, como `core-finance data-scope.ts`, ficam com logger desligado.
 - Workers de stream sem encerramento gracioso. Agora há mais deles (intake de notificações, purge, recorrência, trial, retenção do chat); um deploy no meio de um ciclo depende só da idempotência de cada um.
 - Sem métricas de uso/custo do chat por provedor (tokens, latência, taxa de recusa).
 
@@ -152,7 +153,7 @@ Ver seção 5. Quanto mais tempo o chat, a conciliação e a visão por fatura f
 
 ### P2 — Migração Instituição → Contas (fase 4, *contract*)
 
-Ainda pendente. No core, `Account.institutionName` existe e é usado em 7 pontos de `src/`. No wealth, `Institution`/`InstitutionProduct` e o módulo `institutions` seguem, e `Investment.institution` (texto) convive com `institution_id`. Fazer em PR/migration destrutiva separada, depois de confirmar que `scripts/migrate-wealth-institutions-to-core.mjs` rodou em todos os ambientes.
+Ainda pendente. No core, `Account.institutionName` existe e é usado em 7 pontos de `src/`, e `Investment.institution` (texto, cópia do nome) convive com `institutionId`. Fazer em PR/migration destrutiva separada. O `wealth-service` e o script de migração de instituições já saíram.
 
 ### P2 — Frontend e qualidade
 
@@ -180,7 +181,7 @@ Ainda pendente. No core, `Account.institutionName` existe e é usado em 7 pontos
 
 ### P3 — Decisão pendente: mutation testing
 
-Stryker em `billing` e `wealth`, sem gate. Decidir se vira gate ou fica pontual.
+Stryker em `billing`, sem gate. Decidir se vira gate ou fica pontual.
 
 ### P3 — Higiene do repositório
 

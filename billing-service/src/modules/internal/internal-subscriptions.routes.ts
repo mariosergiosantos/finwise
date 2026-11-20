@@ -14,13 +14,13 @@ import { internalSubscriptionParamsSchema } from './internal-subscriptions.schem
 // montar o claim planType do access token e o /auth/me; a omissao original
 // fazia esse 403 cair no fallback FREE do auth (current-plan.ts), rebaixando
 // silenciosamente todo usuario PRO/FAMILY.
-const SUBSCRIPTION_READERS = ['ai-service', 'auth-service', 'core-finance-service', 'wealth-service'];
+const SUBSCRIPTION_READERS = ['ai-service', 'auth-service', 'core-finance-service'];
 
 // Lote final (achado 2, pentest 2026-09-26): /family tem allowlist propria e
-// mais estreita — so core-finance-service e wealth-service de fato chamam
+// mais estreita — so core-finance-service de fato chama
 // esta rota (grep em */src/lib/billing-service.client.ts); ai-service so usa
 // /features para feature gates e nao precisa de dados de grupo familiar.
-const FAMILY_READERS = ['core-finance-service', 'wealth-service'];
+const FAMILY_READERS = ['core-finance-service'];
 
 export async function internalSubscriptionsRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();

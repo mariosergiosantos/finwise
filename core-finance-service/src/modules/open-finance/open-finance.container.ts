@@ -10,7 +10,7 @@ import { OpenFinanceCardsService } from './open-finance.cards.service';
 import { OpenFinanceService } from './open-finance.service';
 import { OpenFinanceSyncService } from './open-finance.sync.service';
 import { OpenFinanceWebhookService } from './open-finance.webhook.service';
-import { getPositionsGateway, type PositionsGateway } from './positions-gateway';
+import { localPositionsGateway } from './open-finance.positions.service';
 
 function parseConnectorIds(value: string): number[] {
   return value
@@ -23,8 +23,7 @@ function build() {
   // env.ts garante estas variaveis quando OPEN_FINANCE_ENABLED=true, e so ai as rotas existem.
   const clientId = env.PLUGGY_CLIENT_ID as string;
   const pluggy = new PluggyClient({ baseUrl: env.PLUGGY_BASE_URL, clientId, clientSecret: env.PLUGGY_CLIENT_SECRET as string });
-  // Em modo remote env.ts exige WEALTH_SERVICE_URL com a flag ligada; em local o gateway e sempre o do core.
-  const positions = getPositionsGateway() as PositionsGateway;
+  const positions = localPositionsGateway;
 
   return {
     service: new OpenFinanceService({

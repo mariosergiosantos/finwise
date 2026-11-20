@@ -47,7 +47,6 @@ while IFS= read -r file; do
         'billing-service/*') SERVICES="${SERVICES} billing-service,";;
         'admin-service/*') SERVICES="${SERVICES} admin-service,";;
         'ai-service/*') SERVICES="${SERVICES} ai-service,";;
-        'wealth-service/*') SERVICES="${SERVICES} wealth-service,";;
         'notification-service/*') SERVICES="${SERVICES} notification-service,";;
         'finwise-hub/*') FRONTENDS="${FRONTENDS} finwise-hub,";;
         'admin-hub/*') FRONTENDS="${FRONTENDS} admin-hub,";;

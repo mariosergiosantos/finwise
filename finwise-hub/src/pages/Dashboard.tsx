@@ -186,7 +186,7 @@ export default function Dashboard() {
     </>
   );
 
-  // Investimentos e financiamentos são do plano pago (402 no wealth-service). Sem isto o
+  // Investimentos e financiamentos são do plano pago (402 no core-finance-service). Sem isto o
   // painel mostraria R$ 0,00, como se o usuário não tivesse patrimônio nem dívidas.
   const wealthLocked = isUpgradeRequiredError(invError) || isUpgradeRequiredError(finError);
 

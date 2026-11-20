@@ -50,7 +50,7 @@ describe("InvestmentAccountDetails", () => {
     expect(screen.queryByText("R$ 0.00")).not.toBeInTheDocument();
   });
 
-  it("se o wealth não estiver disponível (plano ou erro), avisa em vez de mostrar zero", () => {
+  it("se o patrimônio não estiver disponível (plano ou erro), avisa em vez de mostrar zero", () => {
     vi.mocked(useInvestmentsSummary).mockReturnValue(summary(undefined, { isError: true }));
     render(<InvestmentAccountDetails accountId="acc-1" />);
 

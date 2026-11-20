@@ -11,7 +11,6 @@ const BACKENDS = [
   'auth-service',
   'billing-service',
   'core-finance-service',
-  'wealth-service',
   'admin-service',
   'ai-service',
   'notification-service',

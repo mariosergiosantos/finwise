@@ -4,7 +4,7 @@ Criado em: 2026-09-10
 Última revisão: **2026-11-17** (visão atual do produto após as ondas 1 a 7 de 2026-11-14/15, Open
 Finance, chat com os dados e conciliação de fatura)
 
-Escopo analisado: `auth-service`, `billing-service`, `core-finance-service`, `wealth-service`,
+Escopo analisado: `auth-service`, `billing-service`, `core-finance-service`,
 `admin-service`, `ai-service`, `notification-service`, `finwise-hub`, `admin-hub`.
 
 Este relatório complementa `RELATORIO_ARQUITETURA_SISTEMA.md` (arquitetura/segurança/confiabilidade)
@@ -55,12 +55,12 @@ fatura e conciliação vivem em branches empilhadas (ver arquitetura, seção 5)
 - **Medidor de uso do plano** ("32 de 50") com a mesma contagem do bloqueio.
 - **Open Finance** (Pluggy): conexão, sync sob demanda com cooldown, compromissos e faturas do cartão.
 
-### wealth-service (patrimônio)
+### Patrimônio (core-finance-service)
 
 - Investimentos (com filtros e busca) e financiamentos (agora **editáveis**), gate `wealth_management`
   (Pro/Família). Ferramentas somente leitura para o chat.
-- Instituições do wealth estão em transição: o investimento guarda o id da instituição do core e uma
-  cópia do nome; as tabelas antigas saem na fase 4 da migração.
+- Antes um serviço próprio (`wealth-service`), aposentado em 2026-11-19: hoje as posições vivem no
+  `core-finance-service`, com FK para instituição e conta, e uma cópia do nome da instituição.
 
 ### billing-service (planos e cobrança)
 
@@ -174,7 +174,7 @@ nenhuma tela de família existia no frontend.
 
 **Decisões de design**:
 - **Privacidade por item**: `sharedWithFamily` (default `false`) em contas, orçamentos, metas
-  (core-finance) e investimentos/financiamentos (wealth). Transação de outro membro só aparece se
+  (core-finance) e investimentos/financiamentos (patrimônio). Transação de outro membro só aparece se
   estiver numa conta compartilhada; transação sem conta é sempre privada. O saldo de uma conta
   vinculada a uma meta compartilhada só aparece se a conta também for compartilhada.
 - **Somente leitura**: as escritas continuam escopadas por `{ id, userId }` — editar dado de outro

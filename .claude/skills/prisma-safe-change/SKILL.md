@@ -38,8 +38,7 @@ trava a tabela). Remover ou reordenar valor exige tipo novo e migração da colu
 
 | Serviço | Nota |
 |---|---|
-| core-finance-service | Índices para filtros por `userId`, `categoryId` e datas. Valores em centavos (inteiro) ou `Decimal(15,2)`. |
-| wealth-service | Modelos `Investment`, `Financing`, `Institution`, `InstitutionProduct`; dinheiro em `Decimal(15,2)`; `userId` indexado. |
+| core-finance-service | Índices para filtros por `userId`, `categoryId` e datas. Valores em centavos (inteiro) ou `Decimal(15,2)` (investimentos e financiamentos usam `Decimal(15,2)`). |
 | admin-service | Banco próprio (`admin_db`), separado do de usuários. `AdminAuditLog` indexado por `adminId` e `action`. |
 | ai-service | Tabelas de cache (`TransactionCache`, `CompanyIntelligence`): índices por hash, descrição normalizada e `userId`; não apague cache sem migrar. |
 | notification-service | `idempotencyKey` único; índices por `status`, `queuedAt`, `channel`; nada de credencial em tabela. |

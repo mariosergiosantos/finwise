@@ -97,7 +97,6 @@ Cada projeto agora sobe apenas a propria aplicacao.
 podman compose -f auth-service/docker-compose.yml up -d
 podman compose -f billing-service/docker-compose.yml up -d
 podman compose -f core-finance-service/docker-compose.yml up -d
-podman compose -f wealth-service/docker-compose.yml up -d
 podman compose -f ai-service/docker-compose.yml up -d
 podman compose -f notification-service/docker-compose.yml up -d
 podman compose -f admin-service/docker-compose.yml up -d
@@ -113,7 +112,6 @@ Se preferir desenvolvimento no host:
 cd auth-service && npm run dev
 cd billing-service && npm run dev
 cd core-finance-service && npm run dev
-cd wealth-service && npm run dev
 cd ai-service && npm run dev
 cd admin-service && npm run dev
 cd finwise-hub && npm run dev
@@ -134,7 +132,6 @@ e nao passa pelo gateway.
 - `http://localhost:3002/health` - core-finance-service
 - `http://localhost:3003/health` - billing-service
 - `http://localhost:3004/health` - ai-service
-- `http://localhost:3005/health` - wealth-service
 - `http://localhost:3006/health` - notification-service
 - `http://localhost:4001/health` - admin-service
 - `http://localhost:9000/health` - nginx gateway
@@ -163,7 +160,6 @@ Servicos individuais:
 podman compose -f auth-service/docker-compose.yml stop
 podman compose -f billing-service/docker-compose.yml stop
 podman compose -f core-finance-service/docker-compose.yml stop
-podman compose -f wealth-service/docker-compose.yml stop
 podman compose -f ai-service/docker-compose.yml stop
 podman compose -f admin-service/docker-compose.yml stop
 podman compose -f finwise-hub/docker-compose.yml stop
@@ -181,7 +177,7 @@ No dev, as verificacoes equivalentes sao:
 | O que | Chamada | Esperado |
 |---|---|---|
 | gateway | `GET :9000/health` | 200 |
-| auth / core / wealth / ai roteados | `GET :9000/me/consents`, `/transactions`, `/investments`, `/ai-insights` | 200, 401 ou 403 |
+| auth / core / ai roteados | `GET :9000/me/consents`, `/transactions`, `/investments`, `/ai-insights` | 200, 401 ou 403 |
 | billing roteado | `GET :9000/plans` | 200, 401 ou 403 |
 | `/internal` bloqueado | `GET :9000/internal/users` | 404 |
 | rota sem dono | `GET :9000/rota-inexistente` | 404 |

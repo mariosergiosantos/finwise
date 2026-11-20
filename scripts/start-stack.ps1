@@ -32,7 +32,6 @@ $Services = @(
     'notification-service',
     'ai-service',
     'core-finance-service',
-    'wealth-service',
     'admin-service',
     'finwise-hub',
     'admin-hub'

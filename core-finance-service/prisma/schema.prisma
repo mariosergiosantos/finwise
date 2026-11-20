@@ -73,7 +73,7 @@ enum AccountType {
   credit_card
   cash
   other
-  // Conta so de investimentos: o saldo e o caixa; as posicoes ficam no wealth-service.
+  // Conta so de investimentos: o saldo e o caixa; as posicoes (investimentos) ficam nas tabelas investments/financings.
   investment
 
   @@map("account_type")
@@ -607,7 +607,7 @@ model GoalContribution {
   @@map("goal_contributions")
 }
 
-// Patrimonio. Vieram do wealth-service (outro banco): agora a instituicao e a conta sao FKs reais.
+// Patrimonio (investimentos e financiamentos): a instituicao e a conta sao FKs reais.
 // `institution` guarda uma copia do nome (o contrato da API devolve e filtra por ele); o rename da
 // instituicao a atualiza na mesma transacao.
 model Investment {

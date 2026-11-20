@@ -18,7 +18,6 @@ updates:
       - '/billing-service'
       - '/admin-service'
       - '/ai-service'
-      - '/wealth-service'
       - '/notification-service'
     schedule:
       interval: weekly
@@ -94,7 +93,6 @@ updates:
       - '/billing-service'
       - '/admin-service'
       - '/ai-service'
-      - '/wealth-service'
       - '/notification-service'
       - '/finwise-hub'
       - '/admin-hub'

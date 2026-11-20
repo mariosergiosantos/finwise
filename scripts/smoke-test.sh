@@ -71,7 +71,7 @@ check 'gateway responde' '/health' '200'
 check 'auth-service roteado'     '/api/me/consents'    '200 401 403'
 check 'billing-service roteado'  '/api/plans'          '200 401 403'
 check 'core-finance roteado'     '/api/transactions'   '200 401 403'
-check 'wealth-service roteado'   '/api/investments'    '200 401 403'
+check 'investimentos roteado'    '/api/investments'    '200 401 403'
 check 'ai-service roteado'       '/api/ai-insights'    '200 401 403'
 check '/internal bloqueado'      '/api/internal/users' '404'
 

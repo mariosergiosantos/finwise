@@ -25,9 +25,6 @@ Cada subprojeto possui seu proprio `AGENTS.md`. Agents, skills e hooks sao compa
 - `core-finance-service/` - Microservico central de financas (PORT 3002). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest + Gemini/LM Studio.
   Leia `core-finance-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
 
-- `wealth-service/` - Microservico de patrimonio (PORT 3005). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Zod + Jest.
-  Leia `wealth-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
-
 - `admin-service/` - Microservico administrativo (PORT 4001). Node.js + TypeScript + Fastify 5 + PostgreSQL (admin_db) + Prisma + Redis + Zod + Jest.
   Leia `admin-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
 
@@ -56,7 +53,6 @@ Microservicos (quando em execucao):
 cd auth-service && npm run dev      # :3001
 cd billing-service && npm run dev   # :3003
 cd core-finance-service && npm run dev  # :3002
-cd wealth-service && npm run dev    # :3005
 cd admin-service && npm run dev     # :4001
 cd ai-service && npm run dev        # :3004
 cd notification-service && npm run dev  # :3006
@@ -115,8 +111,7 @@ Browser (finwise-hub :8080)
             -> Rotas -> microservicos
                -> auth-service (:3001) - autenticacao, JWT, LGPD
                -> billing-service (:3003) - planos, assinaturas, cupons
-               -> core-finance-service (:3002) - transacoes, analytics, IA
-               -> wealth-service (:3005) - investimentos, financiamentos
+               -> core-finance-service (:3002) - transacoes, analytics, IA, investimentos, financiamentos
                -> ai-service (:3004) - insights de IA (/ai-insights) e chat com os dados (/ai-chat)
             -> Rota sem dono -> 404 JSON no proprio gateway
 
@@ -182,7 +177,6 @@ AI_PROVIDERS=gemini,lmstudio
 **Chat com os dados** (ai-service; todos opcionais, ver `docs/ai-chat.md`):
 
 ```env
-WEALTH_SERVICE_URL=http://localhost:3005   # sem ela, as ferramentas de investimentos/financiamentos ficam de fora
 LMSTUDIO_TOOL_MODE=prompted                # native | prompted | off
 AI_CHAT_DAILY_LIMIT=100
 AI_CHAT_RETENTION_DAYS=90

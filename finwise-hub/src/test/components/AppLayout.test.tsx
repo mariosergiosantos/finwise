@@ -128,3 +128,41 @@ describe("AppLayout", () => {
     expect(show).toHaveAttribute("aria-pressed", "true");
   });
 });
+
+vi.mock("@/components/transactions/NewTransactionDialog", () => ({
+  NewTransactionDialog: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+    open ? <div data-testid="new-transaction-dialog"><button onClick={onClose}>fechar-dialogo</button></div> : null,
+}));
+
+describe("AppLayout — nova transação em qualquer tela", () => {
+  beforeEach(() => {
+    vi.mocked(useAuth).mockReturnValue({ user: { id: "u1", email: "t@t.com" }, loading: false, signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn() });
+  });
+
+  const renderLayout = () =>
+    render(
+      <MemoryRouter>
+        <AppLayout title="Painel"><div>Conteudo</div></AppLayout>
+      </MemoryRouter>,
+    );
+
+  // Antes, lançar um gasto exigia ir a Transações e abrir o formulário: vários cliques para o gesto mais frequente do app.
+  it("tem o botão 'Nova transação' no cabeçalho, que abre o formulário sem sair da tela", () => {
+    renderLayout();
+    expect(screen.queryByTestId("new-transaction-dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /nova transação/i }));
+
+    expect(screen.getByTestId("new-transaction-dialog")).toBeInTheDocument();
+    expect(screen.getByText("Conteudo")).toBeInTheDocument();
+  });
+
+  it("fechar o formulário volta à tela", () => {
+    renderLayout();
+    fireEvent.click(screen.getByRole("button", { name: /nova transação/i }));
+
+    fireEvent.click(screen.getByRole("button", { name: "fechar-dialogo" }));
+
+    expect(screen.queryByTestId("new-transaction-dialog")).toBeNull();
+  });
+});

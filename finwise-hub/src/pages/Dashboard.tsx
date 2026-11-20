@@ -27,7 +27,8 @@ import { useToast } from "@/hooks/use-toast";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { AiConsentNotice } from "@/components/AiConsentNotice";
 import { chartTheme, formatAxisValue } from "@/lib/chart-theme";
-import { cn } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
+import { useTransactions } from "@/hooks/useTransactions";
 import { MonthNavigator } from "@/components/data/MonthNavigator";
 import { usePeriod } from "@/hooks/usePeriod";
 import { transactionsPath } from "@/lib/transaction-filters";
@@ -163,6 +164,10 @@ export default function Dashboard() {
   const { data: investmentsSummary, isLoading: invLoading, error: invError } = useInvestmentsSummary();
   const { data: financingsData, isLoading: finLoading, error: finError } = useFinancingsSummary();
   const financingsSummary = financingsData as { totalDebt?: number; totalMonthlyPayment?: number } | undefined;
+  // As 5 mais recentes do mês em exibição: o painel mostrava totais, mas nenhum lançamento.
+  const { data: latestResponse, isLoading: latestLoading, isError: latestError, refetch: refetchLatest } =
+    useTransactions(String(period.month), String(period.year), 1, 5);
+  const latestTransactions = latestResponse?.data ?? [];
   const { data: accountsSummary, isLoading: accountsLoading, isError: accountsError, refetch: refetchAccounts } = useAccountsSummary();
   const { data: goalsSummary, isLoading: goalsLoading, isError: goalsError, refetch: refetchGoals } = useGoalsSummary();
   // Sem estes dados o painel mostraria R$ 0,00 em tudo, como se a pessoa não tivesse nada.
@@ -453,6 +458,51 @@ export default function Dashboard() {
                       <BudgetProgressItem key={b.category} category={b.category} limit={b.limit} spent={b.spent} to={b.categoryId ? transactionsPath({ category: b.categoryId, type: 'expense' }, period) : undefined} />
                     ))}
                   </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card role="region" aria-label="Últimas transações">
+              <CardHeader className="flex-row items-start justify-between gap-4 space-y-0">
+                <div>
+                  <CardTitle>Últimas transações</CardTitle>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Os lançamentos mais recentes {viewingCurrentMonth ? "deste mês" : `de ${periodLabel(period).toLowerCase()}`}
+                  </p>
+                </div>
+                <Button asChild variant="ghost" size="sm" className="-mr-2 shrink-0 text-muted-foreground">
+                  <Link to={transactionsPath({}, period)}>Ver todas</Link>
+                </Button>
+              </CardHeader>
+              <CardContent>
+                {latestLoading ? (
+                  <div className="space-y-3" aria-label="Carregando últimas transações">
+                    {[1, 2, 3].map(i => <Skeleton key={i} className="h-10 w-full" />)}
+                  </div>
+                ) : latestError ? (
+                  <QueryErrorState title="Não foi possível carregar as transações" description="" className="py-6" onRetry={() => refetchLatest()} />
+                ) : latestTransactions.length === 0 ? (
+                  <EmptyState
+                    title="Nenhuma transação neste mês"
+                    description="Lance um gasto ou uma receita pelo botão Nova transação."
+                    className="py-6"
+                  />
+                ) : (
+                  <ul className="divide-y">
+                    {latestTransactions.map(tx => (
+                      <li key={tx.id} className="flex items-center justify-between gap-3 py-2.5">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-foreground">{tx.description}</p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {formatDate(tx.transactionDate)}{tx.category ? ` · ${tx.category}` : ""}
+                          </p>
+                        </div>
+                        <span className={cn("num shrink-0 text-sm font-medium", tx.type === "income" ? "text-positive" : "text-foreground")}>
+                          {tx.type === "income" ? "+" : "−"}{formatCurrency(tx.amount)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </CardContent>
             </Card>

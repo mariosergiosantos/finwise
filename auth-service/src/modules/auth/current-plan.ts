@@ -14,6 +14,10 @@ export type CurrentPlanInfo = {
   isFamilyMember: boolean;
   familyGroupId: string | null;
   isFamilyOwner: boolean;
+  /** Fim do período já pago. Opcional: um plano em cache de antes desta versão não o tem. */
+  currentPeriodEnd?: string | null;
+  /** Cancelamento agendado: o acesso segue até `currentPeriodEnd` e a assinatura não renova. */
+  cancelAtPeriodEnd?: boolean;
 };
 
 function getDaysLeftInTrial(trialEndsAt: Date | null): number | null {
@@ -40,6 +44,8 @@ function buildFreeFallback(overrides?: Partial<CurrentPlanInfo>): CurrentPlanInf
     isFamilyMember: false,
     familyGroupId: null,
     isFamilyOwner: false,
+    currentPeriodEnd: null,
+    cancelAtPeriodEnd: false,
     ...overrides,
   };
 }

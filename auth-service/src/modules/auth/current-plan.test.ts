@@ -28,6 +28,40 @@ describe('getCurrentPlanInfo', () => {
     ]);
   });
 
+  it('leva o cancelamento agendado e o fim do período até o /auth/me', async () => {
+    (getBillingSnapshot as jest.Mock).mockResolvedValue({
+      planType: 'PRO',
+      effectivePlanType: 'PRO',
+      planName: 'Pro',
+      status: 'ACTIVE',
+      features: [],
+      hadTrial: true,
+      trialEndsAt: '2026-10-01T00:00:00.000Z',
+      daysLeftInTrial: null,
+      isFamilyMember: false,
+      familyGroupId: null,
+      isFamilyOwner: false,
+      currentPeriodEnd: '2026-12-20T00:00:00.000Z',
+      cancelAtPeriodEnd: true,
+    });
+
+    const result = await getCurrentPlanInfo('user-1');
+
+    expect(result.cancelAtPeriodEnd).toBe(true);
+    expect(result.currentPeriodEnd).toBe('2026-12-20T00:00:00.000Z');
+    expect(result.hadTrial).toBe(true);
+    expect(result.trialEndsAt).toBe('2026-10-01T00:00:00.000Z');
+  });
+
+  it('o fallback FREE (billing fora do ar) não inventa cancelamento nem fim de período', async () => {
+    (getBillingSnapshot as jest.Mock).mockRejectedValue(new Error('billing fora do ar'));
+
+    const result = await getCurrentPlanInfo('user-2');
+
+    expect(result.cancelAtPeriodEnd).toBe(false);
+    expect(result.currentPeriodEnd).toBeNull();
+  });
+
   it('maps the billing-service snapshot into the current plan payload', async () => {
     (getBillingSnapshot as jest.Mock).mockResolvedValue({
       planType: 'PRO',

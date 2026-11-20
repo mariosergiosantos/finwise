@@ -26,6 +26,7 @@ jest.mock('../../lib/notify-user', () => ({
   notifyUser: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock('../../lib/payments/provider-factory', () => ({ getPaymentProvider: jest.fn() }));
+jest.mock('../../lib/events', () => ({ publishPlanUpdated: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../../lib/logger-instance', () => ({ createServiceLogger: jest.fn() }));
 jest.mock('../billing/billing.service', () => ({
   billingService: {
@@ -39,6 +40,7 @@ jest.mock('../billing/billing.service', () => ({
 import { PlanType, SubscriptionStatus } from '@prisma/client';
 import { getInternalUserById } from '../../lib/auth-service.client';
 import { createServiceLogger } from '../../lib/logger-instance';
+import { publishPlanUpdated } from '../../lib/events';
 import { notifyUser } from '../../lib/notify-user';
 import { ReactivationNotSupportedError } from '../../lib/payments/payment-provider.interface';
 import { getPaymentProvider } from '../../lib/payments/provider-factory';
@@ -266,8 +268,12 @@ describe('PaymentService', () => {
       fakeProvider.resumeSubscription.mockResolvedValue(undefined);
       (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
 
+      (billingService.getSubscriptionInfo as jest.Mock).mockResolvedValue({ planType: PlanType.PRO });
+
       await expect(service.reactivateSubscription('user-1')).resolves.toEqual({ success: true, cancelAtPeriodEnd: false });
 
+      // O auth guarda o plano em cache por 120 s: sem o evento a aba Plano mostraria o estado antigo.
+      expect(publishPlanUpdated).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1', newPlanType: PlanType.PRO }));
       expect(fakeProvider.resumeSubscription).toHaveBeenCalledWith('sub_1');
       expect(prisma.userSubscription.update).toHaveBeenCalledWith({ where: { userId: 'user-1' }, data: { cancelAtPeriodEnd: false } });
       expect(billingService.invalidateCache).toHaveBeenCalledWith('user-1');
@@ -313,7 +319,10 @@ describe('PaymentService', () => {
       fakeProvider.cancelSubscription.mockResolvedValue(undefined);
       (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
 
+      (billingService.getSubscriptionInfo as jest.Mock).mockResolvedValue({ planType: PlanType.PRO });
+
       await expect(service.cancelSubscription('user-1')).resolves.toEqual({ success: true, cancelAtPeriodEnd: true });
+      expect(publishPlanUpdated).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1', newPlanType: PlanType.PRO }));
 
       expect(fakeProvider.cancelSubscription).toHaveBeenCalledWith('sub_1', true);
       expect(prisma.userSubscription.update).toHaveBeenCalledWith({

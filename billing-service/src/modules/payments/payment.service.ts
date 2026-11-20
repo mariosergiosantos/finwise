@@ -5,6 +5,7 @@ import { evaluateCouponEligibility } from '../../lib/coupon-eligibility';
 import { createServiceLogger } from '../../lib/logger-instance';
 import { notifyUser } from '../../lib/notify-user';
 import { getPaymentProvider } from '../../lib/payments/provider-factory';
+import { publishPlanUpdated } from '../../lib/events';
 import { ReactivationNotSupportedError, type PaymentWebhookEvent } from '../../lib/payments/payment-provider.interface';
 import { prisma } from '../../lib/prisma';
 import { isUniqueConstraintError } from '../../lib/prisma-errors';
@@ -176,9 +177,19 @@ export class PaymentService {
     }
 
     await prisma.userSubscription.update({ where: { userId }, data: { cancelAtPeriodEnd: false } });
-    await billingService.invalidateCache(userId);
+    await this.refreshPlanCaches(userId);
 
     return { success: true, cancelAtPeriodEnd: false };
+  }
+
+  /**
+   * Cancelar ou reativar não troca o plano, mas muda o que o app mostra (cancelada, acesso até X). O auth
+   * guarda o plano em cache por 120 s e só o invalida pelo evento: sem ele a aba Plano ficaria desatualizada.
+   */
+  private async refreshPlanCaches(userId: string): Promise<void> {
+    await billingService.invalidateCache(userId);
+    const info = await billingService.getSubscriptionInfo(userId);
+    await publishPlanUpdated({ userId, newPlanType: info.planType, source: 'subscription-cancel-state' });
   }
 
   async cancelSubscription(userId: string): Promise<CancelSubscriptionResult> {
@@ -204,7 +215,7 @@ export class PaymentService {
       data: { cancelAtPeriodEnd: true },
     });
 
-    await billingService.invalidateCache(userId);
+    await this.refreshPlanCaches(userId);
 
     return { success: true, cancelAtPeriodEnd: true };
   }

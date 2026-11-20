@@ -1,4 +1,4 @@
-import { sendTrialEndingReminders } from '../modules/billing/trial-reminder.service';
+import { sendTrialEndedNotices, sendTrialEndingReminders } from '../modules/billing/trial-reminder.service';
 import { createServiceLogger } from './logger-instance';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -15,6 +15,12 @@ export async function runTrialReminders(): Promise<void> {
     await sendTrialEndingReminders();
   } catch (error) {
     logger.error({ error: error instanceof Error ? error.message : String(error) }, 'Falha ao enviar lembretes de fim do teste');
+  }
+  // Independente do lembrete: a falha de um não pode impedir o outro.
+  try {
+    await sendTrialEndedNotices();
+  } catch (error) {
+    logger.error({ error: error instanceof Error ? error.message : String(error) }, 'Falha ao enviar avisos de teste terminado');
   }
 }
 

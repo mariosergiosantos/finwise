@@ -1,15 +1,18 @@
 jest.mock('../modules/billing/trial-reminder.service', () => ({
   sendTrialEndingReminders: jest.fn(),
+  sendTrialEndedNotices: jest.fn(),
 }));
 
-import { sendTrialEndingReminders } from '../modules/billing/trial-reminder.service';
+import { sendTrialEndedNotices, sendTrialEndingReminders } from '../modules/billing/trial-reminder.service';
 import { runTrialReminders, startTrialReminders, stopTrialReminders } from './trial-reminder.scheduler';
 
 const send = sendTrialEndingReminders as jest.Mock;
+const sendEnded = sendTrialEndedNotices as jest.Mock;
 
 beforeEach(() => {
   jest.useFakeTimers();
   send.mockReset().mockResolvedValue(0);
+  sendEnded.mockReset().mockResolvedValue(0);
 });
 
 afterEach(() => {
@@ -18,6 +21,17 @@ afterEach(() => {
 });
 
 describe('trial reminder scheduler', () => {
+  it('a falha do lembrete não impede o aviso de teste terminado (e vice-versa)', async () => {
+    send.mockRejectedValue(new Error('smtp fora'));
+    await expect(runTrialReminders()).resolves.toBeUndefined();
+    expect(sendEnded).toHaveBeenCalledTimes(1);
+
+    sendEnded.mockRejectedValue(new Error('banco fora'));
+    send.mockClear();
+    await expect(runTrialReminders()).resolves.toBeUndefined();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('roda pouco depois do boot e depois de hora em hora', async () => {
     startTrialReminders();
     expect(send).not.toHaveBeenCalled();

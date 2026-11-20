@@ -8,6 +8,7 @@ import { passwordResetCodeTemplate } from './password-reset-code.template';
 import { paymentConfirmedTemplate } from './payment-confirmed.template';
 import { paymentFailedTemplate } from './payment-failed.template';
 import { planChangedTemplate } from './plan-changed.template';
+import { trialEndedTemplate } from './trial-ended.template';
 import { trialEndingTemplate } from './trial-ending.template';
 import { trialStartedTemplate } from './trial-started.template';
 import type { EmailTemplate } from './types';
@@ -18,6 +19,7 @@ export const EMAIL_TEMPLATE_REGISTRY: Record<string, EmailTemplate<any>> = {
   'plan-changed': planChangedTemplate,
   'trial-started': trialStartedTemplate,
   'trial-ending': trialEndingTemplate,
+  'trial-ended': trialEndedTemplate,
   'budget-exceeded': budgetExceededTemplate,
   'goal-reached': goalReachedTemplate,
   'payment-confirmed': paymentConfirmedTemplate,

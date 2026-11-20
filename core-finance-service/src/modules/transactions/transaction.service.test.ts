@@ -99,7 +99,7 @@ const detectForUser = transferDetectionService.detectForUser as jest.Mock;
 
 const CATEGORIES = [
   { id: 'cat-outros', name: 'Outros', parent_id: null },
-  { id: 'sub-naoclass', name: 'Outros/Não Classificado', parent_id: 'cat-outros' },
+  { id: 'sub-naoclass', name: 'Não Classificado', parent_id: 'cat-outros' },
   { id: 'cat-alim', name: 'Alimentação', parent_id: null },
   { id: 'sub-mercado', name: 'Mercado', parent_id: 'cat-alim' },
 ];
@@ -469,6 +469,14 @@ describe('TransactionService.create', () => {
     expect(createArgs()).toMatchObject({ categoryId: 'cat-outros', subCategoryId: 'sub-naoclass' });
   });
 
+  it('o fallback aceita o nome antigo "Outros/Não Classificado" em banco sem a migration de revisão', async () => {
+    getFeatureLimit.mockResolvedValue(null);
+    mockFindAll.mockResolvedValue(CATEGORIES.map((c) => (c.id === 'sub-naoclass' ? { ...c, name: 'Outros/Não Classificado' } : c)));
+    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1', amount: '50', transactionDate: new Date() });
+    await service.create('user-1', { ...body, category: 'Inexistente' } as any);
+    expect(createArgs()).toMatchObject({ categoryId: 'cat-outros', subCategoryId: 'sub-naoclass' });
+  });
+
   it('descarta subCategoryId cujo parent não bate com a categoria', async () => {
     getFeatureLimit.mockResolvedValue(null);
     (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1', amount: '50', transactionDate: new Date() });
@@ -770,7 +778,7 @@ describe('TransactionService.processUpload', () => {
     ]);
     categorize.mockResolvedValue([
       ai({ source: 'rule', confidence: 1 }),
-      { categoryName: 'Outros', subCategoryName: 'Outros/Não Classificado', confidence: 0, source: null },
+      { categoryName: 'Outros', subCategoryName: 'Não Classificado', confidence: 0, source: null },
     ]);
 
     await service.processUpload('user-1', buffer, 'text/csv', 'a.csv', log);

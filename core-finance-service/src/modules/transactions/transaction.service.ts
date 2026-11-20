@@ -139,8 +139,11 @@ export class TransactionService {
         .map((category) => [this.normalizeCategoryName(category.name), category]),
     );
     const fallbackCategory = parentByName.get(this.normalizeCategoryName('Outros'));
+    // "Não Classificado" e o nome oficial; o antigo ("Outros/Não Classificado") ainda existe em bancos
+    // que nao rodaram a migration de revisao das categorias padrao.
     const fallbackSubCategory = fallbackCategory
-      ? subByParentAndName.get(`${fallbackCategory.id}:${this.normalizeCategoryName('Outros/Não Classificado')}`)
+      ? subByParentAndName.get(`${fallbackCategory.id}:${this.normalizeCategoryName('Não Classificado')}`)
+        ?? subByParentAndName.get(`${fallbackCategory.id}:${this.normalizeCategoryName('Outros/Não Classificado')}`)
       : undefined;
 
     let categoryId = input.categoryId && byId.has(input.categoryId)

@@ -27,7 +27,7 @@ const saveMany = transactionCacheService.saveMany as jest.Mock;
 const USER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 // Códigos no prompt: 1 Alimentação (1.1 Restaurante, 1.2 Supermercado), 2 Receitas (2.1 Salário),
-// 3 Outros (3.1 Outros/Não Classificado).
+// 3 Outros (3.1 Não Classificado).
 const categories = [
   { id: 'cat-alim', name: 'Alimentação', parent_id: null, transaction_type: 'expense' as const },
   { id: 'sub-rest', name: 'Restaurante', parent_id: 'cat-alim', transaction_type: 'expense' as const },
@@ -35,7 +35,7 @@ const categories = [
   { id: 'cat-rec', name: 'Receitas', parent_id: null, transaction_type: 'income' as const },
   { id: 'sub-salario', name: 'Salário/Pró-labore', parent_id: 'cat-rec', transaction_type: 'income' as const },
   { id: 'cat-outros', name: 'Outros', parent_id: null },
-  { id: 'sub-outros', name: 'Outros/Não Classificado', parent_id: 'cat-outros' },
+  { id: 'sub-outros', name: 'Não Classificado', parent_id: 'cat-outros' },
 ];
 
 const aiReply = (items: Array<{ i: number; c: string; conf: number }>) =>
@@ -63,12 +63,16 @@ describe('sanitizeData', () => {
 });
 
 describe('buildCategoryMaps', () => {
-  it('indexa pais, subs e o fallback Outros/Não Classificado', () => {
+  it('indexa pais, subs e o fallback Não Classificado', () => {
     const maps = service.buildCategoryMaps(categories);
     expect(maps.mainCatByName.get('alimentacao')?.id).toBe('cat-alim');
     expect(maps.subCatByKey.get('restaurante::cat-alim')?.id).toBe('sub-rest');
     expect(maps.fallbackCategory?.id).toBe('cat-outros');
     expect(maps.fallbackSubCategory?.id).toBe('sub-outros');
+  });
+  it('reconhece o nome antigo do fallback em banco sem a migration de revisao', () => {
+    const legacy = categories.map((c) => (c.id === 'sub-outros' ? { ...c, name: 'Outros/Não Classificado' } : c));
+    expect(service.buildCategoryMaps(legacy).fallbackSubCategory?.id).toBe('sub-outros');
   });
 
   it('usa qualquer sub de Outros quando a padrão não existe', () => {
@@ -137,6 +141,23 @@ describe('categorizeTransactionsBatch', () => {
     expect(prompt).not.toContain('123.456.789-01');
     expect(prompt).not.toContain('maria@x.com');
     expect(prompt).toContain('"v":"50.00"');
+  });
+
+  it('o prompt traz as dicas de PIX para pessoas, marketplace e assinaturas, e o fallback com o nome novo', async () => {
+    generate.mockResolvedValue(aiReply([{ i: 0, c: '1.1', conf: 0.9 }]));
+
+    await service.categorizeTransactionsBatch([{ description: 'PIX ENVIADO JOAO', amount: 5000, type: 'expense' }], USER, categories);
+
+    const prompt: string = generate.mock.calls[0][0];
+    expect(prompt).toContain('"Nao Classificado"');
+    expect(prompt).not.toContain('Outros/Nao Classificado');
+    expect(prompt).toContain('NOME DE UMA PESSOA');
+    expect(prompt).toContain('"Enviado a pessoas"');
+    expect(prompt).toContain('Marketplace/Lojas online');
+    expect(prompt).toContain('Software/IA/Nuvem');
+    expect(prompt).toContain('Pagamento de fatura do cartao');
+    expect(prompt).toContain('PARCELAMENTO DE FATURA');
+    expect(prompt).toContain('Transferencia entre contas');
   });
 
   it('lê o cache antes da IA e não chama a IA quando tudo é conhecido', async () => {
@@ -414,7 +435,7 @@ describe('categorizeTransactionsBatch', () => {
       [{ id: 'a', name: 'Alimentação', parent_id: null }],
     );
 
-    expect(result).toMatchObject({ categoryName: 'Outros', subCategoryName: 'Outros/Não Classificado', confidence: 0 });
+    expect(result).toMatchObject({ categoryName: 'Outros', subCategoryName: 'Não Classificado', confidence: 0 });
     expect(result.categoryId).toBeUndefined();
   });
 });

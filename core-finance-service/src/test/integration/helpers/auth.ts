@@ -81,7 +81,7 @@ export type SeededCategories = {
   subId: string;
   /** Categoria-pai de sistema "Outros" (fallback). */
   outrosId: string;
-  /** Subcategoria de sistema "Outros/Nao Classificado". */
+  /** Subcategoria de sistema "Não Classificado". */
   outrosSubId: string;
 };
 
@@ -101,7 +101,7 @@ export async function seedSystemCategories(prisma: PrismaClient): Promise<Seeded
     data: { name: 'Outros', isSystem: true, transactionType: 'expense' },
   });
   const outrosSub = await prisma.category.create({
-    data: { name: 'Outros/Nao Classificado', isSystem: true, parentId: outros.id, transactionType: 'expense' },
+    data: { name: 'Não Classificado', isSystem: true, parentId: outros.id, transactionType: 'expense' },
   });
 
   return { parentId: parent.id, subId: sub.id, outrosId: outros.id, outrosSubId: outrosSub.id };

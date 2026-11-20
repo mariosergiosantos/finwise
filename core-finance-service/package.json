@@ -15,7 +15,6 @@
     "test:integration": "bash scripts/test-integration-podman.sh",
     "test:integration:ci": "jest --config jest.integration.config.js --runInBand",
     "typecheck": "tsc --noEmit",
-    "backfill:transfers": "tsx --env-file=.env scripts/backfill-transfers.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.1",

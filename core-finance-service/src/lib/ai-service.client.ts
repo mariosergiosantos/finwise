@@ -88,7 +88,7 @@ export class AiServiceClient {
       return transactions.map((t) => ({
         ...t,
         categoryName: 'Outros',
-        subCategoryName: 'Outros/Não Classificado',
+        subCategoryName: 'Não Classificado',
         confidence: 0,
       }));
     }

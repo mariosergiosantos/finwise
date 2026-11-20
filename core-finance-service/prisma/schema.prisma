@@ -36,6 +36,8 @@ enum ExclusionReason {
   investment
   goal_contribution
   manual
+  // Ajuste de saldo de conta (saldo informado no cadastro ou "Ajustar saldo"): move o saldo, nao e gasto nem receita.
+  balance_adjustment
 
   @@map("exclusion_reason")
 }

@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
 import {
   accountParamsSchema,
+  adjustBalanceSchema,
   createAccountSchema,
   listAccountsQuerySchema,
   updateAccountSchema,
@@ -30,6 +31,10 @@ export class AccountController {
 
     const result = await accountService.create(userId, data);
 
+    if ('invalidOpeningBalance' in result) {
+      return reply.status(400).send({ message: 'Cartao de credito nao aceita saldo informado: o valor dele e a divida.' });
+    }
+
     if ('limitReached' in result) {
       return reply.status(402).send({
         message: `Limite de ${result.limit} contas ativas atingido no plano atual.`,
@@ -52,6 +57,29 @@ export class AccountController {
 
     if ('notFound' in result) {
       return reply.status(404).send({ message: 'Conta nao encontrada.' });
+    }
+
+    return reply.send(result);
+  }
+
+  static async adjustBalance(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const { id } = accountParamsSchema.parse(request.params);
+    const data = adjustBalanceSchema.parse(request.body);
+
+    const result = await accountService.adjustBalance(userId, id, data);
+
+    if ('notFound' in result) {
+      return reply.status(404).send({ message: 'Conta nao encontrada.' });
+    }
+
+    if ('notAdjustable' in result) {
+      const reasons = {
+        connected: 'Conta conectada: o saldo vem do banco.',
+        credit_card: 'Cartao de credito nao tem saldo para ajustar: o valor dele e a divida.',
+        archived: 'Conta arquivada: reative-a antes de ajustar o saldo.',
+      } as const;
+      return reply.status(409).send({ message: reasons[result.notAdjustable] });
     }
 
     return reply.send(result);

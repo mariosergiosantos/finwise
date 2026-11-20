@@ -41,3 +41,19 @@ describe('contagens do plano', () => {
     expect(db.goal.count).toHaveBeenCalledWith({ where: { userId: 'u1', status: 'active' } });
   });
 });
+
+describe('transacoes do mes e ajuste de saldo', () => {
+  // O ajuste de saldo nao e um lancamento da pessoa: consumi-lo faria "informar o saldo" gastar
+  // a cota do plano gratuito (50 por mes).
+  it('nao conta o ajuste de saldo, mas conta as que nao tem motivo de exclusao', async () => {
+    db.transaction.count.mockResolvedValue(3);
+
+    await countMonthlyTransactions('u1');
+
+    // `not` sozinho tiraria tambem as linhas com motivo NULL (a maioria), por isso o OR explicito.
+    expect(db.transaction.count.mock.calls[0][0].where.OR).toEqual([
+      { exclusionReason: null },
+      { exclusionReason: { not: 'balance_adjustment' } },
+    ]);
+  });
+});

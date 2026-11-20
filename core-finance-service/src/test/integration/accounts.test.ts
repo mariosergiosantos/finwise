@@ -360,3 +360,148 @@ describe('Jornada: saldo consolidado (summary)', () => {
     expect(account.archivedAt).not.toBeNull();
   });
 });
+
+describe('Jornada: ajuste de saldo', () => {
+  const accountBalance = async (token: string, accountId: string) => {
+    const res = await app.inject({ method: 'GET', url: '/accounts/summary', headers: authHeader(token) });
+    expect(res.statusCode).toBe(200);
+    return res.json().accounts.find((a: { id: string }) => a.id === accountId)?.balance;
+  };
+
+  it('saldo informado no cadastro vira um ajuste fora dos totais e o saldo da conta bate', async () => {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const institutionId = await createInstitution(app, user.token);
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/accounts',
+      headers: authHeader(user.token),
+      payload: { name: 'Itau', type: 'checking', institutionId, openingBalance: 1500.5 },
+    });
+    expect(created.statusCode).toBe(201);
+    // A conta continua nascendo zerada: o saldo vem da transacao de ajuste.
+    expect(created.json()).toMatchObject({ initialBalance: 0 });
+    expect(await accountBalance(user.token, created.json().id)).toBe(1500.5);
+
+    const list = await app.inject({ method: 'GET', url: '/transactions', headers: authHeader(user.token) });
+    expect(list.json().data).toHaveLength(1);
+    expect(list.json().data[0]).toMatchObject({
+      description: 'Ajuste de saldo',
+      type: 'income',
+      excludedFromTotals: true,
+    });
+
+    // Nao e receita: nao aparece em Entradas.
+    const summary = await app.inject({ method: 'GET', url: '/transactions/summary', headers: authHeader(user.token) });
+    expect(summary.json()).toMatchObject({ totalIncome: 0, totalExpenses: 0 });
+  });
+
+  it('Ajustar saldo lanca so a diferenca, para cima e para baixo, e nao repete quando ja confere', async () => {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const institutionId = await createInstitution(app, user.token);
+    const account = await prisma.account.create({
+      data: { userId: user.userId, name: 'Nubank', type: 'checking', institutionId },
+    });
+    const adjust = (balance: number) =>
+      app.inject({
+        method: 'POST',
+        url: `/accounts/${account.id}/adjust-balance`,
+        headers: authHeader(user.token),
+        payload: { balance },
+      });
+
+    const up = await adjust(100);
+    expect(up.statusCode).toBe(200);
+    expect(up.json()).toMatchObject({ adjusted: true, balance: 100 });
+    expect(await accountBalance(user.token, account.id)).toBe(100);
+
+    const down = await adjust(40);
+    expect(down.json()).toMatchObject({ adjusted: true, balance: 40 });
+    expect(await accountBalance(user.token, account.id)).toBe(40);
+
+    const same = await adjust(40);
+    expect(same.json()).toMatchObject({ adjusted: false, balance: 40, transactionId: null });
+    expect(await prisma.transaction.count({ where: { accountId: account.id } })).toBe(2);
+  });
+
+  it('o ajuste de saldo nao consome a cota de transacoes do plano gratuito, mas as comuns continuam contando', async () => {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures());
+    const institutionId = await createInstitution(app, user.token);
+    const account = await prisma.account.create({
+      data: { userId: user.userId, name: 'Nubank', type: 'checking', institutionId },
+    });
+    // Uma transacao comum (motivo de exclusao NULL): a contagem tem que continuar enxergando-a.
+    await prisma.transaction.create({
+      data: {
+        userId: user.userId,
+        accountId: account.id,
+        type: 'expense',
+        amount: 10,
+        description: 'Padaria',
+        transactionDate: new Date(),
+        billingDate: new Date(),
+      },
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/accounts/${account.id}/adjust-balance`,
+      headers: authHeader(user.token),
+      payload: { balance: 100 },
+    });
+    expect(res.statusCode).toBe(200);
+
+    const usage = await app.inject({ method: 'GET', url: '/usage', headers: authHeader(user.token) });
+    expect(usage.statusCode).toBe(200);
+    // 1 (a padaria): o ajuste ficou de fora e a transacao sem motivo de exclusao (NULL) nao.
+    expect(usage.json().transactionsThisMonth).toBe(1);
+  });
+
+  it('recusa saldo em cartao de credito, no cadastro (400) e no ajuste (409)', async () => {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const institutionId = await createInstitution(app, user.token);
+
+    const creating = await app.inject({
+      method: 'POST',
+      url: '/accounts',
+      headers: authHeader(user.token),
+      payload: { name: 'Cartao', type: 'credit_card', institutionId, openingBalance: 100 },
+    });
+    expect(creating.statusCode).toBe(400);
+
+    const card = await prisma.account.create({
+      data: { userId: user.userId, name: 'Cartao', type: 'credit_card', institutionId },
+    });
+    const adjusting = await app.inject({
+      method: 'POST',
+      url: `/accounts/${card.id}/adjust-balance`,
+      headers: authHeader(user.token),
+      payload: { balance: 100 },
+    });
+    expect(adjusting.statusCode).toBe(409);
+  });
+
+  it('retorna 404 ao ajustar a conta de outro usuario e nao cria nada', async () => {
+    const owner = makeUser(app);
+    const intruder = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, owner.userId, proFeatures());
+    const institutionId = await createInstitution(app, owner.token);
+    const account = await prisma.account.create({
+      data: { userId: owner.userId, name: 'Nubank', type: 'checking', institutionId },
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/accounts/${account.id}/adjust-balance`,
+      headers: authHeader(intruder.token),
+      payload: { balance: 999 },
+    });
+
+    expect(res.statusCode).toBe(404);
+    expect(await prisma.transaction.count({ where: { accountId: account.id } })).toBe(0);
+  });
+});

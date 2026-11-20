@@ -47,6 +47,20 @@ export const bulkTransactionSchema = z.object({
   importedFileId: z.string().uuid().optional().nullable().describe('ID do arquivo importado (aplica-se a todas do lote)'),
 });
 
+export const importDuplicatesSchema = z.object({
+  accountId: z.string().uuid().nullable().optional().describe('Conta do arquivo; sem ela, compara so com o que nao tem conta'),
+  items: z
+    .array(
+      z.object({
+        description: z.string().min(1),
+        amount: z.number(),
+        type: z.enum(['income', 'expense']),
+        transactionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      }),
+    )
+    .max(2000),
+});
+
 export const updateTransactionSchema = transactionSchema.partial().extend({
   excludedFromTotals: z.boolean().optional().describe('Fora dos totais: movimento entre contas proprias'),
 });

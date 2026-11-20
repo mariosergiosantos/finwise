@@ -40,7 +40,7 @@ import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInve
 import { useInstitutions } from "@/hooks/useInstitutions";
 import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
-import { parseCurrencyInput } from "@/lib/utils";
+import { parseCurrencyInput, todayLocal } from "@/lib/utils";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
 import { BreakdownDonut } from "@/components/data/BreakdownDonut";
@@ -132,7 +132,7 @@ export default function Investments() {
     accountId: null as string | null,
     amount: '',
     currentValue: '',
-    startDate: new Date().toISOString().split('T')[0],
+    startDate: todayLocal(),
     endDate: '',
     rate: '',
     rateType: 'prefixado' as const,
@@ -156,7 +156,7 @@ export default function Investments() {
       accountId: null,
       amount: '',
       currentValue: '',
-      startDate: new Date().toISOString().split('T')[0],
+      startDate: todayLocal(),
       endDate: '',
       rate: '',
       rateType: 'prefixado',

@@ -40,7 +40,7 @@ import { InstitutionNameSelect } from "@/components/institutions/InstitutionName
 import { useAuth } from "@/hooks/useAuth";
 import { useFinancings, useCreateFinancing, useUpdateFinancing, useDeleteFinancing, useFinancingsSummary, usePayFinancingInstallment, type Financing } from "@/hooks/useFinancings";
 import { useToast } from "@/hooks/use-toast";
-import { parseCurrencyInput } from "@/lib/utils";
+import { parseCurrencyInput, todayLocal } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { isUpgradeRequiredError } from "@/lib/plan-gate";
@@ -100,7 +100,7 @@ export default function Financings() {
     interestRate: '',
     installmentsTotal: '',
     installmentsPaid: '0',
-    startDate: new Date().toISOString().split('T')[0],
+    startDate: todayLocal(),
     endDate: '',
     status: 'active' as const,
     description: '',
@@ -125,7 +125,7 @@ export default function Financings() {
       interestRate: '',
       installmentsTotal: '',
       installmentsPaid: '0',
-      startDate: new Date().toISOString().split('T')[0],
+      startDate: todayLocal(),
       endDate: '',
       status: 'active',
       description: '',

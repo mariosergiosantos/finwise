@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/pagination";
 import { ArrowLeftRight, Download, Plus, Repeat, Search, Sparkles } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
-import { formatDate, parseCurrencyInput } from "@/lib/utils";
+import { formatDate, parseCurrencyInput, todayLocal } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { chartTheme } from "@/lib/chart-theme";
@@ -284,7 +284,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const [type, setType] = useState<'income' | 'expense'>('expense');
   const [category, setCategory] = useState('');
   const [subCategory, setSubCategory] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayLocal());
   const [accountId, setAccountId] = useState('');
   // "Não repete" (transação única), "Todo mês" (fixo, sem fim) ou "Parcelado" (N parcelas mensais).
   const [repeat, setRepeat] = useState<'none' | 'monthly' | 'installments'>('none');

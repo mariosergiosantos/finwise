@@ -9,14 +9,14 @@ import { accountOptionLabel, useOwnAccounts } from "@/hooks/useAccounts";
 import { useCreateTransfer } from "@/hooks/useTransactions";
 import { useToast } from "@/hooks/use-toast";
 import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
-import { parseCurrencyInput } from "@/lib/utils";
+import { parseCurrencyInput, todayLocal } from "@/lib/utils";
 
 interface TransferDialogProps {
   open: boolean;
   onClose: () => void;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = todayLocal;
 
 /**
  * Transferência entre contas próprias (ex.: pagar a fatura do cartão com a conta corrente).

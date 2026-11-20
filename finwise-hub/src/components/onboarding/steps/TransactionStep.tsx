@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { parseCurrencyInput } from "@/lib/utils";
+import { parseCurrencyInput, todayLocal } from "@/lib/utils";
 import { accountOptionLabel, useOwnAccounts } from "@/hooks/useAccounts";
 import { useCreateTransaction } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
@@ -20,7 +20,7 @@ export function TransactionStep({ onDone }: { onDone: () => void }) {
   const [amount, setAmount] = useState("");
   const [type, setType] = useState<"income" | "expense">("expense");
   const [categoryId, setCategoryId] = useState("");
-  const [transactionDate, setTransactionDate] = useState(new Date().toISOString().slice(0, 10));
+  const [transactionDate, setTransactionDate] = useState(todayLocal());
   const [accountId, setAccountId] = useState("");
 
   const rootCategories = categories.filter((category) => !category.parentId);

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
@@ -676,5 +676,79 @@ describe("Transactions: sugestões de transferência", () => {
     vi.mocked(useTransactions).mockReturnValue(q({ data: [{ ...mockTransactions[0], excludedFromTotals: true, exclusionReason: "bill_payment" }], meta: { page: 1, limit: 20, total: 1 } }));
     render(<MemoryRouter><Transactions /></MemoryRouter>);
     expect(screen.getAllByText("Pagamento de fatura").length).toBeGreaterThan(0);
+  });
+});
+
+describe("Transactions page — busca, paginação e limpar filtros", () => {
+  const checking = { id: "chk-1", name: "Conta Itaú", type: "checking", institutionId: "i1" };
+  const lastArg = (index: number) => {
+    const { calls } = vi.mocked(useTransactions).mock;
+    return calls[calls.length - 1]?.[index];
+  };
+  const searchBox = () => screen.getByPlaceholderText("Buscar transações...");
+
+  beforeEach(() => {
+    vi.mocked(useAccounts).mockReturnValue(q([checking]));
+    // 100 transações em páginas de 20: a paginação aparece.
+    vi.mocked(useTransactions).mockReturnValue(q({ data: mockTransactions, meta: { page: 1, limit: 20, total: 100 } }));
+  });
+
+  // Antes, cada tecla disparava duas requisições e a tabela piscava em skeleton.
+  it("não busca a cada tecla: espera o usuário parar de digitar", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    fireEvent.change(searchBox(), { target: { value: "mercado" } });
+
+    expect(lastArg(6)).toBe("");
+    await waitFor(() => expect(lastArg(6)).toBe("mercado"));
+  });
+
+  // Antes, quem estava na página 5 e filtrava via uma lista vazia: a página 5 do filtro novo não existe.
+  it("volta para a página 1 ao digitar uma busca", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await userEvent.click(screen.getByText("2", { selector: "a" }));
+    expect(lastArg(2)).toBe(2);
+
+    fireEvent.change(searchBox(), { target: { value: "x" } });
+
+    expect(lastArg(2)).toBe(1);
+  });
+
+  it("volta para a página 1 ao escolher uma conta", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await userEvent.click(screen.getByText("2", { selector: "a" }));
+    expect(lastArg(2)).toBe(2);
+
+    await userEvent.click(screen.getAllByRole("combobox").find((el) => /Todas contas/.test(el.textContent ?? ""))!);
+    await userEvent.click(await screen.findByRole("option", { name: /Conta Itaú/ }));
+
+    expect(lastArg(2)).toBe(1);
+    expect(lastArg(8)).toBe("chk-1");
+  });
+
+  it("só oferece 'Limpar filtros' quando há filtro ativo", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.queryByRole("button", { name: /limpar filtros/i })).toBeNull();
+
+    fireEvent.change(searchBox(), { target: { value: "x" } });
+
+    expect(await screen.findByRole("button", { name: /limpar filtros/i })).toBeInTheDocument();
+  });
+
+  it("'Limpar filtros' zera busca, conta e volta para a página 1", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    fireEvent.change(searchBox(), { target: { value: "mercado" } });
+    await userEvent.click(screen.getAllByRole("combobox").find((el) => /Todas contas/.test(el.textContent ?? ""))!);
+    await userEvent.click(await screen.findByRole("option", { name: /Conta Itaú/ }));
+    await userEvent.click(screen.getByText("2", { selector: "a" }));
+    await waitFor(() => expect(lastArg(6)).toBe("mercado"));
+
+    await userEvent.click(screen.getByRole("button", { name: /limpar filtros/i }));
+
+    expect(searchBox()).toHaveValue("");
+    expect(lastArg(6)).toBe("");
+    expect(lastArg(8)).toBe("all");
+    expect(lastArg(2)).toBe(1);
+    expect(screen.queryByRole("button", { name: /limpar filtros/i })).toBeNull();
   });
 });

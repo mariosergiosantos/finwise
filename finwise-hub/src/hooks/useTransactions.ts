@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
@@ -146,6 +146,9 @@ export function useTransactions(
       return { ...response, data: response.data.map(normalizeTransaction) };
     },
     enabled: !!user,
+    // Ao mudar filtro ou página, mantém a lista anterior na tela até a nova chegar, em vez de
+    // trocar tudo por skeleton a cada tecla.
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -230,6 +233,7 @@ export function useTransactionsSummary(
       return response;
     },
     enabled: !!user,
+    placeholderData: keepPreviousData,
   });
 }
 

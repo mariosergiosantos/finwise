@@ -24,6 +24,7 @@ import { useInvoiceUpload } from "@/hooks/useInvoiceUpload";
 import { useApplyReconciliation, useReconciliationPreview } from "@/hooks/useReconciliation";
 import { useOwnAccounts } from "@/hooks/useAccounts";
 import { useConsents, useUpdateConsents } from "@/hooks/usePrivacy";
+import { useCheckImportDuplicates } from "@/hooks/useImportDuplicates";
 import { toast } from "sonner";
 
 vi.mock("sonner", () => ({
@@ -56,6 +57,7 @@ vi.mock("@/hooks/useTransactions");
 vi.mock("@/hooks/useInvoiceUpload");
 vi.mock("@/hooks/useReconciliation");
 vi.mock("@/hooks/usePrivacy");
+vi.mock("@/hooks/useImportDuplicates");
 vi.mock("@/hooks/useAuth", () => ({ useAuth: vi.fn() }));
 const flatCategories = vi.hoisted(() => ({ data: [] as unknown[] }));
 vi.mock("@/hooks/useUserCategories", () => ({
@@ -94,6 +96,7 @@ describe("ImportInbox page — smoke tests", () => {
     vi.mocked(needsReview).mockImplementation(realNeedsReview);
     vi.mocked(useConsents).mockReturnValue({ data: { aiProcessing: true } } as never);
     vi.mocked(useUpdateConsents).mockReturnValue({ mutate: vi.fn(), isPending: false } as never);
+    vi.mocked(useCheckImportDuplicates).mockReturnValue({ mutateAsync: vi.fn().mockResolvedValue({ duplicates: [] }), isPending: false } as never);
     vi.mocked(useImportedFiles).mockReturnValue(q([]));
     flatCategories.data = [];
     deleteMutateAsync.mockResolvedValue(undefined);
@@ -403,7 +406,7 @@ describe("ImportInbox page — smoke tests", () => {
       withParsed([confident, doubtful]);
       renderImportInbox();
 
-      const names = screen.getAllByText(/Mercado Certo|Loja Duvidosa/).map((el) => el.textContent);
+      const names = screen.getAllByLabelText(/Descrição da linha/).map((el) => (el as HTMLInputElement).value);
       expect(names).toEqual(["Loja Duvidosa", "Mercado Certo"]);
       expect(screen.getAllByText("Revisar")).toHaveLength(1);
       expect(screen.getByText("IA 30%")).toBeInTheDocument();
@@ -631,6 +634,7 @@ describe("ImportInbox page — consentimento de IA", () => {
     vi.mocked(useOwnAccounts).mockReturnValue(q([]));
     vi.mocked(needsReview).mockImplementation(realNeedsReview);
     vi.mocked(useUpdateConsents).mockReturnValue({ mutate: vi.fn(), isPending: false } as never);
+    vi.mocked(useCheckImportDuplicates).mockReturnValue({ mutateAsync: vi.fn().mockResolvedValue({ duplicates: [] }), isPending: false } as never);
   });
 
   it("com a IA desligada, avisa que a importação vai cair em 'Outros' e oferece ativar", () => {
@@ -645,5 +649,159 @@ describe("ImportInbox page — consentimento de IA", () => {
     renderImportInbox();
 
     expect(screen.queryByRole("region", { name: /consentimento de ia/i })).toBeNull();
+  });
+});
+
+
+describe("ImportInbox page — revisão editável e duplicatas", () => {
+  const createFile = vi.fn();
+  const bulk = vi.fn();
+  const checkDuplicates = vi.fn();
+  const base = {
+    date: "2026-11-03", type: "expense" as const,
+    categoryId: "a1000000-0000-4000-8000-000000000001", subCategoryId: "b1000000-0000-4000-8000-000000000002",
+    category: "Alimentacao", subCategory: "Supermercado", status: "review" as const, confidence: 0.95, categorySource: "ai" as const,
+  };
+  const rows = [
+    { ...base, description: "Padaria Central", amount: 12.5 },
+    { ...base, description: "Mercado Bom", amount: 80, date: "2026-11-04" },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    createFile.mockResolvedValue({ id: "import-20" });
+    bulk.mockResolvedValue({ count: 2 });
+    checkDuplicates.mockResolvedValue({ duplicates: [false, false] });
+    vi.mocked(useAuth).mockReturnValue({ user: null } as any);
+    vi.mocked(useImportedFiles).mockReturnValue(q([]));
+    vi.mocked(useDeleteImportedFile).mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
+    vi.mocked(useBulkCreateTransactions).mockReturnValue({ mutate: vi.fn(), mutateAsync: bulk, isPending: false } as any);
+    vi.mocked(useCreateImportedFile).mockReturnValue({ mutate: vi.fn(), mutateAsync: createFile, isPending: false } as any);
+    vi.mocked(useInvoiceUpload).mockReturnValue({ upload: vi.fn(), isUploading: false, parsedTransactions: rows, fileName: "f.csv", error: null, reset: vi.fn() });
+    vi.mocked(useReconciliationPreview).mockReturnValue({ mutate: vi.fn(), reset: vi.fn(), data: undefined, error: null, isPending: false } as any);
+    vi.mocked(useApplyReconciliation).mockReturnValue({ mutate: vi.fn(), reset: vi.fn(), data: undefined, error: null, isPending: false } as any);
+    vi.mocked(useOwnAccounts).mockReturnValue(q([]));
+    vi.mocked(needsReview).mockImplementation(realNeedsReview);
+    vi.mocked(useConsents).mockReturnValue({ data: { aiProcessing: true } } as never);
+    vi.mocked(useUpdateConsents).mockReturnValue({ mutate: vi.fn(), isPending: false } as never);
+    vi.mocked(useCheckImportDuplicates).mockReturnValue({ mutateAsync: checkDuplicates, isPending: false } as never);
+    flatCategories.data = [];
+  });
+
+  const save = async (count: number) => {
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp("Salvar " + count) }));
+    await waitFor(() => expect(bulk).toHaveBeenCalled());
+    return bulk.mock.calls[0][0].transactions as Array<Record<string, unknown>>;
+  };
+
+  describe("editar as linhas antes de salvar", () => {
+    // Antes só dava para trocar a categoria: um valor ou uma descrição lidos errados da fatura iam para o banco como vieram.
+    it("corrige a descrição", async () => {
+      renderImportInbox();
+
+      fireEvent.change(await screen.findByLabelText("Descrição da linha 1"), { target: { value: "Padaria do Zé" } });
+
+      expect((await save(2))[0]).toMatchObject({ description: "Padaria do Zé" });
+    });
+
+    it("corrige o valor, aceitando o formato brasileiro", async () => {
+      renderImportInbox();
+
+      fireEvent.change(await screen.findByLabelText("Valor da linha 2"), { target: { value: "1.250,50" } });
+
+      expect((await save(2))[1]).toMatchObject({ amount: 1250.5 });
+    });
+
+    it("corrige a data", async () => {
+      renderImportInbox();
+
+      fireEvent.change(await screen.findByLabelText("Data da linha 1"), { target: { value: "05/11/2026" } });
+
+      expect((await save(2))[0]).toMatchObject({ transactionDate: "2026-11-05" });
+    });
+
+    it("troca o tipo (despesa vira receita) e o total da fatura acompanha", async () => {
+      renderImportInbox();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Tipo da linha 1: Despesa" }));
+
+      expect(screen.getByRole("button", { name: "Tipo da linha 1: Receita" })).toBeInTheDocument();
+      // 80,00 de despesa menos 12,50 de crédito
+      expect(screen.getByText(/total .*67,50/)).toBeInTheDocument();
+      expect((await save(2))[0]).toMatchObject({ type: "income" });
+    });
+
+    it("não salva com um valor que não é número e diz em qual linha", async () => {
+      renderImportInbox();
+      fireEvent.change(await screen.findByLabelText("Valor da linha 2"), { target: { value: "abc" } });
+
+      fireEvent.click(screen.getByRole("button", { name: /Salvar 2/ }));
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Erro ao salvar transações", { description: 'Valor inválido na linha "Mercado Bom".' }));
+      expect(bulk).not.toHaveBeenCalled();
+    });
+
+    it("remove uma linha: ela não é salva e o contador acompanha", async () => {
+      renderImportInbox();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Remover linha 1" }));
+
+      expect(screen.queryByLabelText("Descrição da linha 1")).toBeNull();
+      const sent = await save(1);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ description: "Mercado Bom" });
+    });
+  });
+
+  describe("linhas que já existem", () => {
+    it("pergunta ao servidor, com a conta e as linhas do arquivo", async () => {
+      vi.mocked(useOwnAccounts).mockReturnValue(q([{ id: "acc-1", userId: "u1", name: "Nubank", type: "checking", institutionName: null, color: null, initialBalance: 0, archivedAt: null, createdAt: "", updatedAt: "" }]));
+      renderImportInbox();
+
+      await waitFor(() => expect(checkDuplicates).toHaveBeenCalled());
+      expect(checkDuplicates.mock.calls[0][0]).toEqual({
+        accountId: null,
+        items: [
+          { description: "Padaria Central", amount: 12.5, type: "expense", transactionDate: "2026-11-03" },
+          { description: "Mercado Bom", amount: 80, type: "expense", transactionDate: "2026-11-04" },
+        ],
+      });
+    });
+
+    // Antes: importar o mesmo arquivo duas vezes duplicava tudo.
+    it("marca as que já existem, avisa quantas e deixa de fora por padrão", async () => {
+      checkDuplicates.mockResolvedValue({ duplicates: [true, false] });
+      renderImportInbox();
+
+      const note = await screen.findByRole("note", { name: /linhas que já existem/i });
+      expect(note).toHaveTextContent(/1 linha já existe/i);
+      expect(screen.getByText("Já existe")).toBeInTheDocument();
+      const sent = await save(1);
+      expect(sent.map((t) => t.description)).toEqual(["Mercado Bom"]);
+    });
+
+    it("deixa importar mesmo assim", async () => {
+      checkDuplicates.mockResolvedValue({ duplicates: [true, true] });
+      renderImportInbox();
+
+      fireEvent.click(await screen.findByRole("switch", { name: /importar mesmo assim/i }));
+
+      expect(await save(2)).toHaveLength(2);
+    });
+
+    it("sem duplicatas, não mostra aviso", async () => {
+      renderImportInbox();
+
+      await screen.findByRole("button", { name: /Salvar 2/ });
+      expect(screen.queryByRole("note", { name: /linhas que já existem/i })).toBeNull();
+    });
+
+    it("se a checagem falhar, segue sem marcar nada (não trava a importação)", async () => {
+      checkDuplicates.mockRejectedValue(new Error("fora do ar"));
+      renderImportInbox();
+
+      expect(await save(2)).toHaveLength(2);
+      expect(screen.queryByText("Já existe")).toBeNull();
+    });
   });
 });

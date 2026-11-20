@@ -6,15 +6,18 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Progress } from "@/components/ui/progress";
 import { AiConsentNotice } from "@/components/AiConsentNotice";
 import { Switch } from "@/components/ui/switch";
+import { Input } from "@/components/ui/input";
+import { DateInput } from "@/components/ui/date-input";
+import { useCheckImportDuplicates } from "@/hooks/useImportDuplicates";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   Upload, FileText, Check,
   AlertCircle, RotateCcw, Brain, FileUp, X, CheckCircle2, Trash2, ShieldCheck
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { formatDate } from "@/lib/utils";
+import { parseCurrencyInput } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
-import { useState, useEffect, useCallback, useRef, type DragEvent, type ChangeEvent } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, type DragEvent, type ChangeEvent } from "react";
 import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { accountOptionLabel, useOwnAccounts } from "@/hooks/useAccounts";
@@ -55,6 +58,34 @@ function referenceYears(now = new Date()): number[] {
   return [year - 2, year - 1, year];
 }
 
+/** Correção feita pela pessoa numa linha da revisão; o valor fica como texto até salvar. */
+interface RowEdit {
+  description?: string;
+  amount?: string;
+  date?: string;
+  type?: 'income' | 'expense';
+}
+
+const hasInvalidAmount = (edit?: RowEdit) => {
+  if (edit?.amount === undefined) return false;
+  const parsed = parseCurrencyInput(edit.amount);
+  return !Number.isFinite(parsed) || parsed <= 0;
+};
+
+function applyEdit(tx: ReviewItem, edit?: RowEdit): ReviewItem {
+  if (!edit) return tx;
+  const parsed = edit.amount !== undefined ? parseCurrencyInput(edit.amount) : undefined;
+  return {
+    ...tx,
+    description: edit.description ?? tx.description,
+    date: edit.date ?? tx.date,
+    type: edit.type ?? tx.type,
+    amount: parsed !== undefined && Number.isFinite(parsed) && parsed > 0 ? parsed : tx.amount,
+  };
+}
+
+const rowNumber = (tx: ReviewItem) => Number(tx.id.replace('imp-', '')) + 1;
+
 const isPayment = (tx: ReviewItem) => {
   const desc = tx.description.toLowerCase();
   return desc.includes('pagamento') || desc.includes('pagto') || tx.category === 'Pagamento';
@@ -78,6 +109,7 @@ export default function ImportInbox() {
   const { data: accounts = [] } = useOwnAccounts();
   const deleteFile = useDeleteImportedFile();
   const { upload, isUploading, parsedTransactions, fileName, error, reset: resetUpload } = useInvoiceUpload();
+  const checkDuplicates = useCheckImportDuplicates();
 
   // "Conciliar" compara a fatura em arquivo com o que já está no app (sem importar nada).
   const [mode, setMode] = useState<'import' | 'reconcile'>('import');
@@ -93,6 +125,11 @@ export default function ImportInbox() {
   const [savedCount, setSavedCount] = useState(0);
   // Linha de pagamento (de fatura) não é gasto: fica de fora, a menos que a pessoa peça para incluir.
   const [includePayments, setIncludePayments] = useState(false);
+  // Correções feitas na revisão (descrição, valor, data, tipo), linhas removidas e as que já existem.
+  const [edits, setEdits] = useState<Record<string, RowEdit>>({});
+  const [removedIds, setRemovedIds] = useState<Set<string>>(new Set());
+  const [duplicateIds, setDuplicateIds] = useState<Set<string>>(new Set());
+  const [includeDuplicates, setIncludeDuplicates] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -102,6 +139,19 @@ export default function ImportInbox() {
       const sorted = [...parsedTransactions].sort((a, b) => Number(isUncertain(b)) - Number(isUncertain(a)));
       const items: ReviewItem[] = sorted.map((tx, i) => ({ ...tx, id: `imp-${i}` }));
       setReviewing(items);
+      setEdits({});
+      setRemovedIds(new Set());
+      setDuplicateIds(new Set());
+      setIncludeDuplicates(false);
+      // O que o arquivo traz e a pessoa já lançou: marcado, não apagado. Se a checagem falhar, a
+      // importação segue sem marcas (não trava).
+      checkDuplicates
+        .mutateAsync({
+          accountId: selectedAccountId || null,
+          items: items.map(tx => ({ description: tx.description, amount: tx.amount, type: tx.type as 'income' | 'expense', transactionDate: tx.date })),
+        })
+        .then(({ duplicates }) => setDuplicateIds(new Set(items.filter((_, i) => duplicates[i]).map(tx => tx.id))))
+        .catch(() => undefined);
       const cats: Record<string, string> = {};
       const subCats: Record<string, string> = {};
       items.forEach(tx => {
@@ -113,6 +163,18 @@ export default function ImportInbox() {
       setUploadProgress(100);
     }
   }, [parsedTransactions]);
+
+  const patchEdit = (id: string, patch: RowEdit) => setEdits(prev => ({ ...prev, [id]: { ...prev[id], ...patch } }));
+
+  // As linhas como a pessoa as deixou: sem as removidas e com as correções aplicadas. Todo o resto
+  // (total, contadores, o que é salvo) parte daqui, não do que veio do arquivo.
+  const rows = useMemo(
+    () => reviewing.filter(tx => !removedIds.has(tx.id)).map(tx => applyEdit(tx, edits[tx.id])),
+    [reviewing, removedIds, edits],
+  );
+  const includedRows = rows.filter(tx => (includePayments || !isPayment(tx)) && (includeDuplicates || !duplicateIds.has(tx.id)));
+  const paymentCount = rows.filter(isPayment).length;
+  const duplicateCount = rows.filter(tx => duplicateIds.has(tx.id)).length;
 
   const handleFile = useCallback(async (file: File) => {
     const allowedTypes = ['application/pdf', 'text/csv', 'application/csv', 'text/plain'];
@@ -152,8 +214,12 @@ export default function ImportInbox() {
     let importedFileId: string | null = null;
     try {
       // Total da fatura: exclui "Pagamento de Fatura" e subtrai os estornos (no estado todo valor é positivo).
-      const validTxs = reviewing.filter(tx => includePayments || !isPayment(tx));
-      const totalAmount = invoiceTotal(reviewing);
+      const validTxs = includedRows;
+      const totalAmount = invoiceTotal(rows);
+      // Um valor editado que não é número não pode seguir como o valor original, em silêncio.
+      for (const tx of validTxs) {
+        if (hasInvalidAmount(edits[tx.id])) throw new Error(`Valor inválido na linha "${tx.description}".`);
+      }
 
       const billingMonth = String(parseInt(refMonth) + 1).padStart(2, '0');
       const billingDate = `${refYear}-${billingMonth}-01`;
@@ -232,6 +298,10 @@ export default function ImportInbox() {
     setSaved(false);
     setSavedCount(0);
     setIncludePayments(false);
+    setEdits({});
+    setRemovedIds(new Set());
+    setDuplicateIds(new Set());
+    setIncludeDuplicates(false);
     setUploadProgress(0);
   };
 
@@ -577,7 +647,7 @@ export default function ImportInbox() {
                   <div>
                     <CardTitle>Revisão de transações</CardTitle>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {reviewing.length} transações identificadas · total {formatCurrency(invoiceTotal(reviewing))} — confirme ou ajuste a categoria
+                      {rows.length} transações identificadas · total {formatCurrency(invoiceTotal(rows))} — confirme ou corrija o que precisar
                     </p>
                   </div>
                 </div>
@@ -593,18 +663,18 @@ export default function ImportInbox() {
                     id="btn-save-all-transactions"
                   >
                     <Check className="h-3.5 w-3.5" />
-                    {bulkCreate.isPending ? 'Salvando...' : `Salvar ${reviewing.filter(tx => includePayments || !isPayment(tx)).length}`}
+                    {bulkCreate.isPending ? 'Salvando...' : `Salvar ${includedRows.length}`}
                   </Button>
                 </div>
               </div>
             </CardHeader>
 
             <CardContent className="p-0">
-              {reviewing.some(isPayment) && (
+              {paymentCount > 0 && (
                 <div role="note" aria-label="Linhas de pagamento" className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/40 px-4 py-3 text-sm">
                   <p className="text-muted-foreground">
                     {(() => {
-                      const n = reviewing.filter(isPayment).length;
+                      const n = paymentCount;
                       const what = n === 1 ? '1 linha de pagamento' : `${n} linhas de pagamento`;
                       return includePayments
                         ? `${what} será importada junto.`.replace('será', n === 1 ? 'será' : 'serão')
@@ -618,17 +688,39 @@ export default function ImportInbox() {
                   </div>
                 </div>
               )}
+              {duplicateCount > 0 && (
+                <div role="note" aria-label="Linhas que já existem" className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/40 px-4 py-3 text-sm">
+                  <p className="text-muted-foreground">
+                    {duplicateCount === 1 ? '1 linha já existe' : `${duplicateCount} linhas já existem`} nas suas transações
+                    {includeDuplicates ? ' e será importada de novo.' : ' e fica de fora, para não duplicar.'}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Switch id="include-duplicates" checked={includeDuplicates} onCheckedChange={setIncludeDuplicates} />
+                    <Label htmlFor="include-duplicates" className="text-sm">Importar mesmo assim</Label>
+                  </div>
+                </div>
+              )}
               <div className="divide-y">
-                {reviewing.map((tx) => (
+                {rows.map((tx) => (
                   <div
                     key={tx.id}
                     className="flex items-center gap-4 px-4 py-3 hover:bg-muted/40 transition-colors group"
                   >
-                    {/* Description + Date */}
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-foreground truncate">{tx.description}</p>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <p className="text-xs text-muted-foreground">{formatDate(tx.date)}</p>
+                    {/* Description + Date (editáveis) */}
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <Input
+                        aria-label={`Descrição da linha ${rowNumber(tx)}`}
+                        className="h-7 text-sm font-medium"
+                        value={tx.description}
+                        onChange={e => patchEdit(tx.id, { description: e.target.value })}
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <DateInput
+                          aria-label={`Data da linha ${rowNumber(tx)}`}
+                          className="h-6 w-28 px-2 text-xs"
+                          value={tx.date}
+                          onChange={e => patchEdit(tx.id, { date: e.target.value })}
+                        />
                         {tx.categorySource === 'rule' ? (
                           <Badge variant="outline" className="text-[10px] h-4 px-1.5 border-positive/40 text-positive">
                             Você já categorizou assim
@@ -649,6 +741,9 @@ export default function ImportInbox() {
                         )}
                         {isPayment(tx) && !includePayments && (
                           <Badge variant="outline" className="text-[10px] h-4 px-1.5">Fica de fora</Badge>
+                        )}
+                        {duplicateIds.has(tx.id) && !includeDuplicates && (
+                          <Badge variant="outline" className="text-[10px] h-4 px-1.5">Já existe</Badge>
                         )}
                       </div>
                     </div>
@@ -697,11 +792,36 @@ export default function ImportInbox() {
                       </Select>
                     </div>
 
-                    {/* Amount */}
-                    <span className={`num text-sm font-medium w-28 text-right shrink-0 ${tx.type === 'income' ? 'text-positive' : 'text-foreground'
-                      }`}>
-                      {tx.type === 'income' ? '+' : '−'}{formatCurrency(tx.amount)}
-                    </span>
+                    {/* Valor, tipo e remover */}
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className={`h-7 w-20 px-2 text-xs ${tx.type === 'income' ? 'text-positive' : 'text-foreground'}`}
+                        aria-label={`Tipo da linha ${rowNumber(tx)}: ${tx.type === 'income' ? 'Receita' : 'Despesa'}`}
+                        onClick={() => patchEdit(tx.id, { type: tx.type === 'income' ? 'expense' : 'income' })}
+                      >
+                        {tx.type === 'income' ? 'Receita' : 'Despesa'}
+                      </Button>
+                      <Input
+                        aria-label={`Valor da linha ${rowNumber(tx)}`}
+                        inputMode="decimal"
+                        className={`num h-7 w-24 text-right text-sm ${hasInvalidAmount(edits[tx.id]) ? 'border-negative' : ''}`}
+                        value={edits[tx.id]?.amount ?? String(tx.amount).replace('.', ',')}
+                        onChange={e => patchEdit(tx.id, { amount: e.target.value })}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 text-muted-foreground hover:text-negative"
+                        aria-label={`Remover linha ${rowNumber(tx)}`}
+                        onClick={() => setRemovedIds(prev => new Set(prev).add(tx.id))}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>

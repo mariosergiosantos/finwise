@@ -1,7 +1,9 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
 import { invoiceService } from '../invoices/invoice.service';
-import { bulkTransactionSchema, listTransactionsSchema, statsQuerySchema, transferSchema } from './transaction.schema';
+import { bulkTransactionSchema, importDuplicatesSchema, listTransactionsSchema, statsQuerySchema, transferSchema } from './transaction.schema';
+import { findImportDuplicates } from './import-duplicates';
+import { assertAccountsOwnedBy } from '../../lib/account-ownership';
 import { buildTransactionsCsv } from './transaction-csv';
 import { transactionService } from './transaction.service';
 import { transferService } from './transfer.service';
@@ -95,6 +97,16 @@ export class TransactionController {
       });
     }
     return reply.status(201).send(result);
+  }
+
+  /** Quais linhas de um arquivo a pessoa ja tem lancadas (por conta, dia, valor, tipo e descricao). */
+  static async importDuplicates(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const { accountId, items } = importDuplicatesSchema.parse(request.body);
+
+    if (accountId) await assertAccountsOwnedBy(userId, [accountId]);
+
+    return reply.send({ duplicates: await findImportDuplicates(userId, accountId ?? null, items) });
   }
 
   static async bulk(request: FastifyRequest, reply: FastifyReply) {

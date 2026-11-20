@@ -6,7 +6,7 @@ import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { checkFeature } from '../../middlewares/check-feature';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { TransactionController } from './transaction.controller';
-import { bulkTransactionSchema, listTransactionsSchema, statsQuerySchema, transactionSchema, transferSchema, updateTransactionSchema } from './transaction.schema';
+import { bulkTransactionSchema, importDuplicatesSchema, listTransactionsSchema, statsQuerySchema, transactionSchema, transferSchema, updateTransactionSchema } from './transaction.schema';
 
 export async function transactionRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
@@ -89,6 +89,16 @@ export async function transactionRoutes(app: FastifyInstance) {
       body: transactionSchema,
     },
   }, TransactionController.create);
+
+  typedApp.post('/duplicates', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Quais linhas de um arquivo ja existem',
+      description: 'Compara cada linha com as transacoes da conta (dia, valor, tipo e descricao normalizada) e devolve um booleano por linha.',
+      security: [{ bearerAuth: [] }],
+      body: importDuplicatesSchema,
+    },
+  }, TransactionController.importDuplicates);
 
   typedApp.post('/bulk', {
     schema: {

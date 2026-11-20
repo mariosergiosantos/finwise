@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Stat } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormDialog } from "@/components/ui/form-dialog";
@@ -110,7 +111,7 @@ function getStatusColor(goal: Goal) {
 
 export default function Goals() {
   const formatCurrency = useFormatCurrency();
-  const { data: goals, isLoading } = useGoals();
+  const { data: goals, isLoading, isError: goalsError, refetch: refetchGoals } = useGoals();
   const { data: summary, isLoading: summaryLoading } = useGoalsSummary();
   const { data: accounts = [] } = useOwnAccounts();
   const { data: categories = [] } = useFlatCategories();
@@ -296,6 +297,8 @@ export default function Goals() {
             Array.from({ length: 3 }).map((_, i) => (
               <Card key={i}><CardContent className="p-5"><Skeleton className="h-32 w-full" /></CardContent></Card>
             ))
+          ) : goalsError ? (
+            <QueryErrorState className="col-span-full" title="Não foi possível carregar as metas" onRetry={() => refetchGoals()} />
           ) : !goals || goals.length === 0 ? (
             <EmptyState
               className="col-span-full"

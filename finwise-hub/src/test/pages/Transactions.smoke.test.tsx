@@ -906,3 +906,28 @@ describe("Transactions page — filtros na URL", () => {
     expect(lastArg(2)).toBe(1);
   });
 });
+
+
+describe("Transactions page — falha ao carregar", () => {
+  // Antes: "Nenhuma transação encontrada" — a mesma tela de quem não tem transação nenhuma.
+  it("mostra o erro com 'Tentar de novo' em vez de 'Nenhuma transação encontrada'", () => {
+    const refetch = vi.fn();
+    vi.mocked(useTransactions).mockReturnValue(({ data: undefined, isLoading: false, isError: true, error: new Error("boom"), refetch } as any));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/não foi possível carregar as transações/i);
+    expect(screen.queryByText("Nenhuma transação encontrada")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /tentar de novo/i }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("no celular também", () => {
+    const refetch = vi.fn();
+    vi.mocked(useIsMobile).mockReturnValue(true);
+    vi.mocked(useTransactions).mockReturnValue(({ data: undefined, isLoading: false, isError: true, error: new Error("boom"), refetch } as any));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/não foi possível carregar as transações/i);
+  });
+});

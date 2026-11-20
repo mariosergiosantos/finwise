@@ -43,6 +43,7 @@ import { useToast } from "@/hooks/use-toast";
 import { parseCurrencyInput, todayLocal } from "@/lib/utils";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { BreakdownDonut } from "@/components/data/BreakdownDonut";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
@@ -91,7 +92,7 @@ export default function Investments() {
   // Filtro novo pode deixar a página atual vazia: sempre recomeça da primeira.
   useEffect(() => { setPage(1); }, [search, institutionFilter, typeFilter, includeRedeemed]);
 
-  const { data: investmentsResponse, isLoading, error: investmentsError } = useInvestments(page, limit, {
+  const { data: investmentsResponse, isLoading, error: investmentsError, refetch: refetchInvestments } = useInvestments(page, limit, {
     search,
     institution: institutionFilter,
     type: typeFilter,
@@ -425,6 +426,8 @@ export default function Investments() {
                   <Skeleton key={i} className="h-24 w-full" />
                 ))}
               </div>
+            ) : investmentsError ? (
+              <QueryErrorState title="Não foi possível carregar os investimentos" onRetry={() => refetchInvestments()} />
             ) : !investments || investments.length === 0 ? (
               hasNarrowingFilter ? (
                 <EmptyState

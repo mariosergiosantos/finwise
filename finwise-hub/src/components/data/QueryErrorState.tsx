@@ -10,6 +10,8 @@ interface QueryErrorStateProps {
   /** A nova tentativa está em andamento: desabilita o botão. */
   retrying?: boolean;
   className?: string;
+  /** Nome acessível do aviso, quando a tela tem mais de um. */
+  ariaLabel?: string;
 }
 
 /**
@@ -22,9 +24,10 @@ export function QueryErrorState({
   onRetry,
   retrying = false,
   className,
+  ariaLabel,
 }: QueryErrorStateProps) {
   return (
-    <div role="alert" className={cn("flex flex-col items-center px-4 py-8 text-center", className)}>
+    <div role="alert" aria-label={ariaLabel} className={cn("flex flex-col items-center px-4 py-8 text-center", className)}>
       <AlertCircle className="h-5 w-5 text-muted-foreground" aria-hidden />
       <p className="mt-2 text-sm font-medium text-foreground">{title}</p>
       {description && <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>}

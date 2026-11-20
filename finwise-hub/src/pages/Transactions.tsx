@@ -4,6 +4,7 @@ import { useDataScope } from "@/hooks/useDataScope";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -544,7 +545,7 @@ export default function Transactions() {
   // A escolha "por fatura" só vale com um cartão de crédito selecionado; sem ele o mês é o da compra.
   const cardSelected = accounts.find(a => a.id === accountFilter)?.type === 'credit_card';
   const monthView: TransactionMonthView = cardSelected ? monthViewChoice : 'purchase';
-  const { data: dbTransactionsResponse, isLoading, isPlaceholderData } = useTransactions(onlyReview ? 'all' : selectedMonth, onlyReview ? 'all' : selectedYear, page, limit, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, onlyReview, monthView);
+  const { data: dbTransactionsResponse, isLoading, isPlaceholderData, isError: listError, refetch: refetchList } = useTransactions(onlyReview ? 'all' : selectedMonth, onlyReview ? 'all' : selectedYear, page, limit, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, onlyReview, monthView);
   const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, monthView);
 
   const loading = isLoading || summaryLoading;
@@ -841,6 +842,8 @@ export default function Transactions() {
                   Array.from({ length: 6 }).map((_, i) => (
                     <li key={i} className="border-b px-4 py-3"><Skeleton className="h-10 w-full" /></li>
                   ))
+                ) : listError ? (
+                  <li><QueryErrorState title="Não foi possível carregar as transações" onRetry={() => refetchList()} /></li>
                 ) : filtered.length === 0 ? (
                   <li><EmptyState title="Nenhuma transação encontrada" description="Ajuste os filtros ou cadastre uma nova transação." /></li>
                 ) : (
@@ -874,6 +877,8 @@ export default function Transactions() {
                           ))}
                         </tr>
                       ))
+                    ) : listError ? (
+                      <tr><td colSpan={6}><QueryErrorState title="Não foi possível carregar as transações" onRetry={() => refetchList()} /></td></tr>
                     ) : filtered.length === 0 ? (
                       <tr><td colSpan={6}><EmptyState title="Nenhuma transação encontrada" description="Ajuste os filtros ou cadastre uma nova transação." /></td></tr>
                     ) : (

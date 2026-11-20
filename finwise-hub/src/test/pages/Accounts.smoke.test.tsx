@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
@@ -272,5 +272,21 @@ describe("Accounts page — cartões de crédito", () => {
 
     expect(screen.getByText("Gasto acumulado")).toBeInTheDocument();
     expect(document.body.innerHTML).toMatch(/350,40/);
+  });
+});
+
+
+describe("Accounts page — falha ao carregar", () => {
+  // Antes a falha aparecia como "Nenhuma conta cadastrada", e a pessoa achava que tinha perdido o que cadastrou.
+  it("mostra o erro com 'Tentar de novo' em vez de 'Nenhuma conta cadastrada'", () => {
+    const refetch = vi.fn();
+    vi.mocked(useAccounts).mockReturnValue(({ data: undefined, isLoading: false, isError: true, error: new Error("boom"), refetch } as any));
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/não foi possível carregar as contas/i);
+    expect(screen.queryByText("Nenhuma conta cadastrada")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /tentar de novo/i }));
+    expect(refetch).toHaveBeenCalled();
   });
 });

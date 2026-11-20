@@ -151,7 +151,7 @@ export default function Dashboard() {
   const { period, setPeriod } = usePeriod();
   const viewingCurrentMonth = isSamePeriod(period, currentPeriod());
   const previous = previousPeriod(period);
-  const { data: dashData, isLoading: dashLoading } = useDashboardData(period);
+  const { data: dashData, isLoading: dashLoading, isError: dashError, refetch: refetchDash } = useDashboardData(period);
   const { data: budgetsData, isLoading: budgetsLoading, isError: budgetsError, refetch: refetchBudgets } = useBudgets(period.month, period.year);
   const { data: spendingData, isError: spendingError, refetch: refetchSpending } = useBudgetSpending(period.month, period.year);
   const budgetsLoadFailed = budgetsError || spendingError;
@@ -163,8 +163,15 @@ export default function Dashboard() {
   const { data: investmentsSummary, isLoading: invLoading, error: invError } = useInvestmentsSummary();
   const { data: financingsData, isLoading: finLoading, error: finError } = useFinancingsSummary();
   const financingsSummary = financingsData as { totalDebt?: number; totalMonthlyPayment?: number } | undefined;
-  const { data: accountsSummary, isLoading: accountsLoading } = useAccountsSummary();
-  const { data: goalsSummary, isLoading: goalsLoading } = useGoalsSummary();
+  const { data: accountsSummary, isLoading: accountsLoading, isError: accountsError, refetch: refetchAccounts } = useAccountsSummary();
+  const { data: goalsSummary, isLoading: goalsLoading, isError: goalsError, refetch: refetchGoals } = useGoalsSummary();
+  // Sem estes dados o painel mostraria R$ 0,00 em tudo, como se a pessoa não tivesse nada.
+  const summaryFailed = dashError || accountsError || goalsError;
+  const retrySummary = () => {
+    if (dashError) refetchDash();
+    if (accountsError) refetchAccounts();
+    if (goalsError) refetchGoals();
+  };
 
   const loading = dashLoading || budgetsLoading || invLoading || finLoading || accountsLoading || goalsLoading;
 
@@ -259,6 +266,16 @@ export default function Dashboard() {
     <AppLayout title="Visão geral" subtitle="Suas finanças em um só lugar">
       <div className="space-y-8">
         <OnboardingChecklist />
+
+        {summaryFailed && (
+          <QueryErrorState
+            ariaLabel="Resumo financeiro"
+            title="Não foi possível carregar o resumo"
+            description="Os valores abaixo podem estar incompletos. Tente de novo."
+            className="rounded-lg border py-5"
+            onRetry={retrySummary}
+          />
+        )}
 
         <section aria-label="Resumo financeiro" className="space-y-6">
           {wealthLocked ? (

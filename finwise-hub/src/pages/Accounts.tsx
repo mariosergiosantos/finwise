@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -76,7 +77,7 @@ export default function Accounts() {
   const [showArchived, setShowArchived] = useState(false);
   // Contas de investimento ficam fora da grade até a pessoa pedir: o que importa nelas é o investido.
   const [showInvestmentAccounts, setShowInvestmentAccounts] = useState(false);
-  const { data: accounts, isLoading } = useAccounts(showArchived);
+  const { data: accounts, isLoading, isError: accountsError, refetch: refetchAccounts } = useAccounts(showArchived);
   const { data: summary, isLoading: summaryLoading } = useAccountsSummary();
   const { data: ownInstitutions = [] } = useInstitutions();
   const createAccount = useCreateAccount();
@@ -360,6 +361,8 @@ export default function Accounts() {
             Array.from({ length: 3 }).map((_, i) => (
               <Card key={i}><CardContent className="p-6"><Skeleton className="h-24 w-full" /></CardContent></Card>
             ))
+          ) : accountsError ? (
+            <QueryErrorState className="col-span-full" title="Não foi possível carregar as contas" onRetry={() => refetchAccounts()} />
           ) : !accounts || accounts.length === 0 ? (
             <EmptyState
               className="col-span-full"

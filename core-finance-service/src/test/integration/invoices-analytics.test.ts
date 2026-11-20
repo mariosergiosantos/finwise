@@ -117,17 +117,36 @@ describe('Jornada: feature-gate de analytics (advanced_analytics)', () => {
 });
 
 describe('Jornada: parse de fatura (billing gate + consentimento auth + ai stub)', () => {
-  it('retorna 402 quando o plano nao tem invoice_parsing', async () => {
+  it('retorna 402 para PDF quando o plano nao tem invoice_parsing', async () => {
     const user = makeUser(app);
     await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures(), 'FREE');
 
+    const boundary = 'integ-boundary-pdf';
     const res = await app.inject({
       method: 'POST',
       url: '/invoices/parse',
-      headers: authHeader(user.token),
+      headers: { ...authHeader(user.token), 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload: multipart(boundary, 'fatura.pdf', '%PDF-1.4', 'application/pdf'),
     });
     expect(res.statusCode).toBe(402);
     expect(res.json()).toMatchObject({ featureKey: 'invoice_parsing' });
+  });
+
+  // E1: o plano Gratuito importa CSV, sem IA. O consentimento de IA (desligado por padrao) nao o barra.
+  it('plano Gratuito importa CSV mesmo sem consentimento de IA (nao responde 402 nem 403)', async () => {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures(), 'FREE');
+    await stubAuthConsent(WIREMOCK_URL, user.userId, false);
+
+    const boundary = 'integ-boundary-free-csv';
+    const res = await app.inject({
+      method: 'POST',
+      url: '/invoices/parse',
+      headers: { ...authHeader(user.token), 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload: multipart(boundary, 'extrato.csv', 'data,descricao,valor\n2026-05-03,POSTO SHELL,-150.00\n', 'text/csv'),
+    });
+
+    expect([200, 422]).toContain(res.statusCode);
   });
 
   it('retorna 403 quando o usuario desativou o processamento por IA (auth consent)', async () => {

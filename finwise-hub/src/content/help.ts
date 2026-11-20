@@ -85,7 +85,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "importar",
         question: "Posso importar o extrato ou a fatura do banco?",
         answer: [
-          "Sim, no plano Pro ou Família: em Importar, envie um arquivo PDF, CSV ou TXT. Revise as transações encontradas antes de confirmar. No plano Gratuito os lançamentos são manuais; você pode testar a importação com o teste grátis do Pro.",
+          "Sim. Em Importar, envie o arquivo e revise as transações encontradas antes de confirmar. No plano Gratuito a importação aceita arquivos CSV e funciona sem IA: os lançamentos entram como Não Classificado e você escolhe a categoria na revisão. Nos planos Pro e Família também aceita PDF e TXT, com categorização por IA.",
         ],
       },
     ],
@@ -116,7 +116,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "limites",
         question: "Quais são os limites do plano Gratuito?",
         answer: [
-          "Até 50 transações por mês, 3 orçamentos, 2 contas e 2 metas. Ao chegar no limite, o app avisa e mostra como ampliar. Os planos Pro e Família liberam importação, insights com IA, investimentos e financiamentos.",
+          "Até 50 transações por mês, 3 orçamentos, 2 contas e 2 metas. Ao chegar no limite, o app avisa e mostra como ampliar. Os planos Pro e Família liberam importação de PDF, categorização por IA, insights com IA, investimentos e financiamentos.",
         ],
       },
       {

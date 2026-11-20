@@ -18,6 +18,8 @@ import { institutionStyleFrom, mapAccount, mapTransaction, toCalendarDate, type 
 import { isConfidentMatch } from '../reconciliation/statement-matcher';
 import { resolvePluggyCategory } from './pluggy-category-map';
 import type { PositionsGateway } from './positions-gateway';
+import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
+import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RESYNC_OVERLAP_DAYS = 7;
@@ -219,6 +221,17 @@ export class OpenFinanceSyncService {
         lastSyncedAt: this.now(),
       },
     });
+
+    await this.detectTransfers(connection.userId);
+  }
+
+  /** Melhor esforco: a deteccao de transferencias nunca derruba o sync. */
+  private async detectTransfers(userId: string): Promise<void> {
+    try {
+      await transferDetectionService.detectForUser(userId, { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true });
+    } catch {
+      console.warn('[OpenFinance] deteccao de transferencias falhou para o usuario', userId);
+    }
   }
 
   async upsertTransactions(account: LocalAccount, transactions: PluggyTransaction[], options: UpsertOptions): Promise<void> {
@@ -270,6 +283,13 @@ export class OpenFinanceSyncService {
     const rows = await prisma.transaction.findMany({
       where: { userId, source: 'open_finance', externalId: { in: pluggyIds } },
     });
+
+    // Linha de um par detectado: a parceira nao pode ficar escondida dos totais para sempre. Remocao pelo banco
+    // nao e decisao do usuario: solta a parceira sem travar a deteccao nem gravar dismissed (nao e unflagPair).
+    // Sem try/catch: se falhar, nada foi gravado e o webhook e reprocessado (a parceira nao fica escondida).
+    if (rows.length > 0) {
+      await transferDetectionService.releasePartners(userId, rows.map((row) => row.id));
+    }
 
     for (const row of rows) {
       if (!row.accountId) continue;
@@ -333,7 +353,8 @@ export class OpenFinanceSyncService {
     const local = await prisma.account.upsert({
       where: { externalId: account.id },
       // Nome e compartilhamento ficam como a pessoa definiu.
-      update: { ...balanceFields, connectionId: connection.id, institutionId },
+      // O titular e dado do banco (nao editavel pela pessoa): atualiza sempre.
+      update: { ...balanceFields, holderName: mapped.holderName, connectionId: connection.id, institutionId },
       create: {
         ...mapped,
         ...balanceFields,
@@ -471,8 +492,8 @@ export class OpenFinanceSyncService {
     known: KnownCategory | null,
     extra: { importedFileId?: null } = {},
   ): Promise<void> {
-    // excludedFromTotals so e definido na criacao: depois disso a palavra e do usuario.
-    const { excludedFromTotals: _excluded, ...fields } = row;
+    // excludedFromTotals e exclusionReason so sao definidos na criacao: depois disso a palavra e do usuario.
+    const { excludedFromTotals: _excluded, exclusionReason: _reason, ...fields } = row;
     const category = !match.categoryId && !match.categoryLockedAt ? known : null;
 
     await prisma.transaction.update({
@@ -589,6 +610,7 @@ export class OpenFinanceSyncService {
     }
 
     await this.upsertTransactions(local, await fetchTransactions(), { firstSync: false });
+    await this.detectTransfers(local.userId);
   }
 
   private async handleDeleted(itemId: string, transactionIds: string[]): Promise<void> {

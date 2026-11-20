@@ -50,6 +50,7 @@ describe('TransferService.create', () => {
       amount: 350.5,
       status: 'confirmed',
       excludedFromTotals: true,
+      exclusionReason: 'own_transfer',
       description: 'Transferência para Cartão Roxo',
     });
     expect(inflow).toMatchObject({

@@ -43,5 +43,5 @@ export const sampleCategories = [
   { id: 'cat-alimentacao', name: 'Alimentação', parent_id: null },
   { id: 'sub-restaurantes', name: 'Restaurantes', parent_id: 'cat-alimentacao' },
   { id: 'cat-outros', name: 'Outros', parent_id: null },
-  { id: 'sub-outros-nc', name: 'Outros/Não Classificado', parent_id: 'cat-outros' },
+  { id: 'sub-outros-nc', name: 'Não Classificado', parent_id: 'cat-outros' },
 ];

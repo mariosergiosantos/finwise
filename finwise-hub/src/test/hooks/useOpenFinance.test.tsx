@@ -207,6 +207,8 @@ describe("atualizar agora", () => {
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["transactions-summary"] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["dashboard"] });
+    // A detecção de transferências roda depois do sync: sugestões novas precisam aparecer.
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["transfer-suggestions"] });
   });
 
   it("nao recarrega sem atualizacao concluida", () => {

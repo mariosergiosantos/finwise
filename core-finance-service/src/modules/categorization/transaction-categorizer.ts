@@ -29,8 +29,8 @@ type Deps = {
   gate: { hasFeatureAccess(userId: string, featureKey: string): Promise<boolean> };
 };
 
-// Com a sub, o importador resolve o par "Outros/Nao Classificado" em vez de rejeitar a linha.
-const FALLBACK_SUBCATEGORY = 'Outros/Não Classificado';
+// Com a sub, o importador resolve o par "Outros/Não Classificado" em vez de rejeitar a linha.
+const FALLBACK_SUBCATEGORY = 'Não Classificado';
 const NOT_CATEGORIZED = (): CategorizeOutput => ({ categoryName: 'Outros', subCategoryName: FALLBACK_SUBCATEGORY, confidence: 0, source: null });
 
 /**

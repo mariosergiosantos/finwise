@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
@@ -272,6 +273,37 @@ describe("useUpdateTransaction", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(vi.mocked(api.put)).toHaveBeenCalledWith("/transactions/1", { description: "Updated" });
+  });
+});
+
+describe("useUpdateTransaction e useDeleteTransaction atualizam as sugestões de transferência", () => {
+  async function clientWithSpy() {
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const keys = () => invalidate.mock.calls.map(([filters]) => (filters as { queryKey: string[] }).queryKey[0]);
+    return { wrapper, keys };
+  }
+
+  it("update invalida transfer-suggestions", async () => {
+    vi.mocked(api.put).mockResolvedValue({ id: "1" });
+    const { wrapper, keys } = await clientWithSpy();
+    const { result } = renderHook(() => useUpdateTransaction(), { wrapper });
+    result.current.mutate({ id: "1", excludedFromTotals: false });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(keys()).toContain("transfer-suggestions");
+  });
+
+  it("delete invalida transfer-suggestions", async () => {
+    vi.mocked(api.delete).mockResolvedValue({});
+    const { wrapper, keys } = await clientWithSpy();
+    const { result } = renderHook(() => useDeleteTransaction(), { wrapper });
+    result.current.mutate("1");
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(keys()).toContain("transfer-suggestions");
   });
 });
 

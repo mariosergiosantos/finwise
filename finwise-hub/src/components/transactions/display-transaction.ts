@@ -1,3 +1,5 @@
+import type { ExclusionReason } from "@/hooks/useTransactions";
+
 export interface DisplayTransaction {
   id: string;
   userId?: string;
@@ -16,6 +18,8 @@ export interface DisplayTransaction {
   status: 'confirmed' | 'pending' | 'review';
   connected: boolean;
   excludedFromTotals: boolean;
+  /** Por que está fora dos totais (`null` quando conta normalmente ou o motivo é desconhecido). */
+  exclusionReason?: ExclusionReason | null;
   /** Uma das duas pontas de uma transferência entre contas. */
   isTransfer: boolean;
   /** Movimento de um aporte em meta (também é uma transferência, com selo e exclusão próprios). */

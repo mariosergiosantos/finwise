@@ -104,7 +104,7 @@ describe('categorize', () => {
     const { categorizer, deps } = build({ access: false });
 
     expect(await categorizer.categorize('u1', [padaria], categories)).toEqual([
-      { categoryName: 'Outros', subCategoryName: 'Outros/Não Classificado', confidence: 0, source: null },
+      { categoryName: 'Outros', subCategoryName: 'Não Classificado', confidence: 0, source: null },
     ]);
     expect(deps.ai.categorize).not.toHaveBeenCalled();
   });
@@ -126,7 +126,7 @@ describe('categorize', () => {
   it('IA que devolve menos itens que o pedido vira Outros com origem ai', async () => {
     const { categorizer } = build({ ai: jest.fn().mockResolvedValue([]) });
     expect(await categorizer.categorize('u1', [padaria], categories)).toEqual([
-      { categoryName: 'Outros', subCategoryName: 'Outros/Não Classificado', confidence: 0, source: 'ai' },
+      { categoryName: 'Outros', subCategoryName: 'Não Classificado', confidence: 0, source: 'ai' },
     ]);
   });
 
@@ -148,13 +148,13 @@ describe('categorize', () => {
 
   it('"Outros" de fallback do ai-service chega sem ids (não é categoria decidida)', async () => {
     const ai = jest.fn().mockResolvedValue([
-      { categoryId: 'cat-outros', subCategoryId: 'so', categoryName: 'Outros', subCategoryName: 'Outros/Não Classificado', confidence: 0, source: 'fallback' },
+      { categoryId: 'cat-outros', subCategoryId: 'so', categoryName: 'Outros', subCategoryName: 'Não Classificado', confidence: 0, source: 'fallback' },
     ]);
     const { categorizer } = build({ ai });
 
     expect((await categorizer.categorize('u1', [padaria], categories))[0]).toEqual({
       categoryId: undefined, subCategoryId: undefined,
-      categoryName: 'Outros', subCategoryName: 'Outros/Não Classificado', confidence: 0, source: 'ai',
+      categoryName: 'Outros', subCategoryName: 'Não Classificado', confidence: 0, source: 'ai',
     });
   });
 

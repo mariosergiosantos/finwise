@@ -3,6 +3,7 @@ import { resolveAccountBalance } from '../../lib/account-balance';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { prisma } from '../../lib/prisma';
 import { PluggyApiError, type PluggyClient } from '../../lib/pluggy.client';
+import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import type { PositionsGateway } from './positions-gateway';
 import {
   countConnections,
@@ -256,6 +257,7 @@ export class OpenFinanceService {
   private async detachLocalData(userId: string, connectionId: string): Promise<void> {
     const accounts = await prisma.account.findMany({ where: { userId, connectionId } });
     const accountIds = accounts.map((account) => account.id);
+    // totals-filter: nao-se-aplica (saldo da conta ao desconectar: todo movimento move o saldo)
     const transactions = await prisma.transaction.findMany({
       where: { userId, status: 'confirmed', accountId: { in: accountIds } },
       select: { accountId: true, type: true, amount: true },
@@ -289,7 +291,13 @@ export class OpenFinanceService {
     const accounts = await prisma.account.findMany({ where: { userId, connectionId }, select: { id: true } });
     const accountIds = accounts.map((account) => account.id);
 
-    await prisma.transaction.deleteMany({ where: { userId, accountId: { in: accountIds } } });
+    // Par detectado com uma ponta numa conta de fora da conexao: a parceira volta aos totais (sem lock),
+    // no mesmo $transaction do deleteMany, que nao passa pelo unflagPair.
+    await prisma.$transaction(async (tx) => {
+      const doomed = await tx.transaction.findMany({ where: { userId, accountId: { in: accountIds } }, select: { id: true } });
+      await transferDetectionService.releasePartners(userId, doomed.map((row) => row.id), tx);
+      await tx.transaction.deleteMany({ where: { userId, accountId: { in: accountIds } } });
+    });
     await prisma.account.deleteMany({ where: { userId, id: { in: accountIds } } });
     await this.deps.positions.deletePositions(userId, connectionId);
   }

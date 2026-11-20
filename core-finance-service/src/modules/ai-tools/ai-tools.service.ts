@@ -207,6 +207,7 @@ export class AiToolsService {
           : [{ transactionDate: 'desc' }, { createdAt: 'desc' }];
 
     const [rows, grouped] = await Promise.all([
+      // totals-filter: nao-se-aplica (listagem: o where vem de buildWhere, que ja aplica COUNTED_IN_TOTALS)
       prisma.transaction.findMany({
         where,
         orderBy,
@@ -224,6 +225,7 @@ export class AiToolsService {
           account: { select: { name: true } },
         },
       }),
+      // totals-filter: nao-se-aplica (o where vem de buildWhere, que ja aplica COUNTED_IN_TOTALS)
       prisma.transaction.groupBy({ by: ['type'], where, _sum: { amount: true }, _count: { _all: true } }),
     ]);
 
@@ -276,6 +278,7 @@ export class AiToolsService {
   }
 
   private async fetchAggregateRows(where: Prisma.TransactionWhereInput) {
+    // totals-filter: nao-se-aplica (o where vem de buildWhere, que ja aplica COUNTED_IN_TOTALS)
     const rows = (await prisma.transaction.findMany({
       where,
       take: MAX_AGGREGATE_ROWS + 1,

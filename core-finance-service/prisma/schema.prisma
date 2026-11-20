@@ -30,6 +30,31 @@ enum TransactionStatus {
   @@map("transaction_status")
 }
 
+enum ExclusionReason {
+  bill_payment
+  own_transfer
+  investment
+  goal_contribution
+  manual
+
+  @@map("exclusion_reason")
+}
+
+enum TransferSuggestionKind {
+  pair
+  self_pix
+
+  @@map("transfer_suggestion_kind")
+}
+
+enum TransferSuggestionStatus {
+  pending
+  accepted
+  dismissed
+
+  @@map("transfer_suggestion_status")
+}
+
 // Quem definiu a categoria da transacao. Base da fila "A revisar" e do aprendizado:
 // user = escolha explicita; rule = regra aprendida do usuario; provider = categoria do banco
 // (Pluggy); ai = sugestao da IA (pode precisar de revisao).
@@ -285,6 +310,8 @@ model Account {
   initialBalance  Decimal     @default(0) @db.Decimal(12, 2) @map("initial_balance")
   // Visao familiar: transacoes desta conta ficam visiveis (somente leitura) para o grupo.
   sharedWithFamily Boolean    @default(false) @map("shared_with_family")
+  // Titular da conta (nome do dono informado pelo banco): base da deteccao de Pix para si mesmo.
+  holderName      String?     @db.VarChar(120) @map("holder_name")
   archivedAt      DateTime?   @map("archived_at")
   source          DataSource  @default(manual)
   externalId      String?     @unique @map("external_id")
@@ -353,6 +380,12 @@ model Transaction {
   // Aporte em meta que moveu dinheiro de uma conta: as transacoes geradas apontam para ele.
   // SetNull: excluir a meta nao apaga o movimento de conta que de fato aconteceu.
   goalContributionId String?        @db.Uuid @map("goal_contribution_id")
+  // Por que a transacao esta fora dos totais (null = nao esta, ou legado sem motivo).
+  exclusionReason    ExclusionReason? @map("exclusion_reason")
+  // Outra ponta de uma transferencia detectada entre contas proprias. Sem FK: e so referencia.
+  pairedTransactionId String?       @db.Uuid @map("paired_transaction_id")
+  // Quando o usuario desfaz ou recusa uma deteccao: a transacao nunca mais e candidata (a palavra dele vale por transacao).
+  detectionLockedAt   DateTime?     @map("detection_locked_at")
 
   // Ocorrencia gerada por um lancamento fixo ou parcelado. A regra apagada nao leva as
   // transacoes ja geradas (SetNull); o par (regra, data) e unico: gerar duas vezes e impossivel.
@@ -652,4 +685,26 @@ model Financing {
   @@index([connectionId])
   @@index([userId, institutionId])
   @@map("financings")
+}
+
+// Sugestao de transferencia entre contas proprias aguardando confirmacao do usuario.
+// pair: saida + entrada; self_pix: so a saida (incomeId nulo, unico por expenseId via indice parcial no SQL).
+// ATENCAO: o indice parcial unico "transfer_suggestions_expense_self_pix_key" (expense_id WHERE income_id IS NULL)
+// e criado no SQL da migration 20261119120000_add_transfer_detection e NAO e representavel aqui. Por isso o
+// `prisma migrate dev` vai querer dropa-lo: apague a linha DROP INDEX "transfer_suggestions_expense_self_pix_key"
+// de toda migration gerada (o `migrate deploy` nao e afetado).
+model TransferSuggestion {
+  id         String                   @id @default(uuid()) @db.Uuid
+  userId     String                   @db.Uuid @map("user_id")
+  kind       TransferSuggestionKind
+  status     TransferSuggestionStatus @default(pending)
+  expenseId  String                   @db.Uuid @map("expense_id")
+  incomeId   String?                  @db.Uuid @map("income_id")
+  reason     ExclusionReason
+  createdAt  DateTime                 @default(now()) @map("created_at")
+  resolvedAt DateTime?                @map("resolved_at")
+
+  @@unique([expenseId, incomeId])
+  @@index([userId, status])
+  @@map("transfer_suggestions")
 }

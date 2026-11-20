@@ -14,7 +14,7 @@
     "test:coverage": "jest --coverage --forceExit",
     "test:integration": "bash scripts/test-integration-podman.sh",
     "test:integration:ci": "jest --config jest.integration.config.js --runInBand",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
   },
   "dependencies": {
     "@fastify/cors": "^11.3.1",

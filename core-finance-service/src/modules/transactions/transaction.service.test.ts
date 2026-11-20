@@ -71,7 +71,13 @@ jest.mock('../categorization/categorization-rule.service', () => ({
   categorizationRuleService: { countSimilar: jest.fn(), applyToSimilar: jest.fn() },
 }));
 
+jest.mock('../transfer-detection/transfer-detection.service', () => ({
+  transferDetectionService: { unflagPair: jest.fn(), detectForUser: jest.fn() },
+}));
+
 import { prisma } from '../../lib/prisma';
+import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
+import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { FileParser } from '../../lib/file-parser';
 import { aiServiceClient } from '../../lib/ai-service.client';
@@ -88,9 +94,12 @@ const learnMany = transactionCategorizer.learnMany as jest.Mock;
 const countSimilar = categorizationRuleService.countSimilar as jest.Mock;
 const applyToSimilar = categorizationRuleService.applyToSimilar as jest.Mock;
 
+const unflagPair = transferDetectionService.unflagPair as jest.Mock;
+const detectForUser = transferDetectionService.detectForUser as jest.Mock;
+
 const CATEGORIES = [
   { id: 'cat-outros', name: 'Outros', parent_id: null },
-  { id: 'sub-naoclass', name: 'Outros/Não Classificado', parent_id: 'cat-outros' },
+  { id: 'sub-naoclass', name: 'Não Classificado', parent_id: 'cat-outros' },
   { id: 'cat-alim', name: 'Alimentação', parent_id: null },
   { id: 'sub-mercado', name: 'Mercado', parent_id: 'cat-alim' },
 ];
@@ -105,6 +114,8 @@ beforeEach(() => {
   jest.resetAllMocks();
   mockFindAll.mockResolvedValue(CATEGORIES);
   mockFindAllForCategorization.mockResolvedValue(CATEGORIES);
+  unflagPair.mockResolvedValue(undefined);
+  detectForUser.mockResolvedValue({});
 });
 
 describe('TransactionService.exportRows', () => {
@@ -458,6 +469,14 @@ describe('TransactionService.create', () => {
     expect(createArgs()).toMatchObject({ categoryId: 'cat-outros', subCategoryId: 'sub-naoclass' });
   });
 
+  it('o fallback aceita o nome antigo "Outros/Não Classificado" em banco sem a migration de revisão', async () => {
+    getFeatureLimit.mockResolvedValue(null);
+    mockFindAll.mockResolvedValue(CATEGORIES.map((c) => (c.id === 'sub-naoclass' ? { ...c, name: 'Outros/Não Classificado' } : c)));
+    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1', amount: '50', transactionDate: new Date() });
+    await service.create('user-1', { ...body, category: 'Inexistente' } as any);
+    expect(createArgs()).toMatchObject({ categoryId: 'cat-outros', subCategoryId: 'sub-naoclass' });
+  });
+
   it('descarta subCategoryId cujo parent não bate com a categoria', async () => {
     getFeatureLimit.mockResolvedValue(null);
     (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1', amount: '50', transactionDate: new Date() });
@@ -658,6 +677,33 @@ describe('TransactionService.delete', () => {
     expect(prisma.transaction.delete).not.toHaveBeenCalled();
   });
 
+  it('delete de transação com pairedTransactionId chama unflagPair antes de apagar', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1', source: 'manual', pairedTransactionId: 't2' });
+    (prisma.transaction.delete as jest.Mock).mockResolvedValue({});
+
+    expect(await service.delete('t1', 'user-1')).toEqual({ ok: true });
+
+    expect(unflagPair).toHaveBeenCalledWith('user-1', 't1');
+    expect(unflagPair.mock.invocationCallOrder[0]).toBeLessThan((prisma.transaction.delete as jest.Mock).mock.invocationCallOrder[0]);
+  });
+
+  it('delete sem pairedTransactionId não chama unflagPair', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1', source: 'manual', pairedTransactionId: null });
+    (prisma.transaction.delete as jest.Mock).mockResolvedValue({});
+
+    await service.delete('t1', 'user-1');
+
+    expect(unflagPair).not.toHaveBeenCalled();
+  });
+
+  it('unflagPair que falha aborta o delete', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1', source: 'manual', pairedTransactionId: 't2' });
+    unflagPair.mockRejectedValue(new Error('db'));
+
+    await expect(service.delete('t1', 'user-1')).rejects.toThrow('db');
+    expect(prisma.transaction.delete).not.toHaveBeenCalled();
+  });
+
   it('deleta e retorna ok', async () => {
     (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1' });
     (prisma.transaction.delete as jest.Mock).mockResolvedValue({});
@@ -693,6 +739,27 @@ describe('TransactionService.processUpload', () => {
     expect((prisma.importedFile.update as jest.Mock).mock.calls[0][0].data.status).toBe('completed');
   });
 
+  it('processUpload chama detectForUser ao terminar', async () => {
+    mockParse.mockResolvedValue([{ rawDescription: 'Mercado', rawAmount: 5000, date: '2026-05-10', type: 'expense' }]);
+    categorize.mockResolvedValue([ai()]);
+
+    await service.processUpload('user-1', buffer, 'text/csv', 'a.csv', log);
+
+    expect(detectForUser).toHaveBeenCalledWith('user-1', { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true });
+    expect(detectForUser.mock.invocationCallOrder[0]).toBeGreaterThan((prisma.importedFile.update as jest.Mock).mock.invocationCallOrder[0]);
+  });
+
+  it('falha da detecção não derruba o upload (loga sem dados pessoais)', async () => {
+    mockParse.mockResolvedValue([{ rawDescription: 'Mercado', rawAmount: 5000, date: '2026-05-10', type: 'expense' }]);
+    categorize.mockResolvedValue([ai()]);
+    detectForUser.mockRejectedValue(new Error('Maria 10,00'));
+
+    const result = await service.processUpload('user-1', buffer, 'text/csv', 'a.csv', log);
+
+    expect(result.uploaded).toHaveLength(1);
+    expect(JSON.stringify(log.warn.mock.calls)).not.toContain('Maria');
+  });
+
   it('grava chave do estabelecimento, origem e confiança da categoria', async () => {
     mockParse.mockResolvedValue([{ rawDescription: 'PAG*Mercado Luz 01/03', rawAmount: 5000, date: '2026-05-10', type: 'expense' }]);
     categorize.mockResolvedValue([ai({ confidence: 0.62 })]);
@@ -711,7 +778,7 @@ describe('TransactionService.processUpload', () => {
     ]);
     categorize.mockResolvedValue([
       ai({ source: 'rule', confidence: 1 }),
-      { categoryName: 'Outros', subCategoryName: 'Outros/Não Classificado', confidence: 0, source: null },
+      { categoryName: 'Outros', subCategoryName: 'Não Classificado', confidence: 0, source: null },
     ]);
 
     await service.processUpload('user-1', buffer, 'text/csv', 'a.csv', log);

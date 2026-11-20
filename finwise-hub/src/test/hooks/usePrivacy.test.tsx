@@ -7,19 +7,25 @@ import {
   useUpdateConsents,
   useExportRequests,
   useRequestExport,
+  useDownloadExport,
   useDeleteAccount,
   privacyKeys,
 } from "@/hooks/usePrivacy";
 import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/lib/api";
+import { saveBlob } from "@/lib/download";
+import { toast } from "sonner";
 
 vi.mock("@/lib/api", () => ({
   api: {
     get: vi.fn(),
     post: vi.fn(),
     delete: vi.fn(),
+    download: vi.fn(),
   },
 }));
+
+vi.mock("@/lib/download", () => ({ saveBlob: vi.fn() }));
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: vi.fn(),
@@ -154,5 +160,49 @@ describe("useDeleteAccount", () => {
     expect(api.delete).toHaveBeenCalledWith("/me");
     expect(queryClient.getQueryData(["transactions"])).toBeUndefined();
     expect(mockSignOut).toHaveBeenCalled();
+  });
+});
+
+describe("useDownloadExport", () => {
+  // Regressão: o link era um <a href> sem o token (que só existe em memória) e sem o prefixo da API,
+  // então o download nunca funcionava. Agora passa pela API autenticada.
+  it("baixa pela API autenticada e entrega o arquivo com o nome que o servidor mandou", async () => {
+    const blob = new Blob(["x"]);
+    vi.mocked(api.download).mockResolvedValue({ blob, filename: "meus-dados.json.gz", truncated: false });
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useDownloadExport(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync("/me/export/download/e1");
+    });
+
+    expect(api.download).toHaveBeenCalledWith("/me/export/download/e1");
+    expect(saveBlob).toHaveBeenCalledWith(blob, "meus-dados.json.gz");
+  });
+
+  it("usa um nome padrão quando o servidor não informa o arquivo", async () => {
+    const blob = new Blob(["x"]);
+    vi.mocked(api.download).mockResolvedValue({ blob, filename: null, truncated: false });
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useDownloadExport(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync("/me/export/download/e1");
+    });
+
+    expect(saveBlob).toHaveBeenCalledWith(blob, "finwise-meus-dados.gz");
+  });
+
+  it("mostra a mensagem do servidor quando o link expirou", async () => {
+    vi.mocked(api.download).mockRejectedValue(new Error("O link de download expirou."));
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useDownloadExport(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync("/me/export/download/e1").catch(() => undefined);
+    });
+
+    expect(toast.error).toHaveBeenCalledWith("O link de download expirou.");
+    expect(saveBlob).not.toHaveBeenCalled();
   });
 });

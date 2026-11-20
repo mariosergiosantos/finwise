@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { cn, formatDate, parseCurrencyInput } from "@/lib/utils";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { cn, formatDate, parseCurrencyInput, todayLocal } from "@/lib/utils";
 
 describe("parseCurrencyInput", () => {
   it("interpreta o formato pt-BR com separador de milhar", () => {
@@ -83,5 +83,29 @@ describe("cn", () => {
   it("returns empty string when no valid inputs", () => {
     expect(cn()).toBe("");
     expect(cn(false, undefined, null)).toBe("");
+  });
+});
+
+describe("todayLocal", () => {
+  beforeAll(() => {
+    vi.stubEnv("TZ", "America/Sao_Paulo");
+  });
+
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+
+  // Regressão: `new Date().toISOString().slice(0, 10)` usa UTC. Às 23h30 em Brasília já é o
+  // dia seguinte em UTC, e a data padrão do formulário saía com um dia a mais.
+  it("devolve o dia do relógio local, não o de UTC, à noite", () => {
+    expect(todayLocal(new Date(2026, 10, 20, 23, 30))).toBe("2026-11-20");
+  });
+
+  it("devolve o dia local de manhã cedo", () => {
+    expect(todayLocal(new Date(2026, 10, 20, 0, 5))).toBe("2026-11-20");
+  });
+
+  it("completa mês e dia com zero à esquerda", () => {
+    expect(todayLocal(new Date(2026, 0, 5, 12, 0))).toBe("2026-01-05");
   });
 });

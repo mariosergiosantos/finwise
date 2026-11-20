@@ -28,6 +28,17 @@ export function parseCurrencyInput(value: string): number {
   return parseFloat(normalized);
 }
 
+/**
+ * A data de hoje (AAAA-MM-DD) no relógio de quem está usando o app. `new Date().toISOString()`
+ * usa UTC: às 21h em Brasília já é o dia seguinte, e a data padrão dos formulários saía com um
+ * dia a mais.
+ */
+export function todayLocal(now: Date = new Date()): string {
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
 export function formatDate(dateStr: string) {
   if (!dateStr) return "-";
   // A API devolve campos de "só o dia" (transactionDate, startDate...) como datetime ISO —

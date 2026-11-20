@@ -152,7 +152,6 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
           subCategory: subCatObj?.name || subCategory || null,
         } : {}),
         transactionDate: date,
-        billingDate: date,
         accountId: accountId || null,
         status,
       });

@@ -328,6 +328,9 @@ model Account {
   availableCreditLimit Decimal? @db.Decimal(12, 2) @map("available_credit_limit")
   closeDate       DateTime?   @db.Date @map("close_date")
   dueDate         DateTime?   @db.Date @map("due_date")
+  // Ciclo do cartao MANUAL (o conectado traz as datas do banco acima): dia do mes em que a fatura fecha e vence.
+  closingDay      Int?        @db.SmallInt @map("closing_day")
+  dueDay          Int?        @db.SmallInt @map("due_day")
   lastFour        String?     @db.VarChar(4) @map("last_four")
   createdAt       DateTime    @default(now()) @map("created_at")
   updatedAt       DateTime    @updatedAt @map("updated_at")

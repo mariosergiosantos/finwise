@@ -49,6 +49,9 @@ export interface Account {
   providerBalanceAt?: string | null;
   creditLimit?: number | null;
   availableCreditLimit?: number | null;
+  /** Ciclo do cartão manual: dia do mês (1-31) em que a fatura fecha e vence. */
+  closingDay?: number | null;
+  dueDay?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -93,9 +96,19 @@ export interface CreateAccountInput {
    * (fora dos totais), então o saldo continua vindo das transações. Cartão não aceita.
    */
   openingBalance?: number;
+  /** Cartão manual: fechamento e vencimento vão juntos. */
+  closingDay?: number;
+  dueDay?: number;
+  creditLimit?: number;
 }
 
-export type UpdateAccountInput = Partial<Omit<CreateAccountInput, "openingBalance">> & { id: string };
+export type UpdateAccountInput = Partial<Omit<CreateAccountInput, "openingBalance" | "closingDay" | "dueDay" | "creditLimit">> & {
+  id: string;
+  /** `null` limpa o ciclo / o limite. */
+  closingDay?: number | null;
+  dueDay?: number | null;
+  creditLimit?: number | null;
+};
 
 export interface AdjustBalanceInput {
   id: string;

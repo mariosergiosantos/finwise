@@ -131,6 +131,19 @@ describe("Nova transação — repetição", () => {
     expect(createRecurring).not.toHaveBeenCalled();
   });
 
+  // Antes o hub mandava billingDate = data da compra, o que impedia o servidor de calcular a fatura
+  // pelo ciclo (fechamento e vencimento) do cartao manual.
+  it("não manda billingDate: o servidor calcula a fatura pelo ciclo do cartão", async () => {
+    await openForm();
+    await fillBasics();
+
+    await userEvent.click(screen.getByRole("button", { name: "Salvar Transação" }));
+
+    await waitFor(() => expect(createTx).toHaveBeenCalled());
+    expect(createTx.mock.calls[0][0]).not.toHaveProperty("billingDate");
+    expect(createTx.mock.calls[0][0]).toHaveProperty("transactionDate");
+  });
+
   it("todo mês: cria um lançamento fixo com a primeira data e sem parcelas", async () => {
     await openForm();
     await fillBasics("1.500,00");

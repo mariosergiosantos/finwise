@@ -27,8 +27,9 @@ export function useOverrideSubscription(userId: string) {
   return useMutation({
     mutationFn: (data: { planId: string; reason: string }) =>
       api.post<UserSubscription>(`/admin/users/${userId}/subscription/override`, data),
+    // Por prefixo: a consulta foi feita com o que a pessoa digitou (UUID ou e-mail), e `userId` aqui e o resolvido.
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["user-subscription", admin?.id, userId] }),
+      qc.invalidateQueries({ queryKey: ["user-subscription", admin?.id] }),
   });
 }
 
@@ -36,9 +37,10 @@ export function useApplyCouponToUser(userId: string) {
   const qc = useQueryClient();
   const { admin } = useAdminAuth();
   return useMutation({
-    mutationFn: (data: { code: string }) =>
-      api.post<UserSubscription>(`/admin/users/${userId}/subscription/coupon`, data),
+    // O formulario fala em "code"; o admin-service espera `couponCode`.
+    mutationFn: ({ code }: { code: string }) =>
+      api.post<UserSubscription>(`/admin/users/${userId}/subscription/coupon`, { couponCode: code }),
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["user-subscription", admin?.id, userId] }),
+      qc.invalidateQueries({ queryKey: ["user-subscription", admin?.id] }),
   });
 }

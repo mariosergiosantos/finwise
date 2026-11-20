@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { toast } from "sonner";
 import { useForm, type SubmitHandler } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -217,7 +218,7 @@ function CategoryRow({
 }
 
 export default function DefaultCategoriesPage() {
-  const { data: categories, isLoading } = useDefaultCategories();
+  const { data: categories, isLoading, isError, refetch } = useDefaultCategories();
   const deleteMutation = useDeleteDefaultCategory();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editCategory, setEditCategory] = useState<DefaultCategory | undefined>();
@@ -244,7 +245,9 @@ export default function DefaultCategoriesPage() {
           </Button>
         </RoleGate>} />
 
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorState what="as categorias padrão" onRetry={() => refetch()} />
+      ) : isLoading ? (
         <ListSkeleton />
       ) : (
         <div className="border border-border rounded-lg overflow-hidden">

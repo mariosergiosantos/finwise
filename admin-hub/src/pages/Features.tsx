@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { toast } from "sonner";
 import { useFeatures, useCreateFeature, useUpdateFeature, useDeleteFeature, type Feature, type FeatureType } from "@/hooks/useFeatures";
 import { RoleGate } from "@/components/layout/RoleGate";
@@ -83,7 +84,7 @@ function FeatureDialog({ open, onOpenChange, feature }: { open: boolean; onOpenC
 }
 
 export default function FeaturesPage() {
-  const { data: features, isLoading } = useFeatures();
+  const { data: features, isLoading, isError, refetch } = useFeatures();
   const deleteMutation = useDeleteFeature();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editFeature, setEditFeature] = useState<Feature | undefined>();
@@ -108,7 +109,9 @@ export default function FeaturesPage() {
           </Button>
         </RoleGate>} />
 
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorState what="as funcionalidades" onRetry={() => refetch()} />
+      ) : isLoading ? (
         <ListSkeleton />
       ) : features?.length === 0 ? (
         <EmptyState title="Nenhuma feature no catálogo" description="Cadastre features para associá-las aos planos." />

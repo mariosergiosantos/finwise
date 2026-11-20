@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -100,7 +101,7 @@ function CreateCouponDialog({ open, onOpenChange }: { open: boolean; onOpenChang
 }
 
 export default function CouponsPage() {
-  const { data: coupons, isLoading } = useCoupons();
+  const { data: coupons, isLoading, isError, refetch } = useCoupons();
   const { data: promotions } = usePromotions();
   const revokeMutation = useRevokeCoupon();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -128,7 +129,9 @@ export default function CouponsPage() {
           </Button>
         </RoleGate>} />
 
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorState what="os cupons" onRetry={() => refetch()} />
+      ) : isLoading ? (
         <ListSkeleton />
       ) : coupons?.length === 0 ? (
         <EmptyState title="Nenhum cupom gerado" description="Gere um cupom a partir de uma promoção existente." />

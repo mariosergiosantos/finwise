@@ -110,6 +110,33 @@ describe("domain hooks", () => {
     );
   });
 
+  it("audit log: o filtro de datas vai como data-hora ISO (o servico recusa YYYY-MM-DD) e cobre o dia inteiro", async () => {
+    mockedApi.get.mockResolvedValueOnce({ logs: [], total: 0, page: 1, limit: 50 });
+    renderHook(() => useAuditLog({ from: "2026-11-01", to: "2026-11-30" }), { wrapper });
+
+    const expectedFrom = new Date(2026, 10, 1, 0, 0, 0, 0).toISOString();
+    const expectedTo = new Date(2026, 10, 30, 23, 59, 59, 999).toISOString();
+    await waitFor(() => expect(mockedApi.get).toHaveBeenCalled());
+    const url = new URL("http://x" + mockedApi.get.mock.calls.at(-1)![0]);
+    expect(url.searchParams.get("from")).toBe(expectedFrom);
+    expect(url.searchParams.get("to")).toBe(expectedTo);
+  });
+
+  it("audit log: o e-mail do admin vem de admin.email (a coluna mostrava o id)", async () => {
+    mockedApi.get.mockResolvedValueOnce({
+      logs: [
+        { id: "l1", adminId: "11111111-aaaa", admin: { id: "11111111-aaaa", email: "root@finwise.test", role: "SUPERADMIN" }, action: "plan.created", targetType: null, targetId: null, payload: null, ipAddress: null, createdAt: "2026-11-20T10:00:00.000Z" },
+      ],
+      total: 1,
+      page: 1,
+      limit: 50,
+    });
+    const { result } = renderHook(() => useAuditLog({}), { wrapper });
+
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    expect(result.current.data!.data[0].adminEmail).toBe("root@finwise.test");
+  });
+
   it("calls plan mutation endpoints and invalidates plan queries", async () => {
     mockedApi.post.mockResolvedValue({ id: "plan-1" });
     mockedApi.patch.mockResolvedValue({ id: "plan-1" });
@@ -223,7 +250,8 @@ describe("domain hooks", () => {
 
     const { result: coupon } = renderHook(() => useApplyCouponToUser("user-1"), { wrapper });
     await act(() => coupon.current.mutateAsync({ code: "PROMO" }));
-    expect(mockedApi.post).toHaveBeenCalledWith("/admin/users/user-1/subscription/coupon", { code: "PROMO" });
+    // O admin-service espera couponCode; mandar "code" dava 400 e o cupom nunca era aplicado.
+    expect(mockedApi.post).toHaveBeenCalledWith("/admin/users/user-1/subscription/coupon", { couponCode: "PROMO" });
 
     const { result: createAdmin } = renderHook(() => useCreateAdmin(), { wrapper });
     await act(() =>

@@ -1,4 +1,4 @@
-import { PlanType, SubscriptionStatus } from '@prisma/client';
+import { FamilyMemberStatus, PlanType, SubscriptionStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { notifyUser } from '../../lib/notify-user';
 import { createServiceLogger } from '../../lib/logger-instance';
@@ -6,6 +6,9 @@ import { TRIAL_PLAN_LABEL, type TrialPlanType } from './billing.service';
 
 /** Antecedência do aviso: dá tempo de assinar sem perder nenhum dia do que já está liberado. */
 export const TRIAL_REMINDER_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+/** Por quanto tempo depois do fim o aviso ainda faz sentido: depois disso seria ruído. */
+export const TRIAL_ENDED_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 const logger = createServiceLogger('TrialReminder');
 
@@ -62,5 +65,63 @@ export async function sendTrialEndingReminders(now: Date = new Date()): Promise<
   }
 
   if (sent > 0) logger.info({ sent }, 'Lembretes de fim do teste grátis enviados');
+  return sent;
+}
+
+/**
+ * Avisa por e-mail quem teve o teste grátis terminado na última semana e está no Gratuito. O fim do
+ * teste é aplicado em silêncio, na leitura da assinatura: sem este aviso a pessoa só descobria
+ * quando as telas pagas voltavam a ficar trancadas.
+ *
+ * Quem assinou (plano pago ativo) não entra, e quem é membro ativo de uma família também não: herda
+ * o plano dela, então "voltou ao Gratuito" seria falso. Mesma reivindicação por `updateMany` do
+ * lembrete, para que várias réplicas não enviem duas vezes.
+ *
+ * @returns quantos avisos foram enviados nesta rodada.
+ */
+export async function sendTrialEndedNotices(now: Date = new Date()): Promise<number> {
+  const candidates = await prisma.userSubscription.findMany({
+    where: {
+      hadTrial: true,
+      trialEndedNotifiedAt: null,
+      trialEndsAt: { gt: new Date(now.getTime() - TRIAL_ENDED_WINDOW_MS), lte: now },
+      // TRIAL = venceu e ninguém abriu o app ainda (a leitura é que faz o downgrade); FREE = já rebaixado.
+      OR: [{ status: SubscriptionStatus.TRIAL }, { plan: { type: PlanType.FREE } }],
+    },
+    select: { id: true, userId: true, trialEndsAt: true, plan: { select: { type: true } } },
+  });
+  if (candidates.length === 0) return 0;
+
+  const familyMembers = await prisma.familyMember.findMany({
+    where: { userId: { in: candidates.map((c) => c.userId) }, status: FamilyMemberStatus.ACTIVE },
+    select: { userId: true },
+  });
+  const inFamily = new Set(familyMembers.map((m) => m.userId));
+
+  let sent = 0;
+
+  for (const subscription of candidates) {
+    if (!subscription.trialEndsAt || inFamily.has(subscription.userId)) continue;
+
+    const { count } = await prisma.userSubscription.updateMany({
+      where: { id: subscription.id, trialEndedNotifiedAt: null },
+      data: { trialEndedNotifiedAt: now },
+    });
+    if (count === 0) continue;
+
+    const trialEndsAt = subscription.trialEndsAt.toISOString();
+    const planName = trialPlanLabel(subscription.plan.type);
+
+    await notifyUser(subscription.userId, {
+      templateKey: 'trial-ended',
+      templateData: { trialEndsAt, planName },
+      subject: `Seu teste grátis do ${planName} terminou`,
+      fallbackBody: `Seu teste do plano ${planName} terminou em ${trialEndsAt} e a conta voltou ao Gratuito. Assine para recuperar os recursos.`,
+      idempotencyKey: `trial-ended:${subscription.userId}:${trialEndsAt}`,
+    });
+    sent += 1;
+  }
+
+  if (sent > 0) logger.info({ sent }, 'Avisos de teste terminado enviados');
   return sent;
 }

@@ -1,7 +1,7 @@
 import { resolveShortTextTemplate } from './registry';
 
 describe('resolveShortTextTemplate', () => {
-  it.each(['welcome', 'plan-changed', 'trial-started', 'trial-ending', 'budget-exceeded', 'goal-reached', 'payment-confirmed', 'payment-failed', 'family-invite'])(
+  it.each(['welcome', 'plan-changed', 'trial-started', 'trial-ending', 'trial-ended', 'budget-exceeded', 'goal-reached', 'payment-confirmed', 'payment-failed', 'family-invite'])(
     'resolves a body for known key %s',
     (key) => {
       const result = resolveShortTextTemplate(key, {

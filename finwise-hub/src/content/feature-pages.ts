@@ -172,7 +172,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
       {
         question: "Posso dividir o orçamento com a família?",
         answer:
-          "Sim, no plano Família. Você convida até 4 membros e acompanha orçamentos compartilhados com a visão de cada pessoa.",
+          "Sim, no plano Família. Você convida até 3 pessoas (são 4 membros com você) e acompanha orçamentos compartilhados com a visão de cada pessoa.",
       },
     ],
     related: ["controle-de-gastos", "metas-financeiras", "categorizacao-com-ia"],

@@ -71,6 +71,21 @@ export async function paymentsRoutes(app: FastifyInstance) {
       },
       preHandler: [app.authenticate],
     }, PaymentsController.cancelSubscription);
+
+    protectedTyped.post('/subscriptions/me/reactivate', {
+      schema: {
+        tags: ['Billing'],
+        summary: 'Reativar assinatura cancelada',
+        description: 'Desfaz o cancelamento agendado para o fim do período vigente (a assinatura volta a renovar).',
+        security: [{ bearerAuth: [] }],
+        response: {
+          200: cancelSubscriptionResponseSchema,
+          404: z.object({ message: z.string() }),
+          409: z.object({ message: z.string() }),
+        },
+      },
+      preHandler: [app.authenticate],
+    }, PaymentsController.reactivateSubscription);
   });
 
   // Contexto isolado: só aqui o corpo chega cru (ver webhook-raw-body.ts), necessário para

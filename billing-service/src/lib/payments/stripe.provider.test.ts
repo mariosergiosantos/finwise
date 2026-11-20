@@ -407,6 +407,35 @@ describe('StripeProvider', () => {
     });
   });
 
+  describe('resumeSubscription', () => {
+    it('clears the scheduled cancellation', async () => {
+      fetchMock.mockResolvedValue({ ok: true });
+
+      await provider.resumeSubscription('sub_1');
+
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(String(url)).toBe('https://api.stripe.test/v1/subscriptions/sub_1');
+      expect(init.method).toBe('POST');
+      expect(init.body).toBe('cancel_at_period_end=false');
+    });
+
+    it('throws when Stripe rejects it', async () => {
+      fetchMock.mockResolvedValue({ ok: false, status: 500 });
+
+      await expect(provider.resumeSubscription('sub_1')).rejects.toThrow('Stripe subscription reactivation failed with status 500');
+    });
+
+    it('throws SubscriptionNotFoundError when the subscription no longer exists at Stripe', async () => {
+      fetchMock.mockResolvedValue({
+        ok: false,
+        status: 404,
+        json: async () => ({ error: { code: 'resource_missing', type: 'invalid_request_error' } }),
+      });
+
+      await expect(provider.resumeSubscription('sub_gone')).rejects.toThrow(SubscriptionNotFoundError);
+    });
+  });
+
   describe('cancelSubscription', () => {
     it('schedules cancellation at period end', async () => {
       fetchMock.mockResolvedValue({ ok: true });

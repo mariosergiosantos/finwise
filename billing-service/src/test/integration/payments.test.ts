@@ -655,6 +655,47 @@ describe('Jornada: billing real ligado', () => {
 
       expect(res.statusCode).toBe(409);
     });
+
+    it('depois de cancelar, a assinatura informa o cancelamento e até quando vai o acesso; reativar desfaz', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      const currentPeriodEnd = new Date(Date.now() + 12 * 86_400_000);
+      await prisma.userSubscription.create({
+        data: { userId: user.userId, planId: plans.pro, status: 'ACTIVE', provider: 'stripe', providerSubscriptionId: 'sub_test_7', currentPeriodEnd },
+      });
+      await stubCancelSubscription();
+
+      await app.inject({ method: 'POST', url: '/subscriptions/me/cancel', headers: authHeader(user.token) });
+      const canceled = await app.inject({ method: 'GET', url: '/subscriptions/me', headers: authHeader(user.token) });
+      expect(canceled.json()).toMatchObject({ cancelAtPeriodEnd: true, currentPeriodEnd: currentPeriodEnd.toISOString() });
+
+      const reactivated = await app.inject({ method: 'POST', url: '/subscriptions/me/reactivate', headers: authHeader(user.token) });
+      expect(reactivated.statusCode).toBe(200);
+      expect(reactivated.json()).toMatchObject({ cancelAtPeriodEnd: false });
+
+      const after = await app.inject({ method: 'GET', url: '/subscriptions/me', headers: authHeader(user.token) });
+      expect(after.json()).toMatchObject({ cancelAtPeriodEnd: false, currentPeriodEnd: currentPeriodEnd.toISOString() });
+      const subscription = await prisma.userSubscription.findUnique({ where: { userId: user.userId } });
+      expect(subscription?.cancelAtPeriodEnd).toBe(false);
+    });
+
+    it('reativar sem cancelamento agendado retorna 409 e não muda nada', async () => {
+      const plans = await seedPlans(prisma);
+      const user = makeUser(app);
+      await prisma.userSubscription.create({
+        data: { userId: user.userId, planId: plans.pro, status: 'ACTIVE', provider: 'stripe', providerSubscriptionId: 'sub_test_8' },
+      });
+
+      const res = await app.inject({ method: 'POST', url: '/subscriptions/me/reactivate', headers: authHeader(user.token) });
+
+      expect(res.statusCode).toBe(409);
+    });
+
+    it('reativar exige autenticação', async () => {
+      const res = await app.inject({ method: 'POST', url: '/subscriptions/me/reactivate' });
+
+      expect(res.statusCode).toBe(401);
+    });
   });
 
   describe('downgrade para FREE pela rota legada (bug 4)', () => {

@@ -43,6 +43,17 @@ export class PaymentsController {
     });
   }
 
+  static async reactivateSubscription(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    const result = await paymentService.reactivateSubscription(userId);
+
+    if (!result.success) {
+      return reply.status(result.statusCode).send({ message: result.reason });
+    }
+
+    return reply.send({ message: 'Cancelamento desfeito: a assinatura volta a renovar.', cancelAtPeriodEnd: result.cancelAtPeriodEnd });
+  }
+
   static async handleWebhook(request: FastifyRequest, reply: FastifyReply) {
     // Rota registrada num contexto com parser dedicado (ver webhook-raw-body.plugin.ts):
     // request.body chega como a string crua do corpo, sem passar por JSON.parse do Fastify —

@@ -87,6 +87,58 @@ describe('Jornada interna: snapshot de features (consumido por outros serviços)
   });
 });
 
+describe('Jornada interna: o snapshot traz teste, família e cancelamento (consumido pelo auth-service)', () => {
+  // O auth-service montava currentPlan com hadTrial/trialEndsAt fixos: o banner de "teste acabando" nunca tinha dado.
+  it('devolve o fim do teste e os dias restantes de quem está em trial', async () => {
+    const plans = await seedPlans(prisma);
+    const userId = randomUUID();
+    const trialEndsAt = new Date(Date.now() + 3 * 86_400_000);
+    await prisma.userSubscription.create({
+      data: { userId, planId: plans.pro, status: 'TRIAL', hadTrial: true, trialEndsAt },
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/internal/subscriptions/${userId}/features`,
+      headers: internalServiceHeader('auth-service'),
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ status: 'TRIAL', hadTrial: true, trialEndsAt: trialEndsAt.toISOString(), daysLeftInTrial: 3 });
+  });
+
+  it('devolve o cancelamento agendado e o fim do período pago', async () => {
+    const plans = await seedPlans(prisma);
+    const userId = randomUUID();
+    const currentPeriodEnd = new Date(Date.now() + 10 * 86_400_000);
+    await prisma.userSubscription.create({
+      data: { userId, planId: plans.pro, status: 'ACTIVE', provider: 'stripe', providerSubscriptionId: 'sub_x', currentPeriodEnd, cancelAtPeriodEnd: true },
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/internal/subscriptions/${userId}/features`,
+      headers: internalServiceHeader('auth-service'),
+    });
+
+    expect(res.json()).toMatchObject({ cancelAtPeriodEnd: true, currentPeriodEnd: currentPeriodEnd.toISOString() });
+  });
+
+  it('quem nunca teve teste nem cancelou recebe valores neutros', async () => {
+    const plans = await seedPlans(prisma);
+    const userId = randomUUID();
+    await prisma.userSubscription.create({ data: { userId, planId: plans.pro, status: 'ACTIVE' } });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/internal/subscriptions/${userId}/features`,
+      headers: internalServiceHeader('auth-service'),
+    });
+
+    expect(res.json()).toMatchObject({ hadTrial: false, trialEndsAt: null, daysLeftInTrial: null, cancelAtPeriodEnd: false, currentPeriodEnd: null });
+  });
+});
+
 describe('Jornada admin: gestão de assinatura de usuário', () => {
   it('força override de plano e consulta a assinatura resultante', async () => {
     const plans = await seedPlans(prisma);

@@ -80,6 +80,20 @@ export interface PaymentProvider {
    * app); qualquer outro erro (rede, timeout, 5xx) lança um `Error` genérico.
    */
   cancelSubscription(providerSubscriptionId: string, atPeriodEnd: boolean): Promise<void>;
+
+  /**
+   * Desfaz um cancelamento agendado para o fim do período (a assinatura volta a renovar).
+   * Lança `ReactivationNotSupportedError` quando o gateway cancela de forma irreversível.
+   */
+  resumeSubscription(providerSubscriptionId: string): Promise<void>;
+}
+
+/** O gateway não tem como desfazer o cancelamento (ex.: Mercado Pago, que cancela na hora). */
+export class ReactivationNotSupportedError extends Error {
+  constructor(provider: string) {
+    super(`Provider ${provider} cannot reactivate a cancelled subscription`);
+    this.name = 'ReactivationNotSupportedError';
+  }
 }
 
 /**

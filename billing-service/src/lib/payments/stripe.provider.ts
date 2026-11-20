@@ -245,4 +245,24 @@ export class StripeProvider implements PaymentProvider {
       throw new Error(`Stripe subscription cancellation failed with status ${response.status}`);
     }
   }
+
+  /** Tira o agendamento de cancelamento: a assinatura continua renovando normalmente. */
+  async resumeSubscription(providerSubscriptionId: string): Promise<void> {
+    const response = await fetch(new URL(`/v1/subscriptions/${providerSubscriptionId}`, env.PAYMENT_API_BASE_URL), {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.PAYMENT_API_KEY}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: toFormBody({ cancel_at_period_end: 'false' }),
+      signal: AbortSignal.timeout(10_000),
+    });
+
+    if (!response.ok) {
+      if (response.status === 404 && (await isStripeResourceMissing(response))) {
+        throw new SubscriptionNotFoundError(providerSubscriptionId);
+      }
+      throw new Error(`Stripe subscription reactivation failed with status ${response.status}`);
+    }
+  }
 }

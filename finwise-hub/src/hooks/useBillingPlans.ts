@@ -158,6 +158,24 @@ export interface CancelSubscriptionOptions {
   silentOn?: number[];
 }
 
+/** Desfaz o cancelamento agendado: a assinatura volta a renovar. */
+export function useReactivateSubscription() {
+  const { refreshUser } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => api.post<CancelSubscriptionResponse>("/subscriptions/me/reactivate", {}),
+    onSuccess: async () => {
+      await refreshUser?.();
+      queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      toast.success("Assinatura reativada: ela volta a renovar normalmente.");
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Erro ao reativar assinatura.");
+    },
+  });
+}
+
 export function useCancelSubscription(options: CancelSubscriptionOptions = {}) {
   const { refreshUser } = useAuth();
   const queryClient = useQueryClient();

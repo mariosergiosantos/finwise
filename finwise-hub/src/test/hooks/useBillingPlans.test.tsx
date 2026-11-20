@@ -9,6 +9,7 @@ import {
   useCancelSubscription,
   useCreateCheckout,
   useInvoices,
+  useReactivateSubscription,
   useUpdateCurrentPlan,
 } from "@/hooks/useBillingPlans";
 import { createWrapper } from "@/test/test-utils";
@@ -186,6 +187,32 @@ describe("useCancelSubscription", () => {
     result.current.mutate();
 
     await waitFor(() => expect(result.current.isError).toBe(true));
+  });
+});
+
+describe("useReactivateSubscription", () => {
+  it("chama POST /subscriptions/me/reactivate, atualiza o usuário e avisa", async () => {
+    vi.mocked(api.post).mockResolvedValue({ message: "ok", cancelAtPeriodEnd: false });
+
+    const { result } = renderHook(() => useReactivateSubscription(), { wrapper: createWrapper() });
+    result.current.mutate();
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/subscriptions/me/reactivate", {});
+    expect(mockRefreshUser).toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith("Assinatura reativada: ela volta a renovar normalmente.");
+  });
+
+  // Mercado Pago cancela de forma irreversível: o servidor responde 409 com a orientação.
+  it("mostra a mensagem do servidor quando não dá para reativar", async () => {
+    vi.mocked(api.post).mockRejectedValue(new Error("Este meio de pagamento não permite reativar. Assine de novo na aba Plano."));
+
+    const { result } = renderHook(() => useReactivateSubscription(), { wrapper: createWrapper() });
+    result.current.mutate();
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(toast.error).toHaveBeenCalledWith("Este meio de pagamento não permite reativar. Assine de novo na aba Plano.");
+    expect(mockRefreshUser).not.toHaveBeenCalled();
   });
 });
 

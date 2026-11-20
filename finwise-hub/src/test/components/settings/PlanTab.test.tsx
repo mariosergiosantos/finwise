@@ -13,6 +13,7 @@ import {
   useCancelSubscription,
   useCreateCheckout,
   useInvoices,
+  useReactivateSubscription,
   useUpdateCurrentPlan,
 } from "@/hooks/useBillingPlans";
 
@@ -27,6 +28,7 @@ vi.mock("@/hooks/useBillingPlans", async () => {
     useCreateCheckout: vi.fn(),
     useInvoices: vi.fn(),
     useCancelSubscription: vi.fn(),
+    useReactivateSubscription: vi.fn(),
     useActivateTrial: vi.fn(),
   };
 });
@@ -88,6 +90,7 @@ beforeEach(() => {
   vi.mocked(useCreateCheckout).mockReturnValue(mutationMock());
   vi.mocked(useInvoices).mockReturnValue({ data: [], isLoading: false } as any);
   vi.mocked(useCancelSubscription).mockReturnValue(mutationMock());
+  vi.mocked(useReactivateSubscription).mockReturnValue(mutationMock());
   vi.mocked(useActivateTrial).mockReturnValue(mutationMock());
   vi.mocked(useBillingConfig).mockReturnValue({ data: { paymentsEnabled: false, provider: "stripe" }, isLoading: false } as any);
 });
@@ -382,6 +385,58 @@ describe("PlanTab — seção de assinatura e cobrança", () => {
     await userEvent.click(screen.getByRole("button", { name: /Confirmar cancelamento/i }));
 
     expect(cancelMutation.mutateAsync).toHaveBeenCalled();
+  });
+});
+
+describe("PlanTab — assinatura cancelada", () => {
+  // Antes a aba não tinha como saber: depois de cancelar, o botão "Cancelar assinatura" continuava lá e
+  // nada dizia até quando ia o acesso.
+  const canceledUser = {
+    ...proUser,
+    currentPlan: { ...proUser.currentPlan, cancelAtPeriodEnd: true, currentPeriodEnd: "2026-12-20T12:00:00.000Z" },
+  };
+
+  beforeEach(() => {
+    vi.mocked(useBillingConfig).mockReturnValue({ data: { paymentsEnabled: true, provider: "stripe" }, isLoading: false } as any);
+  });
+
+  it("diz que a assinatura foi cancelada e até quando vai o acesso", () => {
+    renderPlanTab(canceledUser);
+
+    const notice = screen.getByRole("status", { name: /assinatura cancelada/i });
+    expect(notice).toHaveTextContent("20/12/2026");
+    expect(notice).toHaveTextContent(/volta ao plano gratuito/i);
+  });
+
+  it("troca 'Cancelar assinatura' por 'Reativar assinatura'", () => {
+    renderPlanTab(canceledUser);
+
+    expect(screen.queryByRole("button", { name: /^Cancelar assinatura$/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /reativar assinatura/i })).toBeInTheDocument();
+  });
+
+  it("reativar chama a API", async () => {
+    const reactivate = mutationMock();
+    vi.mocked(useReactivateSubscription).mockReturnValue(reactivate);
+    renderPlanTab(canceledUser);
+
+    await userEvent.click(screen.getByRole("button", { name: /reativar assinatura/i }));
+
+    expect(reactivate.mutateAsync).toHaveBeenCalled();
+  });
+
+  it("assinatura ativa, sem cancelamento, não mostra o aviso nem 'Reativar'", () => {
+    renderPlanTab(proUser);
+
+    expect(screen.queryByRole("status", { name: /assinatura cancelada/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /reativar assinatura/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Cancelar assinatura$/i })).toBeInTheDocument();
+  });
+
+  it("sem a data de término (snapshot antigo), ainda diz que foi cancelada", () => {
+    renderPlanTab({ ...canceledUser, currentPlan: { ...canceledUser.currentPlan, currentPeriodEnd: null } });
+
+    expect(screen.getByRole("status", { name: /assinatura cancelada/i })).toHaveTextContent(/fim do período já pago/i);
   });
 });
 

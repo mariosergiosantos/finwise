@@ -8,6 +8,7 @@ import {
   useBillingConfig,
   useBillingPlans,
   useCancelSubscription,
+  useReactivateSubscription,
   useCreateCheckout,
   useInvoices,
   useUpdateCurrentPlan,
@@ -427,7 +428,12 @@ export function PlanTab({ user }: PlanTabProps) {
         })}
       </div>
 
-      {paymentsEnabled && currentPlanKey !== "free" && <BillingSection />}
+      {paymentsEnabled && currentPlanKey !== "free" && (
+        <BillingSection
+          cancelAtPeriodEnd={user?.currentPlan?.cancelAtPeriodEnd ?? false}
+          currentPeriodEnd={user?.currentPlan?.currentPeriodEnd ?? null}
+        />
+      )}
     </div>
   );
 }
@@ -482,9 +488,16 @@ function PlanIntentCard({ plan, planType, offerTrial, pending, onSubscribe, onDi
   );
 }
 
-function BillingSection() {
+interface BillingSectionProps {
+  /** Cancelamento agendado: o acesso segue até `currentPeriodEnd`. */
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEnd: string | null;
+}
+
+function BillingSection({ cancelAtPeriodEnd, currentPeriodEnd }: BillingSectionProps) {
   const { data: invoices, isLoading: invoicesLoading } = useInvoices();
   const cancelSubscription = useCancelSubscription();
+  const reactivateSubscription = useReactivateSubscription();
   const [cancelOpen, setCancelOpen] = useState(false);
 
   async function handleCancel(event: React.MouseEvent<HTMLButtonElement>) {
@@ -507,6 +520,15 @@ function BillingSection() {
           <CardDescription>Histórico de faturas da sua assinatura paga.</CardDescription>
         </div>
 
+        {cancelAtPeriodEnd ? (
+          <Button
+            size="sm"
+            disabled={reactivateSubscription.isPending}
+            onClick={() => reactivateSubscription.mutateAsync().catch(() => undefined)}
+          >
+            {reactivateSubscription.isPending ? "Reativando..." : "Reativar assinatura"}
+          </Button>
+        ) : (
         <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
           <AlertDialogTrigger asChild>
             <Button variant="outline" size="sm">
@@ -533,9 +555,21 @@ function BillingSection() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+        )}
       </CardHeader>
 
       <CardContent>
+        {cancelAtPeriodEnd && (
+          <div role="status" aria-label="Assinatura cancelada" className="mb-4 rounded-md border bg-muted/40 px-4 py-3 text-sm">
+            <p className="font-medium text-foreground">Assinatura cancelada</p>
+            <p className="mt-0.5 text-muted-foreground">
+              {currentPeriodEnd
+                ? `Seu acesso continua até ${formatDate(currentPeriodEnd)}. Depois disso você volta ao plano Gratuito, sem novas cobranças.`
+                : "Seu acesso continua até o fim do período já pago. Depois disso você volta ao plano Gratuito, sem novas cobranças."}
+              {" "}Mudou de ideia? Reative a assinatura.
+            </p>
+          </div>
+        )}
         {invoicesLoading ? (
           <div className="space-y-2">
             <Skeleton className="h-8 w-full" />

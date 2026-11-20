@@ -37,6 +37,10 @@ export interface User {
     isFamilyMember: boolean;
     familyGroupId: string | null;
     isFamilyOwner: boolean;
+    /** Fim do período já pago. Ausente/null em quem nunca foi cobrado. */
+    currentPeriodEnd?: string | null;
+    /** Cancelamento agendado: o acesso segue até `currentPeriodEnd` e a assinatura não renova. */
+    cancelAtPeriodEnd?: boolean;
   };
 }
 

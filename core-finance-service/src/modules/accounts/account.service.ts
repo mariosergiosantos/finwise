@@ -83,7 +83,9 @@ function optionalNumber(value: Prisma.Decimal | null | undefined): number | null
   return value === null || value === undefined ? null : Number(value);
 }
 
-function mapAccount({ externalId: _externalId, ...account }: AccountRecord): MappedAccount {
+// externalId e holderName (nome civil do titular, dado pessoal) ficam so no backend:
+// a visao familiar entregaria o nome ao membro com quem a conta e compartilhada.
+function mapAccount({ externalId: _externalId, holderName: _holderName, ...account }: AccountRecord): MappedAccount {
   return {
     ...account,
     institutionName: account.institution?.name ?? account.institutionName,
@@ -280,6 +282,7 @@ export class AccountService {
       orderBy: { name: 'asc' },
     });
 
+    // totals-filter: nao-se-aplica (saldo da conta: todo movimento move o saldo)
     const transactions = await prisma.transaction.findMany({
       where: {
         userId: { in: scopeUserIds(scope) },
@@ -337,6 +340,7 @@ export class AccountService {
     const openMonths = connectedIds.map((id) => openBillMonth(billsByCard.get(id)?.[0]?.dueDate ?? null, now));
     const range = monthsRange(openMonths);
     const openTransactions: CardTransactionRow[] = range
+      // totals-filter: nao-se-aplica (fatura em aberto: le excludedFromTotals no select e o filtro e feito em credit-card-overview.ts)
       ? await prisma.transaction.findMany({
           // Sem filtro de status: a fatura em aberto e feita justamente das compras pendentes.
           where: { userId: { in: userIds }, accountId: { in: connectedIds }, billingDate: range },

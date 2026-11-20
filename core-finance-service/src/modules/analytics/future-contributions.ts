@@ -28,6 +28,7 @@ export async function findFutureContributions(scope: DataScope, startDate: Date,
         goal: ownedScopeWhere(scope),
       },
     }),
+    // totals-filter: nao-se-aplica (le so as pontas de transferencia para conta de investimento, que por definicao ficam fora dos totais)
     prisma.transaction.findMany({
       where: {
         ...transactionScopeWhere(scope),

@@ -57,3 +57,23 @@ describe("TransactionCard — conta", () => {
     expect(screen.getByText("Receitas")).toBeInTheDocument();
   });
 });
+
+describe("TransactionCard — motivo da exclusão", () => {
+  it.each([
+    ["bill_payment", "Pagamento de fatura"],
+    ["own_transfer", "Transferência entre suas contas"],
+    ["investment", "Aplicação"],
+    ["goal_contribution", "Aporte em meta"],
+    ["manual", "Marcada por você"],
+  ] as const)("mostra a etiqueta de %s", (reason, label) => {
+    renderCard({ excludedFromTotals: true, exclusionReason: reason });
+
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it("sem motivo não mostra etiqueta", () => {
+    renderCard({ excludedFromTotals: true, exclusionReason: null });
+
+    expect(screen.queryByText("Pagamento de fatura")).not.toBeInTheDocument();
+  });
+});

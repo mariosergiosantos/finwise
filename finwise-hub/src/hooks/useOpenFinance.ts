@@ -28,6 +28,8 @@ const BANK_DATA_FAMILIES = [
   "financial-rule",
   "budget-variance",
   "budget-spending",
+  // A deteccao de transferencias roda depois do sync e pode criar sugestoes novas.
+  "transfer-suggestions",
 ];
 
 export type ConnectionStatus = "connecting" | "active" | "needs_reconnect" | "error" | "paused";

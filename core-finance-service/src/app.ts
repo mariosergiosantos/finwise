@@ -36,6 +36,7 @@ import { internalOpenFinanceRoutes, openFinanceRoutes } from './modules/open-fin
 import { recurringRoutes } from './modules/recurring/recurring.routes';
 import { reconciliationRoutes } from './modules/reconciliation/reconciliation.routes';
 import { transactionRoutes } from './modules/transactions/transaction.routes';
+import { transferSuggestionRoutes } from './modules/transfer-detection/transfer-suggestions.routes';
 
 export const app = fastify({
   // Atrás do gateway nginx o socket é sempre o IP do gateway. Confiar só no salto
@@ -175,6 +176,7 @@ app.register(investmentRoutes, { prefix: '/investments' });
 app.register(financingRoutes, { prefix: '/financings' });
 app.register(importedFileRoutes, { prefix: '/imported-files' });
 app.register(transactionRoutes, { prefix: '/transactions' });
+app.register(transferSuggestionRoutes, { prefix: '/transactions/transfer-suggestions' });
 app.register(recurringRoutes, { prefix: '/transactions/recurring' });
 app.register(reconciliationRoutes, { prefix: '/transactions/reconciliation' });
 app.register(invoiceRoutes, { prefix: '/invoices' });

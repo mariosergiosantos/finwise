@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma';
+import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 
 export interface ImportedFileDto {
   id: string;
@@ -67,8 +68,14 @@ export class ImportedFileService {
       return { notFound: true };
     }
 
-    await prisma.importedFile.delete({
-      where: { id },
+    // A cascata apaga as transacoes do arquivo sem passar pelo unflagPair: antes, devolve aos totais a parceira
+    // de par detectado (linha importada com conta pode ser pareada), na mesma transacao.
+    await prisma.$transaction(async (tx) => {
+      const doomed = await tx.transaction.findMany({ where: { userId, importedFileId: id }, select: { id: true } });
+      await transferDetectionService.releasePartners(userId, doomed.map((row) => row.id), tx);
+      await tx.importedFile.delete({
+        where: { id },
+      });
     });
 
     return { ok: true };

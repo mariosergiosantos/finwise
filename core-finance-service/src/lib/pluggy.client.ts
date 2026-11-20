@@ -25,6 +25,8 @@ export type PluggyAccount = {
   name: string;
   marketingName?: string | null;
   number?: string | null;
+  // Nome do titular da conta (dado pessoal: nunca logar).
+  owner?: string | null;
   balance: number;
   currencyCode?: string | null;
   // Conta corrente/poupanca: "341/0001/12345678-9" (banco/agencia/conta). So o 1o segmento e lido.

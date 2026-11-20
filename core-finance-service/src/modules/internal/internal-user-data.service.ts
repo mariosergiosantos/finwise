@@ -26,6 +26,7 @@ export class InternalUserDataService {
       incomePlan,
       investments,
       financings,
+      transferSuggestions,
     ] = await Promise.all([
       prisma.account.findMany({ where: { userId } }),
       prisma.institution.findMany({ where: { userId } }),
@@ -43,6 +44,7 @@ export class InternalUserDataService {
       prisma.userIncomePlan.findUnique({ where: { userId } }),
       prisma.investment.findMany({ where: { userId } }),
       prisma.financing.findMany({ where: { userId } }),
+      prisma.transferSuggestion.findMany({ where: { userId } }),
     ]);
 
     return {
@@ -61,6 +63,7 @@ export class InternalUserDataService {
       incomePlan,
       investments,
       financings,
+      transferSuggestions,
     };
   }
 
@@ -71,6 +74,7 @@ export class InternalUserDataService {
     const itemIds = connections.map((connection) => connection.itemId);
 
     const [
+      transferSuggestions,
       goalContributions,
       goals,
       budgets,
@@ -89,6 +93,8 @@ export class InternalUserDataService {
       categories,
       incomePlans,
     ] = await prisma.$transaction([
+      // Sugestoes apontam para transacoes (expenseId/incomeId): saem antes delas.
+      prisma.transferSuggestion.deleteMany({ where: { userId } }),
       prisma.goalContribution.deleteMany({ where: { userId } }),
       prisma.goal.deleteMany({ where: { userId } }),
       prisma.budget.deleteMany({ where: { userId } }),
@@ -110,6 +116,7 @@ export class InternalUserDataService {
     ]);
 
     return {
+      transferSuggestions: transferSuggestions.count,
       goalContributions: goalContributions.count,
       goals: goals.count,
       budgets: budgets.count,

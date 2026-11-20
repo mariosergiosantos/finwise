@@ -63,6 +63,11 @@ vi.mock("@/hooks/useAccounts", async () => {
 });
 vi.mock("@/hooks/useBudgets");
 vi.mock("@/hooks/useTransactions");
+vi.mock("@/hooks/useTransferSuggestions", () => ({
+  useTransferSuggestions: () => ({ data: [], isLoading: false, isError: false, refetch: vi.fn() }),
+  useResolveTransferSuggestion: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDismissTransferSuggestions: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
 vi.mock("@/hooks/useRecurring", () => ({
   useRecurring: () => ({ data: [], isLoading: false }),
   useCreateRecurring: () => ({ mutateAsync: vi.fn(), isPending: false }),

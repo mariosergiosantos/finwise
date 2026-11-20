@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
+import { useDataScope } from "@/hooks/useDataScope";
 import {
   useTransactions,
   useTransactionsSummary,
@@ -16,6 +17,7 @@ import {
 } from "@/hooks/useTransactions";
 import { useAccounts } from "@/hooks/useAccounts";
 import Transactions from "@/pages/Transactions";
+import { useTransferSuggestions, useResolveTransferSuggestion, useDismissTransferSuggestions } from "@/hooks/useTransferSuggestions";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { saveBlob } from "@/lib/download";
 import { toast as sonnerToast } from "sonner";
@@ -32,7 +34,12 @@ vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }));
 vi.mock("@/hooks/useAuth");
+vi.mock("@/hooks/useDataScope", async () => ({
+  ...(await vi.importActual<typeof import("@/hooks/useDataScope")>("@/hooks/useDataScope")),
+  useDataScope: vi.fn(),
+}));
 vi.mock("@/hooks/useTransactions");
+vi.mock("@/hooks/useTransferSuggestions");
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: vi.fn(() => false) }));
 vi.mock("@/lib/download", () => ({ saveBlob: vi.fn() }));
 const toastMock = vi.hoisted(() => vi.fn());
@@ -57,6 +64,7 @@ vi.mock("@/hooks/useAccounts", async () => {
   return { ...actual, useAccounts: vi.fn(), useOwnAccounts: vi.fn(() => ({ data: [] })) };
 });
 
+const scopeValue = (scope: string) => ({ scope, setScope: vi.fn(), members: [], isFamilyAvailable: false, ownerLabel: () => null, isReadOnly: () => false, canShare: false });
 const q = (data: unknown) => ({ data, isLoading: false, isError: false, error: null } as any);
 const m = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
 
@@ -96,6 +104,10 @@ beforeEach(() => {
   vi.mocked(useExportTransactions).mockReturnValue(m());
   vi.mocked(needsReview).mockImplementation(realNeedsReview);
   vi.mocked(useAccounts).mockReturnValue(q([]));
+  vi.mocked(useDataScope).mockReturnValue(scopeValue("self") as never);
+  vi.mocked(useTransferSuggestions).mockReturnValue(q([]));
+  vi.mocked(useResolveTransferSuggestion).mockReturnValue(m());
+  vi.mocked(useDismissTransferSuggestions).mockReturnValue(m());
 });
 
 describe("Transactions page — transacoes conectadas", () => {
@@ -614,5 +626,55 @@ describe("Transactions page — conta na lista", () => {
 
     expect(screen.getAllByText("Banco Bradesco | Conta corrente").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Banco Bradesco | Poupança").length).toBeGreaterThan(0);
+  });
+});
+
+describe("Transactions: sugestões de transferência", () => {
+  const suggestion = { id: "s1", kind: "pair", reason: "own_transfer", expense: { id: "e1", date: "2026-04-02", amount: 100, description: "PIX enviado", accountName: "Conta A" }, income: { id: "i1", date: "2026-04-02", amount: 100, description: "PIX recebido", accountName: "Conta B" } };
+
+  it("não mostra a faixa quando não há sugestões", () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.queryByText(/possíve(l|is) transferência/)).not.toBeInTheDocument();
+  });
+
+  it("mostra a faixa com o total e abre o diálogo em Revisar", async () => {
+    vi.mocked(useTransferSuggestions).mockReturnValue(q([suggestion, { ...suggestion, id: "s2", expense: { ...suggestion.expense, id: "e2" } }]));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.getByText("2 possíveis transferências entre suas contas")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Revisar" }));
+    expect(await screen.findByRole("heading", { name: "Possíveis transferências" })).toBeInTheDocument();
+  });
+
+  it("conta por saída: uma saída ambígua com duas entradas candidatas é 1 possível transferência", () => {
+    vi.mocked(useTransferSuggestions).mockReturnValue(
+      q([suggestion, { ...suggestion, id: "s2", income: { ...suggestion.income, id: "i2" } }]),
+    );
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.getByText("1 possível transferência entre suas contas")).toBeInTheDocument();
+  });
+
+  it("usa o singular com uma sugestão", () => {
+    vi.mocked(useTransferSuggestions).mockReturnValue(q([suggestion]));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.getByText("1 possível transferência entre suas contas")).toBeInTheDocument();
+  });
+
+  it("esconde a faixa fora do escopo próprio mesmo com itens", () => {
+    vi.mocked(useDataScope).mockReturnValue(scopeValue("family") as never);
+    vi.mocked(useTransferSuggestions).mockReturnValue(q([suggestion]));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.queryByText(/possíve(l|is) transferência/)).not.toBeInTheDocument();
+  });
+
+  it("esconde a faixa enquanto carrega", () => {
+    vi.mocked(useTransferSuggestions).mockReturnValue({ ...q([suggestion]), isLoading: true });
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.queryByText(/possíve(l|is) transferência/)).not.toBeInTheDocument();
+  });
+
+  it("mostra o motivo da exclusão ao lado da transação", () => {
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [{ ...mockTransactions[0], excludedFromTotals: true, exclusionReason: "bill_payment" }], meta: { page: 1, limit: 20, total: 1 } }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(screen.getAllByText("Pagamento de fatura").length).toBeGreaterThan(0);
   });
 });

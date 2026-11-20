@@ -28,6 +28,7 @@ export function transferLeg(shared: TransferLegShared, leg: TransferLegInput): P
     transactionDate: shared.date,
     billingDate: shared.date,
     excludedFromTotals: true,
+    exclusionReason: shared.goalContributionId ? 'goal_contribution' : 'own_transfer',
     transferGroupId: shared.transferGroupId,
     ...(shared.goalContributionId ? { goalContributionId: shared.goalContributionId } : {}),
     type: leg.type,

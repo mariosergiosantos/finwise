@@ -210,9 +210,18 @@ export class InvestmentService {
     return result.count === 0 ? { notFound: true } : { ok: true };
   }
 
-  async summary(userIdOrScope: string | DataScope): Promise<InvestmentSummary> {
+  async summary(
+    userIdOrScope: string | DataScope,
+    filters: Pick<ListInvestmentsFilters, 'type' | 'search' | 'institution'> = {},
+  ): Promise<InvestmentSummary> {
+    const { type, search, institution } = filters;
+    const where: Record<string, unknown> = { ...ownedScopeWhere(asScope(userIdOrScope)), status: 'active' };
+    if (type) where.type = type;
+    if (search) where.name = { contains: search, mode: 'insensitive' };
+    if (institution) where.institution = { contains: institution, mode: 'insensitive' };
+
     const investments = (await prisma.investment.findMany({
-      where: { ...ownedScopeWhere(asScope(userIdOrScope)), status: 'active' },
+      where,
       select: {
         amount: true,
         currentValue: true,

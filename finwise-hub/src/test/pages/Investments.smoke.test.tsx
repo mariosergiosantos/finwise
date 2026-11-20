@@ -40,6 +40,9 @@ vi.mock("@/components/accounts/InvestmentAccountSelect", () => ({
     </div>
   ),
 }));
+vi.mock("@/hooks/useInstitutions", () => ({
+  useInstitutions: () => ({ data: [], isLoading: false }),
+}));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useInvestments");
 

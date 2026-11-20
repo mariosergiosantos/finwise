@@ -124,14 +124,29 @@ export interface InvestmentSummary {
   count: number;
 }
 
-export function useInvestmentsSummary(options: { enabled?: boolean } = {}) {
+export type InvestmentSummaryFilters = Pick<InvestmentFilters, "search" | "institution" | "type">;
+
+function summaryPath(filters: InvestmentSummaryFilters): string {
+  const params = new URLSearchParams();
+  const search = filters.search?.trim();
+  const institution = filters.institution?.trim();
+  if (search) params.set("search", search);
+  if (institution) params.set("institution", institution);
+  if (filters.type) params.set("type", filters.type);
+  const query = params.toString();
+  return query ? `/investments/summary?${query}` : "/investments/summary";
+}
+
+/** Sem filtros devolve a carteira inteira; com filtros, o total só do que bate com a busca. */
+export function useInvestmentsSummary(options: { enabled?: boolean; filters?: InvestmentSummaryFilters } = {}) {
   const { user } = useAuth();
   const { scope } = useDataScope();
+  const { search, institution, type } = options.filters ?? {};
 
   return useQuery({
-    queryKey: ["investments-summary", user?.id, scope],
+    queryKey: ["investments-summary", user?.id, scope, search, institution, type],
     queryFn: async () => {
-      return api.get<InvestmentSummary>(withScope("/investments/summary", scope));
+      return api.get<InvestmentSummary>(withScope(summaryPath({ search, institution, type }), scope));
     },
     enabled: !!user && (options.enabled ?? true),
     retry: retryUnlessUpgradeRequired,

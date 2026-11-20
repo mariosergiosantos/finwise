@@ -35,7 +35,9 @@ finwise-hub  POST /ai-chat/messages {conversationId?, content, scope}
 últimas só com `wealth_management` no plano).
 
 - Períodos nomeados são meses fechados **incluindo o mês atual** (`last_3_months` = atual + 2
-  anteriores); `custom` usa `from`/`to` (máx. 24 meses). A data usada é a da compra, ou a da parcela (`transactionDate`),
+  anteriores); `custom` usa `from`/`to` (máx. 24 meses). Sem `period`, `from`/`to` valem como `custom` e,
+  sem nada, vale o mês atual; período nomeado junto de datas é recusado (400), para o modelo corrigir em vez de
+  receber outro período com o rótulo do pedido (`resolvePeriod` em `core-finance-service/src/modules/ai-tools/ai-tools.period.ts`). A data usada é a da compra, ou a da parcela (`transactionDate`),
   a mesma do analytics, da lista de transações e dos orçamentos. Transferências e pagamentos de fatura ficam de fora.
 - Resultados são limitados a `AI_CHAT_MAX_TOOL_RESULT_BYTES` (a maior lista é cortada e marcada
   `truncated`). Descrições passam por `sanitizeForAi` e são truncadas.

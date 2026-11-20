@@ -13,10 +13,16 @@ jest.mock('../../lib/prisma', () => ({
     openFinanceWebhookEvent: { create: jest.fn() },
     account: { findMany: jest.fn(), deleteMany: jest.fn(), update: jest.fn() },
     transaction: { deleteMany: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
+    $transaction: jest.fn(),
   },
 }));
 
+jest.mock('../transfer-detection/transfer-detection.service', () => ({
+  transferDetectionService: { releasePartners: jest.fn() },
+}));
+
 import { prisma } from '../../lib/prisma';
+import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { PluggyApiError } from '../../lib/pluggy.client';
 import { OpenFinanceService } from './open-finance.service';
 
@@ -56,6 +62,7 @@ beforeEach(() => {
   db.openFinanceConnection.count.mockResolvedValue(0);
   db.account.findMany.mockResolvedValue([{ id: 'acc-1', type: 'checking', initialBalance: 0, providerBalance: 1000 }]);
   db.transaction.findMany.mockResolvedValue([]);
+  (prisma as unknown as { $transaction: jest.Mock }).$transaction.mockImplementation(async (fn: (c: unknown) => unknown) => fn(prisma));
 });
 
 describe('createConnectToken', () => {
@@ -457,6 +464,35 @@ describe('remove', () => {
     expect(db.transaction.deleteMany).toHaveBeenCalledWith({ where: { userId: USER_ID, accountId: { in: ['acc-1'] } } });
     expect(db.account.deleteMany).toHaveBeenCalledWith({ where: { userId: USER_ID, id: { in: ['acc-1'] } } });
     expect(deps.positions.deletePositions).toHaveBeenCalledWith(USER_ID, 'conn-1');
+  });
+
+  it('apagar os dados solta a parceira de par detectado em conta de fora da conexao, antes do deleteMany', async () => {
+    const { service } = buildService();
+    const release = transferDetectionService.releasePartners as jest.Mock;
+    release.mockResolvedValue(undefined);
+    db.openFinanceConnection.findFirst.mockResolvedValue(connection);
+    db.transaction.findMany.mockResolvedValue([{ id: 't-1' }, { id: 't-2' }]);
+
+    await service.remove(USER_ID, 'conn-1', false);
+
+    expect(db.transaction.findMany).toHaveBeenCalledWith({
+      where: { userId: USER_ID, accountId: { in: ['acc-1'] } },
+      select: { id: true },
+    });
+    // Mesmo client da transacao do deleteMany: soltar e apagar sao atomicos.
+    expect(release).toHaveBeenCalledWith(USER_ID, ['t-1', 't-2'], prisma);
+    expect(release.mock.invocationCallOrder[0]).toBeLessThan(db.transaction.deleteMany.mock.invocationCallOrder[0]);
+  });
+
+  it('falha ao soltar a parceira aborta antes de apagar', async () => {
+    const { service } = buildService();
+    (transferDetectionService.releasePartners as jest.Mock).mockRejectedValue(new Error('db'));
+    db.openFinanceConnection.findFirst.mockResolvedValue(connection);
+    db.transaction.findMany.mockResolvedValue([{ id: 't-1' }]);
+
+    await expect(service.remove(USER_ID, 'conn-1', false)).rejects.toThrow('db');
+    expect(db.transaction.deleteMany).not.toHaveBeenCalled();
+    expect(db.account.deleteMany).not.toHaveBeenCalled();
   });
 
   it('nao apaga dados locais se a revogacao na Pluggy falhar', async () => {

@@ -26,6 +26,8 @@ export interface Transaction {
   source?: 'manual' | 'open_finance' | 'statement';
   /** Movimento entre contas próprias, fora de orçamentos e análises. */
   excludedFromTotals?: boolean;
+  /** Por que a transação está fora dos totais; `null` quando conta normalmente. */
+  exclusionReason?: ExclusionReason | null;
   /** Preenchido nas duas pontas de uma transferência (mesmo id): excluir uma exclui a outra. */
   transferGroupId?: string | null;
   /** Aporte em meta que gerou esta transação (movimento de conta, fora dos totais). */
@@ -38,6 +40,16 @@ export interface Transaction {
   /** Confiança (0–1) da sugestão da IA; ausente quando não foi a IA. */
   categoryConfidence?: number | null;
 }
+
+export type ExclusionReason = 'bill_payment' | 'own_transfer' | 'investment' | 'goal_contribution' | 'manual';
+
+export const EXCLUSION_REASON_LABEL: Record<ExclusionReason, string> = {
+  bill_payment: 'Pagamento de fatura',
+  own_transfer: 'Transferência entre suas contas',
+  investment: 'Aplicação',
+  goal_contribution: 'Aporte em meta',
+  manual: 'Marcada por você',
+};
 
 export type CategorySource = 'user' | 'rule' | 'provider' | 'ai';
 
@@ -289,6 +301,8 @@ export function useUpdateTransaction() {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      // Voltar para os totais recusa a sugestao da transacao (e da parceira) no backend.
+      queryClient.invalidateQueries({ queryKey: ["transfer-suggestions"] });
     },
   });
 }
@@ -316,6 +330,8 @@ export function useDeleteTransaction() {
       return api.delete(`/transactions/${id}`);
     },
     onSuccess: () => {
+      // Sugestao com a transacao apagada fica velha e some da lista.
+      queryClient.invalidateQueries({ queryKey: ["transfer-suggestions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["plan-usage"] });

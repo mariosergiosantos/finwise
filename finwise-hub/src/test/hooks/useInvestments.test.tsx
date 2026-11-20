@@ -174,6 +174,28 @@ describe("useInvestmentsSummary", () => {
     expect(vi.mocked(api.get)).toHaveBeenCalledWith("/investments/summary");
   });
 
+  it("envia só os filtros preenchidos ao resumo", async () => {
+    vi.mocked(api.get).mockResolvedValue({ totalInvested: 10 });
+
+    const { result } = renderHook(
+      () => useInvestmentsSummary({ filters: { search: " cdb ", institution: "XP", type: "" } }),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/investments/summary?search=cdb&institution=XP");
+  });
+
+  it("não consulta o resumo quando desabilitado", () => {
+    vi.mocked(api.get).mockClear();
+
+    renderHook(() => useInvestmentsSummary({ enabled: false, filters: { type: "funds" } }), {
+      wrapper: createWrapper(),
+    });
+
+    expect(vi.mocked(api.get)).not.toHaveBeenCalled();
+  });
+
   it("is disabled when user is null", () => {
     vi.mocked(useAuth).mockReturnValue({
       user: null,

@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { AnalyticsService } from '../analytics/analytics.service';
+import { insightsContextService } from '../analytics/insights/insights-context.service';
 import { verifyServiceToken } from '../../middlewares/verify-service-token';
 import { requireInternalIssuer } from '../../middlewares/require-internal-issuer';
 
@@ -17,6 +17,7 @@ export async function internalSyncRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
 
   // ─── Analytics Context (used by ai-service to generate insights) ────────────
+  // Sinais deterministicos do mes (todo numero calculado aqui); sem transacoes cruas.
   typedApp.get('/analytics-context', {
     schema: {
       querystring: analyticsContextQuerySchema,
@@ -24,8 +25,6 @@ export async function internalSyncRoutes(app: FastifyInstance) {
     preHandler: [verifyServiceToken, requireInternalIssuer(ANALYTICS_CONTEXT_READERS)],
   }, async (request, reply) => {
     const { userId } = request.query;
-    const service = new AnalyticsService();
-    const context = await service.buildInsightsContext(userId);
-    return reply.send(context);
+    return reply.send(await insightsContextService.build(userId));
   });
 }

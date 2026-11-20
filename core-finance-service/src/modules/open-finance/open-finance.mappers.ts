@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { AccountType, TransactionStatus, TransactionType } from '@prisma/client';
+import type { AccountType, ExclusionReason, TransactionStatus, TransactionType } from '@prisma/client';
 import type { PluggyAccount, PluggyConnector, PluggyTransaction } from '../../lib/pluggy.client';
 
 const BRAZIL_OFFSET_MS = 3 * 60 * 60 * 1000;
@@ -7,11 +7,16 @@ const DEFAULT_INSTITUTION_COLOR = '#8B5CF6';
 const SAME_PERSON_TRANSFER_PREFIX = '04';
 const INVESTMENTS_PREFIX = '03';
 const INVESTMENT_YIELD_OPERATION = 'RENDIMENTO_APLIC_FINANCEIRA';
-const EXCLUDED_OPERATIONS = new Set(['PAGAMENTO_FATURA', 'RESGATE_APLIC_FINANCEIRA']);
+// Operacoes do banco fora dos totais, com o motivo de cada uma: pagamento de fatura e
+// `bill_payment`; resgate de aplicacao e `investment` (o dinheiro so volta do investimento).
+const EXCLUDED_OPERATIONS = new Map<string, ExclusionReason>([
+  ['PAGAMENTO_FATURA', 'bill_payment'],
+  ['RESGATE_APLIC_FINANCEIRA', 'investment'],
+]);
 const CARD_PAYMENT_CATEGORY = /credit card payment|pagamento com cart[aã]o de cr[eé]dito/i;
 // Pagamento da fatura debitado da conta do banco: chega no cartao como credito "OUTROS" ("PAGAMENTO COM SALDO").
 const CARD_PAYMENT_FROM_ACCOUNT = /pagamento via conta/i;
-const CARD_PAYMENT_DESCRIPTION = /^pagamento com saldo/i;
+export const CARD_PAYMENT_DESCRIPTION = /^pagamento com saldo/i;
 
 const ACCOUNT_TYPE_BY_SUBTYPE: Record<string, AccountType> = {
   CHECKING_ACCOUNT: 'checking',
@@ -33,6 +38,7 @@ export type MappedTransaction = {
   installmentNumber: number | null;
   installmentsTotal: number | null;
   excludedFromTotals: boolean;
+  exclusionReason: ExclusionReason | null;
 };
 
 export type MappedAccount = {
@@ -46,7 +52,10 @@ export type MappedAccount = {
   closeDate: Date | null;
   dueDate: Date | null;
   lastFour: string | null;
+  holderName: string | null;
 };
+
+const HOLDER_NAME_MAX = 120;
 
 /**
  * Datas sem horario chegam como meia-noite UTC e sao o proprio dia: converter para GMT-3
@@ -69,18 +78,30 @@ export function buildFingerprint(transaction: PluggyTransaction): string {
   return createHash('sha256').update(parts.join('|')).digest('hex');
 }
 
-export function isExcludedFromTotals(transaction: PluggyTransaction): boolean {
+/**
+ * Por que o banco manda o movimento para fora dos totais (null = conta nos totais):
+ * pagamento de fatura (operacao, categoria, "pagamento via conta", descricao) -> bill_payment;
+ * categoria 04 (mesma pessoa) -> own_transfer; categoria 03 e resgate -> investment;
+ * rendimento de aplicacao e receita de verdade, entao nao tem motivo.
+ */
+export function exclusionReasonFor(transaction: PluggyTransaction): ExclusionReason | null {
   const { operationType, operationTypeAdditionalInfo, category, categoryId, description } = transaction;
 
-  if (operationType === INVESTMENT_YIELD_OPERATION) return false;
-  if (operationType && EXCLUDED_OPERATIONS.has(operationType)) return true;
-  if (category && CARD_PAYMENT_CATEGORY.test(category)) return true;
+  if (operationType === INVESTMENT_YIELD_OPERATION) return null;
+  const byOperation = operationType ? EXCLUDED_OPERATIONS.get(operationType) : undefined;
+  if (byOperation) return byOperation;
+  if (category && CARD_PAYMENT_CATEGORY.test(category)) return 'bill_payment';
   if (transaction.type === 'CREDIT') {
-    if (operationTypeAdditionalInfo && CARD_PAYMENT_FROM_ACCOUNT.test(operationTypeAdditionalInfo)) return true;
-    if (CARD_PAYMENT_DESCRIPTION.test(description.trim())) return true;
+    if (operationTypeAdditionalInfo && CARD_PAYMENT_FROM_ACCOUNT.test(operationTypeAdditionalInfo)) return 'bill_payment';
+    if (CARD_PAYMENT_DESCRIPTION.test(description.trim())) return 'bill_payment';
   }
+  if (categoryId?.startsWith(SAME_PERSON_TRANSFER_PREFIX)) return 'own_transfer';
+  if (categoryId?.startsWith(INVESTMENTS_PREFIX)) return 'investment';
+  return null;
+}
 
-  return Boolean(categoryId?.startsWith(SAME_PERSON_TRANSFER_PREFIX) || categoryId?.startsWith(INVESTMENTS_PREFIX));
+export function isExcludedFromTotals(transaction: PluggyTransaction): boolean {
+  return exclusionReasonFor(transaction) !== null;
 }
 
 function resolveBillingDate(transaction: PluggyTransaction, transactionDate: Date): Date {
@@ -106,6 +127,7 @@ export function mapTransaction(transaction: PluggyTransaction): MappedTransactio
     installmentNumber: transaction.creditCardMetadata?.installmentNumber ?? null,
     installmentsTotal: transaction.creditCardMetadata?.totalInstallments ?? null,
     excludedFromTotals: isExcludedFromTotals(transaction),
+    exclusionReason: exclusionReasonFor(transaction),
   };
 }
 
@@ -116,6 +138,12 @@ function lastFourDigits(number?: string | null): string | null {
 
 function optionalDate(value?: string | null): Date | null {
   return value ? toCalendarDate(value) : null;
+}
+
+function holderNameFrom(owner: unknown): string | null {
+  if (typeof owner !== 'string') return null;
+  const trimmed = owner.trim().slice(0, HOLDER_NAME_MAX).trim();
+  return trimmed || null;
 }
 
 export function mapAccount(account: PluggyAccount): MappedAccount {
@@ -129,8 +157,9 @@ export function mapAccount(account: PluggyAccount): MappedAccount {
     availableCreditLimit: account.creditData?.availableCreditLimit ?? null,
     closeDate: optionalDate(account.creditData?.balanceCloseDate),
     dueDate: optionalDate(account.creditData?.balanceDueDate),
-    // Numero completo e titular nao sao guardados: nada na aplicacao precisa deles.
+    // Numero completo nao e guardado. O titular serve para reconhecer PIX para si mesmo.
     lastFour: lastFourDigits(account.number),
+    holderName: holderNameFrom(account.owner),
   };
 }
 

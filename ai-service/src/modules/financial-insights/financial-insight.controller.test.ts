@@ -7,6 +7,7 @@ jest.mock('../../lib/auth-service.client', () => ({
 }));
 
 jest.mock('../../lib/core-finance-service.client', () => ({
+  ...jest.requireActual('../../lib/core-finance-service.client'),
   coreFinanceServiceClient: { getAnalyticsContext: jest.fn() },
 }));
 
@@ -16,7 +17,7 @@ jest.mock('./financial-insight.service', () => ({
 
 import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
-import { coreFinanceServiceClient } from '../../lib/core-finance-service.client';
+import { coreFinanceServiceClient, InvalidInsightsContextError } from '../../lib/core-finance-service.client';
 import {
   generateFinancialInsightsHandler,
   generateInsightsForUserHandler,
@@ -32,7 +33,7 @@ const generate = financialInsightsService.generate as jest.Mock;
 const getRecent = financialInsightsService.getRecent as jest.Mock;
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
-const CONTEXT = { summary: {}, subscriptions: [], budgets_variance: [], recent_transactions: [] };
+const CONTEXT = { period: { label: 'novembro de 2026 (dia 18 de 30)' }, summary: {}, signals: [] };
 const GENERATED = [{ id: 'i1', userId: USER_ID, title: 'Dica', description: 'Revise', savingsAmount: 0, type: 'tip' }];
 
 function makeReply() {
@@ -156,6 +157,19 @@ describe('generateInsightsForUserHandler (POST /ai-insights/generate)', () => {
       expect(reply.send).toHaveBeenCalledWith({ message: 'A IA devolveu uma resposta inválida. Tente novamente.' });
     });
 
+    it('responde 502 com mensagem genérica quando o contexto do core é inválido ou antigo', async () => {
+      getContext.mockRejectedValue(new InvalidInsightsContextError());
+      const request = makePublicRequest();
+      const reply = makeReply();
+
+      await generateInsightsForUserHandler(request, reply);
+
+      expect(reply.status).toHaveBeenCalledWith(502);
+      expect(reply.send).toHaveBeenCalledWith({ message: 'Não foi possível gerar os insights agora. Tente novamente.' });
+      expect(request.log.warn).toHaveBeenCalled();
+      expect(generate).not.toHaveBeenCalled();
+    });
+
     it('mantém 500 para outras falhas', async () => {
       generate.mockRejectedValue(new Error('Gemini e LM Studio indisponíveis'));
       const reply = makeReply();
@@ -194,7 +208,7 @@ describe('generateFinancialInsightsHandler (POST /internal/financial-insights)',
     getConsent.mockResolvedValue({ aiProcessing: false });
     const reply = makeReply();
 
-    await generateFinancialInsightsHandler(makeInternalRequest({ userId: USER_ID, context: {} }), reply);
+    await generateFinancialInsightsHandler(makeInternalRequest({ userId: USER_ID, context: { signals: [] } }), reply);
 
     expect(reply.status).toHaveBeenCalledWith(403);
     expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({ code: 'AI_PROCESSING_DISABLED' }));
@@ -205,7 +219,7 @@ describe('generateFinancialInsightsHandler (POST /internal/financial-insights)',
     getConsent.mockRejectedValue(new Error('auth down'));
     const reply = makeReply();
 
-    await generateFinancialInsightsHandler(makeInternalRequest({ userId: USER_ID, context: {} }), reply);
+    await generateFinancialInsightsHandler(makeInternalRequest({ userId: USER_ID, context: { signals: [] } }), reply);
 
     expect(reply.status).toHaveBeenCalledWith(503);
     expect(generate).not.toHaveBeenCalled();
@@ -215,14 +229,45 @@ describe('generateFinancialInsightsHandler (POST /internal/financial-insights)',
     const reply = makeReply();
 
     await generateFinancialInsightsHandler(
-      makeInternalRequest({ userId: USER_ID, context: { summary: { totalIncome: 5000 } } }),
+      makeInternalRequest({ userId: USER_ID, context: { period: { label: 'novembro de 2026' }, summary: { income: 5000 } } }),
       reply,
     );
 
     expect(getConsent).toHaveBeenCalledWith(USER_ID);
-    expect(generate).toHaveBeenCalledWith(USER_ID, { summary: { totalIncome: 5000 } });
+    expect(generate).toHaveBeenCalledWith(USER_ID, {
+      period: { label: 'novembro de 2026' },
+      summary: { income: 5000 },
+      signals: [],
+    });
     expect(reply.status).toHaveBeenCalledWith(200);
     expect(reply.send).toHaveBeenCalledWith({ insights: GENERATED });
+  });
+
+  it('valida o contexto com o parse tolerante (descarta sinal malformado)', async () => {
+    const signal = { id: 'budget_over:Mercado', kind: 'budget_over', severity: 'high', facts: { spentLabel: 'R$ 1,00' }, target: 'budgets' };
+    const reply = makeReply();
+
+    await generateFinancialInsightsHandler(
+      makeInternalRequest({ userId: USER_ID, context: { signals: [signal, { id: 'quebrado' }] } }),
+      reply,
+    );
+
+    expect(generate).toHaveBeenCalledWith(USER_ID, { signals: [signal] });
+    expect(reply.status).toHaveBeenCalledWith(200);
+  });
+
+  it.each([
+    ['contexto que não parseia', { summary: 'x' }],
+    ['contexto do core antigo', { summary: { totalIncome: 5000 }, subscriptions: [], recent_transactions: [] }],
+  ])('responde 400 com %s e não chama a IA', async (_caso, context) => {
+    const reply = makeReply();
+
+    await generateFinancialInsightsHandler(makeInternalRequest({ userId: USER_ID, context }), reply);
+
+    expect(reply.status).toHaveBeenCalledWith(400);
+    expect(reply.send).toHaveBeenCalledWith({ message: 'Validation Error', errors: [{ path: ['context'], message: 'Contexto de insights inválido' }] });
+    expect(getConsent).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
   });
 });
 

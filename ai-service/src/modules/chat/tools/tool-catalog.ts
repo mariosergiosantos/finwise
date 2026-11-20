@@ -23,14 +23,15 @@ const PERIODS = ['current_month', 'last_month', 'last_3_months', 'last_6_months'
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 
 const periodFields = {
+  // Sem padrao: o core trata datas sem periodo como "custom" e usa o mes atual quando nada vem.
   period: z
     .enum(PERIODS)
-    .default('current_month')
+    .optional()
     .describe(
-      'Período em meses fechados que INCLUEM o mês atual: last_3_months = mês atual + 2 anteriores. Use "custom" com from/to para datas exatas (máx. 24 meses).',
+      'Período em meses fechados que INCLUEM o mês atual: last_3_months = mês atual + 2 anteriores. Padrão: mês atual. Para meses específicos (ex.: "julho a outubro") ou "últimos N dias", use "custom" com from/to (máx. 24 meses).',
     ),
-  from: day.optional().describe('Início (YYYY-MM-DD). Só com period=custom.'),
-  to: day.optional().describe('Fim inclusivo (YYYY-MM-DD). Só com period=custom.'),
+  from: day.optional().describe('Início (YYYY-MM-DD). Só com period=custom; não combine com outro período.'),
+  to: day.optional().describe('Fim inclusivo (YYYY-MM-DD). Só com period=custom; não combine com outro período.'),
 };
 
 const transactionFilters = {

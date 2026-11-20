@@ -60,6 +60,17 @@ describe('AccountService', () => {
       expect(typeof result[0].initialBalance).toBe('number');
     });
 
+    it('nao expoe holderName (nome civil do titular) nem externalId', async () => {
+      (prisma.account.findMany as jest.Mock).mockResolvedValue([
+        { id: 'a1', userId: 'user-1', name: 'Nubank', type: 'checking', institutionName: null, color: null, initialBalance: '1', externalId: 'ext-1', holderName: 'Maria da Silva', archivedAt: null, createdAt: new Date(), updatedAt: new Date() },
+      ]);
+
+      const result = await service.list('user-1', false);
+
+      expect(result[0]).not.toHaveProperty('holderName');
+      expect(result[0]).not.toHaveProperty('externalId');
+    });
+
     it('inclui contas arquivadas quando includeArchived=true', async () => {
       (prisma.account.findMany as jest.Mock).mockResolvedValue([]);
 
@@ -162,6 +173,16 @@ describe('AccountService', () => {
         data: { name: 'Novo nome' },
       });
       expect(result).toMatchObject({ name: 'Novo nome' });
+    });
+
+    it('a resposta da edicao nao expoe holderName', async () => {
+      (prisma.account.update as jest.Mock).mockResolvedValue({
+        id: 'a1', userId: 'user-1', name: 'Novo nome', type: 'checking', institutionName: null, color: null, initialBalance: '0', holderName: 'Maria da Silva', archivedAt: null, createdAt: new Date(), updatedAt: new Date(),
+      });
+
+      const result = await service.update('user-1', 'a1', { name: 'Novo nome' });
+
+      expect(result).not.toHaveProperty('holderName');
     });
 
     it('retorna notFound quando Prisma lanca P2025', async () => {
@@ -303,6 +324,17 @@ describe('AccountService', () => {
         where: { userId: { in: ['user-1'] }, status: 'confirmed', accountId: { in: ['a1', 'a2'] } },
         select: { accountId: true, type: true, amount: true },
       });
+    });
+
+    it('o resumo nao expoe holderName das contas', async () => {
+      (prisma.account.findMany as jest.Mock).mockResolvedValue([
+        { id: 'a1', userId: 'user-1', name: 'Nubank', type: 'checking', institutionName: null, color: null, initialBalance: '100', holderName: 'Maria da Silva', archivedAt: null, createdAt: new Date(), updatedAt: new Date() },
+      ]);
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+
+      const result = await service.getSummary('user-1');
+
+      expect(result.accounts[0]).not.toHaveProperty('holderName');
     });
 
     it('retorna saldo zerado quando nao ha contas', async () => {

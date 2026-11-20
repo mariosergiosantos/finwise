@@ -16,6 +16,8 @@ import type { AiTransaction, ExistingCategory } from '../../lib/ai-service.clien
 import { aiServiceClient } from '../../lib/ai-service.client';
 import { categorizationRuleService } from '../categorization/categorization-rule.service';
 import { transactionCategorizer } from '../categorization/transaction-categorizer';
+import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
+import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import { invoiceMonthWhere, monthRangeFilter } from './invoice-month';
 import type { ExportableTransaction } from './transaction-csv';
 import type { listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
@@ -226,6 +228,7 @@ export class TransactionService {
   ): Promise<{ rows: ExportableTransaction[]; truncated: boolean }> {
     const where = applyListFilters(transactionScopeWhere(asScope(userIdOrScope)), filters);
 
+    // totals-filter: nao-se-aplica (exportacao: mesmos filtros da listagem, mostra tudo)
     const rows = await prisma.transaction.findMany({
       where,
       orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
@@ -335,6 +338,7 @@ export class TransactionService {
       where: { userId: scope.requesterId, ...NEEDS_REVIEW_WHERE },
     });
 
+    // totals-filter: nao-se-aplica (o where ja inclui COUNTED_IN_TOTALS (montado acima))
     const data = await prisma.transaction.findMany({
       where,
       select: {
@@ -592,6 +596,12 @@ export class TransactionService {
       existing.id,
     );
 
+    // Desfazer uma exclusao (da deteccao ou do banco) trava a transacao e o par contra nova deteccao.
+    // Vem ANTES da gravacao: se falhar, a edicao nao acontece e nada fica destravado.
+    if (editable.excludedFromTotals === false && existing.excludedFromTotals) {
+      await transferDetectionService.unflagPair(userId, id);
+    }
+
     const data = await prisma.transaction.update({
       where: { id },
       data: {
@@ -605,6 +615,10 @@ export class TransactionService {
         status: editable.status as TransactionStatus,
         accountId: editable.accountId,
         excludedFromTotals: editable.excludedFromTotals,
+        // true e decisao do usuario ('manual'); false apaga o motivo anterior (o unflagPair acima trava a deteccao).
+        ...(editable.excludedFromTotals === undefined
+          ? {}
+          : { exclusionReason: editable.excludedFromTotals ? ('manual' as const) : null }),
         categoryLockedAt: isConnected && categoryFields ? new Date() : undefined,
         merchantKey: editable.description !== undefined ? merchantKey(editable.description) : undefined,
         ...(categoryFields?.categoryId ? { categorySource: 'user' as const, categoryConfidence: null } : {}),
@@ -706,6 +720,12 @@ export class TransactionService {
     if (existing.transferGroupId) {
       await prisma.transaction.deleteMany({ where: { userId, transferGroupId: existing.transferGroupId } });
       return { ok: true };
+    }
+
+    // Par detectado automaticamente: a decisao do usuario vence. A parceira volta a contar e as duas
+    // ficam travadas contra nova deteccao (e a sugestao dismissed e gravada).
+    if (existing.pairedTransactionId) {
+      await transferDetectionService.unflagPair(userId, id);
     }
 
     await prisma.transaction.delete({ where: { id } });
@@ -842,7 +862,18 @@ export class TransactionService {
       },
     });
 
+    await this.runDetection(userId, log);
+
     return { uploaded: results };
+  }
+
+  /** Melhor esforco: a deteccao de transferencias nunca faz a importacao falhar. */
+  private async runDetection(userId: string, log: Log): Promise<void> {
+    try {
+      await transferDetectionService.detectForUser(userId, { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true });
+    } catch {
+      log.warn({ userId }, 'Deteccao de transferencias falhou apos a importacao');
+    }
   }
 }
 

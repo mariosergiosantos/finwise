@@ -6,10 +6,16 @@ jest.mock('../../lib/prisma', () => ({
       findFirst: jest.fn(),
       delete: jest.fn(),
     },
+    transaction: { findMany: jest.fn() },
+    $transaction: jest.fn(),
   },
+}));
+jest.mock('../transfer-detection/transfer-detection.service', () => ({
+  transferDetectionService: { releasePartners: jest.fn() },
 }));
 
 import { prisma } from '../../lib/prisma';
+import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { ImportedFileService } from './imported-file.service';
 
 const service = new ImportedFileService();
@@ -17,6 +23,9 @@ const service = new ImportedFileService();
 describe('ImportedFileService', () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    (prisma.$transaction as jest.Mock).mockImplementation(async (fn: (c: unknown) => unknown) => fn(prisma));
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    (transferDetectionService.releasePartners as jest.Mock).mockResolvedValue(undefined);
   });
 
   describe('list', () => {
@@ -89,6 +98,31 @@ describe('ImportedFileService', () => {
       const result = await service.delete('user-1', 'f1');
       expect(prisma.importedFile.delete).toHaveBeenCalledWith({ where: { id: 'f1' } });
       expect(result).toEqual({ ok: true });
+    });
+
+    it('antes da cascata solta a parceira de par detectado das transações do arquivo (mesma transação)', async () => {
+      (prisma.importedFile.findFirst as jest.Mock).mockResolvedValue({ id: 'f1' });
+      (prisma.importedFile.delete as jest.Mock).mockResolvedValue({});
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ id: 't1' }, { id: 't2' }]);
+      const release = transferDetectionService.releasePartners as jest.Mock;
+
+      await service.delete('user-1', 'f1');
+
+      expect(prisma.transaction.findMany).toHaveBeenCalledWith({
+        where: { userId: 'user-1', importedFileId: 'f1' },
+        select: { id: true },
+      });
+      expect(release).toHaveBeenCalledWith('user-1', ['t1', 't2'], prisma);
+      expect(release.mock.invocationCallOrder[0]).toBeLessThan(
+        (prisma.importedFile.delete as jest.Mock).mock.invocationCallOrder[0],
+      );
+    });
+
+    it('falha ao soltar a parceira não apaga o arquivo', async () => {
+      (prisma.importedFile.findFirst as jest.Mock).mockResolvedValue({ id: 'f1' });
+      (transferDetectionService.releasePartners as jest.Mock).mockRejectedValue(new Error('db'));
+      await expect(service.delete('user-1', 'f1')).rejects.toThrow('db');
+      expect(prisma.importedFile.delete).not.toHaveBeenCalled();
     });
   });
 });

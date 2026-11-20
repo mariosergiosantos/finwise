@@ -159,12 +159,17 @@ export default function Goals() {
       toast({ title: "Informe nome e valor da meta", variant: "destructive" });
       return;
     }
+    const parsedTarget = parseCurrencyInput(formData.targetAmount);
+    if (!Number.isFinite(parsedTarget) || parsedTarget <= 0) {
+      toast({ title: "Informe um valor válido, como 1.250,50", variant: "destructive" });
+      return;
+    }
 
     const payload = {
       name: formData.name.trim(),
       description: formData.description.trim() || null,
       type: formData.type,
-      targetAmount: parseCurrencyInput(formData.targetAmount),
+      targetAmount: parsedTarget,
       targetDate: formData.targetDate || null,
       accountId: isManualType(formData.type) ? formData.accountId || null : null,
       categoryId: !isManualType(formData.type) ? formData.categoryId || null : null,
@@ -227,11 +232,16 @@ export default function Goals() {
       toast({ title: "Informe o valor do aporte", variant: "destructive" });
       return;
     }
+    const parsedContribution = parseCurrencyInput(contributionForm.amount);
+    if (!Number.isFinite(parsedContribution) || parsedContribution <= 0) {
+      toast({ title: "Informe um valor válido, como 1.250,50", variant: "destructive" });
+      return;
+    }
 
     try {
       await addContribution.mutateAsync({
         goalId: contributingGoal.id,
-        amount: parseCurrencyInput(contributionForm.amount),
+        amount: parsedContribution,
         note: contributionForm.note.trim() || null,
         contributedAt: contributionForm.contributedAt || undefined,
         fromAccountId: contributionForm.fromAccountId || null,

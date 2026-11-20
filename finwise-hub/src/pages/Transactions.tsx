@@ -114,6 +114,11 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
       toast({ title: "Preencha todos os campos obrigatórios", variant: "destructive" });
       return;
     }
+    const parsedAmount = parseCurrencyInput(amount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      toast({ title: "Informe um valor válido, como 1.250,50", variant: "destructive" });
+      return;
+    }
     try {
       const catObj = cats.find(c => c.id === category);
       const subCatObj = cats.find(c => c.id === subCategory);
@@ -124,7 +129,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
         id: transactionId,
         ...(connected ? { excludedFromTotals } : {}),
         description: desc,
-        amount: parseCurrencyInput(amount),
+        amount: parsedAmount,
         type,
         // So reenvia a categoria se ela mudou: editar valor ou data nao pode virar "confirmacao"
         // de uma sugestao da IA nem criar regra para o estabelecimento.
@@ -328,6 +333,11 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
       toast({ title: "Preencha todos os campos obrigatórios", variant: "destructive" });
       return;
     }
+    const parsedAmount = parseCurrencyInput(amount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      toast({ title: "Informe um valor válido, como 1.250,50", variant: "destructive" });
+      return;
+    }
     if (!user) {
       toast({ title: "Faça login para salvar transações", variant: "destructive" });
       return;
@@ -341,7 +351,7 @@ function NewTransactionDrawer({ open, onClose }: { open: boolean; onClose: () =>
       const subCatObj = cats.find(c => c.id === subCategory);
       await createTx.mutateAsync({
         description: desc,
-        amount: parseCurrencyInput(amount),
+        amount: parsedAmount,
         type,
         categoryId: category,
         category: catObj?.name || category,

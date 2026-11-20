@@ -16,6 +16,40 @@ describe("parseCurrencyInput", () => {
     expect(parseCurrencyInput("42")).toBe(42);
   });
 
+  // Regressão: sem vírgula, "1.250" era lido como 1,25 e o valor era salvo errado em silêncio.
+  it("lê ponto seguido de exatamente 3 dígitos como separador de milhar", () => {
+    expect(parseCurrencyInput("1.250")).toBe(1250);
+    expect(parseCurrencyInput("1.500")).toBe(1500);
+    expect(parseCurrencyInput("10.500")).toBe(10500);
+    expect(parseCurrencyInput("1.234.567")).toBe(1234567);
+  });
+
+  it("mantém o ponto como decimal quando não parece milhar", () => {
+    expect(parseCurrencyInput("1.5")).toBe(1.5);
+    expect(parseCurrencyInput("12.50")).toBe(12.5);
+    expect(parseCurrencyInput("0.500")).toBe(0.5);
+  });
+
+  it("ignora o prefixo R$ e espaços", () => {
+    expect(parseCurrencyInput("R$ 1.234,56")).toBe(1234.56);
+    expect(parseCurrencyInput("R$100")).toBe(100);
+    expect(parseCurrencyInput("  r$ 99,90  ")).toBe(99.9);
+  });
+
+  it("ignora o sinal de porcentagem (taxas)", () => {
+    expect(parseCurrencyInput("12,5%")).toBe(12.5);
+  });
+
+  it("mantém o sinal negativo", () => {
+    expect(parseCurrencyInput("-50,25")).toBe(-50.25);
+  });
+
+  it("devolve NaN para lixo misturado a números em vez de aproveitar o prefixo", () => {
+    expect(parseCurrencyInput("10abc")).toBeNaN();
+    expect(parseCurrencyInput("1,2,3")).toBeNaN();
+    expect(parseCurrencyInput("1.2.3")).toBeNaN();
+  });
+
   it("devolve NaN para entrada vazia ou inválida", () => {
     expect(parseCurrencyInput("")).toBeNaN();
     expect(parseCurrencyInput("   ")).toBeNaN();

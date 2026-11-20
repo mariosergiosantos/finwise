@@ -112,10 +112,15 @@ export default function Budgets() {
 
   const handleSaveEdit = async (_budgetId: string, categoryId: string) => {
     if (!editLimit) { setEditingId(null); return; }
+    const parsedLimit = parseCurrencyInput(editLimit);
+    if (!Number.isFinite(parsedLimit) || parsedLimit <= 0) {
+      toast({ title: "Informe um valor válido, como 1.250,50", variant: "destructive" });
+      return;
+    }
     try {
       await upsertBudget.mutateAsync({
         categoryId,
-        monthlyLimit: parseCurrencyInput(editLimit),
+        monthlyLimit: parsedLimit,
         month: null,
         year: null,
         ...(canShare ? { sharedWithFamily: editShared } : {}),
@@ -132,10 +137,15 @@ export default function Budgets() {
       toast({ title: "Preencha todos os campos", variant: "destructive" });
       return;
     }
+    const parsedLimit = parseCurrencyInput(newLimit);
+    if (!Number.isFinite(parsedLimit) || parsedLimit <= 0) {
+      toast({ title: "Informe um valor válido, como 1.250,50", variant: "destructive" });
+      return;
+    }
     try {
       await upsertBudget.mutateAsync({
         categoryId: newCategoryId,
-        monthlyLimit: parseCurrencyInput(newLimit),
+        monthlyLimit: parsedLimit,
         month: null,
         year: null,
         ...(canShare ? { sharedWithFamily: newShared } : {}),

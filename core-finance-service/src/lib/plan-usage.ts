@@ -13,18 +13,41 @@ export function startOfCurrentMonth(now = new Date()): Date {
   return start;
 }
 
-/** Transacoes lancadas este mes. Transferencia nao conta: nao e gasto nem receita. */
-export function countMonthlyTransactions(userId: string): Promise<number> {
+/** Ano e mes (1-12) de uma data `YYYY-MM-DD` (ou ISO), sem passar por fuso. */
+export function yearMonthOfDate(date: string): YearMonth {
+  return { year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) };
+}
+
+export type YearMonth = { year: number; month: number };
+
+export function currentYearMonth(now = new Date()): YearMonth {
+  return { year: now.getFullYear(), month: now.getMonth() + 1 };
+}
+
+/**
+ * Transacoes que a pessoa lancou em um mes, pela DATA DA TRANSACAO (nao pela de criacao): cada mes
+ * tem a sua cota. Antes contava por `createdAt`, entao a primeira sincronizacao do Open Finance
+ * (ate 12 meses de historico gravados de uma vez) estourava a cota do mes e, ao fim do teste, a
+ * pessoa no Gratuito nao conseguia lancar nada. So conta `manual` (o que veio do banco ou da
+ * conciliacao nao e lancamento da pessoa). Transferencia nao conta: nao e gasto nem receita.
+ */
+export function countTransactionsInMonth(userId: string, { year, month }: YearMonth): Promise<number> {
   return prisma.transaction.count({
     where: {
       userId,
-      createdAt: { gte: startOfCurrentMonth() },
+      source: 'manual',
+      transactionDate: { gte: new Date(Date.UTC(year, month - 1, 1)), lt: new Date(Date.UTC(year, month, 1)) },
       transferGroupId: null,
       // O ajuste de saldo nao e lancamento da pessoa. `not` sozinho tiraria tambem as linhas sem
       // motivo (NULL, a maioria), por isso o OR explicito.
       OR: [{ exclusionReason: null }, { exclusionReason: { not: 'balance_adjustment' } }],
     },
   });
+}
+
+/** Transacoes lancadas no mes corrente: o que o medidor de uso mostra. */
+export function countMonthlyTransactions(userId: string): Promise<number> {
+  return countTransactionsInMonth(userId, currentYearMonth());
 }
 
 export function countActiveAccounts(userId: string): Promise<number> {

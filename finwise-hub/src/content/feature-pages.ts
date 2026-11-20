@@ -226,7 +226,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
       },
       {
         question: "A importação está no plano gratuito?",
-        answer: "Não. A importação de PDF, CSV e TXT faz parte dos planos Pro e Família.",
+        answer: "Em parte. O plano gratuito importa arquivos CSV, sem IA (você escolhe as categorias na revisão). PDF, TXT e a categorização por IA fazem parte dos planos Pro e Família.",
       },
       {
         question: "Os lançamentos entram sem eu conferir?",

@@ -22,7 +22,6 @@ import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles, use
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { accountOptionLabel, useOwnAccounts } from "@/hooks/useAccounts";
 import { useAuth } from "@/hooks/useAuth";
-import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
 import { describePlanLimit, hasPlanFeature } from "@/lib/plan-gate";
 import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUpload";
 import { needsReview } from "@/hooks/useTransactions";
@@ -182,7 +181,11 @@ export default function ImportInbox() {
     const ext = `.${file.name.split('.').pop()?.toLowerCase()}`;
 
     if (!allowedTypes.includes(file.type) && !allowedExts.includes(ext)) {
-      toast.error('Formato não suportado', { description: 'Use arquivos PDF ou CSV.' });
+      toast.error('Formato não suportado', { description: canImportPdf ? 'Use arquivos PDF ou CSV.' : 'Use um arquivo CSV.' });
+      return;
+    }
+    if (!canImportPdf && ext !== '.csv') {
+      toast.error('PDF está nos planos pagos', { description: 'No plano Gratuito, importe o extrato em CSV (a maioria dos bancos exporta).' });
       return;
     }
 
@@ -305,20 +308,11 @@ export default function ImportInbox() {
     setUploadProgress(0);
   };
 
-  const isProcessing = isUploading || (uploadProgress > 0 && uploadProgress < 100 && reviewing.length === 0 && !error);
+  // O plano Gratuito importa CSV, sem IA; PDF, IA e conciliação são dos planos pagos (o servidor confere).
+  const canImportPdf = hasPlanFeature(user, 'invoice_parsing');
+  const hasAi = hasPlanFeature(user, 'ai_categorization');
 
-  // Importação é paga: mostra o convite antes de a pessoa escolher conta, mês e arquivo,
-  // em vez de deixá-la percorrer o fluxo para só então receber a recusa.
-  if (!hasPlanFeature(user, 'invoice_parsing')) {
-    return (
-      <AppLayout title="Importar Fatura" subtitle="Análise inteligente e categorização automática">
-        <UpgradeRequiredCard
-          title="Importação disponível nos planos pagos"
-          description="Envie extratos e faturas em PDF ou CSV e deixe a IA ler e categorizar os lançamentos. No plano gratuito, cadastre as transações pela tela Transações."
-        />
-      </AppLayout>
-    );
-  }
+  const isProcessing = isUploading || (uploadProgress > 0 && uploadProgress < 100 && reviewing.length === 0 && !error);
 
   return (
     <AppLayout title="Importar Fatura" subtitle="Análise inteligente e categorização automática">
@@ -327,7 +321,7 @@ export default function ImportInbox() {
         <Tabs value={mode} onValueChange={(value) => setMode(value as 'import' | 'reconcile')}>
           <TabsList>
             <TabsTrigger value="import">Importar</TabsTrigger>
-            <TabsTrigger value="reconcile">Conciliar</TabsTrigger>
+            {canImportPdf && <TabsTrigger value="reconcile">Conciliar</TabsTrigger>}
           </TabsList>
         </Tabs>
 
@@ -343,8 +337,10 @@ export default function ImportInbox() {
         >
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <p className="text-muted-foreground">
-            Seus arquivos são processados por um modelo de IA exclusivamente para extrair e categorizar
-            transações. Nenhum conteúdo é compartilhado para fins de marketing. Veja a{" "}
+            {hasAi
+              ? "Seus arquivos são processados por um modelo de IA exclusivamente para extrair e categorizar transações."
+              : "Seu arquivo é lido apenas para extrair os lançamentos, sem IA."}{" "}
+            Nenhum conteúdo é compartilhado para fins de marketing. Veja a{" "}
             <Link to="/privacidade" className="text-primary underline">
               Política de Privacidade
             </Link>{" "}
@@ -352,7 +348,20 @@ export default function ImportInbox() {
           </p>
         </div>
 
-        <AiConsentNotice feature="import" />
+        {hasAi ? (
+          <AiConsentNotice feature="import" />
+        ) : (
+          <div role="note" aria-label="Importação no plano Gratuito" className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+            <p className="font-medium text-foreground">Importação no plano Gratuito</p>
+            <p className="mt-0.5 text-muted-foreground">
+              Aceita arquivos CSV e funciona sem IA: os lançamentos entram como "Não Classificado" e você escolhe a
+              categoria na revisão. PDF, categorização por IA e conciliação estão nos planos pagos.{" "}
+              <Link to="/settings?tab=plan" className="text-primary underline">
+                Ver planos
+              </Link>
+            </p>
+          </div>
+        )}
 
         {/* ── PRE-REQUISITES: Bank and Period ───────────────────────────── */}
         {!reviewing.length && !saved && (
@@ -429,7 +438,7 @@ export default function ImportInbox() {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pdf,.csv,.txt"
+              accept={canImportPdf ? '.pdf,.csv,.txt' : '.csv'}
               className="hidden"
               onChange={handleFileInput}
               aria-label="Selecionar arquivo de fatura"

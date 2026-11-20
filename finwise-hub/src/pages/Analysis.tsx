@@ -1,5 +1,6 @@
 import { MonthNavigator } from "@/components/data/MonthNavigator";
 import { usePeriod } from "@/hooks/usePeriod";
+import { transactionsPath } from "@/lib/transaction-filters";
 import { AppLayout } from "@/components/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -252,12 +253,17 @@ function ChangesBlock({ overview, isLoading, formatCurrency }: { overview?: Anal
   );
 }
 
+/** Leva às transações já filtradas pelo nome da assinatura (o período segue o escolhido na Análise). */
+function transactionsLink(name: string): string {
+  return transactionsPath({ search: name });
+}
+
 function opportunityText(item: SavingsOpportunity, formatCurrency: FormatCurrency) {
   if (item.kind === 'subscription_increased') {
-    return { title: `${item.name} aumentou`, detail: `de ${formatCurrency(item.previousAmount)} para ${formatCurrency(item.amount)}`, to: '/transactions' };
+    return { title: `${item.name} aumentou`, detail: `de ${formatCurrency(item.previousAmount)} para ${formatCurrency(item.amount)}`, to: transactionsLink(item.name) };
   }
   if (item.kind === 'subscription_duplicate') {
-    return { title: `${item.name} cobrada em duplicidade`, detail: `duas cobranças de ${formatCurrency(item.amount)} em menos de 20 dias`, to: '/transactions' };
+    return { title: `${item.name} cobrada em duplicidade`, detail: `duas cobranças de ${formatCurrency(item.amount)} em menos de 20 dias`, to: transactionsLink(item.name) };
   }
   return { title: `Orçamento de ${item.name} estourado`, detail: `${formatCurrency(item.excess)} acima do limite de ${formatCurrency(item.budgetLimit)}`, to: '/budgets' };
 }

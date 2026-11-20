@@ -30,6 +30,7 @@ import { chartTheme, formatAxisValue } from "@/lib/chart-theme";
 import { cn } from "@/lib/utils";
 import { MonthNavigator } from "@/components/data/MonthNavigator";
 import { usePeriod } from "@/hooks/usePeriod";
+import { transactionsPath } from "@/lib/transaction-filters";
 import { compareWithPrevious, currentPeriod, isSamePeriod, periodLabel, previousPeriod } from "@/lib/period";
 import { insightSavings, insightTargetLink, sortInsights, type Insight, type InsightType } from "@/lib/insights";
 
@@ -48,7 +49,7 @@ const INSIGHT_LABEL: Record<InsightType, { text: string; variant: "positive" | "
 const INCOME_COLOR = chartTheme.series[0];
 const EXPENSES_COLOR = chartTheme.series[1];
 
-function BudgetProgressItem({ category, limit, spent }: { category: string; limit: number; spent: number }) {
+function BudgetProgressItem({ category, limit, spent, to }: { category: string; limit: number; spent: number; to?: string }) {
   const formatCurrency = useFormatCurrency();
   const percentage = limit > 0 ? Math.round((spent / limit) * 100) : 0;
   // A cor do preenchimento é o estado do orçamento: só muda quando pede atenção.
@@ -58,7 +59,9 @@ function BudgetProgressItem({ category, limit, spent }: { category: string; limi
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
-        <span className="truncate text-sm font-medium text-foreground">{category}</span>
+        <span className="truncate text-sm font-medium text-foreground">
+          {to ? <Link to={to} className="hover:underline">{category}</Link> : category}
+        </span>
         <span className="num shrink-0 text-sm text-muted-foreground">
           {formatCurrency(spent)} <span className="text-muted-foreground/70">de {formatCurrency(limit)}</span>
         </span>
@@ -224,7 +227,7 @@ export default function Dashboard() {
     .map(b => {
       const limit = Number(b.monthlyLimit);
       const spent = spending?.[b.category] ?? 0;
-      return { category: b.category, limit, spent, usage: limit > 0 ? spent / limit : 0 };
+      return { category: b.category, categoryId: b.categoryId, limit, spent, usage: limit > 0 ? spent / limit : 0 };
     })
     // O que está mais perto de estourar vem primeiro: é o que pede decisão.
     .sort((a, b) => b.usage - a.usage);
@@ -430,7 +433,7 @@ export default function Dashboard() {
                 ) : (
                   <div className="space-y-5">
                     {visibleBudgets.map(b => (
-                      <BudgetProgressItem key={b.category} category={b.category} limit={b.limit} spent={b.spent} />
+                      <BudgetProgressItem key={b.category} category={b.category} limit={b.limit} spent={b.spent} to={b.categoryId ? transactionsPath({ category: b.categoryId, type: 'expense' }, period) : undefined} />
                     ))}
                   </div>
                 )}

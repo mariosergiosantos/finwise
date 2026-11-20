@@ -19,6 +19,8 @@ import Goals from "@/pages/Goals";
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }));
+vi.mock("@/components/goals/GoalContributionsDialog", () => ({ GoalContributionsDialog: ({ goal }: { goal: { name: string } }) => <div data-testid="contributions-dialog">{goal.name}</div> }));
+vi.mock("@/components/goals/CompleteGoalDialog", () => ({ CompleteGoalDialog: ({ goal }: { goal: { name: string } }) => <div data-testid="complete-dialog">{goal.name}</div> }));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/useGoals", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useGoals")>("@/hooks/useGoals");
@@ -124,5 +126,53 @@ describe("Goals page — falha ao carregar", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /tentar de novo/i }));
     expect(refetch).toHaveBeenCalled();
+  });
+});
+
+describe("Goals page — aportes e concluir", () => {
+  const spendingLimit = {
+    id: "g3", userId: "u1", name: "Limite de lazer", description: null, type: "spending_limit",
+    targetAmount: 500, startDate: "2026-01-01", targetDate: null, accountId: null, categoryId: "c1",
+    color: null, icon: null, status: "active", completedAt: null, createdAt: "", updatedAt: "",
+    currentAmount: 100, percentage: 20, remainingAmount: 400, daysRemaining: null, isOverdue: false,
+  };
+
+  it("meta manual tem o histórico de aportes, que abre o diálogo da meta", () => {
+    render(<MemoryRouter><Goals /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ver aportes de Reserva de emergência" }));
+
+    expect(screen.getByTestId("contributions-dialog")).toHaveTextContent("Reserva de emergência");
+  });
+
+  it("meta que não recebe aportes (limite de gasto) não tem histórico nem concluir", () => {
+    vi.mocked(useGoals).mockReturnValue(q([spendingLimit]));
+    render(<MemoryRouter><Goals /></MemoryRouter>);
+
+    expect(screen.queryByRole("button", { name: /ver aportes/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /concluir meta/i })).toBeNull();
+  });
+
+  it("só a meta manual ativa pode ser concluída à mão; a já concluída não", () => {
+    render(<MemoryRouter><Goals /></MemoryRouter>);
+
+    expect(screen.getByRole("button", { name: "Concluir meta Reserva de emergência" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Concluir meta Quitar cartão" })).toBeNull();
+  });
+
+  it("concluir abre a confirmação da meta escolhida", () => {
+    render(<MemoryRouter><Goals /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Concluir meta Reserva de emergência" }));
+
+    expect(screen.getByTestId("complete-dialog")).toHaveTextContent("Reserva de emergência");
+  });
+
+  it("os botões de ícone têm nome acessível", () => {
+    render(<MemoryRouter><Goals /></MemoryRouter>);
+
+    for (const name of ["Registrar aporte em Reserva de emergência", "Editar meta Reserva de emergência", "Arquivar meta Reserva de emergência", "Excluir meta Reserva de emergência"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
   });
 });

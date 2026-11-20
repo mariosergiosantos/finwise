@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { ApiError } from "@/lib/api";
 import { currentPeriod, previousPeriod } from "@/lib/period";
 import { useAuth } from "@/hooks/useAuth";
@@ -810,5 +810,99 @@ describe("Transactions page — seletor de período padrão", () => {
     await userEvent.click(screen.getByRole("button", { name: "Por mês" }));
 
     expect(lastArg(0)).toBe(String(currentPeriod().month));
+  });
+});
+
+describe("Transactions page — filtros na URL", () => {
+  const lastArg = (index: number) => {
+    const { calls } = vi.mocked(useTransactions).mock;
+    return calls[calls.length - 1]?.[index];
+  };
+  const accountsFixture = [{ id: "acc-1", name: "Conta Itaú", type: "checking", institutionId: "i1" }];
+
+  function Probe() {
+    const location = useLocation();
+    return <output data-testid="url">{location.search}</output>;
+  }
+  const renderAt = (url: string) =>
+    render(
+      <MemoryRouter initialEntries={[url]}>
+        <Probe />
+        <Transactions />
+      </MemoryRouter>,
+    );
+
+  beforeEach(() => {
+    vi.mocked(useAccounts).mockReturnValue(q(accountsFixture));
+  });
+
+  // Antes a página ignorava a URL: os links de Análise e Insights caíam em /transactions sem filtro nenhum.
+  it("abre já filtrada pelo que vem na URL", () => {
+    renderAt("/transactions?categoria=cat-a&subcategoria=sub-a&conta=acc-1&tipo=despesa&busca=uber&mes=2026-03");
+
+    expect(lastArg(0)).toBe("3");
+    expect(lastArg(1)).toBe("2026");
+    expect(lastArg(4)).toBe("cat-a");
+    expect(lastArg(5)).toBe("expense");
+    expect(lastArg(6)).toBe("uber");
+    expect(lastArg(7)).toBe("sub-a");
+    expect(lastArg(8)).toBe("acc-1");
+    expect(screen.getByPlaceholderText("Buscar transações...")).toHaveValue("uber");
+  });
+
+  it("sem parâmetros não suja o endereço", () => {
+    renderAt("/transactions");
+
+    expect(screen.getByTestId("url")).toHaveTextContent("");
+  });
+
+  it("digitar na busca escreve na URL, sem empilhar histórico", () => {
+    renderAt("/transactions");
+
+    fireEvent.change(screen.getByPlaceholderText("Buscar transações..."), { target: { value: "padaria" } });
+
+    expect(screen.getByTestId("url")).toHaveTextContent("busca=padaria");
+  });
+
+  it("mudar o mês e o 'Ano todo' escrevem o período na URL", async () => {
+    renderAt("/transactions");
+    const previous = previousPeriod(currentPeriod());
+
+    await userEvent.click(screen.getByRole("button", { name: "Mês anterior" }));
+    expect(screen.getByTestId("url")).toHaveTextContent(`mes=${previous.year}-${String(previous.month).padStart(2, "0")}`);
+
+    await userEvent.click(screen.getByRole("button", { name: "Ano todo" }));
+    expect(screen.getByTestId("url")).toHaveTextContent(`ano=${previous.year}`);
+    expect(screen.getByTestId("url")).not.toHaveTextContent("mes=");
+  });
+
+  it("'Limpar filtros' tira os filtros da URL e mantém o período", async () => {
+    renderAt("/transactions?busca=uber&categoria=cat-a&mes=2026-03");
+
+    await userEvent.click(screen.getByRole("button", { name: /limpar filtros/i }));
+
+    expect(screen.getByTestId("url")).toHaveTextContent("mes=2026-03");
+    expect(screen.getByTestId("url")).not.toHaveTextContent("busca");
+    expect(screen.getByTestId("url")).not.toHaveTextContent("categoria");
+    expect(lastArg(4)).toBe("all");
+  });
+
+  // Um link para /transactions?... clicado com a página já aberta (ex.: do Painel pelo menu) tem que valer.
+  it("navegar para outra URL com a página aberta aplica os novos filtros e volta à página 1", async () => {
+    function Jump() {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate("/transactions?categoria=cat-a")}>ir</button>;
+    }
+    render(
+      <MemoryRouter initialEntries={["/transactions"]}>
+        <Jump />
+        <Transactions />
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "ir" }));
+
+    expect(lastArg(4)).toBe("cat-a");
+    expect(lastArg(2)).toBe(1);
   });
 });

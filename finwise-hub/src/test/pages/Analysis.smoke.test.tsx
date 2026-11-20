@@ -356,3 +356,17 @@ describe("Analysis page — seletor de período padrão", () => {
     expect(lastCall()).toEqual([previous.month, previous.year]);
   });
 });
+
+describe("Analysis page — links para as transações", () => {
+  // Antes todos levavam a /transactions sem filtro: a pessoa lia "Netflix aumentou" e caía na lista inteira.
+  it("assinatura que subiu ou duplicou leva às transações já filtradas pelo nome", () => {
+    vi.mocked(useAnalyticsOverview).mockReturnValue(q(mockOverview));
+    vi.mocked(useUpdateIncomePlan).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as any);
+    render(<MemoryRouter><Analysis /></MemoryRouter>);
+
+    const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+
+    expect(hrefs).toContain("/transactions?busca=NETFLIX");
+    expect(hrefs).toContain("/transactions?busca=SPOTIFY");
+  });
+});

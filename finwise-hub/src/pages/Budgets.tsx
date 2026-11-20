@@ -14,6 +14,8 @@ import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { MonthNavigator } from "@/components/data/MonthNavigator";
 import { usePeriod } from "@/hooks/usePeriod";
 import { currentPeriod, isSamePeriod, periodLabel } from "@/lib/period";
+import { transactionsPath } from "@/lib/transaction-filters";
+import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormDialog } from "@/components/ui/form-dialog";
@@ -277,7 +279,9 @@ export default function Budgets() {
                         <Icon className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
                         <div>
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <h3 className="text-sm font-medium text-foreground">{budget.category}</h3>
+                          <h3 className="text-sm font-medium text-foreground">
+                            <Link to={transactionsPath({ category: budget.categoryId, type: 'expense' }, period)} className="hover:underline">{budget.category}</Link>
+                          </h3>
                             {status.variant && <Badge variant={status.variant}>{status.label}</Badge>}
                             {budget.ownerIds.length > 1
                               ? <Badge variant="neutral">Família</Badge>

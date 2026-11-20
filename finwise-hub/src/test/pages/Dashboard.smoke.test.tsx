@@ -458,3 +458,12 @@ describe("Dashboard page — consentimento de IA nos insights", () => {
     expect(screen.queryByRole("region", { name: /consentimento de ia/i })).toBeNull();
   });
 });
+
+describe("Dashboard page — orçamento leva às transações", () => {
+  it("o nome da categoria do orçamento leva às despesas dela", () => {
+    vi.mocked(useBudgets).mockReturnValue(q([{ id: "b1", categoryId: "cat-9", category: "Alimentação", monthlyLimit: 500 }]));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.getByRole("link", { name: "Alimentação" })).toHaveAttribute("href", "/transactions?categoria=cat-9&tipo=despesa");
+  });
+});

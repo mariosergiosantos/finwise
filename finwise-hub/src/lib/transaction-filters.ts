@@ -1,0 +1,104 @@
+import { currentPeriod, FIRST_SELECTABLE_YEAR, isSamePeriod, type MonthPeriod } from "@/lib/period";
+
+/**
+ * Os filtros de Transações que vivem na URL (`/transactions?categoria=…&mes=2026-10`). Assim um
+ * link de outra tela (Análise, Insights, Painel) já abre a lista filtrada, e a pessoa pode
+ * compartilhar ou favoritar a visão. Só entra na URL o que foge do padrão.
+ */
+export type TransactionTypeFilter = "all" | "income" | "expense";
+
+export interface TransactionFilters {
+  search: string;
+  /** `all` ou o id da categoria. */
+  category: string;
+  subCategory: string;
+  account: string;
+  type: TransactionTypeFilter;
+  /** Fila "A revisar": sugestões da IA com baixa confiança, de qualquer período. */
+  onlyReview: boolean;
+}
+
+export const DEFAULT_TRANSACTION_FILTERS: TransactionFilters = {
+  search: "",
+  category: "all",
+  subCategory: "all",
+  account: "all",
+  type: "all",
+  onlyReview: false,
+};
+
+export interface ParsedTransactionUrl {
+  filters: TransactionFilters;
+  /** Só vêm preenchidos quando a URL traz um período válido (`mes` ou `ano`). */
+  month: number | undefined;
+  year: number | undefined;
+  /** `ano=AAAA`: a lista inteira do ano, não de um mês. */
+  wholeYear: boolean;
+}
+
+const TYPE_FROM_URL: Record<string, TransactionTypeFilter> = { receita: "income", despesa: "expense" };
+const TYPE_TO_URL: Record<Exclude<TransactionTypeFilter, "all">, string> = { income: "receita", expense: "despesa" };
+
+/** Um ano que o seletor oferece: do primeiro ano do produto até o atual. */
+function validYear(year: number, now: Date): boolean {
+  return Number.isInteger(year) && year >= FIRST_SELECTABLE_YEAR && year <= now.getFullYear();
+}
+
+export function parseTransactionFilters(params: URLSearchParams, now: Date = new Date()): ParsedTransactionUrl {
+  const filters: TransactionFilters = {
+    search: params.get("busca") ?? "",
+    category: params.get("categoria") || "all",
+    subCategory: params.get("subcategoria") || "all",
+    account: params.get("conta") || "all",
+    type: TYPE_FROM_URL[params.get("tipo") ?? ""] ?? "all",
+    onlyReview: params.get("revisar") === "1",
+  };
+
+  const none = { filters, month: undefined, year: undefined, wholeYear: false };
+
+  const wholeYearParam = params.get("ano");
+  if (wholeYearParam !== null) {
+    const year = /^\d{4}$/.test(wholeYearParam) ? Number(wholeYearParam) : NaN;
+    return validYear(year, now) ? { filters, month: undefined, year, wholeYear: true } : none;
+  }
+
+  const match = /^(\d{4})-(\d{2})$/.exec(params.get("mes") ?? "");
+  if (!match) return none;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const current = currentPeriod(now);
+  const inFuture = year * 12 + month > current.year * 12 + current.month;
+  if (month < 1 || month > 12 || !validYear(year, now) || inFuture) return none;
+  return { filters, month, year, wholeYear: false };
+}
+
+export function buildTransactionParams(
+  filters: TransactionFilters,
+  period: MonthPeriod,
+  wholeYear: boolean,
+  now: Date = new Date(),
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.search) params.set("busca", filters.search);
+  if (filters.category !== "all") params.set("categoria", filters.category);
+  if (filters.subCategory !== "all") params.set("subcategoria", filters.subCategory);
+  if (filters.account !== "all") params.set("conta", filters.account);
+  if (filters.type !== "all") params.set("tipo", TYPE_TO_URL[filters.type]);
+  if (filters.onlyReview) params.set("revisar", "1");
+
+  if (wholeYear) {
+    params.set("ano", String(period.year));
+  } else if (!isSamePeriod(period, currentPeriod(now))) {
+    params.set("mes", `${period.year}-${String(period.month).padStart(2, "0")}`);
+  }
+  return params;
+}
+
+/**
+ * O endereço de Transações já filtrado, para links de outras telas. O período só entra se não for o
+ * mês atual (o padrão); sem ele a lista abre no mês compartilhado.
+ */
+export function transactionsPath(filters: Partial<TransactionFilters>, period?: MonthPeriod, now: Date = new Date()): string {
+  const query = buildTransactionParams({ ...DEFAULT_TRANSACTION_FILTERS, ...filters }, period ?? currentPeriod(now), false, now).toString();
+  return query ? `/transactions?${query}` : "/transactions";
+}

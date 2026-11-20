@@ -35,6 +35,15 @@ import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { saveBlob } from "@/lib/download";
 import { MonthNavigator } from "@/components/data/MonthNavigator";
 import { usePeriod } from "@/hooks/usePeriod";
+import { currentPeriod, isSamePeriod, type MonthPeriod } from "@/lib/period";
+import {
+  buildTransactionParams,
+  DEFAULT_TRANSACTION_FILTERS,
+  parseTransactionFilters,
+  type TransactionFilters,
+  type TransactionTypeFilter,
+} from "@/lib/transaction-filters";
+import { useSearchParams } from "react-router-dom";
 import { useExportTransactions, useTransactions, useTransactionsSummary, type TransactionMonthView, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview, EXCLUSION_REASON_LABEL } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { TransferSuggestionsDialog } from "@/components/transactions/TransferSuggestionsDialog";
@@ -471,28 +480,53 @@ export default function Transactions() {
   const formatCurrency = useFormatCurrency();
   const deleteTx = useDeleteTransaction();
   const { toast } = useToast();
-  const [search, setSearch] = useState('');
+  // Os filtros e o período vivem na URL (ver lib/transaction-filters): links de outras telas abrem
+  // a lista já filtrada, e a visão pode ser compartilhada ou favoritada.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const parsed = useMemo(() => parseTransactionFilters(searchParams), [searchParams]);
+  const filters = parsed.filters;
+  const search = filters.search;
+  const categoryFilter = filters.category;
+  const subCategoryFilter = filters.subCategory;
+  const accountFilter = filters.account;
+  const typeFilter = filters.type;
+  const onlyReview = filters.onlyReview;
   const debouncedSearch = useDebouncedValue(search.trim());
   const activeSearch = search.trim() === '' ? '' : debouncedSearch;
-  const [categoryFilter, setCategoryFilter] = useState('all');
-  const [subCategoryFilter, setSubCategoryFilter] = useState('all');
-  const [accountFilter, setAccountFilter] = useState('all');
-  const [typeFilter, setTypeFilter] = useState('all');
   const [selectedTx, setSelectedTx] = useState<DisplayTransaction | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [showTransfer, setShowTransfer] = useState(false);
   const [showRecurring, setShowRecurring] = useState(false);
-  // Período compartilhado com as outras telas; "ano todo" é só desta (o mês escolhido fica guardado).
-  const { period, setPeriod } = usePeriod();
-  const [wholeYear, setWholeYear] = useState(false);
+  // Período compartilhado com as outras telas; a URL, quando traz um, manda. "Ano todo" é só desta.
+  const { period: sharedPeriod, setPeriod } = usePeriod();
+  const wholeYear = parsed.wholeYear;
+  const period = { month: parsed.month ?? sharedPeriod.month, year: parsed.year ?? sharedPeriod.year };
   const selectedMonth = wholeYear ? 'all' : String(period.month);
   const selectedYear = String(period.year);
   const [monthViewChoice, setMonthViewChoice] = useState<TransactionMonthView>('purchase');
 
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
-  // Fila "A revisar": sugestões da IA com baixa confiança, de qualquer período.
-  const [onlyReview, setOnlyReview] = useState(false);
+  // Uma única porta de saída para qualquer mudança de filtro ou período: atualiza a URL (sem empilhar
+  // histórico), mantém o período compartilhado em dia e volta para a página 1.
+  const commit = (next: { filters?: TransactionFilters; period?: MonthPeriod; wholeYear?: boolean }) => {
+    const nextPeriod = next.period ?? period;
+    if (!isSamePeriod(nextPeriod, sharedPeriod)) setPeriod(nextPeriod);
+    setSearchParams(buildTransactionParams(next.filters ?? filters, nextPeriod, next.wholeYear ?? wholeYear), { replace: true });
+    setPage(1);
+  };
+  // Um link para esta página com a página já aberta, ou um período vindo na URL, vale na hora.
+  useEffect(() => {
+    if (parsed.year !== undefined && !isSamePeriod(period, sharedPeriod)) setPeriod(period);
+  }, [parsed.month, parsed.year]); // eslint-disable-line react-hooks/exhaustive-deps
+  const urlParamsKey = searchParams.toString();
+  useEffect(() => { setPage(1); }, [urlParamsKey]);
+  // Chegando de outra tela num mês que não é o atual, a URL passa a dizer qual é.
+  useEffect(() => {
+    if (parsed.year === undefined && !isSamePeriod(sharedPeriod, currentPeriod())) {
+      setSearchParams(buildTransactionParams(filters, sharedPeriod, false), { replace: true });
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const updateTx = useUpdateTransaction();
   const exportTransactions = useExportTransactions();
   const isMobile = useIsMobile();
@@ -517,15 +551,7 @@ export default function Transactions() {
   const filtersActive = search.trim() !== '' || categoryFilter !== 'all' || subCategoryFilter !== 'all'
     || accountFilter !== 'all' || typeFilter !== 'all' || onlyReview;
   // O período (mês e ano) não é filtro: fica como está.
-  const clearFilters = () => {
-    setSearch('');
-    setCategoryFilter('all');
-    setSubCategoryFilter('all');
-    setAccountFilter('all');
-    setTypeFilter('all');
-    setOnlyReview(false);
-    setPage(1);
-  };
+  const clearFilters = () => commit({ filters: DEFAULT_TRANSACTION_FILTERS });
   const reviewCount = summaryResponse?.needsReviewCount ?? 0;
 
   const dbTransactions = dbTransactionsResponse?.data;
@@ -617,7 +643,7 @@ export default function Transactions() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="relative w-full sm:max-w-sm">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input placeholder="Buscar transações..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} className="pl-9" />
+              <Input placeholder="Buscar transações..." value={search} onChange={e => commit({ filters: { ...filters, search: e.target.value } })} className="pl-9" />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" onClick={handleExport} disabled={exportTransactions.isPending} className="gap-2">
@@ -649,19 +675,19 @@ export default function Transactions() {
           )}
 
           <div className="flex flex-wrap gap-2">
-            <MonthNavigator period={period} onChange={p => { setPeriod(p); setPage(1); }} yearMode={wholeYear} />
+            <MonthNavigator period={period} onChange={p => commit({ period: p })} yearMode={wholeYear} />
             <Button
               variant="ghost"
               size="sm"
               className="h-8 text-[13px] text-muted-foreground"
-              onClick={() => { setWholeYear(v => !v); setPage(1); }}
+              onClick={() => commit({ wholeYear: !wholeYear })}
             >
               {wholeYear ? 'Por mês' : 'Ano todo'}
             </Button>
 
             <Select
               value={categoryFilter}
-              onValueChange={v => { setCategoryFilter(v); setSubCategoryFilter('all'); setPage(1); }}
+              onValueChange={v => commit({ filters: { ...filters, category: v, subCategory: 'all' } })}
             >
               <SelectTrigger className="h-8 w-[160px] text-[13px]">
                 <SelectValue placeholder="Categoria" />
@@ -673,7 +699,7 @@ export default function Transactions() {
                 ))}
               </SelectContent>
             </Select>
-            <Select value={subCategoryFilter} onValueChange={v => { setSubCategoryFilter(v); setPage(1); }}>
+            <Select value={subCategoryFilter} onValueChange={v => commit({ filters: { ...filters, subCategory: v } })}>
               <SelectTrigger className="h-8 w-[170px] text-[13px]"><SelectValue placeholder="Subcategoria" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todas subcategorias</SelectItem>
@@ -685,7 +711,7 @@ export default function Transactions() {
                 ))}
               </SelectContent>
             </Select>
-            <Select value={accountFilter} onValueChange={v => { setAccountFilter(v); setPage(1); }}>
+            <Select value={accountFilter} onValueChange={v => commit({ filters: { ...filters, account: v } })}>
               <SelectTrigger className="h-8 w-auto min-w-[140px] max-w-[260px] text-[13px]"><SelectValue placeholder="Conta" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todas contas</SelectItem>
@@ -703,7 +729,7 @@ export default function Transactions() {
                 </SelectContent>
               </Select>
             )}
-            <Select value={typeFilter} onValueChange={v => { setTypeFilter(v); setPage(1); }}>
+            <Select value={typeFilter} onValueChange={v => commit({ filters: { ...filters, type: v as TransactionTypeFilter } })}>
               <SelectTrigger className="h-8 w-[120px] text-[13px]"><SelectValue placeholder="Tipo" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todos</SelectItem>
@@ -717,7 +743,7 @@ export default function Transactions() {
                 size="sm"
                 className="h-8 gap-1.5 text-[13px]"
                 aria-pressed={onlyReview}
-                onClick={() => { setOnlyReview(v => !v); setPage(1); }}
+                onClick={() => commit({ filters: { ...filters, onlyReview: !onlyReview } })}
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 A revisar{reviewCount > 0 ? ` (${reviewCount})` : ''}

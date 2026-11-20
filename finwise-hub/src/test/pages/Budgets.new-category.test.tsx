@@ -124,3 +124,21 @@ describe("Budgets — navegação por mês", () => {
     expect(screen.queryByRole("note")).toBeNull();
   });
 });
+
+describe("Budgets — link para as transações da categoria", () => {
+  // Antes os cartões de orçamento não levavam a lugar nenhum: para ver o que estourou, era preciso ir a Transações e filtrar à mão.
+  it("o nome da categoria leva às despesas dela", () => {
+    render(<MemoryRouter><Budgets /></MemoryRouter>);
+
+    expect(screen.getByRole("link", { name: "Alimentação" })).toHaveAttribute("href", "/transactions?categoria=c-alim&tipo=despesa");
+  });
+
+  it("em outro mês, leva às despesas daquele mês", async () => {
+    render(<MemoryRouter><Budgets /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "Mês anterior" }));
+
+    const previous = previousPeriod(currentPeriod());
+    const mes = `${previous.year}-${String(previous.month).padStart(2, "0")}`;
+    expect(screen.getByRole("link", { name: "Alimentação" })).toHaveAttribute("href", `/transactions?categoria=c-alim&tipo=despesa&mes=${mes}`);
+  });
+});

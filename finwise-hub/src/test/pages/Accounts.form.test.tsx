@@ -135,6 +135,105 @@ describe("Accounts — formulário de conta", () => {
     expect(within(dialog).queryByLabelText("Saldo atual (opcional)")).not.toBeInTheDocument();
   });
 
+  describe("cartão de crédito: ciclo da fatura", () => {
+    const chooseCard = async (dialog: HTMLElement) => {
+      await userEvent.click(within(dialog).getByRole("combobox"));
+      await userEvent.click(await screen.findByRole("option", { name: "Cartão de crédito" }));
+    };
+    const fillBasics = async (dialog: HTMLElement) => {
+      await userEvent.type(within(dialog).getByPlaceholderText("Ex.: Cartão Roxo"), "Nubank");
+      await userEvent.click(within(dialog).getByRole("button", { name: "escolher-instituição" }));
+    };
+
+    it("só o cartão pede fechamento, vencimento e limite", async () => {
+      const dialog = await openNew();
+      expect(within(dialog).queryByLabelText(/dia de fechamento/i)).toBeNull();
+
+      await chooseCard(dialog);
+
+      expect(within(dialog).getByLabelText(/dia de fechamento/i)).toBeInTheDocument();
+      expect(within(dialog).getByLabelText(/dia de vencimento/i)).toBeInTheDocument();
+      expect(within(dialog).getByLabelText(/limite/i)).toBeInTheDocument();
+    });
+
+    it("envia fechamento, vencimento e limite digitados", async () => {
+      const dialog = await openNew();
+      await chooseCard(dialog);
+      await fillBasics(dialog);
+      await userEvent.type(within(dialog).getByLabelText(/dia de fechamento/i), "10");
+      await userEvent.type(within(dialog).getByLabelText(/dia de vencimento/i), "17");
+      await userEvent.type(within(dialog).getByLabelText(/limite/i), "5.000,00");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Criar Conta" }));
+
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+      expect(create.mock.calls[0][0]).toMatchObject({ type: "credit_card", closingDay: 10, dueDay: 17, creditLimit: 5000 });
+    });
+
+    it("tudo em branco: cria sem ciclo (continua opcional)", async () => {
+      const dialog = await openNew();
+      await chooseCard(dialog);
+      await fillBasics(dialog);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Criar Conta" }));
+
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+      expect(create.mock.calls[0][0]).not.toHaveProperty("closingDay");
+      expect(create.mock.calls[0][0]).not.toHaveProperty("creditLimit");
+    });
+
+    it("fechamento sem vencimento (ou o inverso) não cria e explica", async () => {
+      const dialog = await openNew();
+      await chooseCard(dialog);
+      await fillBasics(dialog);
+      await userEvent.type(within(dialog).getByLabelText(/dia de fechamento/i), "10");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Criar Conta" }));
+
+      expect(toast).toHaveBeenCalledWith({ title: "Informe o dia de fechamento e o de vencimento juntos", variant: "destructive" });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it.each(["0", "32", "1,5"])("dia %s é inválido (1 a 31)", async (day) => {
+      const dialog = await openNew();
+      await chooseCard(dialog);
+      await fillBasics(dialog);
+      await userEvent.type(within(dialog).getByLabelText(/dia de fechamento/i), day);
+      await userEvent.type(within(dialog).getByLabelText(/dia de vencimento/i), "10");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Criar Conta" }));
+
+      expect(toast).toHaveBeenCalledWith({ title: "O dia deve ser um número de 1 a 31", variant: "destructive" });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it("ao editar um cartão manual, traz o ciclo salvo e permite limpar", async () => {
+      vi.mocked(useAccounts).mockReturnValue(q([
+        { ...base, id: "c1", name: "Nubank", type: "credit_card", institutionId: "i-1", institution: null, source: "manual", closingDay: 10, dueDay: 17, creditLimit: 5000 },
+      ]));
+      render(<MemoryRouter><Accounts /></MemoryRouter>);
+      await userEvent.click(screen.getByRole("button", { name: "Editar conta" }));
+      const dialog = await screen.findByRole("dialog");
+
+      expect(within(dialog).getByLabelText(/dia de fechamento/i)).toHaveValue("10");
+      expect(within(dialog).getByLabelText(/dia de vencimento/i)).toHaveValue("17");
+
+      await userEvent.clear(within(dialog).getByLabelText(/dia de fechamento/i));
+      await userEvent.clear(within(dialog).getByLabelText(/dia de vencimento/i));
+      await userEvent.click(within(dialog).getByRole("button", { name: /Salvar|Atualizar/ }));
+
+      await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+      expect(update.mock.calls[0][0]).toMatchObject({ id: "c1", closingDay: null, dueDay: null });
+    });
+
+    it("cartão conectado ao banco não mostra ciclo nem limite: vêm do banco", async () => {
+      vi.mocked(useAccounts).mockReturnValue(q([
+        { ...base, id: "c2", name: "Itaú", type: "credit_card", institutionId: "i-1", institution: null, source: "open_finance" },
+      ]));
+      render(<MemoryRouter><Accounts /></MemoryRouter>);
+      await userEvent.click(screen.getByRole("button", { name: "Editar conta" }));
+      const dialog = await screen.findByRole("dialog");
+
+      expect(within(dialog).queryByLabelText(/dia de fechamento/i)).toBeNull();
+    });
+  });
+
   it("não cria sem instituição", async () => {
     const dialog = await openNew();
 

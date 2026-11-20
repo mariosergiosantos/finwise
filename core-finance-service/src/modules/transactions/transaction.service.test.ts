@@ -14,6 +14,7 @@ jest.mock('../../lib/prisma', () => ({
       create: jest.fn(),
       update: jest.fn(),
     },
+    account: { findFirst: jest.fn() },
     goalContribution: { deleteMany: jest.fn() },
     creditCardBill: { findMany: jest.fn() },
     $transaction: jest.fn(),
@@ -422,6 +423,54 @@ describe('TransactionService.create', () => {
     transactionDate: '2026-05-10', status: 'confirmed',
   };
 
+  describe('data da fatura em cartao manual com ciclo', () => {
+    const cardBody = { ...body, transactionDate: '2026-11-11', accountId: 'card-1' };
+
+    beforeEach(() => {
+      getFeatureLimit.mockResolvedValue(null);
+      (prisma.transaction.create as jest.Mock).mockResolvedValue({ amount: 50, transactionDate: new Date('2026-11-11') });
+    });
+
+    it('sem billingDate, calcula pela fatura: compra depois do fechamento vence no mes seguinte', async () => {
+      (prisma.account.findFirst as jest.Mock).mockResolvedValue({ type: 'credit_card', source: 'manual', closingDay: 10, dueDay: 17 });
+
+      await service.create('user-1', cardBody as any);
+
+      expect((prisma.transaction.create as jest.Mock).mock.calls[0][0].data.billingDate).toEqual(new Date('2026-12-17'));
+      expect((prisma.account.findFirst as jest.Mock).mock.calls[0][0].where).toMatchObject({ id: 'card-1', userId: 'user-1' });
+    });
+
+    it('com billingDate explicito (parcela), respeita o informado', async () => {
+      (prisma.account.findFirst as jest.Mock).mockResolvedValue({ type: 'credit_card', source: 'manual', closingDay: 10, dueDay: 17 });
+
+      await service.create('user-1', { ...cardBody, billingDate: '2027-02-17' } as any);
+
+      expect((prisma.transaction.create as jest.Mock).mock.calls[0][0].data.billingDate).toEqual(new Date('2027-02-17'));
+    });
+
+    it('cartao sem ciclo, conta comum ou cartao conectado: billingDate = data da compra', async () => {
+      for (const account of [
+        { type: 'credit_card', source: 'manual', closingDay: null, dueDay: null },
+        { type: 'checking', source: 'manual', closingDay: 10, dueDay: 17 },
+        { type: 'credit_card', source: 'open_finance', closingDay: 10, dueDay: 17 },
+        null,
+      ]) {
+        (prisma.transaction.create as jest.Mock).mockClear();
+        (prisma.account.findFirst as jest.Mock).mockResolvedValue(account);
+
+        await service.create('user-1', cardBody as any);
+
+        expect((prisma.transaction.create as jest.Mock).mock.calls[0][0].data.billingDate).toEqual(new Date('2026-11-11'));
+      }
+    });
+
+    it('sem conta, nem consulta a conta', async () => {
+      await service.create('user-1', { ...body, accountId: undefined } as any);
+
+      expect(prisma.account.findFirst).not.toHaveBeenCalled();
+    });
+  });
+
   it('retorna limitReached quando atinge limite do plano', async () => {
     getFeatureLimit.mockResolvedValue(2);
     (prisma.transaction.count as jest.Mock).mockResolvedValue(2);
@@ -563,6 +612,54 @@ describe('TransactionService.bulk', () => {
 });
 
 describe('TransactionService.update', () => {
+  describe('data da fatura ao editar a data da compra', () => {
+    const existing = { id: 't1', source: 'manual', accountId: 'card-1', transactionDate: new Date('2026-11-05') };
+    const update = () => (prisma.transaction.update as jest.Mock);
+
+    beforeEach(() => {
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue(existing);
+      update().mockResolvedValue({ id: 't1', amount: '20', transactionDate: new Date() });
+    });
+
+    it('mudar a data de uma compra no cartao com ciclo recalcula a fatura', async () => {
+      (prisma.account.findFirst as jest.Mock).mockResolvedValue({ type: 'credit_card', source: 'manual', closingDay: 10, dueDay: 17 });
+
+      await service.update('t1', 'user-1', { transactionDate: '2026-11-12' } as any);
+
+      expect(update().mock.calls[0][0].data.billingDate).toEqual(new Date('2026-12-17'));
+    });
+
+    it('sem ciclo, a fatura acompanha a data da compra', async () => {
+      (prisma.account.findFirst as jest.Mock).mockResolvedValue(null);
+
+      await service.update('t1', 'user-1', { transactionDate: '2026-11-12' } as any);
+
+      expect(update().mock.calls[0][0].data.billingDate).toEqual(new Date('2026-11-12'));
+    });
+
+    it('billingDate informado vence o calculo', async () => {
+      await service.update('t1', 'user-1', { transactionDate: '2026-11-12', billingDate: '2027-01-17' } as any);
+
+      expect(update().mock.calls[0][0].data.billingDate).toEqual(new Date('2027-01-17'));
+      expect(prisma.account.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('editar so a descricao nao mexe na fatura (nem consulta a conta)', async () => {
+      await service.update('t1', 'user-1', { description: 'Novo' } as any);
+
+      expect(update().mock.calls[0][0].data.billingDate).toBeUndefined();
+      expect(prisma.account.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('transacao conectada ao banco nao recalcula', async () => {
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ ...existing, source: 'open_finance' });
+
+      await service.update('t1', 'user-1', { transactionDate: '2026-11-12', categoryId: 'cat-1' } as any);
+
+      expect(update().mock.calls[0][0].data.billingDate).toBeUndefined();
+    });
+  });
+
   it('ponta de transferência não pode ser editada: as duas andam juntas', async () => {
     (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1', source: 'manual', transferGroupId: 'g1' });
 
@@ -585,7 +682,7 @@ describe('TransactionService.update', () => {
   });
 
   it('grava accountId ao atualizar', async () => {
-    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1' });
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1', transactionDate: new Date('2026-05-10') });
     (prisma.transaction.update as jest.Mock).mockResolvedValue({ id: 't1', amount: '20', transactionDate: new Date() });
     await service.update('t1', 'user-1', { accountId: 'acc-2' } as any);
     const call = (prisma.transaction.update as jest.Mock).mock.calls[0][0];

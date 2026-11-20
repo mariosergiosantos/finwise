@@ -8,6 +8,7 @@ import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { FileParser } from '../../lib/file-parser';
 import { merchantKey } from '../../lib/merchant-key';
 import { countMonthlyTransactions } from '../../lib/plan-usage';
+import { invoiceDueDate } from '../accounts/card-cycle';
 import { prisma } from '../../lib/prisma';
 import { BudgetAlertService } from '../budgets/budget-alert.service';
 import { CategoryService } from '../categories/category.service';
@@ -391,6 +392,22 @@ export class TransactionService {
     return { invoiceTotal, invoiceBankTotal, ...(Math.abs(invoiceDifference) >= 0.01 ? { invoiceDifference } : {}) };
   }
 
+  /**
+   * Cartao MANUAL com ciclo (fechamento e vencimento): a compra cai na fatura que vence no dia calculado, em
+   * vez do dia da compra. So quando o chamador nao informou a data (parcelas ja trazem a delas). Cartao
+   * conectado usa as faturas do banco; sem ciclo, vale a data da compra.
+   */
+  private async cardBillingDate(userId: string, body: { accountId?: string | null; transactionDate: string }): Promise<string | undefined> {
+    if (!body.accountId) return undefined;
+    const account = await prisma.account.findFirst({
+      where: { id: body.accountId, userId },
+      select: { type: true, source: true, closingDay: true, dueDay: true },
+    });
+    if (!account || account.type !== 'credit_card' || account.source !== 'manual') return undefined;
+    if (account.closingDay === null || account.dueDay === null) return undefined;
+    return invoiceDueDate(body.transactionDate, account.closingDay, account.dueDay);
+  }
+
   async create(userId: string, body: z.infer<typeof transactionSchema>): Promise<any | LimitReachedResult> {
     const transactionLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
     if (transactionLimit !== undefined && transactionLimit !== null) {
@@ -410,7 +427,7 @@ export class TransactionService {
 
     const categories = await this.categoryService.findAll(userId);
     const categoryFields = this.resolveCategoryFields(body, categories);
-    const billingDate = new Date(body.billingDate ?? body.transactionDate);
+    const billingDate = new Date(body.billingDate ?? (await this.cardBillingDate(userId, body)) ?? body.transactionDate);
 
     await this.budgetAlertService.checkCreate(userId, {
       categoryId: categoryFields.categoryId,
@@ -602,6 +619,15 @@ export class TransactionService {
       await transferDetectionService.unflagPair(userId, id);
     }
 
+    // Mudar a data (ou a conta) de uma compra manual recalcula a fatura: o cartao com ciclo manda, senao
+    // ela acompanha a data da compra. O que o chamador informou (parcelas) vale sempre.
+    let billingDateInput: string | undefined = editable.billingDate;
+    if (billingDateInput === undefined && !isConnected && (editable.transactionDate !== undefined || editable.accountId !== undefined)) {
+      const date = editable.transactionDate ?? existing.transactionDate.toISOString().slice(0, 10);
+      const accountId = editable.accountId !== undefined ? editable.accountId : existing.accountId;
+      billingDateInput = (await this.cardBillingDate(userId, { accountId, transactionDate: date })) ?? date;
+    }
+
     const data = await prisma.transaction.update({
       where: { id },
       data: {
@@ -611,7 +637,7 @@ export class TransactionService {
         categoryId: categoryFields?.categoryId,
         subCategoryId: categoryFields?.subCategoryId,
         transactionDate: editable.transactionDate ? new Date(editable.transactionDate) : undefined,
-        billingDate: editable.billingDate !== undefined ? new Date(editable.billingDate) : undefined,
+        billingDate: billingDateInput !== undefined ? new Date(billingDateInput) : undefined,
         status: editable.status as TransactionStatus,
         accountId: editable.accountId,
         excludedFromTotals: editable.excludedFromTotals,

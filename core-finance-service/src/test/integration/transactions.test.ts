@@ -6,7 +6,7 @@ import {
   stopIntegrationRuntime,
   WIREMOCK_URL,
 } from './helpers/runtime';
-import { authHeader, makeUser, seedSystemCategories } from './helpers/auth';
+import { authHeader, createInstitution, makeUser, seedSystemCategories } from './helpers/auth';
 import {
   findWiremockRequests,
   freeFeatures,
@@ -98,6 +98,56 @@ describe('Jornada: criar transacao', () => {
   it('exige autenticacao (401 sem token)', async () => {
     const res = await app.inject({ method: 'POST', url: '/transactions', payload: {} });
     expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('Jornada: cartao manual com ciclo de fatura', () => {
+  it('a compra cai na fatura pelo fechamento/vencimento e a edicao da data recalcula', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const institutionId = await createInstitution(app, user.token);
+
+    // Cartao fecha dia 10 e vence dia 17
+    const card = await app.inject({
+      method: 'POST',
+      url: '/accounts',
+      headers: authHeader(user.token),
+      payload: { name: 'Roxinho', type: 'credit_card', institutionId, closingDay: 10, dueDay: 17, creditLimit: 5000 },
+    });
+    expect(card.statusCode).toBe(201);
+    expect(card.json()).toMatchObject({ closingDay: 10, dueDay: 17, creditLimit: 5000 });
+    const accountId = card.json().id;
+
+    // Antes do fechamento: fatura do proprio mes. Depois: do mes seguinte.
+    const before = await app.inject({ method: 'POST', url: '/transactions', headers: authHeader(user.token), payload: txPayload(cats.parentId, { transactionDate: '2026-11-05', accountId }) });
+    const after = await app.inject({ method: 'POST', url: '/transactions', headers: authHeader(user.token), payload: txPayload(cats.parentId, { transactionDate: '2026-11-11', accountId }) });
+    expect(before.statusCode).toBe(201);
+    expect(after.statusCode).toBe(201);
+
+    const rowOf = async (id: string) => prisma.transaction.findUniqueOrThrow({ where: { id } });
+    expect((await rowOf(before.json().id)).billingDate.toISOString().slice(0, 10)).toBe('2026-11-17');
+    expect((await rowOf(after.json().id)).billingDate.toISOString().slice(0, 10)).toBe('2026-12-17');
+
+    // Mover a compra para antes do fechamento recalcula a fatura
+    const moved = await app.inject({ method: 'PUT', url: `/transactions/${after.json().id}`, headers: authHeader(user.token), payload: { transactionDate: '2026-11-09' } });
+    expect(moved.statusCode).toBe(200);
+    expect((await rowOf(after.json().id)).billingDate.toISOString().slice(0, 10)).toBe('2026-11-17');
+  });
+
+  it('fechamento sem vencimento e recusado (400)', async () => {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const institutionId = await createInstitution(app, user.token);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/accounts',
+      headers: authHeader(user.token),
+      payload: { name: 'Roxinho', type: 'credit_card', institutionId, closingDay: 10 },
+    });
+
+    expect(res.statusCode).toBe(400);
   });
 });
 

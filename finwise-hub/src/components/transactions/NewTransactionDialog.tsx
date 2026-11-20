@@ -100,7 +100,6 @@ export function NewTransactionDialog({ open, onClose }: { open: boolean; onClose
         subCategoryId: subCategory || undefined,
         subCategory: subCatObj?.name || subCategory || null,
         transactionDate: date,
-        billingDate: date,
         accountId: accountId || null,
         status: 'confirmed',
       });

@@ -43,6 +43,9 @@ export interface MappedAccount {
   availableCreditLimit: number | null;
   closeDate: Date | null;
   dueDate: Date | null;
+  /** Ciclo do cartao manual: dia do mes (1-31) em que a fatura fecha e vence. */
+  closingDay: number | null;
+  dueDay: number | null;
   lastFour: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -77,9 +80,19 @@ export interface CreateAccountInput {
   sharedWithFamily?: boolean;
   /** Saldo atual informado no cadastro: vira uma transacao de ajuste, nao saldo inicial. */
   openingBalance?: number;
+  /** Cartao manual: dia do mes em que a fatura fecha e vence (vem juntos) e limite. */
+  closingDay?: number;
+  dueDay?: number;
+  creditLimit?: number;
 }
 
-export type UpdateAccountInput = Partial<Omit<CreateAccountInput, 'openingBalance'>> & { initialBalance?: number };
+export type UpdateAccountInput = Partial<Omit<CreateAccountInput, 'openingBalance' | 'closingDay' | 'dueDay' | 'creditLimit'>> & {
+  initialBalance?: number;
+  /** null limpa o ciclo / o limite. */
+  closingDay?: number | null;
+  dueDay?: number | null;
+  creditLimit?: number | null;
+};
 
 export interface InvalidOpeningBalanceResult {
   invalidOpeningBalance: true;
@@ -194,6 +207,13 @@ export class AccountService {
         // Toda conta nasce zerada; o saldo informado entra como ajuste (transacao), na mesma criacao.
         initialBalance: 0,
         sharedWithFamily: data.sharedWithFamily ?? false,
+        // Ciclo e limite so fazem sentido num cartao; em outra conta seriam lixo.
+        ...((data.type ?? 'other') === 'credit_card'
+          ? {
+              ...(data.closingDay !== undefined ? { closingDay: data.closingDay, dueDay: data.dueDay } : {}),
+              ...(data.creditLimit !== undefined ? { creditLimit: data.creditLimit } : {}),
+            }
+          : {}),
         ...(openingCents !== 0
           ? { transactions: { create: balanceAdjustment(userId, openingCents, this.today()) } }
           : {}),
@@ -248,11 +268,13 @@ export class AccountService {
   ): Promise<MappedAccount | { notFound: true }> {
     await assertInstitutionOwnedBy(userId, data.institutionId);
 
-    const existing = await prisma.account.findUnique({ where: { id, userId }, select: { source: true } });
-    // Conectada: tipo, instituicao e saldo vem do banco. Nome, cor e compartilhamento sao do usuario.
+    const existing = await prisma.account.findUnique({ where: { id, userId }, select: { source: true, type: true } });
+    // Conectada: tipo, instituicao, saldo, limite e datas da fatura vem do banco. Nome, cor e compartilhamento sao do usuario.
     const fromBank = existing?.source === 'open_finance'
-      ? { type: undefined, institutionId: undefined, initialBalance: undefined }
+      ? { type: undefined, institutionId: undefined, initialBalance: undefined, closingDay: undefined, dueDay: undefined, creditLimit: undefined }
       : {};
+    // Ciclo e limite so existem em cartao: em outra conta o campo e ignorado.
+    const isCard = (editable_type: string | undefined) => (editable_type ?? existing?.type) === 'credit_card';
     const editable = { ...data, ...fromBank };
 
     try {
@@ -266,6 +288,8 @@ export class AccountService {
           ...(editable.color !== undefined ? { color: editable.color } : {}),
           ...(editable.initialBalance !== undefined ? { initialBalance: editable.initialBalance } : {}),
           ...(editable.sharedWithFamily !== undefined ? { sharedWithFamily: editable.sharedWithFamily } : {}),
+          ...(isCard(editable.type) && editable.closingDay !== undefined ? { closingDay: editable.closingDay, dueDay: editable.dueDay } : {}),
+          ...(isCard(editable.type) && editable.creditLimit !== undefined ? { creditLimit: editable.creditLimit } : {}),
         },
       });
 

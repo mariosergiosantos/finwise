@@ -3,7 +3,15 @@ import { scopeParamSchema } from '../../lib/data-scope';
 
 export const accountTypeSchema = z.enum(['checking', 'savings', 'credit_card', 'cash', 'other', 'investment']);
 
-export const createAccountSchema = z.object({
+const dayOfMonth = z.number().int().min(1).max(31);
+
+/** Fechamento e vencimento definem o ciclo juntos: um sem o outro nao diz em que fatura a compra cai. */
+function cycleComplete(data: { closingDay?: number | null; dueDay?: number | null }): boolean {
+  return (data.closingDay === undefined) === (data.dueDay === undefined) && (data.closingDay === null) === (data.dueDay === null);
+}
+const CYCLE_MESSAGE = { message: 'Informe o dia de fechamento e o de vencimento juntos.', path: ['dueDay'] };
+
+const createAccountBase = z.object({
   name: z.string().min(1),
   type: accountTypeSchema.optional().default('other'),
   // Obrigatoria: toda conta pertence a uma instituicao (no update, so pode trocar, nunca remover).
@@ -13,15 +21,25 @@ export const createAccountSchema = z.object({
   // vira uma transacao de ajuste (fora dos totais), igual ao botao "Ajustar saldo". Cartao nao aceita.
   openingBalance: z.number().finite().optional(),
   sharedWithFamily: z.boolean().optional().default(false),
+  // So cartao de credito manual (o resto e ignorado no service). Cartao conectado traz tudo do banco.
+  closingDay: dayOfMonth.optional(),
+  dueDay: dayOfMonth.optional(),
+  creditLimit: z.number().finite().min(0).optional(),
 });
 
+export const createAccountSchema = createAccountBase.refine(cycleComplete, CYCLE_MESSAGE);
+
 // Depois de criada, o saldo so muda pelo ajuste (POST /:id/adjust-balance): o update ignora o campo.
-export const updateAccountSchema = createAccountSchema.omit({ openingBalance: true }).partial().extend({
+export const updateAccountSchema = createAccountBase.omit({ openingBalance: true }).partial().extend({
   // Sem default no update: omitir o campo nao pode descompartilhar a conta.
   sharedWithFamily: z.boolean().optional(),
   // So para contas antigas, que ainda podem ter saldo inicial; contas novas nunca o recebem.
   initialBalance: z.number().optional(),
-});
+  // null limpa o ciclo / o limite.
+  closingDay: dayOfMonth.nullable().optional(),
+  dueDay: dayOfMonth.nullable().optional(),
+  creditLimit: z.number().finite().min(0).nullable().optional(),
+}).refine(cycleComplete, CYCLE_MESSAGE);
 
 export const adjustBalanceSchema = z.object({
   /** O saldo que a conta tem de verdade hoje (pode ser negativo). */

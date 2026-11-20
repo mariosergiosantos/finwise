@@ -88,9 +88,28 @@ export interface CreateAccountInput {
   institutionId: string;
   color?: string | null;
   sharedWithFamily?: boolean;
+  /**
+   * Saldo atual da conta, opcional. Não é "saldo inicial": o servidor o lança como um ajuste
+   * (fora dos totais), então o saldo continua vindo das transações. Cartão não aceita.
+   */
+  openingBalance?: number;
 }
 
-export type UpdateAccountInput = Partial<CreateAccountInput> & { id: string };
+export type UpdateAccountInput = Partial<Omit<CreateAccountInput, "openingBalance">> & { id: string };
+
+export interface AdjustBalanceInput {
+  id: string;
+  /** O saldo real da conta hoje; pode ser negativo. */
+  balance: number;
+  /** AAAA-MM-DD; sem ele o servidor usa hoje. */
+  date?: string;
+}
+
+export interface AdjustBalanceResult {
+  adjusted: boolean;
+  balance: number;
+  transactionId: string | null;
+}
 
 export function useAccounts(includeArchived: boolean = false) {
   const { user } = useAuth();
@@ -137,6 +156,23 @@ export function useCreateAccount() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
+      // Com saldo informado, a criação também lança o ajuste na lista de transações.
+      queryClient.invalidateQueries({ queryKey: ["transactions"] });
+    },
+  });
+}
+
+/** Acerta o saldo de uma conta manual: o servidor lança só a diferença como ajuste. */
+export function useAdjustAccountBalance() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, ...body }: AdjustBalanceInput) =>
+      api.post<AdjustBalanceResult>(`/accounts/${id}/adjust-balance`, body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["transactions"] });
     },
   });
 }

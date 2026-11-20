@@ -23,10 +23,12 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Landmark, PiggyBank, CreditCard, Banknote, Wallet, Plus, Pencil, Trash2, Archive, ArchiveRestore, Building2, TrendingUp } from "lucide-react";
+import { Landmark, PiggyBank, CreditCard, Banknote, Wallet, Plus, Pencil, Trash2, Archive, ArchiveRestore, Building2, TrendingUp, Scale } from "lucide-react";
 import { BankConnectionsPanel } from "@/components/open-finance/BankConnectionsPanel";
 import { CardBillsDialog } from "@/components/open-finance/CardBillsDialog";
 import { CreditCardDetails } from "@/components/accounts/CreditCardDetails";
+import { AdjustBalanceDialog } from "@/components/accounts/AdjustBalanceDialog";
+import { parseCurrencyInput } from "@/lib/utils";
 import { InvestmentAccountDetails } from "@/components/accounts/InvestmentAccountDetails";
 import { InstitutionAvatar } from "@/components/institutions/InstitutionAvatar";
 import { InstitutionDialog } from "@/components/institutions/InstitutionDialog";
@@ -65,6 +67,8 @@ const emptyForm = {
   type: "checking" as AccountType,
   institutionId: null as string | null,
   sharedWithFamily: false,
+  /** Saldo atual informado no cadastro (texto): vira um ajuste, não saldo inicial. */
+  openingBalance: "",
 };
 
 export default function Accounts() {
@@ -89,6 +93,7 @@ export default function Accounts() {
   const [billsAccount, setBillsAccount] = useState<Account | null>(null);
   const [formData, setFormData] = useState(emptyForm);
   const [editingInstitution, setEditingInstitution] = useState<Institution | null>(null);
+  const [adjustingAccount, setAdjustingAccount] = useState<{ id: string; name: string; balance: number } | null>(null);
 
   const loading = isLoading || summaryLoading;
   const balanceByAccountId = new Map((summary?.accounts ?? []).map((a) => [a.id, a.balance]));
@@ -151,6 +156,7 @@ export default function Accounts() {
       type: account.type,
       institutionId: account.institutionId ?? null,
       sharedWithFamily: account.sharedWithFamily ?? false,
+      openingBalance: "",
     });
     setShowForm(true);
   };
@@ -169,7 +175,15 @@ export default function Accounts() {
       return;
     }
 
-    // Toda conta nasce zerada: o saldo vem das transações, então o formulário não pede saldo inicial.
+    // Saldo atual (opcional, só na criação e fora de cartão): o servidor o lança como ajuste.
+    const wantsOpeningBalance = !editingAccount && formData.type !== "credit_card" && formData.openingBalance.trim() !== "";
+    const openingBalance = wantsOpeningBalance ? parseCurrencyInput(formData.openingBalance) : undefined;
+    if (wantsOpeningBalance && !Number.isFinite(openingBalance)) {
+      toast({ title: "Informe um valor válido, como 1.250,50", variant: "destructive" });
+      return;
+    }
+
+    // A conta nasce zerada e o saldo vem das transações: não há "saldo inicial".
     const payload = {
       name: formData.name.trim(),
       type: formData.type,
@@ -182,7 +196,11 @@ export default function Accounts() {
         toast({ title: "Conta atualizada!" });
       } else {
         // Criar só chega aqui com instituição (validado acima).
-        await createAccount.mutateAsync({ ...payload, institutionId: institutionId as string });
+        await createAccount.mutateAsync({
+          ...payload,
+          institutionId: institutionId as string,
+          ...(openingBalance ? { openingBalance } : {}),
+        });
         toast({ title: "Conta criada!" });
       }
       setShowForm(false);
@@ -251,6 +269,22 @@ export default function Accounts() {
           </div>
         </div>
         {!readOnly && <div className="flex gap-1">
+          {!connected && !account.archivedAt && account.type !== "credit_card" && (
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-7 w-7 text-muted-foreground hover:text-primary"
+              aria-label={"Ajustar saldo de " + account.name}
+              title="Ajustar saldo"
+              onClick={() => setAdjustingAccount({
+                id: account.id,
+                name: account.name,
+                balance: balanceByAccountId.get(account.id) ?? account.initialBalance,
+              })}
+            >
+              <Scale className="h-3 w-3" />
+            </Button>
+          )}
           <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" aria-label="Editar conta" onClick={() => openEditForm(account)}>
             <Pencil className="h-3 w-3" />
           </Button>
@@ -459,6 +493,23 @@ export default function Accounts() {
                 </div>
               </>
             )}
+            {!editingAccount && formData.type !== "credit_card" && (
+              <div>
+                <Label htmlFor="account-opening-balance">Saldo atual (opcional)</Label>
+                <Input
+                  id="account-opening-balance"
+                  className="mt-1"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  value={formData.openingBalance}
+                  onChange={(e) => setFormData({ ...formData, openingBalance: e.target.value })}
+                />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Se já há dinheiro nesta conta, informe quanto. É lançado como um ajuste, que não conta como receita nem gasto.
+                </p>
+              </div>
+            )}
             {canShare && (
               <div className="flex items-start gap-3 rounded-lg border p-3">
                 <Switch
@@ -481,6 +532,7 @@ export default function Accounts() {
         institution={editingInstitution}
       />
       <CardBillsDialog account={billsAccount} onClose={() => setBillsAccount(null)} />
+      {adjustingAccount && <AdjustBalanceDialog account={adjustingAccount} onClose={() => setAdjustingAccount(null)} />}
     </AppLayout>
   );
 }

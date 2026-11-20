@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createElement, type ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
@@ -11,6 +13,7 @@ import {
   useUnarchiveAccount,
   useDeleteAccount,
   useOwnAccounts,
+  useAdjustAccountBalance,
   ACCOUNT_TYPE_LABELS,
   accountOptionLabel,
 } from "@/hooks/useAccounts";
@@ -170,5 +173,30 @@ describe("accountOptionLabel", () => {
 
   it("sem nome devolve vazio (ex.: transacao sem conta)", () => {
     expect(accountOptionLabel({ name: undefined, type: "checking" })).toBe("");
+  });
+});
+
+describe("useAdjustAccountBalance", () => {
+  it("posta o saldo em /accounts/:id/adjust-balance e atualiza contas, resumo e transações", async () => {
+    vi.mocked(api.post).mockResolvedValue({ adjusted: true, balance: 100, transactionId: "t1" });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, children);
+    const { result } = renderHook(() => useAdjustAccountBalance(), { wrapper });
+
+    result.current.mutate({ id: "a-1", balance: 100, date: "2026-11-20" });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/accounts/a-1/adjust-balance", { balance: 100, date: "2026-11-20" });
+    const keys = invalidate.mock.calls.map((call) => (call[0] as { queryKey: unknown[] }).queryKey[0]);
+    expect(keys).toEqual(expect.arrayContaining(["accounts", "accounts-summary", "transactions"]));
+  });
+
+  it("vai para o erro quando o backend recusa (ex.: conta conectada)", async () => {
+    vi.mocked(api.post).mockRejectedValue(new Error("Conta conectada: o saldo vem do banco."));
+    const { result } = renderHook(() => useAdjustAccountBalance(), { wrapper: createWrapper() });
+
+    result.current.mutate({ id: "a-1", balance: 100 });
+    await waitFor(() => expect(result.current.isError).toBe(true));
   });
 });

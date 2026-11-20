@@ -13,7 +13,7 @@ export const ONBOARDING_STEP_META: Record<OnboardingStep, OnboardingStepMeta> = 
   account: {
     title: "Cadastre sua primeira conta",
     heading: "Onde está seu dinheiro?",
-    description: "Cadastre a conta ou o cartão que você mais usa. O saldo inicial é o ponto de partida.",
+    description: "Cadastre a conta ou o cartão que você mais usa. Se quiser, informe quanto há nela hoje.",
   },
   categories: {
     title: "Conheça suas categorias",

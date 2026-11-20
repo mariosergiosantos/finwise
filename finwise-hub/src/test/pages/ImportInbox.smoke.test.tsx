@@ -57,8 +57,9 @@ vi.mock("@/hooks/useInvoiceUpload");
 vi.mock("@/hooks/useReconciliation");
 vi.mock("@/hooks/usePrivacy");
 vi.mock("@/hooks/useAuth", () => ({ useAuth: vi.fn() }));
+const flatCategories = vi.hoisted(() => ({ data: [] as unknown[] }));
 vi.mock("@/hooks/useUserCategories", () => ({
-  useFlatCategories: () => ({ data: [], isLoading: false }),
+  useFlatCategories: () => ({ data: flatCategories.data, isLoading: false }),
 }));
 vi.mock("@/hooks/useAccounts", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
@@ -74,6 +75,7 @@ describe("ImportInbox page — smoke tests", () => {
   const bulkMutateAsync = vi.fn();
   const createImportedFileMutateAsync = vi.fn();
   const deleteMutate = vi.fn();
+  const deleteMutateAsync = vi.fn();
   const resetUpload = vi.fn();
 
   beforeEach(() => {
@@ -93,9 +95,11 @@ describe("ImportInbox page — smoke tests", () => {
     vi.mocked(useConsents).mockReturnValue({ data: { aiProcessing: true } } as never);
     vi.mocked(useUpdateConsents).mockReturnValue({ mutate: vi.fn(), isPending: false } as never);
     vi.mocked(useImportedFiles).mockReturnValue(q([]));
+    flatCategories.data = [];
+    deleteMutateAsync.mockResolvedValue(undefined);
     vi.mocked(useDeleteImportedFile).mockReturnValue({
       mutate: deleteMutate,
-      mutateAsync: vi.fn(),
+      mutateAsync: deleteMutateAsync,
       isPending: false,
     } as any);
     vi.mocked(useInvoiceUpload).mockReturnValue({
@@ -463,6 +467,138 @@ describe("ImportInbox page — smoke tests", () => {
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Limite do plano atingido", {
         description: "Seu plano permite 50 transações neste mês e restam 0. Importe menos itens ou faça upgrade para continuar.",
       }));
+    });
+
+    describe("linhas de pagamento, contagem e desfazer", () => {
+      const payment = { ...base, description: "Pagamento de fatura", amount: 300, confidence: 0.9, categorySource: "ai" as const };
+
+      // Antes: toda linha com "pagamento" na descrição sumia sem aviso (em extrato isso apaga boleto e PIX).
+      it("avisa quantas linhas de pagamento ficam de fora e salva sem elas", async () => {
+        createImportedFileMutateAsync.mockResolvedValue({ id: "import-7" });
+        bulkMutateAsync.mockResolvedValue({ count: 1 });
+        withParsed([confident, payment]);
+        renderImportInbox();
+
+        expect(await screen.findByRole("note", { name: /linhas de pagamento/i })).toHaveTextContent(/1 linha de pagamento fica de fora/i);
+        fireEvent.click(screen.getByRole("button", { name: /Salvar 1/i }));
+        await waitFor(() => expect(bulkMutateAsync).toHaveBeenCalled());
+
+        expect(bulkMutateAsync.mock.calls[0][0].transactions.map((t: any) => t.description)).toEqual(["Mercado Certo"]);
+      });
+
+      it("deixa incluir as linhas de pagamento", async () => {
+        createImportedFileMutateAsync.mockResolvedValue({ id: "import-8" });
+        bulkMutateAsync.mockResolvedValue({ count: 2 });
+        withParsed([confident, payment]);
+        renderImportInbox();
+
+        fireEvent.click(await screen.findByRole("switch", { name: /importar também as linhas de pagamento/i }));
+        fireEvent.click(screen.getByRole("button", { name: /Salvar 2/i }));
+        await waitFor(() => expect(bulkMutateAsync).toHaveBeenCalled());
+
+        expect(bulkMutateAsync.mock.calls[0][0].transactions).toHaveLength(2);
+      });
+
+      it("não mostra aviso quando não há linha de pagamento", async () => {
+        withParsed([confident]);
+        renderImportInbox();
+
+        await screen.findByRole("button", { name: /Salvar 1/i });
+        expect(screen.queryByRole("note", { name: /linhas de pagamento/i })).toBeNull();
+      });
+
+      // Antes dizia "2 transações salvas" (o total revisado), mesmo tendo salvo 1.
+      it("a tela de sucesso conta as transações que de fato foram salvas", async () => {
+        createImportedFileMutateAsync.mockResolvedValue({ id: "import-9" });
+        bulkMutateAsync.mockResolvedValue({ count: 1 });
+        withParsed([confident, payment]);
+        renderImportInbox();
+
+        fireEvent.click(await screen.findByRole("button", { name: /Salvar 1/i }));
+
+        expect(await screen.findByText(/1 transação salva/)).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: /ver transações/i })).toHaveAttribute("href", "/transactions");
+      });
+
+      // Antes o histórico mostrava "Concluído, N itens" para um arquivo cujo lote falhou.
+      it("se o lote falha, desfaz o registro do arquivo no histórico", async () => {
+        createImportedFileMutateAsync.mockResolvedValue({ id: "import-10" });
+        bulkMutateAsync.mockRejectedValue(new Error("falhou"));
+        withParsed([confident]);
+        renderImportInbox();
+
+        fireEvent.click(await screen.findByRole("button", { name: /Salvar 1/i }));
+
+        await waitFor(() => expect(deleteMutateAsync).toHaveBeenCalledWith("import-10"));
+        expect(toast.error).toHaveBeenCalledWith("Erro ao salvar transações", { description: "falhou" });
+      });
+
+      it("se o lote falha por limite do plano, também desfaz o registro", async () => {
+        createImportedFileMutateAsync.mockResolvedValue({ id: "import-11" });
+        bulkMutateAsync.mockRejectedValue(new ApiError("x", 402, { featureKey: "transactions_per_month", limit: 50, remaining: 0 }));
+        withParsed([confident]);
+        renderImportInbox();
+
+        fireEvent.click(await screen.findByRole("button", { name: /Salvar 1/i }));
+
+        await waitFor(() => expect(deleteMutateAsync).toHaveBeenCalledWith("import-11"));
+      });
+    });
+
+    describe("trocar a categoria de uma linha", () => {
+      beforeEach(() => {
+        flatCategories.data = [
+          { id: "c-alim", name: "Alimentacao", parentId: null },
+          { id: "s-super", name: "Supermercado", parentId: "c-alim" },
+          { id: "c-trans", name: "Transporte", parentId: null },
+          { id: "s-taxi", name: "Taxi", parentId: "c-trans" },
+        ];
+      });
+
+      const chooseCategory = async (name: string) => {
+        const trigger = screen.getAllByRole("combobox").find((el) => /Alimentacao/.test(el.textContent ?? ""))!;
+        fireEvent.click(trigger);
+        fireEvent.click(await screen.findByRole("option", { name }));
+      };
+
+      // Antes: ao trocar a categoria a subcategoria era limpa, mas o salvar voltava a usar a da IA,
+      // que pertence à categoria antiga: a linha era gravada em Transporte > Supermercado.
+      it("não grava a subcategoria antiga da IA numa categoria nova: pede para escolher", async () => {
+        createImportedFileMutateAsync.mockResolvedValue({ id: "import-12" });
+        withParsed([confident]);
+        renderImportInbox();
+
+        await chooseCategory("Transporte");
+        fireEvent.click(screen.getByRole("button", { name: /Salvar 1/i }));
+
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Erro ao salvar transações", {
+          description: 'Escolha a categoria e a subcategoria de "Mercado Certo".',
+        }));
+        expect(bulkMutateAsync).not.toHaveBeenCalled();
+      });
+
+      it("com a subcategoria nova escolhida, grava a categoria e a subcategoria novas", async () => {
+        createImportedFileMutateAsync.mockResolvedValue({ id: "import-13" });
+        bulkMutateAsync.mockResolvedValue({ count: 1 });
+        withParsed([confident]);
+        renderImportInbox();
+
+        await chooseCategory("Transporte");
+        const subTrigger = screen.getAllByRole("combobox").find((el) => /Subcategoria/.test(el.textContent ?? ""))!;
+        fireEvent.click(subTrigger);
+        fireEvent.click(await screen.findByRole("option", { name: "Taxi" }));
+        fireEvent.click(screen.getByRole("button", { name: /Salvar 1/i }));
+
+        await waitFor(() => expect(bulkMutateAsync).toHaveBeenCalled());
+        expect(bulkMutateAsync.mock.calls[0][0].transactions[0]).toMatchObject({ categoryId: "c-trans", subCategoryId: "s-taxi" });
+      });
+    });
+
+    it("sem nenhuma conta, leva para cadastrar uma em vez de deixar o seletor vazio", async () => {
+      vi.mocked(useOwnAccounts).mockReturnValue(q([]));
+      renderImportInbox();
+
+      expect(await screen.findByRole("link", { name: /cadastrar conta/i })).toHaveAttribute("href", "/accounts");
     });
 
     it("sem origem não envia campos de sugestão", async () => {

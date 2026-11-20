@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
 import { AiConsentNotice } from "@/components/AiConsentNotice";
+import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   Upload, FileText, Check,
@@ -89,6 +90,9 @@ export default function ImportInbox() {
   const [reviewCategories, setReviewCategories] = useState<Record<string, string>>({});
   const [reviewSubCategories, setReviewSubCategories] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
+  const [savedCount, setSavedCount] = useState(0);
+  // Linha de pagamento (de fatura) não é gasto: fica de fora, a menos que a pessoa peça para incluir.
+  const [includePayments, setIncludePayments] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -144,44 +148,30 @@ export default function ImportInbox() {
   }, [handleFile]);
 
   const handleSaveAll = async () => {
+    // O registro do arquivo só é criado depois de validar as linhas; se o lote falhar, é desfeito.
+    let importedFileId: string | null = null;
     try {
-      // Logic for invoice total:
-      // Exclude "Pagamento de Fatura"
-      // Subtract "Extornos" (positive amounts) from the total expenses (negative amounts)
-      // Note: in our state, all amounts are positive, type distinguishes them.
-
-      const validTxs = reviewing.filter(tx => !isPayment(tx));
+      // Total da fatura: exclui "Pagamento de Fatura" e subtrai os estornos (no estado todo valor é positivo).
+      const validTxs = reviewing.filter(tx => includePayments || !isPayment(tx));
       const totalAmount = invoiceTotal(reviewing);
 
-      // 1. Create entry in imported_files history
-      const fileResponse = await createImportedFile.mutateAsync({
-        fileName: fileName || 'fatura_importada.pdf',
-        fileType: fileName?.split('.').pop() || 'pdf',
-        status: 'completed',
-        transactionsCount: validTxs.length,
-        bank: selectedAccount?.name ?? '',
-        totalAmount: totalAmount,
-        referenceMonth: parseInt(refMonth) + 1,
-        referenceYear: parseInt(refYear),
-      });
-
-      const importedFileId = fileResponse.id;
-
-      // 2. Map and save transactions
       const billingMonth = String(parseInt(refMonth) + 1).padStart(2, '0');
       const billingDate = `${refYear}-${billingMonth}-01`;
 
       const txs = validTxs.map(tx => {
         const cat = reviewCategories[tx.id] || tx.category;
-        const subCat = reviewSubCategories[tx.id] || tx.subCategory;
+        // Trocou a categoria? A subcategoria e o id sugeridos pela IA pertencem à categoria antiga:
+        // não valem mais, e a pessoa precisa escolher a subcategoria da nova.
+        const categoryChanged = cat !== tx.category;
+        const subCat = reviewSubCategories[tx.id] || (categoryChanged ? '' : tx.subCategory);
         const category = categories.find(c => !c.parentId && c.name === cat);
         const subCategory = categories.find(c => c.parentId === category?.id && c.name === subCat);
-        // Prefere sempre o ID resolvido por nome; cai para o ID do AI só se lookup falhar
-        const categoryId = category?.id ?? tx.categoryId;
-        const subCategoryId = subCategory?.id ?? tx.subCategoryId;
+        // Prefere o ID resolvido por nome; cai para o ID da IA só se a categoria não mudou
+        const categoryId = category?.id ?? (categoryChanged ? undefined : tx.categoryId);
+        const subCategoryId = subCategory?.id ?? (categoryChanged ? undefined : tx.subCategoryId);
 
         if (!categoryId || !subCategoryId) {
-          throw new Error(`Categoria e subcategoria são obrigatórias para "${tx.description}".`);
+          throw new Error(`Escolha a categoria e a subcategoria de "${tx.description}".`);
         }
 
         return {
@@ -204,10 +194,28 @@ export default function ImportInbox() {
         };
       });
 
+      // 1. Registro no histórico de importações
+      const fileResponse = await createImportedFile.mutateAsync({
+        fileName: fileName || 'fatura_importada.pdf',
+        fileType: fileName?.split('.').pop() || 'pdf',
+        status: 'completed',
+        transactionsCount: validTxs.length,
+        bank: selectedAccount?.name ?? '',
+        totalAmount: totalAmount,
+        referenceMonth: parseInt(refMonth) + 1,
+        referenceYear: parseInt(refYear),
+      });
+      importedFileId = fileResponse.id;
+
+      // 2. Transações
       await bulkCreate.mutateAsync({ transactions: txs, importedFileId });
-      toast.success(`✅ ${txs.length} transações importadas com sucesso!`);
+      const count = txs.length;
+      toast.success(`${count} ${count === 1 ? 'transação importada' : 'transações importadas'} com sucesso!`);
+      setSavedCount(count);
       setSaved(true);
     } catch (err) {
+      // Sem as transações, o histórico não pode mostrar "Concluído" para este arquivo.
+      if (importedFileId) await deleteFile.mutateAsync(importedFileId).catch(() => undefined);
       const planLimit = describePlanLimit(err);
       if (planLimit) {
         toast.error(planLimit.title, { description: planLimit.description });
@@ -222,6 +230,8 @@ export default function ImportInbox() {
     setReviewing([]);
     setReviewCategories({});
     setSaved(false);
+    setSavedCount(0);
+    setIncludePayments(false);
     setUploadProgress(0);
   };
 
@@ -293,6 +303,13 @@ export default function ImportInbox() {
                   </SelectContent>
                 </Select>
               </div>
+
+              {accounts.length === 0 && (
+                <p className="md:col-span-3 text-xs text-muted-foreground">
+                  Você ainda não tem conta cadastrada.{" "}
+                  <Link to="/accounts" className="font-medium text-primary underline">Cadastrar conta</Link>
+                </p>
+              )}
 
               {selectedAccount?.source === 'open_finance' && (
                 <p role="alert" className="md:col-span-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px]">
@@ -576,13 +593,31 @@ export default function ImportInbox() {
                     id="btn-save-all-transactions"
                   >
                     <Check className="h-3.5 w-3.5" />
-                    {bulkCreate.isPending ? 'Salvando...' : `Salvar ${reviewing.length}`}
+                    {bulkCreate.isPending ? 'Salvando...' : `Salvar ${reviewing.filter(tx => includePayments || !isPayment(tx)).length}`}
                   </Button>
                 </div>
               </div>
             </CardHeader>
 
             <CardContent className="p-0">
+              {reviewing.some(isPayment) && (
+                <div role="note" aria-label="Linhas de pagamento" className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/40 px-4 py-3 text-sm">
+                  <p className="text-muted-foreground">
+                    {(() => {
+                      const n = reviewing.filter(isPayment).length;
+                      const what = n === 1 ? '1 linha de pagamento' : `${n} linhas de pagamento`;
+                      return includePayments
+                        ? `${what} será importada junto.`.replace('será', n === 1 ? 'será' : 'serão')
+                        : `${what} ${n === 1 ? 'fica' : 'ficam'} de fora: pagamento de fatura não é gasto.`;
+                    })()}{" "}
+                    Em extrato de conta, boletos e PIX com "pagamento" no nome são reais.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Switch id="include-payments" checked={includePayments} onCheckedChange={setIncludePayments} />
+                    <Label htmlFor="include-payments" className="text-sm">Importar também as linhas de pagamento</Label>
+                  </div>
+                </div>
+              )}
               <div className="divide-y">
                 {reviewing.map((tx) => (
                   <div
@@ -612,6 +647,9 @@ export default function ImportInbox() {
                         {isUncertain(tx) && (
                           <Badge variant="warning" className="text-[10px] h-4 px-1.5">Revisar</Badge>
                         )}
+                        {isPayment(tx) && !includePayments && (
+                          <Badge variant="outline" className="text-[10px] h-4 px-1.5">Fica de fora</Badge>
+                        )}
                       </div>
                     </div>
 
@@ -638,7 +676,7 @@ export default function ImportInbox() {
 
                       {/* Subcategory */}
                       <Select
-                        value={reviewSubCategories[tx.id] || tx.subCategory || ""}
+                        value={reviewSubCategories[tx.id] || ((reviewCategories[tx.id] || tx.category) !== tx.category ? "" : tx.subCategory) || ""}
                         onValueChange={v => setReviewSubCategories(prev => ({ ...prev, [tx.id]: v }))}
                       >
                         <SelectTrigger className="w-[160px] h-8 text-xs">
@@ -679,17 +717,22 @@ export default function ImportInbox() {
               <div>
                 <h3 className="font-heading text-lg font-medium text-foreground mb-1">Importação concluída!</h3>
                 <p className="text-sm text-muted-foreground">
-                  {reviewing.length} transações salvas e prontas para análise
+                  {savedCount} {savedCount === 1 ? 'transação salva' : 'transações salvas'} e prontas para análise
                 </p>
               </div>
-              <Button
-                variant="outline"
-                onClick={handleReset}
-                className="gap-2"
-                id="btn-import-another"
-              >
-                <Upload className="h-4 w-4" /> Importar outra fatura
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button asChild>
+                  <Link to="/transactions">Ver transações</Link>
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={handleReset}
+                  className="gap-2"
+                  id="btn-import-another"
+                >
+                  <Upload className="h-4 w-4" /> Importar outra fatura
+                </Button>
+              </div>
             </CardContent>
           </Card>
         )}

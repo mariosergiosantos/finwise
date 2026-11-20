@@ -74,7 +74,7 @@ describe("OnboardingWizard", () => {
 });
 
 describe("passo de conta", () => {
-  it("cria a conta com a instituição escolhida, sem saldo inicial, e conclui o passo", async () => {
+  it("cria a conta com a instituição escolhida, sem saldo informado, e conclui o passo", async () => {
     const mutateAsync = vi.fn().mockResolvedValue({});
     vi.mocked(useCreateAccount).mockReturnValue(mutation(mutateAsync));
     renderStep("account");
@@ -84,9 +84,36 @@ describe("passo de conta", () => {
     fireEvent.click(screen.getByRole("button", { name: "Criar conta" }));
 
     await waitFor(() => expect(onStepCompleted).toHaveBeenCalledWith("account"));
-    // Toda conta nasce zerada: não há campo de saldo e nada de saldo é enviado.
-    expect(screen.queryByLabelText(/Saldo/)).not.toBeInTheDocument();
+    // O saldo é opcional: deixado em branco, a conta nasce zerada e nada de saldo é enviado.
     expect(mutateAsync).toHaveBeenCalledWith({ name: "Nubank", type: "checking", institutionId: "inst-1" });
+  });
+
+  it("deixa informar o saldo atual da conta e o envia como openingBalance", async () => {
+    const mutateAsync = vi.fn().mockResolvedValue({});
+    vi.mocked(useCreateAccount).mockReturnValue(mutation(mutateAsync));
+    renderStep("account");
+
+    fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Nubank" } });
+    fireEvent.click(screen.getByRole("button", { name: "escolher-instituição" }));
+    fireEvent.change(screen.getByLabelText("Saldo atual (opcional)"), { target: { value: "1.500,50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    await waitFor(() => expect(onStepCompleted).toHaveBeenCalledWith("account"));
+    expect(mutateAsync).toHaveBeenCalledWith({ name: "Nubank", type: "checking", institutionId: "inst-1", openingBalance: 1500.5 });
+  });
+
+  it("não cria com um saldo que não é número", async () => {
+    const mutateAsync = vi.fn();
+    vi.mocked(useCreateAccount).mockReturnValue(mutation(mutateAsync));
+    renderStep("account");
+
+    fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Nubank" } });
+    fireEvent.click(screen.getByRole("button", { name: "escolher-instituição" }));
+    fireEvent.change(screen.getByLabelText("Saldo atual (opcional)"), { target: { value: "abc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith({ title: "Informe um valor válido, como 1.250,50", variant: "destructive" });
   });
 
   it("exige a instituição antes de criar", async () => {

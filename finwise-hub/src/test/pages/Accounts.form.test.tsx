@@ -82,13 +82,57 @@ const openNew = async () => {
 };
 
 describe("Accounts — formulário de conta", () => {
-  it("pede a instituição (obrigatória) e não pede saldo inicial: a conta nasce zerada", async () => {
+  it("pede a instituição (obrigatória) e oferece o saldo atual como opcional", async () => {
     const dialog = await openNew();
 
     expect(within(dialog).getByText("Instituição *")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "escolher-instituição" })).toHaveAttribute("data-required", "true");
+    // Não é "saldo inicial" (a conta continua nascendo zerada): o saldo informado vira um ajuste.
     expect(within(dialog).queryByText(/Saldo Inicial/)).not.toBeInTheDocument();
-    expect(within(dialog).queryByPlaceholderText("0,00")).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Saldo atual (opcional)")).toBeInTheDocument();
+  });
+
+  it("cartão de crédito não tem saldo para informar: o valor dele é a dívida", async () => {
+    const dialog = await openNew();
+    expect(within(dialog).getByLabelText("Saldo atual (opcional)")).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("combobox"));
+    await userEvent.click(await screen.findByRole("option", { name: "Cartão de crédito" }));
+
+    expect(within(dialog).queryByLabelText("Saldo atual (opcional)")).not.toBeInTheDocument();
+  });
+
+  it("envia o saldo atual digitado como openingBalance", async () => {
+    const dialog = await openNew();
+
+    await userEvent.type(within(dialog).getByPlaceholderText("Ex.: Cartão Roxo"), "Conta principal");
+    await userEvent.click(within(dialog).getByRole("button", { name: "escolher-instituição" }));
+    await userEvent.type(within(dialog).getByLabelText("Saldo atual (opcional)"), "1.500,50");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Criar Conta" }));
+
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create.mock.calls[0][0]).toMatchObject({ name: "Conta principal", institutionId: "i-1", openingBalance: 1500.5 });
+    expect(create.mock.calls[0][0]).not.toHaveProperty("initialBalance");
+  });
+
+  it("não cria com um saldo que não é número", async () => {
+    const dialog = await openNew();
+
+    await userEvent.type(within(dialog).getByPlaceholderText("Ex.: Cartão Roxo"), "Conta principal");
+    await userEvent.click(within(dialog).getByRole("button", { name: "escolher-instituição" }));
+    await userEvent.type(within(dialog).getByLabelText("Saldo atual (opcional)"), "abc");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Criar Conta" }));
+
+    expect(toast).toHaveBeenCalledWith({ title: "Informe um valor válido, como 1.250,50", variant: "destructive" });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("ao editar, não há campo de saldo: depois de criada, o saldo muda pelo 'Ajustar saldo'", async () => {
+    render(<MemoryRouter><Accounts /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "Editar conta" }));
+    const dialog = await screen.findByRole("dialog");
+
+    expect(within(dialog).queryByLabelText("Saldo atual (opcional)")).not.toBeInTheDocument();
   });
 
   it("não cria sem instituição", async () => {
@@ -112,6 +156,8 @@ describe("Accounts — formulário de conta", () => {
     const payload = create.mock.calls[0][0];
     expect(payload).toMatchObject({ name: "Conta principal", type: "checking", institutionId: "i-1" });
     expect(payload).not.toHaveProperty("initialBalance");
+    // Saldo em branco: a conta nasce zerada e nada de saldo é enviado.
+    expect(payload).not.toHaveProperty("openingBalance");
   });
 
   it("ao editar uma conta antiga sem instituição, também exige escolher uma", async () => {

@@ -75,9 +75,42 @@ export interface CreateAccountInput {
   institutionId: string;
   color?: string | null;
   sharedWithFamily?: boolean;
+  /** Saldo atual informado no cadastro: vira uma transacao de ajuste, nao saldo inicial. */
+  openingBalance?: number;
 }
 
-export type UpdateAccountInput = Partial<CreateAccountInput> & { initialBalance?: number };
+export type UpdateAccountInput = Partial<Omit<CreateAccountInput, 'openingBalance'>> & { initialBalance?: number };
+
+export interface InvalidOpeningBalanceResult {
+  invalidOpeningBalance: true;
+}
+
+export type AdjustBalanceInput = { balance: number; date?: string };
+
+export type AdjustBalanceResult =
+  | { adjusted: boolean; balance: number; transactionId: string | null }
+  | { notFound: true }
+  | { notAdjustable: 'connected' | 'credit_card' | 'archived' };
+
+const BALANCE_ADJUSTMENT_DESCRIPTION = 'Ajuste de saldo';
+
+/**
+ * A transacao que acerta o saldo: confirmada e fora dos totais (nao e receita nem gasto), mas move
+ * o saldo da conta. A diferenca vem em centavos para nao acumular erro de ponto flutuante.
+ */
+function balanceAdjustment(userId: string, deltaCents: number, date: Date) {
+  return {
+    userId,
+    type: deltaCents > 0 ? ('income' as const) : ('expense' as const),
+    amount: Math.abs(deltaCents) / 100,
+    description: BALANCE_ADJUSTMENT_DESCRIPTION,
+    status: 'confirmed' as const,
+    transactionDate: date,
+    billingDate: date,
+    excludedFromTotals: true,
+    exclusionReason: 'balance_adjustment' as const,
+  };
+}
 
 function optionalNumber(value: Prisma.Decimal | null | undefined): number | null {
   return value === null || value === undefined ? null : Number(value);
@@ -125,7 +158,12 @@ export class AccountService {
   async create(
     userId: string,
     data: CreateAccountInput,
-  ): Promise<MappedAccount | LimitReachedResult> {
+  ): Promise<MappedAccount | LimitReachedResult | InvalidOpeningBalanceResult> {
+    // Cartao guarda divida, nao saldo: o ajuste de saldo nao se aplica.
+    if (data.openingBalance && (data.type ?? 'other') === 'credit_card') {
+      return { invalidOpeningBalance: true };
+    }
+
     const accountLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.ACCOUNTS_ACTIVE);
 
     if (accountLimit !== undefined && accountLimit !== null) {
@@ -143,6 +181,8 @@ export class AccountService {
 
     await assertInstitutionOwnedBy(userId, data.institutionId);
 
+    const openingCents = Math.round((data.openingBalance ?? 0) * 100);
+
     const account = await prisma.account.create({
       include: institutionInclude,
       data: {
@@ -151,13 +191,54 @@ export class AccountService {
         type: (data.type ?? 'other') as Prisma.AccountCreateInput['type'],
         institutionId: data.institutionId,
         color: data.color ?? null,
-        // Toda conta nasce zerada.
+        // Toda conta nasce zerada; o saldo informado entra como ajuste (transacao), na mesma criacao.
         initialBalance: 0,
         sharedWithFamily: data.sharedWithFamily ?? false,
+        ...(openingCents !== 0
+          ? { transactions: { create: balanceAdjustment(userId, openingCents, this.today()) } }
+          : {}),
       },
     });
 
     return mapAccount(account);
+  }
+
+  private today(): Date {
+    return new Date(this.now().toISOString().slice(0, 10));
+  }
+
+  /**
+   * Acerta o saldo de uma conta manual para o valor que a pessoa informa, lancando a diferenca como
+   * um ajuste fora dos totais. Conta conectada (o saldo vem do banco), cartao e arquivada nao.
+   */
+  async adjustBalance(userId: string, id: string, input: AdjustBalanceInput): Promise<AdjustBalanceResult> {
+    const account = await prisma.account.findUnique({ where: { id, userId }, include: institutionInclude });
+    if (!account) return { notFound: true };
+    if (account.source === 'open_finance') return { notAdjustable: 'connected' };
+    if (account.type === 'credit_card') return { notAdjustable: 'credit_card' };
+    if (account.archivedAt) return { notAdjustable: 'archived' };
+
+    // totals-filter: nao-se-aplica (saldo da conta: todo movimento move o saldo, o ajuste anterior inclusive)
+    const transactions = await prisma.transaction.findMany({
+      where: { userId, accountId: id, status: 'confirmed' },
+      select: { type: true, amount: true },
+    });
+
+    const currentCents = transactions.reduce(
+      (sum, transaction) => sum + (transaction.type === 'income' ? 1 : -1) * Math.round(Number(transaction.amount) * 100),
+      Math.round(Number(account.initialBalance) * 100),
+    );
+    const targetCents = Math.round(input.balance * 100);
+    const deltaCents = targetCents - currentCents;
+
+    if (deltaCents === 0) return { adjusted: false, balance: targetCents / 100, transactionId: null };
+
+    const date = input.date ? new Date(input.date) : this.today();
+    const created = await prisma.transaction.create({
+      data: { ...balanceAdjustment(userId, deltaCents, date), accountId: id },
+    });
+
+    return { adjusted: true, balance: targetCents / 100, transactionId: created.id };
   }
 
   async update(

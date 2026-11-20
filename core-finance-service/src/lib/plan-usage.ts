@@ -16,7 +16,14 @@ export function startOfCurrentMonth(now = new Date()): Date {
 /** Transacoes lancadas este mes. Transferencia nao conta: nao e gasto nem receita. */
 export function countMonthlyTransactions(userId: string): Promise<number> {
   return prisma.transaction.count({
-    where: { userId, createdAt: { gte: startOfCurrentMonth() }, transferGroupId: null },
+    where: {
+      userId,
+      createdAt: { gte: startOfCurrentMonth() },
+      transferGroupId: null,
+      // O ajuste de saldo nao e lancamento da pessoa. `not` sozinho tiraria tambem as linhas sem
+      // motivo (NULL, a maioria), por isso o OR explicito.
+      OR: [{ exclusionReason: null }, { exclusionReason: { not: 'balance_adjustment' } }],
+    },
   });
 }
 

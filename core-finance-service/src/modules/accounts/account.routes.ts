@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { AccountController } from './account.controller';
-import { createAccountSchema, listAccountsQuerySchema, updateAccountSchema } from './account.schema';
+import { adjustBalanceSchema, createAccountSchema, listAccountsQuerySchema, updateAccountSchema } from './account.schema';
 
 export async function accountRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
@@ -47,6 +47,17 @@ export async function accountRoutes(app: FastifyInstance) {
       body: updateAccountSchema,
     },
   }, AccountController.update);
+
+  typedApp.post('/:id/adjust-balance', {
+    schema: {
+      tags: ['Accounts'],
+      summary: 'Ajustar o saldo de uma conta manual',
+      description: 'Lanca a diferenca entre o saldo informado e o calculado como um ajuste fora dos totais (receita/despesa).',
+      security: [{ bearerAuth: [] }],
+      params: z.object({ id: z.string().uuid() }),
+      body: adjustBalanceSchema,
+    },
+  }, AccountController.adjustBalance);
 
   typedApp.post('/:id/archive', {
     schema: {

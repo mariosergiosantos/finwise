@@ -3,6 +3,7 @@ import { AppSidebar } from "@/components/AppSidebar";
 import { AppFooter } from "@/components/AppFooter";
 import { DataScopeSelector } from "@/components/DataScopeSelector";
 import { TrialEndingBanner } from "@/components/TrialEndingBanner";
+import { TrialEndedBanner } from "@/components/TrialEndedBanner";
 import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 import { useState } from "react";
 import { Eye, EyeOff, Settings, LogOut, Plus } from "lucide-react";
@@ -113,6 +114,7 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
           </header>
           <EmailVerificationBanner />
           <TrialEndingBanner />
+          <TrialEndedBanner />
           <main className="flex-1 px-4 py-6 lg:px-8 lg:py-8">
             <div className="mx-auto w-full max-w-6xl">{children}</div>
           </main>

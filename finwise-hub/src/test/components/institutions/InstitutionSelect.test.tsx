@@ -4,6 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { InstitutionSelect } from "@/components/institutions/InstitutionSelect";
 import { InstitutionNameSelect } from "@/components/institutions/InstitutionNameSelect";
 
+const createMutateAsync = vi.hoisted(() => vi.fn());
+const toastMock = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: toastMock }) }));
 vi.mock("@/hooks/useInstitutions", () => ({
   useInstitutions: () => ({
     data: [
@@ -11,6 +14,7 @@ vi.mock("@/hooks/useInstitutions", () => ({
       { id: "i-2", name: "Itaú", sigla: "ITA", color: "#f59e0b" },
     ],
   }),
+  useCreateInstitution: () => ({ mutateAsync: createMutateAsync, isPending: false }),
 }));
 
 // Radix Select não é operável no jsdom: troca por botões que disparam onValueChange.
@@ -24,6 +28,9 @@ vi.mock("@/components/ui/select", async () => {
     SelectTrigger: ({ children, id }: { children: React.ReactNode; id?: string }) => <div id={id}>{children}</div>,
     SelectValue: ({ placeholder }: { placeholder?: string }) => <span>{placeholder}</span>,
     SelectContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    SelectGroup: ({ children }: { children: React.ReactNode }) => <div role="group">{children}</div>,
+    SelectLabel: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    SelectSeparator: () => <hr />,
     SelectItem: ({ value, children }: { value: string; children: React.ReactNode }) => {
       const onChange = React.useContext(Ctx);
       return <button type="button" onClick={() => onChange(value)}>{children}</button>;
@@ -69,6 +76,51 @@ describe("InstitutionSelect", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "diálogo-aberto" }));
     expect(onChange).toHaveBeenCalledWith("i-novo");
+  });
+});
+
+describe("InstitutionSelect — catálogo de bancos e fintechs", () => {
+  // Antes, a primeira conta exigia abrir "Nova instituição" e digitar nome, sigla e cor só para "Nubank".
+  it("oferece os bancos do catálogo que a pessoa ainda não tem", () => {
+    render(<InstitutionSelect value={null} onChange={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "Bradesco" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Inter" })).toBeInTheDocument();
+    // Nubank e Itaú já estão cadastrados: aparecem uma vez só, em "suas instituições".
+    expect(screen.getAllByRole("button", { name: "Nubank" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Itaú" })).toHaveLength(1);
+  });
+
+  it("escolher um banco do catálogo cria a instituição e a seleciona", async () => {
+    createMutateAsync.mockResolvedValue({ id: "i-novo", name: "Inter", sigla: "INT", color: "#FF7A00" });
+    const onChange = vi.fn();
+    render(<InstitutionSelect value={null} onChange={onChange} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Inter" }));
+
+    expect(createMutateAsync).toHaveBeenCalledWith(expect.objectContaining({ name: "Inter", sigla: "INT", color: expect.stringMatching(/^#/) }));
+    expect(onChange).toHaveBeenCalledWith("i-novo");
+  });
+
+  it("se não conseguir criar, avisa e não seleciona nada", async () => {
+    createMutateAsync.mockRejectedValue(new Error("Instituição já cadastrada."));
+    const onChange = vi.fn();
+    render(<InstitutionSelect value={null} onChange={onChange} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Bradesco" }));
+
+    expect(toastMock).toHaveBeenCalledWith({
+      title: "Não foi possível adicionar o banco",
+      description: "Instituição já cadastrada.",
+      variant: "destructive",
+    });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("a criação manual segue disponível para o que não está no catálogo", () => {
+    render(<InstitutionSelect value={null} onChange={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: /Nova instituição/ })).toBeInTheDocument();
   });
 });
 

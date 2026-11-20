@@ -26,6 +26,7 @@ import { hasPlanFeature, isUpgradeRequiredError } from "@/lib/plan-gate";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
+import { AiConsentNotice } from "@/components/AiConsentNotice";
 import { chartTheme, formatAxisValue } from "@/lib/chart-theme";
 import { cn } from "@/lib/utils";
 import { MonthNavigator } from "@/components/data/MonthNavigator";
@@ -461,6 +462,7 @@ export default function Dashboard() {
                 </Button>
               </CardHeader>
               <CardContent>
+                <AiConsentNotice feature="insights" className="mb-4" />
                 {insightsLoading || generateInsights.isPending ? (
                   <div className="space-y-5">
                     {Array.from({ length: 3 }).map((_, i) => (

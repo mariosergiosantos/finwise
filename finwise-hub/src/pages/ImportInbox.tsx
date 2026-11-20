@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
+import { AiConsentNotice } from "@/components/AiConsentNotice";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   Upload, FileText, Check,
@@ -270,6 +271,8 @@ export default function ImportInbox() {
             para detalhes sobre retenção e processamento.
           </p>
         </div>
+
+        <AiConsentNotice feature="import" />
 
         {/* ── PRE-REQUISITES: Bank and Period ───────────────────────────── */}
         {!reviewing.length && !saved && (

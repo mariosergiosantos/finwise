@@ -8,8 +8,7 @@ import {
   nextPeriod,
   periodLabel,
   previousPeriod,
-  yearOptions,
-} from "@/lib/period";
+  yearOptions, isEarliestPeriod, shiftYear, FIRST_SELECTABLE_YEAR } from "@/lib/period";
 
 describe("currentPeriod", () => {
   it("devolve o mês (1-12) e o ano da data", () => {
@@ -98,5 +97,18 @@ describe("yearOptions", () => {
 
   it("com relógio anterior ao lançamento, ainda oferece o ano corrente", () => {
     expect(yearOptions(new Date(2023, 5, 1))).toEqual([2023]);
+  });
+});
+
+describe("isEarliestPeriod / shiftYear", () => {
+  it("o primeiro mês navegável é janeiro do primeiro ano do produto", () => {
+    expect(isEarliestPeriod({ month: 1, year: FIRST_SELECTABLE_YEAR })).toBe(true);
+    expect(isEarliestPeriod({ month: 2, year: FIRST_SELECTABLE_YEAR })).toBe(false);
+    expect(isEarliestPeriod({ month: 1, year: FIRST_SELECTABLE_YEAR - 1 })).toBe(true);
+  });
+
+  it("muda o ano mantendo o mês", () => {
+    expect(shiftYear({ month: 5, year: 2026 }, -1)).toEqual({ month: 5, year: 2025 });
+    expect(shiftYear({ month: 5, year: 2025 }, 1)).toEqual({ month: 5, year: 2026 });
   });
 });

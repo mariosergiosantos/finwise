@@ -33,7 +33,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { saveBlob } from "@/lib/download";
-import { yearOptions } from "@/lib/period";
+import { MonthNavigator } from "@/components/data/MonthNavigator";
+import { usePeriod } from "@/hooks/usePeriod";
 import { useExportTransactions, useTransactions, useTransactionsSummary, type TransactionMonthView, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview, EXCLUSION_REASON_LABEL } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { TransferSuggestionsDialog } from "@/components/transactions/TransferSuggestionsDialog";
@@ -481,8 +482,11 @@ export default function Transactions() {
   const [showNew, setShowNew] = useState(false);
   const [showTransfer, setShowTransfer] = useState(false);
   const [showRecurring, setShowRecurring] = useState(false);
-  const [selectedMonth, setSelectedMonth] = useState<string>(String(new Date().getMonth() + 1));
-  const [selectedYear, setSelectedYear] = useState<string>(String(new Date().getFullYear()));
+  // Período compartilhado com as outras telas; "ano todo" é só desta (o mês escolhido fica guardado).
+  const { period, setPeriod } = usePeriod();
+  const [wholeYear, setWholeYear] = useState(false);
+  const selectedMonth = wholeYear ? 'all' : String(period.month);
+  const selectedYear = String(period.year);
   const [monthViewChoice, setMonthViewChoice] = useState<TransactionMonthView>('purchase');
 
   const [page, setPage] = useState(1);
@@ -645,28 +649,15 @@ export default function Transactions() {
           )}
 
           <div className="flex flex-wrap gap-2">
-            <Select value={selectedMonth} onValueChange={v => { setSelectedMonth(v); setPage(1); }}>
-              <SelectTrigger className="h-8 w-[130px] text-[13px]">
-                <SelectValue placeholder="Mês" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todo o ano</SelectItem>
-                {['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'].map((m, i) => (
-                  <SelectItem key={m} value={String(i + 1)}>{m}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Select value={selectedYear} onValueChange={v => { setSelectedYear(v); setPage(1); }}>
-              <SelectTrigger className="h-8 w-[90px] text-[13px]">
-                <SelectValue placeholder="Ano" />
-              </SelectTrigger>
-              <SelectContent>
-                {yearOptions().map(y => (
-                  <SelectItem key={y} value={String(y)}>{y}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <MonthNavigator period={period} onChange={p => { setPeriod(p); setPage(1); }} yearMode={wholeYear} />
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 text-[13px] text-muted-foreground"
+              onClick={() => { setWholeYear(v => !v); setPage(1); }}
+            >
+              {wholeYear ? 'Por mês' : 'Ano todo'}
+            </Button>
 
             <Select
               value={categoryFilter}

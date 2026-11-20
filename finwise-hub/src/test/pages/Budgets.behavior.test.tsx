@@ -76,20 +76,18 @@ describe("Budgets page — behavior", () => {
   });
 
   it("updates an existing budget limit", async () => {
-    const { container } = render(
+    render(
       <MemoryRouter>
         <Budgets />
       </MemoryRouter>,
     );
 
-    const buttons = Array.from(container.querySelectorAll("button"));
-    fireEvent.click(buttons[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Editar orçamento de Alimentação" }));
 
     const limitInput = screen.getByDisplayValue("500");
     fireEvent.change(limitInput, { target: { value: "650,5" } });
 
-    const saveButtons = Array.from(container.querySelectorAll("button"));
-    fireEvent.click(saveButtons[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Salvar limite de Alimentação" }));
 
     await waitFor(() => expect(upsertMutateAsync).toHaveBeenCalled());
     expect(upsertMutateAsync).toHaveBeenCalledWith({
@@ -102,15 +100,15 @@ describe("Budgets page — behavior", () => {
   });
 
   it("editar o limite com separador de milhar (1.250,50) salva 1250.5", async () => {
-    const { container } = render(
+    render(
       <MemoryRouter>
         <Budgets />
       </MemoryRouter>,
     );
 
-    fireEvent.click(Array.from(container.querySelectorAll("button"))[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Editar orçamento de Alimentação" }));
     fireEvent.change(screen.getByDisplayValue("500"), { target: { value: "1.250,50" } });
-    fireEvent.click(Array.from(container.querySelectorAll("button"))[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Salvar limite de Alimentação" }));
 
     await waitFor(() => expect(upsertMutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({ monthlyLimit: 1250.5 }),
@@ -121,15 +119,15 @@ describe("Budgets page — behavior", () => {
     upsertMutateAsync.mockRejectedValueOnce(
       new ApiError("Limite", 402, { featureKey: "budgets_active", current: 3, limit: 3 }),
     );
-    const { container } = render(
+    render(
       <MemoryRouter>
         <Budgets />
       </MemoryRouter>,
     );
 
-    fireEvent.click(Array.from(container.querySelectorAll("button"))[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Editar orçamento de Alimentação" }));
     fireEvent.change(screen.getByDisplayValue("500"), { target: { value: "600" } });
-    fireEvent.click(Array.from(container.querySelectorAll("button"))[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Salvar limite de Alimentação" }));
 
     await waitFor(() => expect(toast).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -142,15 +140,15 @@ describe("Budgets page — behavior", () => {
 
   it("outros erros ao salvar continuam mostrando a mensagem de erro", async () => {
     upsertMutateAsync.mockRejectedValueOnce(new Error("Falha de rede"));
-    const { container } = render(
+    render(
       <MemoryRouter>
         <Budgets />
       </MemoryRouter>,
     );
 
-    fireEvent.click(Array.from(container.querySelectorAll("button"))[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Editar orçamento de Alimentação" }));
     fireEvent.change(screen.getByDisplayValue("500"), { target: { value: "600" } });
-    fireEvent.click(Array.from(container.querySelectorAll("button"))[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Salvar limite de Alimentação" }));
 
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ title: "Erro ao atualizar", variant: "destructive" }));
   });

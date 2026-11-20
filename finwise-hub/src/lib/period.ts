@@ -26,6 +26,16 @@ export function isCurrentOrFuture(period: MonthPeriod, now: Date = new Date()): 
   return period.year * 12 + period.month >= current.year * 12 + current.month;
 }
 
+/** O período é o primeiro (ou anterior ao primeiro) que o seletor oferece: janeiro do primeiro ano do produto. */
+export function isEarliestPeriod({ month, year }: MonthPeriod): boolean {
+  return year * 12 + month <= FIRST_SELECTABLE_YEAR * 12 + 1;
+}
+
+/** Muda o ano mantendo o mês. */
+export function shiftYear({ month, year }: MonthPeriod, delta: number): MonthPeriod {
+  return { month, year: year + delta };
+}
+
 /** "novembro" */
 export function monthName(month: number): string {
   return new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2026, month - 1, 1)));

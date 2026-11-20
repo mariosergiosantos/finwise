@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { ApiError } from "@/lib/api";
+import { currentPeriod, previousPeriod } from "@/lib/period";
 import { useAuth } from "@/hooks/useAuth";
 import { useDataScope } from "@/hooks/useDataScope";
 import {
@@ -763,5 +764,51 @@ describe("Transactions page — busca, paginação e limpar filtros", () => {
     expect(lastArg(8)).toBe("all");
     expect(lastArg(2)).toBe(1);
     expect(screen.queryByRole("button", { name: /limpar filtros/i })).toBeNull();
+  });
+});
+
+describe("Transactions page — seletor de período padrão", () => {
+  const lastArg = (index: number) => {
+    const { calls } = vi.mocked(useTransactions).mock;
+    return calls[calls.length - 1]?.[index];
+  };
+
+  it("usa o mesmo navegador de mês das outras telas, no mês atual", () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    const current = currentPeriod();
+    expect(screen.getByRole("group", { name: "Período" })).toBeInTheDocument();
+    expect(lastArg(0)).toBe(String(current.month));
+    expect(lastArg(1)).toBe(String(current.year));
+  });
+
+  it("voltar um mês refaz a lista com o mês anterior e volta para a página 1", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    await userEvent.click(screen.getByRole("button", { name: "Mês anterior" }));
+
+    const previous = previousPeriod(currentPeriod());
+    expect(lastArg(0)).toBe(String(previous.month));
+    expect(lastArg(1)).toBe(String(previous.year));
+    expect(lastArg(2)).toBe(1);
+  });
+
+  it("'Ano todo' pede o ano inteiro e o navegador passa a andar de ano em ano", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    await userEvent.click(screen.getByRole("button", { name: "Ano todo" }));
+
+    expect(lastArg(0)).toBe("all");
+    expect(lastArg(1)).toBe(String(currentPeriod().year));
+    expect(screen.getByText(`Ano de ${currentPeriod().year}`)).toBeInTheDocument();
+  });
+
+  it("voltar a 'Mês' devolve o mês que estava escolhido", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "Ano todo" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Por mês" }));
+
+    expect(lastArg(0)).toBe(String(currentPeriod().month));
   });
 });

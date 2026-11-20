@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MonthNavigator } from "@/components/data/MonthNavigator";
-import { currentPeriod, previousPeriod } from "@/lib/period";
+import { currentPeriod, previousPeriod, FIRST_SELECTABLE_YEAR } from "@/lib/period";
 
 describe("MonthNavigator", () => {
   it("mostra o mês e, no mês atual, não deixa avançar nem oferece 'Mês atual'", () => {
@@ -32,5 +32,30 @@ describe("MonthNavigator", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Mês atual" }));
     expect(onChange).toHaveBeenLastCalledWith(currentPeriod());
+  });
+});
+
+describe("MonthNavigator — limites e modo ano", () => {
+  it("não deixa voltar antes do primeiro mês do produto", () => {
+    render(<MonthNavigator period={{ month: 1, year: FIRST_SELECTABLE_YEAR }} onChange={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "Mês anterior" })).toBeDisabled();
+  });
+
+  it("em modo ano mostra o ano e anda de ano em ano", async () => {
+    const onChange = vi.fn();
+    render(<MonthNavigator period={{ month: 3, year: 2025 }} onChange={onChange} yearMode />);
+
+    expect(screen.getByText("Ano de 2025")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ano anterior" }));
+    expect(onChange).toHaveBeenLastCalledWith({ month: 3, year: 2024 });
+    await userEvent.click(screen.getByRole("button", { name: "Próximo ano" }));
+    expect(onChange).toHaveBeenLastCalledWith({ month: 3, year: 2026 });
+  });
+
+  it("em modo ano, no ano atual não deixa avançar", () => {
+    render(<MonthNavigator period={currentPeriod()} onChange={vi.fn()} yearMode />);
+
+    expect(screen.getByRole("button", { name: "Próximo ano" })).toBeDisabled();
   });
 });

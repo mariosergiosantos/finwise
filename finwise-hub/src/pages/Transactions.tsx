@@ -82,6 +82,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
 }) {
   const updateTx = useUpdateTransaction();
   const applySimilar = useApplyCategoryToSimilar();
+  const showPlanLimit = usePlanLimitToast();
   const { data: cats = [] } = useFlatCategories();
   const { data: accounts = [] } = useOwnAccounts();
   const { toast } = useToast();
@@ -168,7 +169,8 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
         onClick: () => {
           applySimilar.mutateAsync(id).then(
             ({ updated }) => sonnerToast.success(updated === 1 ? '1 transação atualizada.' : `${updated} transações atualizadas.`),
-            () => sonnerToast.error('Não foi possível aplicar às transações parecidas.'),
+            // Aplicar às parecidas exige o plano com IA: no gratuito o motivo é o plano, não uma falha.
+            (error) => { if (!showPlanLimit(error)) sonnerToast.error('Não foi possível aplicar às transações parecidas.'); },
           );
         },
       },

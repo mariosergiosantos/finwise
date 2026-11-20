@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useDataScope } from "@/hooks/useDataScope";
 import {
@@ -499,6 +500,18 @@ describe("Transactions page — fila A revisar e aprendizado", () => {
     it("tolera resposta sem similarCount", async () => {
       await editAndSave(undefined);
       expect(sonnerToast).not.toHaveBeenCalled();
+    });
+
+    // Aplicar às parecidas exige o plano com IA: o FREE via um aviso genérico de erro, sem saber que era o plano.
+    it("se o plano não inclui, mostra o aviso do plano com atalho em vez do erro genérico", async () => {
+      const { apply } = await editAndSave(3);
+      apply.mutateAsync.mockRejectedValue(new ApiError("Plano superior", 402, null));
+
+      const [, options] = vi.mocked(sonnerToast).mock.calls[0] as unknown as [string, { action: { onClick: () => void } }];
+      options.action.onClick();
+
+      await vi.waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Disponível nos planos pagos" })));
+      expect(sonnerToast.error).not.toHaveBeenCalled();
     });
 
     it("informa quando aplicar às parecidas falha", async () => {

@@ -73,6 +73,10 @@ export default function Budgets() {
   const [newLimit, setNewLimit] = useState('');
 
   const loading = isLoading;
+  // O gasto do orçamento é somado pela categoria-raiz: só raízes servem, e as que já têm orçamento
+  // ficam de fora (criar de novo só sobrescreveria o limite, dizendo "criado").
+  const budgetedCategoryIds = new Set((dbBudgets ?? []).map(b => b.categoryId));
+  const availableCategories = categories.filter(c => !c.parentId && !budgetedCategoryIds.has(c.id));
 
   const dayOfMonth = now.getDate();
   const daysInMonth = new Date(currentYear, currentMonth, 0).getDate();
@@ -349,7 +353,10 @@ export default function Budgets() {
               <Select value={newCategoryId} onValueChange={setNewCategoryId}>
                 <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
                 <SelectContent>
-                  {categories.map(c => (
+                  {availableCategories.length === 0 && (
+                    <SelectItem value="__none__" disabled>Todas as categorias já têm orçamento</SelectItem>
+                  )}
+                  {availableCategories.map(c => (
                     <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
                   ))}
                 </SelectContent>

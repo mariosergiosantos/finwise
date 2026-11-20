@@ -1,0 +1,76 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import Budgets from "@/pages/Budgets";
+import { useAuth } from "@/hooks/useAuth";
+import { useBudgets, useBudgetSpending, useDeleteBudget, useUpsertBudget } from "@/hooks/useBudgets";
+import { useToast } from "@/hooks/use-toast";
+
+vi.mock("@/components/AppLayout", () => ({
+  AppLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("@/hooks/useAuth");
+vi.mock("@/hooks/useBudgets");
+vi.mock("@/hooks/use-toast");
+
+const flat = vi.hoisted(() => ({
+  data: [
+    { id: "c-alim", name: "Alimentação", parentId: null },
+    { id: "s-super", name: "Supermercado", parentId: "c-alim" },
+    { id: "c-trans", name: "Transporte", parentId: null },
+    { id: "c-lazer", name: "Lazer", parentId: null },
+  ] as unknown[],
+}));
+vi.mock("@/hooks/useUserCategories", () => ({
+  useFlatCategories: () => ({ data: flat.data, isLoading: false }),
+}));
+
+const q = (data: unknown) => ({ data, isLoading: false, isError: false, error: null }) as any;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(useAuth).mockReturnValue({ user: { id: "u1", email: "t@t.com" }, loading: false } as never);
+  vi.mocked(useBudgets).mockReturnValue(q([{ id: "b1", categoryId: "c-alim", category: "Alimentação", monthlyLimit: 500 }]));
+  vi.mocked(useBudgetSpending).mockReturnValue(q({}));
+  vi.mocked(useUpsertBudget).mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as never);
+  vi.mocked(useDeleteBudget).mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as never);
+  vi.mocked(useToast).mockReturnValue({ toast: vi.fn() } as never);
+});
+
+async function openCategories() {
+  render(<MemoryRouter><Budgets /></MemoryRouter>);
+  await userEvent.click(screen.getByRole("button", { name: /novo orçamento/i }));
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(dialog.querySelector('[role="combobox"]') as HTMLElement);
+  return screen.findAllByRole("option");
+}
+
+describe("Budgets — Novo Orçamento: categorias oferecidas", () => {
+  // Antes, o select listava todas (inclusive as que já têm orçamento, e as subcategorias), e criar
+  // numa categoria já orçada sobrescrevia o limite em silêncio dizendo "criado".
+  it("não oferece categoria que já tem orçamento", async () => {
+    const options = await openCategories();
+
+    expect(options.map((o) => o.textContent)).not.toContain("Alimentação");
+  });
+
+  // O gasto do orçamento é somado pela categoria-raiz, então uma subcategoria nunca acumularia nada.
+  it("só oferece categorias-raiz, não subcategorias", async () => {
+    const options = await openCategories();
+
+    expect(options.map((o) => o.textContent)).toEqual(["Transporte", "Lazer"]);
+  });
+
+  it("quando todas já têm orçamento, avisa em vez de abrir uma lista vazia", async () => {
+    vi.mocked(useBudgets).mockReturnValue(q([
+      { id: "b1", categoryId: "c-alim", category: "Alimentação", monthlyLimit: 500 },
+      { id: "b2", categoryId: "c-trans", category: "Transporte", monthlyLimit: 300 },
+      { id: "b3", categoryId: "c-lazer", category: "Lazer", monthlyLimit: 200 },
+    ]));
+    const options = await openCategories();
+
+    expect(options).toHaveLength(1);
+    expect(options[0]).toHaveTextContent(/todas as categorias já têm orçamento/i);
+  });
+});

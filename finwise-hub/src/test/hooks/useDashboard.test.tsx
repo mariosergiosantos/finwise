@@ -51,12 +51,27 @@ describe("useDashboardData", () => {
     expect(result.current.data?.cashFlow).toHaveLength(2);
   });
 
-  it("uses default zero cashflow when /analytics/summary fails", async () => {
+  // Antes a falha de /analytics/summary virava "fluxo zerado", e o painel mostrava um gráfico vazio como se fosse verdade.
+  it("propaga a falha de /analytics/summary em vez de mostrar um fluxo de caixa zerado", async () => {
     vi.mocked(api.get).mockImplementation((path: string) => {
       if (path.startsWith("/transactions/stats")) {
         return Promise.resolve({ income_cents: 100000, expenses_cents: 50000, balance_cents: 50000 });
       }
-      return Promise.reject(new Error("Not found"));
+      return Promise.reject(new Error("fora do ar"));
+    });
+
+    const { result } = renderHook(() => useDashboardData(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
+  });
+
+  it("uses default zero cashflow when /analytics/summary has no months", async () => {
+    vi.mocked(api.get).mockImplementation((path: string) => {
+      if (path.startsWith("/transactions/stats")) {
+        return Promise.resolve({ income_cents: 100000, expenses_cents: 50000, balance_cents: 50000 });
+      }
+      return Promise.resolve([]);
     });
 
     const { result } = renderHook(() => useDashboardData(), { wrapper: createWrapper() });
@@ -135,7 +150,7 @@ describe("useDashboardData — mês escolhido", () => {
   it("o gráfico vazio termina no mês escolhido, não no atual", async () => {
     vi.mocked(api.get).mockImplementation((path: string) => {
       if (path.startsWith("/transactions/stats")) return Promise.resolve(stats(0, 0));
-      return Promise.reject(new Error("sem dados"));
+      return Promise.resolve([]);
     });
 
     const { result } = renderHook(() => useDashboardData({ month: 3, year: 2026 }), { wrapper: createWrapper() });

@@ -44,7 +44,8 @@ export function useDashboardData(period: MonthPeriod = currentPeriod()) {
         api.get<RawStats>(query("/transactions/stats", period)),
         // Sem o mês anterior não há comparação, mas o painel segue de pé.
         api.get<RawStats>(query("/transactions/stats", previous)).catch(() => null),
-        api.get<{ month: string; income: number; expenses: number }[]>(query("/analytics/summary", period)).catch(() => []),
+        // Sem o fluxo de caixa o painel falha como um todo (e mostra o erro), em vez de exibir um gráfico vazio.
+        api.get<{ month: string; income: number; expenses: number }[]>(query("/analytics/summary", period)),
       ]);
 
       return {

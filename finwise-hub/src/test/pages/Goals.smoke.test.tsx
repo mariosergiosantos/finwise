@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -108,5 +108,21 @@ describe("Goals page — smoke tests", () => {
     vi.mocked(useGoals).mockReturnValue(q([]));
     render(<MemoryRouter><Goals /></MemoryRouter>);
     expect(screen.getByText(/Nenhuma meta cadastrada/i)).toBeDefined();
+  });
+});
+
+
+describe("Goals page — falha ao carregar", () => {
+  // Antes a falha aparecia como "Nenhuma meta cadastrada", e a pessoa achava que tinha perdido o que cadastrou.
+  it("mostra o erro com 'Tentar de novo' em vez de 'Nenhuma meta cadastrada'", () => {
+    const refetch = vi.fn();
+    vi.mocked(useGoals).mockReturnValue(({ data: undefined, isLoading: false, isError: true, error: new Error("boom"), refetch } as any));
+    render(<MemoryRouter><Goals /></MemoryRouter>);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/não foi possível carregar as metas/i);
+    expect(screen.queryByText("Nenhuma meta cadastrada")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /tentar de novo/i }));
+    expect(refetch).toHaveBeenCalled();
   });
 });

@@ -100,12 +100,13 @@ describe("api.get", () => {
     });
   });
 
-  it("mantém 'Validation Error' quando errors está ausente ou vazio", async () => {
+  // O texto cru ("Validation Error") era mostrado ao usuário em inglês.
+  it("traduz 'Validation Error' quando errors está ausente ou vazio", async () => {
     global.fetch = mockFetch(400, { message: "Validation Error" }, false);
-    await expect(api.get("/test")).rejects.toThrow("Validation Error");
+    await expect(api.get("/test")).rejects.toThrow("Os dados informados não são válidos. Revise e tente de novo.");
 
     global.fetch = mockFetch(400, { message: "Validation Error", errors: [] }, false);
-    await expect(api.get("/test")).rejects.toThrow("Validation Error");
+    await expect(api.get("/test")).rejects.toThrow("Os dados informados não são válidos. Revise e tente de novo.");
   });
 
   it("mantém message original quando não é 'Validation Error', mesmo com errors presente", async () => {
@@ -115,19 +116,73 @@ describe("api.get", () => {
     await expect(api.get("/test")).rejects.toMatchObject({ message: "Checkout obrigatório." });
   });
 
-  it("ignora errors[0] sem message string e usa o fallback genérico", async () => {
+  it("ignora errors[0] sem message string e usa a mensagem de dados inválidos", async () => {
     global.fetch = mockFetch(400, { message: "Validation Error", errors: [{ code: "too_small" }] }, false);
-    await expect(api.get("/test")).rejects.toThrow("Validation Error");
+    await expect(api.get("/test")).rejects.toThrow("Os dados informados não são válidos. Revise e tente de novo.");
+  });
+});
+
+describe("api — mensagens de erro em português", () => {
+  it("'Internal Server Error' vira uma mensagem amigável", async () => {
+    globalThis.fetch = mockFetch(500, { message: "Internal Server Error" }, false);
+
+    await expect(api.get("/test")).rejects.toThrow("Erro interno do servidor. Tente de novo em instantes.");
+  });
+
+  it("resposta sem mensagem usa um texto padrão em português, não 'Something went wrong'", async () => {
+    globalThis.fetch = mockFetch(500, {}, false);
+
+    await expect(api.get("/test")).rejects.toThrow("Algo deu errado. Tente de novo em instantes.");
+  });
+
+  it("mantém o status e o corpo no erro traduzido", async () => {
+    globalThis.fetch = mockFetch(500, { message: "Internal Server Error", requestId: "r1" }, false);
+
+    await expect(api.get("/test")).rejects.toMatchObject({ status: 500, body: { requestId: "r1" } });
+  });
+
+  // O gateway devolve HTML (502/503/504) quando um serviço está fora: response.json() lançava
+  // "Unexpected token <" e era isso que a pessoa lia.
+  it("resposta que não é JSON (gateway) diz que o servidor está indisponível", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({ status: 502, ok: false, json: () => Promise.reject(new SyntaxError("Unexpected token <")) });
+
+    await expect(api.get("/test")).rejects.toMatchObject({
+      message: "O servidor está indisponível no momento. Tente de novo em instantes.",
+      status: 502,
+    });
+  });
+
+  // O fetch rejeita com TypeError "Failed to fetch" sem rede. Continua sendo TypeError (o chat detecta assim).
+  it("sem rede, avisa em português e continua sendo um TypeError", async () => {
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+
+    const error = (await api.get("/test").catch((e: unknown) => e)) as Error;
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect(error.message).toBe("Sem conexão com o servidor. Verifique sua internet e tente de novo.");
+  });
+
+  it("upload sem mensagem do servidor não mostra 'Upload failed'", async () => {
+    globalThis.fetch = mockFetch(500, {}, false);
+
+    await expect(api.upload("/upload", new File(["c"], "f.csv"))).rejects.toThrow("Não foi possível enviar o arquivo. Tente de novo.");
+  });
+
+  // Antes o upload perdia o status: um 402 em /invoices/parse não era reconhecido como falta de plano.
+  it("upload preserva o status (um 402 de plano continua reconhecível)", async () => {
+    globalThis.fetch = mockFetch(402, { message: "Plano superior", featureKey: "invoice_parsing" }, false);
+
+    await expect(api.upload("/upload", new File(["c"], "f.csv"))).rejects.toMatchObject({ status: 402, message: "Plano superior" });
   });
 });
 
 describe("api.post", () => {
   it("envia POST com body JSON (rota não-auth usa same-origin)", async () => {
-    global.fetch = mockFetch(201, { id: 42 });
+    globalThis.fetch = mockFetch(201, { id: 42 });
 
     await api.post("/items", { name: "test" });
 
-    expect(global.fetch).toHaveBeenCalledWith(
+    expect(globalThis.fetch).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({
         method: "POST",
@@ -144,7 +199,7 @@ describe("api — 401 token refresh", () => {
     setAccessToken("old-token");
 
     let callCount = 0;
-    global.fetch = vi.fn().mockImplementation((url: string) => {
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
       if (url.includes("/auth/refresh")) {
         return Promise.resolve({
           status: 200,
@@ -166,7 +221,7 @@ describe("api — 401 token refresh", () => {
   it("refresh envia POST sem body e com credentials:include", async () => {
     setAccessToken("old-token");
 
-    global.fetch = vi.fn().mockImplementation((url: string) => {
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
       if (url.includes("/auth/refresh")) {
         return Promise.resolve({
           status: 200,
@@ -179,7 +234,7 @@ describe("api — 401 token refresh", () => {
 
     await api.get("/protected").catch(() => {});
 
-    const refreshCall = (global.fetch as ReturnType<typeof vi.fn>).mock.calls.find(([url]) =>
+    const refreshCall = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.find(([url]) =>
       String(url).includes("/auth/refresh")
     );
     expect(refreshCall).toBeDefined();
@@ -195,7 +250,7 @@ describe("api — 401 token refresh", () => {
 
     // /auth/refresh sempre renova com sucesso, mas a rota protegida nunca aceita
     // o token: sem o guard de retry único isso recairia em refresh→401→refresh.
-    global.fetch = vi.fn().mockImplementation((url: string) => {
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
       if (url.includes("/auth/refresh")) {
         return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ token: "new-token" }) });
       }
@@ -205,7 +260,7 @@ describe("api — 401 token refresh", () => {
     await expect(api.get("/protected")).rejects.toThrow("Sessão expirada");
     expect(logoutSpy).toHaveBeenCalled();
 
-    const refreshCalls = (global.fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) =>
+    const refreshCalls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) =>
       String(url).includes("/auth/refresh")
     );
     expect(refreshCalls).toHaveLength(1);
@@ -219,7 +274,7 @@ describe("api — 401 token refresh", () => {
     const logoutSpy = vi.fn();
     window.addEventListener("auth:logout", logoutSpy);
 
-    global.fetch = vi.fn().mockResolvedValue({
+    globalThis.fetch = vi.fn().mockResolvedValue({
       status: 401,
       ok: false,
       json: () => Promise.resolve({}),
@@ -240,7 +295,7 @@ describe("api — 401 token refresh", () => {
     });
 
     let protectedCalls = 0;
-    global.fetch = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
+    globalThis.fetch = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
       if (url.includes("/auth/refresh")) return refreshPromise;
       protectedCalls += 1;
       if (protectedCalls <= 2) {
@@ -266,7 +321,7 @@ describe("api — 401 token refresh", () => {
     await expect(firstRequest).resolves.toEqual({ data: "retried" });
     await expect(secondRequest).resolves.toEqual({ data: "retried" });
     expect(
-      (global.fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) =>
+      (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) =>
         String(url).includes("/auth/refresh")
       )
     ).toHaveLength(1);
@@ -287,33 +342,33 @@ describe("api.download", () => {
   it("devolve o blob e o nome do arquivo sugerido pelo servidor, com Authorization", async () => {
     setAccessToken("test-token");
     const blob = new Blob(["a;b"], { type: "text/csv" });
-    global.fetch = mockBlobFetch(200, { "Content-Disposition": 'attachment; filename="finwise-transacoes-2026-11-14.csv"' }, blob);
+    globalThis.fetch = mockBlobFetch(200, { "Content-Disposition": 'attachment; filename="finwise-transacoes-2026-11-14.csv"' }, blob);
 
     const file = await api.download("/transactions/export?month=5");
 
     expect(file.blob).toBe(blob);
     expect(file.filename).toBe("finwise-transacoes-2026-11-14.csv");
     expect(file.truncated).toBe(false);
-    expect(global.fetch).toHaveBeenCalledWith(
+    expect(globalThis.fetch).toHaveBeenCalledWith(
       expect.stringContaining("/transactions/export?month=5"),
       expect.objectContaining({ method: "GET", headers: expect.objectContaining({ Authorization: "Bearer test-token" }) }),
     );
   });
 
   it("marca truncated quando o servidor avisa que cortou o arquivo", async () => {
-    global.fetch = mockBlobFetch(200, { "X-Export-Truncated": "true" }, new Blob(["x"]));
+    globalThis.fetch = mockBlobFetch(200, { "X-Export-Truncated": "true" }, new Blob(["x"]));
 
     expect((await api.download("/x")).truncated).toBe(true);
   });
 
   it("filename é null quando o servidor não informa", async () => {
-    global.fetch = mockBlobFetch(200, {}, new Blob(["x"]));
+    globalThis.fetch = mockBlobFetch(200, {}, new Blob(["x"]));
 
     expect((await api.download("/x")).filename).toBeNull();
   });
 
   it("em erro lê o corpo como JSON e lança ApiError", async () => {
-    global.fetch = mockBlobFetch(400, {}, new Blob([]), { message: "Filtro inválido" });
+    globalThis.fetch = mockBlobFetch(400, {}, new Blob([]), { message: "Filtro inválido" });
 
     await expect(api.download("/x")).rejects.toMatchObject({ message: "Filtro inválido", status: 400 });
   });
@@ -321,7 +376,7 @@ describe("api.download", () => {
   it("renova o token no 401 e repete o download como arquivo", async () => {
     setAccessToken("expired");
     const blob = new Blob(["ok"]);
-    global.fetch = vi
+    globalThis.fetch = vi
       .fn()
       .mockResolvedValueOnce({ status: 401, ok: false, headers: { get: () => null }, json: () => Promise.resolve({}) })
       .mockResolvedValueOnce({ status: 200, ok: true, json: () => Promise.resolve({ token: "new-token" }) })
@@ -330,7 +385,7 @@ describe("api.download", () => {
     const file = await api.download("/transactions/export");
 
     expect(file.blob).toBe(blob);
-    expect(global.fetch).toHaveBeenLastCalledWith(
+    expect(globalThis.fetch).toHaveBeenLastCalledWith(
       expect.stringContaining("/transactions/export"),
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer new-token" }) }),
     );
@@ -340,12 +395,12 @@ describe("api.download", () => {
 describe("api.upload", () => {
   it("envia FormData POST com Authorization (sem credentials — rota não-auth)", async () => {
     setAccessToken("tok");
-    global.fetch = mockFetch(200, { parsed: [] });
+    globalThis.fetch = mockFetch(200, { parsed: [] });
 
     const file = new File(["content"], "test.pdf", { type: "application/pdf" });
     await api.upload("/upload", file);
 
-    const [, options] = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [, options] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(options.method).toBe("POST");
     expect(options.credentials).toBeUndefined();
     expect(options.body).toBeInstanceOf(FormData);
@@ -354,11 +409,11 @@ describe("api.upload", () => {
 
   it("envia campos extras junto do arquivo no FormData (conciliação)", async () => {
     setAccessToken("tok");
-    global.fetch = mockFetch(200, {});
+    globalThis.fetch = mockFetch(200, {});
 
     await api.upload("/upload", new File(["c"], "f.xlsx"), { accountId: "acc-1", month: "11" });
 
-    const body = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][1].body as FormData;
+    const body = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0][1].body as FormData;
     expect(body.get("accountId")).toBe("acc-1");
     expect(body.get("month")).toBe("11");
     expect((body.get("file") as File).name).toBe("f.xlsx");
@@ -370,7 +425,7 @@ describe("api.upload", () => {
     const logoutSpy = vi.fn();
     window.addEventListener("auth:logout", logoutSpy);
 
-    global.fetch = vi.fn().mockResolvedValue({
+    globalThis.fetch = vi.fn().mockResolvedValue({
       status: 401,
       ok: false,
       json: () => Promise.resolve({}),
@@ -401,10 +456,10 @@ describe("api — URL base", () => {
     vi.stubEnv("VITE_API_URL", base);
     vi.resetModules();
     const mod = await import("@/lib/api");
-    global.fetch = mockFetch(200, {});
+    globalThis.fetch = mockFetch(200, {});
 
     await mod.api.get("/transactions");
 
-    expect(global.fetch).toHaveBeenCalledWith(expected, expect.anything());
+    expect(globalThis.fetch).toHaveBeenCalledWith(expected, expect.anything());
   });
 });

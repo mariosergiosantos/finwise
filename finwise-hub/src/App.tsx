@@ -11,6 +11,7 @@ import { PeriodProvider } from "@/hooks/usePeriod";
 import { ValuesVisibilityProvider } from "@/hooks/useValuesVisibility";
 import { CookieBanner } from "./components/consent/CookieBanner";
 import { HomeRoute } from "./components/HomeRoute";
+import { RouteErrorBoundary } from "./components/ErrorBoundary";
 import { RouteMeta } from "./components/seo/RouteMeta";
 import {
   Accounts,
@@ -68,6 +69,7 @@ const App = () => (
           <BrowserRouter>
             <RouteMeta />
             <CookieBanner />
+            <RouteErrorBoundary>
             <Suspense fallback={<RouteFallback />}>
             <Routes>
             <Route path="/auth" element={<Auth />} />
@@ -178,6 +180,7 @@ const App = () => (
             <Route path="*" element={<NotFound />} />
           </Routes>
             </Suspense>
+            </RouteErrorBoundary>
           </BrowserRouter>
         </TooltipProvider>
         </PeriodProvider>

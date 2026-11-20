@@ -25,7 +25,7 @@ export class ApiError extends Error {
  * o body tem esse formato, usa a mensagem do primeiro item de `errors` no seu
  * lugar; qualquer outro formato de erro mantém `data.message` como estava.
  */
-function extractErrorMessage(data: unknown): string {
+function extractErrorMessage(data: unknown, status?: number, fallback: string = GENERIC_ERROR): string {
   const body = data as { message?: unknown; errors?: unknown } | null | undefined;
   const message = typeof body?.message === "string" ? body.message : undefined;
 
@@ -36,7 +36,53 @@ function extractErrorMessage(data: unknown): string {
     }
   }
 
-  return message || "Something went wrong";
+  // Os serviços devolvem estes textos genéricos em inglês: a pessoa os via como estão.
+  if (message && message in ENGLISH_GENERIC_ERRORS) return ENGLISH_GENERIC_ERRORS[message];
+  if (message) return message;
+  // Sem corpo útil (ex.: HTML do gateway quando um serviço está fora).
+  return status !== undefined && GATEWAY_STATUSES.includes(status) ? UNAVAILABLE_ERROR : fallback;
+}
+
+const GENERIC_ERROR = "Algo deu errado. Tente de novo em instantes.";
+const UNAVAILABLE_ERROR = "O servidor está indisponível no momento. Tente de novo em instantes.";
+const NETWORK_ERROR = "Sem conexão com o servidor. Verifique sua internet e tente de novo.";
+const UPLOAD_ERROR = "Não foi possível enviar o arquivo. Tente de novo.";
+/** 502, 503 e 504 vêm do gateway quando o serviço está fora: o corpo costuma ser HTML. */
+const GATEWAY_STATUSES = [502, 503, 504];
+const ENGLISH_GENERIC_ERRORS: Record<string, string> = {
+  "Validation Error": "Os dados informados não são válidos. Revise e tente de novo.",
+  "Internal Server Error": "Erro interno do servidor. Tente de novo em instantes.",
+  "Something went wrong": GENERIC_ERROR,
+};
+
+/**
+ * Falha de rede (sem internet, servidor fora do ar, CORS). Continua sendo um `TypeError`, como o
+ * `fetch` rejeita, porque o chat reconhece a falta de rede por esse tipo; só a mensagem é nossa.
+ */
+export class NetworkError extends TypeError {
+  constructor() {
+    super(NETWORK_ERROR);
+    this.name = "NetworkError";
+  }
+}
+
+/** `fetch` que troca o "Failed to fetch" cru pela mensagem em português. */
+async function fetchOrNetworkError(input: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch (error) {
+    if (error instanceof TypeError) throw new NetworkError();
+    throw error;
+  }
+}
+
+/** O corpo da resposta como JSON, ou `null` quando não é JSON (ex.: página de erro do gateway). */
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
 }
 
 let accessToken: string | null = null;
@@ -97,7 +143,7 @@ async function request<T>(
   // Só as rotas /auth lidam com o cookie de refresh (Path=/auth). As demais usam
   // apenas o Authorization header; enviar credentials a elas quebraria o CORS,
   // pois esses serviços não respondem com Access-Control-Allow-Credentials: true.
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await fetchOrNetworkError(`${API_URL}${path}`, {
     ...options,
     credentials: path.startsWith('/auth') ? 'include' : 'same-origin',
     headers,
@@ -158,10 +204,10 @@ async function request<T>(
     return file as T;
   }
 
-  const data = await response.json();
+  const data = await readJson(response);
 
   if (!response.ok) {
-    throw new ApiError(extractErrorMessage(data), response.status, data);
+    throw new ApiError(extractErrorMessage(data, response.status), response.status, data);
   }
 
   return data as T;
@@ -184,7 +230,7 @@ export const api = {
     for (const [name, value] of Object.entries(fields)) formData.append(name, value);
     formData.append('file', file);
 
-    const response = await fetch(`${API_URL}${path}`, {
+    const response = await fetchOrNetworkError(`${API_URL}${path}`, {
       method: 'POST',
       body: formData,
       headers: {
@@ -195,21 +241,21 @@ export const api = {
     if (response.status === 401) {
       const newToken = await tryRefresh();
       if (newToken) {
-        const retry = await fetch(`${API_URL}${path}`, {
+        const retry = await fetchOrNetworkError(`${API_URL}${path}`, {
           method: 'POST',
           body: formData,
           headers: { Authorization: `Bearer ${newToken}` },
         });
-        const retryData = await retry.json();
-        if (!retry.ok) throw new Error(retryData.message || 'Upload failed');
+        const retryData = await readJson(retry);
+        if (!retry.ok) throw new ApiError(extractErrorMessage(retryData, retry.status, UPLOAD_ERROR), retry.status, retryData);
         return retryData as T;
       }
       window.dispatchEvent(new Event('auth:logout'));
       throw new Error('Sessão expirada. Faça login novamente.');
     }
 
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.message || 'Upload failed');
+    const data = await readJson(response);
+    if (!response.ok) throw new ApiError(extractErrorMessage(data, response.status, UPLOAD_ERROR), response.status, data);
     return data as T;
   },
 };

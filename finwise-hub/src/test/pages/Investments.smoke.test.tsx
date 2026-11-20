@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -132,5 +132,21 @@ describe("Investments page — smoke tests", () => {
     render(<MemoryRouter><Investments /></MemoryRouter>);
 
     expect(screen.queryByText(/disponíveis nos planos pagos/i)).not.toBeInTheDocument();
+  });
+});
+
+
+describe("Investments page — falha ao carregar", () => {
+  // Antes a falha aparecia como "Nenhum investimento cadastrado", e a pessoa achava que tinha perdido o que cadastrou.
+  it("mostra o erro com 'Tentar de novo' em vez de 'Nenhum investimento cadastrado'", () => {
+    const refetch = vi.fn();
+    vi.mocked(useInvestments).mockReturnValue(({ data: undefined, isLoading: false, isError: true, error: new Error("boom"), refetch } as any));
+    render(<MemoryRouter><Investments /></MemoryRouter>);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/não foi possível carregar os investimentos/i);
+    expect(screen.queryByText("Nenhum investimento cadastrado")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /tentar de novo/i }));
+    expect(refetch).toHaveBeenCalled();
   });
 });

@@ -35,6 +35,7 @@ import {
 import { Home, Car, GraduationCap, User, CircleDollarSign, Plus, Trash2, Building2, Pencil } from "lucide-react";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { useState } from "react";
 import { InstitutionNameSelect } from "@/components/institutions/InstitutionNameSelect";
 import { useAuth } from "@/hooks/useAuth";
@@ -78,7 +79,7 @@ export default function Financings() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
 
-  const { data: financingsResponse, isLoading, error: financingsError } = useFinancings(page, limit);
+  const { data: financingsResponse, isLoading, error: financingsError, refetch: refetchFinancings } = useFinancings(page, limit);
   const { data: summary, isLoading: summaryLoading, error: summaryError } = useFinancingsSummary();
   const createFinancing = useCreateFinancing();
   const updateFinancing = useUpdateFinancing();
@@ -294,6 +295,8 @@ export default function Financings() {
                   <Skeleton key={i} className="h-32 w-full" />
                 ))}
               </div>
+            ) : financingsError ? (
+              <QueryErrorState title="Não foi possível carregar os financiamentos" onRetry={() => refetchFinancings()} />
             ) : !financings || financings.length === 0 ? (
               <EmptyState
                 title="Nenhum financiamento cadastrado"

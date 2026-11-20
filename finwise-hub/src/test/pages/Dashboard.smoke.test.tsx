@@ -467,3 +467,26 @@ describe("Dashboard page — orçamento leva às transações", () => {
     expect(screen.getByRole("link", { name: "Alimentação" })).toHaveAttribute("href", "/transactions?categoria=cat-9&tipo=despesa");
   });
 });
+
+
+describe("Dashboard page — falha ao carregar o resumo", () => {
+  // Antes: R$ 0,00 em tudo, como se a pessoa não tivesse nada.
+  it("avisa e deixa tentar de novo quando o resumo do mês não carrega", () => {
+    const refetch = vi.fn();
+    vi.mocked(useDashboardData).mockReturnValue({ data: undefined, isLoading: false, isError: true, error: new Error("x"), refetch } as any);
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    const alert = screen.getByRole("alert", { name: /resumo/i });
+    expect(alert).toHaveTextContent(/não foi possível carregar o resumo/i);
+
+    fireEvent.click(within(alert).getByRole("button", { name: /tentar de novo/i }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("falha nas contas também é avisada (o saldo e o patrimônio dependem delas)", () => {
+    vi.mocked(useAccountsSummary).mockReturnValue({ data: undefined, isLoading: false, isError: true, error: new Error("x"), refetch: vi.fn() } as any);
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.getByRole("alert", { name: /resumo/i })).toBeInTheDocument();
+  });
+});

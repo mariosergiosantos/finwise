@@ -146,6 +146,14 @@ describe('Jornada: atualizar, arquivar e reativar conta', () => {
     });
     expect(defaultList.json()).toHaveLength(0);
 
+    // O front sempre envia includeArchived=false explicito: tem que esconder as contas arquivadas.
+    const explicitFalse = await app.inject({
+      method: 'GET',
+      url: '/accounts?includeArchived=false',
+      headers: authHeader(user.token),
+    });
+    expect(explicitFalse.json()).toHaveLength(0);
+
     const withArchived = await app.inject({
       method: 'GET',
       url: '/accounts?includeArchived=true',

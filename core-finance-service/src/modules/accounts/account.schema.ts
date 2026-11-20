@@ -25,6 +25,10 @@ export const accountParamsSchema = z.object({
 });
 
 export const listAccountsQuerySchema = z.object({
-  includeArchived: z.coerce.boolean().optional().default(false),
+  // Nao usar z.coerce.boolean(): Boolean('false') e true. A query chega como string.
+  includeArchived: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   scope: scopeParamSchema,
 });

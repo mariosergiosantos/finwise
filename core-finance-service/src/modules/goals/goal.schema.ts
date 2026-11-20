@@ -30,7 +30,11 @@ export const goalContributionParamsSchema = z.object({
 
 export const listGoalsQuerySchema = z.object({
   status: goalStatusSchema.optional(),
-  includeArchived: z.coerce.boolean().optional().default(false),
+  // Nao usar z.coerce.boolean(): Boolean('false') e true. A query chega como string.
+  includeArchived: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   scope: scopeParamSchema,
 });
 

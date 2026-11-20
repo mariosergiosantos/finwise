@@ -1,4 +1,5 @@
-import { yearOptions } from "@/lib/period";
+import { MonthNavigator } from "@/components/data/MonthNavigator";
+import { usePeriod } from "@/hooks/usePeriod";
 import { AppLayout } from "@/components/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,8 +14,6 @@ import {
 } from "recharts";
 import { useState, useMemo } from "react";
 import { Link } from "react-router-dom";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
 import { AlertCircle, ArrowDownRight, ArrowUpRight, Pencil } from "lucide-react";
 import { useAnalyticsOverview, type AnalyticsOverview, type IncomeBucket, type SavingsOpportunity } from "@/hooks/useAnalytics";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
@@ -22,8 +21,6 @@ import { IncomePlanDialog } from "@/components/analysis/IncomePlanDialog";
 import { isUpgradeRequiredError } from "@/lib/plan-gate";
 import { BUCKET_LABELS } from "@/lib/income-plan";
 import { cn } from "@/lib/utils";
-
-const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
 // As fatias são categorias (identidade): paleta de séries em ordem fixa, não cores de estado.
 const BUCKET_COLOR: Record<IncomeBucket['key'], string> = {
@@ -306,11 +303,8 @@ function SavingsBlock({ overview, isLoading, formatCurrency }: { overview?: Anal
 
 export default function Analysis() {
   const formatCurrency = useFormatCurrency();
-  const [selectedMonth, setSelectedMonth] = useState<string>(new Date().getMonth().toString());
-  const [selectedYear, setSelectedYear] = useState<string>(new Date().getFullYear().toString());
-
-  const month = Number(selectedMonth) + 1;
-  const year = Number(selectedYear);
+  const { period, setPeriod } = usePeriod();
+  const { month, year } = period;
 
   const { data: overview, isLoading, error, refetch, isFetching } = useAnalyticsOverview(month, year);
 
@@ -345,33 +339,8 @@ export default function Analysis() {
   return (
     <AppLayout title="Análise Financeira" subtitle="Seu mês contra o seu plano, o que mudou e onde economizar">
       <div className="space-y-6">
-        <div className="flex flex-wrap items-end justify-end gap-3">
-          <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Mês</Label>
-            <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-              <SelectTrigger className="h-9 w-[150px]">
-                <SelectValue placeholder="Mês" />
-              </SelectTrigger>
-              <SelectContent>
-                {MONTHS.map((m, i) => (
-                  <SelectItem key={i} value={i.toString()}>{m}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Ano</Label>
-            <Select value={selectedYear} onValueChange={setSelectedYear}>
-              <SelectTrigger className="h-9 w-[100px]">
-                <SelectValue placeholder="Ano" />
-              </SelectTrigger>
-              <SelectContent>
-                {yearOptions().map(y => (
-                  <SelectItem key={y} value={y.toString()}>{y}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+        <div className="flex justify-end">
+          <MonthNavigator period={period} onChange={setPeriod} />
         </div>
 
         <PlanBlock overview={overview} isLoading={isLoading} formatCurrency={formatCurrency} />

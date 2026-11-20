@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import Analysis from "@/pages/Analysis";
 import { useAnalyticsOverview, useUpdateIncomePlan } from "@/hooks/useAnalytics";
 import { ApiError } from "@/lib/api";
+import { currentPeriod, previousPeriod } from "@/lib/period";
 
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({
@@ -325,5 +326,33 @@ describe("Analysis page — falha ao carregar", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /tentar de novo/i }));
     expect(refetch).toHaveBeenCalled();
+  });
+});
+
+describe("Analysis page — seletor de período padrão", () => {
+  const lastCall = () => {
+    const { calls } = vi.mocked(useAnalyticsOverview).mock;
+    return calls[calls.length - 1];
+  };
+
+  beforeEach(() => {
+    vi.mocked(useAnalyticsOverview).mockReturnValue(q(mockOverview));
+    vi.mocked(useUpdateIncomePlan).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as any);
+  });
+
+  it("usa o mesmo navegador de mês do Dashboard e começa no mês atual", () => {
+    render(<MemoryRouter><Analysis /></MemoryRouter>);
+
+    expect(screen.getByRole("group", { name: "Período" })).toBeInTheDocument();
+    expect(lastCall()).toEqual([currentPeriod().month, currentPeriod().year]);
+  });
+
+  it("voltar um mês refaz a consulta com o mês anterior", () => {
+    render(<MemoryRouter><Analysis /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Mês anterior" }));
+
+    const previous = previousPeriod(currentPeriod());
+    expect(lastCall()).toEqual([previous.month, previous.year]);
   });
 });

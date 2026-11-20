@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/hooks/useAuth";
 import { DataScopeProvider } from "@/hooks/useDataScope";
+import { PeriodProvider } from "@/hooks/usePeriod";
 import { ValuesVisibilityProvider } from "@/hooks/useValuesVisibility";
 import { CookieBanner } from "./components/consent/CookieBanner";
 import { HomeRoute } from "./components/HomeRoute";
@@ -60,6 +61,7 @@ const App = () => (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <DataScopeProvider>
+        <PeriodProvider>
         <TooltipProvider>
           <Toaster />
           <Sonner />
@@ -178,6 +180,7 @@ const App = () => (
             </Suspense>
           </BrowserRouter>
         </TooltipProvider>
+        </PeriodProvider>
         </DataScopeProvider>
       </AuthProvider>
     </QueryClientProvider>

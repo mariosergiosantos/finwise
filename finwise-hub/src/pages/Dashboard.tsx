@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Building2, CheckCircle2, CreditCard, Landmark, Lock, RefreshCw, Target, TrendingUp } from "lucide-react";
-import { useState } from "react";
 import { allBudgetsWithinLimit } from "@/lib/budget-status";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { useFormatCurrency, useValuesVisibility } from "@/hooks/useValuesVisibility";
@@ -30,7 +29,8 @@ import { AiConsentNotice } from "@/components/AiConsentNotice";
 import { chartTheme, formatAxisValue } from "@/lib/chart-theme";
 import { cn } from "@/lib/utils";
 import { MonthNavigator } from "@/components/data/MonthNavigator";
-import { compareWithPrevious, currentPeriod, isSamePeriod, periodLabel, previousPeriod, type MonthPeriod } from "@/lib/period";
+import { usePeriod } from "@/hooks/usePeriod";
+import { compareWithPrevious, currentPeriod, isSamePeriod, periodLabel, previousPeriod } from "@/lib/period";
 import { insightSavings, insightTargetLink, sortInsights, type Insight, type InsightType } from "@/lib/insights";
 
 
@@ -145,7 +145,7 @@ export default function Dashboard() {
   const { hidden } = useValuesVisibility();
   // O mês do painel: totais, fluxo de caixa e orçamentos seguem a escolha. Saldos, investimentos e
   // dívidas são a situação de hoje e não mudam com o mês.
-  const [period, setPeriod] = useState<MonthPeriod>(currentPeriod);
+  const { period, setPeriod } = usePeriod();
   const viewingCurrentMonth = isSamePeriod(period, currentPeriod());
   const previous = previousPeriod(period);
   const { data: dashData, isLoading: dashLoading } = useDashboardData(period);

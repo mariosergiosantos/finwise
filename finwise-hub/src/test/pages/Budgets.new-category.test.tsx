@@ -6,6 +6,7 @@ import Budgets from "@/pages/Budgets";
 import { useAuth } from "@/hooks/useAuth";
 import { useBudgets, useBudgetSpending, useDeleteBudget, useUpsertBudget } from "@/hooks/useBudgets";
 import { useToast } from "@/hooks/use-toast";
+import { currentPeriod, previousPeriod } from "@/lib/period";
 
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -72,5 +73,54 @@ describe("Budgets — Novo Orçamento: categorias oferecidas", () => {
 
     expect(options).toHaveLength(1);
     expect(options[0]).toHaveTextContent(/todas as categorias já têm orçamento/i);
+  });
+});
+
+describe("Budgets — navegação por mês", () => {
+  const lastCall = (hook: typeof useBudgets | typeof useBudgetSpending) => {
+    const { calls } = vi.mocked(hook).mock;
+    return calls[calls.length - 1];
+  };
+
+  // O backend guarda o histórico (cada limite vale do mês dele em diante), mas a tela só mostrava o mês corrente.
+  it("começa no mês atual, com o navegador padrão e a criação de orçamentos", () => {
+    render(<MemoryRouter><Budgets /></MemoryRouter>);
+
+    const current = currentPeriod();
+    expect(screen.getByRole("group", { name: "Período" })).toBeInTheDocument();
+    expect(lastCall(useBudgets)).toEqual([current.month, current.year]);
+    expect(lastCall(useBudgetSpending)).toEqual([current.month, current.year]);
+    expect(screen.getByRole("button", { name: /novo orçamento/i })).toBeInTheDocument();
+  });
+
+  it("voltar um mês mostra os limites e o gasto daquele mês", async () => {
+    render(<MemoryRouter><Budgets /></MemoryRouter>);
+
+    await userEvent.click(screen.getByRole("button", { name: "Mês anterior" }));
+
+    const previous = previousPeriod(currentPeriod());
+    expect(lastCall(useBudgets)).toEqual([previous.month, previous.year]);
+    expect(lastCall(useBudgetSpending)).toEqual([previous.month, previous.year]);
+  });
+
+  // Criar/editar vale "a partir do mês atual": fazê-lo olhando outro mês enganaria.
+  it("fora do mês atual é só consulta: explica e não oferece criar nem editar", async () => {
+    render(<MemoryRouter><Budgets /></MemoryRouter>);
+
+    await userEvent.click(screen.getByRole("button", { name: "Mês anterior" }));
+
+    expect(screen.getByRole("note")).toHaveTextContent(/somente consulta/i);
+    expect(screen.queryByRole("button", { name: /novo orçamento/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /editar/i })).toBeNull();
+  });
+
+  it("voltar ao mês atual devolve a edição", async () => {
+    render(<MemoryRouter><Budgets /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "Mês anterior" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Mês atual" }));
+
+    expect(screen.getByRole("button", { name: /novo orçamento/i })).toBeInTheDocument();
+    expect(screen.queryByRole("note")).toBeNull();
   });
 });

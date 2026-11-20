@@ -11,6 +11,9 @@ import { Stat, StatRow } from "@/components/data/Stat";
 import { allBudgetsWithinLimit } from "@/lib/budget-status";
 import { EmptyState } from "@/components/data/EmptyState";
 import { QueryErrorState } from "@/components/data/QueryErrorState";
+import { MonthNavigator } from "@/components/data/MonthNavigator";
+import { usePeriod } from "@/hooks/usePeriod";
+import { currentPeriod, isSamePeriod, periodLabel } from "@/lib/period";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormDialog } from "@/components/ui/form-dialog";
@@ -47,10 +50,12 @@ function getIconForCategory(category: string) {
 export default function Budgets() {
   const formatCurrency = useFormatCurrency();
   const now = new Date();
-  const currentMonth = now.getMonth() + 1;
-  const currentYear = now.getFullYear();
-  const { data: dbBudgets, isLoading, isError: budgetsError, refetch: refetchBudgets } = useBudgets();
-  const { data: spending, isError: spendingError, refetch: refetchSpending } = useBudgetSpending();
+  // Período compartilhado com as outras telas. O backend guarda o histórico (cada limite vale do mês
+  // dele em diante); fora do mês atual a tela é só consulta, porque criar/editar vale "a partir de agora".
+  const { period, setPeriod } = usePeriod();
+  const isCurrentMonth = isSamePeriod(period, currentPeriod());
+  const { data: dbBudgets, isLoading, isError: budgetsError, refetch: refetchBudgets } = useBudgets(period.month, period.year);
+  const { data: spending, isError: spendingError, refetch: refetchSpending } = useBudgetSpending(period.month, period.year);
   // Falhar ao carregar não é "nenhum orçamento": a tela diz isso e deixa tentar de novo.
   const loadFailed = budgetsError || spendingError;
   const retryLoad = () => {
@@ -78,8 +83,9 @@ export default function Budgets() {
   const budgetedCategoryIds = new Set((dbBudgets ?? []).map(b => b.categoryId));
   const availableCategories = categories.filter(c => !c.parentId && !budgetedCategoryIds.has(c.id));
 
-  const dayOfMonth = now.getDate();
-  const daysInMonth = new Date(currentYear, currentMonth, 0).getDate();
+  const daysInMonth = new Date(period.year, period.month, 0).getDate();
+  // Mês já fechado: o "andamento" é o mês inteiro.
+  const dayOfMonth = isCurrentMonth ? now.getDate() : daysInMonth;
   const dailyProgress = (dayOfMonth / daysInMonth) * 100;
 
   interface BudgetDisplay {
@@ -113,7 +119,7 @@ export default function Budgets() {
       spent: spending?.[b.category] ?? 0,
       ownerIds: [b.userId ?? ''],
       sharedWithFamily: b.sharedWithFamily ?? false,
-      readOnly: isReadOnly(b.userId),
+      readOnly: !isCurrentMonth || isReadOnly(b.userId),
     });
   }
 
@@ -181,6 +187,14 @@ export default function Budgets() {
   return (
     <AppLayout title="Orçamentos" subtitle="Defina e acompanhe seus limites por categoria">
       <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <MonthNavigator period={period} onChange={setPeriod} />
+          {!isCurrentMonth && (
+            <p role="note" className="text-xs text-muted-foreground">
+              Limites que valiam em {periodLabel(period)}, somente consulta. Para criar ou editar, volte ao mês atual.
+            </p>
+          )}
+        </div>
         <section aria-label="Resumo do mês" className="space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <Stat
@@ -199,9 +213,11 @@ export default function Budgets() {
               }
               loading={loading}
             />
-            <Button onClick={() => setShowNew(true)} className="gap-2">
-              <Plus className="h-4 w-4" /> Novo Orçamento
-            </Button>
+            {isCurrentMonth && (
+              <Button onClick={() => setShowNew(true)} className="gap-2">
+                <Plus className="h-4 w-4" /> Novo Orçamento
+              </Button>
+            )}
           </div>
 
           <StatRow className="border-t pt-5">
@@ -270,17 +286,17 @@ export default function Budgets() {
                         </div>
                       </div>
                       {budget.readOnly ? null : editingId === budget.id ? (
-                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleSaveEdit(budget.id, budget.categoryId)}>
+                        <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Salvar limite de ${budget.category}`} onClick={() => handleSaveEdit(budget.id, budget.categoryId)}>
                           <Check className="h-3 w-3 text-positive" />
                         </Button>
                       ) : (
                         <div className="flex gap-1">
-                          <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => { setEditingId(budget.id); setEditLimit(String(budget.limit).replace('.', ',')); setEditShared(budget.sharedWithFamily); }}>
+                          <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" aria-label={`Editar orçamento de ${budget.category}`} onClick={() => { setEditingId(budget.id); setEditLimit(String(budget.limit).replace('.', ',')); setEditShared(budget.sharedWithFamily); }}>
                             <Pencil className="h-3 w-3" />
                           </Button>
                           <AlertDialog>
                             <AlertDialogTrigger asChild>
-                              <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-negative">
+                              <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-negative" aria-label={`Excluir orçamento de ${budget.category}`}>
                                 <Trash2 className="h-3 w-3" />
                               </Button>
                             </AlertDialogTrigger>

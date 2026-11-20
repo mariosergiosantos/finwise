@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
+import { GoalContributionsDialog } from "@/components/goals/GoalContributionsDialog";
+import { CompleteGoalDialog } from "@/components/goals/CompleteGoalDialog";
 import { Stat } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
 import { QueryErrorState } from "@/components/data/QueryErrorState";
@@ -39,6 +41,7 @@ import {
   ArchiveRestore,
   Coins,
   CheckCircle2,
+  History,
 } from "lucide-react";
 import { useState } from "react";
 import {
@@ -129,6 +132,9 @@ export default function Goals() {
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
   const [formData, setFormData] = useState(emptyForm);
 
+  // Os diálogos de histórico e de concluir só existem (e só chamam a API) enquanto estão abertos.
+  const [viewingGoal, setViewingGoal] = useState<Goal | null>(null);
+  const [completingGoal, setCompletingGoal] = useState<Goal | null>(null);
   const [contributingGoal, setContributingGoal] = useState<Goal | null>(null);
   const [contributionForm, setContributionForm] = useState(emptyContributionForm);
 
@@ -311,6 +317,19 @@ export default function Goals() {
               const status = getStatusColor(goal);
               const manual = isManualType(goal.type);
               const readOnly = isReadOnly(goal.userId);
+              // Os aportes só existem em meta manual; ver o histórico vale também para a meta de outro membro.
+              const historyButton = manual ? (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 text-muted-foreground hover:text-primary"
+                  aria-label={`Ver aportes de ${goal.name}`}
+                  title="Ver aportes"
+                  onClick={() => setViewingGoal(goal)}
+                >
+                  <History className="h-3 w-3" />
+                </Button>
+              ) : null;
 
               return (
                 <Card key={goal.id} className={goal.status === "archived" ? "opacity-60" : ""}>
@@ -331,26 +350,33 @@ export default function Goals() {
                           </div>
                         </div>
                       </div>
-                      {!readOnly && <div className="flex gap-1">
+                      {readOnly ? historyButton : <div className="flex gap-1">
+                        {historyButton}
                         {manual && goal.status === "active" && (
-                          <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => openContributionForm(goal)}>
+                          <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" aria-label={`Registrar aporte em ${goal.name}`} title="Registrar aporte" onClick={() => openContributionForm(goal)}>
                             <Coins className="h-3 w-3" />
                           </Button>
                         )}
-                        <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => openEditForm(goal)}>
+                        {manual && goal.status === "active" && (
+                          <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" aria-label={`Concluir meta ${goal.name}`} title="Concluir meta" onClick={() => setCompletingGoal(goal)}>
+                            <CheckCircle2 className="h-3 w-3" />
+                          </Button>
+                        )}
+                        <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" aria-label={`Editar meta ${goal.name}`} onClick={() => openEditForm(goal)}>
                           <Pencil className="h-3 w-3" />
                         </Button>
                         <Button
                           size="icon"
                           variant="ghost"
                           className="h-7 w-7 text-muted-foreground hover:text-primary"
+                          aria-label={`${goal.status === "archived" ? "Reativar" : "Arquivar"} meta ${goal.name}`}
                           onClick={() => handleArchiveToggle(goal)}
                         >
                           {goal.status === "archived" ? <ArchiveRestore className="h-3 w-3" /> : <Archive className="h-3 w-3" />}
                         </Button>
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
-                            <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-negative">
+                            <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-negative" aria-label={`Excluir meta ${goal.name}`}>
                               <Trash2 className="h-3 w-3" />
                             </Button>
                           </AlertDialogTrigger>
@@ -561,6 +587,10 @@ export default function Goals() {
               />
             </div>
       </FormDialog>
+      {viewingGoal && (
+        <GoalContributionsDialog goal={viewingGoal} readOnly={isReadOnly(viewingGoal.userId)} onClose={() => setViewingGoal(null)} />
+      )}
+      {completingGoal && <CompleteGoalDialog goal={completingGoal} onClose={() => setCompletingGoal(null)} />}
     </AppLayout>
   );
 }

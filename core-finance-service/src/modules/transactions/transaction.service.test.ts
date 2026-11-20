@@ -479,6 +479,19 @@ describe('TransactionService.create', () => {
     expect(prisma.transaction.create).not.toHaveBeenCalled();
   });
 
+  // Cada mes tem a sua cota: lancar com data antiga conta no mes dela, nao no corrente.
+  it('conta a cota no mes da data da transacao', async () => {
+    getFeatureLimit.mockResolvedValue(2);
+    (prisma.transaction.count as jest.Mock).mockResolvedValue(2);
+
+    await service.create('user-1', body as any);
+
+    expect((prisma.transaction.count as jest.Mock).mock.calls[0][0].where.transactionDate).toEqual({
+      gte: new Date(Date.UTC(2026, 4, 1)),
+      lt: new Date(Date.UTC(2026, 5, 1)),
+    });
+  });
+
   it('o limite do mês não conta as pontas de transferência (movimento entre contas não é "transação")', async () => {
     getFeatureLimit.mockResolvedValue(50);
     (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
@@ -582,6 +595,35 @@ describe('TransactionService.bulk', () => {
     (prisma.transaction.count as jest.Mock).mockResolvedValue(4);
     const result = await service.bulk('user-1', [tx, tx] as any);
     expect(result).toMatchObject({ limitReached: true, remaining: 1 });
+  });
+
+  // Um extrato de 3 meses nao pode ser recusado por "excede o saldo" quando cada mes cabe na sua cota.
+  it('confere a cota mes a mes: itens de meses diferentes nao somam entre si', async () => {
+    getFeatureLimit.mockResolvedValue(5);
+    (prisma.transaction.count as jest.Mock).mockResolvedValue(4);
+    const items = [tx, { ...tx, transactionDate: '2026-04-10' }, { ...tx, transactionDate: '2026-03-10' }];
+    (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 3 });
+
+    const result = await service.bulk('user-1', items as any);
+
+    expect(result).not.toMatchObject({ limitReached: true });
+    const months = (prisma.transaction.count as jest.Mock).mock.calls.map((c) => c[0].where.transactionDate.gte.toISOString());
+    expect(months.sort()).toEqual([
+      '2026-03-01T00:00:00.000Z',
+      '2026-04-01T00:00:00.000Z',
+      '2026-05-01T00:00:00.000Z',
+    ]);
+  });
+
+  it('recusa o lote quando UM dos meses estoura a cota, dizendo quanto cabe nele', async () => {
+    getFeatureLimit.mockResolvedValue(5);
+    (prisma.transaction.count as jest.Mock).mockImplementation(({ where }: any) =>
+      Promise.resolve(where.transactionDate.gte.getUTCMonth() === 4 ? 4 : 0),
+    );
+
+    const result = await service.bulk('user-1', [tx, tx, { ...tx, transactionDate: '2026-04-10' }] as any);
+
+    expect(result).toMatchObject({ limitReached: true, current: 4, limit: 5, remaining: 1 });
   });
 
   it('retorna validationError quando falta par categoria/subcategoria', async () => {

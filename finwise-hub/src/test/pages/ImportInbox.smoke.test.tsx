@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -348,25 +348,58 @@ describe("ImportInbox page — smoke tests", () => {
       }),
     );
   });
-  it("no plano sem importação mostra o convite de upgrade em vez do fluxo de upload", () => {
-    vi.mocked(useAuth).mockReturnValue({
-      user: { id: "u1", email: "f@t.com", currentPlan: { features: [{ featureKey: "transactions_per_month", limit: 50 }] } },
-    } as any);
-    renderImportInbox();
+  describe("plano Gratuito: importa CSV, sem IA", () => {
+    const freeUser = { id: "u1", email: "f@t.com", currentPlan: { features: [{ featureKey: "transactions_per_month", limit: 50 }] } };
 
-    expect(screen.getByText("Importação disponível nos planos pagos")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Ver planos/i })).toHaveAttribute("href", "/settings?tab=plan");
-    expect(screen.queryByLabelText("Selecionar arquivo de fatura")).not.toBeInTheDocument();
+    beforeEach(() => {
+      vi.mocked(useAuth).mockReturnValue({ user: freeUser } as any);
+    });
+
+    it("não bloqueia a página: mostra o fluxo de upload, só para CSV", () => {
+      renderImportInbox();
+
+      const input = screen.getByLabelText("Selecionar arquivo de fatura");
+      expect(input).toHaveAttribute("accept", ".csv");
+      expect(screen.queryByText("Importação disponível nos planos pagos")).not.toBeInTheDocument();
+    });
+
+    it("explica que é CSV sem IA e que o PDF está nos planos pagos", () => {
+      renderImportInbox();
+
+      const note = screen.getByRole("note", { name: /importação no plano gratuito/i });
+      expect(note).toHaveTextContent(/CSV/);
+      expect(note).toHaveTextContent(/sem IA/i);
+      expect(within(note).getByRole("link", { name: /ver planos/i })).toHaveAttribute("href", "/settings?tab=plan");
+    });
+
+    it("não pede consentimento de IA nem mostra a aba Conciliar", () => {
+      vi.mocked(useConsents).mockReturnValue({ data: { aiProcessing: false } } as never);
+      renderImportInbox();
+
+      expect(screen.queryByRole("region", { name: /consentimento de ia/i })).toBeNull();
+      expect(screen.queryByRole("tab", { name: "Conciliar" })).toBeNull();
+    });
+
+    it("recusa PDF com a orientação do plano", async () => {
+      renderImportInbox();
+      const input = screen.getByLabelText("Selecionar arquivo de fatura") as HTMLInputElement;
+      // A conta e obrigatoria para habilitar o upload; o teste foca no filtro de tipo.
+      Object.defineProperty(input, "disabled", { value: false });
+
+      fireEvent.change(input, { target: { files: [new File(["x"], "fatura.pdf", { type: "application/pdf" })] } });
+
+      expect(toast.error).toHaveBeenCalledWith("PDF está nos planos pagos", expect.objectContaining({ description: expect.stringMatching(/CSV/) }));
+    });
   });
 
   it("no plano com importação mostra o fluxo normal", () => {
     vi.mocked(useAuth).mockReturnValue({
-      user: { id: "u1", email: "p@t.com", currentPlan: { features: [{ featureKey: "invoice_parsing", limit: null }] } },
+      user: { id: "u1", email: "p@t.com", currentPlan: { features: [{ featureKey: "invoice_parsing", limit: null }, { featureKey: "ai_categorization", limit: null }] } },
     } as any);
     renderImportInbox();
 
-    expect(screen.getByLabelText("Selecionar arquivo de fatura")).toBeInTheDocument();
-    expect(screen.queryByText("Importação disponível nos planos pagos")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Selecionar arquivo de fatura")).toHaveAttribute("accept", ".pdf,.csv,.txt");
+    expect(screen.queryByRole("note", { name: /importação no plano gratuito/i })).toBeNull();
   });
 
   it("oferece o ano corrente e os dois anteriores como ano de referência", async () => {

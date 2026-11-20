@@ -1,16 +1,29 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { invoiceService } from './invoice.service';
+import { transactionCategorizer } from '../categorization/transaction-categorizer';
+import { billingFeatureGateClient } from '../../lib/billing-service.client';
+import { FEATURE_KEYS } from '../../lib/feature-keys';
+import { FeatureGateUnavailableError } from '../../middlewares/check-feature';
+
+function isCsv(filename: string, mimetype: string): boolean {
+  return mimetype === 'text/csv' || mimetype === 'application/csv' || filename.toLowerCase().endsWith('.csv');
+}
 
 export class InvoiceController {
   static async parse(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
 
-    const hasConsent = await invoiceService.checkAiConsent(userId);
-    if (!hasConsent) {
-      return reply.status(403).send({
-        message: 'O processamento de dados por IA esta desativado nas suas configuracoes de privacidade.',
-        code: 'AI_PROCESSING_DISABLED',
-      });
+    // O consentimento de IA so importa para quem tem IA: o plano Gratuito importa CSV sem ela (as
+    // categorias saem das regras do usuario ou caem em "Nao Classificado"), e o consentimento vem
+    // desligado por padrao.
+    if (await transactionCategorizer.hasAccess(userId)) {
+      const hasConsent = await invoiceService.checkAiConsent(userId);
+      if (!hasConsent) {
+        return reply.status(403).send({
+          message: 'O processamento de dados por IA esta desativado nas suas configuracoes de privacidade.',
+          code: 'AI_PROCESSING_DISABLED',
+        });
+      }
     }
 
     request.log.info(
@@ -28,6 +41,24 @@ export class InvoiceController {
 
     if (!data) {
       return reply.status(400).send({ message: 'Nenhum arquivo encontrado no campo "file".' });
+    }
+
+    // CSV e liberado para todos os planos; PDF segue no recurso invoice_parsing (Pro/Familia).
+    if (!isCsv(data.filename, data.mimetype)) {
+      let hasAccess: boolean;
+      try {
+        hasAccess = await billingFeatureGateClient.hasFeatureAccess(userId, FEATURE_KEYS.INVOICE_PARSING);
+      } catch (error) {
+        request.log.warn({ error: error instanceof Error ? error.message : String(error) }, 'Feature gate lookup failed');
+        throw new FeatureGateUnavailableError();
+      }
+      if (!hasAccess) {
+        return reply.status(402).send({
+          message: 'Esta funcionalidade requer um plano superior.',
+          featureKey: FEATURE_KEYS.INVOICE_PARSING,
+          upgradeHint: 'Importar PDF requer o plano Pro ou Familia. O plano Gratuito importa arquivos CSV.',
+        });
+      }
     }
 
     const fileBuffer = await data.toBuffer();

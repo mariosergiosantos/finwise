@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { useAuditLog, type AuditLogParams } from "@/hooks/useAuditLog";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -17,7 +18,7 @@ export default function AuditLogPage() {
   const [pendingFilters, setPendingFilters] = useState<Omit<AuditLogParams, "page" | "limit">>({});
   const [expandedEntry, setExpandedEntry] = useState<AuditEntry | undefined>();
 
-  const { data, isLoading } = useAuditLog({ ...filters, page, limit: 50 });
+  const { data, isLoading, isError, refetch } = useAuditLog({ ...filters, page, limit: 50 });
 
   const applyFilters = () => {
     setFilters(pendingFilters);
@@ -67,7 +68,9 @@ export default function AuditLogPage() {
         </Button>
       </div>
 
-      {isLoading ? (
+{isError ? (
+        <QueryErrorState what="o log de auditoria" onRetry={() => refetch()} />
+      ) : isLoading ? (
         <ListSkeleton />
       ) : (
         <>

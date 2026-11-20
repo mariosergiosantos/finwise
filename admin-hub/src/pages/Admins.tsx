@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -122,7 +123,7 @@ function ResetPasswordDialog({
 }
 
 export default function AdminsPage() {
-  const { data: admins, isLoading } = useAdmins();
+  const { data: admins, isLoading, isError, refetch } = useAdmins();
   const { admin: currentAdmin } = useAdminAuth();
   const [createOpen, setCreateOpen] = useState(false);
   const [resetAdmin, setResetAdmin] = useState<AdminRecord | undefined>();
@@ -150,7 +151,9 @@ export default function AdminsPage() {
         </Button>
       </div>
 
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorState what="os administradores" onRetry={() => refetch()} />
+      ) : isLoading ? (
         <ListSkeleton />
       ) : (
         <Table>

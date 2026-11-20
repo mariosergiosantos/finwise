@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { type ReactNode, type ReactElement } from "react";
+import { type ReactNode } from "react";
 import { ApiError } from "@/lib/api";
 import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
 import { useToast } from "@/hooks/use-toast";
@@ -53,9 +53,9 @@ describe("usePlanLimitToast", () => {
     render(<Probe />, { wrapper });
     fireEvent.click(screen.getByText("disparar"));
 
-    const action = toast.mock.calls[0][0].action as ReactElement<{ onClick: () => void; altText: string }>;
-    expect(action.props.altText).toBe("Ver planos");
-    act(() => action.props.onClick());
+    const action = toast.mock.calls[0][0].action as { label: string; onClick: () => void };
+    expect(action.label).toBe("Ver planos");
+    act(() => action.onClick());
 
     expect(screen.getByText("Página de planos")).toBeInTheDocument();
   });

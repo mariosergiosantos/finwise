@@ -18,7 +18,7 @@ jest.mock('./billing.service', () => ({
 
 import { prisma } from '../../lib/prisma';
 import { notifyUser } from '../../lib/notify-user';
-import { sendTrialEndingReminders, TRIAL_REMINDER_WINDOW_MS } from './trial-reminder.service';
+import { sendTrialEndedNotices, sendTrialEndingReminders, TRIAL_ENDED_WINDOW_MS, TRIAL_REMINDER_WINDOW_MS } from './trial-reminder.service';
 
 const findMany = prisma.userSubscription.findMany as jest.Mock;
 const updateMany = prisma.userSubscription.updateMany as jest.Mock;
@@ -119,5 +119,79 @@ describe('sendTrialEndingReminders', () => {
     findMany.mockResolvedValue([]);
     await sendTrialEndingReminders();
     expect(findMany).toHaveBeenCalled();
+  });
+});
+
+describe('sendTrialEndedNotices', () => {
+  const endedYesterday = new Date('2026-11-13T12:00:00.000Z');
+
+  beforeEach(() => {
+    (prisma as any).familyMember = { findMany: jest.fn().mockResolvedValue([]) };
+  });
+
+  const familyFindMany = () => (prisma as any).familyMember.findMany as jest.Mock;
+
+  it('busca quem teve teste, que acabou na última semana, e já está no Gratuito (ou com o teste vencido ainda sem leitura) e não foi avisado', async () => {
+    findMany.mockResolvedValue([]);
+
+    await sendTrialEndedNotices(now);
+
+    const where = findMany.mock.calls[0][0].where;
+    expect(where.hadTrial).toBe(true);
+    expect(where.trialEndedNotifiedAt).toBeNull();
+    expect(where.trialEndsAt).toEqual({ gt: new Date(now.getTime() - TRIAL_ENDED_WINDOW_MS), lte: now });
+    // Quem assinou (plano pago e ativo) não entra: nem o Gratuito nem TRIAL.
+    expect(where.OR).toEqual([{ status: 'TRIAL' }, { plan: { type: 'FREE' } }]);
+  });
+
+  it('reivindica a assinatura e envia o e-mail "seu teste terminou" com plano e data', async () => {
+    findMany.mockResolvedValue([subscription({ trialEndsAt: endedYesterday })]);
+
+    const sent = await sendTrialEndedNotices(now);
+
+    expect(sent).toBe(1);
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'sub-1', trialEndedNotifiedAt: null },
+      data: { trialEndedNotifiedAt: now },
+    });
+    expect(notify).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        templateKey: 'trial-ended',
+        templateData: { trialEndsAt: endedYesterday.toISOString(), planName: 'Pro' },
+        idempotencyKey: `trial-ended:user-1:${endedYesterday.toISOString()}`,
+      }),
+    );
+  });
+
+  // Quem herda o plano da família não "voltou ao Gratuito": o e-mail estaria errado.
+  it('não avisa quem é membro ativo de uma família', async () => {
+    findMany.mockResolvedValue([subscription({ trialEndsAt: endedYesterday }), subscription({ id: 'sub-2', userId: 'user-2', trialEndsAt: endedYesterday })]);
+    familyFindMany().mockResolvedValue([{ userId: 'user-2' }]);
+
+    const sent = await sendTrialEndedNotices(now);
+
+    expect(sent).toBe(1);
+    expect(familyFindMany()).toHaveBeenCalledWith({
+      where: { userId: { in: ['user-1', 'user-2'] }, status: 'ACTIVE' },
+      select: { userId: true },
+    });
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][0]).toBe('user-1');
+  });
+
+  it('não envia quando outra réplica já reivindicou', async () => {
+    findMany.mockResolvedValue([subscription({ trialEndsAt: endedYesterday })]);
+    updateMany.mockResolvedValue({ count: 0 });
+
+    expect(await sendTrialEndedNotices(now)).toBe(0);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('sem candidatos não consulta família nem envia', async () => {
+    findMany.mockResolvedValue([]);
+
+    expect(await sendTrialEndedNotices(now)).toBe(0);
+    expect(familyFindMany()).not.toHaveBeenCalled();
   });
 });

@@ -3,7 +3,7 @@ jest.mock('./prisma', () => ({
 }));
 
 import { prisma } from './prisma';
-import { countActiveAccounts, countActiveGoals, countMonthlyTransactions, startOfCurrentMonth } from './plan-usage';
+import { countActiveAccounts, countActiveGoals, countMonthlyTransactions, countTransactionsInMonth, startOfCurrentMonth, yearMonthOfDate } from './plan-usage';
 
 const db = prisma as unknown as Record<string, { count: jest.Mock }>;
 
@@ -16,6 +16,37 @@ describe('startOfCurrentMonth', () => {
   });
 });
 
+describe('yearMonthOfDate', () => {
+  it('le ano e mes (1-12) do YYYY-MM-DD, sem fuso', () => {
+    expect(yearMonthOfDate('2026-05-10')).toEqual({ year: 2026, month: 5 });
+    expect(yearMonthOfDate('2026-12-31')).toEqual({ year: 2026, month: 12 });
+    expect(yearMonthOfDate('2026-01-01T23:59:00.000Z')).toEqual({ year: 2026, month: 1 });
+  });
+});
+
+describe('countTransactionsInMonth', () => {
+  it('conta so o que a pessoa lancou naquele mes: manual, fora de transferencia e de ajuste', async () => {
+    db.transaction.count.mockResolvedValue(4);
+
+    expect(await countTransactionsInMonth('u1', { year: 2026, month: 5 })).toBe(4);
+
+    const where = db.transaction.count.mock.calls[0][0].where;
+    expect(where).toMatchObject({ userId: 'u1', source: 'manual', transferGroupId: null });
+    expect(where.transactionDate).toEqual({ gte: new Date(Date.UTC(2026, 4, 1)), lt: new Date(Date.UTC(2026, 5, 1)) });
+  });
+
+  it('dezembro fecha em janeiro do ano seguinte', async () => {
+    db.transaction.count.mockResolvedValue(0);
+
+    await countTransactionsInMonth('u1', { year: 2026, month: 12 });
+
+    expect(db.transaction.count.mock.calls[0][0].where.transactionDate).toEqual({
+      gte: new Date(Date.UTC(2026, 11, 1)),
+      lt: new Date(Date.UTC(2027, 0, 1)),
+    });
+  });
+});
+
 describe('contagens do plano', () => {
   it('transacoes do mes: so as lancadas neste mes e fora das transferencias', async () => {
     db.transaction.count.mockResolvedValue(7);
@@ -24,7 +55,14 @@ describe('contagens do plano', () => {
 
     const where = db.transaction.count.mock.calls[0][0].where;
     expect(where).toMatchObject({ userId: 'u1', transferGroupId: null });
-    expect(where.createdAt.gte).toEqual(startOfCurrentMonth());
+    // Pela data da transacao (nao pela de criacao): o historico que um sync traz de uma vez nao pode
+    // estourar a cota do mes em que foi gravado.
+    expect(where.createdAt).toBeUndefined();
+    const now = new Date();
+    expect(where.transactionDate).toEqual({
+      gte: new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1)),
+      lt: new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 1)),
+    });
   });
 
   it('contas: nao conta as arquivadas', async () => {

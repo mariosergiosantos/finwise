@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { toast } from "sonner";
 import { useForm, type SubmitHandler } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -181,7 +182,7 @@ function PromoDialog({
 }
 
 export default function PromotionsPage() {
-  const { data: promotions, isLoading } = usePromotions();
+  const { data: promotions, isLoading, isError, refetch } = usePromotions();
   const deleteMutation = useDeletePromotion();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editPromo, setEditPromo] = useState<Promotion | undefined>();
@@ -206,7 +207,9 @@ export default function PromotionsPage() {
           </Button>
         </RoleGate>} />
 
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorState what="as promoções" onRetry={() => refetch()} />
+      ) : isLoading ? (
         <ListSkeleton />
       ) : promotions?.length === 0 ? (
         <EmptyState title="Nenhuma promoção cadastrada" description="Crie uma promoção para gerar cupons de desconto." />

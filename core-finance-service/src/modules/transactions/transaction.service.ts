@@ -7,7 +7,7 @@ import { asScope, ownedScopeWhere, transactionScopeWhere, type DataScope } from 
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { FileParser } from '../../lib/file-parser';
 import { merchantKey } from '../../lib/merchant-key';
-import { countMonthlyTransactions } from '../../lib/plan-usage';
+import { countTransactionsInMonth, yearMonthOfDate } from '../../lib/plan-usage';
 import { invoiceDueDate } from '../accounts/card-cycle';
 import { prisma } from '../../lib/prisma';
 import { BudgetAlertService } from '../budgets/budget-alert.service';
@@ -411,7 +411,7 @@ export class TransactionService {
   async create(userId: string, body: z.infer<typeof transactionSchema>): Promise<any | LimitReachedResult> {
     const transactionLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
     if (transactionLimit !== undefined && transactionLimit !== null) {
-      const currentCount = await countMonthlyTransactions(userId);
+      const currentCount = await countTransactionsInMonth(userId, yearMonthOfDate(body.transactionDate));
 
       if (currentCount >= transactionLimit) {
         return {
@@ -472,26 +472,38 @@ export class TransactionService {
   ): Promise<BulkResult | LimitReachedResult | ValidationErrorResult> {
     const transactionLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
     if (transactionLimit !== undefined && transactionLimit !== null) {
-      const currentCount = await countMonthlyTransactions(userId);
-
-      const remaining = transactionLimit - currentCount;
-      if (remaining <= 0) {
-        return {
-          limitReached: true,
-          current: currentCount,
-          limit: transactionLimit,
-          featureKey: FEATURE_KEYS.TRANSACTIONS_PER_MONTH,
-        };
+      // Cada mes tem a sua cota: um extrato de varios meses so e recusado se UM deles estourar.
+      const perMonth = new Map<string, { month: { year: number; month: number }; count: number }>();
+      for (const transaction of transactions) {
+        const month = yearMonthOfDate(transaction.transactionDate);
+        const key = `${month.year}-${month.month}`;
+        const entry = perMonth.get(key) ?? { month, count: 0 };
+        entry.count += 1;
+        perMonth.set(key, entry);
       }
 
-      if (transactions.length > remaining) {
-        return {
-          limitReached: true,
-          current: currentCount,
-          limit: transactionLimit,
-          featureKey: FEATURE_KEYS.TRANSACTIONS_PER_MONTH,
-          remaining,
-        };
+      for (const { month, count } of perMonth.values()) {
+        const currentCount = await countTransactionsInMonth(userId, month);
+        const remaining = transactionLimit - currentCount;
+
+        if (remaining <= 0) {
+          return {
+            limitReached: true,
+            current: currentCount,
+            limit: transactionLimit,
+            featureKey: FEATURE_KEYS.TRANSACTIONS_PER_MONTH,
+          };
+        }
+
+        if (count > remaining) {
+          return {
+            limitReached: true,
+            current: currentCount,
+            limit: transactionLimit,
+            featureKey: FEATURE_KEYS.TRANSACTIONS_PER_MONTH,
+            remaining,
+          };
+        }
       }
     }
 

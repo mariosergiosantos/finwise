@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -26,10 +27,12 @@ const SUBSCRIPTION_VARIANT: Record<string, "positive" | "warning" | "negative" |
 };
 
 function UserSubscriptionPanel({ userId }: { userId: string }) {
-  const { data: sub, isLoading } = useUserSubscription(userId);
+  const { data: sub, isLoading, isError, refetch } = useUserSubscription(userId);
   const { data: plans } = usePlans();
-  const overrideMutation = useOverrideSubscription(userId);
-  const applyCouponMutation = useApplyCouponToUser(userId);
+  // A busca aceita UUID ou e-mail, mas override e cupom so aceitam UUID: usa o que a assinatura devolveu.
+  const resolvedUserId = sub?.userId ?? userId;
+  const overrideMutation = useOverrideSubscription(resolvedUserId);
+  const applyCouponMutation = useApplyCouponToUser(resolvedUserId);
   const [overrideOpen, setOverrideOpen] = useState(false);
   const [couponOpen, setCouponOpen] = useState(false);
 
@@ -60,6 +63,7 @@ function UserSubscriptionPanel({ userId }: { userId: string }) {
   };
 
   if (isLoading) return <p className="text-sm text-muted-foreground">Carregando assinatura...</p>;
+  if (isError) return <QueryErrorState what="a assinatura" onRetry={() => refetch()} />;
   if (!sub) return <p className="text-sm text-muted-foreground">Sem assinatura encontrada para este usuário.</p>;
 
   return (

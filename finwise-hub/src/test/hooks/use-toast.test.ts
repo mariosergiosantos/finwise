@@ -1,111 +1,64 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { reducer, toast } from "@/hooks/use-toast";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderHook } from "@testing-library/react";
+import { toast as sonner } from "sonner";
+import { toast, useToast } from "@/hooks/use-toast";
 
-const baseState = { toasts: [] };
-
-afterEach(() => {
-  vi.restoreAllMocks();
+vi.mock("sonner", () => {
+  const fn = vi.fn(() => "id-1") as unknown as Record<string, unknown>;
+  fn.error = vi.fn(() => "id-2");
+  fn.dismiss = vi.fn();
+  return { toast: fn };
 });
 
-describe("reducer — ADD_TOAST", () => {
-  it("adds a toast to empty state", () => {
-    const state = reducer(baseState, {
-      type: "ADD_TOAST",
-      toast: { id: "1", title: "Hello", open: true },
-    });
-    expect(state.toasts).toHaveLength(1);
-    expect(state.toasts[0].title).toBe("Hello");
-  });
-
-  it("enforces TOAST_LIMIT = 1 — older toast is dropped", () => {
-    let state = reducer(baseState, {
-      type: "ADD_TOAST",
-      toast: { id: "1", title: "First", open: true },
-    });
-    state = reducer(state, {
-      type: "ADD_TOAST",
-      toast: { id: "2", title: "Second", open: true },
-    });
-    expect(state.toasts).toHaveLength(1);
-    expect(state.toasts[0].title).toBe("Second");
-  });
+beforeEach(() => {
+  vi.clearAllMocks();
 });
 
-describe("reducer — UPDATE_TOAST", () => {
-  it("updates an existing toast by id", () => {
-    const withToast = reducer(baseState, {
-      type: "ADD_TOAST",
-      toast: { id: "1", title: "Old", open: true },
-    });
-    const updated = reducer(withToast, {
-      type: "UPDATE_TOAST",
-      toast: { id: "1", title: "New" },
-    });
-    expect(updated.toasts[0].title).toBe("New");
+// O Radix useToast tinha TOAST_LIMIT=1 (um toast apagava o anterior) e rodava ao lado do sonner. Agora
+// é só um adaptador: as chamadas antigas `toast({ title, variant })` saem pelo sonner, o único sistema.
+describe("use-toast (adaptador do sonner)", () => {
+  it("título e descrição viram um toast neutro", () => {
+    toast({ title: "O saldo já confere", description: "Nada a ajustar." });
+
+    expect(sonner).toHaveBeenCalledWith("O saldo já confere", { description: "Nada a ajustar.", duration: undefined });
   });
 
-  it("does not touch other toasts", () => {
-    const state = { toasts: [{ id: "1", title: "One", open: true }, { id: "2", title: "Two", open: true }] };
-    const updated = reducer(state, {
-      type: "UPDATE_TOAST",
-      toast: { id: "1", title: "Updated" },
-    });
-    expect(updated.toasts[1].title).toBe("Two");
-  });
-});
+  it("variant destructive vira toast de erro", () => {
+    toast({ title: "Informe um valor válido", variant: "destructive" });
 
-describe("reducer — DISMISS_TOAST", () => {
-  it("sets open=false for specific toast id", () => {
-    const state = { toasts: [{ id: "1", title: "T", open: true }] };
-    const next = reducer(state, { type: "DISMISS_TOAST", toastId: "1" });
-    expect(next.toasts[0].open).toBe(false);
+    expect(sonner.error).toHaveBeenCalledWith("Informe um valor válido", { description: undefined, duration: undefined });
+    expect(sonner).not.toHaveBeenCalled();
   });
 
-  it("sets open=false for all toasts when no id", () => {
-    const state = {
-      toasts: [
-        { id: "1", title: "A", open: true },
-        { id: "2", title: "B", open: true },
-      ],
-    };
-    const next = reducer(state, { type: "DISMISS_TOAST" });
-    expect(next.toasts.every((t) => t.open === false)).toBe(true);
-  });
-});
+  it("só com descrição, ela vira a mensagem principal", () => {
+    toast({ description: "Salvo." });
 
-describe("reducer — REMOVE_TOAST", () => {
-  it("removes a toast by id", () => {
-    const state = { toasts: [{ id: "1", title: "T", open: true }] };
-    const next = reducer(state, { type: "REMOVE_TOAST", toastId: "1" });
-    expect(next.toasts).toHaveLength(0);
+    expect(sonner).toHaveBeenCalledWith("Salvo.", { description: undefined, duration: undefined });
   });
 
-  it("clears all toasts when no id", () => {
-    const state = {
-      toasts: [
-        { id: "1", title: "A", open: true },
-        { id: "2", title: "B", open: true },
-      ],
-    };
-    const next = reducer(state, { type: "REMOVE_TOAST" });
-    expect(next.toasts).toHaveLength(0);
-  });
-});
+  it("action vira o botão do sonner", () => {
+    const onClick = vi.fn();
+    toast({ title: "Limite", action: { label: "Ver planos", onClick } });
 
-describe("toast() function", () => {
-  it("returns id, dismiss, and update", () => {
-    const result = toast({ title: "Test" });
-    expect(result).toHaveProperty("id");
-    expect(result).toHaveProperty("dismiss");
-    expect(result).toHaveProperty("update");
-    expect(typeof result.id).toBe("string");
-    expect(typeof result.dismiss).toBe("function");
-    expect(typeof result.update).toBe("function");
+    expect(sonner).toHaveBeenCalledWith("Limite", expect.objectContaining({ action: { label: "Ver planos", onClick } }));
   });
 
-  it("generates unique ids for each call", () => {
-    const a = toast({ title: "A" });
-    const b = toast({ title: "B" });
-    expect(a.id).not.toBe(b.id);
+  it("devolve id e dismiss para quem quiser fechar o toast", () => {
+    const shown = toast({ title: "x" });
+
+    shown.dismiss();
+
+    expect(shown.id).toBe("id-1");
+    expect(sonner.dismiss).toHaveBeenCalledWith("id-1");
+  });
+
+  it("useToast expõe toast e dismiss estáveis", () => {
+    const { result, rerender } = renderHook(() => useToast());
+    const first = result.current.toast;
+    rerender();
+
+    expect(result.current.toast).toBe(first);
+    result.current.dismiss("abc");
+    expect(sonner.dismiss).toHaveBeenCalledWith("abc");
   });
 });

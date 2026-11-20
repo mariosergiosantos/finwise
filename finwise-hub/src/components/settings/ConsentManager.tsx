@@ -1,3 +1,14 @@
+import { useState } from "react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -42,6 +53,8 @@ const CONSENT_ITEMS: ConsentItem[] = [
 export function ConsentManager() {
   const { data: consents, isLoading } = useConsents();
   const updateConsents = useUpdateConsents();
+  // Desligar a conexão com bancos desconecta todos eles: pede confirmação antes.
+  const [confirmingBanksOff, setConfirmingBanksOff] = useState(false);
 
   if (isLoading) {
     return (
@@ -72,12 +85,41 @@ export function ConsentManager() {
               id={`consent-${item.key}`}
               checked={checked}
               disabled={updateConsents.isPending}
-              onCheckedChange={(value) => updateConsents.mutate({ [item.key]: value })}
+              onCheckedChange={(value) => {
+                if (item.key === "openFinance" && !value) {
+                  setConfirmingBanksOff(true);
+                  return;
+                }
+                updateConsents.mutate({ [item.key]: value });
+              }}
               aria-label={item.label}
             />
           </div>
         );
       })}
+
+      <AlertDialog open={confirmingBanksOff} onOpenChange={setConfirmingBanksOff}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Desligar a conexão com bancos?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Todos os bancos conectados serão desconectados e os dados deixam de atualizar. O histórico já
+              trazido é mantido, mas passa a ser editável como se fosse manual. Para voltar a usar, será preciso
+              conectar cada banco de novo.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => updateConsents.mutate({ openFinance: false })}
+            >
+              Desligar e desconectar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <p className="text-xs text-muted-foreground">
         A revogação de consentimento não afeta tratamentos baseados em outras hipóteses legais (execução de
         contrato, obrigação legal e legítimo interesse).

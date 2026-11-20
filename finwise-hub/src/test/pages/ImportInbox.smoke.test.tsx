@@ -23,6 +23,7 @@ import {
 import { useInvoiceUpload } from "@/hooks/useInvoiceUpload";
 import { useApplyReconciliation, useReconciliationPreview } from "@/hooks/useReconciliation";
 import { useOwnAccounts } from "@/hooks/useAccounts";
+import { useConsents, useUpdateConsents } from "@/hooks/usePrivacy";
 import { toast } from "sonner";
 
 vi.mock("sonner", () => ({
@@ -54,6 +55,7 @@ vi.mock("@/components/AppLayout", () => ({
 vi.mock("@/hooks/useTransactions");
 vi.mock("@/hooks/useInvoiceUpload");
 vi.mock("@/hooks/useReconciliation");
+vi.mock("@/hooks/usePrivacy");
 vi.mock("@/hooks/useAuth", () => ({ useAuth: vi.fn() }));
 const flatCategories = vi.hoisted(() => ({ data: [] as unknown[] }));
 vi.mock("@/hooks/useUserCategories", () => ({
@@ -90,6 +92,8 @@ describe("ImportInbox page — smoke tests", () => {
       isPending: false,
     } as any);
     vi.mocked(needsReview).mockImplementation(realNeedsReview);
+    vi.mocked(useConsents).mockReturnValue({ data: { aiProcessing: true } } as never);
+    vi.mocked(useUpdateConsents).mockReturnValue({ mutate: vi.fn(), isPending: false } as never);
     vi.mocked(useImportedFiles).mockReturnValue(q([]));
     flatCategories.data = [];
     deleteMutateAsync.mockResolvedValue(undefined);
@@ -610,5 +614,36 @@ describe("ImportInbox page — smoke tests", () => {
       expect(sent).not.toHaveProperty("categorySource");
       expect(sent).not.toHaveProperty("suggestedCategoryId");
     });
+  });
+});
+
+describe("ImportInbox page — consentimento de IA", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(useAuth).mockReturnValue({ user: null } as any);
+    vi.mocked(useImportedFiles).mockReturnValue(q([]));
+    vi.mocked(useDeleteImportedFile).mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
+    vi.mocked(useBulkCreateTransactions).mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
+    vi.mocked(useCreateImportedFile).mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
+    vi.mocked(useInvoiceUpload).mockReturnValue({ upload: vi.fn(), isUploading: false, parsedTransactions: [], fileName: null, error: null, reset: vi.fn() });
+    vi.mocked(useReconciliationPreview).mockReturnValue({ mutate: vi.fn(), reset: vi.fn(), data: undefined, error: null, isPending: false } as any);
+    vi.mocked(useApplyReconciliation).mockReturnValue({ mutate: vi.fn(), reset: vi.fn(), data: undefined, error: null, isPending: false } as any);
+    vi.mocked(useOwnAccounts).mockReturnValue(q([]));
+    vi.mocked(needsReview).mockImplementation(realNeedsReview);
+    vi.mocked(useUpdateConsents).mockReturnValue({ mutate: vi.fn(), isPending: false } as never);
+  });
+
+  it("com a IA desligada, avisa que a importação vai cair em 'Outros' e oferece ativar", () => {
+    vi.mocked(useConsents).mockReturnValue({ data: { aiProcessing: false } } as never);
+    renderImportInbox();
+
+    expect(screen.getByRole("region", { name: /consentimento de ia/i })).toBeInTheDocument();
+  });
+
+  it("com a IA ligada, não mostra o aviso", () => {
+    vi.mocked(useConsents).mockReturnValue({ data: { aiProcessing: true } } as never);
+    renderImportInbox();
+
+    expect(screen.queryByRole("region", { name: /consentimento de ia/i })).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { useDashboardData } from "@/hooks/useDashboard";
 import { useBudgets, useBudgetSpending } from "@/hooks/useBudgets";
+import { useConsents, useUpdateConsents } from "@/hooks/usePrivacy";
 import { useAIInsights, useGenerateAIInsights } from "@/hooks/useAnalytics";
 import { useInvestmentsSummary } from "@/hooks/useInvestments";
 import { useFinancingsSummary } from "@/hooks/useFinancings";
@@ -36,6 +37,7 @@ vi.mock("@/hooks/use-toast");
 const toast = vi.fn();
 vi.mock("@/hooks/useDashboard");
 vi.mock("@/hooks/useBudgets");
+vi.mock("@/hooks/usePrivacy");
 vi.mock("@/hooks/useAnalytics");
 vi.mock("@/hooks/useInvestments");
 vi.mock("@/hooks/useFinancings");
@@ -73,6 +75,8 @@ const mockDashboard = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(useConsents).mockReturnValue({ data: { aiProcessing: true } } as never);
+  vi.mocked(useUpdateConsents).mockReturnValue({ mutate: vi.fn(), isPending: false } as never);
   vi.mocked(useToast).mockReturnValue({ toast } as any);
   vi.mocked(useAuth).mockReturnValue({ user: mockUser, loading: false, signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn() });
   vi.mocked(useDashboardData).mockReturnValue(q(mockDashboard));
@@ -437,5 +441,20 @@ describe("Dashboard page — falha ao carregar cards", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent(/não foi possível carregar os insights/i);
     expect(screen.queryByText("Nenhum insight gerado ainda")).toBeNull();
+  });
+});
+
+describe("Dashboard page — consentimento de IA nos insights", () => {
+  it("com a IA desligada, o card de Insights pede o consentimento", () => {
+    vi.mocked(useConsents).mockReturnValue({ data: { aiProcessing: false } } as never);
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.getByRole("region", { name: /consentimento de ia/i })).toHaveTextContent(/insights/i);
+  });
+
+  it("com a IA ligada, não mostra o aviso", () => {
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    expect(screen.queryByRole("region", { name: /consentimento de ia/i })).toBeNull();
   });
 });

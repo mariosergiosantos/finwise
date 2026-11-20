@@ -2,6 +2,7 @@ import { useState } from "react";
 import { History } from "lucide-react";
 import { AppLayout } from "@/components/AppLayout";
 import { UpgradeRequiredCard } from "@/components/UpgradeRequiredCard";
+import { AiConsentNotice } from "@/components/AiConsentNotice";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { ChatNotice } from "@/components/chat/ChatNotice";
 import { ChatSuggestions } from "@/components/chat/ChatSuggestions";
@@ -135,6 +136,8 @@ export default function Chat() {
               Conversas
             </Button>
           </div>
+
+          <AiConsentNotice feature="chat" className="m-3" />
 
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
             {messages.isLoading && activeId && (

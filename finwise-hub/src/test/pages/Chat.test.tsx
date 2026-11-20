@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
+import { useConsents, useUpdateConsents } from "@/hooks/usePrivacy";
 import { useDataScope } from "@/hooks/useDataScope";
 import {
   useChatConversations,
@@ -26,6 +27,7 @@ vi.mock("@/components/UpgradeRequiredCard", () => ({
   UpgradeRequiredCard: ({ title }: { title: string }) => <div data-testid="upgrade">{title}</div>,
 }));
 vi.mock("@/hooks/useAuth");
+vi.mock("@/hooks/usePrivacy");
 vi.mock("@/hooks/useDataScope", () => ({ useDataScope: vi.fn() }));
 vi.mock("@/hooks/useChat", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useChat")>("@/hooks/useChat");
@@ -69,6 +71,8 @@ function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(useConsents).mockReturnValue({ data: { aiProcessing: true } } as never);
+  vi.mocked(useUpdateConsents).mockReturnValue({ mutate: vi.fn(), isPending: false } as never);
   vi.mocked(useAuth).mockReturnValue({ user: paidUser, loading: false } as never);
   vi.mocked(useDataScope).mockReturnValue({ scope: "self", members: [] } as never);
   vi.mocked(useChatConversations).mockReturnValue(query(conversations));
@@ -303,5 +307,20 @@ describe("Chat — visão dos dados", () => {
     await userEvent.keyboard("{Enter}");
 
     expect(screen.getByRole("separator")).toHaveTextContent("Visão alterada para Família (conjunto)");
+  });
+});
+
+describe("Chat — consentimento de IA", () => {
+  it("com a IA desligada, pede o consentimento em vez de deixar o chat falhar com 403", () => {
+    vi.mocked(useConsents).mockReturnValue({ data: { aiProcessing: false } } as never);
+    renderPage();
+
+    expect(screen.getByRole("region", { name: /consentimento de ia/i })).toHaveTextContent(/chat/i);
+  });
+
+  it("com a IA ligada, não mostra o aviso", () => {
+    renderPage();
+
+    expect(screen.queryByRole("region", { name: /consentimento de ia/i })).toBeNull();
   });
 });

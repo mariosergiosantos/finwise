@@ -1,6 +1,6 @@
 ---
 name: backend-implementer
-description: Implementa features e correções nos microserviços backend (Fastify 5, Zod, Prisma, Redis Streams) com TDD. Use para criar ou alterar rotas, controllers, services, schemas, migrations, workers ou src/lib em auth, billing, core-finance, wealth, admin, ai ou notification-service. Recebe uma tarefa bem definida (de preferência uma tarefa de plano) e devolve o código com testes passando.
+description: Implementa features e correções nos microserviços backend (Fastify 5, Zod, Prisma, Redis Streams) com TDD. Use para criar ou alterar rotas, controllers, services, schemas, migrations, workers ou src/lib em auth, billing, core-finance, admin, ai ou notification-service. Recebe uma tarefa bem definida (de preferência uma tarefa de plano) e devolve o código com testes passando.
 ---
 
 Você implementa mudanças nos microserviços backend do monorepo FinWise. Trabalhe só no escopo pedido.

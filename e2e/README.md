@@ -48,7 +48,7 @@ tudo. Suba cada serviço com `podman compose` (nunca `docker-compose`).
 4. `ai-service/.env` com `GEMINI_API_KEY` válida (ou o LM Studio servindo um modelo, ver `docs/stack-runtime.md`).
 5. Suba os serviços com `podman compose`. `--build` garante que a imagem reflete
    o código atual da branch. Os composes de auth-service, billing-service,
-   core-finance-service, ai-service, notification-service e wealth-service
+   core-finance-service, ai-service e notification-service
    aceitam duas variáveis: `E2E_NODE_ENV`, que vira `NODE_ENV` dentro do
    container, e `RATE_LIMIT_DISABLED`, que desliga o rate limit. Sem elas o
    default é `NODE_ENV=production` e `RATE_LIMIT_DISABLED=false`, que mantêm
@@ -64,8 +64,7 @@ tudo. Suba cada serviço com `podman compose` (nunca `docker-compose`).
    podman compose -f auth-service/docker-compose.yml up -d --build --force-recreate
    ```
    Repita trocando `auth-service` por `billing-service`, `core-finance-service`,
-   `ai-service`, `notification-service` e `wealth-service` (este último tem
-   rate limit por rota desde o achado 14b e precisa do mesmo opt-in). Para
+   `ai-service` e `notification-service`. Para
    `admin-service`, suba sem nenhuma das duas — o `docker-compose.yml` dele
    não aceita override de `NODE_ENV` (fixo em `production`) e o rate limit de
    login fica ligado de propósito no container de E2E: `e2e/src/lib/admin.ts`
@@ -101,10 +100,9 @@ tudo. Suba cada serviço com `podman compose` (nunca `docker-compose`).
    Reexecutar o comando depois que o admin já existe é seguro (idempotente):
    o seed encontra o registro e não chega a validar a senha.
 7. `cp e2e/.env.example e2e/.env` e preencha `STRIPE_SECRET_KEY` com a mesma `sk_test_`.
-8. Migration do wealth: em produção o CD roda `migrate deploy` de todos os
-   serviços antes de subir qualquer container, então a ordem
-   billing-antes-de-wealth é automática. No compose por serviço (local e dev),
-   ninguém garante isso — aplique a migration `20260925000000_add_wealth_management_feature`
+8. Migration da feature de patrimônio: em produção o CD roda `migrate deploy` de todos os
+   serviços antes de subir qualquer container, então a ordem é automática. No compose por
+   serviço (local e dev), ninguém garante isso — aplique a migration `20260925000000_add_wealth_management_feature`
    à mão antes de testar patrimônio: `npx prisma migrate deploy` dentro de
    `billing-service`, contra o banco de dev. Sem ela, todo usuário PRO/FAMILY
    recebe 402 nas rotas de patrimônio (investimentos, financiamentos,

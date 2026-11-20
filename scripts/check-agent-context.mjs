@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROJECTS = [
-  'auth-service', 'billing-service', 'core-finance-service', 'wealth-service', 'admin-service',
+  'auth-service', 'billing-service', 'core-finance-service', 'admin-service',
   'ai-service', 'notification-service', 'finwise-hub', 'admin-hub', 'e2e',
 ];
 

@@ -83,7 +83,7 @@ app.decorate('authenticate', async (request: any, reply: any) => {
 
     // Achado 7 do pentest 2026-09-26 (extensão, fase 4c): rejeita access tokens
     // de contas soft-deletadas (mesma marca `revoked_user:{userId}` checada em
-    // core-finance-service, wealth-service e ai-service).
+    // core-finance-service e ai-service).
     if (await isUserRevoked(sub)) {
       reply.status(401).send({ message: 'Unauthorized' });
       return;

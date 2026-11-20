@@ -1,6 +1,6 @@
 ---
 name: backend-module
-description: Use ao criar ou alterar rotas Fastify, controllers, schemas Zod, services ou src/lib em qualquer microserviço backend (auth, billing, core-finance, wealth, admin, ai, notification). Inclui o checklist de revisão de endpoint e as regras locais de cada serviço.
+description: Use ao criar ou alterar rotas Fastify, controllers, schemas Zod, services ou src/lib em qualquer microserviço backend (auth, billing, core-finance, admin, ai, notification). Inclui o checklist de revisão de endpoint e as regras locais de cada serviço.
 ---
 
 # Módulo de serviço backend
@@ -47,7 +47,7 @@ src/modules/<domínio>/
 ## Escopo de dados
 
 - Toda leitura, atualização e exclusão filtra por `userId`. Update ou delete só por `id` é bug.
-- Serviços com visão familiar (core-finance, wealth) resolvem o escopo `self`/`family`/membro com
+- O serviço com visão familiar (core-finance) resolve o escopo `self`/`family`/membro com
   `resolveDataScope` (`src/lib/data-scope.ts`). Itens de outro membro são somente leitura.
 
 ## Regras locais por serviço
@@ -57,7 +57,6 @@ src/modules/<domínio>/
 | auth-service | Cheque `deletedAt` antes de responder dado de usuário autenticado. Planos do usuário via `src/lib/plan-cache.ts`. |
 | billing-service | Alterou plano de usuário? Publique `billing.plan_updated` via `src/lib/events.ts`. Features por plano em `src/lib/feature-keys.ts`. Rotas `internal-admin-*` exigem `requireInternalIssuer(['admin-service'])`. |
 | core-finance-service | IA só via `aiAdapter.generate` (skill `ai-json-workflow`). Feature gate via `src/middlewares/check-feature.ts` antes de IA ou upload. Regras de dinheiro na skill `finance-domain-rules`. |
-| wealth-service | Valores `Decimal(15,2)`. Visão familiar via `src/lib/data-scope.ts`. Endpoints internos (`ai-tools`, `institutions`) só para o emissor esperado. |
 | admin-service | Usa `verifyAdminJWT` (segredo `ADMIN_JWT_SECRET`, separado do de usuário). Operação de SUPERADMIN: `requireSuperAdmin`. Toda escrita chama `logAdminAction()` (`src/lib/audit.ts`). |
 | ai-service | Worker segue XREADGROUP → processa → XACK (skill `redis-streams-worker`). Cheque o cache em camadas antes de chamar IA. |
 | notification-service | Endpoints internos sob `/internal` com `verifyServiceToken`. Entregas novas saem pelo `NotificationService`; controller não fala com Redis. |

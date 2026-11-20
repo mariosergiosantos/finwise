@@ -31,7 +31,7 @@ const routes = [
 describe('rotas internas de dados do usuário (LGPD)', () => {
   it.each(routes)('%s %s: sem token, 401; outro serviço, 403; nada é executado', async (method, url, fn) => {
     expect((await app.inject({ method, url })).statusCode).toBe(401);
-    for (const issuer of ['core-finance-service', 'ai-service', 'wealth-service']) {
+    for (const issuer of ['core-finance-service', 'ai-service']) {
       expect((await app.inject({ method, url, headers: internalServiceHeader(issuer) })).statusCode).toBe(403);
     }
     expect(service[fn]).not.toHaveBeenCalled();

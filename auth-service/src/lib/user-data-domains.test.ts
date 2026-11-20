@@ -22,13 +22,12 @@ function lastCall() {
 beforeEach(() => fetchMock.mockReset());
 
 describe('defaultUserDataDomains', () => {
-  it('cobre os quatro serviços que guardam dado pessoal (o patrimônio vive no core-finance-service), a partir das URLs configuradas', () => {
+  it('cobre os quatro serviços que guardam dado pessoal, a partir das URLs configuradas', () => {
     const domains = defaultUserDataDomains();
 
     expect(domains.map((domain) => domain.name)).toEqual([
       'core-finance-service', 'billing-service', 'ai-service', 'notification-service',
     ]);
-    expect(domains.map((domain) => domain.name)).not.toContain('wealth-service');
     expect(domains.find((d) => d.name === 'notification-service')?.kind).toBe('by-recipient');
     expect(domains.filter((d) => d.kind === 'by-user')).toHaveLength(3);
   });

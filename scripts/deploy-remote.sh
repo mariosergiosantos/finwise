@@ -136,7 +136,7 @@ compose up -d --wait --wait-timeout 120 postgres redis
 # o esquema é atualizado antes de qualquer tráfego chegar à versão nova.
 log "aplicando migrations..."
 for svc in auth-service core-finance-service billing-service admin-service \
-           wealth-service notification-service ai-service; do
+           notification-service ai-service; do
   log "  migrations: ${svc}"
   if ! compose run --rm --no-deps "$svc" npx prisma migrate deploy; then
     fail "migration de ${svc} falhou."

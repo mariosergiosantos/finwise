@@ -3,8 +3,8 @@ import { redis } from './redis';
 
 /**
  * Achado 7 do pentest 2026-09-26: o access token de uma conta soft-deletada
- * (`DELETE /me`) continuava valido ate expirar (15 min) em core-finance-service,
- * wealth-service e ai-service, que so validam assinatura/expiracao do JWT sem
+ * (`DELETE /me`) continuava valido ate expirar (15 min) em core-finance-service
+ * e ai-service, que so validam assinatura/expiracao do JWT sem
  * consultar o banco. Este servico grava uma marca `revoked_user:{userId}` no
  * Redis compartilhado (mesma instancia usada pelo billing-events.worker) com
  * TTL igual a vida do access token; os outros servicos consultam essa chave

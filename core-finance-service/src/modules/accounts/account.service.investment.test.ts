@@ -41,7 +41,7 @@ describe('delete de conta de investimentos', () => {
     expect(db.account.delete).toHaveBeenCalled();
   });
 
-  it('com o wealth fora do ar, não apaga às cegas', async () => {
+  it('com a contagem de posições falhando, não apaga às cegas', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     positions.countPositionsByAccount.mockRejectedValue(new Error('timeout'));
 
@@ -50,14 +50,10 @@ describe('delete de conta de investimentos', () => {
     warn.mockRestore();
   });
 
-  it('contas de outros tipos não consultam o wealth', async () => {
+  it('contas de outros tipos não consultam as posições', async () => {
     db.account.findUnique.mockResolvedValue({ id: 'a1', type: 'checking', source: 'manual' });
 
     await expect(service.delete('user-1', 'a1')).resolves.toEqual({ ok: true });
     expect(positions.countPositionsByAccount).not.toHaveBeenCalled();
-  });
-
-  it('sem wealth configurado, segue o fluxo normal', async () => {
-    await expect(new AccountService(undefined, null).delete('user-1', 'inv-acc')).resolves.toEqual({ ok: true });
   });
 });

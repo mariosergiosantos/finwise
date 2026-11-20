@@ -96,16 +96,15 @@ ADMIN_JWT_SECRET=<mínimo 32, DIFERENTE do JWT_SECRET>
 # Achado I5 (pentest 2026-09-26): JWT interno service-to-service usa uma chave
 # Ed25519 própria por serviço (não mais um INTERNAL_JWT_SECRET HMAC compartilhado).
 # Gere todas de uma vez com `node scripts/generate-internal-keys.mjs` na raiz do
-# repo e cole a saída aqui. A chave pública é a mesma nos 7 serviços (não é
+# repo e cole a saída aqui. A chave pública é a mesma nos 6 serviços (não é
 # segredo); cada chave privada é exclusiva do serviço correspondente.
 AUTH_SERVICE_INTERNAL_JWT_PRIVATE_KEY=<jwk-privada-ed25519-do-auth-service>
 CORE_FINANCE_SERVICE_INTERNAL_JWT_PRIVATE_KEY=<jwk-privada-ed25519-do-core-finance-service>
 BILLING_SERVICE_INTERNAL_JWT_PRIVATE_KEY=<jwk-privada-ed25519-do-billing-service>
 ADMIN_SERVICE_INTERNAL_JWT_PRIVATE_KEY=<jwk-privada-ed25519-do-admin-service>
-WEALTH_SERVICE_INTERNAL_JWT_PRIVATE_KEY=<jwk-privada-ed25519-do-wealth-service>
 NOTIFICATION_SERVICE_INTERNAL_JWT_PRIVATE_KEY=<jwk-privada-ed25519-do-notification-service>
 AI_SERVICE_INTERNAL_JWT_PRIVATE_KEY=<jwk-privada-ed25519-do-ai-service>
-INTERNAL_JWT_PUBLIC_KEYS=<json-mapa-servico-para-jwk-publica-dos-7-emissores>
+INTERNAL_JWT_PUBLIC_KEYS=<json-mapa-servico-para-jwk-publica-dos-6-emissores>
 
 CORS_ORIGIN=https://app.exemplo.com
 ADMIN_PORTAL_ORIGINS=https://admin.exemplo.com

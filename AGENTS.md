@@ -25,9 +25,6 @@ Cada subprojeto possui seu proprio `AGENTS.md`. Agents, skills e hooks sao compa
 - `core-finance-service/` - Microservico central de financas (PORT 3002). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Redis + Zod + Jest + Gemini/LM Studio.
   Leia `core-finance-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
 
-- `wealth-service/` - Microservico de patrimonio (PORT 3005). Node.js + TypeScript + Fastify 5 + PostgreSQL + Prisma + Zod + Jest.
-  Leia `wealth-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
-
 - `admin-service/` - Microservico administrativo (PORT 4001). Node.js + TypeScript + Fastify 5 + PostgreSQL (admin_db) + Prisma + Redis + Zod + Jest.
   Leia `admin-service/AGENTS.md` para roteamento de skills, regras de arquitetura e perfis de agentes.
 
@@ -56,7 +53,6 @@ Microservicos (quando em execucao):
 cd auth-service && npm run dev      # :3001
 cd billing-service && npm run dev   # :3003
 cd core-finance-service && npm run dev  # :3002
-cd wealth-service && npm run dev    # :3005
 cd admin-service && npm run dev     # :4001
 cd ai-service && npm run dev        # :3004
 cd notification-service && npm run dev  # :3006
@@ -115,8 +111,7 @@ Browser (finwise-hub :8080)
             -> Rotas -> microservicos
                -> auth-service (:3001) - autenticacao, JWT, LGPD
                -> billing-service (:3003) - planos, assinaturas, cupons
-               -> core-finance-service (:3002) - transacoes, analytics, IA
-               -> wealth-service (:3005) - investimentos, financiamentos
+               -> core-finance-service (:3002) - transacoes, analytics, IA, investimentos, financiamentos
                -> ai-service (:3004) - insights de IA (/ai-insights) e chat com os dados (/ai-chat)
             -> Rota sem dono -> 404 JSON no proprio gateway
 
@@ -182,7 +177,6 @@ AI_PROVIDERS=gemini,lmstudio
 **Chat com os dados** (ai-service; todos opcionais, ver `docs/ai-chat.md`):
 
 ```env
-WEALTH_SERVICE_URL=http://localhost:3005   # sem ela, as ferramentas de investimentos/financiamentos ficam de fora
 LMSTUDIO_TOOL_MODE=prompted                # native | prompted | off
 AI_CHAT_DAILY_LIMIT=100
 AI_CHAT_RETENTION_DAYS=90
@@ -229,8 +223,8 @@ VITE_ADMIN_API_URL=http://localhost:4001
 | Fila de entrega (interna ao notification-service) | Redis Stream `notifications.delivery_requests` |
 | Regras de categorização (aprendizado) | `core-finance-service/src/modules/categorization/` (regras → IA); `merchantKey` espelhado em `ai-service/src/lib/merchant-key.ts` e `core-finance-service/src/lib/merchant-key.ts` (mantenha iguais) |
 | Insights da IA (card do Dashboard) | Sinais determinísticos em `core-finance-service/src/modules/analytics/insights/` (`insight-signals.ts` calcula todo número e achado; `insights-context.service.ts` monta `GET /internal/sync/analytics-context`, só emissor `ai-service`); prompt e validação em `ai-service/src/modules/financial-insights/` (`financial-insight.prompt.ts`). O modelo só escolhe e redige: item com `signalId` desconhecido é descartado e `savingsAmount` (anual) vem do sinal, nunca do modelo. Tela: `InsightItem` em `finwise-hub/src/pages/Dashboard.tsx`. Contrato em `docs/superpowers/plans/2026-11-18-insights-mais-valor.md` |
-| Chat com os dados ("Conversar com meus dados") | `ai-service/src/modules/chat/` (orquestrador do loop de tool calling, catálogo em `ai-service/src/modules/chat/tools/tool-catalog.ts`, limites em `chat-limits.ts`); ferramentas somente leitura em `core-finance-service/src/modules/ai-tools/` e `wealth-service/src/modules/ai-tools/` (`/internal/ai-tools/*`, só emissor `ai-service`, escopo validado por `resolveDataScope`); feature `ai_chat` no billing; tela `finwise-hub/src/pages/Chat.tsx` + `useChat.ts`; gateway `/ai-chat` (timeout 90s). Ferramenta nova = entrada no catálogo + endpoint de consulta com teste de escopo familiar. Ver `docs/ai-chat.md` |
-| Instituições (banco, corretora) | Fonte única: `core-finance-service/src/modules/institutions/`; contas apontam por FK. Toda conta é criada com `institutionId` (obrigatório na API e nos formulários) e **nasce zerada** (a API ignora `initialBalance` na criação; o saldo vem das transações). Investimentos e financiamentos (wealth, outro banco) guardam `institution_id` + cópia do nome em `institution`; ao renomear, o core chama `PATCH /internal/institutions/:id` no wealth (`wealth-service/src/modules/institutions/institution-sync.*`, só emissor `core-finance-service`, falha não desfaz o rename). Formulários usam `InstitutionNameSelect` (sem texto livre). Investimento manual fica atrelado direto a uma conta `investment` escolhida no formulário (`InvestmentAccountSelect`, que também cria a conta; `Investment.account_id` no wealth, sem FK; a instituição gravada no investimento é a da conta); no Open Finance o sync cria uma conta `investment` por conexão (`externalId: investments:<connectionId>`) e envia `accountId`. A conta guarda só o caixa (o investido vem do wealth, `byAccount`), então não há dupla contagem no patrimônio; excluir conta `investment` com posições devolve 409 (o core consulta `GET /internal/investments/count` no wealth) |
+| Chat com os dados ("Conversar com meus dados") | `ai-service/src/modules/chat/` (orquestrador do loop de tool calling, catálogo em `ai-service/src/modules/chat/tools/tool-catalog.ts`, limites em `chat-limits.ts`); ferramentas somente leitura em `core-finance-service/src/modules/ai-tools/` (consultas de patrimônio incluídas; `/internal/ai-tools/*`, só emissor `ai-service`, escopo validado por `resolveDataScope`); feature `ai_chat` no billing; tela `finwise-hub/src/pages/Chat.tsx` + `useChat.ts`; gateway `/ai-chat` (timeout 90s). Ferramenta nova = entrada no catálogo + endpoint de consulta com teste de escopo familiar. Ver `docs/ai-chat.md` |
+| Instituições (banco, corretora) | Fonte única: `core-finance-service/src/modules/institutions/`; contas apontam por FK. Toda conta é criada com `institutionId` (obrigatório na API e nos formulários) e **nasce zerada** (a API ignora `initialBalance` na criação; o saldo vem das transações). Investimentos e financiamentos (`core-finance-service/src/modules/investments/` e `financings/`) apontam para a instituição por FK (`institutionId`) e guardam uma cópia do nome em `institution`; ao renomear, o core atualiza essas cópias na mesma transação. Formulários usam `InstitutionNameSelect` (sem texto livre). Investimento manual fica atrelado direto a uma conta `investment` escolhida no formulário (`InvestmentAccountSelect`, que também cria a conta; `Investment.accountId` no core, com FK; a instituição gravada no investimento é a da conta); no Open Finance o sync cria uma conta `investment` por conexão (`externalId: investments:<connectionId>`) e envia `accountId`. A conta guarda só o caixa (o investido vem das posições, `byAccount`), então não há dupla contagem no patrimônio; excluir conta `investment` com posições devolve 409 (contagem local em `positions.countPositionsByAccount`) |
 | Open Finance (Pluggy) | `core-finance-service/src/modules/open-finance/`, ver `docs/open-finance.md` |
 | Recuperacao de senha (usuario) | `auth-service` `POST /auth/forgot-password` e `/auth/reset-password`; Redis `pwd_reset*:{email}` (`src/lib/password-reset-code.ts`); tela `finwise-hub` `/esqueci-senha` |
 | Recuperacao de senha (admin) | `admin-service` `POST /admin/auth/forgot-password` e `/admin/auth/reset-password`; Redis `admin_pwd_reset*:{email}`; sessoes encerradas via `src/lib/admin-session-revocation.ts`; tela `admin-hub` `/esqueci-senha` |

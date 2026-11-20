@@ -30,9 +30,6 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'core_db')\gexec
 SELECT 'CREATE DATABASE ai_db OWNER "user"'
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'ai_db')\gexec
 
-SELECT 'CREATE DATABASE wealth_db OWNER postgres'
-WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'wealth_db')\gexec
-
 SELECT 'CREATE DATABASE admin_db OWNER postgres'
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'admin_db')\gexec
 

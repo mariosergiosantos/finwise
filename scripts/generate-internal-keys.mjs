@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Gera um par de chaves Ed25519 (formato JWK) para cada um dos 7 microservicos e
+// Gera um par de chaves Ed25519 (formato JWK) para cada um dos 6 microservicos e
 // imprime as variaveis de ambiente prontas para colar no .env do host.
 //
 // Achado I5 (pentest 2026-09-26): o JWT interno service-to-service deixou de usar um
-// unico INTERNAL_JWT_SECRET (HMAC) compartilhado pelos 7 servicos — quem o tivesse
+// unico INTERNAL_JWT_SECRET (HMAC) compartilhado pelos servicos — quem o tivesse
 // forjava qualquer `iss`. Agora cada servico assina com sua propria chave privada
 // Ed25519, e quem verifica confia num mapa de chaves publicas por `iss`. Ver
 // `<servico>/src/lib/internal-jwt.ts`.
@@ -13,9 +13,9 @@
 //
 // A saida traz, para cada servico, sua INTERNAL_JWT_PRIVATE_KEY (segredo — vai so no
 // .env daquele servico/host) e, ao final, um unico INTERNAL_JWT_PUBLIC_KEYS com o mapa
-// de todas as chaves publicas (nao e segredo — o mesmo valor vai em todos os 7
-// servicos, incluindo admin-service e wealth-service mesmo eles nao verificando
-// tokens hoje, para caso passem a receber chamadas internas no futuro).
+// de todas as chaves publicas (nao e segredo — o mesmo valor vai em todos os 6
+// servicos, incluindo admin-service mesmo ele nao verificando tokens hoje, para
+// caso passe a receber chamadas internas no futuro).
 
 import { generateKeyPairSync } from 'node:crypto';
 
@@ -26,7 +26,6 @@ const SERVICES = [
   'admin-service',
   'ai-service',
   'notification-service',
-  'wealth-service',
 ];
 
 const keyPairs = Object.fromEntries(

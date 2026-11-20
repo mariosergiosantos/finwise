@@ -93,7 +93,7 @@ describe('intake worker', () => {
   });
 
   it('discards a validly signed request from a service that is not an allowed sender', async () => {
-    await processIntakeMessage('4-0', signedFields('wealth-service', validBody), deps);
+    await processIntakeMessage('4-0', signedFields('ai-service', validBody), deps);
 
     expect(service.createNotification).not.toHaveBeenCalled();
     expectSettled('4-0');

@@ -274,7 +274,7 @@ export default function Investments() {
     })).sort((a, b) => b.value - a.value);
   };
 
-  // Patrimônio é do plano pago: o wealth-service responde 402 para o FREE. Sem isto a
+  // Patrimônio é do plano pago: o core-finance-service responde 402 para o FREE. Sem isto a
   // tela mostrava a carteira zerada como se o usuário não tivesse investimentos.
   const requiresUpgrade = isUpgradeRequiredError(investmentsError) || isUpgradeRequiredError(summaryError);
 

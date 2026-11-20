@@ -6,7 +6,7 @@ interface InvestmentAccountDetailsProps {
   accountId: string;
 }
 
-/** Corpo da conta de investimentos na tela de Contas: só o valor investido nela (as posições vêm do wealth). */
+/** Corpo da conta de investimentos na tela de Contas: só o valor investido nela (as posições vêm do patrimônio). */
 export function InvestmentAccountDetails({ accountId }: InvestmentAccountDetailsProps) {
   const formatCurrency = useFormatCurrency();
   const { data: summary, isLoading, isError } = useInvestmentsSummary();

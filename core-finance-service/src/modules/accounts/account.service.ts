@@ -6,7 +6,7 @@ import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { assertInstitutionOwnedBy } from '../../lib/account-ownership';
 import { countActiveAccounts } from '../../lib/plan-usage';
 import { prisma } from '../../lib/prisma';
-import { getPositionsGateway } from '../open-finance/positions-gateway';
+import { localPositionsGateway } from '../open-finance/open-finance.positions.service';
 import {
   buildCreditCardOverview,
   monthsRange,
@@ -99,7 +99,7 @@ function sumCents(values: number[]): number {
   return values.reduce((sum, value) => sum + Math.round(value * 100), 0) / 100;
 }
 
-/** Quem sabe quantos investimentos estao atrelados a uma conta de investimento (wealth-service ou o proprio core). */
+/** Quem sabe quantos investimentos estao atrelados a uma conta de investimento. */
 export interface InvestmentPositionsCounter {
   countPositionsByAccount(userId: string, accountId: string): Promise<number>;
 }
@@ -107,7 +107,7 @@ export interface InvestmentPositionsCounter {
 export class AccountService {
   constructor(
     private readonly now: () => Date = () => new Date(),
-    private readonly positions: InvestmentPositionsCounter | null = getPositionsGateway(),
+    private readonly positions: InvestmentPositionsCounter = localPositionsGateway,
   ) {}
 
   async list(userIdOrScope: string | DataScope, includeArchived: boolean): Promise<MappedAccount[]> {
@@ -251,8 +251,8 @@ export class AccountService {
       return { conflict: true };
     }
 
-    // As posicoes vivem em outro banco: sem a contagem, nao apaga as cegas (ficariam sem conta).
-    if (account.type === 'investment' && this.positions) {
+    // Sem a contagem de posicoes (consulta falhou), nao apaga as cegas: ficariam sem conta.
+    if (account.type === 'investment') {
       try {
         if ((await this.positions.countPositionsByAccount(userId, id)) > 0) return { hasInvestments: true };
       } catch (error) {

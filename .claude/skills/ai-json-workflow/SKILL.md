@@ -30,8 +30,8 @@ Resposta de modelo é entrada não confiável. Sempre valide antes de usar.
 
 - Orquestrador em `ai-service/src/modules/chat/`, catálogo em
   `ai-service/src/modules/chat/tools/tool-catalog.ts`, limites em `chat-limits.ts`.
-- Ferramenta nova = entrada no catálogo + endpoint somente leitura em `core-finance-service` ou
-  `wealth-service` (`src/modules/ai-tools/`, só emissor `ai-service`), com escopo validado por
+- Ferramenta nova = entrada no catálogo + endpoint somente leitura em `core-finance-service`
+  (`src/modules/ai-tools/`, só emissor `ai-service`), com escopo validado por
   `resolveDataScope` e **teste de escopo familiar**.
 - Todo número é calculado no serviço de dados, em centavos; o modelo só redige. Ver `docs/ai-chat.md`.
 

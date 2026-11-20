@@ -79,9 +79,6 @@ jobs:
             ai-service:
               - *shared
               - 'ai-service/**'
-            wealth-service:
-              - *shared
-              - 'wealth-service/**'
             notification-service:
               - *shared
               - 'notification-service/**'
@@ -270,10 +267,6 @@ jobs:
           - service: ai-service
             pg_port: '5433'
             pg_db: ai_integration
-            redis_port: '6380'
-          - service: wealth-service
-            pg_port: '5433'
-            pg_db: wealth_integration
             redis_port: '6380'
           - service: notification-service
             pg_port: '5434'

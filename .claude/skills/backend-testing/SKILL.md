@@ -45,8 +45,7 @@ Integração usa containers reais; veja `docs/stack-runtime.md`. Nunca carregue 
 | todos | token inválido ou ausente (401), ownership violado (outro `userId`), input inválido (400), recurso inexistente (404) |
 | auth-service | usuário deletado (`deletedAt`), token expirado, refresh reutilizado |
 | billing-service | plano inválido, cupom expirado ou esgotado, emissor interno errado |
-| core-finance-service | feature gate negado, IA indisponível, JSON de IA inválido, arquivo inválido ou vazio, escopo familiar (membro só lê) |
-| wealth-service | enum fora do domínio, operação em status terminal, investimento zerado, financiamento quitado |
+| core-finance-service | feature gate negado, IA indisponível, JSON de IA inválido, arquivo inválido ou vazio, escopo familiar (membro só lê), patrimônio: enum fora do domínio, operação em status terminal, investimento zerado, financiamento quitado |
 | admin-service | SUPPORT em rota de SUPERADMIN (403), token de usuário final em rota admin (401), escrita sem `logAdminAction` |
 | ai-service | IA falha (sem XACK), sucesso (com XACK), JSON inválido (sem XACK), Redis fora, service token incorreto |
 | notification-service | assinatura inválida do pedido, retry, falha final (`FAILED`), mensagem malformada (XACK + log) |

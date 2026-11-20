@@ -84,12 +84,12 @@ describe('Migration: feature wealth_management (bug 6)', () => {
     const pro = await app.inject({
       method: 'GET',
       url: `/internal/subscriptions/${proUserId}/features`,
-      headers: internalServiceHeader('wealth-service'),
+      headers: internalServiceHeader('core-finance-service'),
     });
     const free = await app.inject({
       method: 'GET',
       url: `/internal/subscriptions/${randomUUID()}/features`,
-      headers: internalServiceHeader('wealth-service'),
+      headers: internalServiceHeader('core-finance-service'),
     });
 
     expect(pro.statusCode).toBe(200);

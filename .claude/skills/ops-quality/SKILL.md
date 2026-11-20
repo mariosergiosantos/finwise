@@ -32,7 +32,6 @@ Leia `docs/ci-cd.md` (pipeline) e `docs/stack-runtime.md` (stack local) antes de
 | core-finance-service | 3002 | Postgres, Redis, IA |
 | billing-service | 3003 | Postgres, Redis |
 | ai-service | 3004 | Postgres, Redis, IA |
-| wealth-service | 3005 | Postgres, Redis |
 | notification-service | 3006 | Postgres, Redis, SMTP |
 | admin-service | 4001 | Postgres (`admin_db`), Redis |
 | gateway Nginx | 9000 | rede `finwise_net` |

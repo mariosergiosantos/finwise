@@ -683,6 +683,33 @@ describe("admin pages", () => {
     await waitFor(() => expect(couponMutations.revoke).toHaveBeenCalledWith("coupon-1"));
   });
 
+  // Override e cupom so aceitam UUID no servico; a busca aceita e-mail. As mutacoes usam o userId
+  // que a assinatura devolve, nao o texto digitado.
+  it("busca por e-mail: as mutações usam o userId resolvido, não o e-mail", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<UsersPage />);
+
+    await user.type(screen.getByPlaceholderText(/ID ou e-mail/i), "ana@exemplo.com");
+    await user.click(screen.getByRole("button", { name: /Buscar/i }));
+
+    expect(useUserSubscription).toHaveBeenLastCalledWith("ana@exemplo.com");
+    expect(useOverrideSubscription).toHaveBeenLastCalledWith("user-1");
+    expect(useApplyCouponToUser).toHaveBeenLastCalledWith("user-1");
+  });
+
+  it("erro ao carregar a assinatura mostra o aviso com 'Tentar de novo'", async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    vi.mocked(useUserSubscription).mockReturnValue({ data: undefined, isLoading: false, isError: true, refetch } as never);
+    renderWithProviders(<UsersPage />);
+    await user.type(screen.getByPlaceholderText(/ID ou e-mail/i), "user-1");
+    await user.click(screen.getByRole("button", { name: /Buscar/i }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/Não foi possível carregar/);
+    await user.click(screen.getByRole("button", { name: /tentar de novo/i }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
   it("searches a user subscription and applies a coupon", async () => {
     const user = userEvent.setup();
     renderWithProviders(<UsersPage />);
@@ -797,6 +824,17 @@ describe("admin pages", () => {
     vi.mocked(useAdmins).mockReturnValue({ data: undefined, isLoading: true } as never);
     renderWithProviders(<AdminsPage />);
     expect(screen.getByText("Carregando...")).toBeInTheDocument();
+  });
+
+  it("audit log: erro ao carregar mostra o aviso em vez de lista vazia", async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    vi.mocked(useAuditLog).mockReturnValue({ data: undefined, isLoading: false, isError: true, refetch } as never);
+    renderWithProviders(<AuditLogPage />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Não foi possível carregar o log de auditoria.");
+    await user.click(screen.getByRole("button", { name: /tentar de novo/i }));
+    expect(refetch).toHaveBeenCalled();
   });
 
   it("filters and expands audit log entries", async () => {

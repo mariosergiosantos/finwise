@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { useForm, type SubmitHandler } from "react-hook-form";
@@ -209,7 +210,7 @@ function PlanDialog({
 }
 
 export default function PlansPage() {
-  const { data: plans, isLoading } = usePlans();
+  const { data: plans, isLoading, isError, refetch } = usePlans();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editPlan, setEditPlan] = useState<Plan | undefined>();
   const [togglePlan, setTogglePlan] = useState<Plan | undefined>();
@@ -227,7 +228,9 @@ export default function PlansPage() {
           </Button>
         </RoleGate>} />
 
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorState what="os planos" onRetry={() => refetch()} />
+      ) : isLoading ? (
         <ListSkeleton />
       ) : plans?.length === 0 ? (
         <EmptyState title="Nenhum plano cadastrado" description="Crie o primeiro plano para disponibilizá-lo aos usuários." />

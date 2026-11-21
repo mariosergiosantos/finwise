@@ -6,6 +6,7 @@ import { findImportDuplicates } from './import-duplicates';
 import { assertAccountsOwnedBy } from '../../lib/account-ownership';
 import { buildTransactionsCsv } from './transaction-csv';
 import { transactionService } from './transaction.service';
+import { transactionBatchService, type BatchAction } from './transaction-batch.service';
 import { transferService } from './transfer.service';
 
 export class TransactionController {
@@ -150,6 +151,11 @@ export class TransactionController {
       request.log.error({ error: error.message, stack: error.stack }, 'Error in bulk transaction creation');
       return reply.status(500).send({ message: 'Erro ao salvar transacoes em lote' });
     }
+  }
+
+  static async batch(request: FastifyRequest, reply: FastifyReply) {
+    const { sub: userId } = request.user as { sub: string };
+    return reply.send(await transactionBatchService.run(userId, request.body as BatchAction));
   }
 
   static async update(request: FastifyRequest, reply: FastifyReply) {

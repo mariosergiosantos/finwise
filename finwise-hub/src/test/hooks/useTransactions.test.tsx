@@ -13,6 +13,7 @@ import {
   useUpdateTransaction,
   useDeleteTransaction,
   useBulkCreateTransactions,
+  useBatchTransactions,
   useImportedFiles,
   useDeleteImportedFile,
   useCreateImportedFile,
@@ -350,6 +351,36 @@ describe("mutações de lançamento atualizam Análise e orçamentos", () => {
     result.current.mutate("1");
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     for (const key of ["investments", "investments-summary", "investment-movements"]) expect(keys()).toContain(key);
+  });
+});
+
+describe("useBatchTransactions", () => {
+  it("manda a ação em lote e devolve o resultado", async () => {
+    vi.mocked(api.post).mockResolvedValue({ done: 2, skipped: [] });
+
+    const { result } = renderHook(() => useBatchTransactions(), { wrapper: createWrapper() });
+    result.current.mutate({ action: "delete", ids: ["a", "b"] });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/transactions/batch", { action: "delete", ids: ["a", "b"] });
+    expect(result.current.data).toEqual({ done: 2, skipped: [] });
+  });
+
+  it("atualiza lista, resumo, contas, Análise, orçamentos e investimentos (um lote pode desfazer aporte)", async () => {
+    vi.mocked(api.post).mockResolvedValue({ done: 1, skipped: [] });
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+
+    const { result } = renderHook(() => useBatchTransactions(), { wrapper });
+    result.current.mutate({ action: "categorize", ids: ["a"], categoryId: "c", subCategoryId: "s" });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    const keys = invalidate.mock.calls.map(([filters]) => (filters as { queryKey: string[] }).queryKey[0]);
+    for (const key of ["transactions", "transactions-summary", "dashboard", "plan-usage", "accounts", "accounts-summary", "analytics-overview", "financial-rule", "budgets", "investments", "investment-movements", "transfer-suggestions"]) {
+      expect(keys).toContain(key);
+    }
   });
 });
 

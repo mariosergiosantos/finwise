@@ -307,6 +307,52 @@ describe("useUpdateTransaction e useDeleteTransaction atualizam as sugestões de
   });
 });
 
+// Análise e orçamentos leem os mesmos lançamentos: sem invalidar, a tela aberta fica com o número antigo
+// (ex.: "Nenhuma receita neste mês" logo depois de lançar uma receita pelo botão do cabeçalho).
+describe("mutações de lançamento atualizam Análise e orçamentos", () => {
+  const ANALYSIS_KEYS = ["analytics-overview", "financial-rule", "budget-variance", "budget-spending", "budgets"];
+
+  async function clientWithSpy() {
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const keys = () => invalidate.mock.calls.map(([filters]) => (filters as { queryKey: string[] }).queryKey[0]);
+    return { wrapper, keys };
+  }
+
+  const cases: [string, () => unknown, (r: any) => void][] = [
+    ["criar", () => vi.mocked(api.post).mockResolvedValue({ id: "1" }), (r) => r.mutate({ description: "x" })],
+    ["editar", () => vi.mocked(api.put).mockResolvedValue({ id: "1" }), (r) => r.mutate({ id: "1", amount: 5 })],
+    ["excluir", () => vi.mocked(api.delete).mockResolvedValue({}), (r) => r.mutate("1")],
+    ["importar em lote", () => vi.mocked(api.post).mockResolvedValue({}), (r) => r.mutate({ transactions: [] })],
+    ["aplicar categoria às parecidas", () => vi.mocked(api.post).mockResolvedValue({ updated: 1 }), (r) => r.mutate("1")],
+    ["transferir", () => vi.mocked(api.post).mockResolvedValue({}), (r) => r.mutate({ fromAccountId: "a", toAccountId: "b", amount: 1, date: "2026-11-01" })],
+    ["excluir arquivo importado", () => vi.mocked(api.delete).mockResolvedValue({}), (r) => r.mutate("f1")],
+  ];
+  const hooks = [useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useBulkCreateTransactions, useApplyCategoryToSimilar, useCreateTransfer, useDeleteImportedFile];
+
+  it.each(cases.map((c, i) => [c[0], i] as const))("%s invalida as consultas da Análise e dos orçamentos", async (_nome, i) => {
+    cases[i][1]();
+    const { wrapper, keys } = await clientWithSpy();
+    const { result } = renderHook(() => hooks[i](), { wrapper });
+    cases[i][2](result.current);
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    for (const key of ANALYSIS_KEYS) expect(keys()).toContain(key);
+  });
+
+  it("excluir também atualiza os investimentos (a ponta de um aporte desfaz o movimento da posição)", async () => {
+    vi.mocked(api.delete).mockResolvedValue({});
+    const { wrapper, keys } = await clientWithSpy();
+    const { result } = renderHook(() => useDeleteTransaction(), { wrapper });
+    result.current.mutate("1");
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    for (const key of ["investments", "investments-summary", "investment-movements"]) expect(keys()).toContain(key);
+  });
+});
+
 describe("useDeleteTransaction", () => {
   it("calls api.delete with the transaction id", async () => {
     vi.mocked(api.delete).mockResolvedValue({});

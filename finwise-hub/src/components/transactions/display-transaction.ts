@@ -24,6 +24,8 @@ export interface DisplayTransaction {
   isTransfer: boolean;
   /** Movimento de um aporte em meta (também é uma transferência, com selo e exclusão próprios). */
   isGoalContribution: boolean;
+  /** Ponta única de um aporte ou resgate de investimento (a outra metade é a própria posição). */
+  isInvestmentMovement?: boolean;
   /** Texto da parcela ("3/10"), quando a transação é uma parcela. */
   installment: string | null;
   /** Sugestão da IA com baixa confiança, ainda não confirmada por você. */

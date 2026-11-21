@@ -251,6 +251,18 @@ export function useAnalyticsTransactions() {
   });
 }
 
+/**
+ * Análise e orçamentos leem os mesmos lançamentos da lista. Toda mutação que cria, muda ou apaga um
+ * lançamento chama isto; sem ele a tela aberta mostra o número antigo até a pessoa sair e voltar.
+ */
+function invalidateAnalysisViews(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ["analytics-overview"] });
+  queryClient.invalidateQueries({ queryKey: ["financial-rule"] });
+  queryClient.invalidateQueries({ queryKey: ["budget-variance"] });
+  queryClient.invalidateQueries({ queryKey: ["budget-spending"] });
+  queryClient.invalidateQueries({ queryKey: ["budgets"] });
+}
+
 export function useCreateTransaction() {
   const queryClient = useQueryClient();
 
@@ -259,6 +271,7 @@ export function useCreateTransaction() {
       return api.post("/transactions", tx);
     },
     onSuccess: () => {
+      invalidateAnalysisViews(queryClient);
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["plan-usage"] });
@@ -283,6 +296,8 @@ export function useCreateTransfer() {
   return useMutation({
     mutationFn: async (input: TransferInput) => api.post("/transactions/transfers", input),
     onSuccess: () => {
+      // Transferir para conta de investimento conta no "Futuro" da Análise.
+      invalidateAnalysisViews(queryClient);
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
@@ -302,6 +317,7 @@ export function useUpdateTransaction() {
       return api.put<{ similarCount?: number }>(`/transactions/${id}`, updates);
     },
     onSuccess: () => {
+      invalidateAnalysisViews(queryClient);
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
@@ -319,6 +335,7 @@ export function useApplyCategoryToSimilar() {
       return api.post<{ updated: number }>(`/transactions/${id}/apply-category-to-similar`, {});
     },
     onSuccess: () => {
+      invalidateAnalysisViews(queryClient);
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
@@ -334,6 +351,11 @@ export function useDeleteTransaction() {
       return api.delete(`/transactions/${id}`);
     },
     onSuccess: () => {
+      invalidateAnalysisViews(queryClient);
+      // A ponta de um aporte/resgate de investimento desfaz o movimento da posição (valor e histórico).
+      queryClient.invalidateQueries({ queryKey: ["investments"] });
+      queryClient.invalidateQueries({ queryKey: ["investments-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["investment-movements"] });
       // Sugestao com a transacao apagada fica velha e some da lista.
       queryClient.invalidateQueries({ queryKey: ["transfer-suggestions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
@@ -352,6 +374,7 @@ export function useBulkCreateTransactions() {
       return api.post("/transactions/bulk", { transactions, importedFileId });
     },
     onSuccess: () => {
+      invalidateAnalysisViews(queryClient);
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["plan-usage"] });
@@ -368,6 +391,7 @@ export function useDeleteImportedFile() {
       return api.delete(`/imported-files/${id}`);
     },
     onSuccess: () => {
+      invalidateAnalysisViews(queryClient);
       queryClient.invalidateQueries({ queryKey: ["imported-files"] });
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });

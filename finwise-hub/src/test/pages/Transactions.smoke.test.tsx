@@ -605,6 +605,22 @@ describe("Transactions page — transferências", () => {
     });
   });
 
+  describe("aporte ou resgate de investimento", () => {
+    // Só há uma ponta (a outra metade é a própria posição), então não é "nas duas contas".
+    const investmentLeg = { ...transferLeg, id: "inv1", description: "Aporte em CDB Teste", exclusionReason: "investment" as const };
+
+    it("excluir avisa que o movimento da posição também é desfeito", async () => {
+      vi.mocked(useTransactions).mockReturnValue(q({ data: [investmentLeg], meta: { page: 1, limit: 20, total: 1 } }));
+      render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+      await userEvent.click(screen.getByRole("button", { name: "Excluir transação" }));
+
+      expect(screen.getByText("Excluir movimento de investimento")).toBeInTheDocument();
+      expect(screen.getByText(/movimento inteiro será desfeito.*valor da posição/)).toBeInTheDocument();
+      expect(screen.queryByText(/excluída nas duas contas/)).toBeNull();
+    });
+  });
+
   it("uma transação comum continua com o texto de exclusão de sempre", async () => {
     vi.mocked(useTransactions).mockReturnValue(q({ data: [mockTransactions[0]], meta: { page: 1, limit: 20, total: 1 } }));
     render(<MemoryRouter><Transactions /></MemoryRouter>);

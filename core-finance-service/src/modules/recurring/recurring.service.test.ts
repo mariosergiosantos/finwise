@@ -12,10 +12,14 @@ jest.mock('../../lib/prisma', () => ({
   },
 }));
 
+jest.mock('../../lib/billing-service.client', () => ({ billingFeatureGateClient: { getFeatureLimit: jest.fn() } }));
+jest.mock('../../lib/plan-usage', () => ({ countTransactionsInMonth: jest.fn() }));
 jest.mock('../../lib/category-ownership', () => ({ assertCategoryOwnedBy: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../../lib/account-ownership', () => ({ assertAccountsOwnedBy: jest.fn().mockResolvedValue(undefined) }));
 
 import { Prisma } from '@prisma/client';
+import { billingFeatureGateClient } from '../../lib/billing-service.client';
+import { countTransactionsInMonth } from '../../lib/plan-usage';
 import { assertAccountsOwnedBy } from '../../lib/account-ownership';
 import { assertCategoryOwnedBy } from '../../lib/category-ownership';
 import { parseDateOnly } from '../../lib/recurrence';
@@ -77,6 +81,55 @@ beforeEach(() => {
   (prisma.$transaction as jest.Mock).mockImplementation((fn: (tx: unknown) => unknown) => fn(txClient));
 });
 
+describe('RecurringService.create — cota de transações por mês do plano', () => {
+  const limitOf = billingFeatureGateClient.getFeatureLimit as jest.Mock;
+  const countOf = countTransactionsInMonth as jest.Mock;
+
+  it('plano sem limite (Pro) cria normalmente e nem consulta a contagem', async () => {
+    limitOf.mockResolvedValue(null);
+    rt.create.mockResolvedValue(rule());
+    rt.findFirst.mockResolvedValue(rule());
+
+    await service.create('user-1', input, NOW);
+
+    expect(countOf).not.toHaveBeenCalled();
+    expect(rt.create).toHaveBeenCalled();
+  });
+
+  it('recusa (limitReached) e não grava nada quando o mês da ocorrência que sai na hora já está cheio', async () => {
+    limitOf.mockResolvedValue(50);
+    countOf.mockResolvedValue(50);
+
+    const result = await service.create('user-1', input, NOW);
+
+    expect(result).toMatchObject({ limitReached: true, current: 50, limit: 50, remaining: 0 });
+    expect(rt.create).not.toHaveBeenCalled();
+    expect(txClient.transaction.create).not.toHaveBeenCalled();
+  });
+
+  it('parcelado retroativo: recusa se UM dos meses estourar, mesmo que os outros tenham vaga', async () => {
+    limitOf.mockResolvedValue(50);
+    countOf.mockImplementation(async (_user: string, { month }: { month: number }) => (month === 10 ? 50 : 3));
+
+    const result = await service.create('user-1', { ...input, startDate: '2026-09-14', totalInstallments: 6 }, NOW);
+
+    expect(result).toMatchObject({ limitReached: true, current: 50, limit: 50 });
+    expect(rt.create).not.toHaveBeenCalled();
+  });
+
+  it('cria quando todos os meses têm vaga', async () => {
+    limitOf.mockResolvedValue(50);
+    countOf.mockResolvedValue(10);
+    rt.create.mockResolvedValue(rule());
+    rt.findFirst.mockResolvedValue(rule());
+
+    const result = await service.create('user-1', input, NOW);
+
+    expect(result).not.toHaveProperty('limitReached');
+    expect(rt.create).toHaveBeenCalled();
+  });
+});
+
 describe('RecurringService.create', () => {
   it('valida categoria e conta do usuário e grava a regra com o dia do mês da primeira data', async () => {
     rt.create.mockResolvedValue(rule({ nextDueDate: d('2026-12-10') }));
@@ -105,7 +158,7 @@ describe('RecurringService.create', () => {
 
     const result = await service.create('user-1', input, NOW);
 
-    expect(result.generatedNow).toBe(1);
+    expect((result as { generatedNow: number }).generatedNow).toBe(1);
     expect(txClient.transaction.create).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ amount: 1500, category: 'Moradia', generated: 1 });
   });
@@ -116,7 +169,7 @@ describe('RecurringService.create', () => {
 
     const result = await service.create('user-1', { ...input, startDate: '2026-12-05' }, NOW);
 
-    expect(result.generatedNow).toBe(0);
+    expect((result as { generatedNow: number }).generatedNow).toBe(0);
     expect(txClient.transaction.create).not.toHaveBeenCalled();
   });
 
@@ -128,7 +181,7 @@ describe('RecurringService.create', () => {
 
     const result = await service.create('user-1', { ...input, startDate: '2026-09-14', totalInstallments: 6 }, NOW);
 
-    expect(result.generatedNow).toBe(3);
+    expect((result as { generatedNow: number }).generatedNow).toBe(3);
     const created = txClient.transaction.create.mock.calls.map(([args]) => args.data);
     expect(created.map((data) => [data.installmentNumber, data.installmentsTotal, data.transactionDate.toISOString().slice(0, 10)])).toEqual([
       [1, 6, '2026-09-14'],

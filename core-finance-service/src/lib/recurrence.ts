@@ -58,3 +58,40 @@ export function firstOccurrenceOnOrAfter(startDate: Date, dayOfMonth: number, fr
 export function monthsBetween(from: Date, to: Date): number {
   return (to.getUTCFullYear() * 12 + to.getUTCMonth()) - (from.getUTCFullYear() * 12 + from.getUTCMonth());
 }
+
+export type MonthCount = { year: number; month: number; count: number };
+
+/**
+ * Em que meses (e quantas vezes) uma regra recem-criada lanca transacoes NA HORA: as ocorrencias que
+ * ja venceram ate `today`, ate a ultima parcela e ate o teto `maxPerRun`. Quem cria a regra usa
+ * isto para conferir a cota mensal do plano antes de gravar (a regra retroativa de 12 meses gera
+ * 12 lancamentos de uma vez). Sem nenhuma vencida (data futura), reserva uma vaga no mes da primeira
+ * ocorrencia, que o job lancara quando a data chegar.
+ */
+export function occurrenceMonthsOnCreate(
+  startDate: Date,
+  dayOfMonth: number,
+  totalInstallments: number | null,
+  today: Date,
+  maxPerRun = 60,
+): MonthCount[] {
+  const limit = Math.min(totalInstallments ?? Infinity, maxPerRun);
+  const months = new Map<string, MonthCount>();
+
+  for (let index = 0; index < limit; index += 1) {
+    const date = occurrenceDate(startDate, dayOfMonth, index);
+    if (date.getTime() > today.getTime()) break;
+
+    const key = `${date.getUTCFullYear()}-${date.getUTCMonth()}`;
+    const entry = months.get(key) ?? { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, count: 0 };
+    entry.count += 1;
+    months.set(key, entry);
+  }
+
+  if (months.size === 0) {
+    const first = occurrenceDate(startDate, dayOfMonth, 0);
+    return [{ year: first.getUTCFullYear(), month: first.getUTCMonth() + 1, count: 1 }];
+  }
+
+  return [...months.values()];
+}

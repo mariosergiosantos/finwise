@@ -1,4 +1,5 @@
 import {
+  occurrenceMonthsOnCreate,
   firstOccurrenceOnOrAfter,
   isValidDateOnly,
   monthsBetween,
@@ -96,5 +97,34 @@ describe('monthsBetween', () => {
     expect(monthsBetween(d('2026-11-30'), d('2027-01-01'))).toBe(2);
     expect(monthsBetween(d('2027-01-01'), d('2026-11-30'))).toBe(-2);
     expect(monthsBetween(d('2026-11-01'), d('2026-11-30'))).toBe(0);
+  });
+});
+
+describe('occurrenceMonthsOnCreate', () => {
+  const start = (iso: string) => parseDateOnly(iso);
+  const today = start('2026-11-14');
+
+  it('conta, por mês, as ocorrências que saem na hora (as que já venceram)', () => {
+    expect(occurrenceMonthsOnCreate(start('2026-09-10'), 10, null, today)).toEqual([
+      { year: 2026, month: 9, count: 1 },
+      { year: 2026, month: 10, count: 1 },
+      { year: 2026, month: 11, count: 1 },
+    ]);
+  });
+
+  it('parcelado para na última parcela', () => {
+    expect(occurrenceMonthsOnCreate(start('2026-09-10'), 10, 2, today)).toEqual([
+      { year: 2026, month: 9, count: 1 },
+      { year: 2026, month: 10, count: 1 },
+    ]);
+  });
+
+  it('data futura: reserva uma vaga no mês da primeira ocorrência', () => {
+    expect(occurrenceMonthsOnCreate(start('2026-12-05'), 5, null, today)).toEqual([{ year: 2026, month: 12, count: 1 }]);
+  });
+
+  it('respeita o teto de ocorrências geradas de uma vez', () => {
+    const months = occurrenceMonthsOnCreate(start('2025-12-01'), 1, null, today, 3);
+    expect(months.reduce((total, entry) => total + entry.count, 0)).toBe(3);
   });
 });

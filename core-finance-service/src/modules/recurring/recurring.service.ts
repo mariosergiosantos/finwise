@@ -1,14 +1,18 @@
 import { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import { assertAccountsOwnedBy } from '../../lib/account-ownership';
+import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { assertCategoryOwnedBy } from '../../lib/category-ownership';
+import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { createServiceLogger } from '../../lib/logger-instance';
 import { merchantKey } from '../../lib/merchant-key';
+import { countTransactionsInMonth } from '../../lib/plan-usage';
 import { prisma } from '../../lib/prisma';
 import {
   firstOccurrenceOnOrAfter,
   monthsBetween,
   occurrenceDate,
+  occurrenceMonthsOnCreate,
   parseDateOnly,
   todayInBrazil,
 } from '../../lib/recurrence';
@@ -25,6 +29,14 @@ export const MAX_MONTHS_IN_PAST = 12;
 export const MAX_MONTHS_AHEAD = 24;
 /** Ocorrencias geradas de uma vez por regra: cobre o maior parcelamento (60) sem laco infinito. */
 export const MAX_PER_RUN = 60;
+
+export interface RecurringLimitReached {
+  limitReached: true;
+  current: number;
+  limit: number;
+  remaining: number;
+  featureKey: string;
+}
 
 type RecurringRule = Awaited<ReturnType<typeof prisma.recurringTransaction.findFirstOrThrow>>;
 
@@ -73,7 +85,7 @@ export class RecurringService {
     return rules.map(toView);
   }
 
-  async create(userId: string, input: z.infer<typeof createRecurringSchema>, now: Date = new Date()) {
+  async create(userId: string, input: z.infer<typeof createRecurringSchema>, now: Date = new Date()): Promise<(ReturnType<typeof toView> & { generatedNow: number }) | RecurringLimitReached> {
     await assertCategoryOwnedBy(userId, [input.categoryId, input.subCategoryId]);
     await assertAccountsOwnedBy(userId, [input.accountId]);
 
@@ -92,6 +104,11 @@ export class RecurringService {
     if (activeRules >= MAX_ACTIVE_RULES) {
       throw badRequest(`Voce atingiu o limite de ${MAX_ACTIVE_RULES} lancamentos fixos ativos.`);
     }
+
+    // As ocorrencias que saem agora contam na cota mensal do plano, como um lancamento manual:
+    // sem isto, a regra retroativa (ate 12 meses) furava o limite do plano gratuito.
+    const quota = await this.checkMonthlyQuota(userId, startDate, today, input.totalInstallments ?? null);
+    if (quota) return quota;
 
     const rule = await prisma.recurringTransaction.create({
       data: {
@@ -115,6 +132,36 @@ export class RecurringService {
     const generatedNow = await this.generateDue(rule, today);
 
     return { ...toView((await this.findOwned(userId, rule.id)) ?? rule), generatedNow };
+  }
+
+  /**
+   * Confere, mes a mes, se as ocorrencias que a regra lanca na hora cabem na cota do plano. As
+   * ocorrencias futuras geradas pelo job NAO sao barradas: sao compromissos ja assumidos (aluguel,
+   * salario) e sumir com elas seria pior que passar do limite.
+   */
+  private async checkMonthlyQuota(
+    userId: string,
+    startDate: Date,
+    today: Date,
+    totalInstallments: number | null,
+  ): Promise<RecurringLimitReached | null> {
+    const limit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
+    if (limit === undefined || limit === null) return null;
+
+    for (const { year, month, count } of occurrenceMonthsOnCreate(startDate, startDate.getUTCDate(), totalInstallments, today, MAX_PER_RUN)) {
+      const current = await countTransactionsInMonth(userId, { year, month });
+      if (current + count > limit) {
+        return {
+          limitReached: true,
+          current,
+          limit,
+          remaining: Math.max(limit - current, 0),
+          featureKey: FEATURE_KEYS.TRANSACTIONS_PER_MONTH,
+        };
+      }
+    }
+
+    return null;
   }
 
   /** Pausa ou retoma um lancamento fixo. Parcelamento nao pausa: e uma compra ja feita. */

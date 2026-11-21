@@ -18,6 +18,7 @@ import {
 import { useCreateRecurring } from "@/hooks/useRecurring";
 import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
+import { ApiError } from "@/lib/api";
 import Transactions from "@/pages/Transactions";
 
 const { needsReview: realNeedsReview } = await vi.importActual<typeof import("@/hooks/useTransactions")>("@/hooks/useTransactions");
@@ -240,6 +241,24 @@ describe("Nova transação — repetição", () => {
       }),
     );
     expect(screen.getByRole("button", { name: "Criar lançamento fixo" })).toBeInTheDocument();
+  });
+
+  it("limite de transações do plano (402): avisa com o convite de upgrade, não com erro genérico", async () => {
+    createRecurring.mockRejectedValue(
+      new ApiError("Limite de 50 transacoes por mes atingido no plano atual.", 402, { featureKey: "transactions_per_month", limit: 50 }),
+    );
+    await openForm();
+    await fillBasics();
+    await userEvent.click(screen.getByRole("button", { name: "Todo mês (fixo)" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Criar lançamento fixo" }));
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Limite do plano atingido", action: expect.objectContaining({ label: "Ver planos" }) }),
+      ),
+    );
+    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Erro ao criar o lançamento" }));
   });
 
   it("voltar para 'Não repete' restaura os rótulos e o botão de salvar", async () => {

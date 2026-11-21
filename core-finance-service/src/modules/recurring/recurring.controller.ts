@@ -11,6 +11,19 @@ export class RecurringController {
   static async create(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
     const result = await recurringService.create(userId, createRecurringSchema.parse(request.body));
+    if ('limitReached' in result) {
+      const message = result.remaining > 0
+        ? `Este lancamento geraria mais transacoes do que as ${result.remaining} que restam no limite do mes.`
+        : `Limite de ${result.limit} transacoes por mes atingido no plano atual.`;
+
+      return reply.status(402).send({
+        message,
+        featureKey: result.featureKey,
+        current: result.current,
+        limit: result.limit,
+        upgradeHint: 'Faca upgrade para o plano Pro em GET /plans.',
+      });
+    }
     return reply.status(201).send(result);
   }
 

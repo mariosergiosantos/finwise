@@ -7,7 +7,7 @@ import {
   WIREMOCK_URL,
 } from './helpers/runtime';
 import { authHeader, makeUser, seedSystemCategories } from './helpers/auth';
-import { resetWiremock } from './helpers/wiremock';
+import { freeFeatures, proFeatures, resetWiremock, stubBillingFeatures } from './helpers/wiremock';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -104,5 +104,67 @@ describe('Jornada: historico de importacoes', () => {
   it('exige autenticacao (401 sem token)', async () => {
     const res = await app.inject({ method: 'GET', url: '/imported-files' });
     expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('Jornada: importacao atomica (arquivo + transacoes no mesmo POST)', () => {
+  const item = (cats: { parentId: string; subId: string }, date: string) => ({
+    description: 'Item', amount: 10, type: 'expense', categoryId: cats.parentId, subCategoryId: cats.subId,
+    transactionDate: date, billingDate: date, status: 'confirmed',
+  });
+  const importedFile = { fileName: 'fatura.pdf', fileType: 'pdf', bank: 'Conta', totalAmount: 20, referenceMonth: 5, referenceYear: 2026 };
+
+  it('cria o registro do arquivo e as transacoes juntos e devolve o id', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/transactions/bulk',
+      headers: authHeader(user.token),
+      payload: { importedFile, transactions: [item(cats, '2026-05-10'), item(cats, '2026-05-11')] },
+    });
+
+    expect(res.statusCode).toBe(201);
+    const { count, importedFileId } = res.json();
+    expect(count).toBe(2);
+    const file = await prisma.importedFile.findUniqueOrThrow({ where: { id: importedFileId } });
+    expect(file).toMatchObject({ userId: user.userId, fileName: 'fatura.pdf', transactionsCount: 2, status: 'completed' });
+    expect(await prisma.transaction.count({ where: { importedFileId } })).toBe(2);
+  });
+
+  it('lote recusado pela cota do plano nao deixa registro no historico', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures({ transactions: 1 }), 'FREE');
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/transactions/bulk',
+      headers: authHeader(user.token),
+      payload: { importedFile, transactions: [item(cats, '2026-05-10'), item(cats, '2026-05-11')] },
+    });
+
+    expect(res.statusCode).toBe(402);
+    expect(await prisma.importedFile.count({ where: { userId: user.userId } })).toBe(0);
+    expect(await prisma.transaction.count({ where: { userId: user.userId } })).toBe(0);
+  });
+
+  it('o fluxo antigo (importedFileId de um arquivo ja criado) continua funcionando', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const file = await prisma.importedFile.create({ data: { userId: user.userId, fileName: 'a.csv', status: 'completed', totalAmount: 0 } });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/transactions/bulk',
+      headers: authHeader(user.token),
+      payload: { importedFileId: file.id, transactions: [item(cats, '2026-05-10')] },
+    });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toEqual({ count: 1 });
   });
 });

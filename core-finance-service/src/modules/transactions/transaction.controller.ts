@@ -116,10 +116,10 @@ export class TransactionController {
       return reply.status(400).send({ message: 'Categoria e subcategoria sao obrigatorias para importar transacoes.' });
     }
 
-    const { transactions, importedFileId } = parsedBody.data;
+    const { transactions, importedFileId, importedFile } = parsedBody.data;
 
     try {
-      const result = await transactionService.bulk(userId, transactions, importedFileId);
+      const result = await transactionService.bulk(userId, transactions, importedFileId, importedFile);
       if ('limitReached' in result) {
         const message = result.remaining !== undefined
           ? `Esta operacao adicionaria ${transactions.length} transacoes, mas restam apenas ${result.remaining} no limite do mes.`

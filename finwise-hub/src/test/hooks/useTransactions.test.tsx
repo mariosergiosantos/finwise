@@ -15,7 +15,6 @@ import {
   useBulkCreateTransactions,
   useImportedFiles,
   useDeleteImportedFile,
-  useCreateImportedFile,
   useApplyCategoryToSimilar,
   useExportTransactions,
   needsReview,
@@ -378,6 +377,27 @@ describe("useBulkCreateTransactions", () => {
       importedFileId: "file-1",
     });
   });
+
+  it("manda o registro do arquivo (importedFile) junto, para o servidor gravar tudo ou nada, e atualiza o histórico", async () => {
+    vi.mocked(api.post).mockResolvedValue({ count: 2, importedFileId: "file-9" });
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+
+    const { result } = renderHook(() => useBulkCreateTransactions(), { wrapper });
+    result.current.mutate({
+      transactions: [{ amount: 10 }, { amount: 20 }] as never,
+      importedFile: { fileName: "f.csv", fileType: "csv", bank: "Nubank", totalAmount: 30, referenceMonth: 5, referenceYear: 2026 },
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/transactions/bulk", expect.objectContaining({
+      importedFile: expect.objectContaining({ fileName: "f.csv", bank: "Nubank" }),
+    }));
+    const keys = invalidate.mock.calls.map(([filters]) => (filters as { queryKey: string[] }).queryKey[0]);
+    expect(keys).toContain("imported-files");
+  });
 });
 
 describe("useImportedFiles", () => {
@@ -444,25 +464,6 @@ describe("useDeleteImportedFile", () => {
     expect(vi.mocked(toast.error)).toHaveBeenCalledWith(
       "Erro ao excluir importação",
       expect.objectContaining({ description: "Não foi possível excluir. Tente novamente." }),
-    );
-  });
-});
-
-describe("useCreateImportedFile", () => {
-  it("calls api.post with imported file payload", async () => {
-    vi.mocked(api.post).mockResolvedValue({ id: "file-1" });
-
-    const { result } = renderHook(() => useCreateImportedFile(), { wrapper: createWrapper() });
-    result.current.mutate({
-      fileName: "invoice.pdf",
-      bank: "Nubank",
-      transactionsCount: 3,
-    });
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(vi.mocked(api.post)).toHaveBeenCalledWith(
-      "/imported-files",
-      expect.objectContaining({ fileName: "invoice.pdf", bank: "Nubank" }),
     );
   });
 });

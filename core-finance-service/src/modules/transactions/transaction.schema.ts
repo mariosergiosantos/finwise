@@ -42,9 +42,19 @@ const bulkTransactionItemSchema = transactionSchema.extend({
   categoryConfidence: z.number().min(0).max(1).optional().describe('Confianca da sugestao'),
 });
 
+export const bulkImportedFileSchema = z.object({
+  fileName: z.string().min(1),
+  fileType: z.string().optional(),
+  bank: z.string().optional(),
+  totalAmount: z.number().optional(),
+  referenceMonth: z.number().int().min(1).max(12).optional(),
+  referenceYear: z.number().int().optional(),
+});
+
 export const bulkTransactionSchema = z.object({
   transactions: z.array(bulkTransactionItemSchema),
   importedFileId: z.string().uuid().optional().nullable().describe('ID do arquivo importado (aplica-se a todas do lote)'),
+  importedFile: bulkImportedFileSchema.optional().describe('Registro do arquivo no historico: criado JUNTO com as transacoes, tudo ou nada (a contagem e calculada aqui)'),
 });
 
 export const importDuplicatesSchema = z.object({

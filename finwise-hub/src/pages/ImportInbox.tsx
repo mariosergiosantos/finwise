@@ -18,7 +18,7 @@ import { Link } from "react-router-dom";
 import { parseCurrencyInput } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { useState, useEffect, useCallback, useMemo, useRef, type DragEvent, type ChangeEvent } from "react";
-import { useBulkCreateTransactions, useCreateImportedFile, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
+import { useBulkCreateTransactions, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { accountOptionLabel, useOwnAccounts } from "@/hooks/useAccounts";
 import { useAuth } from "@/hooks/useAuth";
@@ -102,7 +102,6 @@ export default function ImportInbox() {
   const { user } = useAuth();
   const formatCurrency = useFormatCurrency();
   const bulkCreate = useBulkCreateTransactions();
-  const createImportedFile = useCreateImportedFile();
   const { data: files, isLoading: isLoadingHistory } = useImportedFiles();
   const { data: categories = [] } = useFlatCategories();
   const { data: accounts = [] } = useOwnAccounts();
@@ -213,8 +212,6 @@ export default function ImportInbox() {
   }, [handleFile]);
 
   const handleSaveAll = async () => {
-    // O registro do arquivo só é criado depois de validar as linhas; se o lote falhar, é desfeito.
-    let importedFileId: string | null = null;
     try {
       // Total da fatura: exclui "Pagamento de Fatura" e subtrai os estornos (no estado todo valor é positivo).
       const validTxs = includedRows;
@@ -263,28 +260,25 @@ export default function ImportInbox() {
         };
       });
 
-      // 1. Registro no histórico de importações
-      const fileResponse = await createImportedFile.mutateAsync({
-        fileName: fileName || 'fatura_importada.pdf',
-        fileType: fileName?.split('.').pop() || 'pdf',
-        status: 'completed',
-        transactionsCount: validTxs.length,
-        bank: selectedAccount?.name ?? '',
-        totalAmount: totalAmount,
-        referenceMonth: parseInt(refMonth) + 1,
-        referenceYear: parseInt(refYear),
+      // Uma chamada só: o servidor cria o registro do arquivo no histórico e as transações no mesmo
+      // $transaction. Se algo falhar, nada fica gravado (antes o histórico podia mostrar "Concluído"
+      // para um arquivo sem transações).
+      await bulkCreate.mutateAsync({
+        transactions: txs,
+        importedFile: {
+          fileName: fileName || 'fatura_importada.pdf',
+          fileType: fileName?.split('.').pop() || 'pdf',
+          bank: selectedAccount?.name ?? '',
+          totalAmount,
+          referenceMonth: parseInt(refMonth) + 1,
+          referenceYear: parseInt(refYear),
+        },
       });
-      importedFileId = fileResponse.id;
-
-      // 2. Transações
-      await bulkCreate.mutateAsync({ transactions: txs, importedFileId });
       const count = txs.length;
       toast.success(`${count} ${count === 1 ? 'transação importada' : 'transações importadas'} com sucesso!`);
       setSavedCount(count);
       setSaved(true);
     } catch (err) {
-      // Sem as transações, o histórico não pode mostrar "Concluído" para este arquivo.
-      if (importedFileId) await deleteFile.mutateAsync(importedFileId).catch(() => undefined);
       const planLimit = describePlanLimit(err);
       if (planLimit) {
         toast.error(planLimit.title, { description: planLimit.description });

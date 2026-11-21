@@ -82,6 +82,7 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     exclusionReason: tx.exclusionReason ?? null,
     isTransfer: Boolean(tx.transferGroupId),
     isGoalContribution: Boolean(tx.goalContributionId),
+    isInvestmentMovement: tx.exclusionReason === 'investment',
     installment: tx.installmentNumber && tx.installmentsTotal ? `${tx.installmentNumber}/${tx.installmentsTotal}` : null,
     needsReview: needsReview(tx),
   };

@@ -459,8 +459,10 @@ export default function Transactions() {
   };
 
   // Só um lançamento simples volta só com os campos: transferência, aporte em meta ou em investimento e
-  // lançamento do banco têm vínculos (outra ponta, meta, posição) que o "Desfazer" não recria.
-  const canRestore = (tx: DisplayTransaction) => !tx.connected && !tx.isTransfer && !tx.isGoalContribution && !tx.isInvestmentMovement;
+  // lançamento do banco têm vínculos (outra ponta, meta, posição) que o "Desfazer" não recria, e o que está
+  // fora dos totais (ex.: ajuste de saldo) voltaria contando neles.
+  const canRestore = (tx: DisplayTransaction) =>
+    !tx.connected && !tx.isTransfer && !tx.isGoalContribution && !tx.isInvestmentMovement && !tx.excludedFromTotals;
 
   const handleDelete = async (id: string) => {
     const tx = filtered.find(item => item.id === id);

@@ -57,6 +57,7 @@ const create = vi.fn();
 const rows = [
   { id: "t1", description: "Supermercado", amount: 250.5, type: "expense" as const, categoryId: "cat-a", subCategoryId: "sub-a", category: "Alimentação", subCategory: "Mercado", accountId: "acc-1", transactionDate: "2026-11-01", status: "confirmed" as const },
   { id: "tr1", description: "Entre minhas contas", amount: 400, type: "expense" as const, category: undefined, transactionDate: "2026-11-02", status: "confirmed" as const, excludedFromTotals: true, transferGroupId: "g1" },
+  { id: "aj1", description: "Ajuste de saldo", amount: 5000, type: "income" as const, category: undefined, transactionDate: "2026-11-04", status: "confirmed" as const, excludedFromTotals: true, exclusionReason: "balance_adjustment" as const },
   { id: "bk1", description: "Do banco", amount: 9, type: "expense" as const, category: "Alimentação", subCategory: null, transactionDate: "2026-11-03", status: "confirmed" as const, source: "open_finance" as const },
 ];
 
@@ -132,6 +133,17 @@ describe("Transactions — desfazer exclusão", () => {
     await deleteRow("Entre minhas contas");
 
     await waitFor(() => expect(del).toHaveBeenCalledWith("tr1"));
+    const call = toastMock.mock.calls.find(([arg]) => arg.title === "Transação excluída com sucesso!");
+    expect(call?.[0].action).toBeUndefined();
+  });
+
+  // Restaurar criaria a transação contando nos totais: o que estava fora deles (ajuste de saldo, "fora dos totais") ficaria diferente.
+  it("lançamento fora dos totais não oferece 'Desfazer'", async () => {
+    renderPage();
+
+    await deleteRow("Ajuste de saldo");
+
+    await waitFor(() => expect(del).toHaveBeenCalledWith("aj1"));
     const call = toastMock.mock.calls.find(([arg]) => arg.title === "Transação excluída com sucesso!");
     expect(call?.[0].action).toBeUndefined();
   });

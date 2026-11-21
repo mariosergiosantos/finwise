@@ -416,7 +416,8 @@ describe("PlanTab — assinatura cancelada", () => {
   });
 
   it("reativar chama a API", async () => {
-    const reactivate = mutationMock();
+    // O componente encadeia `.catch` no retorno, então o mock precisa devolver uma Promise como a real.
+    const reactivate = mutationMock({ mutateAsync: vi.fn().mockResolvedValue({}) } as any);
     vi.mocked(useReactivateSubscription).mockReturnValue(reactivate);
     renderPlanTab(canceledUser);
 

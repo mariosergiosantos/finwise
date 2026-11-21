@@ -45,7 +45,7 @@ import {
   type TransactionTypeFilter,
 } from "@/lib/transaction-filters";
 import { useSearchParams } from "react-router-dom";
-import { useExportTransactions, useTransactions, useTransactionsSummary, type TransactionMonthView, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview, EXCLUSION_REASON_LABEL } from "@/hooks/useTransactions";
+import { useExportTransactions, useCreateTransaction, useTransactions, useTransactionsSummary, type TransactionMonthView, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview, EXCLUSION_REASON_LABEL } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { TransferSuggestionsDialog } from "@/components/transactions/TransferSuggestionsDialog";
 import { useTransferSuggestions } from "@/hooks/useTransferSuggestions";
@@ -290,6 +290,8 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
 export default function Transactions() {
   const formatCurrency = useFormatCurrency();
   const deleteTx = useDeleteTransaction();
+  const createTx = useCreateTransaction();
+  const showPlanLimit = usePlanLimitToast();
   const { toast } = useToast();
   // Os filtros e o período vivem na URL (ver lib/transaction-filters): links de outras telas abrem
   // a lista já filtrada, e a visão pode ser compartilhada ou favoritada.
@@ -446,13 +448,44 @@ export default function Transactions() {
     }
   };
 
+  // Lança de novo uma transação excluída (com outro id): descrição, valor, tipo, categoria, data, conta e status.
+  const restore = async (tx: DisplayTransaction) => {
+    try {
+      await createTx.mutateAsync({
+        description: tx.description,
+        amount: tx.amount,
+        type: tx.type,
+        categoryId: tx.categoryId,
+        subCategoryId: tx.subCategoryId,
+        transactionDate: tx.date,
+        accountId: tx.accountId ?? null,
+        status: tx.status,
+      } as never);
+      toast({ title: "Transação restaurada" });
+    } catch (error) {
+      // O limite do plano pode ter sido ocupado por outro lançamento enquanto isso.
+      if (!showPlanLimit(error)) toast({ title: "Não foi possível restaurar", description: "Lance a transação de novo.", variant: "destructive" });
+    }
+  };
+
+  // Só um lançamento simples volta só com os campos: transferência, aporte em meta ou em investimento e
+  // lançamento do banco têm vínculos (outra ponta, meta, posição) que o "Desfazer" não recria, e o que está
+  // fora dos totais (ex.: ajuste de saldo) voltaria contando neles.
+  const canRestore = (tx: DisplayTransaction) =>
+    !tx.connected && !tx.isTransfer && !tx.isGoalContribution && !tx.isInvestmentMovement && !tx.excludedFromTotals;
+
   const handleDelete = async (id: string) => {
+    const tx = filtered.find(item => item.id === id);
     try {
       await deleteTx.mutateAsync(id);
-      toast({ title: "Transação excluída com sucesso!" });
     } catch {
       toast({ title: "Erro ao excluir transação", variant: "destructive" });
+      return;
     }
+    toast({
+      title: "Transação excluída com sucesso!",
+      ...(tx && canRestore(tx) ? { action: { label: "Desfazer", onClick: () => { void restore(tx); } } } : {}),
+    });
   };
 
   return (

@@ -44,6 +44,8 @@ describe('InternalUserDataService.export', () => {
     expect(data.financings).toEqual([{ id: 'fin1' }]);
     expect(data.transactions).toEqual([{ id: 't1' }]);
     expect(data.goals[0].contributions).toHaveLength(1);
+    // Os movimentos (aportes, resgates, rendimentos) saem dentro de cada investimento.
+    expect(p.investment.findMany).toHaveBeenCalledWith({ where: { userId: 'user-1' }, include: { movements: true } });
     expect((prisma as any).userIncomePlan.findUnique).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
     for (const table of ['account', 'institution', 'category', 'transaction', 'recurringTransaction', 'budget', 'goal', 'importedFile', 'categorizationRule', 'userCategoryVisibility', 'creditCardBill', 'openFinanceConnection', 'investment', 'financing', 'transferSuggestion']) {
       expect(p[table].findMany.mock.calls[0][0].where).toEqual({ userId: 'user-1' });

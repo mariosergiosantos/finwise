@@ -42,7 +42,7 @@ export class InternalUserDataService {
       prisma.creditCardBill.findMany({ where: { userId } }),
       prisma.openFinanceConnection.findMany({ where: { userId } }),
       prisma.userIncomePlan.findUnique({ where: { userId } }),
-      prisma.investment.findMany({ where: { userId } }),
+      prisma.investment.findMany({ where: { userId }, include: { movements: true } }),
       prisma.financing.findMany({ where: { userId } }),
       prisma.transferSuggestion.findMany({ where: { userId } }),
     ]);
@@ -104,7 +104,7 @@ export class InternalUserDataService {
       prisma.categorizationRule.deleteMany({ where: { userId } }),
       prisma.userCategoryVisibility.deleteMany({ where: { userId } }),
       prisma.importedFile.deleteMany({ where: { userId } }),
-      // Posicoes apontam para conta e instituicao: saem antes delas.
+      // Posicoes apontam para conta e instituicao: saem antes delas (os movimentos saem junto, em cascata).
       prisma.investment.deleteMany({ where: { userId } }),
       prisma.financing.deleteMany({ where: { userId } }),
       prisma.openFinanceWebhookEvent.deleteMany({ where: { itemId: { in: itemIds } } }),

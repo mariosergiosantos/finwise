@@ -8,7 +8,7 @@ import {
   useCreateFinancing,
   useUpdateFinancing,
   useDeleteFinancing,
-  usePayFinancingInstallment,
+  useUpdateFinancingBalance,
   useFinancingsSummary,
 } from "@/hooks/useFinancings";
 import { createWrapper } from "@/test/test-utils";
@@ -111,15 +111,18 @@ describe("useDeleteFinancing", () => {
   });
 });
 
-describe("usePayFinancingInstallment", () => {
-  it("calls api.post on the pay endpoint", async () => {
-    vi.mocked(api.post).mockResolvedValue({ paid: true });
+describe("useUpdateFinancingBalance", () => {
+  it("envia o saldo devedor e as parcelas para a rota de saldo", async () => {
+    vi.mocked(api.post).mockResolvedValue({ id: "f1" });
 
-    const { result } = renderHook(() => usePayFinancingInstallment(), { wrapper: createWrapper() });
-    result.current.mutate("f1");
+    const { result } = renderHook(() => useUpdateFinancingBalance(), { wrapper: createWrapper() });
+    result.current.mutate({ id: "f1", outstanding_amount: 28500, installments_paid: 7 });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/financings/f1/pay", {});
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/financings/f1/balance", {
+      outstanding_amount: 28500,
+      installments_paid: 7,
+    });
   });
 });
 
@@ -201,17 +204,17 @@ describe("invalidação do resumo (financings-summary) após mutações", () => 
     await waitFor(() => expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThan(callsBeforeMutation));
   });
 
-  it("usePayFinancingInstallment invalida e refaz a busca do resumo", async () => {
+  it("useUpdateFinancingBalance invalida e refaz a busca do resumo", async () => {
     vi.mocked(api.get).mockResolvedValue({ totalDebt: 0, monthlyPayment: 0 });
-    vi.mocked(api.post).mockResolvedValue({ paid: true });
+    vi.mocked(api.post).mockResolvedValue({ id: "f1" });
 
     const wrapper = createWrapper();
     const summary = renderHook(() => useFinancingsSummary(), { wrapper });
     await waitFor(() => expect(summary.result.current.isSuccess).toBe(true));
     const callsBeforeMutation = vi.mocked(api.get).mock.calls.length;
 
-    const pay = renderHook(() => usePayFinancingInstallment(), { wrapper });
-    pay.result.current.mutate("f1");
+    const pay = renderHook(() => useUpdateFinancingBalance(), { wrapper });
+    pay.result.current.mutate({ id: "f1", outstanding_amount: 10 });
     await waitFor(() => expect(pay.result.current.isSuccess).toBe(true));
 
     await waitFor(() => expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThan(callsBeforeMutation));

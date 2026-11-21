@@ -352,3 +352,166 @@ describe('Jornada: vínculo com conta e instituição (FKs reais)', () => {
     expect(update.statusCode).toBe(400);
   });
 });
+
+describe('Jornada: aporte, resgate e rendimento de investimento', () => {
+  async function criarPosicao(user: { token: string }, overrides: Record<string, unknown> = {}) {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/investments',
+      headers: authHeader(user.token),
+      payload: { name: 'CDB Banco X', type: 'fixed_income', amount: 1000, current_value: 1500, ...overrides },
+    });
+    expect(res.statusCode).toBe(201);
+    return res.json().id as string;
+  }
+
+  async function criarConta(user: { token: string }, name = 'Conta corrente') {
+    const institutionId = await createInstitution(app, user.token, `Banco ${name}`);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/accounts',
+      headers: authHeader(user.token),
+      payload: { name, type: 'checking', institutionId },
+    });
+    expect(res.statusCode).toBe(201);
+    return res.json().id as string;
+  }
+
+  const movimentar = (user: { token: string }, id: string, payload: Record<string, unknown>) =>
+    app.inject({ method: 'POST', url: `/investments/${id}/movements`, headers: authHeader(user.token), payload });
+
+  it('aporte com conta: sobe a posicao e cria a saida fora dos totais; excluir a ponta desfaz tudo', async () => {
+    const user = await makeProUser();
+    const id = await criarPosicao(user);
+    const accountId = await criarConta(user);
+
+    const aporte = await movimentar(user, id, { kind: 'contribution', amount: 200, account_id: accountId, occurred_at: '2026-11-05' });
+    expect(aporte.statusCode).toBe(201);
+    expect(aporte.json().movement).toMatchObject({ kind: 'contribution', amount: 200 });
+
+    const posicao = (await app.inject({ method: 'GET', url: `/investments/${id}`, headers: authHeader(user.token) })).json();
+    expect(posicao).toMatchObject({ amount: 1200, currentValue: 1700 });
+
+    const ponta = await prisma.transaction.findFirstOrThrow({ where: { userId: user.userId, accountId } });
+    expect(ponta).toMatchObject({ type: 'expense', excludedFromTotals: true, exclusionReason: 'investment', description: 'Aporte em CDB Banco X' });
+    expect(Number(ponta.amount)).toBe(200);
+    expect(ponta.investmentMovementId).toBe(aporte.json().movement.id);
+
+    const lista = (await app.inject({ method: 'GET', url: `/investments/${id}/movements`, headers: authHeader(user.token) })).json();
+    expect(lista.data).toHaveLength(1);
+
+    const exclusao = await app.inject({ method: 'DELETE', url: `/transactions/${ponta.id}`, headers: authHeader(user.token) });
+    expect(exclusao.statusCode).toBe(204);
+
+    expect(await prisma.investmentMovement.count({ where: { investmentId: id } })).toBe(0);
+    expect(await prisma.transaction.count({ where: { userId: user.userId, accountId } })).toBe(0);
+    const depois = (await app.inject({ method: 'GET', url: `/investments/${id}`, headers: authHeader(user.token) })).json();
+    expect(depois).toMatchObject({ amount: 1000, currentValue: 1500 });
+  });
+
+  it('resgate total com conta: zera a posicao, marca resgatada e creditou a conta; desfazer reabre', async () => {
+    const user = await makeProUser();
+    const id = await criarPosicao(user);
+    const accountId = await criarConta(user);
+
+    const resgate = await movimentar(user, id, { kind: 'withdrawal', amount: 1500, account_id: accountId });
+    expect(resgate.statusCode).toBe(201);
+
+    expect((await app.inject({ method: 'GET', url: `/investments/${id}`, headers: authHeader(user.token) })).json()).toMatchObject({
+      amount: 0,
+      currentValue: 0,
+      status: 'redeemed',
+    });
+    expect(await prisma.transaction.findFirstOrThrow({ where: { accountId } })).toMatchObject({ type: 'income', excludedFromTotals: true });
+
+    const desfazer = await app.inject({
+      method: 'DELETE',
+      url: `/investments/${id}/movements/${resgate.json().movement.id}`,
+      headers: authHeader(user.token),
+    });
+    expect(desfazer.statusCode).toBe(204);
+    expect((await app.inject({ method: 'GET', url: `/investments/${id}`, headers: authHeader(user.token) })).json()).toMatchObject({
+      amount: 1000,
+      currentValue: 1500,
+      status: 'active',
+    });
+    expect(await prisma.transaction.count({ where: { accountId } })).toBe(0);
+  });
+
+  it('rendimento e perda ajustam so o valor atual, sem criar transacao', async () => {
+    const user = await makeProUser();
+    const id = await criarPosicao(user);
+
+    expect((await movimentar(user, id, { kind: 'yield', amount: 50.25 })).statusCode).toBe(201);
+    expect((await movimentar(user, id, { kind: 'loss', amount: 10 })).statusCode).toBe(201);
+
+    expect((await app.inject({ method: 'GET', url: `/investments/${id}`, headers: authHeader(user.token) })).json()).toMatchObject({
+      amount: 1000,
+      currentValue: 1540.25,
+    });
+    expect(await prisma.transaction.count({ where: { userId: user.userId } })).toBe(0);
+  });
+
+  it('recusa resgate acima do valor atual e conta de investimento ou de outro usuario (400)', async () => {
+    const user = await makeProUser();
+    const outro = await makeProUser();
+    const id = await criarPosicao(user);
+    const institutionId = await createInstitution(app, user.token, 'Corretora Y');
+    const contaInvest = await createInvestmentAccount(user.token, institutionId);
+    const contaDeOutro = await criarConta(outro, 'Conta alheia');
+
+    expect((await movimentar(user, id, { kind: 'withdrawal', amount: 1500.01 })).statusCode).toBe(400);
+    expect((await movimentar(user, id, { kind: 'contribution', amount: 10, account_id: contaInvest })).statusCode).toBe(400);
+    expect((await movimentar(user, id, { kind: 'contribution', amount: 10, account_id: contaDeOutro })).statusCode).toBe(400);
+    // Rendimento nao move dinheiro: informar conta e erro de validacao.
+    expect((await movimentar(user, id, { kind: 'yield', amount: 10, account_id: contaInvest })).statusCode).toBe(400);
+    expect(await prisma.investmentMovement.count()).toBe(0);
+  });
+
+  it('desfazer um aporte que ja foi resgatado e recusado (409) e nada muda', async () => {
+    const user = await makeProUser();
+    const id = await criarPosicao(user, { amount: 500, current_value: 500 });
+
+    const aporte = await movimentar(user, id, { kind: 'contribution', amount: 500 });
+    await movimentar(user, id, { kind: 'withdrawal', amount: 900 });
+
+    const desfazer = await app.inject({
+      method: 'DELETE',
+      url: `/investments/${id}/movements/${aporte.json().movement.id}`,
+      headers: authHeader(user.token),
+    });
+    expect(desfazer.statusCode).toBe(409);
+    expect(await prisma.investmentMovement.count({ where: { investmentId: id } })).toBe(2);
+  });
+
+  it('posicao conectada ao banco recusa movimento (409) e posicao de outro usuario e 404', async () => {
+    const user = await makeProUser();
+    const outro = await makeProUser();
+    const id = await criarPosicao(user);
+    await prisma.investment.update({ where: { id }, data: { source: 'open_finance' } });
+
+    expect((await movimentar(user, id, { kind: 'yield', amount: 1 })).statusCode).toBe(409);
+
+    await prisma.investment.update({ where: { id }, data: { source: 'manual' } });
+    expect((await movimentar(outro, id, { kind: 'yield', amount: 1 })).statusCode).toBe(404);
+    expect(
+      (await app.inject({ method: 'GET', url: `/investments/${id}/movements`, headers: authHeader(outro.token) })).statusCode,
+    ).toBe(404);
+  });
+
+  it('o aporte entra no Futuro do plano de renda do mes', async () => {
+    const user = await makeProUser();
+    const id = await criarPosicao(user);
+    const accountId = await criarConta(user);
+    const hoje = new Date().toISOString().slice(0, 10);
+
+    await movimentar(user, id, { kind: 'contribution', amount: 300, account_id: accountId, occurred_at: hoje });
+
+    const { findFutureContributions } = await import('../../modules/analytics/future-contributions');
+    const { selfScope } = await import('../../lib/data-scope');
+    const inicio = new Date(`${hoje.slice(0, 7)}-01T00:00:00.000Z`);
+    const fim = new Date(Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth() + 1, 0, 23, 59, 59, 999));
+
+    await expect(findFutureContributions(selfScope(user.userId), inicio, fim)).resolves.toMatchObject({ investmentTransfers: 300 });
+  });
+});

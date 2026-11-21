@@ -385,6 +385,8 @@ model Transaction {
   // Aporte em meta que moveu dinheiro de uma conta: as transacoes geradas apontam para ele.
   // SetNull: excluir a meta nao apaga o movimento de conta que de fato aconteceu.
   goalContributionId String?        @db.Uuid @map("goal_contribution_id")
+  // Aporte ou resgate de investimento que originou esta ponta (ver InvestmentService.addMovement).
+  investmentMovementId String?      @db.Uuid @map("investment_movement_id")
   // Por que a transacao esta fora dos totais (null = nao esta, ou legado sem motivo).
   exclusionReason    ExclusionReason? @map("exclusion_reason")
   // Outra ponta de uma transferencia detectada entre contas proprias. Sem FK: e so referencia.
@@ -408,6 +410,7 @@ model Transaction {
   subCategory  Category?     @relation("TransactionSubCategory", fields: [subCategoryId], references: [id], onDelete: SetNull)
   account      Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
   goalContribution GoalContribution? @relation(fields: [goalContributionId], references: [id], onDelete: SetNull)
+  investmentMovement InvestmentMovement? @relation(fields: [investmentMovementId], references: [id], onDelete: SetNull)
 
   @@index([userId, transactionDate(sort: Desc)])
   @@index([userId, billingDate(sort: Desc)])
@@ -416,6 +419,7 @@ model Transaction {
   @@index([userId, merchantKey])
   @@index([transferGroupId])
   @@index([goalContributionId])
+  @@index([investmentMovementId])
   @@unique([recurringTransactionId, transactionDate])
   @@index([userId, categorySource])
   @@index([userId, accountId])
@@ -646,6 +650,7 @@ model Investment {
   lastSyncedAt     DateTime?        @map("last_synced_at")
   createdAt        DateTime         @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")
+  movements        InvestmentMovement[]
 
   @@index([userId, startDate(sort: Desc)])
   @@index([userId, status])
@@ -653,6 +658,38 @@ model Investment {
   @@index([userId, institutionId])
   @@index([userId, accountId])
   @@map("investments")
+}
+
+// Aporte, resgate, rendimento ou perda de uma posicao. `amount` e sempre positivo; o efeito na posicao
+// fica em `costDelta` (valor aplicado) e `valueDelta` (valor atual), com sinal, para o desfazer ser exato.
+enum InvestmentMovementKind {
+  contribution
+  withdrawal
+  yield
+  loss
+
+  @@map("investment_movement_kind")
+}
+
+model InvestmentMovement {
+  id           String                 @id @default(uuid()) @db.Uuid
+  userId       String                 @db.Uuid @map("user_id")
+  investmentId String                 @db.Uuid @map("investment_id")
+  kind         InvestmentMovementKind
+  amount       Decimal                @db.Decimal(14, 2)
+  costDelta    Decimal                @map("cost_delta") @db.Decimal(14, 2)
+  valueDelta   Decimal                @map("value_delta") @db.Decimal(14, 2)
+  occurredAt   DateTime               @default(dbgenerated("CURRENT_DATE")) @db.Date @map("occurred_at")
+  note         String?
+  createdAt    DateTime               @default(now()) @map("created_at")
+
+  investment   Investment             @relation(fields: [investmentId], references: [id], onDelete: Cascade)
+  // Pontas na conta (so aporte e resgate com conta informada). Excluir o investimento mantem as pontas (SetNull).
+  transactions Transaction[]
+
+  @@index([investmentId, occurredAt(sort: Desc)])
+  @@index([userId])
+  @@map("investment_movements")
 }
 
 model Financing {

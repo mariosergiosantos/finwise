@@ -5,7 +5,7 @@ jest.mock('./financing.service', () => ({
     create: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
-    payInstallment: jest.fn(),
+    updateBalance: jest.fn(),
     summary: jest.fn(),
   },
 }));
@@ -125,29 +125,34 @@ describe('FinancingController', () => {
     expect(reply.status).toHaveBeenCalledWith(404);
   });
 
-  it('should return 404 when paying a missing financing', async () => {
-    serviceMock.payInstallment.mockResolvedValue({ notFound: true } as any);
+  it('atualiza o saldo devedor e devolve o financiamento', async () => {
+    serviceMock.updateBalance.mockResolvedValue({ id: 'fin-1', outstandingAmount: 500 } as any);
     const reply = createReply();
 
-    await FinancingController.payInstallment(
-      { params: { id: validId }, user: { sub: 'user-1' } } as any,
+    await FinancingController.updateBalance(
+      { params: { id: validId }, body: { outstanding_amount: 500 }, user: { sub: 'user-1' } } as any,
       reply as any,
     );
 
-    expect(reply.status).toHaveBeenCalledWith(404);
-    expect(reply.send).toHaveBeenCalledWith({ message: 'Financing not found' });
+    expect(serviceMock.updateBalance).toHaveBeenCalledWith(validId, 'user-1', { outstanding_amount: 500 });
+    expect(reply.send).toHaveBeenCalledWith({ id: 'fin-1', outstandingAmount: 500 });
   });
 
-  it('should return pay result when financing exists', async () => {
-    serviceMock.payInstallment.mockResolvedValue({ id: 'fin-1', status: 'active' } as any);
-    const reply = createReply();
-
-    await FinancingController.payInstallment(
-      { params: { id: validId }, user: { sub: 'user-1' } } as any,
-      reply as any,
-    );
-
-    expect(reply.send).toHaveBeenCalledWith({ id: 'fin-1', status: 'active' });
+  it('responde 404, 409 e 400 conforme o resultado do saldo devedor', async () => {
+    const cases: Array<[unknown, number]> = [
+      [{ notFound: true }, 404],
+      [{ readOnly: true }, 409],
+      [{ invalidInstallments: true }, 400],
+    ];
+    for (const [result, status] of cases) {
+      serviceMock.updateBalance.mockResolvedValue(result as any);
+      const reply = createReply();
+      await FinancingController.updateBalance(
+        { params: { id: validId }, body: { outstanding_amount: 500 }, user: { sub: 'user-1' } } as any,
+        reply as any,
+      );
+      expect(reply.status).toHaveBeenCalledWith(status);
+    }
   });
 
   it('should return 204 when deleting a financing', async () => {

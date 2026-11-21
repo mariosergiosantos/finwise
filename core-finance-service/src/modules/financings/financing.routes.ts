@@ -11,6 +11,7 @@ import { FinancingController } from './financing.controller';
 import {
   financingSchema,
   listFinancingsSchema,
+  updateFinancingBalanceSchema,
   updateFinancingSchema,
 } from './financing.schema';
 
@@ -108,16 +109,17 @@ export async function financingRoutes(app: FastifyInstance) {
   );
 
   typedApp.post(
-    '/:id/pay',
+    '/:id/balance',
     {
       config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
       schema: {
         tags: ['Financings'],
-        summary: 'Registrar pagamento de parcela',
+        summary: 'Atualizar saldo devedor',
         security: [{ bearerAuth: [] }],
         params: idParamSchema,
+        body: updateFinancingBalanceSchema,
       },
     },
-    FinancingController.payInstallment,
+    FinancingController.updateBalance,
   );
 }

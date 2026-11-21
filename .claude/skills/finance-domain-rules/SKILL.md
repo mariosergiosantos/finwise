@@ -58,6 +58,18 @@ core-finance-service; as de patrimônio (`src/modules/investments/` e `financing
   A conta guarda só o caixa; o investido vem das posições (`byAccount`), então não há dupla contagem.
 - Instituição: fonte única no core-finance (`src/modules/institutions/`); investimentos e financiamentos guardam
   `institutionId` (FK) e uma cópia do nome, atualizada na mesma transação do rename.
+- Movimentos de investimento (`investment_movements`, `InvestmentMovementService`): aporte, resgate, rendimento e perda
+  mexem em `amount` (aplicado) e `currentValue` da posição no mesmo `$transaction`; `costDelta`/`valueDelta` com sinal
+  guardam o efeito para desfazer exato. Resgate tira o aplicado na proporção do valor atual (preço médio). Aporte e
+  resgate com conta informada criam UMA ponta na conta comum (saída = aporte, entrada = resgate; `excludedFromTotals`,
+  `exclusionReason: investment`, `investmentMovementId`, `transferGroupId`): a outra metade é a própria posição, então
+  não há ponta na conta de investimento (somaria duas vezes no saldo). Conta de investimento, cartão e conta conectada
+  não servem de origem/destino. O Futuro da Análise lê essas pontas (`future-contributions.ts`). Excluir a ponta
+  (`TransactionService.delete`) ou o movimento desfaz tudo; recusa (409) se a posição ficaria negativa. Posição
+  `open_finance` nunca recebe movimento nem edição de valor.
+- Financiamento: não há "pagar parcela" (o pagamento é uma transação na conta). `POST /financings/:id/balance` só
+  corrige o saldo devedor e as parcelas pagas (saldo 0 quita; maior que 0 reabre). O `source` vai na resposta e o
+  front esconde as ações dos itens do banco.
 - Teste os casos de borda: investimento zerado, financiamento quitado, taxa zero, status terminal.
 
 Enums de referência:

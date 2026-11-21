@@ -187,6 +187,9 @@ export class TransactionController {
     if ('readOnly' in result) {
       return reply.status(409).send({ message: 'Transacao conectada ao banco nao pode ser excluida.' });
     }
+    if ('conflict' in result) {
+      return reply.status(409).send({ message: 'Este lançamento é um aporte ou resgate de investimento. Exclua antes os movimentos posteriores do investimento.' });
+    }
     if ('notFound' in result) {
       return reply.status(404).send({ message: 'Transaction not found' });
     }

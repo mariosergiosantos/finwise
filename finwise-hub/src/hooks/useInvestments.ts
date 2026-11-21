@@ -152,3 +152,81 @@ export function useInvestmentsSummary(options: { enabled?: boolean; filters?: In
     retry: retryUnlessUpgradeRequired,
   });
 }
+
+export type InvestmentMovementKind = "contribution" | "withdrawal" | "yield" | "loss";
+
+export interface InvestmentMovement {
+  id: string;
+  investmentId: string;
+  kind: InvestmentMovementKind;
+  /** Sempre positivo; o efeito na posição vem do `kind`. */
+  amount: number;
+  costDelta: number;
+  valueDelta: number;
+  occurredAt: string;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface CreateInvestmentMovementInput {
+  investmentId: string;
+  kind: InvestmentMovementKind;
+  amount: number;
+  /** AAAA-MM-DD; sem valor vale hoje. */
+  occurred_at?: string;
+  note?: string | null;
+  /** Conta de origem (aporte) ou de destino (resgate); nula/ausente não move dinheiro entre contas. */
+  account_id?: string | null;
+}
+
+/** Histórico de aportes, resgates, rendimentos e perdas de uma posição (sem id, não busca). */
+export function useInvestmentMovements(investmentId: string | null) {
+  const { user } = useAuth();
+
+  return useQuery({
+    queryKey: ["investment-movements", user?.id, investmentId],
+    queryFn: async () => {
+      const response = await api.get<{ data: InvestmentMovement[] }>(`/investments/${investmentId}/movements`);
+      return response.data;
+    },
+    enabled: !!user && !!investmentId,
+  });
+}
+
+/**
+ * Aporte e resgate com conta também criam a ponta no extrato (e mudam o saldo); o aporte entra no
+ * "Futuro" da Análise. Por isso a invalidação vai além do patrimônio.
+ */
+function invalidateMovementQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ["investments"] });
+  queryClient.invalidateQueries({ queryKey: ["investments-summary"] });
+  queryClient.invalidateQueries({ queryKey: ["investment-movements"] });
+  queryClient.invalidateQueries({ queryKey: ["accounts"] });
+  queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
+  queryClient.invalidateQueries({ queryKey: ["transactions"] });
+  queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
+  queryClient.invalidateQueries({ queryKey: ["analytics-overview"] });
+  queryClient.invalidateQueries({ queryKey: ["financial-rule"] });
+}
+
+export function useCreateInvestmentMovement() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ investmentId, ...movement }: CreateInvestmentMovementInput) => {
+      return api.post(`/investments/${investmentId}/movements`, movement);
+    },
+    onSuccess: () => invalidateMovementQueries(queryClient),
+  });
+}
+
+export function useDeleteInvestmentMovement() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ investmentId, movementId }: { investmentId: string; movementId: string }) => {
+      return api.delete(`/investments/${investmentId}/movements/${movementId}`);
+    },
+    onSuccess: () => invalidateMovementQueries(queryClient),
+  });
+}

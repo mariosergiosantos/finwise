@@ -5,6 +5,7 @@ import { idParamSchema } from '../../lib/schemas';
 import {
   financingSchema,
   listFinancingsSchema,
+  updateFinancingBalanceSchema,
   updateFinancingSchema,
 } from './financing.schema';
 import { financingService } from './financing.service';
@@ -84,15 +85,23 @@ export class FinancingController {
     return reply.send(result);
   }
 
-  static async payInstallment(
-    request: FastifyRequest<{ Params: z.infer<typeof idParamSchema> }>,
+  static async updateBalance(
+    request: FastifyRequest<{
+      Params: z.infer<typeof idParamSchema>;
+      Body: z.infer<typeof updateFinancingBalanceSchema>;
+    }>,
     reply: FastifyReply,
   ) {
     const { id } = idParamSchema.parse(request.params);
-    const result = await financingService.payInstallment(id, request.user.sub);
+    const body = updateFinancingBalanceSchema.parse(request.body);
+    const result = await financingService.updateBalance(id, request.user.sub, body);
 
     if ('readOnly' in result) {
       return reply.status(409).send({ message: 'Posicao conectada ao banco: atualizada pela sincronizacao.' });
+    }
+
+    if ('invalidInstallments' in result) {
+      return reply.status(400).send({ message: 'As parcelas pagas nao podem passar do total de parcelas.' });
     }
 
     if ('notFound' in result) {

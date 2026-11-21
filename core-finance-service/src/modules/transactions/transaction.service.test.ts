@@ -21,6 +21,10 @@ jest.mock('../../lib/prisma', () => ({
   },
 }));
 
+jest.mock('../investments/investment-movement.service', () => ({
+  investmentMovementService: { deleteMovement: jest.fn() },
+}));
+
 jest.mock('../../lib/account-ownership', () => ({
   assertAccountsOwnedBy: jest.fn().mockResolvedValue(undefined),
 }));
@@ -77,6 +81,7 @@ jest.mock('../transfer-detection/transfer-detection.service', () => ({
 }));
 
 import { prisma } from '../../lib/prisma';
+import { investmentMovementService } from '../investments/investment-movement.service';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
@@ -96,6 +101,7 @@ const countSimilar = categorizationRuleService.countSimilar as jest.Mock;
 const applyToSimilar = categorizationRuleService.applyToSimilar as jest.Mock;
 
 const unflagPair = transferDetectionService.unflagPair as jest.Mock;
+const deleteInvestmentMovement = investmentMovementService.deleteMovement as jest.Mock;
 const detectForUser = transferDetectionService.detectForUser as jest.Mock;
 
 const CATEGORIES = [
@@ -814,6 +820,40 @@ describe('TransactionService.delete', () => {
     expect(prisma.goalContribution.deleteMany).toHaveBeenCalledWith({ where: { id: 'c1', userId: 'user-1' } });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(prisma.transaction.delete).not.toHaveBeenCalled();
+  });
+
+  it('excluir a ponta de um aporte de investimento desfaz o movimento inteiro (posição e pontas)', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({
+      id: 't1', source: 'manual', transferGroupId: 'g1', investmentMovementId: 'm1',
+    });
+    deleteInvestmentMovement.mockResolvedValue({ ok: true });
+
+    expect(await service.delete('t1', 'user-1')).toEqual({ ok: true });
+
+    expect(deleteInvestmentMovement).toHaveBeenCalledWith('user-1', 'm1');
+    expect(prisma.transaction.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.transaction.delete).not.toHaveBeenCalled();
+  });
+
+  it('excluir a ponta de um movimento que não pode ser desfeito devolve conflict e não apaga nada', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({
+      id: 't1', source: 'manual', transferGroupId: 'g1', investmentMovementId: 'm1',
+    });
+    deleteInvestmentMovement.mockResolvedValue({ conflict: true });
+
+    expect(await service.delete('t1', 'user-1')).toEqual({ conflict: true });
+    expect(prisma.transaction.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('ponta cujo movimento já não existe é apagada como transferência solta', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({
+      id: 't1', source: 'manual', transferGroupId: 'g1', investmentMovementId: 'm1',
+    });
+    deleteInvestmentMovement.mockResolvedValue({ notFound: true });
+    (prisma.transaction.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
+
+    expect(await service.delete('t1', 'user-1')).toEqual({ ok: true });
+    expect(prisma.transaction.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1', transferGroupId: 'g1' } });
   });
 
   it('delete de transação com pairedTransactionId chama unflagPair antes de apagar', async () => {

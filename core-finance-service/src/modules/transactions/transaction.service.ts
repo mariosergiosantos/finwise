@@ -17,6 +17,7 @@ import type { AiTransaction, ExistingCategory } from '../../lib/ai-service.clien
 import { aiServiceClient } from '../../lib/ai-service.client';
 import { categorizationRuleService } from '../categorization/categorization-rule.service';
 import { transactionCategorizer } from '../categorization/transaction-categorizer';
+import { investmentMovementService } from '../investments/investment-movement.service';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import { invoiceMonthWhere, monthRangeFilter } from './invoice-month';
@@ -246,6 +247,7 @@ export class TransactionService {
         installmentsTotal: true,
         transferGroupId: true,
         goalContributionId: true,
+        investmentMovementId: true,
         category: { select: { name: true } },
         subCategory: { select: { name: true } },
         account: { select: { name: true } },
@@ -738,7 +740,7 @@ export class TransactionService {
     return { updated };
   }
 
-  async delete(id: string, userId: string): Promise<{ ok: true } | { notFound: true } | { readOnly: true }> {
+  async delete(id: string, userId: string): Promise<{ ok: true } | { notFound: true } | { readOnly: true } | { conflict: true }> {
     const existing = await prisma.transaction.findFirst({ where: { id, userId } });
     if (!existing) return { notFound: true };
     if (existing.source === 'open_finance') return { readOnly: true };
@@ -752,6 +754,14 @@ export class TransactionService {
         prisma.goalContribution.deleteMany({ where: { id: existing.goalContributionId, userId } }),
       ]);
       return { ok: true };
+    }
+
+    // Ponta de um aporte ou resgate de investimento: excluir desfaz o movimento (a posicao volta ao que era).
+    // Se desfazer deixaria a posicao negativa, nada e apagado; movimento que ja nao existe cai na regra abaixo.
+    if (existing.investmentMovementId) {
+      const result = await investmentMovementService.deleteMovement(userId, existing.investmentMovementId);
+      if ('ok' in result) return { ok: true };
+      if ('conflict' in result) return { conflict: true };
     }
 
     // Excluir uma ponta da transferencia exclui a outra: nunca fica um lado so.

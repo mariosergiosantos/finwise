@@ -366,15 +366,26 @@ export function useDeleteTransaction() {
   });
 }
 
+/** Registro do arquivo no histórico de importações: o servidor cria junto com as transações (tudo ou nada). */
+export interface BulkImportedFile {
+  fileName: string;
+  fileType?: string;
+  bank?: string;
+  totalAmount?: number;
+  referenceMonth?: number;
+  referenceYear?: number;
+}
+
 export function useBulkCreateTransactions() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ transactions, importedFileId }: { transactions: BulkTransactionInput[]; importedFileId?: string }) => {
-      return api.post("/transactions/bulk", { transactions, importedFileId });
+    mutationFn: async ({ transactions, importedFileId, importedFile }: { transactions: BulkTransactionInput[]; importedFileId?: string; importedFile?: BulkImportedFile }) => {
+      return api.post<{ count: number; importedFileId?: string }>("/transactions/bulk", { transactions, importedFileId, importedFile });
     },
     onSuccess: () => {
       invalidateAnalysisViews(queryClient);
+      queryClient.invalidateQueries({ queryKey: ["imported-files"] });
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["plan-usage"] });
@@ -418,26 +429,3 @@ export function useImportedFiles() {
   });
 }
 
-export interface ImportedFileInput {
-  fileName: string;
-  fileType?: string;
-  status: string;
-  transactionsCount: number;
-  bank?: string;
-  totalAmount: number;
-  referenceMonth: number;
-  referenceYear: number;
-}
-
-export function useCreateImportedFile() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (fileData: ImportedFileInput) => {
-      return api.post<{ id: string }>("/imported-files", fileData);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["imported-files"] });
-    },
-  });
-}

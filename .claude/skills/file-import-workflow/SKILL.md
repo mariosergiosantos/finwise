@@ -22,6 +22,9 @@ Upload e parsing precisam ser seguros e resistentes a arquivo malformado.
 ## Regras
 
 - `ImportedFile` reflete o status real (`processing`, `completed`, `failed`).
+- Salvar a revisão no hub é UMA chamada: `POST /transactions/bulk` com `importedFile` (metadados do arquivo) cria o
+  registro e as transações no mesmo `$transaction` e devolve `importedFileId`; lote recusado (cota, validação) ou
+  falha não deixa registro no histórico. `importedFileId` de um arquivo já criado continua aceito (hub antigo).
 - Data de cada lançamento importado = data da compra ou da parcela (ver `finance-domain-rules`).
 - Conciliação de fatura (`src/modules/reconciliation/`) compara o arquivo do banco (xlsx/csv) com a
   fatura e usa o mesmo gate `invoice_parsing`.

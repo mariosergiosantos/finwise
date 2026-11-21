@@ -15,7 +15,6 @@ function renderImportInbox() {
 }
 import {
   useBulkCreateTransactions,
-  useCreateImportedFile,
   useDeleteImportedFile,
   useImportedFiles,
   needsReview,
@@ -75,7 +74,6 @@ const q = (data: unknown, isLoading = false) =>
 
 describe("ImportInbox page — smoke tests", () => {
   const bulkMutateAsync = vi.fn();
-  const createImportedFileMutateAsync = vi.fn();
   const deleteMutate = vi.fn();
   const deleteMutateAsync = vi.fn();
   const resetUpload = vi.fn();
@@ -86,11 +84,6 @@ describe("ImportInbox page — smoke tests", () => {
     vi.mocked(useBulkCreateTransactions).mockReturnValue({
       mutate: vi.fn(),
       mutateAsync: bulkMutateAsync,
-      isPending: false,
-    } as any);
-    vi.mocked(useCreateImportedFile).mockReturnValue({
-      mutate: vi.fn(),
-      mutateAsync: createImportedFileMutateAsync,
       isPending: false,
     } as any);
     vi.mocked(needsReview).mockImplementation(realNeedsReview);
@@ -214,7 +207,6 @@ describe("ImportInbox page — smoke tests", () => {
 
   it("reviews parsed transactions and saves them with the selected account", async () => {
     const user = userEvent.setup();
-    createImportedFileMutateAsync.mockResolvedValue({ id: "import-1" });
     bulkMutateAsync.mockResolvedValue({ created: 2 });
 
     // Fluxo real: a conta é escolhida ANTES da fatura ser processada.
@@ -280,21 +272,19 @@ describe("ImportInbox page — smoke tests", () => {
     const saveButton = await screen.findByRole("button", { name: /Salvar 2/i });
     fireEvent.click(saveButton);
 
-    await waitFor(() => expect(createImportedFileMutateAsync).toHaveBeenCalled());
     await waitFor(() => expect(bulkMutateAsync).toHaveBeenCalled());
 
-    expect(createImportedFileMutateAsync).toHaveBeenCalledWith(
-      expect.objectContaining({
-        fileName: "fatura-maio.csv",
-        status: "completed",
-        transactionsCount: 2,
-        totalAmount: 100.5,
-        bank: "Nubank",
-      }),
-    );
+    // Uma chamada só: o servidor cria o registro do arquivo e as transações juntos (tudo ou nada).
+    expect(bulkMutateAsync).toHaveBeenCalledTimes(1);
+    expect(bulkMutateAsync.mock.calls[0][0]).not.toHaveProperty("importedFileId");
     expect(bulkMutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({
-        importedFileId: "import-1",
+        importedFile: expect.objectContaining({
+          fileName: "fatura-maio.csv",
+          fileType: "csv",
+          totalAmount: 100.5,
+          bank: "Nubank",
+        }),
         transactions: expect.arrayContaining([
           expect.objectContaining({
             description: "Supermercado",
@@ -309,7 +299,6 @@ describe("ImportInbox page — smoke tests", () => {
   });
 
   it("saves transactions without accountId when no account was selected", async () => {
-    createImportedFileMutateAsync.mockResolvedValue({ id: "import-2" });
     bulkMutateAsync.mockResolvedValue({ created: 1 });
     vi.mocked(useInvoiceUpload).mockReturnValue({
       upload: vi.fn(),
@@ -464,7 +453,6 @@ describe("ImportInbox page — smoke tests", () => {
     });
 
     it("ao salvar devolve a sugestão (id, origem e confiança) para o backend decidir se é correção", async () => {
-      createImportedFileMutateAsync.mockResolvedValue({ id: "import-3" });
       bulkMutateAsync.mockResolvedValue({ count: 2 });
       withParsed([doubtful, learned]);
       renderImportInbox();
@@ -486,7 +474,6 @@ describe("ImportInbox page — smoke tests", () => {
     });
 
     it("um 402 do lote vira aviso de limite em português, com o que ainda resta", async () => {
-      createImportedFileMutateAsync.mockResolvedValue({ id: "import-5" });
       bulkMutateAsync.mockRejectedValue(
         new ApiError("Esta operacao adicionaria 1 transacoes", 402, {
           featureKey: "transactions_per_month",
@@ -510,7 +497,6 @@ describe("ImportInbox page — smoke tests", () => {
 
       // Antes: toda linha com "pagamento" na descrição sumia sem aviso (em extrato isso apaga boleto e PIX).
       it("avisa quantas linhas de pagamento ficam de fora e salva sem elas", async () => {
-        createImportedFileMutateAsync.mockResolvedValue({ id: "import-7" });
         bulkMutateAsync.mockResolvedValue({ count: 1 });
         withParsed([confident, payment]);
         renderImportInbox();
@@ -523,7 +509,6 @@ describe("ImportInbox page — smoke tests", () => {
       });
 
       it("deixa incluir as linhas de pagamento", async () => {
-        createImportedFileMutateAsync.mockResolvedValue({ id: "import-8" });
         bulkMutateAsync.mockResolvedValue({ count: 2 });
         withParsed([confident, payment]);
         renderImportInbox();
@@ -545,7 +530,6 @@ describe("ImportInbox page — smoke tests", () => {
 
       // Antes dizia "2 transações salvas" (o total revisado), mesmo tendo salvo 1.
       it("a tela de sucesso conta as transações que de fato foram salvas", async () => {
-        createImportedFileMutateAsync.mockResolvedValue({ id: "import-9" });
         bulkMutateAsync.mockResolvedValue({ count: 1 });
         withParsed([confident, payment]);
         renderImportInbox();
@@ -556,28 +540,17 @@ describe("ImportInbox page — smoke tests", () => {
         expect(screen.getByRole("link", { name: /ver transações/i })).toHaveAttribute("href", "/transactions");
       });
 
-      // Antes o histórico mostrava "Concluído, N itens" para um arquivo cujo lote falhou.
-      it("se o lote falha, desfaz o registro do arquivo no histórico", async () => {
-        createImportedFileMutateAsync.mockResolvedValue({ id: "import-10" });
+      // Antes o histórico mostrava "Concluído, N itens" para um arquivo cujo lote falhou; agora o
+      // servidor grava arquivo e transações juntos, então não há registro a desfazer pelo front.
+      it("se o lote falha, só avisa o erro: não há registro de arquivo a desfazer", async () => {
         bulkMutateAsync.mockRejectedValue(new Error("falhou"));
         withParsed([confident]);
         renderImportInbox();
 
         fireEvent.click(await screen.findByRole("button", { name: /Salvar 1/i }));
 
-        await waitFor(() => expect(deleteMutateAsync).toHaveBeenCalledWith("import-10"));
-        expect(toast.error).toHaveBeenCalledWith("Erro ao salvar transações", { description: "falhou" });
-      });
-
-      it("se o lote falha por limite do plano, também desfaz o registro", async () => {
-        createImportedFileMutateAsync.mockResolvedValue({ id: "import-11" });
-        bulkMutateAsync.mockRejectedValue(new ApiError("x", 402, { featureKey: "transactions_per_month", limit: 50, remaining: 0 }));
-        withParsed([confident]);
-        renderImportInbox();
-
-        fireEvent.click(await screen.findByRole("button", { name: /Salvar 1/i }));
-
-        await waitFor(() => expect(deleteMutateAsync).toHaveBeenCalledWith("import-11"));
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Erro ao salvar transações", { description: "falhou" }));
+        expect(deleteMutateAsync).not.toHaveBeenCalled();
       });
     });
 
@@ -600,7 +573,6 @@ describe("ImportInbox page — smoke tests", () => {
       // Antes: ao trocar a categoria a subcategoria era limpa, mas o salvar voltava a usar a da IA,
       // que pertence à categoria antiga: a linha era gravada em Transporte > Supermercado.
       it("não grava a subcategoria antiga da IA numa categoria nova: pede para escolher", async () => {
-        createImportedFileMutateAsync.mockResolvedValue({ id: "import-12" });
         withParsed([confident]);
         renderImportInbox();
 
@@ -614,7 +586,6 @@ describe("ImportInbox page — smoke tests", () => {
       });
 
       it("com a subcategoria nova escolhida, grava a categoria e a subcategoria novas", async () => {
-        createImportedFileMutateAsync.mockResolvedValue({ id: "import-13" });
         bulkMutateAsync.mockResolvedValue({ count: 1 });
         withParsed([confident]);
         renderImportInbox();
@@ -638,7 +609,6 @@ describe("ImportInbox page — smoke tests", () => {
     });
 
     it("sem origem não envia campos de sugestão", async () => {
-      createImportedFileMutateAsync.mockResolvedValue({ id: "import-4" });
       bulkMutateAsync.mockResolvedValue({ count: 1 });
       withParsed([{ ...confident, categorySource: null }]);
       renderImportInbox();
@@ -660,7 +630,6 @@ describe("ImportInbox page — consentimento de IA", () => {
     vi.mocked(useImportedFiles).mockReturnValue(q([]));
     vi.mocked(useDeleteImportedFile).mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
     vi.mocked(useBulkCreateTransactions).mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
-    vi.mocked(useCreateImportedFile).mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
     vi.mocked(useInvoiceUpload).mockReturnValue({ upload: vi.fn(), isUploading: false, parsedTransactions: [], fileName: null, error: null, reset: vi.fn() });
     vi.mocked(useReconciliationPreview).mockReturnValue({ mutate: vi.fn(), reset: vi.fn(), data: undefined, error: null, isPending: false } as any);
     vi.mocked(useApplyReconciliation).mockReturnValue({ mutate: vi.fn(), reset: vi.fn(), data: undefined, error: null, isPending: false } as any);
@@ -687,7 +656,6 @@ describe("ImportInbox page — consentimento de IA", () => {
 
 
 describe("ImportInbox page — revisão editável e duplicatas", () => {
-  const createFile = vi.fn();
   const bulk = vi.fn();
   const checkDuplicates = vi.fn();
   const base = {
@@ -702,14 +670,12 @@ describe("ImportInbox page — revisão editável e duplicatas", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    createFile.mockResolvedValue({ id: "import-20" });
     bulk.mockResolvedValue({ count: 2 });
     checkDuplicates.mockResolvedValue({ duplicates: [false, false] });
     vi.mocked(useAuth).mockReturnValue({ user: null } as any);
     vi.mocked(useImportedFiles).mockReturnValue(q([]));
     vi.mocked(useDeleteImportedFile).mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false } as any);
     vi.mocked(useBulkCreateTransactions).mockReturnValue({ mutate: vi.fn(), mutateAsync: bulk, isPending: false } as any);
-    vi.mocked(useCreateImportedFile).mockReturnValue({ mutate: vi.fn(), mutateAsync: createFile, isPending: false } as any);
     vi.mocked(useInvoiceUpload).mockReturnValue({ upload: vi.fn(), isUploading: false, parsedTransactions: rows, fileName: "f.csv", error: null, reset: vi.fn() });
     vi.mocked(useReconciliationPreview).mockReturnValue({ mutate: vi.fn(), reset: vi.fn(), data: undefined, error: null, isPending: false } as any);
     vi.mocked(useApplyReconciliation).mockReturnValue({ mutate: vi.fn(), reset: vi.fn(), data: undefined, error: null, isPending: false } as any);

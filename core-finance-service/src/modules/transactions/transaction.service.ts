@@ -22,7 +22,7 @@ import { transferDetectionService } from '../transfer-detection/transfer-detecti
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import { invoiceMonthWhere, monthRangeFilter } from './invoice-month';
 import type { ExportableTransaction } from './transaction-csv';
-import type { listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
+import type { bulkImportedFileSchema, listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
 
 const ANALYTICS_TRANSACTION_LIMIT = 500;
 
@@ -88,6 +88,8 @@ export type ValidationErrorResult = {
 
 export type BulkResult = {
   count: number;
+  /** So quando o lote veio com `importedFile`: o registro criado junto, no mesmo `$transaction`. */
+  importedFileId?: string;
 };
 
 export type UploadResult = {
@@ -471,6 +473,7 @@ export class TransactionService {
     userId: string,
     transactions: Array<z.infer<typeof import('./transaction.schema').bulkTransactionSchema>['transactions'][number]>,
     importedFileId?: string | null,
+    importedFile?: z.infer<typeof bulkImportedFileSchema>,
   ): Promise<BulkResult | LimitReachedResult | ValidationErrorResult> {
     const transactionLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
     if (transactionLimit !== undefined && transactionLimit !== null) {
@@ -586,6 +589,20 @@ export class TransactionService {
         type: row.type as string,
       })),
     );
+
+    if (importedFile) {
+      // Arquivo e transacoes no mesmo $transaction: se as transacoes falharem, o historico nao
+      // fica com um "Concluido" sem nada salvo (antes o front criava o arquivo e depois desfazia).
+      const saved = await prisma.$transaction(async (tx) => {
+        const file = await tx.importedFile.create({
+          data: { userId, ...importedFile, totalAmount: importedFile.totalAmount ?? 0, transactionsCount: validRows.length, status: 'completed' },
+        });
+        const created = await tx.transaction.createMany({ data: validRows.map((row) => ({ ...row, importedFileId: file.id })) });
+        return { count: created.count, importedFileId: file.id };
+      });
+      await this.learnFromCorrections(userId, corrections);
+      return saved;
+    }
 
     const data = await prisma.transaction.createMany({ data: validRows });
     await this.learnFromCorrections(userId, corrections);

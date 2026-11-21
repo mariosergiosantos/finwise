@@ -648,6 +648,52 @@ describe('TransactionService.bulk', () => {
     expect(result).toEqual({ count: 1 });
   });
 
+  describe('com o registro do arquivo (importedFile): tudo ou nada', () => {
+    const importedFile = { fileName: 'fatura.pdf', fileType: 'pdf', bank: 'Conta', totalAmount: 20, referenceMonth: 5, referenceYear: 2026 };
+    const txClient = { importedFile: { create: jest.fn() }, transaction: { createMany: jest.fn() } };
+
+    beforeEach(() => {
+      getFeatureLimit.mockResolvedValue(null);
+      txClient.importedFile.create.mockResolvedValue({ id: 'file-new' });
+      txClient.transaction.createMany.mockResolvedValue({ count: 2 });
+      (prisma.$transaction as jest.Mock).mockImplementation(async (fn: (client: typeof txClient) => unknown) => fn(txClient));
+    });
+
+    it('cria o arquivo e as transações no mesmo $transaction e devolve o id do arquivo', async () => {
+      const result = await service.bulk('user-1', [tx, tx] as any, undefined, importedFile);
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(txClient.importedFile.create.mock.calls[0][0].data).toMatchObject({
+        userId: 'user-1', fileName: 'fatura.pdf', fileType: 'pdf', bank: 'Conta', transactionsCount: 2,
+        referenceMonth: 5, referenceYear: 2026, status: 'completed',
+      });
+      const rows = txClient.transaction.createMany.mock.calls[0][0].data;
+      expect(rows.map((row: any) => row.importedFileId)).toEqual(['file-new', 'file-new']);
+      expect(prisma.importedFile.create).not.toHaveBeenCalled();
+      expect(prisma.transaction.createMany).not.toHaveBeenCalled();
+      expect(result).toEqual({ count: 2, importedFileId: 'file-new' });
+    });
+
+    it('se gravar as transações falhar, o erro sobe e nada fica no histórico (a transação desfaz o arquivo)', async () => {
+      txClient.transaction.createMany.mockRejectedValue(new Error('boom'));
+
+      await expect(service.bulk('user-1', [tx, tx] as any, undefined, importedFile)).rejects.toThrow('boom');
+      expect(prisma.importedFile.create).not.toHaveBeenCalled();
+    });
+
+    it('lote recusado (cota ou validação) não cria o arquivo', async () => {
+      getFeatureLimit.mockResolvedValue(1);
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(1);
+      expect(await service.bulk('user-1', [tx] as any, undefined, importedFile)).toMatchObject({ limitReached: true });
+
+      getFeatureLimit.mockResolvedValue(null);
+      const invalid = { ...tx, categoryId: undefined, subCategoryId: undefined, category: undefined, subCategory: undefined };
+      expect(await service.bulk('user-1', [invalid] as any, undefined, importedFile)).toMatchObject({ validationError: true });
+
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
   it('checa orçamento estourado do lote antes de persistir', async () => {
     getFeatureLimit.mockResolvedValue(null);
     (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 1 });

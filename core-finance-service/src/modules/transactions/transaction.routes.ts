@@ -6,7 +6,7 @@ import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { checkFeature } from '../../middlewares/check-feature';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { TransactionController } from './transaction.controller';
-import { bulkTransactionSchema, importDuplicatesSchema, listTransactionsSchema, statsQuerySchema, transactionSchema, transferSchema, updateTransactionSchema } from './transaction.schema';
+import { batchTransactionsSchema, bulkTransactionSchema, importDuplicatesSchema, listTransactionsSchema, statsQuerySchema, transactionSchema, transferSchema, updateTransactionSchema } from './transaction.schema';
 
 export async function transactionRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
@@ -108,6 +108,16 @@ export async function transactionRoutes(app: FastifyInstance) {
       body: bulkTransactionSchema,
     },
   }, TransactionController.bulk);
+
+  typedApp.post('/batch', {
+    schema: {
+      tags: ['Transactions'],
+      summary: 'Excluir ou recategorizar varias transacoes de uma vez',
+      description: 'Ate 100 ids. Cada item segue a regra da acao individual; o que nao puder ser feito (lancamento do banco, ponta de transferencia, movimento de investimento) vem em `skipped` com o motivo e o resto segue.',
+      security: [{ bearerAuth: [] }],
+      body: batchTransactionsSchema,
+    },
+  }, TransactionController.batch);
 
   typedApp.post('/transfers', {
     schema: {

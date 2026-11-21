@@ -394,6 +394,41 @@ export function useBulkCreateTransactions() {
   });
 }
 
+export type BatchTransactionsInput =
+  | { action: 'delete'; ids: string[] }
+  | { action: 'categorize'; ids: string[]; categoryId: string; subCategoryId: string };
+
+export type BatchSkipReason = 'notFound' | 'readOnly' | 'conflict' | 'transferLocked';
+
+export interface BatchTransactionsResult {
+  done: number;
+  /** O que não pôde ser feito, com o motivo: o resto do lote segue. */
+  skipped: Array<{ id: string; reason: BatchSkipReason }>;
+}
+
+/** Exclui ou recategoriza várias transações de uma vez (até 100). */
+export function useBatchTransactions() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: BatchTransactionsInput) => api.post<BatchTransactionsResult>("/transactions/batch", input),
+    onSuccess: () => {
+      invalidateAnalysisViews(queryClient);
+      queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["plan-usage"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      // Excluir pode desfazer transferência, aporte em meta ou movimento de investimento.
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["investments"] });
+      queryClient.invalidateQueries({ queryKey: ["investments-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["investment-movements"] });
+      queryClient.invalidateQueries({ queryKey: ["transfer-suggestions"] });
+    },
+  });
+}
+
 export function useDeleteImportedFile() {
   const queryClient = useQueryClient();
 

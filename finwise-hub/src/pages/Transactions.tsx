@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/data/EmptyState";
 import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -54,6 +55,7 @@ import { RecurringDialog } from "@/components/transactions/RecurringDialog";
 import { TransactionRowActions } from "@/components/transactions/TransactionRowActions";
 import { TransactionsLimitHint } from "@/components/settings/PlanUsageMeter";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
+import { TransactionBatchBar } from "@/components/transactions/TransactionBatchBar";
 import type { DisplayTransaction } from "@/components/transactions/display-transaction";
 import { accountOptionLabel, useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
@@ -371,6 +373,14 @@ export default function Transactions() {
   }, [dbTransactions]);
 
   const filtered = allTransactions;
+  // Seleção para as ações em lote (só na tabela). Vale para o que está na tela: mudar página, filtro,
+  // período ou visão a descarta. Linhas de outro membro da família são só de leitura e não entram.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  useEffect(() => { setSelectedIds([]); }, [page, limit, urlParamsKey, monthViewChoice]);
+  const selectableIds = filtered.filter(tx => !isReadOnly(tx.userId)).map(tx => tx.id);
+  const allSelected = selectableIds.length > 0 && selectableIds.every(id => selectedIds.includes(id));
+  const toggleOne = (id: string, checked: boolean) =>
+    setSelectedIds(current => (checked ? [...current, id] : current.filter(selected => selected !== id)));
 
   const summary = useMemo(() => {
     if (summaryResponse) return summaryResponse;
@@ -642,6 +652,8 @@ export default function Transactions() {
           </CardContent>
         </Card>
 
+        <TransactionBatchBar ids={selectedIds} onClear={() => setSelectedIds([])} />
+
         <Card className={isPlaceholderData ? 'opacity-60 transition-opacity' : undefined} aria-busy={isPlaceholderData || undefined}>
           <CardContent className="p-0">
             {isMobile ? (
@@ -671,6 +683,15 @@ export default function Transactions() {
                 <table className="w-full">
                   <thead>
                     <tr className="border-b">
+                      <th className="w-10 px-4 py-3 text-left">
+                        {selectableIds.length > 0 && (
+                          <Checkbox
+                            aria-label="Selecionar todas desta página"
+                            checked={allSelected ? true : selectedIds.length > 0 ? 'indeterminate' : false}
+                            onCheckedChange={checked => setSelectedIds(checked === true ? selectableIds : [])}
+                          />
+                        )}
+                      </th>
                       {['Data', 'Descrição', 'Categoria', 'Conta', 'Valor', ''].map(h => (
                         <th key={h || 'acoes'} className={`text-xs font-medium text-muted-foreground px-4 py-3 ${h === 'Valor' ? 'text-right' : 'text-left'}`}>{h}</th>
                       ))}
@@ -680,15 +701,15 @@ export default function Transactions() {
                     {loading ? (
                       Array.from({ length: 6 }).map((_, i) => (
                         <tr key={i} className="border-b">
-                          {Array.from({ length: 6 }).map((_, j) => (
+                          {Array.from({ length: 7 }).map((_, j) => (
                             <td key={j} className="px-4 py-3"><Skeleton className="h-4 w-full" /></td>
                           ))}
                         </tr>
                       ))
                     ) : listError ? (
-                      <tr><td colSpan={6}><QueryErrorState title="Não foi possível carregar as transações" onRetry={() => refetchList()} /></td></tr>
+                      <tr><td colSpan={7}><QueryErrorState title="Não foi possível carregar as transações" onRetry={() => refetchList()} /></td></tr>
                     ) : filtered.length === 0 ? (
-                      <tr><td colSpan={6}><EmptyState title="Nenhuma transação encontrada" description="Ajuste os filtros ou cadastre uma nova transação." /></td></tr>
+                      <tr><td colSpan={7}><EmptyState title="Nenhuma transação encontrada" description="Ajuste os filtros ou cadastre uma nova transação." /></td></tr>
                     ) : (
                       filtered.map(tx => (
                         <tr
@@ -696,6 +717,15 @@ export default function Transactions() {
                           className={`border-b last:border-0 hover:bg-muted/50 transition-colors group ${isReadOnly(tx.userId) || tx.isTransfer ? '' : 'cursor-pointer'}`}
                           onClick={() => { if (!isReadOnly(tx.userId) && !tx.isTransfer) setSelectedTx(tx); }}
                         >
+                          <td className="w-10 px-4 py-3" onClick={e => e.stopPropagation()}>
+                            {!isReadOnly(tx.userId) && (
+                              <Checkbox
+                                aria-label={`Selecionar ${tx.description}`}
+                                checked={selectedIds.includes(tx.id)}
+                                onCheckedChange={checked => toggleOne(tx.id, checked === true)}
+                              />
+                            )}
+                          </td>
                           <td className="num whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{formatDate(tx.date)}</td>
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">

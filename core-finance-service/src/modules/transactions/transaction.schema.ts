@@ -57,6 +57,18 @@ export const bulkTransactionSchema = z.object({
   importedFile: bulkImportedFileSchema.optional().describe('Registro do arquivo no historico: criado JUNTO com as transacoes, tudo ou nada (a contagem e calculada aqui)'),
 });
 
+const batchIdsSchema = z.array(z.string().uuid()).min(1).max(100).describe('Transacoes selecionadas (ate 100)');
+
+export const batchTransactionsSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('delete'), ids: batchIdsSchema }),
+  z.object({
+    action: z.literal('categorize'),
+    ids: batchIdsSchema,
+    categoryId: z.string().uuid(),
+    subCategoryId: z.string().uuid(),
+  }),
+]);
+
 export const importDuplicatesSchema = z.object({
   accountId: z.string().uuid().nullable().optional().describe('Conta do arquivo; sem ela, compara so com o que nao tem conta'),
   items: z

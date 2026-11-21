@@ -31,8 +31,9 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import { Plus, Trash2, Building2, Pencil, Search, X } from "lucide-react";
+import { Plus, Trash2, Building2, Pencil, Search, X, ArrowLeftRight } from "lucide-react";
 import { useEffect, useState } from "react";
+import { InvestmentMovementsDialog } from "@/components/investments/InvestmentMovementsDialog";
 import { InvestmentAccountSelect } from "@/components/accounts/InvestmentAccountSelect";
 import { investmentAccountLabel } from "@/components/accounts/investment-account-label";
 import { useAuth } from "@/hooks/useAuth";
@@ -126,6 +127,9 @@ export default function Investments() {
   const [editingConnected, setEditingConnected] = useState(false);
 
   const [showNew, setShowNew] = useState(false);
+  // Posição aberta no diálogo de movimentos. Guarda só o id: depois de cada movimento a lista recarrega e o diálogo
+  // precisa do valor atual novo, não de uma cópia velha.
+  const [movementsTargetId, setMovementsTargetId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     name: '',
     type: 'fixed_income' as const,
@@ -146,6 +150,7 @@ export default function Investments() {
   const loading = isLoading || summaryLoading;
 
   const investments = investmentsResponse?.data;
+  const movementsInvestment = investments?.find((inv) => inv.id === movementsTargetId) ?? null;
   const meta = investmentsResponse?.meta;
 
   const resetForm = () => {
@@ -467,6 +472,18 @@ export default function Investments() {
                             </div>
                           </div>
                           {!isReadOnly(inv.userId) && <div className="flex items-center gap-1">
+                            {inv.source !== 'open_finance' && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8 text-muted-foreground hover:text-primary"
+                                aria-label={`Movimentar ${inv.name}`}
+                                title="Aporte, resgate e atualização de valor"
+                                onClick={() => setMovementsTargetId(inv.id)}
+                              >
+                                <ArrowLeftRight className="h-4 w-4" />
+                              </Button>
+                            )}
                             <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-primary" onClick={() => handleEdit(inv)}>
                               <Pencil className="h-4 w-4" />
                             </Button>
@@ -708,6 +725,9 @@ export default function Investments() {
               </div>
             )}
       </FormDialog>
+      {movementsInvestment && (
+        <InvestmentMovementsDialog investment={movementsInvestment} onClose={() => setMovementsTargetId(null)} />
+      )}
     </AppLayout>
   );
 }

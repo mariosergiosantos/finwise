@@ -42,7 +42,7 @@ test('investimentos e resumo', async ({ novaSessao }) => {
   expect(resumo).toMatchObject({ totalInvested: 1500, count: 2 });
 });
 
-test('financiamento com parcela paga', async ({ novaSessao }) => {
+test('financiamento com saldo devedor atualizado', async ({ novaSessao }) => {
   const s = await novaSessao();
   await ativarTrialPro(s);
 
@@ -57,7 +57,7 @@ test('financiamento com parcela paga', async ({ novaSessao }) => {
     }),
     201,
   );
-  await esperarStatus(await api.post(s, `/financings/${financiamento.id}/pay`), 200);
+  await esperarStatus(await api.post(s, `/financings/${financiamento.id}/balance`, { outstanding_amount: 29000, installments_paid: 1 }), 200);
 
   const resumo = await lerJson<Record<string, number>>(await api.get(s, '/financings/summary'), 200);
   expect(resumo).toMatchObject({ totalDebt: 29000, totalInstallmentsRemaining: 29, count: 1 });

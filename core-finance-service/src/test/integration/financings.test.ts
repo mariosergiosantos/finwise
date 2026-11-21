@@ -124,88 +124,107 @@ describe('Jornada: CRUD de financiamento', () => {
   });
 });
 
-describe('Jornada: pagamento de parcela', () => {
-  it('paga parcela, reduz saldo devedor e incrementa parcelas pagas', async () => {
+describe('Jornada: atualizar saldo devedor', () => {
+  async function criar(user: { token: string }, overrides: Record<string, unknown> = {}) {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/financings',
+      headers: authHeader(user.token),
+      payload: financingPayload({ total_amount: 10000, outstanding_amount: 10000, monthly_payment: 1000, installments_total: 10, ...overrides }),
+    });
+    return created.json().id as string;
+  }
+
+  it('atualiza o saldo devedor e as parcelas pagas', async () => {
     const user = await makeProUser();
-    const created = await app.inject({
-      method: 'POST',
-      url: '/financings',
-      headers: authHeader(user.token),
-      payload: financingPayload({
-        total_amount: 10000,
-        outstanding_amount: 10000,
-        monthly_payment: 1000,
-        installments_total: 10,
-      }),
-    });
-    const id = created.json().id;
-
-    const paid = await app.inject({
-      method: 'POST',
-      url: `/financings/${id}/pay`,
-      headers: authHeader(user.token),
-    });
-    expect(paid.statusCode).toBe(200);
-    expect(paid.json()).toMatchObject({
-      installmentsPaid: 1,
-      outstandingAmount: 9000,
-      status: 'active',
-    });
-  });
-
-  it('marca como paid_off ao quitar a ultima parcela', async () => {
-    const user = await makeProUser();
-    const created = await app.inject({
-      method: 'POST',
-      url: '/financings',
-      headers: authHeader(user.token),
-      payload: financingPayload({
-        total_amount: 2000,
-        outstanding_amount: 1000,
-        monthly_payment: 1000,
-        installments_total: 2,
-        installments_paid: 1,
-      }),
-    });
-    const id = created.json().id;
-
-    const paid = await app.inject({
-      method: 'POST',
-      url: `/financings/${id}/pay`,
-      headers: authHeader(user.token),
-    });
-    expect(paid.statusCode).toBe(200);
-    expect(paid.json()).toMatchObject({
-      installmentsPaid: 2,
-      outstandingAmount: 0,
-      status: 'paid_off',
-    });
-
-    // Pagar de novo um financiamento ja quitado: nao esta mais ativo -> 404.
-    const again = await app.inject({
-      method: 'POST',
-      url: `/financings/${id}/pay`,
-      headers: authHeader(user.token),
-    });
-    expect(again.statusCode).toBe(404);
-  });
-
-  it('retorna 404 ao pagar parcela de financiamento de outro usuario', async () => {
-    const owner = await makeProUser();
-    const other = await makeProUser();
-    const created = await app.inject({
-      method: 'POST',
-      url: '/financings',
-      headers: authHeader(owner.token),
-      payload: financingPayload(),
-    });
-    const id = created.json().id;
+    const id = await criar(user);
 
     const res = await app.inject({
       method: 'POST',
-      url: `/financings/${id}/pay`,
-      headers: authHeader(other.token),
+      url: `/financings/${id}/balance`,
+      headers: authHeader(user.token),
+      payload: { outstanding_amount: 8200.5, installments_paid: 2 },
     });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ outstandingAmount: 8200.5, installmentsPaid: 2, status: 'active', source: 'manual' });
+  });
+
+  it('saldo zero quita e saldo acima de zero reabre', async () => {
+    const user = await makeProUser();
+    const id = await criar(user);
+
+    const quitado = await app.inject({
+      method: 'POST',
+      url: `/financings/${id}/balance`,
+      headers: authHeader(user.token),
+      payload: { outstanding_amount: 0 },
+    });
+    expect(quitado.json()).toMatchObject({ outstandingAmount: 0, status: 'paid_off' });
+
+    const reaberto = await app.inject({
+      method: 'POST',
+      url: `/financings/${id}/balance`,
+      headers: authHeader(user.token),
+      payload: { outstanding_amount: 300 },
+    });
+    expect(reaberto.json()).toMatchObject({ outstandingAmount: 300, status: 'active' });
+  });
+
+  it('recusa parcelas pagas acima do total (400) e saldo negativo (400)', async () => {
+    const user = await makeProUser();
+    const id = await criar(user);
+
+    const acima = await app.inject({
+      method: 'POST',
+      url: `/financings/${id}/balance`,
+      headers: authHeader(user.token),
+      payload: { outstanding_amount: 500, installments_paid: 11 },
+    });
+    expect(acima.statusCode).toBe(400);
+
+    const negativo = await app.inject({
+      method: 'POST',
+      url: `/financings/${id}/balance`,
+      headers: authHeader(user.token),
+      payload: { outstanding_amount: -1 },
+    });
+    expect(negativo.statusCode).toBe(400);
+  });
+
+  it('financiamento conectado ao banco responde 409 e nao muda', async () => {
+    const user = await makeProUser();
+    const id = await criar(user);
+    await prisma.financing.update({ where: { id }, data: { source: 'open_finance' } });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/financings/${id}/balance`,
+      headers: authHeader(user.token),
+      payload: { outstanding_amount: 1 },
+    });
+    expect(res.statusCode).toBe(409);
+    expect((await prisma.financing.findUniqueOrThrow({ where: { id } })).outstandingAmount.toString()).toBe('10000');
+  });
+
+  it('retorna 404 para financiamento de outro usuario', async () => {
+    const owner = await makeProUser();
+    const other = await makeProUser();
+    const id = await criar(owner);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/financings/${id}/balance`,
+      headers: authHeader(other.token),
+      payload: { outstanding_amount: 1 },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('a rota antiga de pagar parcela nao existe mais (404)', async () => {
+    const user = await makeProUser();
+    const id = await criar(user);
+
+    const res = await app.inject({ method: 'POST', url: `/financings/${id}/pay`, headers: authHeader(user.token) });
     expect(res.statusCode).toBe(404);
   });
 });

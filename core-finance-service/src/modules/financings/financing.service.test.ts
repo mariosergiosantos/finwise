@@ -245,122 +245,99 @@ describe('FinancingService', () => {
     });
   });
 
-  it('should mark financing as paid_off on last installment', async () => {
-    prismaMock.financing.findFirst.mockResolvedValue({
+  describe('updateBalance (atualizar saldo devedor)', () => {
+    const base = {
       id: 'fin-1',
       userId: 'user-1',
       name: 'Carro',
       type: 'vehicle',
       institution: 'Banco',
       totalAmount: '1000',
-      outstandingAmount: '100',
+      outstandingAmount: '800',
       monthlyPayment: '100',
       interestRate: '1.2',
       installmentsTotal: 10,
-      installmentsPaid: 9,
+      installmentsPaid: 2,
       startDate: new Date('2026-01-01'),
       endDate: null,
       status: 'active',
+      source: 'manual',
       description: null,
-      createdAt: new Date('2026-01-01'),
-      updatedAt: new Date('2026-01-01'),
-    });
-    prismaMock.financing.update.mockResolvedValue({
-      id: 'fin-1',
-      userId: 'user-1',
-      name: 'Carro',
-      type: 'vehicle',
-      institution: 'Banco',
-      totalAmount: '1000',
-      outstandingAmount: '0',
-      monthlyPayment: '100',
-      interestRate: '1.2',
-      installmentsTotal: 10,
-      installmentsPaid: 10,
-      startDate: new Date('2026-01-01'),
-      endDate: null,
-      status: 'paid_off',
-      description: null,
-      createdAt: new Date('2026-01-01'),
-      updatedAt: new Date('2026-01-01'),
+    };
+
+    it('grava o novo saldo devedor e as parcelas pagas', async () => {
+      prismaMock.financing.findFirst.mockResolvedValue(base);
+      prismaMock.financing.update.mockResolvedValue({ ...base, outstandingAmount: '650', installmentsPaid: 3 });
+
+      const result = await service.updateBalance('fin-1', 'user-1', { outstanding_amount: 650, installments_paid: 3 });
+
+      expect(prismaMock.financing.update).toHaveBeenCalledWith({
+        where: { id: 'fin-1' },
+        data: { outstandingAmount: 650, installmentsPaid: 3, status: 'active' },
+      });
+      expect(result).toMatchObject({ outstandingAmount: 650, installmentsPaid: 3 });
     });
 
-    const result = await service.payInstallment('fin-1', 'user-1');
+    it('sem parcelas informadas, mantem as parcelas pagas', async () => {
+      prismaMock.financing.findFirst.mockResolvedValue(base);
+      prismaMock.financing.update.mockResolvedValue({ ...base, outstandingAmount: '700' });
 
-    expect(prismaMock.financing.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          installmentsPaid: 10,
-          outstandingAmount: 0,
-          status: 'paid_off',
-        }),
-      }),
-    );
-    expect(result).toMatchObject({ status: 'paid_off', outstandingAmount: 0 });
-  });
+      await service.updateBalance('fin-1', 'user-1', { outstanding_amount: 700 });
 
-  it('should keep status active and floor outstanding at zero when the installment overpays the remaining balance', async () => {
-    prismaMock.financing.findFirst.mockResolvedValue({
-      id: 'fin-1',
-      userId: 'user-1',
-      name: 'Carro',
-      type: 'vehicle',
-      institution: 'Banco',
-      totalAmount: '1000',
-      outstandingAmount: '50',
-      monthlyPayment: '100',
-      interestRate: '1.2',
-      installmentsTotal: 10,
-      installmentsPaid: 5,
-      startDate: new Date('2026-01-01'),
-      endDate: null,
-      status: 'active',
-      description: null,
-      createdAt: new Date('2026-01-01'),
-      updatedAt: new Date('2026-01-01'),
-    });
-    prismaMock.financing.update.mockResolvedValue({
-      id: 'fin-1',
-      userId: 'user-1',
-      name: 'Carro',
-      type: 'vehicle',
-      institution: 'Banco',
-      totalAmount: '1000',
-      outstandingAmount: '0',
-      monthlyPayment: '100',
-      interestRate: '1.2',
-      installmentsTotal: 10,
-      installmentsPaid: 6,
-      startDate: new Date('2026-01-01'),
-      endDate: null,
-      status: 'active',
-      description: null,
-      createdAt: new Date('2026-01-01'),
-      updatedAt: new Date('2026-01-01'),
+      const data = prismaMock.financing.update.mock.calls[0][0].data;
+      expect(data).not.toHaveProperty('installmentsPaid');
     });
 
-    await service.payInstallment('fin-1', 'user-1');
+    it('saldo zero quita o financiamento', async () => {
+      prismaMock.financing.findFirst.mockResolvedValue(base);
+      prismaMock.financing.update.mockResolvedValue({ ...base, outstandingAmount: '0', status: 'paid_off' });
 
-    expect(prismaMock.financing.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          installmentsPaid: 6,
-          outstandingAmount: 0,
-          status: 'active',
-        }),
-      }),
-    );
-  });
+      const result = await service.updateBalance('fin-1', 'user-1', { outstanding_amount: 0 });
 
-  it('should return notFound when financing is not active', async () => {
-    prismaMock.financing.findFirst.mockResolvedValue({
-      id: 'fin-1',
-      status: 'paid_off',
+      expect(prismaMock.financing.update.mock.calls[0][0].data).toMatchObject({ outstandingAmount: 0, status: 'paid_off' });
+      expect(result).toMatchObject({ status: 'paid_off' });
     });
 
-    const result = await service.payInstallment('fin-1', 'user-1');
+    it('financiamento quitado volta a ativo quando o saldo e maior que zero', async () => {
+      prismaMock.financing.findFirst.mockResolvedValue({ ...base, status: 'paid_off', outstandingAmount: '0' });
+      prismaMock.financing.update.mockResolvedValue({ ...base, outstandingAmount: '300' });
 
-    expect(result).toEqual({ notFound: true });
+      await service.updateBalance('fin-1', 'user-1', { outstanding_amount: 300 });
+
+      expect(prismaMock.financing.update.mock.calls[0][0].data).toMatchObject({ status: 'active' });
+    });
+
+    it('recusa parcelas pagas acima do total de parcelas', async () => {
+      prismaMock.financing.findFirst.mockResolvedValue(base);
+
+      const result = await service.updateBalance('fin-1', 'user-1', { outstanding_amount: 500, installments_paid: 11 });
+
+      expect(result).toEqual({ invalidInstallments: true });
+      expect(prismaMock.financing.update).not.toHaveBeenCalled();
+    });
+
+    it('financiamento conectado ao banco e somente leitura', async () => {
+      prismaMock.financing.findFirst.mockResolvedValue({ ...base, source: 'open_finance' });
+
+      const result = await service.updateBalance('fin-1', 'user-1', { outstanding_amount: 500 });
+
+      expect(result).toEqual({ readOnly: true });
+      expect(prismaMock.financing.update).not.toHaveBeenCalled();
+    });
+
+    it('financiamento inexistente ou cancelado devolve notFound', async () => {
+      prismaMock.financing.findFirst.mockResolvedValueOnce(null);
+      expect(await service.updateBalance('fin-1', 'user-1', { outstanding_amount: 1 })).toEqual({ notFound: true });
+
+      prismaMock.financing.findFirst.mockResolvedValueOnce({ ...base, status: 'cancelled' });
+      expect(await service.updateBalance('fin-1', 'user-1', { outstanding_amount: 1 })).toEqual({ notFound: true });
+    });
+
+    it('escopa a busca pelo usuario', async () => {
+      prismaMock.financing.findFirst.mockResolvedValue(null);
+      await service.updateBalance('fin-1', 'user-1', { outstanding_amount: 1 });
+      expect(prismaMock.financing.findFirst).toHaveBeenCalledWith({ where: { id: 'fin-1', userId: 'user-1' } });
+    });
   });
 });
 

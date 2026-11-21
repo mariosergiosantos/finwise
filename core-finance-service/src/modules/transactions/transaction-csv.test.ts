@@ -58,6 +58,16 @@ describe('buildTransactionsCsv', () => {
     expect(out[2]).toContain(';Aporte em meta;42,50;');
   });
 
+  it('aporte e resgate de investimento aparecem como tal, em vez de transferência', () => {
+    const out = lines(buildTransactionsCsv([
+      tx({ transferGroupId: 'g1', investmentMovementId: 'm1' }),
+      tx({ transferGroupId: 'g2', investmentMovementId: 'm2', type: 'income' }),
+    ]));
+
+    expect(out[1]).toContain(';Aporte em investimento;-42,50;');
+    expect(out[2]).toContain(';Resgate de investimento;42,50;');
+  });
+
   it('mostra a parcela como n/total e os status em portugues', () => {
     const out = lines(buildTransactionsCsv([
       tx({ installmentNumber: 2, installmentsTotal: 10, status: 'pending' }),

@@ -5,11 +5,13 @@ import { prisma } from '../../lib/prisma';
 import {
   financingSchema,
   listFinancingsSchema,
+  updateFinancingBalanceSchema,
   updateFinancingSchema,
 } from './financing.schema';
 
 export type FinancingCreateDto = z.input<typeof financingSchema>;
 export type FinancingUpdateDto = z.input<typeof updateFinancingSchema>;
+export type UpdateFinancingBalanceDto = z.infer<typeof updateFinancingBalanceSchema>;
 export type ListFinancingsFilters = z.infer<typeof listFinancingsSchema>;
 
 export interface MappedFinancing {
@@ -29,6 +31,8 @@ export interface MappedFinancing {
   startDate: Date;
   endDate: Date | null;
   status: string;
+  /** `open_finance` = vem do banco e so a sincronizacao altera. */
+  source: string;
   description: string | null;
   sharedWithFamily: boolean;
   createdAt?: Date;
@@ -80,6 +84,7 @@ function mapFinancing(financing: any): MappedFinancing {
     startDate: financing.startDate,
     endDate: financing.endDate ?? null,
     status: financing.status,
+    source: financing.source ?? 'manual',
     description: financing.description ?? null,
     sharedWithFamily: financing.sharedWithFamily ?? false,
     createdAt: financing.createdAt,
@@ -264,32 +269,31 @@ export class FinancingService {
     };
   }
 
-  async payInstallment(id: string, userId: string): Promise<MappedFinancing | { notFound: true } | { readOnly: true }> {
-    const financing = await prisma.financing.findFirst({
-      where: { id, userId },
-    });
+  /**
+   * Corrige o saldo devedor (e, se vier, as parcelas pagas). Nao cria transacao: o pagamento
+   * aparece no extrato da conta, aqui so se acompanha quanto ainda falta. Saldo zero quita; saldo
+   * acima de zero reabre um financiamento quitado.
+   */
+  async updateBalance(
+    id: string,
+    userId: string,
+    body: UpdateFinancingBalanceDto,
+  ): Promise<MappedFinancing | { notFound: true } | { readOnly: true } | { invalidInstallments: true }> {
+    const financing = await prisma.financing.findFirst({ where: { id, userId } });
 
-    if (!financing || financing.status !== 'active') {
-      return { notFound: true };
+    if (!financing || financing.status === 'cancelled') return { notFound: true };
+    if (financing.source === 'open_finance') return { readOnly: true };
+
+    if (body.installments_paid !== undefined && body.installments_paid > financing.installmentsTotal) {
+      return { invalidInstallments: true };
     }
-
-    if (financing.source === 'open_finance') {
-      return { readOnly: true };
-    }
-
-    const installmentsPaid = financing.installmentsPaid + 1;
-    const outstandingAmount = Math.max(
-      0,
-      Number(financing.outstandingAmount) - Number(financing.monthlyPayment),
-    );
-    const status = installmentsPaid >= financing.installmentsTotal ? 'paid_off' : financing.status;
 
     const updated = await prisma.financing.update({
       where: { id },
       data: {
-        installmentsPaid,
-        outstandingAmount,
-        status,
+        outstandingAmount: body.outstanding_amount,
+        ...(body.installments_paid !== undefined ? { installmentsPaid: body.installments_paid } : {}),
+        status: body.outstanding_amount === 0 ? 'paid_off' : 'active',
       },
     });
 

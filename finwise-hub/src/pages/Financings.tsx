@@ -37,9 +37,10 @@ import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
 import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { useState } from "react";
+import { FinancingBalanceDialog } from "@/components/financings/FinancingBalanceDialog";
 import { InstitutionNameSelect } from "@/components/institutions/InstitutionNameSelect";
 import { useAuth } from "@/hooks/useAuth";
-import { useFinancings, useCreateFinancing, useUpdateFinancing, useDeleteFinancing, useFinancingsSummary, usePayFinancingInstallment, type Financing } from "@/hooks/useFinancings";
+import { useFinancings, useCreateFinancing, useUpdateFinancing, useDeleteFinancing, useFinancingsSummary, type Financing } from "@/hooks/useFinancings";
 import { useToast } from "@/hooks/use-toast";
 import { parseCurrencyInput, todayLocal } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
@@ -84,10 +85,11 @@ export default function Financings() {
   const createFinancing = useCreateFinancing();
   const updateFinancing = useUpdateFinancing();
   const deleteFinancing = useDeleteFinancing();
-  const payInstallment = usePayFinancingInstallment();
   const { toast } = useToast();
 
   const [showNew, setShowNew] = useState(false);
+  // Financiamento cujo saldo devedor está sendo atualizado (diálogo próprio).
+  const [balanceTarget, setBalanceTarget] = useState<Financing | null>(null);
   // Id do financiamento em edição; o mesmo diálogo serve para criar e editar.
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
@@ -226,15 +228,6 @@ export default function Financings() {
     }
   };
 
-  const handlePayInstallment = async (id: string) => {
-    try {
-      await payInstallment.mutateAsync(id);
-      toast({ title: "Parcela paga!" });
-    } catch {
-      toast({ title: "Erro ao registrar parcela", variant: "destructive" });
-    }
-  };
-
   const handleDelete = async (id: string) => {
     try {
       await deleteFinancing.mutateAsync(id);
@@ -332,7 +325,10 @@ export default function Financings() {
                               </div>
                             </div>
                           </div>
-                          {!isReadOnly(fin.userId) && <div className="flex items-center gap-2">
+                          {!isReadOnly(fin.userId) && fin.source === 'open_finance' && (
+                            <p className="text-xs text-muted-foreground">Atualizado pelo seu banco</p>
+                          )}
+                          {!isReadOnly(fin.userId) && fin.source !== 'open_finance' && <div className="flex items-center gap-2">
                             <Button
                               size="icon"
                               variant="ghost"
@@ -342,14 +338,9 @@ export default function Financings() {
                             >
                               <Pencil className="h-4 w-4 text-muted-foreground" />
                             </Button>
-                            {fin.status === 'active' && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => handlePayInstallment(fin.id)}
-                                disabled={payInstallment.isPending}
-                              >
-                                Pagar parcela
+                            {fin.status !== 'cancelled' && (
+                              <Button size="sm" variant="outline" onClick={() => setBalanceTarget(fin)}>
+                                Atualizar saldo
                               </Button>
                             )}
                             <AlertDialog>
@@ -574,6 +565,7 @@ export default function Financings() {
               </div>
             )}
       </FormDialog>
+      <FinancingBalanceDialog financing={balanceTarget} onClose={() => setBalanceTarget(null)} />
     </AppLayout>
   );
 }

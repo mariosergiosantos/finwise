@@ -37,3 +37,9 @@ export const financingSchema = z.object({
 });
 
 export const updateFinancingSchema = financingSchema.partial();
+
+/** Atualizar o saldo devedor: o pagamento em si aparece nas transacoes da conta, aqui so se corrige o que o banco diz que falta. */
+export const updateFinancingBalanceSchema = z.object({
+  outstanding_amount: z.number().nonnegative().describe('Saldo devedor atual'),
+  installments_paid: z.number().int().nonnegative().optional().describe('Parcelas ja pagas; sem valor, mantem as atuais'),
+});

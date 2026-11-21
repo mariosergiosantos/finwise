@@ -9,7 +9,7 @@ import {
   useUpdateFinancing,
   useFinancings,
   useFinancingsSummary,
-  usePayFinancingInstallment,
+  useUpdateFinancingBalance,
 } from "@/hooks/useFinancings";
 import { useToast } from "@/hooks/use-toast";
 
@@ -63,7 +63,7 @@ describe("Financings page — behavior", () => {
   const toast = vi.fn();
   const createMutateAsync = vi.fn();
   const deleteMutateAsync = vi.fn();
-  const payMutateAsync = vi.fn();
+  const balanceMutateAsync = vi.fn();
   const updateMutateAsync = vi.fn();
 
   beforeEach(() => {
@@ -122,9 +122,9 @@ describe("Financings page — behavior", () => {
       mutateAsync: updateMutateAsync,
       isPending: false,
     } as any);
-    vi.mocked(usePayFinancingInstallment).mockReturnValue({
+    vi.mocked(useUpdateFinancingBalance).mockReturnValue({
       mutate: vi.fn(),
-      mutateAsync: payMutateAsync,
+      mutateAsync: balanceMutateAsync,
       isPending: false,
     } as any);
     vi.mocked(useToast).mockReturnValue({ toast } as any);
@@ -163,20 +163,56 @@ describe("Financings page — behavior", () => {
     expect(toast).toHaveBeenCalledWith({ title: expect.stringMatching(/criado/i) });
   });
 
-  it("pays an installment and deletes a financing", async () => {
+  it("deletes a financing", async () => {
     render(
       <MemoryRouter>
         <Financings />
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Pagar parcela/i }));
     fireEvent.click(screen.getByRole("button", { name: "Excluir" }));
 
-    await waitFor(() => expect(payMutateAsync).toHaveBeenCalledWith("f1"));
     await waitFor(() => expect(deleteMutateAsync).toHaveBeenCalledWith("f1"));
-    expect(toast).toHaveBeenCalledWith({ title: expect.stringMatching(/Parcela paga/i) });
     expect(toast).toHaveBeenCalledWith({ title: expect.stringMatching(/exclu/i) });
+  });
+
+  it("não oferece mais pagar parcela: o pagamento aparece nas transações da conta", () => {
+    render(<MemoryRouter><Financings /></MemoryRouter>);
+
+    expect(screen.queryByRole("button", { name: /Pagar parcela/i })).toBeNull();
+  });
+
+  it("atualiza o saldo devedor pelo diálogo próprio, com os dados atuais", async () => {
+    balanceMutateAsync.mockResolvedValue({});
+    render(<MemoryRouter><Financings /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: /Atualizar saldo/i }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Atualizar saldo devedor");
+    expect(screen.getByLabelText("Saldo devedor (R$)")).toHaveValue("30000");
+
+    fireEvent.change(screen.getByLabelText("Saldo devedor (R$)"), { target: { value: "29000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() =>
+      expect(balanceMutateAsync).toHaveBeenCalledWith(expect.objectContaining({ id: "f1", outstanding_amount: 29000 })),
+    );
+  });
+
+  it("financiamento conectado ao banco não tem editar, atualizar saldo nem excluir", () => {
+    vi.mocked(useFinancings).mockReturnValue(
+      q({
+        data: [{ id: "f9", name: "Do banco", type: "vehicle", source: "open_finance", total_amount: 1, outstanding_amount: 1, monthly_payment: 1, installments_total: 2, installments_paid: 0, start_date: "2026-01-01", status: "active" }],
+        meta: { page: 1, limit: 20, total: 1 },
+      }),
+    );
+    render(<MemoryRouter><Financings /></MemoryRouter>);
+
+    expect(screen.getByText(/Atualizado pelo seu banco/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Editar Do banco/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Atualizar saldo/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Excluir Do banco/i })).toBeNull();
   });
 
   it("edita um financiamento: abre com os dados atuais, salva no PUT e não cria outro", async () => {

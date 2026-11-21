@@ -391,6 +391,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
           "Valor atual, total investido e rendimento.",
           "Alocação por tipo de investimento.",
           "Alocação por instituição financeira.",
+          "Aportes, resgates e rendimentos registrados, com histórico para desfazer um lançamento errado.",
         ],
       },
       {

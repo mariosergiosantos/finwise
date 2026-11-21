@@ -7,6 +7,8 @@ import { idParamSchema } from '../../lib/schemas';
 import { checkFeature } from '../../middlewares/check-feature';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { InvestmentController } from './investment.controller';
+import { InvestmentMovementController } from './investment-movement.controller';
+import { createInvestmentMovementSchema, investmentMovementParamsSchema } from './investment-movement.schema';
 import {
   investmentSchema,
   listInvestmentsSchema,
@@ -105,5 +107,49 @@ export async function investmentRoutes(app: FastifyInstance) {
       },
     },
     InvestmentController.delete,
+  );
+
+  typedApp.get(
+    '/:id/movements',
+    {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
+      schema: {
+        tags: ['Investments'],
+        summary: 'Listar aportes, resgates e rendimentos do investimento',
+        security: [{ bearerAuth: [] }],
+        params: idParamSchema,
+      },
+    },
+    InvestmentMovementController.list,
+  );
+
+  typedApp.post(
+    '/:id/movements',
+    {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
+      schema: {
+        tags: ['Investments'],
+        summary: 'Registrar aporte, resgate, rendimento ou perda',
+        security: [{ bearerAuth: [] }],
+        params: idParamSchema,
+        body: createInvestmentMovementSchema,
+      },
+    },
+    InvestmentMovementController.create,
+  );
+
+  typedApp.delete(
+    '/:id/movements/:movementId',
+    {
+      config: { rateLimit: DATA_ROUTE_RATE_LIMIT },
+      schema: {
+        tags: ['Investments'],
+        summary: 'Desfazer um movimento do investimento',
+        security: [{ bearerAuth: [] }],
+        params: investmentMovementParamsSchema,
+        body: z.any().optional(),
+      },
+    },
+    InvestmentMovementController.delete,
   );
 }

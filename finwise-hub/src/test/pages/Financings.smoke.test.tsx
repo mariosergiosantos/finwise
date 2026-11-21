@@ -8,7 +8,7 @@ import {
   useUpdateFinancing,
   useDeleteFinancing,
   useUpdateFinancing,
-  usePayFinancingInstallment,
+  useUpdateFinancingBalance,
   useFinancingsSummary,
 } from "@/hooks/useFinancings";
 import Financings from "@/pages/Financings";
@@ -43,7 +43,7 @@ beforeEach(() => {
   vi.mocked(useUpdateFinancing).mockReturnValue(m());
   vi.mocked(useDeleteFinancing).mockReturnValue(m());
   vi.mocked(useUpdateFinancing).mockReturnValue(m());
-  vi.mocked(usePayFinancingInstallment).mockReturnValue(m());
+  vi.mocked(useUpdateFinancingBalance).mockReturnValue(m());
 });
 
 describe("Financings page — smoke tests", () => {

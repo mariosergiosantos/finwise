@@ -16,3 +16,13 @@ describe('transferLeg', () => {
     });
   });
 });
+
+describe('transferLeg: movimento de investimento', () => {
+  it('grava investment e o vinculo quando a ponta nasce de um aporte ou resgate', () => {
+    expect(transferLeg({ ...shared, investmentMovementId: 'im-1' }, leg)).toMatchObject({
+      excludedFromTotals: true,
+      exclusionReason: 'investment',
+      investmentMovementId: 'im-1',
+    });
+  });
+});

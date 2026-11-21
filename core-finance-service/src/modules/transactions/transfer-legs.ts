@@ -7,6 +7,8 @@ export interface TransferLegShared {
   transferGroupId: string;
   /** Aporte em meta que originou o movimento (ver GoalService.addContribution). */
   goalContributionId?: string;
+  /** Aporte ou resgate de investimento que originou o movimento (ver InvestmentMovementService). */
+  investmentMovementId?: string;
 }
 
 export interface TransferLegInput {
@@ -18,7 +20,7 @@ export interface TransferLegInput {
 /**
  * Uma ponta de movimento entre contas proprias: confirmada, fora dos totais (nao e gasto nem
  * receita) e ligada as outras pontas por `transferGroupId`. Usada pela transferencia entre contas
- * e pelo aporte em meta, para as duas montarem o movimento do mesmo jeito.
+ * e pelos aportes (meta e investimento), para todos montarem o movimento do mesmo jeito.
  */
 export function transferLeg(shared: TransferLegShared, leg: TransferLegInput): Prisma.TransactionUncheckedCreateInput {
   return {
@@ -28,9 +30,10 @@ export function transferLeg(shared: TransferLegShared, leg: TransferLegInput): P
     transactionDate: shared.date,
     billingDate: shared.date,
     excludedFromTotals: true,
-    exclusionReason: shared.goalContributionId ? 'goal_contribution' : 'own_transfer',
+    exclusionReason: shared.goalContributionId ? 'goal_contribution' : shared.investmentMovementId ? 'investment' : 'own_transfer',
     transferGroupId: shared.transferGroupId,
     ...(shared.goalContributionId ? { goalContributionId: shared.goalContributionId } : {}),
+    ...(shared.investmentMovementId ? { investmentMovementId: shared.investmentMovementId } : {}),
     type: leg.type,
     accountId: leg.accountId,
     description: leg.description,

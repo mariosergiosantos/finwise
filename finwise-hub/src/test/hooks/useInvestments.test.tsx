@@ -9,6 +9,9 @@ import {
   useUpdateInvestment,
   useDeleteInvestment,
   useInvestmentsSummary,
+  useInvestmentMovements,
+  useCreateInvestmentMovement,
+  useDeleteInvestmentMovement,
 } from "@/hooks/useInvestments";
 import { createWrapper } from "@/test/test-utils";
 
@@ -287,5 +290,74 @@ describe("hooks de investimentos — não tentam de novo um 402 (patrimônio é 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(vi.mocked(api.get)).toHaveBeenCalledTimes(1);
     expect(result.current.error).toBeInstanceOf(ApiError);
+  });
+});
+
+describe("movimentos de investimento (aporte, resgate, rendimento)", () => {
+  it("useInvestmentMovements busca o histórico da posição e não busca sem id", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [{ id: "m1", kind: "contribution", amount: 100 }] });
+
+    const { result } = renderHook(() => useInvestmentMovements("i1"), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/investments/i1/movements");
+    expect(result.current.data).toEqual([{ id: "m1", kind: "contribution", amount: 100 }]);
+
+    vi.mocked(api.get).mockClear();
+    const idle = renderHook(() => useInvestmentMovements(null), { wrapper: createWrapper() });
+    expect(idle.result.current.fetchStatus).toBe("idle");
+    expect(vi.mocked(api.get)).not.toHaveBeenCalled();
+  });
+
+  it("useCreateInvestmentMovement envia o movimento para a posição", async () => {
+    vi.mocked(api.post).mockResolvedValue({ movement: { id: "m1" } });
+
+    const { result } = renderHook(() => useCreateInvestmentMovement(), { wrapper: createWrapper() });
+    result.current.mutate({ investmentId: "i1", kind: "contribution", amount: 200, account_id: "a1", occurred_at: "2026-11-05" });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/investments/i1/movements", {
+      kind: "contribution",
+      amount: 200,
+      account_id: "a1",
+      occurred_at: "2026-11-05",
+    });
+  });
+
+  it("useDeleteInvestmentMovement apaga o movimento da posição", async () => {
+    vi.mocked(api.delete).mockResolvedValue(undefined);
+
+    const { result } = renderHook(() => useDeleteInvestmentMovement(), { wrapper: createWrapper() });
+    result.current.mutate({ investmentId: "i1", movementId: "m1" });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.delete)).toHaveBeenCalledWith("/investments/i1/movements/m1");
+  });
+
+  it("criar e desfazer atualizam posições, resumo, histórico, contas e transações", async () => {
+    vi.mocked(api.post).mockResolvedValue({});
+    vi.mocked(api.delete).mockResolvedValue(undefined);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const spy = vi.spyOn(queryClient, "invalidateQueries");
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+
+    const create = renderHook(() => useCreateInvestmentMovement(), { wrapper });
+    create.result.current.mutate({ investmentId: "i1", kind: "yield", amount: 5 });
+    await waitFor(() => expect(create.result.current.isSuccess).toBe(true));
+
+    const keys = spy.mock.calls.map((call) => (call[0] as { queryKey: string[] }).queryKey[0]);
+    expect(keys).toEqual(
+      expect.arrayContaining(["investments", "investments-summary", "investment-movements", "accounts", "accounts-summary", "transactions", "transactions-summary", "analytics-overview", "financial-rule"]),
+    );
+
+    spy.mockClear();
+    const del = renderHook(() => useDeleteInvestmentMovement(), { wrapper });
+    del.result.current.mutate({ investmentId: "i1", movementId: "m1" });
+    await waitFor(() => expect(del.result.current.isSuccess).toBe(true));
+    expect(spy.mock.calls.map((call) => (call[0] as { queryKey: string[] }).queryKey[0])).toEqual(
+      expect.arrayContaining(["investments", "investment-movements", "transactions"]),
+    );
   });
 });

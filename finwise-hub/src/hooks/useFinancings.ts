@@ -23,6 +23,8 @@ export interface Financing {
   end_date?: string;
   status: string;
   description?: string | null;
+  /** `open_finance`: vem do banco e só a sincronização altera. */
+  source?: "manual" | "open_finance";
 }
 
 export function useFinancings(page: number = 1, limit: number = 20) {
@@ -83,12 +85,13 @@ export function useDeleteFinancing() {
   });
 }
 
-export function usePayFinancingInstallment() {
+/** Corrige o saldo devedor (e as parcelas pagas); o pagamento em si aparece nas transações da conta. */
+export function useUpdateFinancingBalance() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (id: string) => {
-      return api.post(`/financings/${id}/pay`, {});
+    mutationFn: async ({ id, ...balance }: { id: string; outstanding_amount: number; installments_paid?: number }) => {
+      return api.post(`/financings/${id}/balance`, balance);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["financings"] });

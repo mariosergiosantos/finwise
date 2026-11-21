@@ -62,6 +62,8 @@ export function NewTransactionDialog({ open, onClose }: { open: boolean; onClose
       setDesc(''); setAmount(''); setCategory(''); setSubCategory(''); setAccountId(''); setRepeat('none'); setInstallments('');
       onClose();
     } catch (error: unknown) {
+      // 402: a cota mensal do plano (as ocorrências que já venceram entram na hora e contam nela).
+      if (showPlanLimit(error)) return;
       toast({
         title: "Erro ao criar o lançamento",
         description: error instanceof Error ? error.message : "Tente novamente mais tarde.",

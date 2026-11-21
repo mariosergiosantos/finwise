@@ -294,3 +294,50 @@ describe('Jornada: validacao e concorrencia', () => {
     expect(rule.nextOccurrence).toBe(4);
   });
 });
+
+describe('Jornada: cota mensal do plano gratuito', () => {
+  it('lancamento retroativo que estoura a cota de um mes volta 402 e nao grava regra nem transacoes', async () => {
+    // 1 lancamento por mes: o parcelado de 3 parcelas (mes passado, retrasado e atual) cabe, mas
+    // um mes ja ocupado por um lancamento manual faz o conjunto ser recusado inteiro.
+    const { cats, user } = await setup(freeFeatures({ transactions: 1 }));
+    const { today, monthsAgo } = dates();
+
+    await prisma.transaction.create({
+      data: {
+        userId: user.userId,
+        description: 'Manual',
+        amount: 10,
+        type: 'expense',
+        transactionDate: monthsAgo(1),
+        billingDate: monthsAgo(1),
+        status: 'confirmed',
+        source: 'manual',
+      },
+    });
+
+    const res = await createRule(user.token, {
+      ...base(cats),
+      startDate: iso(monthsAgo(2)),
+      totalInstallments: 3,
+    });
+
+    expect(res.statusCode).toBe(402);
+    expect(res.json()).toMatchObject({ featureKey: 'transactions_per_month', limit: 1, current: 1 });
+    expect(await prisma.recurringTransaction.count({ where: { userId: user.userId } })).toBe(0);
+    expect(await prisma.transaction.count({ where: { userId: user.userId } })).toBe(1);
+
+    // Com a vaga livre (so o mes atual), o mesmo usuario cria normalmente.
+    const ok = await createRule(user.token, { ...base(cats), startDate: iso(today) });
+    expect(ok.statusCode).toBe(201);
+  });
+
+  it('o job continua lancando as ocorrencias de regras que ja existem, mesmo com o mes cheio', async () => {
+    const { cats, user } = await setup(freeFeatures({ transactions: 1 }));
+    const { today, day, monthsAhead } = dates();
+
+    expect((await createRule(user.token, { ...base(cats), startDate: iso(today) })).statusCode).toBe(201);
+
+    const nextMonth = new Date(Date.UTC(monthsAhead(1).getUTCFullYear(), monthsAhead(1).getUTCMonth(), Math.max(day, today.getUTCDate()), 12));
+    expect((await runDue(nextMonth)).generated).toBe(1);
+  });
+});

@@ -8,6 +8,7 @@
 # Uso:
 #   ./scripts/start-stack.sh           # sobe tudo em background (sem rebuild)
 #   ./scripts/start-stack.sh --build   # forca rebuild das imagens ao subir
+#   ./scripts/start-stack.sh --build-only=auth-service,finwise-hub   # rebuild so desses
 #   ./scripts/start-stack.sh --down    # derruba tudo na ordem inversa
 
 set -euo pipefail
@@ -32,14 +33,23 @@ SERVICES=(
 )
 
 BUILD=""
+BUILD_ONLY=""
 DOWN=""
 for arg in "$@"; do
   case "$arg" in
     --build) BUILD="--build" ;;
+    # Reconstrói só os serviços da lista (ex.: --build-only=auth-service,finwise-hub); os demais
+    # sobem com a imagem que já existe. Usado pelo deploy-local.sh. Lista vazia = não reconstrói nenhum.
+    --build-only=*) BUILD_ONLY=",${arg#*=}," ;;
     --down)  DOWN="1" ;;
     *) echo "Argumento desconhecido: $arg" >&2; exit 1 ;;
   esac
 done
+
+# Flag de build de um servico: tudo com --build; ou so os listados em --build-only.
+build_flag_for() {
+  if [ -n "$BUILD" ] || [[ "$BUILD_ONLY" == *",$1,"* ]]; then printf -- '--build'; fi
+}
 
 # Le uma variavel do .env de um servico sem usar `source` (o bash removeria as aspas do JSON
 # das chaves Ed25519). Aceita o valor cru ou entre aspas simples/duplas.
@@ -174,7 +184,7 @@ detect_remote_access() {
 publish_remote_access() {
   [ -n "$REMOTE_HOST" ] || return 0
   echo "== Subindo finwise-hub-remoto =="
-  podman compose -f finwise-hub/docker-compose.remote.yml up -d $BUILD
+  podman compose -f finwise-hub/docker-compose.remote.yml up -d $(build_flag_for finwise-hub)
   echo "== Publicando na tailnet (tailscale serve) =="
   "$TS_BIN" serve --bg --https=443 http://127.0.0.1:8082 >/dev/null \
     || echo "aviso: falha ao publicar o hub remoto (443)" >&2
@@ -234,7 +244,7 @@ wait_healthy financas-redis
 
 for svc in "${SERVICES[@]}"; do
   echo "== Subindo $svc =="
-  podman compose -f "$svc/docker-compose.yml" up -d $BUILD
+  podman compose -f "$svc/docker-compose.yml" up -d $(build_flag_for "$svc")
 done
 
 echo "== Limpando regras DNAT antigas (se houver) =="

@@ -85,14 +85,32 @@ DEPLOY_DIR=/c/Users/<usuario>/projetos/financas
 E use o ssh-agent ou `-i`/`~/.ssh/config` para a chave. A partir daí, um deploy é:
 
 ```bash
-./scripts/deploy-remoto.sh            # atualiza a main, aplica migrations, rebuild e sobe
-./scripts/deploy-remoto.sh --no-pull  # só reconstrói o que já está no HOST
+./scripts/deploy-remoto.sh            # atualiza a main, aplica migrations, reconstrói o que mudou e sobe
+./scripts/deploy-remoto.sh --no-pull  # não mexe no git: implanta o working tree que já está no HOST
+./scripts/deploy-remoto.sh --all      # força o rebuild de todas as imagens
 ```
 
 O que o `deploy-local.sh` faz, em ordem: confere o Podman (tenta iniciar a máquina), faz
 `git fetch` + fast-forward da `main` (**recusa** se houver alteração local não commitada), sobe a
-infra, roda `prisma migrate deploy` por serviço (`db push` no admin-service) e chama
-`start-stack.sh --build`. Ele só atualiza a branch indicada em `DEPLOY_BRANCH` (padrão `main`).
+infra, roda `prisma migrate deploy` por serviço (`db push` no admin-service), decide o que
+reconstruir e chama `start-stack.sh`. Ele só atualiza a branch indicada em `DEPLOY_BRANCH` (padrão `main`).
+
+### Rebuild só do que mudou
+
+Cada serviço builda a partir do próprio diretório (sem código compartilhado), então o deploy compara
+o último commit implantado (arquivo `.deploy-state` no HOST, ignorado pelo git) com o estado atual e
+reconstrói só os serviços cujo diretório mudou. Mudou `docs/` ou `scripts/`: nada é reconstruído.
+Mudou `docker/nginx/`: o gateway é recarregado, sem recriar o container.
+
+Reconstrói **tudo** quando: não há `.deploy-state` (primeiro deploy, banco recém-importado), o commit
+anterior não existe mais no repo, ou você usa `--all`. Reconstrói também qualquer serviço que não
+tenha container. O estado só avança quando o deploy termina inteiro, então um build que cai no meio
+é refeito no deploy seguinte. Se o working tree tiver alteração não commitada (`--no-pull`), o
+estado não é atualizado.
+
+Quando usar `--all`: depois de mudar um `.env`, a imagem base ou uma dependência do sistema, e sempre
+que desconfiar de imagem velha. O `.env` é lido pelos containers na subida, mas não entra no cálculo
+de "o que mudou".
 
 ## Cuidados
 

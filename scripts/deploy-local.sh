@@ -9,6 +9,13 @@
 #   ./scripts/deploy-local.sh                 # branch main
 #   DEPLOY_BRANCH=feat/x ./scripts/deploy-local.sh
 #   ./scripts/deploy-local.sh --no-pull       # nao mexe no git (deploy do working tree atual)
+#   ./scripts/deploy-local.sh --all           # reconstrói TODAS as imagens (ignora o que mudou)
+#
+# Rebuild seletivo: so reconstroi os servicos cujo diretorio mudou desde o ultimo deploy bem
+# sucedido (guardado em .deploy-state, ignorado pelo git). Reconstroi tudo quando nao ha estado
+# (primeiro deploy, banco recem importado), quando o commit anterior sumiu do repo, com --all, e
+# reconstroi tambem qualquer servico cujo container nao exista. O estado so avanca quando o deploy
+# termina inteiro, entao um build que cai no meio e refeito no proximo deploy.
 #
 # Migrations: os containers NAO rodam migrations e a imagem de producao nao leva o CLI do Prisma,
 # entao `prisma migrate deploy` roda aqui no host (precisa de Node), por servico, contra o
@@ -21,15 +28,53 @@ cd "$ROOT"
 
 BRANCH="${DEPLOY_BRANCH:-main}"
 PULL=1
+FORCE_ALL=""
 for arg in "$@"; do
   case "$arg" in
     --no-pull) PULL="" ;;
+    --all) FORCE_ALL=1 ;;
     *) echo "Argumento desconhecido: $arg" >&2; exit 1 ;;
   esac
 done
 
 # Servicos com banco proprio (mesma ordem do start-stack.sh).
 DB_SERVICES=(auth-service billing-service notification-service ai-service core-finance-service admin-service)
+# Tudo que tem imagem propria (cada um builda a partir do proprio diretorio, sem codigo compartilhado).
+ALL_SERVICES=("${DB_SERVICES[@]}" finwise-hub admin-hub)
+STATE_FILE="$ROOT/.deploy-state"
+
+# Decide o que reconstruir. Preenche BUILD_FLAG (argumento do start-stack.sh), REBUILD_LIST e
+# RELOAD_GATEWAY. Na duvida, reconstroi tudo.
+plan_build() {
+  BUILD_FLAG="--build"; REBUILD_LIST="todos"; RELOAD_GATEWAY=""
+  if [ -n "$FORCE_ALL" ]; then echo "  motivo: --all"; return; fi
+
+  local last
+  last="$(cat "$STATE_FILE" 2>/dev/null || true)"
+  if [ -z "$last" ]; then echo "  motivo: sem deploy anterior registrado"; return; fi
+  if ! git cat-file -e "${last}^{commit}" 2>/dev/null; then
+    echo "  motivo: o commit do ultimo deploy (${last:0:7}) nao existe mais neste repo"; return
+  fi
+
+  # Alterados desde o ultimo deploy: commits novos + working tree + arquivos novos nao rastreados.
+  local changed svc picked=()
+  changed="$({ git diff --name-only "$last"; git ls-files --others --exclude-standard; } | sort -u)"
+  for svc in "${ALL_SERVICES[@]}"; do
+    if grep -q "^${svc}/" <<<"$changed"; then
+      picked+=("$svc")
+    elif ! podman ps -a --format '{{.Names}}' | grep -q "$svc"; then
+      echo "  $svc: sem container, sera construido"
+      picked+=("$svc")
+    fi
+  done
+  grep -q '^docker/nginx/' <<<"$changed" && RELOAD_GATEWAY=1
+
+  local list=""
+  [ "${#picked[@]}" -eq 0 ] || list="$(IFS=,; echo "${picked[*]}")"
+  BUILD_FLAG="--build-only=${list}"
+  REBUILD_LIST="${list:-nenhum}"
+  echo "  alterados desde ${last:0:7}: $(wc -l <<<"$changed" | tr -d ' ') arquivo(s)"
+}
 
 # Le uma variavel do .env sem `source` (o bash estraga o JSON das chaves Ed25519).
 read_env_var() {
@@ -91,11 +136,30 @@ for svc in "${DB_SERVICES[@]}"; do
   )
 done
 
-echo "== Subindo a stack (build das imagens) =="
-./scripts/start-stack.sh --build
+echo "== Planejando o rebuild =="
+plan_build
+echo "  reconstruir: $REBUILD_LIST"
+
+echo "== Subindo a stack =="
+./scripts/start-stack.sh "$BUILD_FLAG"
+
+# As rotas do gateway sao montadas como pasta: basta recarregar, sem recriar o container.
+if [ -n "$RELOAD_GATEWAY" ]; then
+  echo "== Recarregando o gateway (docker/nginx mudou) =="
+  podman exec financas-nginx nginx -t && podman exec financas-nginx nginx -s reload
+fi
 
 echo
 echo "== Containers =="
 podman ps --format '{{.Names}}\t{{.Status}}'
+
+# Registra o estado so se tudo acima passou (set -e) e o working tree rastreado esta limpo: com
+# alteracoes nao commitadas o commit nao descreve o que foi implantado, entao o proximo deploy
+# recalcula a partir do estado anterior.
+if [ -z "$(git status --porcelain --untracked-files=no)" ]; then
+  git rev-parse HEAD > "$STATE_FILE"
+else
+  echo "aviso: working tree com alteracoes; estado do deploy nao atualizado (o proximo deploy reconstroi o que mudou)" >&2
+fi
 echo
 echo "Deploy concluido: $(git rev-parse --short HEAD) em $(date '+%Y-%m-%d %H:%M:%S')"

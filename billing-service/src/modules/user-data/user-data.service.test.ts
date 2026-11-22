@@ -4,7 +4,7 @@ jest.mock('../../lib/prisma', () => ({
     checkoutSession: { findMany: jest.fn(), deleteMany: jest.fn() },
     invoice: { findMany: jest.fn(), deleteMany: jest.fn() },
     couponRedemption: { findMany: jest.fn(), deleteMany: jest.fn() },
-    familyMember: { findUnique: jest.fn(), deleteMany: jest.fn() },
+    familyMember: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn(), deleteMany: jest.fn() },
     familyGroup: { findUnique: jest.fn(), deleteMany: jest.fn() },
     paymentEvent: { deleteMany: jest.fn() },
     $transaction: jest.fn((operations: Promise<unknown>[]) => Promise.all(operations)),
@@ -18,10 +18,14 @@ jest.mock('../../lib/payments/provider-factory', () => ({
 
 const invalidateCache = jest.fn();
 const notifyImpactedUsers = jest.fn();
+const notifyFamilyGroup = jest.fn();
+const getImpactedUsersForOwner = jest.fn();
 jest.mock('../billing/billing.service', () => ({
   billingService: {
     invalidateCache: (...args: unknown[]) => invalidateCache(...args),
     notifyImpactedUsers: (...args: unknown[]) => notifyImpactedUsers(...args),
+    notifyFamilyGroup: (...args: unknown[]) => notifyFamilyGroup(...args),
+    getImpactedUsersForOwner: (...args: unknown[]) => getImpactedUsersForOwner(...args),
   },
 }));
 
@@ -90,6 +94,80 @@ describe('UserDataService.cancelSubscription', () => {
     cancelProviderSubscription.mockRejectedValue(new Error('gateway fora do ar'));
 
     await expect(service.cancelSubscription('user-1')).rejects.toThrow('gateway fora do ar');
+  });
+});
+
+// AUTH-04: excluir a conta tira a pessoa do grupo familiar na hora (nao so no purge, 30 dias depois).
+describe('UserDataService.leaveFamily', () => {
+  beforeEach(() => {
+    db.familyMember.findUnique.mockResolvedValue(null);
+    db.familyMember.update.mockResolvedValue({});
+    db.familyMember.updateMany.mockResolvedValue({ count: 0 });
+    db.familyGroup.findUnique.mockResolvedValue(null);
+    getImpactedUsersForOwner.mockResolvedValue([]);
+  });
+
+  it('membro ativo sai do grupo (REMOVED), libera a vaga e o grupo e avisado', async () => {
+    db.familyMember.findUnique.mockResolvedValue({ id: 'fm1', familyGroupId: 'g1', status: 'ACTIVE' });
+
+    const result = await service.leaveFamily('user-1');
+
+    expect(db.familyMember.update).toHaveBeenCalledWith({ where: { id: 'fm1' }, data: { status: 'REMOVED' } });
+    expect(notifyFamilyGroup).toHaveBeenCalledWith('g1', ['user-1']);
+    expect(result).toEqual({ leftGroup: true, dissolvedOwnGroup: false });
+  });
+
+  it('convite pendente do usuario tambem e encerrado', async () => {
+    db.familyMember.findUnique.mockResolvedValue({ id: 'fm1', familyGroupId: 'g1', status: 'PENDING' });
+
+    await service.leaveFamily('user-1');
+
+    expect(db.familyMember.update).toHaveBeenCalledWith({ where: { id: 'fm1' }, data: { status: 'REMOVED' } });
+  });
+
+  it('membro ja removido nao e mexido nem notificado', async () => {
+    db.familyMember.findUnique.mockResolvedValue({ id: 'fm1', familyGroupId: 'g1', status: 'REMOVED' });
+
+    const result = await service.leaveFamily('user-1');
+
+    expect(db.familyMember.update).not.toHaveBeenCalled();
+    expect(notifyFamilyGroup).not.toHaveBeenCalled();
+    expect(result).toEqual({ leftGroup: false, dissolvedOwnGroup: false });
+  });
+
+  it('dono desfaz o proprio grupo: membros e convites viram REMOVED e quem perdeu o plano Familia e avisado', async () => {
+    db.familyGroup.findUnique.mockResolvedValue({ id: 'g-own' });
+    getImpactedUsersForOwner.mockResolvedValue(['user-1', 'm1', 'm2']);
+
+    const result = await service.leaveFamily('user-1');
+
+    expect(db.familyMember.updateMany).toHaveBeenCalledWith({
+      where: { familyGroupId: 'g-own', status: { in: ['PENDING', 'ACTIVE'] } },
+      data: { status: 'REMOVED' },
+    });
+    expect(notifyImpactedUsers).toHaveBeenCalledWith(['user-1', 'm1', 'm2'], 'account-deleted');
+    expect(result).toEqual({ leftGroup: false, dissolvedOwnGroup: true });
+  });
+
+  it('a lista de quem sera avisado e lida ANTES de remover os membros', async () => {
+    const order: string[] = [];
+    db.familyGroup.findUnique.mockResolvedValue({ id: 'g-own' });
+    getImpactedUsersForOwner.mockImplementation(async () => { order.push('read'); return ['user-1', 'm1']; });
+    db.familyMember.updateMany.mockImplementation(async () => { order.push('remove'); return { count: 1 }; });
+
+    await service.leaveFamily('user-1');
+
+    expect(order).toEqual(['read', 'remove']);
+  });
+
+  it('sem grupo nem convite, nao faz nada (idempotente)', async () => {
+    const result = await service.leaveFamily('user-1');
+
+    expect(db.familyMember.update).not.toHaveBeenCalled();
+    expect(db.familyMember.updateMany).not.toHaveBeenCalled();
+    expect(notifyImpactedUsers).not.toHaveBeenCalled();
+    expect(notifyFamilyGroup).not.toHaveBeenCalled();
+    expect(result).toEqual({ leftGroup: false, dissolvedOwnGroup: false });
   });
 });
 

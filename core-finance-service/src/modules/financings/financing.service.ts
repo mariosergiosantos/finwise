@@ -201,7 +201,8 @@ export class FinancingService {
         installmentsTotal: body.installments_total,
         installmentsPaid: body.installments_paid,
         startDate: body.start_date ? new Date(body.start_date) : undefined,
-        endDate: body.end_date ? new Date(body.end_date) : undefined,
+        // null limpa a data; omitido nao mexe (WEA-05).
+        endDate: body.end_date === null ? null : body.end_date ? new Date(body.end_date) : undefined,
         status: body.status,
         description: body.description,
         sharedWithFamily: body.shared_with_family,

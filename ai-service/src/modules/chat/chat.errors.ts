@@ -47,3 +47,17 @@ export class ChatTimeoutError extends ChatError {
     super('A resposta demorou mais que o esperado. Tente uma pergunta mais específica.', 504, 'CHAT_TIMEOUT');
   }
 }
+
+/**
+ * Erros de um turno em que a IA JA respondeu ao menos uma vez (o custo foi gasto): o controller
+ * nao devolve a cota diaria nesses casos. A marca fica no proprio erro (WeakSet), sem mudar o tipo.
+ */
+const aiConsumedErrors = new WeakSet<object>();
+
+export function markAiConsumed(error: unknown): void {
+  if (typeof error === 'object' && error !== null) aiConsumedErrors.add(error);
+}
+
+export function wasAiConsumed(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && aiConsumedErrors.has(error);
+}

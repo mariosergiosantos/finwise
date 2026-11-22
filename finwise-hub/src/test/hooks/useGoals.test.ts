@@ -204,6 +204,18 @@ describe("useAddContribution", () => {
     expect(keys).toEqual(expect.arrayContaining(["goals", "goals-summary", "accounts", "accounts-summary", "transactions", "transactions-summary", "dashboard"]));
   });
 
+  it("atualiza a Análise, porque o aporte entra no Futuro (PLAN-04)", async () => {
+    vi.mocked(api.post).mockResolvedValue({ contribution: { id: "c-1" }, goal: mockGoal });
+    const { result } = renderHook(() => ({ add: useAddContribution(), qc: useQueryClient() }), { wrapper: createWrapper() });
+    const spy = vi.spyOn(result.current.qc, "invalidateQueries");
+
+    result.current.add.mutate({ goalId: "g-1", amount: 500 });
+    await waitFor(() => expect(result.current.add.isSuccess).toBe(true));
+
+    const keys = spy.mock.calls.map(([filters]) => (filters as { queryKey: unknown[] }).queryKey[0]);
+    expect(keys).toEqual(expect.arrayContaining(["analytics-overview", "financial-rule"]));
+  });
+
   it("transitions to error on failure (e.g. meta de progresso derivado)", async () => {
     vi.mocked(api.post).mockRejectedValue(new Error("Esta meta calcula o progresso automaticamente."));
     const { result } = renderHook(() => useAddContribution(), { wrapper: createWrapper() });
@@ -230,6 +242,6 @@ describe("useDeleteContribution", () => {
     await waitFor(() => expect(result.current.del.isSuccess).toBe(true));
 
     const keys = spy.mock.calls.map(([filters]) => (filters as { queryKey: unknown[] }).queryKey[0]);
-    expect(keys).toEqual(expect.arrayContaining(["accounts", "transactions"]));
+    expect(keys).toEqual(expect.arrayContaining(["accounts", "transactions", "analytics-overview", "financial-rule"]));
   });
 });

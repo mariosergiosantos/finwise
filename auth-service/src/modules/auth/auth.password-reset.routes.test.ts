@@ -1,6 +1,6 @@
 jest.mock('../../lib/prisma', () => ({
   prisma: {
-    user: { findUnique: jest.fn(), update: jest.fn() },
+    user: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
     profile: { findUnique: jest.fn() },
     refreshToken: { updateMany: jest.fn() },
     $transaction: jest.fn(),
@@ -41,7 +41,7 @@ describe('POST /auth/forgot-password', () => {
 
   it('responde 202 e envia o codigo para conta existente', async () => {
     (reserveResetCodeSend as jest.Mock).mockResolvedValue({ ok: true });
-    (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+    (prisma.user.findFirst as jest.Mock).mockResolvedValue({
       id: 'u1', email: 'maria@test.com', deletedAt: null, profile: { displayName: 'Maria' },
     });
     (storeResetCode as jest.Mock).mockResolvedValue({ code: '123456' });

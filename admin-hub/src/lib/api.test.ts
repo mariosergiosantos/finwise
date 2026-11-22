@@ -169,6 +169,71 @@ describe("api", () => {
   });
 });
 
+describe("api — 401 nas rotas de autenticação (ADM-07)", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    dispatchEventSpy.mockClear();
+    vi.resetModules();
+  });
+
+  it.each(["/admin/auth/login", "/admin/auth/forgot-password", "/admin/auth/reset-password"])(
+    "401 em %s mostra a mensagem do backend, sem refresh nem logout",
+    async (path) => {
+      fetchMock.mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: () => Promise.resolve({ message: "Credenciais inválidas" }),
+      });
+      const { api, ApiError } = await import("./api");
+
+      const error = await api.post(path, { email: "a@b.c", password: "x" }).catch((err: unknown) => err);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({ status: 401, message: "Credenciais inválidas" });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(dispatchEventSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  it("não repete o refresh quando a requisição reenviada com o token novo também volta 401", async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, status: 401, json: () => Promise.resolve({}) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve({ accessToken: "new-token" }) })
+      .mockResolvedValueOnce({ ok: false, status: 401, json: () => Promise.resolve({}) });
+    const { api } = await import("./api");
+
+    await expect(api.get("/plans")).rejects.toThrow(/expirada/i);
+
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/admin/auth/refresh"))).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(dispatchEventSpy).toHaveBeenCalledWith(expect.objectContaining({ type: "admin-auth:logout" }));
+  });
+
+  it("resposta que não é JSON (proxy devolvendo HTML) vira mensagem amigável, não 'Unexpected token'", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 502,
+      json: () => Promise.reject(new SyntaxError("Unexpected token <")),
+    });
+    const { api } = await import("./api");
+
+    const error = await api.get("/plans").catch((err: unknown) => err);
+
+    expect(error).toMatchObject({ status: 502, message: "Algo deu errado" });
+  });
+
+  it("resposta 200 que não é JSON também não vaza o erro de parse", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.reject(new SyntaxError("Unexpected token <")),
+    });
+    const { api } = await import("./api");
+
+    await expect(api.get("/plans")).rejects.toThrow("Resposta inesperada do servidor");
+  });
+});
+
 describe("api — URL base", () => {
   afterEach(() => {
     vi.unstubAllEnvs();

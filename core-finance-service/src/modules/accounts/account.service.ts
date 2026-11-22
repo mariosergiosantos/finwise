@@ -226,37 +226,55 @@ export class AccountService {
     if (account.type === 'credit_card') return { notAdjustable: 'credit_card' };
     if (account.archivedAt) return { notAdjustable: 'archived' };
 
-    // totals-filter: nao-se-aplica (saldo da conta: todo movimento move o saldo, o ajuste anterior inclusive)
-    const transactions = await prisma.transaction.findMany({
-      where: { userId, accountId: id, status: 'confirmed' },
-      select: { type: true, amount: true },
+    // Ler, calcular a diferenca e criar e um check-then-act: dois ajustes simultaneos calculavam o mesmo
+    // delta e lancavam em dobro. O lock por conta (liberado no fim do $transaction) serializa os dois (TX-09).
+    return prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`balance-adjustment:${id}`}))`;
+
+      // totals-filter: nao-se-aplica (saldo da conta: todo movimento move o saldo, o ajuste anterior inclusive)
+      const transactions = await tx.transaction.findMany({
+        where: { userId, accountId: id, status: 'confirmed' },
+        select: { type: true, amount: true },
+      });
+
+      const currentCents = transactions.reduce(
+        (sum, transaction) => sum + (transaction.type === 'income' ? 1 : -1) * Math.round(Number(transaction.amount) * 100),
+        Math.round(Number(account.initialBalance) * 100),
+      );
+      const targetCents = Math.round(input.balance * 100);
+      const deltaCents = targetCents - currentCents;
+
+      if (deltaCents === 0) return { adjusted: false as const, balance: targetCents / 100, transactionId: null };
+
+      const date = input.date ? new Date(input.date) : this.today();
+      const created = await tx.transaction.create({
+        data: { ...balanceAdjustment(userId, deltaCents, date), accountId: id },
+      });
+
+      return { adjusted: true as const, balance: targetCents / 100, transactionId: created.id };
     });
-
-    const currentCents = transactions.reduce(
-      (sum, transaction) => sum + (transaction.type === 'income' ? 1 : -1) * Math.round(Number(transaction.amount) * 100),
-      Math.round(Number(account.initialBalance) * 100),
-    );
-    const targetCents = Math.round(input.balance * 100);
-    const deltaCents = targetCents - currentCents;
-
-    if (deltaCents === 0) return { adjusted: false, balance: targetCents / 100, transactionId: null };
-
-    const date = input.date ? new Date(input.date) : this.today();
-    const created = await prisma.transaction.create({
-      data: { ...balanceAdjustment(userId, deltaCents, date), accountId: id },
-    });
-
-    return { adjusted: true, balance: targetCents / 100, transactionId: created.id };
   }
 
   async update(
     userId: string,
     id: string,
     data: UpdateAccountInput,
-  ): Promise<MappedAccount | { notFound: true }> {
+  ): Promise<MappedAccount | { notFound: true } | { hasInvestments: true } | { investmentsUnavailable: true }> {
     await assertInstitutionOwnedBy(userId, data.institutionId);
 
     const existing = await prisma.account.findUnique({ where: { id, userId }, select: { source: true, type: true } });
+
+    // Conta `investment` com posicoes nao deixa de ser `investment`: o `delete` so confere as posicoes
+    // quando o tipo atual e esse, entao trocar o tipo contornava a trava e soltava as posicoes (WEA-02).
+    // Sem a contagem (consulta falhou), nao troca as cegas.
+    if (existing?.type === 'investment' && data.type !== undefined && data.type !== 'investment' && existing.source !== 'open_finance') {
+      try {
+        if ((await this.positions.countPositionsByAccount(userId, id)) > 0) return { hasInvestments: true };
+      } catch (error) {
+        console.warn(`[accounts] nao foi possivel contar os investimentos da conta ${id}:`, error);
+        return { investmentsUnavailable: true };
+      }
+    }
     // Conectada: tipo, instituicao, saldo, limite e datas da fatura vem do banco. Nome, cor e compartilhamento sao do usuario.
     const fromBank = existing?.source === 'open_finance'
       ? { type: undefined, institutionId: undefined, initialBalance: undefined, closingDay: undefined, dueDay: undefined, creditLimit: undefined }

@@ -208,6 +208,26 @@ describe('Jornada: excluir a conta encerra a cobranca', () => {
     const login = await app.inject({ method: 'POST', url: '/auth/login', payload: { email: user.email, password: user.password } });
     expect(login.statusCode).toBe(200);
   });
+
+  it('tira a pessoa do grupo familiar no billing ao excluir (AUTH-04)', async () => {
+    const user = await registerUser(app);
+
+    const del = await app.inject({ method: 'DELETE', url: '/me', headers: authHeader(user.token) });
+
+    expect(del.statusCode).toBe(204);
+    expect(await countWiremockRequests(BILLING_URL, 'POST', `/internal/users/${user.userId}/leave-family`)).toBe(1);
+  });
+
+  it('se o billing nao conseguir tirar do grupo, a conta NAO e excluida (503)', async () => {
+    const user = await registerUser(app);
+    await stubBillingUserData(BILLING_URL, { leaveFamily: 502 });
+
+    const del = await app.inject({ method: 'DELETE', url: '/me', headers: authHeader(user.token) });
+
+    expect(del.statusCode).toBe(503);
+    expect(del.json().message).toContain('grupo familiar');
+    expect((await prisma.user.findUnique({ where: { id: user.userId } }))?.deletedAt).toBeNull();
+  });
 });
 
 describe('Jornada: apagamento definitivo depois dos 30 dias', () => {

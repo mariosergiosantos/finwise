@@ -73,10 +73,13 @@ de compose funcionam com `docker compose -f <arquivo> ...`. Antes de usar:
   `docker info` responder.
 - O Docker Hub anonimo devolve **429**: configure o mirror `mirror.gcr.io` em
   `/etc/docker/daemon.json` antes de subir o daemon.
-- Os scripts `*/scripts/test-integration-podman.sh` e `scripts/start-stack.sh` chamam `podman`
-  direto; rode os passos equivalentes com `docker compose`.
+- `scripts/start-stack.sh` chama `podman` direto; rode os passos equivalentes com `docker compose`.
+  Os testes de integracao usam `INTEGRATION_COMPOSE='docker compose' node scripts/test-integration-all.mjs`.
 - **Nao carregue `.env.integration` com `source`**: o bash remove as aspas do JSON das chaves
-  Ed25519 e os testes falham em `JSON.parse`. Leia as linhas cruas, como o CI faz.
+  Ed25519 e os testes falham em `JSON.parse`. Leia as linhas cruas, como o CI faz (o runner da raiz ja faz).
+- **Integracao dos backends**: cada servico tem portas proprias (Postgres 5441-5446, Redis 6441-6446,
+  WireMock 8441-8446), entao os 6 rodam juntos com `node scripts/test-integration-all.mjs [--only a,b] [--jobs N]`
+  (tabela em `docs/stack-runtime.md`). Nao use porta literal em teste: leia do `.env.integration`.
 
 Passo a passo completo em `docs/stack-runtime.md`, secao "Docker nas sessoes de agente".
 

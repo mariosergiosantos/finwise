@@ -6,7 +6,7 @@ import { createServiceLogger } from '../../lib/logger-instance';
 import { notifyUser } from '../../lib/notify-user';
 import { getPaymentProvider } from '../../lib/payments/provider-factory';
 import { publishPlanUpdated } from '../../lib/events';
-import { ReactivationNotSupportedError, type PaymentWebhookEvent } from '../../lib/payments/payment-provider.interface';
+import { ReactivationNotSupportedError, SubscriptionNotFoundError, type PaymentWebhookEvent } from '../../lib/payments/payment-provider.interface';
 import { prisma } from '../../lib/prisma';
 import { isUniqueConstraintError } from '../../lib/prisma-errors';
 import { billingService } from '../billing/billing.service';
@@ -15,6 +15,9 @@ const CHECKOUT_EXPIRATION_MS = 30 * 60 * 1000;
 // Fallback quando o provider não informa o fim do período de cobrança (não deveria
 // acontecer nos eventos que tratamos, mas evita deixar currentPeriodEnd em branco).
 const DEFAULT_PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
+// Um evento que ficou em RECEIVED além deste prazo é de um processamento que morreu no meio (restart,
+// queda do banco): o reenvio do provedor pode reassumi-lo. Antes disso, outra entrega ainda o processa.
+const EVENT_PROCESSING_STALE_MS = 5 * 60 * 1000;
 
 export interface BillingConfig {
   paymentsEnabled: boolean;
@@ -45,6 +48,28 @@ export type CancelSubscriptionResult =
 
 export type ReactivateSubscriptionResult = CancelSubscriptionResult;
 
+/**
+ * Assinatura que o gateway ainda cobra e que vai renovar: ativa ou em atraso, com id no gateway e sem
+ * cancelamento agendado. Trial e FREE não têm id no gateway; uma já agendada para acabar no fim do
+ * período não gera cobrança nova, então o usuário pode assinar de novo (BIL-03).
+ */
+function isRenewingPaidSubscription(
+  subscription: { status: SubscriptionStatus; providerSubscriptionId: string | null; cancelAtPeriodEnd: boolean } | null | undefined,
+): subscription is { status: SubscriptionStatus; providerSubscriptionId: string; cancelAtPeriodEnd: boolean } {
+  return Boolean(
+    subscription
+    && subscription.providerSubscriptionId
+    && !subscription.cancelAtPeriodEnd
+    && (subscription.status === SubscriptionStatus.ACTIVE || subscription.status === SubscriptionStatus.PAST_DUE),
+  );
+}
+
+class CouponExhaustedError extends Error {
+  constructor() {
+    super('Cupom esgotado');
+  }
+}
+
 export class PaymentService {
   getConfig(): BillingConfig {
     return {
@@ -70,6 +95,29 @@ export class PaymentService {
     const plan = await prisma.plan.findUnique({ where: { type: planType } });
     if (!plan || !plan.isActive) {
       return { success: false, statusCode: 404, reason: 'Plano não encontrado.' };
+    }
+
+    // Um segundo checkout para quem já paga criaria outra assinatura no gateway e a antiga seguiria cobrando
+    // sem o banco saber dela (BIL-03). Trocar de plano pago é pelo fluxo de mudança de plano, não por checkout.
+    const currentSubscription = await prisma.userSubscription.findUnique({
+      where: { userId },
+      select: { status: true, providerSubscriptionId: true, cancelAtPeriodEnd: true },
+    });
+    if (isRenewingPaidSubscription(currentSubscription)) {
+      if (currentSubscription.status === SubscriptionStatus.PAST_DUE) {
+        // Cobranca recusada: trocar de plano nao resolve; a pessoa precisa regularizar o pagamento.
+        // O bloqueio fica (uma segunda assinatura cobraria em dobro).
+        return {
+          success: false,
+          statusCode: 409,
+          reason: 'A cobrança da sua assinatura foi recusada. Atualize a forma de pagamento e regularize a cobrança em Configurações > Plano antes de assinar de novo.',
+        };
+      }
+      return {
+        success: false,
+        statusCode: 409,
+        reason: 'Você já tem uma assinatura paga ativa. Para trocar de plano, use a mudança de plano em Configurações > Plano; para voltar ao Gratuito, cancele a assinatura atual.',
+      };
     }
 
     const user = await getInternalUserById(userId);
@@ -101,6 +149,22 @@ export class PaymentService {
 
       if (!eligibility.success) {
         return { success: false, statusCode: eligibility.statusCode, reason: eligibility.reason };
+      }
+
+      // Os usos só são gastos quando o pagamento confirma; sem reservar, N contas abririam checkout com um
+      // cupom de uso único e todas pagariam com desconto (BIL-06). Conta as sessões abertas de outras contas.
+      if (coupon && coupon.maxUses !== null) {
+        const reservedByOthers = await prisma.checkoutSession.count({
+          where: {
+            couponCode: normalized,
+            status: 'PENDING',
+            expiresAt: { gt: new Date() },
+            userId: { not: userId },
+          },
+        });
+        if (coupon.currentUses + reservedByOthers >= coupon.maxUses) {
+          return { success: false, statusCode: 422, reason: 'Cupom sem usos disponíveis.' };
+        }
       }
 
       discountAmount = eligibility.discountAmount;
@@ -227,9 +291,11 @@ export class PaymentService {
   }
 
   /**
-   * Processa um webhook já com assinatura validada pelo provider. Retorna o status HTTP a
-   * responder: 200 mesmo em reentrega (idempotente via `PaymentEvent.providerEventId`
-   * único) ou em evento fora do nosso domínio (`type === 'unknown'`).
+   * Processa um webhook com assinatura validada pelo provider. Retorna o status HTTP a
+   * responder: 200 em reentrega de evento já tratado (`PROCESSED`/`IGNORED`) ou fora do nosso domínio
+   * (`type === 'unknown'`); 409 quando outra entrega do mesmo evento ainda o processa (o provider
+   * reenvia). Falha no processamento relança o erro (5xx) e deixa o evento `FAILED`: a reentrega do
+   * provider é a retentativa (BIL-02).
    */
   async handleWebhook(rawBody: string, headers: Record<string, string | undefined>): Promise<{ statusCode: number }> {
     const provider = getPaymentProvider();
@@ -246,25 +312,10 @@ export class PaymentService {
       payload = { raw: rawBody };
     }
 
-    let paymentEventId: string;
-    try {
-      const created = await prisma.paymentEvent.create({
-        data: {
-          provider: provider.name,
-          providerEventId: event.providerEventId,
-          type: event.type,
-          payload: payload as any,
-          status: 'RECEIVED',
-        },
-      });
-      paymentEventId = created.id;
-    } catch (err) {
-      if (isUniqueConstraintError(err)) {
-        // Reentrega do mesmo evento — já processado (ou em processamento). No-op idempotente.
-        return { statusCode: 200 };
-      }
-      throw err;
-    }
+    const claimed = await this.claimPaymentEvent(provider.name, event, payload);
+    if (claimed.kind === 'done') return { statusCode: 200 };
+    if (claimed.kind === 'busy') return { statusCode: 409 };
+    const paymentEventId = claimed.id;
 
     try {
       const resolvedEvent = await this.resolveEventUser(event);
@@ -295,6 +346,60 @@ export class PaymentService {
     }
 
     return { statusCode: 200 };
+  }
+
+  /**
+   * Grava o evento (único por `providerEventId`) ou, na reentrega, decide se ele deve ser reprocessado.
+   * `PROCESSED`/`IGNORED` são finais (no-op, o que também barra replay). `FAILED`, ou `RECEIVED` parado
+   * há mais de `EVENT_PROCESSING_STALE_MS`, é reassumido por um `updateMany` condicional, de modo que
+   * só uma entrega concorrente vence. Em `RECEIVED`, `processedAt` guarda o instante da reassunção.
+   */
+  private async claimPaymentEvent(
+    providerName: string,
+    event: PaymentWebhookEvent,
+    payload: unknown,
+  ): Promise<{ kind: 'claimed'; id: string } | { kind: 'done' } | { kind: 'busy' }> {
+    try {
+      const created = await prisma.paymentEvent.create({
+        data: {
+          provider: providerName,
+          providerEventId: event.providerEventId,
+          type: event.type,
+          payload: payload as any,
+          status: 'RECEIVED',
+        },
+      });
+      return { kind: 'claimed', id: created.id };
+    } catch (err) {
+      if (!isUniqueConstraintError(err)) throw err;
+    }
+
+    const existing = await prisma.paymentEvent.findUnique({
+      where: { providerEventId: event.providerEventId },
+      select: { id: true, status: true },
+    });
+    if (!existing) return { kind: 'busy' };
+    if (existing.status === 'PROCESSED' || existing.status === 'IGNORED') return { kind: 'done' };
+
+    const staleBefore = new Date(Date.now() - EVENT_PROCESSING_STALE_MS);
+    const claim = await prisma.paymentEvent.updateMany({
+      where: {
+        id: existing.id,
+        OR: [
+          { status: 'FAILED' },
+          {
+            status: 'RECEIVED',
+            OR: [
+              { processedAt: { lt: staleBefore } },
+              { processedAt: null, createdAt: { lt: staleBefore } },
+            ],
+          },
+        ],
+      },
+      data: { status: 'RECEIVED', processedAt: new Date(), error: null },
+    });
+
+    return claim.count === 1 ? { kind: 'claimed', id: existing.id } : { kind: 'busy' };
   }
 
   /**
@@ -359,8 +464,32 @@ export class PaymentService {
 
     const existingSubscription = await prisma.userSubscription.findUnique({
       where: { userId: event.userId },
-      select: { hadTrial: true, status: true },
+      select: { hadTrial: true, status: true, providerSubscriptionId: true, cancelAtPeriodEnd: true },
     });
+
+    // Duas sessões abertas ao mesmo tempo (ou uma aberta antes de a primeira pagar) podem terminar em duas
+    // assinaturas no gateway. A primeira a confirmar vale; a nova é cancelada na hora, para não cobrar em
+    // duplicidade (o estorno do que já foi cobrado é no gateway). Falha ao cancelar falha o evento e o
+    // provedor reenvia (BIL-03).
+    if (
+      event.providerSubscriptionId
+      && isRenewingPaidSubscription(existingSubscription)
+      && existingSubscription.providerSubscriptionId !== event.providerSubscriptionId
+    ) {
+      try {
+        await getPaymentProvider().cancelSubscription(event.providerSubscriptionId, false);
+      } catch (error) {
+        // Reentrega: o cancelamento anterior deu certo e o update da sessao falhou. Ja cancelada
+        // no gateway e o resultado esperado; segue para marcar a sessao como FAILED.
+        if (!(error instanceof SubscriptionNotFoundError)) throw error;
+      }
+      await prisma.checkoutSession.update({ where: { id: checkoutSession.id }, data: { status: 'FAILED' } });
+      createServiceLogger('PaymentService').warn(
+        { userId: event.userId, duplicateProviderSubscriptionId: event.providerSubscriptionId },
+        'checkout.completed de um usuário que já tem assinatura paga ativa: a assinatura nova foi cancelada no gateway',
+      );
+      return;
+    }
 
     const hadTrial = Boolean(
       existingSubscription?.hadTrial || existingSubscription?.status === SubscriptionStatus.TRIAL,
@@ -425,17 +554,33 @@ export class PaymentService {
     });
     if (alreadyRedeemed) return;
 
-    await prisma.couponRedemption.create({
-      data: { couponId: coupon.id, userId, subscriptionId, discountAmount },
-    });
+    // O pagamento já foi feito com o desconto; se o cupom esgotou nesse meio tempo, o contador não pode
+    // passar do limite. Os dois incrementos são condicionais e, se algum falha, nada é gravado (BIL-06).
+    try {
+      await prisma.$transaction(async (tx) => {
+        const couponClaim = await tx.coupon.updateMany({
+          where: { id: coupon.id, OR: [{ maxUses: null }, { currentUses: { lt: tx.coupon.fields.maxUses } }] },
+          data: { currentUses: { increment: 1 } },
+        });
+        if (couponClaim.count === 0) throw new CouponExhaustedError();
 
-    await Promise.all([
-      prisma.coupon.update({ where: { id: coupon.id }, data: { currentUses: { increment: 1 } } }),
-      prisma.promotion.update({
-        where: { id: coupon.promotionId },
-        data: { currentRedemptions: { increment: 1 } },
-      }),
-    ]);
+        const promotionClaim = await tx.promotion.updateMany({
+          where: {
+            id: coupon.promotionId,
+            OR: [{ maxRedemptions: null }, { currentRedemptions: { lt: tx.promotion.fields.maxRedemptions } }],
+          },
+          data: { currentRedemptions: { increment: 1 } },
+        });
+        if (promotionClaim.count === 0) throw new CouponExhaustedError();
+
+        await tx.couponRedemption.create({
+          data: { couponId: coupon.id, userId, subscriptionId, discountAmount },
+        });
+      });
+    } catch (err) {
+      if (!(err instanceof CouponExhaustedError)) throw err;
+      createServiceLogger('PaymentService').warn({ couponId: coupon.id, userId }, 'Cupom esgotado antes da confirmação do pagamento; resgate não registrado');
+    }
   }
 
   /**
@@ -457,8 +602,11 @@ export class PaymentService {
   private async handleInvoicePaid(event: PaymentWebhookEvent, providerName: string): Promise<void> {
     if (!event.userId || !event.invoice) return;
 
-    await prisma.invoice.create({
-      data: {
+    // upsert: se o processamento anterior gravou a fatura e falhou depois, a retentativa não pode
+    // morrer na unique de `providerInvoiceId` (BIL-02).
+    await prisma.invoice.upsert({
+      where: { providerInvoiceId: event.invoice.providerInvoiceId },
+      create: {
         userId: event.userId,
         provider: providerName,
         providerInvoiceId: event.invoice.providerInvoiceId,
@@ -470,6 +618,7 @@ export class PaymentService {
         periodEnd: event.invoice.periodEnd,
         hostedInvoiceUrl: event.invoice.hostedInvoiceUrl,
       },
+      update: {},
     });
 
     const subscription = await prisma.userSubscription.findUnique({ where: { userId: event.userId } });

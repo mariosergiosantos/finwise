@@ -308,6 +308,40 @@ describe('Jornada: vínculo com conta e instituição (FKs reais)', () => {
     expect(row?.institutionId).toBe(institutionId);
   });
 
+  it('conta de investimento com posição não troca de tipo (409) nem escapa da trava de exclusão (WEA-02)', async () => {
+    const user = await makeProUser();
+    const institutionId = await createInstitution(app, user.token);
+    const accountId = await createInvestmentAccount(user.token, institutionId);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/investments',
+      headers: authHeader(user.token),
+      payload: { name: 'CDB', amount: 1000, institution: 'Banco Teste', institution_id: institutionId, account_id: accountId },
+    });
+    expect(created.statusCode).toBe(201);
+
+    const troca = await app.inject({
+      method: 'PUT',
+      url: `/accounts/${accountId}`,
+      headers: authHeader(user.token),
+      payload: { type: 'checking' },
+    });
+    expect(troca.statusCode).toBe(409);
+    expect((await prisma.account.findUniqueOrThrow({ where: { id: accountId } })).type).toBe('investment');
+
+    const exclusao = await app.inject({ method: 'DELETE', url: `/accounts/${accountId}`, headers: authHeader(user.token) });
+    expect(exclusao.statusCode).toBe(409);
+
+    // Renomear continua valendo.
+    const renomear = await app.inject({
+      method: 'PUT',
+      url: `/accounts/${accountId}`,
+      headers: authHeader(user.token),
+      payload: { name: 'Corretora nova' },
+    });
+    expect(renomear.statusCode).toBe(200);
+  });
+
   it('recusa conta de outro usuário (400) e não grava', async () => {
     const owner = await makeProUser();
     const intruder = await makeProUser();
@@ -379,6 +413,20 @@ describe('Jornada: aporte, resgate e rendimento de investimento', () => {
 
   const movimentar = (user: { token: string }, id: string, payload: Record<string, unknown>) =>
     app.inject({ method: 'POST', url: `/investments/${id}/movements`, headers: authHeader(user.token), payload });
+
+  it('aportes simultaneos nao perdem atualizacao: a posicao fecha com a soma dos movimentos (WEA-01)', async () => {
+    const user = await makeProUser();
+    const id = await criarPosicao(user);
+
+    const respostas = await Promise.all(
+      Array.from({ length: 5 }, () => movimentar(user, id, { kind: 'contribution', amount: 100 })),
+    );
+    expect(respostas.map((res) => res.statusCode)).toEqual([201, 201, 201, 201, 201]);
+
+    const posicao = (await app.inject({ method: 'GET', url: `/investments/${id}`, headers: authHeader(user.token) })).json();
+    expect(posicao).toMatchObject({ amount: 1500, currentValue: 2000 });
+    expect(await prisma.investmentMovement.count({ where: { investmentId: id } })).toBe(5);
+  });
 
   it('aporte com conta: sobe a posicao e cria a saida fora dos totais; excluir a ponta desfaz tudo', async () => {
     const user = await makeProUser();

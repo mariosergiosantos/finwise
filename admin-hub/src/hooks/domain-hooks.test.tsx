@@ -178,12 +178,10 @@ describe("domain hooks", () => {
     await act(() =>
       createPromotion.current.mutateAsync({
         name: "Launch",
-        description: null,
         discountType: "PERCENTAGE",
         discountValue: 15,
-        startsAt: null,
-        expiresAt: null,
-        maxRedemptions: null,
+        startsAt: "2026-03-01T10:00:00.000Z",
+        isPublic: true,
       }),
     );
     expect(mockedApi.post).toHaveBeenCalledWith("/admin/promotions", expect.objectContaining({ name: "Launch" }));

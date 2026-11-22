@@ -4,16 +4,81 @@ jest.mock('../../lib/billing-service.client', () => ({
 
 jest.mock('../../lib/plan-cache', () => ({
   getPlanFromCache: jest.fn().mockResolvedValue(null),
+  getLastKnownPlan: jest.fn().mockResolvedValue(null),
   setPlanInCache: jest.fn().mockResolvedValue(undefined),
   invalidatePlanCache: jest.fn().mockResolvedValue(undefined),
 }));
 
 import { getBillingSnapshot } from '../../lib/billing-service.client';
+import { getLastKnownPlan, setPlanInCache } from '../../lib/plan-cache';
 import { getCurrentPlanInfo } from './current-plan';
 
 describe('getCurrentPlanInfo', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    (getLastKnownPlan as jest.Mock).mockResolvedValue(null);
+  });
+
+  // AUTH-03: uma falha passageira do billing nao pode rebaixar quem paga nem fixar o FREE no cache.
+  describe('billing indisponivel (AUTH-03)', () => {
+    const proPlan = {
+      planType: 'PRO',
+      effectivePlanType: 'PRO',
+      planName: 'Pro',
+      status: 'ACTIVE',
+      features: [{ featureKey: 'advanced_analytics', limit: null }],
+      hadTrial: true,
+      trialEndsAt: null,
+      daysLeftInTrial: null,
+      isFamilyMember: false,
+      familyGroupId: null,
+      isFamilyOwner: false,
+    };
+
+    it('mantem o ultimo plano conhecido do pagante e sinaliza que o dado pode estar defasado', async () => {
+      (getBillingSnapshot as jest.Mock).mockRejectedValue(new Error('billing unavailable'));
+      (getLastKnownPlan as jest.Mock).mockResolvedValue(proPlan);
+
+      const result = await getCurrentPlanInfo('user-1');
+
+      expect(result).toMatchObject({ planType: 'PRO', effectivePlanType: 'PRO', unavailable: true });
+    });
+
+    it('nao grava no cache nem o plano antigo nem o fallback, para o billing voltar a ser consultado', async () => {
+      (getBillingSnapshot as jest.Mock).mockRejectedValue(new Error('billing unavailable'));
+      (getLastKnownPlan as jest.Mock).mockResolvedValue(proPlan);
+      await getCurrentPlanInfo('user-1');
+
+      (getLastKnownPlan as jest.Mock).mockResolvedValue(null);
+      await getCurrentPlanInfo('user-2');
+
+      expect(setPlanInCache).not.toHaveBeenCalled();
+    });
+
+    it('sem ultimo plano conhecido cai no FREE, tambem sinalizado e sem cache', async () => {
+      (getBillingSnapshot as jest.Mock).mockRejectedValue(new Error('billing unavailable'));
+
+      const result = await getCurrentPlanInfo('user-3');
+
+      expect(result).toMatchObject({ planType: 'FREE', unavailable: true });
+    });
+
+    it('se o Redis do ultimo plano tambem falhar, cai no FREE em vez de propagar o erro', async () => {
+      (getBillingSnapshot as jest.Mock).mockRejectedValue(new Error('billing unavailable'));
+      (getLastKnownPlan as jest.Mock).mockRejectedValue(new Error('redis down'));
+
+      await expect(getCurrentPlanInfo('user-4')).resolves.toMatchObject({ planType: 'FREE', unavailable: true });
+    });
+
+    it('com o billing de volta, o plano vem do billing, sem a marca e com cache', async () => {
+      (getBillingSnapshot as jest.Mock).mockResolvedValue({ ...proPlan, currentPeriodEnd: null, cancelAtPeriodEnd: false });
+
+      const result = await getCurrentPlanInfo('user-1');
+
+      expect(result.planType).toBe('PRO');
+      expect(result.unavailable).toBeUndefined();
+      expect(setPlanInCache).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('returns FREE fallback when the billing-service lookup fails', async () => {

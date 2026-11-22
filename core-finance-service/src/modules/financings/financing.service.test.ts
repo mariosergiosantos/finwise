@@ -454,3 +454,31 @@ describe('FinancingService: instituição vinculada é do próprio usuário', ()
     expect(prismaMock.institution.count).not.toHaveBeenCalled();
   });
 });
+
+describe('FinancingService.update: data final (WEA-05)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prismaMock.financing.findFirst.mockResolvedValue({
+      id: 'fin-1', userId: 'user-1', source: 'manual', installmentsTotal: 10, installmentsPaid: 2,
+      totalAmount: '1000', outstandingAmount: '800', monthlyPayment: '100', startDate: new Date('2026-01-01'), status: 'active',
+    });
+    prismaMock.financing.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  const sentEndDate = () => prismaMock.financing.updateMany.mock.calls[0][0].data.endDate;
+
+  it('end_date null limpa a data', async () => {
+    await service.update('fin-1', 'user-1', { end_date: null });
+    expect(sentEndDate()).toBeNull();
+  });
+
+  it('end_date omitido não mexe na data', async () => {
+    await service.update('fin-1', 'user-1', { name: 'Outro' });
+    expect(sentEndDate()).toBeUndefined();
+  });
+
+  it('end_date informado grava a data', async () => {
+    await service.update('fin-1', 'user-1', { end_date: '2036-05-01' });
+    expect(sentEndDate()).toEqual(new Date('2036-05-01'));
+  });
+});

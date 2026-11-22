@@ -174,6 +174,16 @@ describe("api — mensagens de erro em português", () => {
 
     await expect(api.upload("/upload", new File(["c"], "f.csv"))).rejects.toMatchObject({ status: 402, message: "Plano superior" });
   });
+
+  // IMP-07: /invoices/parse recusa arquivo com linhas demais (413) e uso excessivo (429); a tela mostra o texto do servidor.
+  it.each([
+    [413, "O arquivo tem 2.500 lançamentos, mais que o máximo de 1.000 por arquivo. Divida o arquivo por período e envie de novo."],
+    [429, "Muitas requisições em pouco tempo. Tente de novo em 40 minutos."],
+  ])("upload mostra a mensagem do servidor num %i", async (status, message) => {
+    globalThis.fetch = mockFetch(status, { message, code: "X" }, false);
+
+    await expect(api.upload("/invoices/parse", new File(["c"], "f.csv"))).rejects.toMatchObject({ status, message });
+  });
 });
 
 describe("api.post", () => {

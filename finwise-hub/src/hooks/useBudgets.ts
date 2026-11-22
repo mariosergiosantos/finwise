@@ -65,6 +65,15 @@ export function useBudgets(month?: number, year?: number) {
   });
 }
 
+/** Mudar o orçamento mexe também na variação, no gasto por categoria e na Análise (que usa o plano e os limites). */
+function invalidateBudgetViews(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ["budgets"] });
+  queryClient.invalidateQueries({ queryKey: ["budget-variance"] });
+  queryClient.invalidateQueries({ queryKey: ["budget-spending"] });
+  queryClient.invalidateQueries({ queryKey: ["analytics-overview"] });
+  queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+}
+
 export function useUpsertBudget() {
   const queryClient = useQueryClient();
 
@@ -73,8 +82,7 @@ export function useUpsertBudget() {
       return api.post("/budgets/upsert", budget);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["budgets"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      invalidateBudgetViews(queryClient);
     },
   });
 }
@@ -87,8 +95,7 @@ export function useDeleteBudget() {
       return api.delete(`/budgets/${id}`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["budgets"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      invalidateBudgetViews(queryClient);
     },
   });
 }

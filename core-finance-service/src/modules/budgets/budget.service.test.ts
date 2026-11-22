@@ -122,6 +122,17 @@ describe('BudgetService', () => {
       });
     });
 
+    it('usa o mês do Brasil, não o do relógio UTC do servidor, na virada do mês (PLAN-02)', async () => {
+      // 30/11 22:00 em Brasilia = 01/12 01:00 UTC
+      jest.setSystemTime(new Date('2026-12-01T01:00:00Z'));
+      findMany.mockResolvedValue([version()]);
+      upsert.mockResolvedValue(version({ monthlyLimit: '500' }));
+
+      await service.upsert('user-1', { categoryId: 'c1', monthlyLimit: 500 });
+
+      expect(upsert.mock.calls[0][0].where.userId_categoryId_month_year).toMatchObject({ month: 11, year: 2026 });
+    });
+
     it('editar a categoria que já tem orçamento não consome o limite do plano, mesmo num mês novo', async () => {
       // Existe versão de setembro; em novembro a edição cria uma versão nova, mas não é uma categoria nova.
       findMany.mockResolvedValue([version({ month: 9 })]);
@@ -278,6 +289,16 @@ describe('BudgetService', () => {
 
       expect(await service.delete('user-1', 'b1')).toEqual({ notFound: true });
       expect(prisma.budget.findFirst).toHaveBeenCalledWith({ where: { id: 'b1', userId: 'user-1' } });
+    });
+
+    it('na virada do mês em UTC ainda é o mês do Brasil: a linha de novembro é a do mês atual (PLAN-02)', async () => {
+      jest.setSystemTime(new Date('2026-12-01T01:00:00Z'));
+      (prisma.budget.findFirst as jest.Mock).mockResolvedValue(version({ month: 11 }));
+      (prisma.budget.count as jest.Mock).mockResolvedValue(0);
+
+      expect(await service.delete('user-1', 'b1')).toEqual({ ok: true });
+      expect(prisma.budget.delete).toHaveBeenCalledWith({ where: { id: 'b1' } });
+      expect(upsert).not.toHaveBeenCalled();
     });
 
     it('do mês atual e sem versão anterior: apaga a linha', async () => {

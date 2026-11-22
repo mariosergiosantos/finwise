@@ -8,6 +8,7 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/useAuth";
 import { EMAIL_CODE_LENGTH, useConfirmEmail, useSendEmailVerification } from "@/hooks/useEmailVerification";
+import { ApiError } from "@/lib/api";
 import { RESEND_COOLDOWN_SECONDS, formatCountdown, getSendLimit, useCountdown } from "@/hooks/usePasswordRecovery";
 
 const DISMISS_KEY = "finwise-email-verification-dismissed";
@@ -80,9 +81,19 @@ function VerificationPrompt({ email }: { email: string }) {
       await confirm.mutateAsync(code);
       toast.success("E-mail confirmado!");
       setOpen(false);
-    } catch {
-      setInvalidCode(true);
-      setCode("");
+    } catch (error: unknown) {
+      // Só o 400 quer dizer "código errado". Limite de tentativas, Redis fora do ar ou falha de
+      // rede não apagam o que a pessoa digitou nem a fazem achar que o código está errado.
+      if (error instanceof ApiError && error.status === 400) {
+        setInvalidCode(true);
+        setCode("");
+        return;
+      }
+      toast.error(
+        error instanceof ApiError && error.status === 429
+          ? "Muitas tentativas de confirmação. Aguarde alguns minutos e tente de novo."
+          : "Não foi possível confirmar agora. Tente novamente em instantes.",
+      );
     }
   };
 

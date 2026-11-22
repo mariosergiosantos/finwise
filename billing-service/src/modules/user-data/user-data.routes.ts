@@ -27,6 +27,12 @@ export async function internalUserDataRoutes(app: FastifyInstance) {
     return reply.send({ service: 'billing-service', ...(await userDataService.cancelSubscription(request.params.userId)) });
   });
 
+  typedApp.post('/:userId/leave-family', {
+    schema: { params: paramsSchema, body: z.any().optional() },
+  }, async (request, reply) => {
+    return reply.send({ service: 'billing-service', ...(await userDataService.leaveFamily(request.params.userId)) });
+  });
+
   typedApp.delete('/:userId', { schema: { params: paramsSchema, body: z.any().optional() } }, async (request, reply) => {
     const deleted = await userDataService.purge(request.params.userId);
     return reply.send({ service: 'billing-service', deleted });

@@ -121,6 +121,16 @@ describe('env (Twilio/SMS/WhatsApp flags)', () => {
   });
 });
 
+describe('env (atraso entre tentativas de entrega — IA-02)', () => {
+  it('usa 30s de base e 15 min de teto por padrão e aceita sobrescrever', () => {
+    expect(loadEnvWith({})).toMatchObject({ NOTIFICATION_RETRY_BASE_DELAY_MS: 30_000, NOTIFICATION_RETRY_MAX_DELAY_MS: 900_000 });
+    expect(loadEnvWith({ NOTIFICATION_RETRY_BASE_DELAY_MS: '1000', NOTIFICATION_RETRY_MAX_DELAY_MS: '5000' })).toMatchObject({
+      NOTIFICATION_RETRY_BASE_DELAY_MS: 1000,
+      NOTIFICATION_RETRY_MAX_DELAY_MS: 5000,
+    });
+  });
+});
+
 describe('env (RATE_LIMIT_DISABLED — achado 13)', () => {
   it('defaults to false when unset', () => {
     const env = loadEnvWith({});

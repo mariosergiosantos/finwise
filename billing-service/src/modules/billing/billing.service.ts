@@ -590,10 +590,38 @@ export class BillingService {
     | { success: true; couponCode: string; promotionName: string; discountAmount: number }
     | { success: false; reason: string; statusCode: number }
   > {
+    // Com billing real o cupom vale no checkout (desconto na cobranca). Esta rota legada so gastava o
+    // cupom sem dar desconto e deixava contas gratuitas esgotarem cupons publicos (BIL-06).
+    if (env.PAYMENTS_ENABLED) {
+      return {
+        success: false,
+        reason: 'Com pagamentos habilitados, o cupom é aplicado no checkout.',
+        statusCode: 409,
+      };
+    }
+
     const normalizedCode = couponCode.trim().toUpperCase();
 
     await this.ensureSubscription(userId);
 
+    try {
+      return await this.redeemCoupon(userId, normalizedCode);
+    } catch (err) {
+      // AUTH-08: dois resgates simultaneos passam pela checagem de "ja usado"; o segundo bate na
+      // unicidade (couponId, userId) e deve receber a mesma resposta do resgate sequencial. A
+      // transacao ja foi desfeita, entao o contador do cupom nao foi incrementado.
+      if (isUniqueConstraintError(err)) {
+        return {
+          success: false,
+          reason: 'Este cupom já foi utilizado por este usuário.',
+          statusCode: 422,
+        };
+      }
+      throw err;
+    }
+  }
+
+  private redeemCoupon(userId: string, normalizedCode: string) {
     return prisma.$transaction(async (tx) => {
       const [subscription, coupon] = await Promise.all([
         tx.userSubscription.findUnique({

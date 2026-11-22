@@ -16,6 +16,14 @@ export interface UserDataDomain {
 
 const TIMEOUT_MS = 30_000;
 
+/** Resposta nao-2xx de um servico de dados; guarda o status para quem quiser tratar um caso. */
+export class UserDataDomainError extends Error {
+  constructor(public readonly domain: string, public readonly status: number) {
+    super(`${domain} respondeu ${status}`);
+    this.name = 'UserDataDomainError';
+  }
+}
+
 export function defaultUserDataDomains(): UserDataDomain[] {
   return [
     { name: 'core-finance-service', baseUrl: env.CORE_FINANCE_SERVICE_URL, kind: 'by-user' },
@@ -37,7 +45,7 @@ async function call(domain: UserDataDomain, method: 'GET' | 'POST' | 'DELETE', p
   });
 
   if (!response.ok) {
-    throw new Error(`${domain.name} respondeu ${response.status}`);
+    throw new UserDataDomainError(domain.name, response.status);
   }
 
   return response.json();
@@ -59,6 +67,30 @@ export async function purgeDomain(domain: UserDataDomain, userId: string, recipi
     : await call(domain, 'POST', '/internal/subject-data/purge', { recipients })) as { deleted: unknown };
 
   return result.deleted;
+}
+
+/**
+ * Tira a pessoa do grupo familiar (como membro, ou desfazendo o grupo de que e dona) na hora da
+ * exclusao da conta. Sem isto, durante os 30 dias ate o purge o grupo continuaria vendo os dados
+ * dela, herdando o plano Familia e ocupando vaga (AUTH-04). Idempotente no billing.
+ */
+export async function leaveBillingFamilyGroup(
+  userId: string,
+): Promise<{ leftGroup: boolean; dissolvedOwnGroup: boolean; endpointMissing?: true }> {
+  const domain = defaultUserDataDomains().find((item) => item.name === 'billing-service') as UserDataDomain;
+  try {
+    return (await call(domain, 'POST', `/internal/users/${userId}/leave-family`, {})) as {
+      leftGroup: boolean;
+      dissolvedOwnGroup: boolean;
+    };
+  } catch (error) {
+    // 404 = billing ainda na versao antiga, sem esta rota (ordem de subida do deploy). Nao ha o
+    // que desfazer la; o purge definitivo tira a pessoa do grupo. Qualquer outro erro sobe.
+    if (error instanceof UserDataDomainError && error.status === 404) {
+      return { leftGroup: false, dissolvedOwnGroup: false, endpointMissing: true };
+    }
+    throw error;
+  }
 }
 
 /**

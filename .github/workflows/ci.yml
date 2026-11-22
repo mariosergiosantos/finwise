@@ -230,9 +230,11 @@ jobs:
   # Testes de integração — o que antes só rodava com Podman na máquina.
   #
   # Postgres, Redis, WireMock e Mailpit sobem nas MESMAS portas do
-  # podman-compose.integration.yml de cada serviço. As variáveis vêm do
-  # .env.integration, o mesmo arquivo que o script local lê: uma fonte só,
-  # sem divergência entre a máquina e o pipeline.
+  # podman-compose.integration.yml de cada serviço (cada serviço tem portas
+  # próprias, para rodarem todos juntos na máquina; ver docs/ci-cd.md). As
+  # variáveis vêm do .env.integration, o mesmo arquivo que o script local lê:
+  # uma fonte só, sem divergência entre a máquina e o pipeline. Ao mudar uma
+  # porta, mude compose, .env.integration e esta matriz juntos.
   #
   # Sobem por `docker run` e não por `services:` porque a porta do host varia
   # por serviço, e `services:` não aceita expressão de matrix em `ports`.
@@ -249,29 +251,35 @@ jobs:
         service: ${{ fromJSON(needs.changes.outputs.services) }}
         include:
           - service: auth-service
-            pg_port: '5433'
+            pg_port: '5441'
             pg_db: auth_integration
-            redis_port: '6380'
+            redis_port: '6441'
+            wiremock_port: '8441'
           - service: core-finance-service
-            pg_port: '5433'
+            pg_port: '5443'
             pg_db: core_finance_integration
-            redis_port: '6380'
+            redis_port: '6443'
+            wiremock_port: '8443'
           - service: billing-service
-            pg_port: '5433'
+            pg_port: '5442'
             pg_db: billing_integration
-            redis_port: '6380'
+            redis_port: '6442'
+            wiremock_port: '8442'
           - service: admin-service
-            pg_port: '5433'
+            pg_port: '5444'
             pg_db: admin_integration
-            redis_port: '6380'
+            redis_port: '6444'
+            wiremock_port: '8444'
           - service: ai-service
-            pg_port: '5433'
+            pg_port: '5445'
             pg_db: ai_integration
-            redis_port: '6380'
+            redis_port: '6445'
+            wiremock_port: '8445'
           - service: notification-service
-            pg_port: '5434'
+            pg_port: '5446'
             pg_db: notification_integration
-            redis_port: '6381'
+            redis_port: '6446'
+            wiremock_port: '8446'
     defaults:
       run:
         working-directory: ${{ matrix.service }}
@@ -299,6 +307,7 @@ jobs:
           PG_PORT: ${{ matrix.pg_port }}
           PG_DB: ${{ matrix.pg_db }}
           REDIS_PORT: ${{ matrix.redis_port }}
+          WIREMOCK_PORT: ${{ matrix.wiremock_port }}
           SERVICE: ${{ matrix.service }}
         run: |
           set -euo pipefail
@@ -314,7 +323,7 @@ jobs:
           fi
 
           # WireMock simula os serviços vizinhos nos testes de jornada.
-          docker run -d --name wiremock -p 8088:8080 \
+          docker run -d --name wiremock -p "${WIREMOCK_PORT}:8080" \
             wiremock/wiremock:3.9.2 --port 8080
 
           if [ "$SERVICE" = "notification-service" ]; then

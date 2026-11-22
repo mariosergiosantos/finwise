@@ -14,6 +14,7 @@ jest.mock('../../lib/prisma', () => ({
 
 jest.mock('../../lib/core-finance-service.client', () => ({ revokeOpenFinanceConnections: jest.fn() }));
 jest.mock('../../lib/token-revocation', () => ({ revokeUser: jest.fn() }));
+jest.mock('../../lib/plan-cache', () => ({ clearPlanCache: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../auth/current-plan', () => ({ getCurrentPlanInfo: jest.fn().mockResolvedValue({ planType: 'PRO' }) }));
 jest.mock('fs', () => ({ existsSync: jest.fn(), mkdirSync: jest.fn(), writeFileSync: jest.fn() }));
 
@@ -27,16 +28,20 @@ jest.mock('zlib', () => ({
 
 const mockExportDomain = jest.fn();
 const mockCancel = jest.fn();
+const mockLeaveFamily = jest.fn();
 jest.mock('../../lib/user-data-domains', () => ({
   defaultUserDataDomains: jest.fn(() => []),
   exportDomain: (...args: unknown[]) => mockExportDomain(...args),
   purgeDomain: jest.fn(),
   cancelBillingSubscription: (...args: unknown[]) => mockCancel(...args),
+  leaveBillingFamilyGroup: (...args: unknown[]) => mockLeaveFamily(...args),
 }));
 
 import { prisma } from '../../lib/prisma';
 import { revokeOpenFinanceConnections } from '../../lib/core-finance-service.client';
 import { revokeUser } from '../../lib/token-revocation';
+import { clearPlanCache } from '../../lib/plan-cache';
+import { ContextualLogger } from '../../lib/logger';
 import { PrivacyService } from './privacy.service';
 
 const DOMAINS = [
@@ -65,6 +70,7 @@ beforeEach(() => {
   db.$transaction.mockResolvedValue([]);
   mockExportDomain.mockImplementation(async (domain: { name: string }) => ({ owned: `dados de ${domain.name}` }));
   mockCancel.mockResolvedValue({ cancelled: true });
+  mockLeaveFamily.mockResolvedValue({ leftGroup: false, dissolvedOwnGroup: false });
 });
 
 describe('PrivacyService.runExportJob — exportação federada', () => {
@@ -149,6 +155,58 @@ describe('PrivacyService.deleteMe — cobrança', () => {
 
     expect(db.$transaction).not.toHaveBeenCalled();
     expect(revokeUser).not.toHaveBeenCalled();
+  });
+
+  // AUTH-04: a pessoa sai do grupo familiar na exclusao, nao so no purge (30 dias depois).
+  it('tira a pessoa do grupo familiar depois de cancelar a cobrança e ANTES de marcar a conta como excluída', async () => {
+    const order: string[] = [];
+    mockCancel.mockImplementation(async () => { order.push('cancela'); return { cancelled: false }; });
+    mockLeaveFamily.mockImplementation(async () => { order.push('sai-do-grupo'); return {}; });
+    db.$transaction.mockImplementation(async () => { order.push('exclui'); return []; });
+
+    await new PrivacyService(DOMAINS).deleteMe('u1');
+
+    expect(order).toEqual(['cancela', 'sai-do-grupo', 'exclui']);
+    expect(mockLeaveFamily).toHaveBeenCalledWith('u1');
+  });
+
+  it('se o billing não conseguir tirar a pessoa do grupo, a conta NÃO é excluída (503) e dá para tentar de novo', async () => {
+    mockLeaveFamily.mockRejectedValue(new Error('billing-service respondeu 502'));
+
+    await expect(new PrivacyService(DOMAINS).deleteMe('u1')).rejects.toMatchObject({
+      statusCode: 503,
+      message: expect.stringContaining('grupo familiar'),
+    });
+
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(revokeUser).not.toHaveBeenCalled();
+  });
+
+  it('apaga o ultimo plano conhecido do Redis (auth:plan:last) ao excluir a conta (LGPD)', async () => {
+    await new PrivacyService(DOMAINS).deleteMe('u1');
+
+    expect(clearPlanCache).toHaveBeenCalledWith('u1');
+  });
+
+  it('falha ao limpar o cache de plano nao desfaz a exclusao (TTL de 24h ja o expira)', async () => {
+    (clearPlanCache as jest.Mock).mockRejectedValueOnce(new Error('redis fora'));
+
+    await expect(new PrivacyService(DOMAINS).deleteMe('u1')).resolves.toBeUndefined();
+
+    expect(revokeOpenFinanceConnections).toHaveBeenCalledWith('u1');
+  });
+
+  it('billing antigo (rota leave-family inexistente) não bloqueia a exclusão da conta', async () => {
+    mockLeaveFamily.mockResolvedValue({ leftGroup: false, dissolvedOwnGroup: false, endpointMissing: true });
+
+    const warn = jest.spyOn(ContextualLogger.prototype, 'warn').mockImplementation(() => undefined);
+
+    await new PrivacyService(DOMAINS).deleteMe('u1');
+
+    expect(db.$transaction).toHaveBeenCalled();
+    expect(revokeUser).toHaveBeenCalledWith('u1');
+    expect(warn).toHaveBeenCalledWith({ userId: 'u1' }, expect.stringContaining('leave-family'));
+    warn.mockRestore();
   });
 
   it('mensagem de erro sem Error também é tratada', async () => {

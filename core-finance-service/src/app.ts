@@ -14,6 +14,7 @@ import {
 } from 'fastify-type-provider-zod';
 import { env } from './config/env';
 import { setLogger } from './lib/logger-instance';
+import { rateLimitErrorResponse } from './lib/rate-limit-error';
 import { redis } from './lib/redis';
 import { logContextPlugin } from './middlewares/log-context';
 import { requestLoggerPlugin } from './middlewares/request-logger';
@@ -95,6 +96,7 @@ app.register(multipart, {
 
 app.register(rateLimit, {
   global: false,
+  errorResponseBuilder: rateLimitErrorResponse,
   // Achado 13 (pentest 2026-09-26): o bypass so depende deste flag explicito, nunca
   // de NODE_ENV diretamente (ver src/config/env.ts).
   allowList: env.RATE_LIMIT_DISABLED ? () => true : undefined,

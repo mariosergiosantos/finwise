@@ -5,6 +5,7 @@ import { createServiceLogger, getLogContext, runWithLogContextAsync } from '../l
 import { prisma } from '../lib/prisma';
 import { NOTIFICATION_DELIVERY_STREAM } from '../modules/notifications/notifications.service';
 import { notificationProviderRegistry, NotificationProviderRegistry } from '../providers/notification-provider.registry';
+import { computeRetryDelayMs, scheduleDeliveryRetry, startRetryPromoter, type RetryRedis } from './delivery-retry';
 import { runStreamConsumer, type StreamConsumerRedis } from './stream-consumer';
 
 const CONSUMER_GROUP = 'notification-service-delivery';
@@ -12,6 +13,9 @@ const CONSUMER_NAME = `delivery-worker-${process.pid}`;
 // Entrega tem efeito externo (envio real): so reassume uma mensagem pendente depois de
 // folga suficiente para um envio lento terminar, evitando envio em dobro.
 const CLAIM_MIN_IDLE_MS = 5 * 60_000;
+// Marca de "ja enviado" por notificacao (IA-03): sobrevive a uma falha do banco logo apos o envio.
+const SENT_MARKER_PREFIX = 'notifications.delivery_sent:';
+const SENT_MARKER_TTL_SECONDS = 7 * 24 * 60 * 60;
 const logger = createServiceLogger('delivery-worker');
 
 type PrismaLike = {
@@ -24,9 +28,10 @@ type PrismaLike = {
   };
 };
 
-type RedisLike = {
+type RedisLike = Pick<RetryRedis, 'zadd'> & {
   xack: (...args: string[]) => Promise<unknown>;
-  xadd: (...args: string[]) => Promise<unknown>;
+  get: (key: string) => Promise<string | null>;
+  set: (...args: Array<string | number>) => Promise<unknown>;
 };
 
 export type DeliveryWorkerDeps = {
@@ -34,7 +39,13 @@ export type DeliveryWorkerDeps = {
   redisClient?: RedisLike;
   providerRegistry?: NotificationProviderRegistry;
   maxAttempts?: number;
+  /** Relogio e parametros do backoff (injetaveis nos testes). */
+  now?: () => number;
+  retryBaseDelayMs?: number;
+  retryMaxDelayMs?: number;
 };
+
+type SentMarker = { provider: string; messageId?: string; metadata?: Record<string, unknown> };
 
 const workerRedis = new Redis(env.REDIS_URL, {
   lazyConnect: true,
@@ -43,6 +54,8 @@ const workerRedis = new Redis(env.REDIS_URL, {
 
 /* istanbul ignore next: bootstrap de runtime; o processamento e coberto por processDeliveryMessage. */
 export async function startDeliveryWorker(): Promise<void> {
+  startRetryPromoter(workerRedis as unknown as RetryRedis, logger);
+
   await runStreamConsumer({
     redis: workerRedis as unknown as StreamConsumerRedis,
     stream: NOTIFICATION_DELIVERY_STREAM,
@@ -80,6 +93,17 @@ function toRedisObject(fields: string[]): Record<string, string> {
   return data;
 }
 
+function parseSentMarker(raw: string | null | undefined): SentMarker | null {
+  if (!raw) return null;
+
+  try {
+    const parsed = JSON.parse(raw) as Partial<SentMarker>;
+    return typeof parsed.provider === 'string' ? (parsed as SentMarker) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function processDeliveryMessageInContext(
   messageId: string,
   data: Record<string, string>,
@@ -104,85 +128,123 @@ async function processDeliveryMessageInContext(
     return;
   }
 
-  const attemptNumber = Number(notification.attempts ?? 0) + 1;
+  const sentKey = `${SENT_MARKER_PREFIX}${notificationId}`;
+  // IA-03: se um envio anterior desta notificacao ja deu certo (a marca fica no Redis logo apos o
+  // provedor aceitar) e so o registro no banco falhou, NAO envia de novo: so completa o registro.
+  // Se o Redis nao responde, falha aqui (sem ACK) em vez de arriscar um e-mail duplicado.
+  const alreadySent = parseSentMarker(await redisClient.get(sentKey));
+
+  let attemptNumber: number;
+  let sent: SentMarker;
+
+  if (alreadySent) {
+    attemptNumber = Math.max(1, Number(notification.attempts ?? 1));
+    sent = alreadySent;
+  } else {
+    attemptNumber = Number(notification.attempts ?? 0) + 1;
+
+    await db.notification.update({
+      where: { id: notificationId },
+      data: {
+        status: 'PROCESSING',
+        attempts: attemptNumber,
+      },
+    });
+
+    const provider = registry.get(notification.channel);
+
+    try {
+      const result = await provider.send({
+        id: notification.id,
+        channel: notification.channel,
+        recipient: notification.recipient,
+        subject: notification.subject,
+        body: notification.body,
+        templateKey: notification.templateKey,
+        templateData: notification.templateData,
+        metadata: notification.metadata,
+      });
+      sent = { provider: result.provider, messageId: result.messageId, metadata: result.metadata };
+    } catch (err: any) {
+      await handleSendFailure({ err, db, redisClient, notificationId, messageId, attemptNumber, maxAttempts, providerName: provider.name, deps });
+      await redisClient.xack(NOTIFICATION_DELIVERY_STREAM, CONSUMER_GROUP, messageId);
+      return;
+    }
+
+    // Marca o envio ANTES de qualquer escrita no banco (melhor esforco: se o Redis falhar aqui,
+    // seguimos para gravar o resultado em vez de perder o registro).
+    try {
+      await redisClient.set(sentKey, JSON.stringify(sent), 'EX', SENT_MARKER_TTL_SECONDS);
+    } catch (err) {
+      logger.warn({ err, notificationId }, 'Could not store the sent marker');
+    }
+  }
+
+  await db.notificationDeliveryAttempt.create({
+    data: {
+      notificationId,
+      provider: sent.provider,
+      status: 'SENT',
+      attemptNumber,
+      metadata: sent.metadata ?? (sent.messageId ? { messageId: sent.messageId } : undefined),
+    },
+  });
 
   await db.notification.update({
     where: { id: notificationId },
     data: {
-      status: 'PROCESSING',
-      attempts: attemptNumber,
+      status: 'SENT',
+      lastError: null,
+      sentAt: new Date(),
     },
   });
 
-  const provider = registry.get(notification.channel);
-
-  try {
-    const result = await provider.send({
-      id: notification.id,
-      channel: notification.channel,
-      recipient: notification.recipient,
-      subject: notification.subject,
-      body: notification.body,
-      templateKey: notification.templateKey,
-      templateData: notification.templateData,
-      metadata: notification.metadata,
-    });
-
-    await db.notificationDeliveryAttempt.create({
-      data: {
-        notificationId,
-        provider: result.provider,
-        status: 'SENT',
-        attemptNumber,
-        metadata: result.metadata ?? (result.messageId ? { messageId: result.messageId } : undefined),
-      },
-    });
-
-    await db.notification.update({
-      where: { id: notificationId },
-      data: {
-        status: 'SENT',
-        lastError: null,
-        sentAt: new Date(),
-      },
-    });
-  } catch (err: any) {
-    const errorMessage = err.message || 'Notification delivery failed.';
-    const shouldFail = attemptNumber >= maxAttempts;
-
-    await db.notificationDeliveryAttempt.create({
-      data: {
-        notificationId,
-        provider: provider.name,
-        status: 'FAILED',
-        attemptNumber,
-        error: errorMessage,
-      },
-    });
-
-    await db.notification.update({
-      where: { id: notificationId },
-      data: {
-        status: shouldFail ? 'FAILED' : 'QUEUED',
-        lastError: errorMessage,
-        failedAt: shouldFail ? new Date() : null,
-      },
-    });
-
-    if (!shouldFail) {
-      const logContext = getLogContext();
-      await redisClient.xadd(
-        NOTIFICATION_DELIVERY_STREAM,
-        '*',
-        'notificationId',
-        notificationId,
-        'retryOf',
-        messageId,
-        'correlationId',
-        logContext.correlationId,
-      );
-    }
-  }
-
   await redisClient.xack(NOTIFICATION_DELIVERY_STREAM, CONSUMER_GROUP, messageId);
+}
+
+async function handleSendFailure(input: {
+  err: any;
+  db: PrismaLike;
+  redisClient: RedisLike;
+  notificationId: string;
+  messageId: string;
+  attemptNumber: number;
+  maxAttempts: number;
+  providerName: string;
+  deps: DeliveryWorkerDeps;
+}): Promise<void> {
+  const { err, db, redisClient, notificationId, messageId, attemptNumber, maxAttempts, providerName, deps } = input;
+  const errorMessage = err?.message || 'Notification delivery failed.';
+  const shouldFail = attemptNumber >= maxAttempts;
+
+  await db.notificationDeliveryAttempt.create({
+    data: {
+      notificationId,
+      provider: providerName,
+      status: 'FAILED',
+      attemptNumber,
+      error: errorMessage,
+    },
+  });
+
+  await db.notification.update({
+    where: { id: notificationId },
+    data: {
+      status: shouldFail ? 'FAILED' : 'QUEUED',
+      lastError: errorMessage,
+      failedAt: shouldFail ? new Date() : null,
+    },
+  });
+
+  if (!shouldFail) {
+    // IA-02: a proxima tentativa espera o atraso exponencial (fila de espera no Redis, promovida
+    // ao stream por `startRetryPromoter`); antes ela voltava na hora e as tentativas se esgotavam
+    // em milissegundos. O agendamento vem antes do XACK: se cair entre os dois, a mensagem e reassumida.
+    await scheduleDeliveryRetry(
+      redisClient,
+      { notificationId, retryOf: messageId, correlationId: getLogContext().correlationId },
+      computeRetryDelayMs(attemptNumber, deps.retryBaseDelayMs, deps.retryMaxDelayMs),
+      deps.now?.(),
+    );
+  }
 }

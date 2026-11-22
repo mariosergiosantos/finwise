@@ -1,3 +1,4 @@
+import { FamilyMemberStatus } from '@prisma/client';
 import { SubscriptionNotFoundError } from '../../lib/payments/payment-provider.interface';
 import { getPaymentProvider } from '../../lib/payments/provider-factory';
 import { prisma } from '../../lib/prisma';
@@ -55,6 +56,45 @@ export class UserDataService {
     }
 
     return { cancelled: true };
+  }
+
+  /**
+   * Tira a pessoa do grupo familiar na hora, sem esperar o purge (AUTH-04): como membro, a
+   * vaga e liberada; como dona, o grupo e desfeito (membros e convites viram REMOVED), e quem
+   * perde o plano Familia e avisado por `billing.plan_updated`. Idempotente.
+   */
+  async leaveFamily(userId: string): Promise<{ leftGroup: boolean; dissolvedOwnGroup: boolean }> {
+    const [membership, ownedGroup] = await Promise.all([
+      prisma.familyMember.findUnique({ where: { userId } }),
+      prisma.familyGroup.findUnique({ where: { ownerId: userId }, select: { id: true } }),
+    ]);
+
+    const leaving =
+      membership && membership.status !== FamilyMemberStatus.REMOVED ? membership : null;
+
+    // Dono + membros ativos, lidos antes: depois de REMOVED os membros somem da lista.
+    const impacted = ownedGroup ? await billingService.getImpactedUsersForOwner(userId) : [];
+
+    if (leaving) {
+      await prisma.familyMember.update({ where: { id: leaving.id }, data: { status: FamilyMemberStatus.REMOVED } });
+    }
+
+    if (ownedGroup) {
+      await prisma.familyMember.updateMany({
+        where: {
+          familyGroupId: ownedGroup.id,
+          status: { in: [FamilyMemberStatus.PENDING, FamilyMemberStatus.ACTIVE] },
+        },
+        data: { status: FamilyMemberStatus.REMOVED },
+      });
+      await billingService.notifyImpactedUsers(impacted, 'account-deleted');
+    }
+
+    if (leaving) {
+      await billingService.notifyFamilyGroup(leaving.familyGroupId, [userId]);
+    }
+
+    return { leftGroup: Boolean(leaving), dissolvedOwnGroup: Boolean(ownedGroup) };
   }
 
   async purge(userId: string): Promise<Record<string, number>> {

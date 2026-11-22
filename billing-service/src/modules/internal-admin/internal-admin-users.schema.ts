@@ -18,9 +18,13 @@ export const subscriptionResponseSchema = z.object({
   id: z.string().uuid(),
   userId: z.string().uuid(),
   planId: z.string().uuid(),
+  planName: z.string(),
+  planType: z.string(),
   status: z.string(),
   hadTrial: z.boolean(),
   trialEndsAt: z.string().nullable(),
+  currentPeriodEnd: z.string().nullable(),
+  features: z.array(z.object({ featureKey: z.string(), limit: z.number().nullable() })),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

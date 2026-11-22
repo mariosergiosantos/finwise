@@ -1,6 +1,6 @@
 jest.mock('../../lib/prisma', () => ({
   prisma: {
-    user: { findUnique: jest.fn(), findMany: jest.fn() },
+    user: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
     notificationPreference: { findUnique: jest.fn() },
   },
 }));
@@ -80,7 +80,7 @@ describe('GET /internal/users/by-email — allowlist de emissor', () => {
   });
 
   it('allows an issuer in the allowlist to proceed past the guard', async () => {
-    (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
 
     const response = await app.inject({
       method: 'GET',

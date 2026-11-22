@@ -140,7 +140,12 @@ export function CategoryPanel() {
       toast({ title: 'Categoria removida!' });
       setSelection(null);
     } catch (err: unknown) {
-      const msg = err instanceof Error && err.message.includes('uso') ? 'Categoria em uso por transações existentes.' : 'Erro ao remover.';
+      const text = err instanceof Error ? err.message : '';
+      const msg = text.includes('uso')
+        ? 'Categoria em uso por transações existentes.'
+        : text.includes('subcategorias')
+          ? 'Exclua ou mova as subcategorias antes de excluir esta categoria.'
+          : 'Erro ao remover.';
       toast({ title: msg, variant: 'destructive' });
     }
   }

@@ -6,6 +6,7 @@ import { assertAccountsOwnedBy } from '../../lib/account-ownership';
 import { asScope, ownedScopeWhere, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { FileParser } from '../../lib/file-parser';
+import { escapeLikePattern } from '../../lib/like-pattern';
 import { merchantKey } from '../../lib/merchant-key';
 import { countsTowardMonthlyQuota, countTransactionsInMonth, yearMonthOfDate } from '../../lib/plan-usage';
 import { invoiceDueDate } from '../accounts/card-cycle';
@@ -17,11 +18,13 @@ import type { AiTransaction, ExistingCategory } from '../../lib/ai-service.clien
 import { aiServiceClient } from '../../lib/ai-service.client';
 import { categorizationRuleService } from '../categorization/categorization-rule.service';
 import { transactionCategorizer } from '../categorization/transaction-categorizer';
+import { goalService } from '../goals/goal.service';
 import { investmentMovementService } from '../investments/investment-movement.service';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import { invoiceMonthWhere, monthRangeFilter } from './invoice-month';
 import type { ExportableTransaction } from './transaction-csv';
+import { MAX_DESCRIPTION_LENGTH } from './transaction.schema';
 import type { bulkImportedFileSchema, listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
 
 const ANALYTICS_TRANSACTION_LIMIT = 500;
@@ -59,7 +62,7 @@ function applyListFilters(where: Prisma.TransactionWhereInput, filters: ListFilt
   if (account_id) where.accountId = account_id;
   if (status) where.status = status;
   if (type) where.type = type;
-  if (search) where.description = { contains: search, mode: 'insensitive' };
+  if (search) where.description = { contains: escapeLikePattern(search), mode: 'insensitive' };
   if (needs_review) Object.assign(where, NEEDS_REVIEW_WHERE);
 
   return where;
@@ -203,6 +206,41 @@ export class TransactionService {
       categoryId: categoryId ?? null,
       subCategoryId: subCategoryId ?? null,
     };
+  }
+
+  /**
+   * Recusa (400) o id de categoria que nao existe ou e de outro usuario e a subcategoria que nao e filha da
+   * categoria escolhida. Sem isto o `resolveCategoryFields` descartava o id em silencio e o lancamento ficava
+   * sem categoria (TX-03). `null` e uma escolha valida ("sem categoria"); so id informado e conferido.
+   */
+  private assertCategoryIdsKnown(
+    input: { categoryId?: string | null; subCategoryId?: string | null },
+    categories: ExistingCategory[],
+  ): void {
+    const byId = new Map(categories.map((category) => [category.id, category]));
+    const { categoryId, subCategoryId } = input;
+
+    if (categoryId && !byId.has(categoryId)) {
+      throw Object.assign(new Error('Categoria informada não encontrada.'), { statusCode: 400 });
+    }
+    if (!subCategoryId) return;
+
+    const subCategory = byId.get(subCategoryId);
+    if (!subCategory) {
+      throw Object.assign(new Error('Categoria informada não encontrada.'), { statusCode: 400 });
+    }
+    if (!subCategory.parent_id || (categoryId && subCategory.parent_id !== categoryId)) {
+      throw Object.assign(new Error('A subcategoria não pertence à categoria escolhida.'), { statusCode: 400 });
+    }
+  }
+
+  /** Confere a escolha de categoria antes de gravar (criar, editar, lote). */
+  async assertCategoryChoice(
+    userId: string,
+    input: { categoryId?: string | null; subCategoryId?: string | null },
+  ): Promise<void> {
+    if (!input.categoryId && !input.subCategoryId) return;
+    this.assertCategoryIdsKnown(input, await this.categoryService.findAll(userId));
   }
 
   private hasRequiredCategoryPair(fields: { categoryId: string | null; subCategoryId: string | null }): boolean {
@@ -449,6 +487,7 @@ export class TransactionService {
     await assertAccountsOwnedBy(userId, [body.accountId]);
 
     const categories = await this.categoryService.findAll(userId);
+    this.assertCategoryIdsKnown(body, categories);
     const categoryFields = this.resolveCategoryFields(body, categories);
     const billingDate = new Date(body.billingDate ?? (await this.cardBillingDate(userId, body)) ?? body.transactionDate);
 
@@ -486,6 +525,17 @@ export class TransactionService {
       amount: Number(data.amount),
       date: data.transactionDate,
     };
+  }
+
+  /** O id do arquivo vem do cliente: de outro usuario, prenderia os lancamentos ao arquivo dele (cascade) (IMP-08). */
+  private async assertImportedFilesOwnedBy(userId: string, fileIds: Array<string | null | undefined>): Promise<void> {
+    const ids = [...new Set(fileIds.filter((id): id is string => Boolean(id)))];
+    if (ids.length === 0) return;
+
+    const owned = await prisma.importedFile.count({ where: { id: { in: ids }, userId } });
+    if (owned !== ids.length) {
+      throw Object.assign(new Error('Arquivo importado não encontrado.'), { statusCode: 400 });
+    }
   }
 
   async bulk(
@@ -533,6 +583,7 @@ export class TransactionService {
     }
 
     await assertAccountsOwnedBy(userId, transactions.map((transaction) => transaction.accountId));
+    await this.assertImportedFilesOwnedBy(userId, [importedFileId, ...transactions.map((transaction) => transaction.importedFileId)]);
 
     const categories = await this.categoryService.findAll(userId);
     type TransactionData = Prisma.TransactionCreateManyInput;
@@ -659,6 +710,16 @@ export class TransactionService {
       ? { categoryId: body.categoryId, subCategoryId: body.subCategoryId, excludedFromTotals: body.excludedFromTotals }
       : body;
 
+    // O schema do update nao tem o teto da descricao (lancamento antigo maior que 255 seria barrado em
+    // qualquer edicao); aqui vale para descricao NOVA, e a inalterada passa.
+    if (
+      editable.description !== undefined
+      && editable.description.length > MAX_DESCRIPTION_LENGTH
+      && editable.description !== String(existing.description ?? '').trim()
+    ) {
+      throw Object.assign(new Error('Descricao longa demais (maximo 255 caracteres).'), { statusCode: 400 });
+    }
+
     // Mudar a data para outro mes ocupa a cota do mes de destino: confere como no create (BIL-04).
     if (editable.transactionDate && countsTowardMonthlyQuota(existing)) {
       const from = yearMonthOfDate(existing.transactionDate.toISOString());
@@ -672,9 +733,12 @@ export class TransactionService {
     await assertAccountsOwnedBy(userId, [editable.accountId]);
 
     const shouldUpdateCategory = editable.categoryId !== undefined || editable.subCategoryId !== undefined;
-    const categoryFields = shouldUpdateCategory
-      ? this.resolveCategoryFields(editable, await this.categoryService.findAll(userId))
-      : undefined;
+    let categoryFields: ReturnType<TransactionService['resolveCategoryFields']> | undefined;
+    if (shouldUpdateCategory) {
+      const categories = await this.categoryService.findAll(userId);
+      this.assertCategoryIdsKnown(editable, categories);
+      categoryFields = this.resolveCategoryFields(editable, categories);
+    }
 
     await this.budgetAlertService.checkUpdate(
       userId,
@@ -696,8 +760,13 @@ export class TransactionService {
     // Mudar a data (ou a conta) de uma compra manual recalcula a fatura: o cartao com ciclo manda, senao
     // ela acompanha a data da compra. O que o chamador informou (parcelas) vale sempre.
     let billingDateInput: string | undefined = editable.billingDate;
-    if (billingDateInput === undefined && !isConnected && (editable.transactionDate !== undefined || editable.accountId !== undefined)) {
-      const date = editable.transactionDate ?? existing.transactionDate.toISOString().slice(0, 10);
+    // So quando data ou conta MUDAM de fato: o hub reenvia as duas em toda edicao, e recalcular entao
+    // tirava da fatura a linha importada com `billingDate` proprio (TX-05).
+    const existingDate = () => existing.transactionDate.toISOString().slice(0, 10);
+    const dateChanged = () => editable.transactionDate !== undefined && editable.transactionDate !== existingDate();
+    const accountChanged = () => editable.accountId !== undefined && editable.accountId !== existing.accountId;
+    if (billingDateInput === undefined && !isConnected && (dateChanged() || accountChanged())) {
+      const date = editable.transactionDate ?? existingDate();
       const accountId = editable.accountId !== undefined ? editable.accountId : existing.accountId;
       billingDateInput = (await this.cardBillingDate(userId, { accountId, transactionDate: date })) ?? date;
     }
@@ -809,10 +878,16 @@ export class TransactionService {
     // (as duas pontas e a contribuicao). Senao o progresso da meta seguiria contando dinheiro que
     // ja nao se moveu, ou o saldo ficaria com um movimento que a meta nao conta.
     if (existing.goalContributionId) {
+      const contribution = await prisma.goalContribution.findFirst({
+        where: { id: existing.goalContributionId, userId },
+        select: { goalId: true, amount: true },
+      });
       await prisma.$transaction([
         prisma.transaction.deleteMany({ where: { userId, goalContributionId: existing.goalContributionId } }),
         prisma.goalContribution.deleteMany({ where: { id: existing.goalContributionId, userId } }),
       ]);
+      // A meta concluida por esse aporte volta a ativa (PLAN-01).
+      if (contribution) await goalService.reopenIfBelowTarget(userId, contribution.goalId, Number(contribution.amount));
       return { ok: true };
     }
 

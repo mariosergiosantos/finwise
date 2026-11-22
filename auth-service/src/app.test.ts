@@ -2,6 +2,7 @@ jest.mock('./lib/prisma', () => ({
   prisma: {
     user: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
     },
   },
 }));
@@ -94,7 +95,7 @@ describe('rate limit atrás do gateway', () => {
     });
 
   it('conta o limite por cliente, não pelo IP do gateway', async () => {
-    (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
 
     for (let i = 0; i < 5; i++) {
       expect((await login('203.0.113.10')).statusCode).not.toBe(429);

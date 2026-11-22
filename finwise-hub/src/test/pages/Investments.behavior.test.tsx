@@ -217,6 +217,25 @@ describe("Investments page — behavior", () => {
     expect(screen.getByText("Sem conta")).toBeInTheDocument();
   });
 
+  it("posição com perda total mostra valor atual R$ 0,00 e rendimento negativo, não o valor aplicado (WEA-04)", () => {
+    vi.mocked(useInvestments).mockReturnValue(
+      q({
+        data: [
+          { id: "z1", name: "Cripto zerada", type: "crypto", institution: "Itaú", institution_id: "inst-it", account_id: "acc-it", amount: 1000, currentValue: 0, startDate: "2026-01-10", status: "active" },
+        ],
+        meta: { page: 1, limit: 20, total: 1 },
+      }),
+    );
+    render(
+      <MemoryRouter>
+        <Investments />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Atual").nextElementSibling?.textContent).toMatch(/R\$\s*0,00/);
+    expect(screen.getByText("Atual").parentElement?.nextElementSibling?.textContent).toMatch(/\(-100\.0%\)/);
+  });
+
   it("ao editar um investimento com conta, mantém a conta atual", async () => {
     vi.mocked(useInvestments).mockReturnValue(
       q({

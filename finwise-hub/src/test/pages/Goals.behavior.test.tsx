@@ -312,4 +312,12 @@ describe("Goals page — behavior", () => {
     expect(screen.getByText(/vencido/i)).toBeInTheDocument();
     expect(screen.getByText(/Sem prazo definido/i)).toBeInTheDocument();
   });
+  it("mostra 'Vence hoje' no dia do prazo, sem 'vencido' nem '0 dia(s)' (PLAN-03)", () => {
+    vi.mocked(useGoals).mockReturnValue(q([{ ...mockGoal, daysRemaining: 0, isOverdue: false }]));
+
+    render(<MemoryRouter><Goals /></MemoryRouter>);
+
+    expect(screen.getByText("Vence hoje")).toBeInTheDocument();
+    expect(screen.queryByText(/0 dia\(s\)/)).not.toBeInTheDocument();
+  });
 });

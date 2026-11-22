@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { todayInBrazil } from '../../lib/recurrence';
 import { transferLeg } from '../transactions/transfer-legs';
@@ -78,6 +79,19 @@ function mapMovement(row: any): MappedInvestmentMovement {
   };
 }
 
+/**
+ * Serializa os movimentos de uma mesma posicao (WEA-01): cada um le `amount`/`currentValue` e grava
+ * valores absolutos, entao dois simultaneos perdiam atualizacao. O lock vale ate o fim do
+ * `$transaction` e e por posicao, nao bloqueia as demais.
+ *
+ * Serializa SO os movimentos (aporte, resgate, rendimento): a edicao direta da posicao
+ * (`InvestmentService.update`) e o sync do Open Finance nao pegam este lock e podem correr com um
+ * movimento em andamento.
+ */
+async function lockPosition(tx: Prisma.TransactionClient, investmentId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`investment:${investmentId}`}))`;
+}
+
 const LEG_DESCRIPTION: Record<'contribution' | 'withdrawal', (name: string) => string> = {
   contribution: (name) => `Aporte em ${name}`,
   withdrawal: (name) => `Resgate de ${name}`,
@@ -106,6 +120,7 @@ export class InvestmentMovementService {
     input: AddMovementInput,
   ): Promise<{ movement: MappedInvestmentMovement } | AddMovementProblem> {
     return prisma.$transaction(async (tx) => {
+      await lockPosition(tx, investmentId);
       const investment = await tx.investment.findFirst({ where: { id: investmentId, userId } });
       if (!investment) return { notFound: true } as const;
       if (investment.source === 'open_finance') return { readOnly: true } as const;
@@ -179,9 +194,14 @@ export class InvestmentMovementService {
     investmentId?: string,
   ): Promise<{ ok: true } | { notFound: true } | { conflict: true }> {
     return prisma.$transaction(async (tx) => {
-      const movement = await tx.investmentMovement.findFirst({
-        where: { id: movementId, userId, ...(investmentId ? { investmentId } : {}) },
-      });
+      const where = { id: movementId, userId, ...(investmentId ? { investmentId } : {}) };
+      const found = await tx.investmentMovement.findFirst({ where });
+      if (!found) return { notFound: true } as const;
+
+      // Trava a posicao do movimento e le de novo: outro pedido pode ter apagado este movimento ou
+      // mexido na posicao enquanto esperavamos o lock.
+      await lockPosition(tx, found.investmentId);
+      const movement = await tx.investmentMovement.findFirst({ where });
       if (!movement) return { notFound: true } as const;
 
       const investment = await tx.investment.findFirst({ where: { id: movement.investmentId, userId } });

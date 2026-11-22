@@ -3,8 +3,15 @@ import { env } from '../../config/env';
 import { aiAdapter, NoChatProviderError, type AIAdapter, type AIProvider } from '../../lib/ai-adapter';
 import type { ChatMessage, ChatUsage } from '../../lib/ai-chat/types';
 import { createServiceLogger } from '../../lib/logger-instance';
-import { financeToolsClient } from '../../lib/tools-http.client';
-import { ChatError, ChatTimeoutError, ChatUnavailableError, ConversationNotFoundError } from './chat.errors';
+import { financeToolsClient, ToolHttpError } from '../../lib/tools-http.client';
+import {
+  ChatError,
+  ChatScopeForbiddenError,
+  ChatTimeoutError,
+  ChatUnavailableError,
+  ConversationNotFoundError,
+  markAiConsumed,
+} from './chat.errors';
 import { buildPreinjectedPrompt, buildSystemPrompt, pickKeywordTools } from './chat.prompts';
 import { chatRepository, type ChatRepository } from './chat.repository';
 import { buildToolsFor, toToolDefinition } from './tools/tool-catalog';
@@ -72,6 +79,8 @@ interface TurnContext {
   executor: ToolExecutor;
   toolDefinitions: ReturnType<typeof toToolDefinition>[];
   deadlineAt: number;
+  /** `consumed` vira true quando a IA responde (mesmo que o turno falhe depois): o custo foi gasto. */
+  tracker: { aiConsumed: boolean };
 }
 
 const scopeModeOf = (scope: string): 'self' | 'family' | 'member' => (scope === 'self' ? 'self' : scope === 'family' ? 'family' : 'member');
@@ -122,6 +131,37 @@ export class ChatService {
   }
 
   async runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
+    const tracker = { aiConsumed: false };
+
+    try {
+      return await this.runTurnInternal(input, tracker);
+    } catch (error) {
+      // O controller so devolve a cota diaria quando a IA nao foi usada (ver chat.controller.ts).
+      if (tracker.aiConsumed) markAiConsumed(error);
+      throw error;
+    }
+  }
+
+  /** Valida a visao pedida (membro do grupo familiar) ANTES de qualquer chamada de IA. */
+  private async validateScope(userId: string, scope: string): Promise<void> {
+    if (scope === 'self' || scope === userId) return;
+
+    try {
+      await this.deps.clients.finance.post('/internal/ai-tools/scope', { userId, scope });
+    } catch (error) {
+      if (error instanceof ToolHttpError && error.status === 403) throw new ChatScopeForbiddenError(error.message);
+      if (error instanceof ToolHttpError && error.status === 404) {
+        // Core ainda na versao antiga, sem a rota /scope (ordem de subida do deploy). O escopo
+        // continua validado por ferramenta (`resolveDataScope` em cada /internal/ai-tools/*).
+        logger.warn({}, 'Chat: rota /internal/ai-tools/scope inexistente no core (versao antiga); seguindo sem a pre-validacao');
+        return;
+      }
+      logger.error({ error: error instanceof Error ? error.message : String(error) }, 'Chat scope validation failed');
+      throw new ChatUnavailableError();
+    }
+  }
+
+  private async runTurnInternal(input: ChatTurnInput, tracker: TurnContext['tracker']): Promise<ChatTurnResult> {
     const { repo, config } = this.deps;
     const { userId, content, scope } = input;
     const startedAt = this.deps.now();
@@ -129,6 +169,8 @@ export class ChatService {
     if (input.conversationId && !(await repo.findConversation(userId, input.conversationId))) {
       throw new ConversationNotFoundError();
     }
+
+    await this.validateScope(userId, scope);
 
     const previous = input.conversationId ? await repo.recentMessages(userId, input.conversationId, config.historyMessages) : [];
     // Normaliza JA com a pergunta nova: se a ultima mensagem do historico for do usuario (a resposta
@@ -151,6 +193,7 @@ export class ChatService {
       executor,
       toolDefinitions: tools.map(toToolDefinition),
       deadlineAt: startedAt.getTime() + config.deadlineMs,
+      tracker,
     });
 
     const conversationId = input.conversationId ?? (await this.createConversation(userId, content));
@@ -251,6 +294,7 @@ export class ChatService {
         { preferredProvider: provider, deadlineAt: context.deadlineAt },
       );
 
+      context.tracker.aiConsumed = true;
       provider = result.provider;
       usage = mergeUsage(usage, result.turn.usage);
       const turn = result.turn;
@@ -302,6 +346,7 @@ export class ChatService {
 
     try {
       const response = await this.deps.ai.generate(buildPreinjectedPrompt(context.system, context.messages, data));
+      context.tracker.aiConsumed = true;
       return this.reply(response.text, false, response.provider, 0, {}, true);
     } catch (error) {
       throw this.unavailable(error);

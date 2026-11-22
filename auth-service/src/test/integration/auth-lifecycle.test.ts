@@ -189,6 +189,36 @@ describe('Jornada: politica de senha no cadastro (achado 12)', () => {
   });
 });
 
+describe('Jornada: e-mail sem distincao de caixa (AUTH-02, AUTH-08)', () => {
+  const payloadFor = (email: string) => ({
+    email,
+    password: 'senha-123',
+    currency: 'BRL',
+    termsAcceptedAt: new Date().toISOString(),
+  });
+
+  it('cadastra em minusculas, entra com outra caixa e bloqueia o segundo cadastro', async () => {
+    const base = uniqueEmail('Ana.QA');
+    const register = await app.inject({ method: 'POST', url: '/auth/register', payload: payloadFor(`  ${base.toUpperCase()} `) });
+    expect(register.statusCode).toBe(201);
+    expect(await prisma.user.findFirst({ where: { email: base.toLowerCase() } })).not.toBeNull();
+
+    const login = await app.inject({ method: 'POST', url: '/auth/login', payload: { email: base, password: 'senha-123' } });
+    expect(login.statusCode).toBe(200);
+
+    const duplicate = await app.inject({ method: 'POST', url: '/auth/register', payload: payloadFor(base.toLowerCase()) });
+    expect(duplicate.statusCode).toBe(400);
+  });
+
+  it('cadastros simultaneos com o mesmo e-mail: um 201 e os demais 400, nunca 500', async () => {
+    const email = uniqueEmail('corrida');
+    const results = await Promise.all(
+      [0, 1, 2].map(() => app.inject({ method: 'POST', url: '/auth/register', payload: payloadFor(email) })),
+    );
+    expect(results.map((r) => r.statusCode).sort()).toEqual([201, 400, 400]);
+  });
+});
+
 /** Espera a janela de corrida do refresh (REFRESH_GRACE_SECONDS = 3 s, TTL no Redis) passar. */
 const waitGraceWindow = () => new Promise((resolve) => setTimeout(resolve, 3_500));
 

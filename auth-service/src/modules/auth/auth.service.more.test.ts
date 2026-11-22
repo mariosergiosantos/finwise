@@ -1,6 +1,6 @@
 jest.mock('../../lib/prisma', () => ({
   prisma: {
-    user: { findUnique: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
+    user: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
     profile: { upsert: jest.fn() },
     refreshToken: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     $transaction: jest.fn(),
@@ -57,12 +57,12 @@ describe('getMe / getAuthenticatedUserResponse', () => {
 
 describe('registerUser', () => {
   it('retorna alreadyExists quando email já cadastrado', async () => {
-    (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1' });
+    (prisma.user.findFirst as jest.Mock).mockResolvedValue({ id: 'u1' });
     expect(await service.registerUser({ email: 'a@x.com', password: 'p', currency: 'BRL', termsAcceptedAt: '2026-01-01' })).toEqual({ alreadyExists: true });
   });
 
   it('cria usuário e refresh token', async () => {
-    (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
     (bcrypt.hash as jest.Mock).mockResolvedValue('hashed');
     (prisma.user.create as jest.Mock).mockResolvedValue({ id: 'u1', email: 'a@x.com' });
     const result = await service.registerUser({ email: 'a@x.com', password: 'p', currency: 'BRL', termsAcceptedAt: '2026-01-01', termsVersion: 'v1' });
@@ -74,23 +74,23 @@ describe('registerUser', () => {
 
 describe('loginUser', () => {
   it('invalidCredentials quando usuário inexistente', async () => {
-    (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
     expect(await service.loginUser('a@x.com', 'p')).toEqual({ invalidCredentials: true });
   });
 
   it('accountDeleted quando conta deletada', async () => {
-    (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', deletedAt: new Date() });
+    (prisma.user.findFirst as jest.Mock).mockResolvedValue({ id: 'u1', deletedAt: new Date() });
     expect(await service.loginUser('a@x.com', 'p')).toEqual({ accountDeleted: true });
   });
 
   it('invalidCredentials quando senha incorreta', async () => {
-    (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', deletedAt: null, password: 'h' });
+    (prisma.user.findFirst as jest.Mock).mockResolvedValue({ id: 'u1', deletedAt: null, password: 'h' });
     (bcrypt.compare as jest.Mock).mockResolvedValue(false);
     expect(await service.loginUser('a@x.com', 'p')).toEqual({ invalidCredentials: true });
   });
 
   it('sucesso retorna refreshToken', async () => {
-    (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', email: 'a@x.com', deletedAt: null, password: 'h' });
+    (prisma.user.findFirst as jest.Mock).mockResolvedValue({ id: 'u1', email: 'a@x.com', deletedAt: null, password: 'h' });
     (bcrypt.compare as jest.Mock).mockResolvedValue(true);
     const result = await service.loginUser('a@x.com', 'p');
     expect(result).toMatchObject({ userId: 'u1', email: 'a@x.com' });
@@ -213,9 +213,9 @@ describe('getInternalUserById / getInternalUserByEmail', () => {
   });
 
   it('busca por email', async () => {
-    (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', email: 'a@x.com' });
+    (prisma.user.findFirst as jest.Mock).mockResolvedValue({ id: 'u1', email: 'a@x.com' });
     expect(await service.getInternalUserByEmail('a@x.com')).toMatchObject({ email: 'a@x.com' });
-    expect(prisma.user.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { email: 'a@x.com' } }));
+    expect(prisma.user.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { email: { equals: 'a@x.com', mode: 'insensitive' } } }));
   });
 });
 

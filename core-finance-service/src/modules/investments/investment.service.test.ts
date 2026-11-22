@@ -64,6 +64,15 @@ describe('InvestmentService', () => {
       });
     });
 
+    it('escapa % e _ em nome e instituicao (nao viram curinga do LIKE)', async () => {
+      await service.list('user-1', { ...base, search: '100%', institution: 'a_b' });
+
+      expect(lastWhere()).toMatchObject({
+        name: { contains: '100\\%', mode: 'insensitive' },
+        institution: { contains: 'a\\_b', mode: 'insensitive' },
+      });
+    });
+
     it('combina tipo de alocacao com os demais filtros', async () => {
       await service.list('user-1', { ...base, type: 'crypto', includeRedeemed: true });
 
@@ -360,6 +369,31 @@ describe('InvestmentService', () => {
     });
   });
 
+  it('valor atual 0 e valor atual (posicao zerada), nao vira o valor aplicado, em todos os totais', async () => {
+    prismaMock.investment.findMany.mockResolvedValue([
+      { amount: 100, currentValue: 0, type: 'crypto', institution: 'XP', accountId: 'acc-1' },
+      { amount: 50, currentValue: 60, type: 'funds', institution: 'XP', accountId: 'acc-1' },
+    ]);
+
+    const result = await service.summary('user-1');
+
+    expect(result.totalCurrentValue).toBe(60);
+    expect(result.byType.crypto).toEqual({ invested: 100, current: 0 });
+    expect(result.byInstitution.XP).toEqual({ invested: 150, current: 60 });
+    expect(result.byAccount['acc-1']).toEqual({ invested: 150, current: 60 });
+  });
+
+  it('resumo escapa % e _ em nome e instituicao', async () => {
+    prismaMock.investment.findMany.mockResolvedValue([]);
+
+    await service.summary('user-1', { search: '100%', institution: 'a_b' });
+
+    expect(prismaMock.investment.findMany.mock.calls[0][0].where).toMatchObject({
+      name: { contains: '100\\%', mode: 'insensitive' },
+      institution: { contains: 'a\\_b', mode: 'insensitive' },
+    });
+  });
+
   it('restringe o resumo por nome, instituição e tipo, sempre só dos ativos', async () => {
     prismaMock.investment.findMany.mockResolvedValue([]);
 
@@ -447,5 +481,30 @@ describe('InvestmentService: vínculos com conta e instituição são do própri
 
     expect(prismaMock.account.count).not.toHaveBeenCalled();
     expect(prismaMock.institution.count).not.toHaveBeenCalled();
+  });
+});
+
+describe('InvestmentService.update: data final (WEA-05)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prismaMock.investment.findFirst.mockResolvedValue({ id: 'inv-1', source: 'manual', amount: '1000', currentValue: '1000', startDate: new Date('2026-01-01'), status: 'active' });
+    prismaMock.investment.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  const sentEndDate = () => prismaMock.investment.updateMany.mock.calls[0][0].data.endDate;
+
+  it('end_date null limpa a data', async () => {
+    await service.update('inv-1', 'user-1', { end_date: null });
+    expect(sentEndDate()).toBeNull();
+  });
+
+  it('end_date omitido não mexe na data', async () => {
+    await service.update('inv-1', 'user-1', { name: 'Outro' });
+    expect(sentEndDate()).toBeUndefined();
+  });
+
+  it('end_date informado grava a data', async () => {
+    await service.update('inv-1', 'user-1', { end_date: '2030-05-01' });
+    expect(sentEndDate()).toEqual(new Date('2030-05-01'));
   });
 });

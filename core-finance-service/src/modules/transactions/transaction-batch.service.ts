@@ -19,6 +19,15 @@ export interface BatchResult {
  */
 export class TransactionBatchService {
   async run(userId: string, action: BatchAction): Promise<BatchResult> {
+    // Categoria invalida recusa o lote inteiro (400) antes de tocar em qualquer item: sem isto cada
+    // lancamento era "descategorizado" e contado como feito (TX-03).
+    if (action.action === 'categorize') {
+      await transactionService.assertCategoryChoice(userId, {
+        categoryId: action.categoryId,
+        subCategoryId: action.subCategoryId,
+      });
+    }
+
     const owned = await prisma.transaction.findMany({
       where: { userId, id: { in: action.ids } },
       select: { id: true },

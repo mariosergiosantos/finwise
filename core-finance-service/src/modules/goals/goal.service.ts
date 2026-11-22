@@ -508,7 +508,30 @@ export class GoalService {
       prisma.transaction.deleteMany({ where: { userId, goalContributionId: contributionId } }),
       prisma.goalContribution.delete({ where: { id: contributionId, userId } }),
     ]);
+    await this.reopenIfBelowTarget(userId, goalId, Number(existing.amount));
     return { ok: true };
+  }
+
+  /**
+   * Desfaz a conclusao automatica quando a exclusao de um aporte derruba a meta abaixo do alvo
+   * (PLAN-01): volta para ativa e limpa `completedAt`. So reabre se a exclusao foi o que cruzou o
+   * alvo; meta concluida a mao que ja estava abaixo dele fica como esta. Chamado depois que o
+   * aporte (e suas pontas) ja foi apagado, por `deleteContribution` e por `TransactionService.delete`.
+   *
+   * Heuristica, sem marca de "concluida a mao" no banco: `current + removedAmount >= target` so
+   * diz que o aporte removido cobria a diferenca. Meta concluida a mao quando faltava pouco e que
+   * depois recebeu aportes pode, ao ter um desses aportes excluido, reabrir mesmo sem a conclusao
+   * ter sido automatica. O custo e baixo (a pessoa conclui de novo); distinguir exigiria uma coluna.
+   */
+  async reopenIfBelowTarget(userId: string, goalId: string, removedAmount: number): Promise<void> {
+    const goal = await prisma.goal.findUnique({ where: { id: goalId, userId } });
+    if (!goal || goal.status !== 'completed' || !isManualType(goal.type)) return;
+
+    const current = (await this.sumContributions(userId, [goalId])).get(goalId) ?? 0;
+    const target = Number(goal.targetAmount);
+    if (current >= target || current + removedAmount < target) return;
+
+    await prisma.goal.update({ where: { id: goalId, userId }, data: { status: 'active', completedAt: null } });
   }
 
   /**
@@ -583,9 +606,11 @@ export class GoalService {
     const targetAmount = Number(goal.targetAmount);
     const percentage = targetAmount > 0 ? Math.round((currentAmount / targetAmount) * 10000) / 100 : 0;
     const remainingAmount = targetAmount - currentAmount;
-    const now = new Date();
-    const daysRemaining = goal.targetDate ? Math.ceil((goal.targetDate.getTime() - now.getTime()) / 86_400_000) : null;
-    const isOverdue = goal.status === 'active' && !!goal.targetDate && goal.targetDate.getTime() < now.getTime();
+    // Prazo e dia civil (`@db.Date`, meia-noite UTC): compara com o dia de hoje em Brasilia, nao com o
+    // instante atual, senao a meta "vence" as 21h da vespera e conta dia fracionado (PLAN-03).
+    const today = todayInBrazil();
+    const daysRemaining = goal.targetDate ? Math.round((goal.targetDate.getTime() - today.getTime()) / 86_400_000) : null;
+    const isOverdue = goal.status === 'active' && daysRemaining !== null && daysRemaining < 0;
 
     return {
       ...mapGoal(goal),

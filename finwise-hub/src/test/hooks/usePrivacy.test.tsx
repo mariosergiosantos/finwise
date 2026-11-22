@@ -10,6 +10,9 @@ import {
   useDownloadExport,
   useDeleteAccount,
   privacyKeys,
+  exportRefetchInterval,
+  EXPORT_POLL_INTERVAL_MS,
+  type ExportRequest,
 } from "@/hooks/usePrivacy";
 import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/lib/api";
@@ -124,7 +127,47 @@ describe("useExportRequests", () => {
   });
 });
 
+// AUTH-07: a lista se atualiza sozinha enquanto houver pedido na fila ou em processamento.
+describe("exportRefetchInterval", () => {
+  const req = (status: ExportRequest["status"]) => ({ id: status, status, createdAt: "2026-05-14" }) as ExportRequest;
+
+  it.each(["pending", "processing"] as const)("faz polling quando há pedido %s", (status) => {
+    expect(exportRefetchInterval([req("ready"), req(status)])).toBe(EXPORT_POLL_INTERVAL_MS);
+  });
+
+  it("para o polling quando tudo terminou, falhou ou não há dados", () => {
+    expect(exportRefetchInterval([req("ready"), req("failed")])).toBe(false);
+    expect(exportRefetchInterval([])).toBe(false);
+    expect(exportRefetchInterval(undefined)).toBe(false);
+  });
+
+  it("useExportRequests usa esse intervalo na query", async () => {
+    vi.mocked(api.get).mockResolvedValue([req("pending")]);
+    const { wrapper, queryClient } = makeWrapper();
+    const { result } = renderHook(() => useExportRequests(), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    const query = queryClient.getQueryCache().find({ queryKey: privacyKeys.exportRequests(mockUser.id) });
+    const interval = (query?.options as { refetchInterval?: (q: unknown) => unknown }).refetchInterval;
+    expect(interval?.(query)).toBe(EXPORT_POLL_INTERVAL_MS);
+  });
+});
+
 describe("useRequestExport", () => {
+  it("não promete e-mail de aviso: diz onde acompanhar o pedido", async () => {
+    vi.mocked(api.post).mockResolvedValue({ id: "req-1", status: "pending", createdAt: "2026-05-14" });
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useRequestExport(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync();
+    });
+
+    const message = vi.mocked(toast.success).mock.calls.slice(-1)[0]?.[0] as string;
+    expect(message).not.toMatch(/notificad/i);
+    expect(message).toMatch(/lista/i);
+  });
+
   it("usa POST /me/export e invalida exportRequests", async () => {
     vi.mocked(api.post).mockResolvedValue({ id: "req-1", status: "pending", createdAt: "2026-05-14" });
 

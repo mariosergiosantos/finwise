@@ -72,7 +72,6 @@ const typeIcons: Record<GoalType, React.ElementType> = {
 };
 
 const MANUAL_TYPES: GoalType[] = ["savings", "debt_payoff"];
-const DERIVED_TYPES: GoalType[] = ["spending_limit", "income"];
 
 function isManualType(type: GoalType) {
   return MANUAL_TYPES.includes(type);
@@ -418,7 +417,9 @@ export default function Goals() {
                           : goal.daysRemaining !== null
                             ? goal.isOverdue
                               ? `Prazo vencido há ${Math.abs(goal.daysRemaining)} dia(s)`
-                              : `${goal.daysRemaining} dia(s) restante(s)`
+                              : goal.daysRemaining === 0
+                                ? "Vence hoje"
+                                : `${goal.daysRemaining} dia(s) restante(s)`
                             : "Sem prazo definido"}
                       </p>
                       {goal.status === "completed" && <CheckCircle2 className="h-4 w-4 text-positive" />}

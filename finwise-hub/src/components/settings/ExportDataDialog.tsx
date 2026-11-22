@@ -53,7 +53,7 @@ export function ExportDataDialog() {
           <DialogDescription>
             Geramos um pacote com seus dados pessoais e financeiros: perfil, transações, orçamentos,
             financiamentos, investimentos e histórico de arquivos importados. O processamento é assíncrono e
-            você será notificado quando o download estiver pronto.
+            o botão de download aparece na lista abaixo quando o arquivo estiver pronto.
           </DialogDescription>
         </DialogHeader>
 

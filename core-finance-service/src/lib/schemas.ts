@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { todayInBrazil } from './recurrence';
 
 export const paginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1).describe('Numero da pagina'),
@@ -33,6 +34,7 @@ export const moneyAmountSchema = z.number()
   .max(MAX_MONEY_AMOUNT, 'Valor acima do limite permitido.');
 
 export const monthYearQuerySchema = z.object({
-  month: z.coerce.number().optional().default(() => new Date().getMonth() + 1).describe('Mes da consulta (1-12)'),
-  year: z.coerce.number().optional().default(() => new Date().getFullYear()).describe('Ano da consulta'),
+  // Mes corrente pelo relogio do Brasil (o container roda em UTC e viraria o mes 3h antes).
+  month: z.coerce.number().optional().default(() => todayInBrazil().getUTCMonth() + 1).describe('Mes da consulta (1-12)'),
+  year: z.coerce.number().optional().default(() => todayInBrazil().getUTCFullYear()).describe('Ano da consulta'),
 });

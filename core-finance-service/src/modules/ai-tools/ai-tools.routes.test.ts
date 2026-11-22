@@ -110,6 +110,36 @@ describe.each(routes)('POST /internal/ai-tools$url', ({ url, method, body }) => 
   });
 });
 
+describe('POST /internal/ai-tools/scope (validação prévia do escopo, antes de qualquer custo de IA)', () => {
+  it('exige o token de serviço (401) e o emissor ai-service (403)', async () => {
+    expect((await post('/scope', { userId, scope: memberId }, null)).statusCode).toBe(401);
+    expect((await post('/scope', { userId, scope: memberId }, 'billing-service')).statusCode).toBe(403);
+    expect(resolveDataScopeMock).not.toHaveBeenCalled();
+  });
+
+  it('rejeita userId e scope inválidos (400)', async () => {
+    expect((await post('/scope', { scope: memberId })).statusCode).toBe(400);
+    expect((await post('/scope', { userId, scope: 'todos' })).statusCode).toBe(400);
+    expect(resolveDataScopeMock).not.toHaveBeenCalled();
+  });
+
+  it('resolve o escopo e devolve só o modo (sem dados)', async () => {
+    resolveDataScopeMock.mockResolvedValue({ ...scope, mode: 'member', sharedOwnerIds: [memberId] });
+
+    const response = await post('/scope', { userId, scope: memberId });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ mode: 'member' });
+    expect(resolveDataScopeMock).toHaveBeenCalledWith(userId, memberId);
+  });
+
+  it('membro fora do grupo familiar: 403', async () => {
+    resolveDataScopeMock.mockRejectedValue(Object.assign(new Error('Este usuário não faz parte do seu grupo familiar.'), { statusCode: 403 }));
+
+    expect((await post('/scope', { userId, scope: memberId })).statusCode).toBe(403);
+  });
+});
+
 describe('validação dos argumentos das ferramentas', () => {
   it('limita o tamanho dos filtros e das listas', async () => {
     expect((await post('/transactions/search', { userId, limit: 26 })).statusCode).toBe(400);

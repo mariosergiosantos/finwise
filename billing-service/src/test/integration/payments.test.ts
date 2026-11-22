@@ -16,7 +16,7 @@ import {
 import { findNotificationRequests } from './helpers/notification-stream';
 
 // billing-service não tem cadastro próprio: os usuários vêm do auth-service via JWT.
-const WIREMOCK_URL = process.env.AUTH_SERVICE_URL ?? 'http://localhost:8088';
+const WIREMOCK_URL = process.env.WIREMOCK_URL!;
 const PAYMENT_WEBHOOK_SECRET = 'integration-payment-webhook-secret';
 
 let app: FastifyInstance;
@@ -162,6 +162,21 @@ describe('Jornada: billing real ligado', () => {
 
       expect(res.statusCode).toBe(402);
       expect(res.json()).toMatchObject({ checkoutRequired: true });
+    });
+
+    it('desliga a rota legada de cupom com 409 e não gasta o cupom (BIL-06)', async () => {
+      await seedPlans(prisma);
+      const user = makeUser(app);
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/subscriptions/coupon/apply',
+        headers: authHeader(user.token),
+        payload: { couponCode: 'QUALQUER' },
+      });
+
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ message: expect.stringContaining('checkout') });
     });
 
     it('cria a sessão de checkout no gateway e persiste o CheckoutSession pendente', async () => {

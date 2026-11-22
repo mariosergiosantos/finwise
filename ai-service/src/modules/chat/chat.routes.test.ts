@@ -24,7 +24,7 @@ import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { isUserRevoked } from '../../lib/token-revocation';
 import { acquireTurnLock, refundQuota, releaseTurnLock, reserveDailyQuota } from './chat-limits';
-import { ChatError, ChatTimeoutError, ChatUnavailableError, ConversationNotFoundError } from './chat.errors';
+import { ChatError, ChatTimeoutError, ChatUnavailableError, ConversationNotFoundError, markAiConsumed } from './chat.errors';
 import { chatRepository } from './chat.repository';
 import { chatService } from './chat.service';
 
@@ -186,6 +186,22 @@ describe('POST /ai-chat/messages', () => {
     expect(response.statusCode).toBe(status);
     expect(response.json().code).toBe(code);
     expect(mocks.refund).toHaveBeenCalledWith(reservation);
+    expect(mocks.release).toHaveBeenCalledWith(user, 'lock-token');
+  });
+
+  it.each([
+    ['ChatError', () => new ChatUnavailableError()],
+    ['erro inesperado', () => new Error('db caiu')],
+  ])('%s depois de a IA já ter respondido: NÃO devolve a cota (o custo foi gasto), mas solta a trava', async (_name, make) => {
+    const error = make();
+    markAiConsumed(error);
+    mocks.runTurn.mockRejectedValue(error);
+    const user = newUser();
+
+    const response = await post(user, { content: 'oi' });
+
+    expect(response.statusCode).toBe(error instanceof ChatError ? 503 : 500);
+    expect(mocks.refund).not.toHaveBeenCalled();
     expect(mocks.release).toHaveBeenCalledWith(user, 'lock-token');
   });
 

@@ -14,12 +14,17 @@ jest.mock('../../lib/prisma', () => ({
     importedFile: {
       create: jest.fn(),
       update: jest.fn(),
+      count: jest.fn(),
     },
     account: { findFirst: jest.fn() },
-    goalContribution: { deleteMany: jest.fn() },
+    goalContribution: { deleteMany: jest.fn(), findFirst: jest.fn() },
     creditCardBill: { findMany: jest.fn() },
     $transaction: jest.fn(),
   },
+}));
+
+jest.mock('../goals/goal.service', () => ({
+  goalService: { reopenIfBelowTarget: jest.fn().mockResolvedValue(undefined) },
 }));
 
 jest.mock('../investments/investment-movement.service', () => ({
@@ -82,6 +87,7 @@ jest.mock('../transfer-detection/transfer-detection.service', () => ({
 }));
 
 import { prisma } from '../../lib/prisma';
+import { goalService } from '../goals/goal.service';
 import { investmentMovementService } from '../investments/investment-movement.service';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
@@ -124,6 +130,8 @@ beforeEach(() => {
   mockFindAllForCategorization.mockResolvedValue(CATEGORIES);
   unflagPair.mockResolvedValue(undefined);
   detectForUser.mockResolvedValue({});
+  // Por padrao todo importedFileId informado e do usuario; os testes de IMP-08 mudam isto.
+  (prisma.importedFile.count as jest.Mock).mockImplementation(async ({ where }: any) => where.id.in.length);
 });
 
 describe('TransactionService.exportRows', () => {
@@ -205,6 +213,16 @@ describe('TransactionService.list', () => {
     expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].skip).toBe(10);
     expect(result.data[0]).toMatchObject({ amount: 50.5 });
     expect(result.meta).toEqual({ page: 2, limit: 10, total: 1 });
+  });
+
+  it('a busca escapa % e _ para casarem literalmente (TX-08)', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+
+    await service.list('user-1', { page: 1, limit: 20, search: '50%_off' } as any);
+
+    const where = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where;
+    expect(where.description).toEqual({ contains: '50\\%\\_off', mode: 'insensitive' });
   });
 
   it('na visão por fatura, o mês é o da fatura vinculada (vencimento) e não o da compra', async () => {
@@ -546,11 +564,34 @@ describe('TransactionService.create', () => {
     expect(createArgs()).toMatchObject({ categoryId: 'cat-outros', subCategoryId: 'sub-naoclass' });
   });
 
-  it('descarta subCategoryId cujo parent não bate com a categoria', async () => {
-    getFeatureLimit.mockResolvedValue(null);
-    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1', amount: '50', transactionDate: new Date() });
-    await service.create('user-1', { ...body, categoryId: 'cat-alim', subCategoryId: 'sub-naoclass' } as any);
-    expect(createArgs()).toMatchObject({ categoryId: 'cat-alim', subCategoryId: null });
+  describe('categoria inexistente ou de outra raiz (TX-03)', () => {
+    beforeEach(() => getFeatureLimit.mockResolvedValue(null));
+
+    it('subCategoryId cujo pai não é a categoria informada: 400, sem gravar', async () => {
+      await expect(
+        service.create('user-1', { ...body, categoryId: 'cat-alim', subCategoryId: 'sub-naoclass' } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: 'A subcategoria não pertence à categoria escolhida.' });
+      expect(prisma.transaction.create).not.toHaveBeenCalled();
+    });
+
+    it('categoryId que não existe (ou é de outro usuário): 400, sem gravar', async () => {
+      await expect(
+        service.create('user-1', { ...body, categoryId: 'cat-de-outro', subCategoryId: 'sub-mercado' } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: 'Categoria informada não encontrada.' });
+      expect(prisma.transaction.create).not.toHaveBeenCalled();
+    });
+
+    it('subCategoryId que não existe: 400', async () => {
+      await expect(
+        service.create('user-1', { ...body, categoryId: 'cat-alim', subCategoryId: 'sub-fantasma' } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: 'Categoria informada não encontrada.' });
+    });
+
+    it('subCategoryId que é uma categoria raiz (sem pai): 400', async () => {
+      await expect(
+        service.create('user-1', { ...body, categoryId: 'cat-alim', subCategoryId: 'cat-outros' } as any),
+      ).rejects.toMatchObject({ statusCode: 400 });
+    });
   });
 
   it('usa billingDate quando informado', async () => {
@@ -647,6 +688,38 @@ describe('TransactionService.bulk', () => {
     const rows = (prisma.transaction.createManyAndReturn as jest.Mock).mock.calls[0][0].data;
     expect(rows[0]).toMatchObject({ importedFileId: 'file-1', categoryId: 'cat-alim', accountId: 'acc-1' });
     expect(result).toEqual({ count: 1 });
+  });
+
+  describe('importedFileId de outro usuario (IMP-08)', () => {
+    beforeEach(() => {
+      getFeatureLimit.mockResolvedValue(null);
+      (prisma.importedFile.count as jest.Mock).mockResolvedValue(0);
+    });
+
+    it('importedFileId do lote que nao e do usuario: 400, sem gravar nada', async () => {
+      await expect(service.bulk('user-1', [tx] as any, 'file-de-outro')).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'Arquivo importado não encontrado.',
+      });
+
+      expect((prisma.importedFile.count as jest.Mock).mock.calls[0][0].where).toEqual({ id: { in: ['file-de-outro'] }, userId: 'user-1' });
+      expect(prisma.transaction.createManyAndReturn).not.toHaveBeenCalled();
+    });
+
+    it('importedFileId dentro de uma linha tambem e conferido', async () => {
+      await expect(
+        service.bulk('user-1', [{ ...tx, importedFileId: 'file-de-outro' }] as any),
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(prisma.transaction.createManyAndReturn).not.toHaveBeenCalled();
+    });
+
+    it('sem importedFileId nao consulta nada', async () => {
+      (prisma.transaction.createManyAndReturn as jest.Mock).mockResolvedValue([{ id: 't-1' }]);
+
+      await service.bulk('user-1', [tx] as any);
+
+      expect(prisma.importedFile.count).not.toHaveBeenCalled();
+    });
   });
 
   describe('com o registro do arquivo (importedFile): tudo ou nada', () => {
@@ -806,6 +879,33 @@ describe('TransactionService.update', () => {
       expect(prisma.account.findFirst).not.toHaveBeenCalled();
     });
 
+    // O hub reenvia data e conta em toda edicao; sem comparar com o que ja esta gravado, corrigir so a
+    // descricao de uma linha importada trocava o billingDate (dia 1 da fatura) pela data da compra (TX-05).
+    it('reenviar a mesma data e a mesma conta nao recalcula a fatura (TX-05)', async () => {
+      (prisma.account.findFirst as jest.Mock).mockResolvedValue({ type: 'credit_card', source: 'manual', closingDay: 10, dueDay: 17 });
+
+      await service.update('t1', 'user-1', { description: 'Novo', transactionDate: '2026-11-05', accountId: 'card-1' } as any);
+
+      expect(update().mock.calls[0][0].data.billingDate).toBeUndefined();
+      expect(prisma.account.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('reenviar conta nula quando o lancamento ja nao tem conta tambem nao recalcula (TX-05)', async () => {
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ ...existing, accountId: null });
+
+      await service.update('t1', 'user-1', { description: 'Novo', transactionDate: '2026-11-05', accountId: null } as any);
+
+      expect(update().mock.calls[0][0].data.billingDate).toBeUndefined();
+    });
+
+    it('trocar so a conta recalcula a fatura pela data que ja estava gravada', async () => {
+      (prisma.account.findFirst as jest.Mock).mockResolvedValue({ type: 'credit_card', source: 'manual', closingDay: 10, dueDay: 17 });
+
+      await service.update('t1', 'user-1', { transactionDate: '2026-11-05', accountId: 'card-2' } as any);
+
+      expect(update().mock.calls[0][0].data.billingDate).toEqual(new Date('2026-11-17'));
+    });
+
     it('editar so a descricao nao mexe na fatura (nem consulta a conta)', async () => {
       await service.update('t1', 'user-1', { description: 'Novo' } as any);
 
@@ -816,7 +916,7 @@ describe('TransactionService.update', () => {
     it('transacao conectada ao banco nao recalcula', async () => {
       (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ ...existing, source: 'open_finance' });
 
-      await service.update('t1', 'user-1', { transactionDate: '2026-11-12', categoryId: 'cat-1' } as any);
+      await service.update('t1', 'user-1', { transactionDate: '2026-11-12', categoryId: 'cat-alim' } as any);
 
       expect(update().mock.calls[0][0].data.billingDate).toBeUndefined();
     });
@@ -832,6 +932,34 @@ describe('TransactionService.update', () => {
   it('retorna notFound quando transação inexistente', async () => {
     (prisma.transaction.findFirst as jest.Mock).mockResolvedValue(null);
     expect(await service.update('t1', 'user-1', {} as any)).toEqual({ notFound: true });
+  });
+
+  describe('categoria inexistente ou de outra raiz (TX-03)', () => {
+    beforeEach(() => {
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1', categoryId: 'cat-alim', subCategoryId: 'sub-mercado' });
+      (prisma.transaction.update as jest.Mock).mockResolvedValue({ id: 't1', amount: '20', transactionDate: new Date() });
+    });
+
+    it('categoria que não existe: 400 e a categoria atual é preservada (nada é gravado)', async () => {
+      await expect(
+        service.update('t1', 'user-1', { categoryId: 'cat-de-outro', subCategoryId: 'sub-fantasma' } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: 'Categoria informada não encontrada.' });
+      expect(prisma.transaction.update).not.toHaveBeenCalled();
+    });
+
+    it('subcategoria de outra raiz: 400', async () => {
+      await expect(
+        service.update('t1', 'user-1', { categoryId: 'cat-alim', subCategoryId: 'sub-naoclass' } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: 'A subcategoria não pertence à categoria escolhida.' });
+      expect(prisma.transaction.update).not.toHaveBeenCalled();
+    });
+
+    it('null explícito continua limpando a categoria (é uma escolha do usuário, não um id desconhecido)', async () => {
+      await service.update('t1', 'user-1', { categoryId: null, subCategoryId: null } as any);
+
+      const data = (prisma.transaction.update as jest.Mock).mock.calls[0][0].data;
+      expect(data).toMatchObject({ categoryId: null, subCategoryId: null });
+    });
   });
 
   it('atualiza sem recalcular categoria quando não enviada', async () => {
@@ -934,6 +1062,24 @@ describe('TransactionService.delete', () => {
     expect(prisma.goalContribution.deleteMany).toHaveBeenCalledWith({ where: { id: 'c1', userId: 'user-1' } });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(prisma.transaction.delete).not.toHaveBeenCalled();
+  });
+
+  it('excluir a ponta de um aporte que concluiu a meta reavalia a meta com o valor do aporte removido (PLAN-01)', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({
+      id: 't1', source: 'manual', transferGroupId: 'g1', goalContributionId: 'c1',
+    });
+    (prisma.goalContribution.findFirst as jest.Mock).mockResolvedValue({ goalId: 'goal-1', amount: '100' });
+    (prisma.$transaction as jest.Mock).mockImplementation(async (ops: Array<Promise<unknown>>) => Promise.all(ops));
+    (prisma.transaction.deleteMany as jest.Mock).mockResolvedValue({ count: 2 });
+    (prisma.goalContribution.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
+
+    expect(await service.delete('t1', 'user-1')).toEqual({ ok: true });
+
+    expect(prisma.goalContribution.findFirst).toHaveBeenCalledWith({
+      where: { id: 'c1', userId: 'user-1' },
+      select: { goalId: true, amount: true },
+    });
+    expect(goalService.reopenIfBelowTarget).toHaveBeenCalledWith('user-1', 'goal-1', 100);
   });
 
   it('excluir a ponta de um aporte de investimento desfaz o movimento inteiro (posição e pontas)', async () => {
@@ -1223,6 +1369,40 @@ describe('TransactionService - aprendizado de categoria', () => {
       const result = await service.update('t1', 'user-1', { categoryId: 'cat-alim', subCategoryId: 'sub-mercado' } as any);
 
       expect(result).toMatchObject({ id: 't1', similarCount: 0 });
+    });
+
+    describe('teto da descricao na edicao (lancamento antigo com mais de 255)', () => {
+      const long = 'x'.repeat(300);
+
+      it('descricao inalterada (o hub reenvia o texto inteiro) nao e barrada pelo teto', async () => {
+        (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ ...existing, description: long });
+
+        await expect(service.update('t1', 'user-1', { description: long, amount: 12 } as any)).resolves.toBeDefined();
+
+        expect(prisma.transaction.update).toHaveBeenCalled();
+      });
+
+      it('descricao alterada para algo acima de 255 e recusada (400)', async () => {
+        (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ ...existing, description: long });
+
+        await expect(service.update('t1', 'user-1', { description: `${long}y` } as any)).rejects.toMatchObject({
+          statusCode: 400,
+          message: expect.stringContaining('255'),
+        });
+        expect(prisma.transaction.update).not.toHaveBeenCalled();
+      });
+
+      it('lancamento normal: descricao nova acima de 255 e recusada (400)', async () => {
+        await expect(service.update('t1', 'user-1', { description: long } as any)).rejects.toMatchObject({ statusCode: 400 });
+      });
+
+      it('descricao nova dentro do teto passa', async () => {
+        (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ ...existing, description: long });
+
+        await service.update('t1', 'user-1', { description: 'Curta' } as any);
+
+        expect(prisma.transaction.update).toHaveBeenCalled();
+      });
     });
 
     it('editar só a descrição recalcula a chave e não aprende', async () => {

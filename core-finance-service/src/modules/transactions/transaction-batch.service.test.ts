@@ -1,6 +1,6 @@
 jest.mock('../../lib/prisma', () => ({ prisma: { transaction: { findMany: jest.fn() } } }));
 jest.mock('./transaction.service', () => ({
-  transactionService: { delete: jest.fn(), update: jest.fn() },
+  transactionService: { delete: jest.fn(), update: jest.fn(), assertCategoryChoice: jest.fn() },
 }));
 
 import { prisma } from '../../lib/prisma';
@@ -10,6 +10,7 @@ import { TransactionBatchService } from './transaction-batch.service';
 const findMany = prisma.transaction.findMany as jest.Mock;
 const del = transactionService.delete as jest.Mock;
 const update = transactionService.update as jest.Mock;
+const assertCategoryChoice = transactionService.assertCategoryChoice as jest.Mock;
 const service = new TransactionBatchService();
 
 const ids = ['a', 'b', 'c'];
@@ -73,6 +74,23 @@ describe('TransactionBatchService.categorize', () => {
     expect(update).toHaveBeenCalledTimes(3);
     expect(update).toHaveBeenCalledWith('a', 'user-1', { categoryId: 'cat-1', subCategoryId: 'sub-1' });
     expect(result).toEqual({ done: 3, skipped: [] });
+  });
+
+  it('categoria inválida: recusa o lote inteiro antes de mexer em qualquer lançamento (TX-03)', async () => {
+    assertCategoryChoice.mockRejectedValue(Object.assign(new Error('Categoria informada não encontrada.'), { statusCode: 400 }));
+
+    await expect(service.run('user-1', action)).rejects.toMatchObject({ statusCode: 400 });
+
+    expect(assertCategoryChoice).toHaveBeenCalledWith('user-1', { categoryId: 'cat-1', subCategoryId: 'sub-1' });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('a exclusão em lote não valida categoria', async () => {
+    del.mockResolvedValue({ ok: true });
+
+    await service.run('user-1', { action: 'delete', ids });
+
+    expect(assertCategoryChoice).not.toHaveBeenCalled();
   });
 
   it('ponta de transferência não é editável: vira "ignorada" e o resto segue', async () => {

@@ -3,7 +3,7 @@ import crypto from 'crypto';
 
 jest.mock('../../lib/prisma', () => ({
   prisma: {
-    user: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
+    user: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
     profile: { upsert: jest.fn(), findUnique: jest.fn() },
     refreshToken: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn(), deleteMany: jest.fn() },
     $transaction: jest.fn(),
@@ -88,7 +88,7 @@ describe('AuthService', () => {
 
   describe('registerUser', () => {
     it('creates only the auth user and refresh token', async () => {
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-pw');
       (prisma.user.create as jest.Mock).mockResolvedValue({ id: 'new-user-id', email: 'user@example.com' });
       (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
@@ -111,7 +111,7 @@ describe('AuthService', () => {
     });
 
     it('sends a welcome e-mail with a per-user idempotency key', async () => {
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-pw');
       (prisma.user.create as jest.Mock).mockResolvedValue({ id: 'new-user-id', email: 'user@example.com' });
       (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
@@ -133,7 +133,7 @@ describe('AuthService', () => {
     });
 
     it('uses the given display name for the profile and the welcome e-mail', async () => {
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-pw');
       (prisma.user.create as jest.Mock).mockResolvedValue({ id: 'new-user-id', email: 'user@example.com' });
       (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
@@ -153,7 +153,7 @@ describe('AuthService', () => {
     });
 
     it('falls back to the e-mail prefix when no display name is given', async () => {
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-pw');
       (prisma.user.create as jest.Mock).mockResolvedValue({ id: 'new-user-id', email: 'user@example.com' });
       (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
@@ -169,8 +169,8 @@ describe('AuthService', () => {
     });
 
     it('sends the e-mail confirmation code right after sign-up', async () => {
+      (prisma.user.findFirst as jest.Mock).mockResolvedValueOnce(null);
       (prisma.user.findUnique as jest.Mock)
-        .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({ id: 'new-user-id', email: 'user@example.com', deletedAt: null, emailVerifiedAt: null, profile: null });
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-pw');
       (prisma.user.create as jest.Mock).mockResolvedValue({ id: 'new-user-id', email: 'user@example.com' });
@@ -190,8 +190,8 @@ describe('AuthService', () => {
     });
 
     it('does not fail the sign-up when the confirmation e-mail cannot be sent', async () => {
+      (prisma.user.findFirst as jest.Mock).mockResolvedValueOnce(null);
       (prisma.user.findUnique as jest.Mock)
-        .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({ id: 'new-user-id', email: 'user@example.com', deletedAt: null, emailVerifiedAt: null, profile: null });
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-pw');
       (prisma.user.create as jest.Mock).mockResolvedValue({ id: 'new-user-id', email: 'user@example.com' });
@@ -206,7 +206,7 @@ describe('AuthService', () => {
     });
 
     it('returns alreadyExists when the email is already present', async () => {
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'existing' });
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue({ id: 'existing' });
 
       const result = await service.registerUser({
         email: 'existing@example.com',
@@ -222,7 +222,7 @@ describe('AuthService', () => {
 
   describe('loginUser', () => {
     it('returns refresh token on successful login', async () => {
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue({
         id: 'user-123',
         email: 'test@example.com',
         password: 'hashed-pw',
@@ -243,7 +243,7 @@ describe('AuthService', () => {
     });
 
     it('returns invalidCredentials when the user does not exist', async () => {
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
 
       const result = await service.loginUser('ghost@example.com', 'password123');
 
@@ -417,7 +417,7 @@ describe('AuthService', () => {
 
     it('accepts silently for an unknown e-mail without storing a code or sending e-mail', async () => {
       (reserveResetCodeSend as jest.Mock).mockResolvedValue({ ok: true });
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
 
       await expect(service.requestPasswordReset('ghost@test.com')).resolves.toEqual({ accepted: true, resendAvailableIn: 60 });
       expect(storeResetCode).not.toHaveBeenCalled();
@@ -426,7 +426,7 @@ describe('AuthService', () => {
 
     it('accepts silently for a soft-deleted account', async () => {
       (reserveResetCodeSend as jest.Mock).mockResolvedValue({ ok: true });
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', email: 'x@test.com', deletedAt: new Date() });
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue({ id: 'u1', email: 'x@test.com', deletedAt: new Date() });
 
       await expect(service.requestPasswordReset('x@test.com')).resolves.toEqual({ accepted: true, resendAvailableIn: 60 });
       expect(storeResetCode).not.toHaveBeenCalled();
@@ -434,14 +434,14 @@ describe('AuthService', () => {
 
     it('stores a code and e-mails it for an active account', async () => {
       (reserveResetCodeSend as jest.Mock).mockResolvedValue({ ok: true });
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue({
         id: 'u1', email: 'maria@test.com', deletedAt: null, profile: { displayName: 'Maria' },
       });
       (storeResetCode as jest.Mock).mockResolvedValue({ code: '012345' });
 
       await expect(service.requestPasswordReset(' maria@test.com ')).resolves.toEqual({ accepted: true, resendAvailableIn: 60 });
-      expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { email: 'maria@test.com' }, include: { profile: true } });
-      expect(storeResetCode).toHaveBeenCalledWith(' maria@test.com ', 'u1');
+      expect(prisma.user.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { email: { equals: 'maria@test.com', mode: 'insensitive' } }, include: { profile: true } }));
+      expect(storeResetCode).toHaveBeenCalledWith('maria@test.com', 'u1');
       expect(notificationServiceClient.sendTransactionalEmail).toHaveBeenCalledWith(expect.objectContaining({
         recipient: 'maria@test.com',
         templateKey: 'password-reset-code',
@@ -451,7 +451,7 @@ describe('AuthService', () => {
 
     it('falls back to the e-mail prefix when the profile has no name', async () => {
       (reserveResetCodeSend as jest.Mock).mockResolvedValue({ ok: true });
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', email: 'joao@test.com', deletedAt: null, profile: null });
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue({ id: 'u1', email: 'joao@test.com', deletedAt: null, profile: null });
       (storeResetCode as jest.Mock).mockResolvedValue({ code: '111111' });
 
       await service.requestPasswordReset('joao@test.com');
@@ -463,7 +463,7 @@ describe('AuthService', () => {
 
     it('returns unavailable when the code cannot be stored', async () => {
       (reserveResetCodeSend as jest.Mock).mockResolvedValue({ ok: true });
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', email: 'm@test.com', deletedAt: null, profile: null });
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue({ id: 'u1', email: 'm@test.com', deletedAt: null, profile: null });
       (storeResetCode as jest.Mock).mockResolvedValue({ unavailable: true });
 
       await expect(service.requestPasswordReset('m@test.com')).resolves.toEqual({ unavailable: true });

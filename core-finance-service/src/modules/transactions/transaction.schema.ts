@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { scopeParamSchema } from '../../lib/data-scope';
 import { MAX_MONEY_AMOUNT, calendarDateSchema, moneyAmountSchema, paginationSchema } from '../../lib/schemas';
 
+/** Teto da descricao: o texto vai para a lista, o CSV e a busca; 20 mil caracteres quebravam a tela. */
+export const MAX_DESCRIPTION_LENGTH = 255;
+
 export const listTransactionsSchema = paginationSchema.extend({
   scope: scopeParamSchema,
   month: z.coerce.number().min(1).max(12).optional().describe('Mes da consulta (1-12)'),
@@ -19,7 +22,7 @@ export const listTransactionsSchema = paginationSchema.extend({
 export const uploadTransactionSchema = z.object({});
 
 export const transactionSchema = z.object({
-  description: z.string().min(1).describe('Descricao da transacao'),
+  description: z.string().trim().min(1, 'Informe uma descricao.').max(MAX_DESCRIPTION_LENGTH, 'Descricao longa demais (maximo 255 caracteres).').describe('Descricao da transacao'),
   amount: moneyAmountSchema.describe('Valor da transacao (positivo; o sinal vem do tipo)'),
   type: z.enum(['income', 'expense']).describe('Tipo da transacao'),
   categoryId: z.string().uuid().describe('UUID da categoria'),
@@ -36,6 +39,8 @@ export const transactionSchema = z.object({
 const importedAmountSchema = z.number().nonnegative().max(MAX_MONEY_AMOUNT);
 
 const bulkTransactionItemSchema = transactionSchema.extend({
+  // Linha longa do arquivo nao derruba o lote inteiro: corta no teto (o texto original vem do banco/PDF).
+  description: z.string().trim().min(1).transform((value) => value.slice(0, MAX_DESCRIPTION_LENGTH)).describe('Descricao importada (cortada em 255)'),
   amount: importedAmountSchema.describe('Valor importado (zero ou positivo)'),
   categoryId: z.string().uuid().describe('UUID da categoria importada'),
   subCategoryId: z.string().uuid().describe('UUID da subcategoria importada'),
@@ -91,6 +96,9 @@ export const importDuplicatesSchema = z.object({
 // Zod 4: `.partial()` mantem o `.default()` dos campos; sem este `.extend`, um PUT parcial voltaria
 // estes campos para o padrao do create. No update, campo omitido = nao mexer.
 export const updateTransactionSchema = transactionSchema.partial().extend({
+  // Sem o teto de 255: lancamento antigo pode ter descricao maior e o hub reenvia o texto inteiro em
+  // toda edicao. O service recusa so descricao NOVA acima do teto (igual a gravada passa).
+  description: z.string().trim().min(1, 'Informe uma descricao.').optional().describe('Descricao da transacao'),
   status: z.enum(['pending', 'confirmed', 'review']).optional().describe('Status da transacao'),
   excludedFromTotals: z.boolean().optional().describe('Fora dos totais: movimento entre contas proprias'),
 });

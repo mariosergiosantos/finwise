@@ -1,9 +1,17 @@
-jest.mock('../../lib/prisma', () => ({
-  prisma: {
+// O ajuste roda dentro de um $transaction com advisory lock (TX-09): o `tx` do mock reaproveita os mesmos
+// jest.fn, entao os testes seguem olhando `db.transaction.*`; `executeRaw` registra o lock.
+jest.mock('../../lib/prisma', () => {
+  const executeRaw = jest.fn();
+  const transaction = { findMany: jest.fn(), create: jest.fn() };
+  const prisma = {
     account: { findUnique: jest.fn(), create: jest.fn(), count: jest.fn() },
-    transaction: { findMany: jest.fn(), create: jest.fn() },
-  },
-}));
+    transaction,
+    $executeRaw: executeRaw,
+    $transaction: jest.fn(),
+  };
+  prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn({ $executeRaw: executeRaw, transaction }));
+  return { prisma };
+});
 
 jest.mock('../../lib/billing-service.client', () => ({
   billingFeatureGateClient: { getFeatureLimit: jest.fn() },
@@ -55,6 +63,9 @@ const baseAccount = (overrides: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   jest.resetAllMocks();
   db.transaction.create.mockResolvedValue({ id: 'tx-adj' });
+  (prisma.$transaction as unknown as jest.Mock).mockImplementation(async (fn: (tx: unknown) => unknown) =>
+    fn({ $executeRaw: prisma.$executeRaw, transaction: prisma.transaction }),
+  );
 });
 
 describe('AccountService.adjustBalance', () => {
@@ -79,6 +90,23 @@ describe('AccountService.adjustBalance', () => {
       transactionDate: new Date('2026-11-20'),
       billingDate: new Date('2026-11-20'),
     });
+  });
+
+  // TX-09: ler as transacoes, calcular a diferenca e criar sem trava deixava dois POSTs simultaneos
+  // calcularem o mesmo delta e lancarem o ajuste em dobro.
+  it('le, calcula e cria dentro de uma transacao, depois de pegar o lock da conta (TX-09)', async () => {
+    db.account.findUnique.mockResolvedValue(baseAccount());
+    const order: string[] = [];
+    (prisma.$executeRaw as unknown as jest.Mock).mockImplementation(async (strings: TemplateStringsArray, key: string) => {
+      order.push(`lock:${strings.join('?')}:${key}`);
+    });
+    db.transaction.findMany.mockImplementation(async () => { order.push('read'); return []; });
+    db.transaction.create.mockImplementation(async () => { order.push('create'); return { id: 'tx-adj' }; });
+
+    await service.adjustBalance('user-1', 'acc-1', { balance: 10 });
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['lock:SELECT pg_advisory_xact_lock(hashtext(?)):balance-adjustment:acc-1', 'read', 'create']);
   });
 
   it('cria um ajuste de saida quando o saldo informado e menor que o calculado', async () => {

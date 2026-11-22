@@ -226,27 +226,33 @@ export class AccountService {
     if (account.type === 'credit_card') return { notAdjustable: 'credit_card' };
     if (account.archivedAt) return { notAdjustable: 'archived' };
 
-    // totals-filter: nao-se-aplica (saldo da conta: todo movimento move o saldo, o ajuste anterior inclusive)
-    const transactions = await prisma.transaction.findMany({
-      where: { userId, accountId: id, status: 'confirmed' },
-      select: { type: true, amount: true },
+    // Ler, calcular a diferenca e criar e um check-then-act: dois ajustes simultaneos calculavam o mesmo
+    // delta e lancavam em dobro. O lock por conta (liberado no fim do $transaction) serializa os dois (TX-09).
+    return prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`balance-adjustment:${id}`}))`;
+
+      // totals-filter: nao-se-aplica (saldo da conta: todo movimento move o saldo, o ajuste anterior inclusive)
+      const transactions = await tx.transaction.findMany({
+        where: { userId, accountId: id, status: 'confirmed' },
+        select: { type: true, amount: true },
+      });
+
+      const currentCents = transactions.reduce(
+        (sum, transaction) => sum + (transaction.type === 'income' ? 1 : -1) * Math.round(Number(transaction.amount) * 100),
+        Math.round(Number(account.initialBalance) * 100),
+      );
+      const targetCents = Math.round(input.balance * 100);
+      const deltaCents = targetCents - currentCents;
+
+      if (deltaCents === 0) return { adjusted: false as const, balance: targetCents / 100, transactionId: null };
+
+      const date = input.date ? new Date(input.date) : this.today();
+      const created = await tx.transaction.create({
+        data: { ...balanceAdjustment(userId, deltaCents, date), accountId: id },
+      });
+
+      return { adjusted: true as const, balance: targetCents / 100, transactionId: created.id };
     });
-
-    const currentCents = transactions.reduce(
-      (sum, transaction) => sum + (transaction.type === 'income' ? 1 : -1) * Math.round(Number(transaction.amount) * 100),
-      Math.round(Number(account.initialBalance) * 100),
-    );
-    const targetCents = Math.round(input.balance * 100);
-    const deltaCents = targetCents - currentCents;
-
-    if (deltaCents === 0) return { adjusted: false, balance: targetCents / 100, transactionId: null };
-
-    const date = input.date ? new Date(input.date) : this.today();
-    const created = await prisma.transaction.create({
-      data: { ...balanceAdjustment(userId, deltaCents, date), accountId: id },
-    });
-
-    return { adjusted: true, balance: targetCents / 100, transactionId: created.id };
   }
 
   async update(

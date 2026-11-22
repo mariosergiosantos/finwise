@@ -211,22 +211,26 @@ export function InvestmentMovementsDialog({ investment, readOnly = false, onClos
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {action === "contribution"
-                    ? "Com uma conta, o dinheiro sai dela e o aporte entra no Futuro da Análise."
-                    : "Com uma conta, o dinheiro resgatado entra nela."}
-                </p>
+                {/* Do caixa da corretora o Futuro já contou o dinheiro quando foi transferido para ela: dizer que o aporte entra nele seria falso. */}
+                {!(action === "contribution" && selectedAccount?.type === "investment") && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {action === "contribution"
+                      ? "Com uma conta, o dinheiro sai dela e o aporte entra no Futuro da Análise."
+                      : "Com uma conta, o dinheiro resgatado entra nela."}
+                  </p>
+                )}
                 {selectedAccount?.type === "investment" && (
                   <p className="mt-1 text-xs text-muted-foreground">
                     {action === "contribution"
-                      ? "O aporte sai do caixa da corretora: o dinheiro que você transferiu para ela vira posição, sem contar duas vezes no patrimônio."
+                      ? "O aporte sai do caixa da corretora: o dinheiro que você transferiu para ela vira posição, sem contar duas vezes no patrimônio. O Futuro já contou esse dinheiro quando você o transferiu para a corretora."
                       : "O dinheiro resgatado volta para o caixa da corretora."}
                   </p>
                 )}
                 {exceedsCash && (
                   <p className="mt-1 rounded-md bg-muted px-3 py-2 text-xs text-foreground" role="note">
                     O caixa dessa conta ({formatCurrency(selectedCash ?? 0)}) é menor que o aporte: o saldo dela ficará negativo. Transfira o
-                    dinheiro para a corretora antes, se for o caso.
+                    dinheiro para a corretora antes ou, se não puder transferir (conta corrente conectada ao banco), use "Ajustar saldo" na
+                    conta da corretora.
                   </p>
                 )}
               </div>

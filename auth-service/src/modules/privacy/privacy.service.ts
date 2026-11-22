@@ -332,7 +332,10 @@ export class PrivacyService {
     // AUTH-04: sai do grupo familiar agora, nao so no purge. Mesma regra: se falhar, a conta
     // nao e excluida (a chamada e idempotente, entao tentar de novo e seguro).
     try {
-      await leaveBillingFamilyGroup(userId);
+      const left = await leaveBillingFamilyGroup(userId);
+      if (left.endpointMissing) {
+        logger.warn({ userId }, 'Billing sem a rota leave-family (versao antiga): exclusao da conta segue sem sair do grupo agora');
+      }
     } catch (error) {
       logger.error({ userId, error: error instanceof Error ? error.message : String(error) }, 'Falha ao sair do grupo familiar ao excluir a conta');
       throw Object.assign(

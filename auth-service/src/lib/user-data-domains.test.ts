@@ -109,6 +109,16 @@ describe('leaveBillingFamilyGroup', () => {
     respond(502);
     await expect(leaveBillingFamilyGroup(USER_ID)).rejects.toThrow('billing-service respondeu 502');
   });
+
+  it('404 e billing antigo (rota ainda nao existe): nao falha e sinaliza endpointMissing', async () => {
+    respond(404);
+    expect(await leaveBillingFamilyGroup(USER_ID)).toEqual({ leftGroup: false, dissolvedOwnGroup: false, endpointMissing: true });
+  });
+
+  it('outros erros 4xx continuam subindo', async () => {
+    respond(403);
+    await expect(leaveBillingFamilyGroup(USER_ID)).rejects.toThrow('billing-service respondeu 403');
+  });
 });
 
 describe('cancelBillingSubscription', () => {

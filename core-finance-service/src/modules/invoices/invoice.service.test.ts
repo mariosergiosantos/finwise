@@ -18,6 +18,11 @@ jest.mock('./invoice.parser.service', () => ({
   })),
 }));
 
+jest.mock('../../lib/prisma', () => ({
+  prisma: { account: { findFirst: jest.fn() } },
+}));
+
+import { prisma } from '../../lib/prisma';
 import { transactionCategorizer } from '../categorization/transaction-categorizer';
 import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { CategoryService } from '../categories/category.service';
@@ -112,6 +117,49 @@ describe('InvoiceService', () => {
     const result = await service.parseInvoice('user-1', Buffer.from(''), 'application/pdf', 'extrato.pdf') as any;
 
     expect(result.transactions[0].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  describe('tipo da conta escolhida (IMP-03)', () => {
+    const findAccount = prisma.account.findFirst as jest.Mock;
+
+    beforeEach(() => {
+      mockParser.parse.mockResolvedValue([{ rawDescription: 'Mercado', rawAmount: 5000, date: '2026-11-10', type: 'expense' as const }]);
+      mockCategoryService.findAllForCategorization.mockResolvedValue([]);
+      (transactionCategorizer.categorize as jest.Mock).mockResolvedValue([{ confidence: 0, source: null }]);
+    });
+
+    it('conta corrente: resolve o tipo pelo dono e manda o parser ler como extrato', async () => {
+      findAccount.mockResolvedValue({ type: 'checking' });
+
+      await service.parseInvoice('user-1', Buffer.from(''), 'text/csv', 'x.csv', { accountId: 'acc-1' });
+
+      expect(findAccount).toHaveBeenCalledWith({ where: { id: 'acc-1', userId: 'user-1' }, select: { type: true } });
+      expect(mockParser.parse).toHaveBeenCalledWith(expect.any(Buffer), 'text/csv', 'x.csv', { accountKind: 'account' });
+    });
+
+    it('cartão de crédito: convenção de fatura', async () => {
+      findAccount.mockResolvedValue({ type: 'credit_card' });
+
+      await service.parseInvoice('user-1', Buffer.from(''), 'text/csv', 'x.csv', { accountId: 'card-1' });
+
+      expect(mockParser.parse).toHaveBeenCalledWith(expect.any(Buffer), 'text/csv', 'x.csv', { accountKind: 'card' });
+    });
+
+    it('conta de outra pessoa (ou inexistente) é recusada sem ler o arquivo', async () => {
+      findAccount.mockResolvedValue(null);
+
+      const result = await service.parseInvoice('user-1', Buffer.from(''), 'text/csv', 'x.csv', { accountId: 'acc-alheia' });
+
+      expect(result).toEqual({ accountNotFound: true });
+      expect(mockParser.parse).not.toHaveBeenCalled();
+    });
+
+    it('sem conta informada não consulta o banco e mantém o comportamento atual', async () => {
+      await service.parseInvoice('user-1', Buffer.from(''), 'text/csv', 'x.csv');
+
+      expect(findAccount).not.toHaveBeenCalled();
+      expect(mockParser.parse).toHaveBeenCalledWith(expect.any(Buffer), 'text/csv', 'x.csv', {});
+    });
   });
 
   describe('checkAiConsent', () => {

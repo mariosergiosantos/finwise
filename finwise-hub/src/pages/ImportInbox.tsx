@@ -194,9 +194,9 @@ export default function ImportInbox() {
       setUploadProgress(p => p < 85 ? p + Math.random() * 8 : p);
     }, 400);
 
-    await upload(file);
+    await upload(file, { accountId: selectedAccountId || undefined });
     clearInterval(interval);
-  }, [upload]);
+  }, [upload, selectedAccountId]);
 
   const handleDrop = useCallback((e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();

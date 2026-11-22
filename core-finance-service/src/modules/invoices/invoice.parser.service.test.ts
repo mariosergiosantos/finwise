@@ -133,6 +133,39 @@ describe('InvoiceParserService helpers', () => {
   });
 });
 
+describe('InvoiceParserService: sinal conforme o tipo da conta (IMP-03)', () => {
+  const nubankConta = 'Data,Valor,Identificador,Descrição\n10/11/2026,-50.00,abc,Compra no débito\n11/11/2026,3000.00,def,Transferência recebida\n';
+
+  it('extrato de conta (não cartão): negativo é despesa e positivo é receita', async () => {
+    const result = await service.parse(Buffer.from(nubankConta), 'text/csv', 'extrato.csv', { accountKind: 'account' });
+    expect(result).toEqual([
+      { rawDescription: 'Compra no débito', rawAmount: 5000, date: '2026-11-10', type: 'expense' },
+      { rawDescription: 'Transferência recebida', rawAmount: 300000, date: '2026-11-11', type: 'income' },
+    ]);
+  });
+
+  it('cartão segue a convenção de fatura: positivo é despesa', async () => {
+    const result = await service.parse(Buffer.from(nubankConta), 'text/csv', 'fatura.csv', { accountKind: 'card' });
+    expect(result.map((row) => row.type)).toEqual(['income', 'expense']);
+  });
+
+  it('sem conta informada mantém a convenção de fatura', async () => {
+    const result = await service.parse(Buffer.from(nubankConta), 'text/csv', 'fatura.csv');
+    expect(result.map((row) => row.type)).toEqual(['income', 'expense']);
+  });
+
+  it('PDF de extrato de conta também usa o sinal de extrato', async () => {
+    pdfParse.mockResolvedValue({ text: '10/05/2024 Mercado Central -150,00\n11/05/2024 Salario 2.000,00\n', numpages: 1 });
+    const result = await service.parse(Buffer.from('x'), 'application/pdf', 'extrato.pdf', { accountKind: 'account' });
+    expect(result.map((row) => [row.rawDescription, row.type])).toEqual([['Mercado Central', 'expense'], ['Salario', 'income']]);
+  });
+
+  it('colunas Débito/Crédito não dependem do tipo da conta', () => {
+    const csv = 'Data;Histórico;Crédito;Débito\n05/11/2026;SALARIO;10,00;\n06/11/2026;MERCADO;;5,00\n';
+    expect(priv.parseCSV(csv, { accountKind: 'account' }).map((row: any) => row.type)).toEqual(['income', 'expense']);
+  });
+});
+
 describe('InvoiceParserService.parseCSV: cabeçalho com acento e colunas Crédito/Débito (IMP-01)', () => {
   const bradesco = [
     'Data;Histórico;Docto.;Crédito (R$);Débito (R$);Saldo (R$)',

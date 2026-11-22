@@ -81,10 +81,22 @@ describe("useInvoiceUpload", () => {
       expect(result.current.parsedTransactions).toEqual(response.transactions);
     });
 
-    expect(api.upload).toHaveBeenCalledWith("/invoices/parse", file);
+    expect(api.upload).toHaveBeenCalledWith("/invoices/parse", file, {});
     expect(result.current.fileName).toBe("invoice.pdf");
     expect(result.current.error).toBeNull();
     expect(result.current.isUploading).toBe(false);
+  });
+
+  it("manda a conta escolhida para o servidor ler o sinal do extrato pelo tipo da conta", async () => {
+    const file = new File(["x"], "extrato.csv", { type: "text/csv" });
+    vi.mocked(api.upload).mockResolvedValue({ fileName: "extrato.csv", totalFound: 0, transactions: [] });
+
+    const { result } = renderHook(() => useInvoiceUpload());
+    await act(async () => {
+      await result.current.upload(file, { accountId: "acc-1" });
+    });
+
+    expect(api.upload).toHaveBeenCalledWith("/invoices/parse", file, { accountId: "acc-1" });
   });
 
   it("surfaces API failures", async () => {

@@ -20,23 +20,31 @@ export interface ExtractedTransaction {
   type: 'expense' | 'income';
 }
 
+/**
+ * `card` (padrao, tambem sem conta informada): convencao de fatura, valor positivo e compra (despesa).
+ * `account`: extrato de conta corrente/poupanca, valor negativo e saida (despesa) e positivo e entrada.
+ */
+export type AccountKind = 'card' | 'account';
+
+export interface ParseOptions {
+  accountKind?: AccountKind;
+}
+
 @Logged('InvoiceParser')
 export class InvoiceParserService {
   private logger!: ContextualLogger;
 
-  async parse(buffer: Buffer, mimetype: string, filename: string): Promise<ExtractedTransaction[]> {
+  async parse(buffer: Buffer, mimetype: string, filename: string, options: ParseOptions = {}): Promise<ExtractedTransaction[]> {
     const startTime = performance.now();
     const extension = filename.split('.').pop()?.toLowerCase();
 
-    this.logger.debug({ filename, mimetype, extension }, 'Parsing file');
+    this.logger.debug({ filename, mimetype, extension, accountKind: options.accountKind }, 'Parsing file');
 
     let transactions: ExtractedTransaction[] = [];
     if (mimetype === 'application/pdf' || extension === 'pdf') {
-      transactions = await this.parsePDF(buffer);
-    } else if (mimetype === 'text/csv' || mimetype === 'application/csv' || extension === 'csv') {
-      transactions = this.parseCSV(buffer.toString('utf-8'));
+      transactions = await this.parsePDF(buffer, options);
     } else {
-      transactions = this.parseCSV(buffer.toString('utf-8'));
+      transactions = this.parseCSV(buffer.toString('utf-8'), options);
     }
 
     const durationMs = Math.round(performance.now() - startTime);
@@ -44,12 +52,18 @@ export class InvoiceParserService {
     return transactions;
   }
 
-  private async parsePDF(buffer: Buffer): Promise<ExtractedTransaction[]> {
+  private async parsePDF(buffer: Buffer, options: ParseOptions = {}): Promise<ExtractedTransaction[]> {
     const data = await pdfParse(buffer);
-    return this.extractFromText(data.text);
+    return this.extractFromText(data.text, options);
   }
 
-  private parseCSV(raw: string): ExtractedTransaction[] {
+  /** Tipo de um valor com sinal, conforme a convencao da conta (ver `AccountKind`). */
+  private typeOfSigned(cents: number, options: ParseOptions): 'expense' | 'income' {
+    if (options.accountKind === 'account') return cents < 0 ? 'expense' : 'income';
+    return cents < 0 ? 'income' : 'expense';
+  }
+
+  private parseCSV(raw: string, options: ParseOptions = {}): ExtractedTransaction[] {
     const lines = raw.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
 
     if (lines.length === 0) {
@@ -96,7 +110,7 @@ export class InvoiceParserService {
       } else {
         const amount = this.parseAmount(amountIdx >= 0 ? cell(amountIdx) : cell(columns.length - 1));
         if (amount === null) continue;
-        movements.push({ cents: Math.abs(amount), type: amount >= 0 ? 'expense' : 'income' });
+        movements.push({ cents: Math.abs(amount), type: this.typeOfSigned(amount, options) });
       }
       if (movements.length === 0) continue;
 
@@ -109,7 +123,7 @@ export class InvoiceParserService {
     return results;
   }
 
-  private extractFromText(text: string): ExtractedTransaction[] {
+  private extractFromText(text: string, options: ParseOptions = {}): ExtractedTransaction[] {
     const results: ExtractedTransaction[] = [];
     const lines = text.split('\n').map((line) => line.trim()).filter((line) => line.length > 4);
 
@@ -127,7 +141,7 @@ export class InvoiceParserService {
           rawDescription: match[2].trim(),
           rawAmount: Math.abs(amount),
           date: this.parseDate(match[1]),
-          type: amount < 0 ? 'income' : 'expense',
+          type: this.typeOfSigned(amount, options),
         });
         continue;
       }
@@ -140,7 +154,7 @@ export class InvoiceParserService {
           rawDescription: match[1].trim(),
           rawAmount: Math.abs(amount),
           date: this.parseDate(match[2]),
-          type: amount < 0 ? 'income' : 'expense',
+          type: this.typeOfSigned(amount, options),
         });
       }
     }

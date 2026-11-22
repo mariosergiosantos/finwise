@@ -14,7 +14,6 @@ import {
   useDeleteAccount,
   useOwnAccounts,
   useAdjustAccountBalance,
-  ACCOUNT_TYPE_LABELS,
   accountOptionLabel,
   isConnectedAccount,
   manualEntryAccountLabel,
@@ -89,15 +88,15 @@ describe("useCreateAccount", () => {
   it("calls POST /accounts", async () => {
     vi.mocked(api.post).mockResolvedValue(mockAccount);
     const { result } = renderHook(() => useCreateAccount(), { wrapper: createWrapper() });
-    result.current.mutate({ name: "Nubank", type: "checking" });
+    result.current.mutate({ name: "Nubank", type: "checking", institutionId: "inst-1" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/accounts", { name: "Nubank", type: "checking" });
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/accounts", { name: "Nubank", type: "checking", institutionId: "inst-1" });
   });
 
   it("transitions to error on failure (e.g. limite de plano atingido)", async () => {
     vi.mocked(api.post).mockRejectedValue(new Error("Limite de 2 contas ativas atingido no plano atual."));
     const { result } = renderHook(() => useCreateAccount(), { wrapper: createWrapper() });
-    result.current.mutate({ name: "Nubank" });
+    result.current.mutate({ name: "Nubank", institutionId: "inst-1" });
     await waitFor(() => expect(result.current.isError).toBe(true));
   });
 });

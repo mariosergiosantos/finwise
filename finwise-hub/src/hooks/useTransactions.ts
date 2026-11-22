@@ -14,8 +14,10 @@ export interface Transaction {
   categoryId?: string;
   subCategoryId?: string;
   category: string;
-  subCategory?: string;
+  subCategory?: string | null;
   transactionDate: string;
+  /** Data da fatura do cartão (AAAA-MM-DD); quem não informa deixa o servidor calcular. */
+  billingDate?: string;
   status: 'pending' | 'confirmed' | 'cancelled' | 'review';
   accountId?: string | null;
   /** Nome da conta vinculada (derivado da relação com Account; somente leitura). */

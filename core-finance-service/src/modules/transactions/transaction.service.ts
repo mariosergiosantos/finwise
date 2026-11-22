@@ -24,6 +24,7 @@ import { investmentMovementService } from '../investments/investment-movement.se
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import { invoiceMonthWhere, listRangeFilter } from './invoice-month';
+import { listOrderBy } from './transaction-sort';
 import type { ExportableTransaction } from './transaction-csv';
 import { MAX_DESCRIPTION_LENGTH } from './transaction.schema';
 import type { bulkImportedFileSchema, listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
@@ -257,7 +258,7 @@ export class TransactionService {
     const [data, count] = await Promise.all([
       prisma.transaction.findMany({
         where,
-        orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
+        orderBy: listOrderBy(filters),
         skip,
         take: limit,
         include: {
@@ -288,7 +289,7 @@ export class TransactionService {
     // totals-filter: nao-se-aplica (exportacao: mesmos filtros da listagem, mostra tudo)
     const rows = await prisma.transaction.findMany({
       where,
-      orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
+      orderBy: listOrderBy(filters),
       // Uma a mais que o teto, so para saber se havia mais (e avisar), sem contar tudo.
       take: EXPORT_TRANSACTION_LIMIT + 1,
       select: {

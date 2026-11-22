@@ -36,6 +36,7 @@ import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { saveBlob } from "@/lib/download";
 import { MonthNavigator } from "@/components/data/MonthNavigator";
 import { MonthRangePicker } from "@/components/data/MonthRangePicker";
+import { MobileSortSelect, SortableHeader } from "@/components/transactions/TransactionSortControls";
 import { usePeriod } from "@/hooks/usePeriod";
 import { currentPeriod, isSamePeriod, periodRangeLabel, type MonthPeriod } from "@/lib/period";
 import {
@@ -43,6 +44,7 @@ import {
   DEFAULT_TRANSACTION_FILTERS,
   parseTransactionFilters,
   type TransactionFilters,
+  type TransactionSort,
   type TransactionTypeFilter,
 } from "@/lib/transaction-filters";
 import { useSearchParams } from "react-router-dom";
@@ -309,6 +311,8 @@ export default function Transactions() {
   const [searchParams, setSearchParams] = useSearchParams();
   const parsed = useMemo(() => parseTransactionFilters(searchParams), [searchParams]);
   const filters = parsed.filters;
+  // A ordenação da tabela não é filtro: "Limpar filtros", mês e filtros novos não a desfazem.
+  const sort = parsed.sort;
   const search = filters.search;
   const categoryFilter = filters.category;
   const subCategoryFilter = filters.subCategory;
@@ -338,13 +342,13 @@ export default function Transactions() {
   const [limit, setLimit] = useState(20);
   // Uma única porta de saída para qualquer mudança de filtro ou período: atualiza a URL (sem empilhar
   // histórico), mantém o período compartilhado em dia e volta para a página 1.
-  const commit = (next: { filters?: TransactionFilters; period?: MonthPeriod; wholeYear?: boolean; endPeriod?: MonthPeriod }) => {
+  const commit = (next: { filters?: TransactionFilters; period?: MonthPeriod; wholeYear?: boolean; endPeriod?: MonthPeriod; sort?: TransactionSort }) => {
     const nextPeriod = next.period ?? period;
     // Trocar de mês ou ir para o "Ano todo" desfaz o período de vários meses; mudar só um filtro, não.
     const keepsRange = next.period === undefined && next.wholeYear === undefined;
     const nextEnd = next.endPeriod ?? (keepsRange ? endPeriod : undefined);
     if (!isSamePeriod(nextPeriod, sharedPeriod)) setPeriod(nextPeriod);
-    setSearchParams(buildTransactionParams(next.filters ?? filters, nextPeriod, next.wholeYear ?? wholeYear, new Date(), nextEnd), { replace: true });
+    setSearchParams(buildTransactionParams(next.filters ?? filters, nextPeriod, next.wholeYear ?? wholeYear, new Date(), nextEnd, next.sort ?? sort), { replace: true });
     setPage(1);
   };
   // Um link para esta página com a página já aberta, ou um período vindo na URL, vale na hora.
@@ -356,7 +360,7 @@ export default function Transactions() {
   // Chegando de outra tela num mês que não é o atual, a URL passa a dizer qual é.
   useEffect(() => {
     if (parsed.year === undefined && !isSamePeriod(sharedPeriod, currentPeriod())) {
-      setSearchParams(buildTransactionParams(filters, sharedPeriod, false), { replace: true });
+      setSearchParams(buildTransactionParams(filters, sharedPeriod, false, new Date(), undefined, sort), { replace: true });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const updateTx = useUpdateTransaction();
@@ -377,7 +381,7 @@ export default function Transactions() {
   // A escolha "por fatura" só vale com um cartão de crédito selecionado; sem ele o mês é o da compra.
   const cardSelected = accounts.find(a => a.id === accountFilter)?.type === 'credit_card';
   const monthView: TransactionMonthView = cardSelected ? monthViewChoice : 'purchase';
-  const { data: dbTransactionsResponse, isLoading, isPlaceholderData, isError: listError, refetch: refetchList } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, onlyReview, monthView, selectedEndMonth, selectedEndYear);
+  const { data: dbTransactionsResponse, isLoading, isPlaceholderData, isError: listError, refetch: refetchList } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, onlyReview, monthView, selectedEndMonth, selectedEndYear, sort);
   const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, monthView, selectedEndMonth, selectedEndYear);
 
   const loading = isLoading || summaryLoading;
@@ -454,6 +458,7 @@ export default function Transactions() {
         accountId: accountFilter,
         onlyNeedsReview: onlyReview,
         view: monthView,
+        sort,
       });
       saveBlob(file.blob, file.filename);
       if (file.truncated) {
@@ -630,6 +635,7 @@ export default function Transactions() {
                 </SelectContent>
               </Select>
             )}
+            {isMobile && <MobileSortSelect sort={sort} onSort={s => commit({ sort: s })} />}
             <Select value={typeFilter} onValueChange={v => commit({ filters: { ...filters, type: v as TransactionTypeFilter } })}>
               <SelectTrigger className="h-8 w-[120px] text-[13px]"><SelectValue placeholder="Tipo" /></SelectTrigger>
               <SelectContent>
@@ -774,9 +780,12 @@ export default function Transactions() {
                           />
                         )}
                       </th>
-                      {['Data', 'Descrição', 'Categoria', 'Conta', 'Valor', ''].map(h => (
-                        <th key={h || 'acoes'} className={`text-xs font-medium text-muted-foreground px-4 py-3 ${h === 'Valor' ? 'text-right' : 'text-left'}`}>{h}</th>
-                      ))}
+                      <SortableHeader label="Data" field="date" sort={sort} onSort={s => commit({ sort: s })} />
+                      <SortableHeader label="Descrição" field="description" sort={sort} onSort={s => commit({ sort: s })} />
+                      <SortableHeader label="Categoria" field="category" sort={sort} onSort={s => commit({ sort: s })} />
+                      <SortableHeader label="Conta" field="account" sort={sort} onSort={s => commit({ sort: s })} />
+                      <SortableHeader label="Valor" field="amount" sort={sort} onSort={s => commit({ sort: s })} align="right" />
+                      <th className="px-4 py-3" />
                     </tr>
                   </thead>
                   <tbody>

@@ -1,9 +1,11 @@
+import { useEffect, useState, type ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { ApiError } from "@/lib/api";
 import { currentPeriod, previousPeriod } from "@/lib/period";
+import { PeriodProvider, usePeriod } from "@/hooks/usePeriod";
 import { useAuth } from "@/hooks/useAuth";
 import { useDataScope } from "@/hooks/useDataScope";
 import {
@@ -1078,6 +1080,153 @@ describe("Transactions page — período de vários meses", () => {
     await userEvent.click(screen.getByRole("button", { name: /exportar csv/i }));
 
     expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ month: "1", year: "2026", endMonth: "3", endYear: "2026" }));
+  });
+});
+
+describe("Transactions page — ordenação da tabela", () => {
+  // Posicional: o último argumento de useTransactions é a ordenação (índice 13).
+  const sortArg = () => lastOf(vi.mocked(useTransactions).mock.calls)?.[13];
+  const header = (name: string) => screen.getByRole("columnheader", { name });
+
+  function Probe() {
+    const location = useLocation();
+    return <output data-testid="url">{location.search}</output>;
+  }
+  const renderAt = (url: string) =>
+    render(
+      <MemoryRouter initialEntries={[url]}>
+        <Probe />
+        <Transactions />
+      </MemoryRouter>,
+    );
+
+  it("abre na ordem de sempre: data, da mais recente (e a URL fica limpa)", () => {
+    renderAt("/transactions");
+
+    expect(sortArg()).toEqual({ field: "date", direction: "desc" });
+    expect(header("Data")).toHaveAttribute("aria-sort", "descending");
+    expect(header("Valor")).toHaveAttribute("aria-sort", "none");
+    expect(screen.getByTestId("url")).toHaveTextContent("");
+  });
+
+  it("clicar em Valor ordena do maior para o menor; clicar de novo inverte", async () => {
+    renderAt("/transactions");
+
+    await userEvent.click(within(header("Valor")).getByRole("button"));
+    expect(sortArg()).toEqual({ field: "amount", direction: "desc" });
+    expect(header("Valor")).toHaveAttribute("aria-sort", "descending");
+    expect(header("Data")).toHaveAttribute("aria-sort", "none");
+    expect(screen.getByTestId("url")).toHaveTextContent("ordenar=valor&ordem=desc");
+
+    await userEvent.click(within(header("Valor")).getByRole("button"));
+    expect(sortArg()).toEqual({ field: "amount", direction: "asc" });
+    expect(header("Valor")).toHaveAttribute("aria-sort", "ascending");
+  });
+
+  it("clicar em Data inverte para a mais antiga e de novo volta ao padrão (URL limpa)", async () => {
+    renderAt("/transactions");
+
+    await userEvent.click(within(header("Data")).getByRole("button"));
+    expect(sortArg()).toEqual({ field: "date", direction: "asc" });
+    expect(screen.getByTestId("url")).toHaveTextContent("ordenar=data&ordem=asc");
+
+    await userEvent.click(within(header("Data")).getByRole("button"));
+    expect(sortArg()).toEqual({ field: "date", direction: "desc" });
+    expect(screen.getByTestId("url")).toHaveTextContent("");
+  });
+
+  it("descrição, categoria e conta abrem de A a Z", async () => {
+    renderAt("/transactions");
+
+    for (const [label, field] of [["Descrição", "description"], ["Categoria", "category"], ["Conta", "account"]] as const) {
+      await userEvent.click(within(header(label)).getByRole("button"));
+      expect(sortArg()).toEqual({ field, direction: "asc" });
+      expect(header(label)).toHaveAttribute("aria-sort", "ascending");
+    }
+  });
+
+  it("abre já ordenada pelo que vem na URL", () => {
+    renderAt("/transactions?ordenar=valor&ordem=asc");
+
+    expect(sortArg()).toEqual({ field: "amount", direction: "asc" });
+    expect(header("Valor")).toHaveAttribute("aria-sort", "ascending");
+  });
+
+  it("ordenar volta para a página 1", async () => {
+    renderAt("/transactions");
+
+    await userEvent.click(within(header("Valor")).getByRole("button"));
+
+    expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[2]).toBe(1);
+  });
+
+  it("a ordenação sobrevive a mudar filtro, mês e 'Limpar filtros'", async () => {
+    renderAt("/transactions?ordenar=valor&ordem=asc&busca=uber");
+
+    fireEvent.change(screen.getByPlaceholderText("Buscar transações..."), { target: { value: "padaria" } });
+    expect(screen.getByTestId("url")).toHaveTextContent("ordenar=valor&ordem=asc");
+
+    await userEvent.click(screen.getByRole("button", { name: "Mês anterior" }));
+    expect(screen.getByTestId("url")).toHaveTextContent("ordenar=valor&ordem=asc");
+
+    await userEvent.click(screen.getByRole("button", { name: /limpar filtros/i }));
+    expect(screen.getByTestId("url")).toHaveTextContent("ordenar=valor&ordem=asc");
+    expect(sortArg()).toEqual({ field: "amount", direction: "asc" });
+  });
+
+  it("chegando de outra tela num mês passado, a URL ganha o mês sem perder a ordenação", () => {
+    function SeedMarch({ children }: { children: ReactNode }) {
+      const { setPeriod } = usePeriod();
+      const [ready, setReady] = useState(false);
+      useEffect(() => { setPeriod({ month: 3, year: 2026 }); setReady(true); }, [setPeriod]);
+      return ready ? <>{children}</> : null;
+    }
+    render(
+      <PeriodProvider>
+        <MemoryRouter initialEntries={["/transactions?ordenar=valor&ordem=asc"]}>
+          <Probe />
+          <SeedMarch><Transactions /></SeedMarch>
+        </MemoryRouter>
+      </PeriodProvider>,
+    );
+
+    expect(screen.getByTestId("url")).toHaveTextContent("mes=2026-03");
+    expect(screen.getByTestId("url")).toHaveTextContent("ordenar=valor&ordem=asc");
+  });
+
+  it("exporta na ordem escolhida", async () => {
+    const mutateAsync = vi.fn().mockResolvedValue({ blob: new Blob(["csv"]), filename: "f.csv", truncated: false });
+    vi.mocked(useExportTransactions).mockReturnValue({ ...m(), mutateAsync });
+    renderAt("/transactions?ordenar=descricao&ordem=desc");
+
+    await userEvent.click(screen.getByRole("button", { name: /exportar csv/i }));
+
+    expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ sort: { field: "description", direction: "desc" } }));
+  });
+
+  describe("no celular (sem cabeçalho de tabela)", () => {
+    beforeEach(() => { vi.mocked(useIsMobile).mockReturnValue(true); });
+    afterEach(() => { vi.mocked(useIsMobile).mockReturnValue(false); });
+
+    it("oferece 'Ordenar por' com campo e direção juntos", async () => {
+      renderAt("/transactions");
+
+      const select = screen.getByRole("combobox", { name: "Ordenar por" });
+      expect(select).toHaveTextContent("Data (mais recente)");
+      await userEvent.click(select);
+      await userEvent.click(await screen.findByRole("option", { name: "Valor (menor)" }));
+
+      expect(sortArg()).toEqual({ field: "amount", direction: "asc" });
+      expect(screen.getByTestId("url")).toHaveTextContent("ordenar=valor&ordem=asc");
+      expect(screen.getByRole("combobox", { name: "Ordenar por" })).toHaveTextContent("Valor (menor)");
+    });
+
+    it("não mostra o seletor no computador", () => {
+      vi.mocked(useIsMobile).mockReturnValue(false);
+      renderAt("/transactions");
+
+      expect(screen.queryByRole("combobox", { name: "Ordenar por" })).not.toBeInTheDocument();
+    });
   });
 });
 

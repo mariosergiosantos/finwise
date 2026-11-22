@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
+import { isDefaultSort, type TransactionSort } from "@/lib/transaction-filters";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 
@@ -123,6 +124,13 @@ function appendPeriod(params: URLSearchParams, month: string, year: string, endM
   }
 }
 
+/** Só vai para a API a ordenação que foge do padrão (data, da mais recente), que é a que ela já usa. */
+function appendSort(params: URLSearchParams, sort?: TransactionSort) {
+  if (!sort || isDefaultSort(sort)) return;
+  params.append('sort', sort.field);
+  params.append('order', sort.direction);
+}
+
 export function useTransactions(
   month: string,
   year: string,
@@ -138,12 +146,14 @@ export function useTransactions(
   /** Fim de um período de vários meses (o início é `month`/`year`). */
   endMonth?: string,
   endYear?: string,
+  /** Ordenação da tabela; sem ela (ou na padrão, data da mais recente) a API usa a ordem de sempre. */
+  sort?: TransactionSort,
 ) {
   const { user } = useAuth();
   const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["transactions", user?.id, scope, month, year, endMonth, endYear, page, limit, category, type, search, subCategory, accountId, onlyNeedsReview, view],
+    queryKey: ["transactions", user?.id, scope, month, year, endMonth, endYear, page, limit, category, type, search, subCategory, accountId, onlyNeedsReview, view, sort?.field, sort?.direction],
     queryFn: async () => {
       const params = new URLSearchParams();
       appendPeriod(params, month, year, endMonth, endYear);
@@ -156,6 +166,7 @@ export function useTransactions(
       if (accountId && accountId !== 'all') params.append('account_id', accountId);
       if (onlyNeedsReview) params.append('needs_review', 'true');
       if (view === 'invoice') params.append('view', 'invoice');
+      appendSort(params, sort);
 
       const response = await api.get<{ data: RawTransaction[], meta: { page: number, limit: number, total: number } }>(withScope(`/transactions?${params.toString()}`, scope));
       return { ...response, data: response.data.map(normalizeTransaction) };
@@ -179,6 +190,7 @@ export interface TransactionExportFilters {
   accountId?: string;
   onlyNeedsReview?: boolean;
   view?: TransactionMonthView;
+  sort?: TransactionSort;
 }
 
 /**
@@ -199,6 +211,7 @@ export function useExportTransactions() {
       if (filters.accountId && filters.accountId !== 'all') params.append('account_id', filters.accountId);
       if (filters.onlyNeedsReview) params.append('needs_review', 'true');
       if (filters.view === 'invoice') params.append('view', 'invoice');
+      appendSort(params, filters.sort);
 
       const file = await api.download(withScope(`/transactions/export?${params.toString()}`, scope));
       return { ...file, filename: file.filename ?? 'finwise-transacoes.csv' };

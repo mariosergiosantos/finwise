@@ -100,6 +100,24 @@ describe('transferSchema', () => {
   });
 });
 
+describe('listTransactionsSchema: ordenacao', () => {
+  const list = (query: Record<string, unknown>) => listTransactionsSchema.safeParse(query);
+
+  it('aceita cada campo ordenavel e as duas direcoes; sem eles, nada muda', () => {
+    for (const sort of ['date', 'amount', 'description', 'category', 'account']) {
+      expect(list({ sort, order: 'asc' }).success).toBe(true);
+    }
+    expect(list({ sort: 'amount', order: 'desc' }).success).toBe(true);
+    expect(list({}).success).toBe(true);
+  });
+
+  it('recusa campo ou direcao desconhecidos (nao vira coluna de banco)', () => {
+    expect(list({ sort: 'password' }).success).toBe(false);
+    expect(list({ sort: 'amount; drop table', order: 'asc' }).success).toBe(false);
+    expect(list({ sort: 'date', order: 'sideways' }).success).toBe(false);
+  });
+});
+
 describe('listTransactionsSchema: periodo de varios meses', () => {
   const list = (query: Record<string, unknown>) => listTransactionsSchema.safeParse(query);
 

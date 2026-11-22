@@ -116,6 +116,38 @@ describe("useTransactions", () => {
     expect(vi.mocked(api.get)).toHaveBeenCalledWith("/transactions?month=1&year=2026&end_month=3&end_year=2026&page=1&limit=20");
   });
 
+  it("pede a ordenação escolhida (sort + order) e, na padrão, não manda nada", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
+    const pass = (sort?: { field: string; direction: string }) =>
+      renderHook(
+        () => useTransactions("4", "2026", 1, 20, undefined, undefined, undefined, undefined, undefined, false, "purchase", undefined, undefined, sort as never),
+        { wrapper: createWrapper() },
+      );
+
+    const custom = pass({ field: "amount", direction: "asc" });
+    await waitFor(() => expect(custom.result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenLastCalledWith("/transactions?month=4&year=2026&page=1&limit=20&sort=amount&order=asc");
+
+    vi.mocked(api.get).mockClear();
+    const standard = pass({ field: "date", direction: "desc" });
+    await waitFor(() => expect(standard.result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenLastCalledWith("/transactions?month=4&year=2026&page=1&limit=20");
+  });
+
+  it("trocar a ordenação busca de novo (ela faz parte da chave da consulta)", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
+    const wrapper = createWrapper();
+    const withSort = (direction: string) => () =>
+      useTransactions("4", "2026", 1, 20, undefined, undefined, undefined, undefined, undefined, false, "purchase", undefined, undefined, { field: "amount", direction } as never);
+
+    const first = renderHook(withSort("asc"), { wrapper });
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+    const second = renderHook(withSort("desc"), { wrapper });
+    await waitFor(() => expect(second.result.current.isSuccess).toBe(true));
+
+    expect(vi.mocked(api.get)).toHaveBeenCalledTimes(2);
+  });
+
   it("trocar só o fim do período busca de novo (o fim faz parte da chave da consulta)", async () => {
     vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
     const wrapper = createWrapper();
@@ -169,6 +201,15 @@ describe("useExportTransactions", () => {
     await result.current.mutateAsync({ month: "10", year: "2026", accountId: "card-1", view: "invoice" });
 
     expect(api.download).toHaveBeenCalledWith("/transactions/export?month=10&year=2026&account_id=card-1&view=invoice");
+  });
+
+  it("exporta na ordem escolhida", async () => {
+    vi.mocked(api.download).mockResolvedValue({ blob: new Blob([]), filename: "f.csv", truncated: false });
+    const { result } = renderHook(() => useExportTransactions(), { wrapper: createWrapper() });
+
+    await result.current.mutateAsync({ month: "4", year: "2026", sort: { field: "description", direction: "desc" } });
+
+    expect(api.download).toHaveBeenCalledWith("/transactions/export?month=4&year=2026&sort=description&order=desc");
   });
 
   it("exporta o período de vários meses", async () => {

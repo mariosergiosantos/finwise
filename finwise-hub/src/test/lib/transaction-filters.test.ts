@@ -1,12 +1,14 @@
 import { describe, it, expect } from "vitest";
-import { buildTransactionParams, DEFAULT_TRANSACTION_FILTERS, parseTransactionFilters, transactionsPath } from "@/lib/transaction-filters";
+import {
+  buildTransactionParams, DEFAULT_TRANSACTION_FILTERS, DEFAULT_TRANSACTION_SORT, isDefaultSort, nextSort, parseTransactionFilters, transactionsPath,
+} from "@/lib/transaction-filters";
 
 const NOW = new Date(2026, 10, 20); // novembro de 2026
 const parse = (query: string) => parseTransactionFilters(new URLSearchParams(query), NOW);
 
 describe("parseTransactionFilters", () => {
   it("sem parâmetros: filtros padrão e nenhum período na URL", () => {
-    expect(parse("")).toEqual({ filters: DEFAULT_TRANSACTION_FILTERS, month: undefined, year: undefined, wholeYear: false });
+    expect(parse("")).toEqual({ filters: DEFAULT_TRANSACTION_FILTERS, month: undefined, year: undefined, wholeYear: false, sort: DEFAULT_TRANSACTION_SORT });
   });
 
   it("lê busca, categoria, subcategoria, conta, tipo e a fila de revisão", () => {
@@ -111,7 +113,7 @@ describe("buildTransactionParams", () => {
     const filters = { search: "mercado livre", category: "c1", subCategory: "s1", account: "a1", type: "income" as const, onlyReview: false };
     const params = buildTransactionParams(filters, { month: 8, year: 2025 }, false, NOW);
 
-    expect(parseTransactionFilters(params, NOW)).toEqual({ filters, month: 8, year: 2025, wholeYear: false });
+    expect(parseTransactionFilters(params, NOW)).toEqual({ filters, month: 8, year: 2025, wholeYear: false, sort: DEFAULT_TRANSACTION_SORT });
   });
 });
 
@@ -127,5 +129,73 @@ describe("transactionsPath", () => {
 
   it("escapa o texto da busca", () => {
     expect(transactionsPath({ search: "Mercado Livre & cia" }, undefined, NOW)).toBe("/transactions?busca=Mercado+Livre+%26+cia");
+  });
+});
+
+describe("ordenação na URL", () => {
+  const period = { month: 11, year: 2026 };
+
+  it("sem parâmetros, a ordem é a de sempre: data, da mais recente", () => {
+    expect(parse("").sort).toEqual({ field: "date", direction: "desc" });
+    expect(isDefaultSort(parse("").sort)).toBe(true);
+  });
+
+  it("lê campo e direção (ordenar + ordem)", () => {
+    expect(parse("ordenar=valor&ordem=asc").sort).toEqual({ field: "amount", direction: "asc" });
+    expect(parse("ordenar=data&ordem=asc").sort).toEqual({ field: "date", direction: "asc" });
+    expect(parse("ordenar=descricao&ordem=desc").sort).toEqual({ field: "description", direction: "desc" });
+    expect(parse("ordenar=categoria&ordem=asc").sort.field).toBe("category");
+    expect(parse("ordenar=conta&ordem=asc").sort.field).toBe("account");
+  });
+
+  it("sem 'ordem', usa a direção padrão do campo (valor e data: maior primeiro; texto: A-Z)", () => {
+    expect(parse("ordenar=valor").sort).toEqual({ field: "amount", direction: "desc" });
+    expect(parse("ordenar=descricao").sort).toEqual({ field: "description", direction: "asc" });
+  });
+
+  it("campo ou direção desconhecidos voltam ao padrão", () => {
+    expect(parse("ordenar=senha&ordem=asc").sort).toEqual(DEFAULT_TRANSACTION_SORT);
+    expect(parse("ordenar=valor&ordem=lado").sort).toEqual({ field: "amount", direction: "desc" });
+    expect(parse("ordem=asc").sort).toEqual(DEFAULT_TRANSACTION_SORT);
+  });
+
+  it("a ordem vale mesmo com período inválido ou ano todo", () => {
+    expect(parse("ordenar=valor&ordem=asc&mes=abc").sort.field).toBe("amount");
+    expect(parse("ordenar=valor&ordem=asc&ano=2025").sort.field).toBe("amount");
+  });
+
+  it("só escreve a ordenação quando foge do padrão", () => {
+    expect(buildTransactionParams(DEFAULT_TRANSACTION_FILTERS, period, false, NOW, undefined, DEFAULT_TRANSACTION_SORT).toString()).toBe("");
+    const params = buildTransactionParams(DEFAULT_TRANSACTION_FILTERS, period, false, NOW, undefined, { field: "amount", direction: "asc" });
+    expect(params.get("ordenar")).toBe("valor");
+    expect(params.get("ordem")).toBe("asc");
+  });
+
+  it("data da mais antiga é ordenação própria e vai para a URL", () => {
+    const params = buildTransactionParams(DEFAULT_TRANSACTION_FILTERS, period, false, NOW, undefined, { field: "date", direction: "asc" });
+    expect(params.toString()).toBe("ordenar=data&ordem=asc");
+  });
+
+  it("ida e volta de todos os campos e direções", () => {
+    for (const field of ["date", "amount", "description", "category", "account"] as const) {
+      for (const direction of ["asc", "desc"] as const) {
+        const params = buildTransactionParams(DEFAULT_TRANSACTION_FILTERS, period, false, NOW, undefined, { field, direction });
+        const expected = field === "date" && direction === "desc" ? DEFAULT_TRANSACTION_SORT : { field, direction };
+        expect(parseTransactionFilters(params, NOW).sort).toEqual(expected);
+      }
+    }
+  });
+});
+
+describe("nextSort (clique no cabeçalho)", () => {
+  it("num campo novo, abre pela direção padrão dele", () => {
+    expect(nextSort(DEFAULT_TRANSACTION_SORT, "amount")).toEqual({ field: "amount", direction: "desc" });
+    expect(nextSort(DEFAULT_TRANSACTION_SORT, "description")).toEqual({ field: "description", direction: "asc" });
+  });
+
+  it("no mesmo campo, inverte a direção", () => {
+    expect(nextSort({ field: "amount", direction: "desc" }, "amount")).toEqual({ field: "amount", direction: "asc" });
+    expect(nextSort({ field: "amount", direction: "asc" }, "amount")).toEqual({ field: "amount", direction: "desc" });
+    expect(nextSort(DEFAULT_TRANSACTION_SORT, "date")).toEqual({ field: "date", direction: "asc" });
   });
 });

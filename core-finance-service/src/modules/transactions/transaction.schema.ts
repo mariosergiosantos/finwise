@@ -21,6 +21,8 @@ export const listTransactionsSchema = paginationSchema.extend({
   search: z.string().optional().describe('Busca por descricao'),
   type: z.enum(['income', 'expense']).optional().describe('Filtrar por tipo da transacao'),
   needs_review: z.enum(['true']).optional().describe('Somente sugestoes da IA com baixa confianca, ainda nao confirmadas'),
+  sort: z.enum(['date', 'amount', 'description', 'category', 'account']).optional().describe('Campo da ordenacao; padrao: data, da mais recente'),
+  order: z.enum(['asc', 'desc']).optional().describe('Direcao da ordenacao; padrao: desc para data e valor, asc para os textos'),
   view: z.enum(['purchase', 'invoice']).optional().describe('Como o mes e contado: purchase = data da compra/parcela; invoice = mes da fatura do cartao'),
 }).superRefine((query, ctx) => {
   const { month, year, end_month: endMonth, end_year: endYear } = query;

@@ -27,8 +27,63 @@ export const DEFAULT_TRANSACTION_FILTERS: TransactionFilters = {
   onlyReview: false,
 };
 
+/** Campos pelos quais a lista pode ser ordenada (mesmos nomes da API). */
+export type TransactionSortField = "date" | "amount" | "description" | "category" | "account";
+export type SortDirection = "asc" | "desc";
+
+export interface TransactionSort {
+  field: TransactionSortField;
+  direction: SortDirection;
+}
+
+/** A ordem de sempre: data, da mais recente. */
+export const DEFAULT_TRANSACTION_SORT: TransactionSort = { field: "date", direction: "desc" };
+
+/** Data e valor abrem pelo maior/mais recente; texto, de A a Z. */
+const DEFAULT_DIRECTION: Record<TransactionSortField, SortDirection> = {
+  date: "desc",
+  amount: "desc",
+  description: "asc",
+  category: "asc",
+  account: "asc",
+};
+
+const SORT_FROM_URL: Record<string, TransactionSortField> = {
+  data: "date",
+  valor: "amount",
+  descricao: "description",
+  categoria: "category",
+  conta: "account",
+};
+const SORT_TO_URL: Record<TransactionSortField, string> = {
+  date: "data",
+  amount: "valor",
+  description: "descricao",
+  category: "categoria",
+  account: "conta",
+};
+
+export function isDefaultSort(sort: TransactionSort): boolean {
+  return sort.field === DEFAULT_TRANSACTION_SORT.field && sort.direction === DEFAULT_TRANSACTION_SORT.direction;
+}
+
+/** Clique no cabeçalho: campo novo abre pela direção padrão dele; o mesmo campo inverte. */
+export function nextSort(current: TransactionSort, field: TransactionSortField): TransactionSort {
+  if (current.field === field) return { field, direction: current.direction === "asc" ? "desc" : "asc" };
+  return { field, direction: DEFAULT_DIRECTION[field] };
+}
+
+function parseSort(params: URLSearchParams): TransactionSort {
+  const field = SORT_FROM_URL[params.get("ordenar") ?? ""];
+  if (!field) return DEFAULT_TRANSACTION_SORT;
+  const direction = params.get("ordem");
+  return { field, direction: direction === "asc" || direction === "desc" ? direction : DEFAULT_DIRECTION[field] };
+}
+
 export interface ParsedTransactionUrl {
   filters: TransactionFilters;
+  /** `ordenar` + `ordem`: o campo e a direção da tabela; sem eles, data da mais recente. */
+  sort: TransactionSort;
   /** Só vêm preenchidos quando a URL traz um período válido (`mes` ou `ano`). */
   month: number | undefined;
   year: number | undefined;
@@ -57,7 +112,7 @@ export function parseTransactionFilters(params: URLSearchParams, now: Date = new
     onlyReview: params.get("revisar") === "1",
   };
 
-  const none = { filters, month: undefined, year: undefined, wholeYear: false, endMonth: undefined, endYear: undefined };
+  const none = { filters, sort: parseSort(params), month: undefined, year: undefined, wholeYear: false, endMonth: undefined, endYear: undefined };
 
   const wholeYearParam = params.get("ano");
   if (wholeYearParam !== null) {
@@ -94,6 +149,7 @@ export function buildTransactionParams(
   now: Date = new Date(),
   /** Fim de um período de vários meses (o início é `period`); ignorado no "ano todo". */
   endPeriod?: MonthPeriod,
+  sort: TransactionSort = DEFAULT_TRANSACTION_SORT,
 ): URLSearchParams {
   const params = new URLSearchParams();
   if (filters.search) params.set("busca", filters.search);
@@ -102,6 +158,10 @@ export function buildTransactionParams(
   if (filters.account !== "all") params.set("conta", filters.account);
   if (filters.type !== "all") params.set("tipo", TYPE_TO_URL[filters.type]);
   if (filters.onlyReview) params.set("revisar", "1");
+  if (!isDefaultSort(sort)) {
+    params.set("ordenar", SORT_TO_URL[sort.field]);
+    params.set("ordem", sort.direction);
+  }
 
   if (wholeYear) {
     params.set("ano", String(period.year));

@@ -165,6 +165,14 @@ describe('TransactionService.exportRows', () => {
     expect(rows).toEqual([{ description: 'Mercado', amount: 50.5, type: 'expense' }]);
   });
 
+  it('exporta na mesma ordem escolhida na listagem', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+
+    await service.exportRows('user-1', { page: 1, limit: 20, sort: 'description', order: 'desc' } as any);
+
+    expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].orderBy[0]).toEqual({ description: 'desc' });
+  });
+
   it('passou do teto: devolve so o teto e avisa que cortou', async () => {
     const many = Array.from({ length: EXPORT_TRANSACTION_LIMIT + 1 }, (_, i) => ({ description: `t${i}`, amount: '1.00', type: 'expense' }));
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue(many);
@@ -219,6 +227,25 @@ describe('TransactionService.list', () => {
     expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].skip).toBe(10);
     expect(result.data[0]).toMatchObject({ amount: 50.5 });
     expect(result.meta).toEqual({ page: 2, limit: 10, total: 1 });
+  });
+
+  it('ordena pelo campo e direcao escolhidos', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+
+    await service.list('user-1', { page: 1, limit: 20, sort: 'amount', order: 'asc' } as any);
+
+    expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].orderBy)
+      .toEqual([{ amount: 'asc' }, { transactionDate: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }]);
+  });
+
+  it('sem ordenacao escolhida, mantem data e criacao da mais recente', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+
+    await service.list('user-1', { page: 1, limit: 20 } as any);
+
+    expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].orderBy).toEqual([{ transactionDate: 'desc' }, { createdAt: 'desc' }]);
   });
 
   it('a busca escapa % e _ para casarem literalmente (TX-08)', async () => {

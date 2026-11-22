@@ -13,7 +13,8 @@ export const DateInput = React.forwardRef<HTMLInputElement, DateInputProps>(
 
     React.useEffect(() => {
       if (value) {
-        const parts = value.split("-")
+        // Aceita tambem o timestamp completo ("2027-11-30T00:00:00.000Z"): so a parte da data conta.
+        const parts = value.slice(0, 10).split("-")
         if (parts.length === 3) {
           setDisplayValue(`${parts[2]}/${parts[1]}/${parts[0]}`)
         } else {

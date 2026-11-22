@@ -124,6 +124,23 @@ describe("Goals page — behavior", () => {
     expect(toast).toHaveBeenCalledWith({ title: expect.stringMatching(/criada/i) });
   });
 
+  it("edit form shows the deadline as dd/mm/aaaa when the API sends a full ISO timestamp, and keeps it on save", async () => {
+    // A API devolve DateTime do Prisma ("2026-12-31T00:00:00.000Z"), nao so a data.
+    const isoGoal = { ...mockGoal, targetDate: "2026-12-31T00:00:00.000Z" };
+    vi.mocked(useGoals).mockReturnValue(q([isoGoal]));
+    vi.mocked(useGoalsSummary).mockReturnValue(q({ ...mockSummary, goals: [isoGoal] }));
+    render(<MemoryRouter><Goals /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Editar meta Reserva de emergência" }));
+
+    expect(screen.getByDisplayValue("31/12/2026")).toBeDefined();
+    expect(screen.queryByDisplayValue(/T00:00/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Salvar/i }));
+    await waitFor(() => expect(updateMutateAsync).toHaveBeenCalled());
+    expect(updateMutateAsync).toHaveBeenCalledWith(expect.objectContaining({ id: "g1", targetDate: "2026-12-31" }));
+  });
+
   it("shows a validation error when name or target amount is missing", async () => {
     render(<MemoryRouter><Goals /></MemoryRouter>);
 

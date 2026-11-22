@@ -33,6 +33,15 @@ export interface ParseOptions {
   referenceYear?: number;
 }
 
+/** YYYY-MM-DD que existe no calendario (UTC, sem fuso). */
+function isCalendarDate(ymd: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
 @Logged('InvoiceParser')
 export class InvoiceParserService {
   private logger!: ContextualLogger;
@@ -107,6 +116,7 @@ export class InvoiceParserService {
     this.logger.debug({ dateIdx, descIdx, amountIdx, debitIdx, creditIdx, twoColumns }, 'CSV column indices detected');
 
     const results: ExtractedTransaction[] = [];
+    let discarded = 0;
 
     for (let i = headerIndex + 1; i < lines.length; i++) {
       const columns = this.splitCsvLine(lines[i], delimiter);
@@ -136,16 +146,27 @@ export class InvoiceParserService {
       if (movements.length === 0) continue;
 
       const date = this.parseDate(rawDate, options);
+      if (date === null) {
+        discarded += 1;
+        continue;
+      }
       for (const movement of movements) {
         results.push({ rawDescription, rawAmount: movement.cents, date, type: movement.type });
       }
     }
 
+    this.warnDiscarded(discarded);
     return results;
+  }
+
+  /** Linhas com data que nao existe ficam de fora (o lote com data invalida seria recusado no bulk); so a contagem vai ao log. */
+  private warnDiscarded(discarded: number): void {
+    if (discarded > 0) this.logger.warn({ discarded }, 'Linhas com data inexistente descartadas na importacao');
   }
 
   private extractFromText(text: string, options: ParseOptions = {}): ExtractedTransaction[] {
     const results: ExtractedTransaction[] = [];
+    let discarded = 0;
     const lines = text.split('\n').map((line) => line.trim()).filter((line) => line.length > 4);
 
     const pattern1 = /(\d{2}\/\d{2}\/\d{4}|\d{2}\/\d{2})\s+(.+?)\s+([-+]?\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2}))/;
@@ -158,10 +179,15 @@ export class InvoiceParserService {
       if (match) {
         const amount = this.parseAmount(match[3]);
         if (amount === null) continue;
+        const date = this.parseDate(match[1], options);
+        if (date === null) {
+          discarded += 1;
+          continue;
+        }
         results.push({
           rawDescription: match[2].trim(),
           rawAmount: Math.abs(amount),
-          date: this.parseDate(match[1], options),
+          date,
           type: this.typeOfSigned(amount, options),
         });
         continue;
@@ -171,15 +197,21 @@ export class InvoiceParserService {
       if (match) {
         const amount = this.parseAmount(match[3]);
         if (amount === null) continue;
+        const date = this.parseDate(match[2], options);
+        if (date === null) {
+          discarded += 1;
+          continue;
+        }
         results.push({
           rawDescription: match[1].trim(),
           rawAmount: Math.abs(amount),
-          date: this.parseDate(match[2], options),
+          date,
           type: this.typeOfSigned(amount, options),
         });
       }
     }
 
+    this.warnDiscarded(discarded);
     return results;
   }
 
@@ -262,7 +294,8 @@ export class InvoiceParserService {
     return format(year) > today ? format(year - 1) : format(year);
   }
 
-  private parseDate(raw: string, options: ParseOptions = {}): string {
+  /** `null` quando a data nao existe no calendario (31/02, 29/02 fora de ano bissexto, mes 13 de formato americano). */
+  private parseDate(raw: string, options: ParseOptions = {}): string | null {
     if (!raw) {
       const defaultDate = new Date().toISOString().split('T')[0];
       this.logger.debug({ raw, defaultDate }, 'Using current date (no raw date provided)');
@@ -270,7 +303,7 @@ export class InvoiceParserService {
     }
 
     if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-      return raw;
+      return isCalendarDate(raw) ? raw : null;
     }
 
     const fullMatch = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
@@ -279,12 +312,14 @@ export class InvoiceParserService {
       const month = fullMatch[2].padStart(2, '0');
       let year = fullMatch[3];
       if (year.length === 2) year = `20${year}`;
-      return `${year}-${month}-${day}`;
+      const ymd = `${year}-${month}-${day}`;
+      return isCalendarDate(ymd) ? ymd : null;
     }
 
     const shortMatch = raw.match(/^(\d{1,2})[/-](\d{1,2})$/);
     if (shortMatch) {
-      return this.shortDate(Number(shortMatch[1]), Number(shortMatch[2]), options);
+      const ymd = this.shortDate(Number(shortMatch[1]), Number(shortMatch[2]), options);
+      return isCalendarDate(ymd) ? ymd : null;
     }
 
     try {

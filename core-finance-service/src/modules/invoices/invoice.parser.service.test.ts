@@ -103,6 +103,38 @@ describe('InvoiceParserService.parseAmount', () => {
   });
 });
 
+describe('InvoiceParserService: data que não existe no calendário', () => {
+  it.each(['31/02/2026', '12/31/2026', '2026-31-12', '2026-02-30', '29/02/2025', '00/05/2026'])(
+    'parseDate(%s) devolve null em vez de uma data inválida',
+    (raw) => {
+      expect(priv.parseDate(raw)).toBeNull();
+    },
+  );
+
+  it('29/02 de ano bissexto continua valendo', () => {
+    expect(priv.parseDate('29/02/2024')).toBe('2024-02-29');
+  });
+
+  it('29/02 sem ano num ano de referência não bissexto é descartado', () => {
+    expect(priv.parseDate('29/02', { referenceMonth: 3, referenceYear: 2025 })).toBeNull();
+  });
+
+  it('CSV descarta a linha com data inválida, mantém as outras e avisa só a contagem', () => {
+    const warn = jest.spyOn(priv.logger, 'warn');
+    const csv = 'data;descricao;valor\n31/02/2026;Loja Fantasma;10,00\n10/02/2026;Padaria;5,00\n';
+
+    expect(priv.parseCSV(csv).map((row: any) => row.rawDescription)).toEqual(['Padaria']);
+    expect(warn).toHaveBeenCalledWith({ discarded: 1 }, expect.any(String));
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('Loja Fantasma');
+    warn.mockRestore();
+  });
+
+  it('PDF também descarta a linha com data inválida', () => {
+    const text = '31/02/2026 Loja Fantasma 10,00\n10/02/2026 Padaria 5,00';
+    expect(priv.extractFromText(text).map((row: any) => row.rawDescription)).toEqual(['Padaria']);
+  });
+});
+
 describe('InvoiceParserService.parseDate', () => {
   it('mantém formato ISO', () => {
     expect(priv.parseDate('2024-05-10')).toBe('2024-05-10');

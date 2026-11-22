@@ -986,6 +986,85 @@ describe('InternalAdminUsersService', () => {
       message: 'Este cupom já foi utilizado por este usuário.',
     });
   });
+
+  // ADM-06: o admin aplica as mesmas regras de elegibilidade do resgate do usuario.
+  describe('elegibilidade do cupom aplicado pelo admin (ADM-06)', () => {
+    function arrange(couponOverrides: Record<string, unknown> = {}, promotionOverrides: Record<string, unknown> = {}) {
+      (prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: typeof prisma) => Promise<unknown>) => cb(prisma as typeof prisma));
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+        id: 'sub-1',
+        userId: 'user-1',
+        planId: 'plan-pro',
+        plan: { id: 'plan-pro', price: { valueOf: () => 29.9 } },
+      });
+      (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+        id: 'coupon-1',
+        code: 'RULES',
+        isRevoked: false,
+        maxUses: null,
+        currentUses: 0,
+        expiresAt: null,
+        restrictedToUserId: null,
+        promotionId: 'promo-1',
+        ...couponOverrides,
+        promotion: {
+          id: 'promo-1',
+          name: 'Promo',
+          status: PromotionStatus.ACTIVE,
+          discountType: DiscountType.FIXED_AMOUNT,
+          discountValue: { valueOf: () => 10 },
+          startsAt: new Date('2020-01-01'),
+          expiresAt: null,
+          maxRedemptions: null,
+          currentRedemptions: 0,
+          applicablePlanId: null,
+          ...promotionOverrides,
+        },
+      });
+      (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue(null);
+    }
+
+    async function expectRejectedWithoutSpending(statusCode: number, message: string) {
+      await expect(service.applyCouponByAdmin('user-1', 'RULES')).rejects.toMatchObject({ statusCode, message });
+      expect(prisma.couponRedemption.create).not.toHaveBeenCalled();
+      expect(prisma.coupon.update).not.toHaveBeenCalled();
+      expect(prisma.promotion.update).not.toHaveBeenCalled();
+    }
+
+    it('recusa cupom nominal de outro usuario sem gastar o uso dele', async () => {
+      arrange({ restrictedToUserId: 'user-A' });
+      await expectRejectedWithoutSpending(403, 'Este cupom é nominal.');
+    });
+
+    it('aceita cupom nominal quando o destinatario e o proprio usuario', async () => {
+      arrange({ restrictedToUserId: 'user-1' });
+      (prisma.couponRedemption.create as jest.Mock).mockResolvedValue({});
+      (prisma.coupon.update as jest.Mock).mockResolvedValue({});
+      (prisma.promotion.update as jest.Mock).mockResolvedValue({});
+
+      await expect(service.applyCouponByAdmin('user-1', 'RULES')).resolves.toMatchObject({ discountAmount: 10 });
+    });
+
+    it('recusa quando a promocao ainda nao comecou', async () => {
+      arrange({}, { startsAt: new Date(Date.now() + 86_400_000) });
+      await expectRejectedWithoutSpending(422, 'A promoção ainda não iniciou.');
+    });
+
+    it('recusa quando a promocao ja expirou', async () => {
+      arrange({}, { expiresAt: new Date('2021-01-01') });
+      await expectRejectedWithoutSpending(422, 'A promoção associada ao cupom expirou.');
+    });
+
+    it('recusa quando a promocao atingiu o limite de resgates', async () => {
+      arrange({}, { maxRedemptions: 5, currentRedemptions: 5 });
+      await expectRejectedWithoutSpending(422, 'A promoção atingiu o limite máximo de resgates.');
+    });
+
+    it('recusa quando o cupom nao se aplica ao plano atual do usuario', async () => {
+      arrange({}, { applicablePlanId: 'plan-family' });
+      await expectRejectedWithoutSpending(422, 'Cupom não aplicável ao plano atual.');
+    });
+  });
 });
 
 describe('InternalAdminMetricsService', () => {

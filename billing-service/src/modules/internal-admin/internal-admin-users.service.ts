@@ -1,6 +1,7 @@
-import { DiscountType, Prisma, PromotionStatus, SubscriptionStatus } from '@prisma/client';
+import { Prisma, SubscriptionStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { billingService } from '../billing/billing.service';
+import { evaluateCouponEligibility } from '../../lib/coupon-eligibility';
 
 const PLAN_WITH_FEATURES = {
   plan: { include: { features: { include: { feature: true } } } },
@@ -99,44 +100,30 @@ export class InternalAdminUsersService {
         throw Object.assign(new Error('Assinatura não encontrada.'), { statusCode: 404 });
       }
 
-      if (!coupon || coupon.isRevoked) {
+      const alreadyRedeemed = coupon
+        ? await tx.couponRedemption.findUnique({
+            where: { couponId_userId: { couponId: coupon.id, userId } },
+          })
+        : null;
+
+      // Mesmas regras do resgate do usuario (ADM-06): cupom nominal, janela da promocao, limite de
+      // resgates da promocao, plano aplicavel e uso unico por usuario.
+      const eligibility = evaluateCouponEligibility(coupon, Boolean(alreadyRedeemed), {
+        userId,
+        planId: subscription.planId,
+        planPrice: Number(subscription.plan.price),
+      });
+
+      if (!eligibility.success) {
+        throw Object.assign(new Error(eligibility.reason), { statusCode: eligibility.statusCode });
+      }
+
+      // A elegibilidade já recusa cupom ausente; isto só estreita o tipo para o TypeScript.
+      if (!coupon) {
         throw Object.assign(new Error('Cupom inválido ou revogado.'), { statusCode: 404 });
       }
 
-      if (coupon.promotion.status !== PromotionStatus.ACTIVE) {
-        throw Object.assign(
-          new Error('A promoção associada ao cupom não está ativa.'),
-          { statusCode: 422 },
-        );
-      }
-
-      const now = new Date();
-
-      if (coupon.expiresAt && coupon.expiresAt < now) {
-        throw Object.assign(new Error('Cupom expirado.'), { statusCode: 422 });
-      }
-
-      if (coupon.maxUses !== null && coupon.currentUses >= coupon.maxUses) {
-        throw Object.assign(new Error('Cupom sem usos disponíveis.'), { statusCode: 422 });
-      }
-
-      const alreadyRedeemed = await tx.couponRedemption.findUnique({
-        where: { couponId_userId: { couponId: coupon.id, userId } },
-      });
-
-      if (alreadyRedeemed) {
-        throw Object.assign(
-          new Error('Este cupom já foi utilizado por este usuário.'),
-          { statusCode: 422 },
-        );
-      }
-
-      const planPrice = Number(subscription.plan.price);
-      const discountValue = Number(coupon.promotion.discountValue);
-      const rawDiscount = coupon.promotion.discountType === DiscountType.PERCENTAGE
-        ? planPrice * (discountValue / 100)
-        : discountValue;
-      const discountAmount = Math.max(0, Math.min(planPrice, Math.round(rawDiscount * 100) / 100));
+      const { discountAmount } = eligibility;
 
       await tx.couponRedemption.create({
         data: {

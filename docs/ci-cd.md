@@ -339,8 +339,11 @@ sitemap). Rode `npm run build && npm run seo:check` localmente para reproduzir.
 
 Compare o `.env.integration` do serviço com o que o job carregou (aparece no log
 do passo *Carregar variáveis de integração*). Como ambos leem o mesmo arquivo,
-divergência aí normalmente significa porta conflitando com outro container do
-runner, ou o `docker run` daquele serviço não subiu — o passo *Logs dos
+divergência aí normalmente significa porta do `.env.integration` diferente da matriz do job
+`integration` (`pg_port`, `redis_port`, `wiremock_port`) ou do `podman-compose.integration.yml`:
+os três precisam concordar. Cada serviço usa portas próprias (Postgres 5441-5446, Redis 6441-6446,
+WireMock 8441-8446; tabela em `docs/stack-runtime.md`), o que também permite rodar os 6 juntos na
+máquina com `node scripts/test-integration-all.mjs`. Se não for isso, o `docker run` daquele serviço não subiu — o passo *Logs dos
 containers* imprime a saída de cada um em caso de falha.
 
 ### O `npm ci` falha com "lock file ... does not satisfy"

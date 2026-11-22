@@ -15,6 +15,8 @@
 //   --jobs  quantos servicos ao mesmo tempo (padrao 3; 6 roda todos juntos)
 //   --keep  nao derruba a infra ao fim (para investigar; limpe com `down -v`)
 //
+// Variavel: INTEGRATION_COMPOSE (padrao `podman compose`; `docker compose` nas sessoes de nuvem).
+//
 // Sem dependencias: so o Node e o Podman.
 
 import { spawn } from 'node:child_process';
@@ -25,6 +27,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LOG_DIR = path.join(ROOT, 'tmp', 'integration');
 const COMPOSE_FILE = 'podman-compose.integration.yml';
+// Nas sessoes de agente na nuvem ha Docker, nao Podman: INTEGRATION_COMPOSE='docker compose'.
+const COMPOSE = process.env.INTEGRATION_COMPOSE ?? 'podman compose';
 const ALL_SERVICES = [
   'auth-service',
   'billing-service',
@@ -113,7 +117,7 @@ function run(commandLine, { cwd, env, log }) {
 }
 
 function composeCommand(service, args) {
-  return `podman compose -p integration-${service} -f ${COMPOSE_FILE} ${args}`;
+  return `${COMPOSE} -p integration-${service} -f ${COMPOSE_FILE} ${args}`;
 }
 
 function summarizeTests(logText) {
@@ -166,7 +170,7 @@ async function runService(service, options) {
       say('derrubando a infra...');
       await run(composeCommand(service, 'down -v'), ctx);
     } else {
-      say(`infra mantida (podman compose -p integration-${service} -f ${COMPOSE_FILE} down -v para limpar).`);
+      say(`infra mantida; para limpar: (cd ${service} && ${composeCommand(service, 'down -v')})`);
     }
     await new Promise((resolve) => log.end(resolve));
     result.tests = summarizeTests(readFileSync(logFile, 'utf8'));

@@ -23,11 +23,15 @@ cobertura; o threshold fica no `jest.config.js` de cada serviço (não duplique 
 npm test -- src/modules/goals          # escopo pequeno
 npm run test:coverage                  # fechamento de feature
 npm run typecheck                      # tsc --noEmit
-npm run test:integration               # Podman + banco real (scripts/test-integration-podman.sh)
+npm run test:integration               # Podman + banco real, só este serviço
+node scripts/test-integration-all.mjs  # na raiz: os 6 backends em paralelo (--only, --jobs N, --keep)
 ```
 
-Integração usa containers reais; veja `docs/stack-runtime.md`. Nunca carregue `.env.integration` com
-`source` (o bash tira as aspas do JSON das chaves Ed25519).
+Integração usa containers reais; veja `docs/stack-runtime.md`. Cada serviço tem portas próprias
+(Postgres 5441-5446, Redis 6441-6446, WireMock 8441-8446), então nunca precisa rodar um de cada vez
+nem parar o stack. Fonte única das portas é o `.env.integration` do serviço (compose, testes e a matriz
+do CI concordam): teste e helper leem a URL da env (`WIREMOCK_URL`), sem porta literal. Nunca carregue
+`.env.integration` com `source` (o bash tira as aspas do JSON das chaves Ed25519); o runner lê linha a linha.
 
 ## Regras de mock
 

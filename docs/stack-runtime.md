@@ -187,6 +187,43 @@ No dev, as verificacoes equivalentes sao:
 
 502 em qualquer rota do gateway significa upstream fora do ar ou fora da rede `finwise_net`.
 
+## Testes de integracao dos backends (todos juntos)
+
+Cada servico tem Postgres, Redis e WireMock em portas **proprias** no host (o
+`podman-compose.integration.yml` e o `.env.integration` dele concordam), sem sobreposicao entre si
+nem com o stack local (Postgres 5432, Redis 6379, servicos 3001-3006/4001, gateway 9000, hubs
+8080/8081, Mailpit 1025/8025). O stack pode ficar de pe enquanto a integracao roda.
+
+| Servico | Postgres | Redis | WireMock | Outras |
+|---|---|---|---|---|
+| auth-service | 5441 | 6441 | 8441 | servidores falsos de core, ai e notification em 9441, 9442 e 9443 |
+| billing-service | 5442 | 6442 | 8442 | |
+| core-finance-service | 5443 | 6443 | 8443 | |
+| admin-service | 5444 | 6444 | 8444 | |
+| ai-service | 5445 | 6445 | 8445 | |
+| notification-service | 5446 | 6446 | 8446 | Mailpit SMTP 1026, API 8026 |
+
+Fonte unica: o `.env.integration` do servico (URLs, `WIREMOCK_URL`). Teste ou helper nao tem porta
+literal; leia da env. Ao mudar uma porta, mude juntos o compose, o `.env.integration` e a matriz do job
+`integration` em `.github/workflows/ci.yml`.
+
+```bash
+node scripts/test-integration-all.mjs                     # os 6, 3 por vez (padrao)
+node scripts/test-integration-all.mjs --jobs 6            # os 6 ao mesmo tempo
+node scripts/test-integration-all.mjs --only auth,billing # so alguns (aceita sem o sufixo -service)
+node scripts/test-integration-all.mjs --keep              # nao derruba a infra ao fim
+node scripts/test-integration-all.mjs --only ai -- --testPathPatterns=chat   # argumentos do Jest
+```
+
+Por servico o script sobe o compose com projeto `integration-<servico>`, le o `.env.integration`
+linha a linha (sem `source`), aplica `prisma migrate deploy` (`db push` no admin-service, que nao tem
+migrations), roda `npm run test:integration:ci` com um `EXPORT_DIR` proprio e derruba a infra no fim
+(`down -v`), mesmo com falha. O log de cada servico fica em `tmp/integration/<servico>.log` e o fim da
+execucao imprime uma tabela com resultado, testes e duracao; o codigo de saida e diferente de zero se
+qualquer servico falhar. `npm run test:integration` dentro de um servico roda so aquele (mesmo script).
+Em maquina com pouca memoria, mantenha `--jobs 3`; com Docker (sessoes de nuvem) use
+`INTEGRATION_COMPOSE='docker compose'`.
+
 ## Docker nas sessoes de agente
 
 Nas sessoes de agente na nuvem (Claude Code web) o container tem **Docker** (Engine 29 + Compose v5,
@@ -203,20 +240,12 @@ nohup dockerd > /tmp/dockerd.log 2>&1 &
 until docker info >/dev/null 2>&1; do sleep 1; done
 ```
 
-**2. Testes de integracao de um servico** (equivalente a `npm run test:integration`, que chama
-`podman`). Carregue o `.env.integration` lendo as linhas cruas, como o CI faz. `source` remove as
-aspas do JSON de `INTERNAL_JWT_*` e quebra os testes com erro em `JSON.parse`:
+**2. Testes de integracao** (o runner chama `podman compose` por padrao; troque por Docker com
+`INTEGRATION_COMPOSE`). Ele le o `.env.integration` linha a linha, como o CI faz: `source` remove as
+aspas do JSON de `INTERNAL_JWT_*` e quebra os testes com erro em `JSON.parse`.
 
 ```bash
-cd <servico>
-docker compose -f podman-compose.integration.yml up -d --wait
-while IFS= read -r line; do
-  case "$line" in ''|\#*) continue;; esac
-  export "${line%%=*}=${line#*=}"
-done < .env.integration
-npx prisma migrate deploy
-npx jest --config jest.integration.config.js --runInBand
-docker compose -f podman-compose.integration.yml down -v
+INTEGRATION_COMPOSE='docker compose' node scripts/test-integration-all.mjs --only <servico>
 ```
 
 **3. Stack completa**: `scripts/start-stack.sh` usa `podman`. Rode os mesmos passos com

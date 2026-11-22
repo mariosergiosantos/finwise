@@ -1371,6 +1371,40 @@ describe('TransactionService - aprendizado de categoria', () => {
       expect(result).toMatchObject({ id: 't1', similarCount: 0 });
     });
 
+    describe('teto da descricao na edicao (lancamento antigo com mais de 255)', () => {
+      const long = 'x'.repeat(300);
+
+      it('descricao inalterada (o hub reenvia o texto inteiro) nao e barrada pelo teto', async () => {
+        (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ ...existing, description: long });
+
+        await expect(service.update('t1', 'user-1', { description: long, amount: 12 } as any)).resolves.toBeDefined();
+
+        expect(prisma.transaction.update).toHaveBeenCalled();
+      });
+
+      it('descricao alterada para algo acima de 255 e recusada (400)', async () => {
+        (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ ...existing, description: long });
+
+        await expect(service.update('t1', 'user-1', { description: `${long}y` } as any)).rejects.toMatchObject({
+          statusCode: 400,
+          message: expect.stringContaining('255'),
+        });
+        expect(prisma.transaction.update).not.toHaveBeenCalled();
+      });
+
+      it('lancamento normal: descricao nova acima de 255 e recusada (400)', async () => {
+        await expect(service.update('t1', 'user-1', { description: long } as any)).rejects.toMatchObject({ statusCode: 400 });
+      });
+
+      it('descricao nova dentro do teto passa', async () => {
+        (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ ...existing, description: long });
+
+        await service.update('t1', 'user-1', { description: 'Curta' } as any);
+
+        expect(prisma.transaction.update).toHaveBeenCalled();
+      });
+    });
+
     it('editar só a descrição recalcula a chave e não aprende', async () => {
       await service.update('t1', 'user-1', { description: 'PAG*Padaria 02/10' } as any);
 

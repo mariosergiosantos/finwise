@@ -1,7 +1,7 @@
 const fetchMock = jest.fn();
 global.fetch = fetchMock as unknown as typeof fetch;
 
-import { cancelBillingSubscription, defaultUserDataDomains, exportDomain, purgeDomain } from './user-data-domains';
+import { cancelBillingSubscription, defaultUserDataDomains, exportDomain, leaveBillingFamilyGroup, purgeDomain } from './user-data-domains';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 
@@ -90,6 +90,24 @@ describe('purgeDomain', () => {
   it('falha do serviço sobe, para o job tentar de novo', async () => {
     respond(500);
     await expect(purgeDomain({ name: 'ai-service', baseUrl: 'http://ai:3004', kind: 'by-user' }, USER_ID, [])).rejects.toThrow('ai-service respondeu 500');
+  });
+});
+
+describe('leaveBillingFamilyGroup', () => {
+  it('chama o billing com o token do auth-service e devolve o resultado', async () => {
+    respond(200, { service: 'billing-service', leftGroup: true, dissolvedOwnGroup: false });
+
+    expect(await leaveBillingFamilyGroup(USER_ID)).toEqual({ service: 'billing-service', leftGroup: true, dissolvedOwnGroup: false });
+
+    const { url, init } = lastCall();
+    expect(url).toContain(`/internal/users/${USER_ID}/leave-family`);
+    expect(init.method).toBe('POST');
+    expect(tokenClaims(init.headers['x-service-token'])).toMatchObject({ iss: 'auth-service', aud: 'billing-service' });
+  });
+
+  it('erro do billing sobe (a exclusão da conta depende disso)', async () => {
+    respond(502);
+    await expect(leaveBillingFamilyGroup(USER_ID)).rejects.toThrow('billing-service respondeu 502');
   });
 });
 

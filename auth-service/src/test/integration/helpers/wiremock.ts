@@ -85,13 +85,14 @@ export async function findWiremockRequests(baseUrl: string, urlPath: string): Pr
  */
 export async function stubBillingUserData(
   baseUrl: string,
-  statuses: Partial<{ export: number; cancel: number; purge: number }> = {},
+  statuses: Partial<{ export: number; cancel: number; leaveFamily: number; purge: number }> = {},
 ): Promise<void> {
   await waitForWiremock(baseUrl);
 
   const mappings = [
     { method: 'GET', urlPathPattern: '/internal/users/[^/]+/export', status: statuses.export ?? 200, body: { service: 'billing-service', data: { subscription: { plan: 'PRO' } } } },
     { method: 'POST', urlPathPattern: '/internal/users/[^/]+/cancel-subscription', status: statuses.cancel ?? 200, body: { service: 'billing-service', cancelled: true } },
+    { method: 'POST', urlPathPattern: '/internal/users/[^/]+/leave-family', status: statuses.leaveFamily ?? 200, body: { service: 'billing-service', leftGroup: false, dissolvedOwnGroup: false } },
     { method: 'DELETE', urlPathPattern: '/internal/users/[^/]+', status: statuses.purge ?? 200, body: { service: 'billing-service', deleted: { subscriptions: 1 } } },
   ];
 

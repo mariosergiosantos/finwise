@@ -62,6 +62,21 @@ export async function purgeDomain(domain: UserDataDomain, userId: string, recipi
 }
 
 /**
+ * Tira a pessoa do grupo familiar (como membro, ou desfazendo o grupo de que e dona) na hora da
+ * exclusao da conta. Sem isto, durante os 30 dias ate o purge o grupo continuaria vendo os dados
+ * dela, herdando o plano Familia e ocupando vaga (AUTH-04). Idempotente no billing.
+ */
+export async function leaveBillingFamilyGroup(
+  userId: string,
+): Promise<{ leftGroup: boolean; dissolvedOwnGroup: boolean }> {
+  const domain = defaultUserDataDomains().find((item) => item.name === 'billing-service') as UserDataDomain;
+  return (await call(domain, 'POST', `/internal/users/${userId}/leave-family`, {})) as {
+    leftGroup: boolean;
+    dissolvedOwnGroup: boolean;
+  };
+}
+
+/**
  * Cancela a cobranca recorrente (no gateway) na hora. Sem isto, excluir a conta deixaria a
  * pessoa sendo cobrada ate o apagamento definitivo, 30 dias depois.
  */

@@ -6,7 +6,7 @@ import { env } from '../../config/env';
 import { revokeOpenFinanceConnections } from '../../lib/core-finance-service.client';
 import { prisma } from '../../lib/prisma';
 import { createServiceLogger } from '../../lib/logger-instance';
-import { cancelBillingSubscription, defaultUserDataDomains, exportDomain, type UserDataDomain } from '../../lib/user-data-domains';
+import { cancelBillingSubscription, defaultUserDataDomains, exportDomain, leaveBillingFamilyGroup, type UserDataDomain } from '../../lib/user-data-domains';
 import { getCurrentPlanInfo } from '../auth/current-plan';
 import { revokeUser } from '../../lib/token-revocation';
 import { resolveExportDir } from './resolve-export-dir';
@@ -325,6 +325,18 @@ export class PrivacyService {
       logger.error({ userId, error: error instanceof Error ? error.message : String(error) }, 'Falha ao cancelar a assinatura ao excluir a conta');
       throw Object.assign(
         new Error('Não foi possível cancelar a sua assinatura agora, então a conta não foi excluída. Tente novamente em instantes.'),
+        { statusCode: 503 },
+      );
+    }
+
+    // AUTH-04: sai do grupo familiar agora, nao so no purge. Mesma regra: se falhar, a conta
+    // nao e excluida (a chamada e idempotente, entao tentar de novo e seguro).
+    try {
+      await leaveBillingFamilyGroup(userId);
+    } catch (error) {
+      logger.error({ userId, error: error instanceof Error ? error.message : String(error) }, 'Falha ao sair do grupo familiar ao excluir a conta');
+      throw Object.assign(
+        new Error('Não foi possível remover você do grupo familiar agora, então a conta não foi excluída. Tente novamente em instantes.'),
         { statusCode: 503 },
       );
     }

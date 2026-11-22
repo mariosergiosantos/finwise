@@ -6,16 +6,28 @@ export interface Promotion {
   id: string;
   name: string;
   description: string | null;
-  discountType: "PERCENTAGE" | "FIXED";
+  discountType: "PERCENTAGE" | "FIXED_AMOUNT";
   discountValue: number;
   isPublic: boolean;
   status: "DRAFT" | "ACTIVE" | "PAUSED" | "EXPIRED";
-  startsAt: string | null;
+  startsAt: string;
   expiresAt: string | null;
   maxRedemptions: number | null;
-  redemptionsCount: number;
+  currentRedemptions: number;
   createdAt: string;
   updatedAt: string;
+}
+
+// Corpo aceito pelo admin-service em POST /admin/promotions: startsAt é obrigatório, o resto é opcional.
+export interface CreatePromotionInput {
+  name: string;
+  description?: string;
+  discountType: Promotion["discountType"];
+  discountValue: number;
+  isPublic: boolean;
+  startsAt: string;
+  expiresAt?: string;
+  maxRedemptions?: number;
 }
 
 export function usePromotions() {
@@ -40,7 +52,7 @@ export function useCreatePromotion() {
   const qc = useQueryClient();
   const { admin } = useAdminAuth();
   return useMutation({
-    mutationFn: (data: Omit<Promotion, "id" | "status" | "redemptionsCount" | "createdAt" | "updatedAt">) =>
+    mutationFn: (data: CreatePromotionInput) =>
       api.post<Promotion>("/admin/promotions", data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["promotions", admin?.id] }),
   });
@@ -50,7 +62,7 @@ export function useUpdatePromotion(id: string) {
   const qc = useQueryClient();
   const { admin } = useAdminAuth();
   return useMutation({
-    mutationFn: (data: Partial<Omit<Promotion, "id" | "status" | "redemptionsCount" | "createdAt" | "updatedAt">>) =>
+    mutationFn: (data: Partial<Omit<CreatePromotionInput, "discountType">>) =>
       api.put<Promotion>(`/admin/promotions/${id}`, data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["promotions", admin?.id] }),
   });

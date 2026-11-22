@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminShell } from "@/components/layout/AdminShell";
@@ -194,7 +194,7 @@ const promotions = [
     startsAt: "2026-01-01T00:00:00.000Z",
     expiresAt: null,
     maxRedemptions: 100,
-    redemptionsCount: 3,
+    currentRedemptions: 3,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
   },
@@ -202,13 +202,13 @@ const promotions = [
     id: "promo-2",
     name: "Fixed",
     description: null,
-    discountType: "FIXED" as const,
+    discountType: "FIXED_AMOUNT" as const,
     discountValue: 10,
     status: "DRAFT" as const,
-    startsAt: null,
+    startsAt: "2026-02-01T00:00:00.000Z",
     expiresAt: null,
     maxRedemptions: null,
-    redemptionsCount: 0,
+    currentRedemptions: 0,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
   },
@@ -598,6 +598,67 @@ describe("admin pages", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent(/Nova/);
   });
 
+  it("mostra os resgates a partir de currentRedemptions (ADM-05)", () => {
+    renderWithProviders(<PromotionsPage />);
+    expect(screen.getByText(/3 resgates \/ 100 máx\./)).toBeInTheDocument();
+    expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
+  });
+
+  it("cria promoção de valor fixo com o enum do backend (ADM-05)", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PromotionsPage />);
+
+    await user.click(screen.getByRole("button", { name: /Nova/i }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getAllByRole("textbox")[0], "Dez reais");
+    await user.click(within(dialog).getAllByRole("combobox")[0]);
+    await user.click(screen.getByRole("option", { name: /Valor Fixo/i }));
+    await user.type(within(dialog).getAllByRole("spinbutton")[0], "10");
+    fireEvent.change(dialog.querySelector('input[type="datetime-local"]') as HTMLInputElement, {
+      target: { value: "2026-03-01T10:00" },
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Criar" }));
+
+    await waitFor(() =>
+      expect(promotionMutations.create).toHaveBeenCalledWith(
+        expect.objectContaining({ discountType: "FIXED_AMOUNT", discountValue: 10 }),
+      ),
+    );
+  });
+
+  it("não envia promoção sem data de início, com valor zero, acima de 100% ou com datas invertidas (ADM-05)", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PromotionsPage />);
+
+    await user.click(screen.getByRole("button", { name: /Nova/i }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getAllByRole("textbox")[0], "Invalida");
+    const value = within(dialog).getAllByRole("spinbutton")[0];
+    const [starts, expires] = Array.from(dialog.querySelectorAll('input[type="datetime-local"]')) as HTMLInputElement[];
+
+    // Sem início e valor 0.
+    await user.type(value, "0");
+    await user.click(within(dialog).getByRole("button", { name: "Criar" }));
+    expect(await within(dialog).findByText("Informe a data de início")).toBeInTheDocument();
+    expect(within(dialog).getByText("O valor precisa ser maior que zero")).toBeInTheDocument();
+
+    // Percentual acima de 100.
+    await user.clear(value);
+    await user.type(value, "150");
+    fireEvent.change(starts, { target: { value: "2026-03-01T10:00" } });
+    await user.click(within(dialog).getByRole("button", { name: "Criar" }));
+    expect(await within(dialog).findByText("O desconto percentual não pode passar de 100%")).toBeInTheDocument();
+
+    // Expiração antes do início.
+    await user.clear(value);
+    await user.type(value, "20");
+    fireEvent.change(expires, { target: { value: "2026-01-01T10:00" } });
+    await user.click(within(dialog).getByRole("button", { name: "Criar" }));
+    expect(await within(dialog).findByText("A expiração precisa ser depois do início")).toBeInTheDocument();
+
+    expect(promotionMutations.create).not.toHaveBeenCalled();
+  });
+
   it("publica uma promoção em rascunho e pausa uma ativa (ADM-04)", async () => {
     const user = userEvent.setup();
     renderWithProviders(<PromotionsPage />);
@@ -633,8 +694,20 @@ describe("admin pages", () => {
     await user.type(textboxes[0], "Black Friday");
     await user.type(textboxes[1], "Campaign");
     await user.type(within(dialog).getAllByRole("spinbutton")[0], "25");
+    fireEvent.change(dialog.querySelector('input[type="datetime-local"]') as HTMLInputElement, {
+      target: { value: "2026-03-01T10:00" },
+    });
     await user.click(within(dialog).getByRole("button", { name: "Criar" }));
-    await waitFor(() => expect(promotionMutations.create).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(promotionMutations.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Black Friday",
+          discountType: "PERCENTAGE",
+          discountValue: 25,
+          startsAt: new Date("2026-03-01T10:00").toISOString(),
+        }),
+      ),
+    );
 
     await user.click(screen.getAllByRole("button", { name: /Editar/i })[0]);
     dialog = screen.getByRole("dialog");

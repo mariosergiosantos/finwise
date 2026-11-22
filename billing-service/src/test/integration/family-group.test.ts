@@ -17,7 +17,7 @@ import { findNotificationRequests } from './helpers/notification-stream';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
-const WIREMOCK_URL = process.env.AUTH_SERVICE_URL ?? 'http://localhost:8088';
+const WIREMOCK_URL = process.env.WIREMOCK_URL!;
 
 beforeAll(async () => {
   ({ app, prisma } = await startIntegrationRuntime());

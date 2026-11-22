@@ -11,7 +11,7 @@ import { stubAuthUserByEmail } from './helpers/wiremock';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
-const AUTH_URL = process.env.AUTH_SERVICE_URL ?? 'http://localhost:8088';
+const AUTH_URL = process.env.WIREMOCK_URL!;
 
 beforeAll(async () => {
   ({ app, prisma } = await startIntegrationRuntime());

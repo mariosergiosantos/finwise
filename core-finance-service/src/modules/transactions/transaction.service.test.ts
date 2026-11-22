@@ -207,6 +207,16 @@ describe('TransactionService.list', () => {
     expect(result.meta).toEqual({ page: 2, limit: 10, total: 1 });
   });
 
+  it('a busca escapa % e _ para casarem literalmente (TX-08)', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+
+    await service.list('user-1', { page: 1, limit: 20, search: '50%_off' } as any);
+
+    const where = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where;
+    expect(where.description).toEqual({ contains: '50\\%\\_off', mode: 'insensitive' });
+  });
+
   it('na visão por fatura, o mês é o da fatura vinculada (vencimento) e não o da compra', async () => {
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.transaction.count as jest.Mock).mockResolvedValue(0);

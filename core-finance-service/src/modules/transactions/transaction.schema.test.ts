@@ -31,6 +31,32 @@ describe('transactionSchema (create)', () => {
   });
 });
 
+describe('descricao do lancamento (TX-08)', () => {
+  it('apara os espacos e recusa descricao vazia ou so com espacos', () => {
+    expect(transactionSchema.safeParse(body({ description: '   ' })).success).toBe(false);
+    expect(transactionSchema.safeParse(body({ description: '' })).success).toBe(false);
+    const parsed = transactionSchema.parse(body({ description: '  Padaria  ' }));
+    expect(parsed.description).toBe('Padaria');
+  });
+
+  it('recusa descricao acima de 255 caracteres e aceita exatamente 255', () => {
+    expect(transactionSchema.safeParse(body({ description: 'a'.repeat(255) })).success).toBe(true);
+    expect(transactionSchema.safeParse(body({ description: 'a'.repeat(256) })).success).toBe(false);
+    expect(transactionSchema.safeParse(body({ description: 'a'.repeat(20000) })).success).toBe(false);
+  });
+
+  it('a edicao tem a mesma regra', () => {
+    expect(updateTransactionSchema.safeParse({ description: '   ' }).success).toBe(false);
+    expect(updateTransactionSchema.safeParse({ description: 'a'.repeat(256) }).success).toBe(false);
+  });
+
+  it('a importacao em lote nao e derrubada por uma linha longa do arquivo: corta em 255', () => {
+    const item = { ...body({ description: `  ${'b'.repeat(400)}` }), subCategoryId: UUID };
+    const parsed = bulkTransactionSchema.parse({ transactions: [item] });
+    expect(parsed.transactions[0].description).toHaveLength(255);
+  });
+});
+
 describe('updateTransactionSchema', () => {
   it('aplica as mesmas regras ao que vier no corpo', () => {
     expect(updateTransactionSchema.safeParse({ amount: -1 }).success).toBe(false);

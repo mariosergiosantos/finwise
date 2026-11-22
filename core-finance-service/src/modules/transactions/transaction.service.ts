@@ -6,6 +6,7 @@ import { assertAccountsOwnedBy } from '../../lib/account-ownership';
 import { asScope, ownedScopeWhere, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { FileParser } from '../../lib/file-parser';
+import { escapeLikePattern } from '../../lib/like-pattern';
 import { merchantKey } from '../../lib/merchant-key';
 import { countsTowardMonthlyQuota, countTransactionsInMonth, yearMonthOfDate } from '../../lib/plan-usage';
 import { invoiceDueDate } from '../accounts/card-cycle';
@@ -59,7 +60,7 @@ function applyListFilters(where: Prisma.TransactionWhereInput, filters: ListFilt
   if (account_id) where.accountId = account_id;
   if (status) where.status = status;
   if (type) where.type = type;
-  if (search) where.description = { contains: search, mode: 'insensitive' };
+  if (search) where.description = { contains: escapeLikePattern(search), mode: 'insensitive' };
   if (needs_review) Object.assign(where, NEEDS_REVIEW_WHERE);
 
   return where;

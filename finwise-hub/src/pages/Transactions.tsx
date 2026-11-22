@@ -204,7 +204,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
     >
           <div>
             <Label>Descrição *</Label>
-            <Input placeholder="Ex: Supermercado" className="mt-1" value={desc} disabled={connected} onChange={e => setDesc(e.target.value)} />
+            <Input placeholder="Ex: Supermercado" className="mt-1" value={desc} maxLength={255} disabled={connected} onChange={e => setDesc(e.target.value)} />
           </div>
           <div>
             <Label>Valor (R$) *</Label>

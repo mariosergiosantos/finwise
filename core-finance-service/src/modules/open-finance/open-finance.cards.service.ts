@@ -1,5 +1,6 @@
 import { addMonths, format } from 'date-fns';
 import { prisma } from '../../lib/prisma';
+import { openBillMonth } from '../accounts/credit-card-overview';
 
 const BILLS_LIMIT = 12;
 const INSTALLMENT_LOOKBACK_MONTHS = 24;
@@ -50,9 +51,10 @@ export class OpenFinanceCardsService {
   }
 
   /**
-   * Quanto ja esta comprometido em parcelas nos proximos meses. A maioria dos bancos so
-   * envia a parcela do mes, e o Open Finance nao traz id de compra: agrupa por descricao,
-   * valor e prazo, soma o que ja veio com data futura e projeta o que falta.
+   * Quanto ja esta comprometido em parcelas DEPOIS da fatura em aberto de cada cartao (a em
+   * aberto ja aparece na estimativa dela). A maioria dos bancos so envia a parcela do mes, e o
+   * Open Finance nao traz id de compra: agrupa por descricao, valor e prazo, soma o que ja veio
+   * com data futura e projeta o que falta. Nunca devolve mes passado nem o mes corrente.
    */
   async getCommitments(userId: string): Promise<{ total: number; months: Array<{ month: string; amount: number }> }> {
     const now = this.now();
@@ -80,9 +82,13 @@ export class OpenFinanceCardsService {
       purchases.set(key, [...(purchases.get(key) ?? []), row]);
     }
 
+    const currentMonth = format(now, 'yyyy-MM');
+    const cutoffs = await this.openBillCutoffs(userId, now, currentMonth);
+
     const months = new Map<string, number>();
     for (const installments of purchases.values()) {
-      this.collectFutureInstallments(installments, months, format(now, 'yyyy-MM'));
+      const cutoff = cutoffs.get(installments[0].accountId ?? '') ?? currentMonth;
+      this.collectFutureInstallments(installments, months, cutoff);
     }
 
     const sorted = [...months.entries()]
@@ -92,21 +98,40 @@ export class OpenFinanceCardsService {
     return { total: sorted.reduce((sum, row) => sum + row.amount, 0), months: sorted };
   }
 
-  private collectFutureInstallments(installments: InstallmentRow[], months: Map<string, number>, currentMonth: string): void {
+  /** Mes (YYYY-MM) ate o qual cada cartao ja esta coberto pela fatura em aberto; nunca antes do mes corrente. */
+  private async openBillCutoffs(userId: string, now: Date, currentMonth: string): Promise<Map<string, string>> {
+    const lastClosed = await prisma.creditCardBill.groupBy({
+      by: ['accountId'],
+      where: { userId },
+      _max: { dueDate: true },
+    });
+
+    const cutoffs = new Map<string, string>();
+    for (const row of lastClosed) {
+      const openMonth = openBillMonth(row._max.dueDate, now);
+      cutoffs.set(row.accountId, openMonth > currentMonth ? openMonth : currentMonth);
+    }
+    return cutoffs;
+  }
+
+  /** So entram meses depois de `cutoff`; sem o numero da parcela nao ha como saber quantas faltam. */
+  private collectFutureInstallments(installments: InstallmentRow[], months: Map<string, number>, cutoff: string): void {
     const latest = installments.reduce((a, b) => ((b.installmentNumber ?? 0) > (a.installmentNumber ?? 0) ? b : a));
     const amount = Number(latest.amount);
 
     for (const row of installments) {
       const month = monthKey(row.billingDate);
-      if (month > currentMonth) addToMonth(months, month, amount);
+      if (month > cutoff) addToMonth(months, month, amount);
     }
 
-    const remaining = (latest.installmentsTotal ?? 0) - (latest.installmentNumber ?? 0);
+    if (latest.installmentNumber === null) return;
+
+    const remaining = (latest.installmentsTotal ?? 0) - latest.installmentNumber;
     for (let offset = 1; offset <= remaining; offset += 1) {
-      const projected = new Date(
-        Date.UTC(latest.billingDate.getUTCFullYear(), latest.billingDate.getUTCMonth() + offset, 1),
+      const projected = monthKey(
+        new Date(Date.UTC(latest.billingDate.getUTCFullYear(), latest.billingDate.getUTCMonth() + offset, 1)),
       );
-      addToMonth(months, monthKey(projected), amount);
+      if (projected > cutoff) addToMonth(months, projected, amount);
     }
   }
 }

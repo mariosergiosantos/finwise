@@ -312,13 +312,13 @@ describe("CommitmentsCard", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("mostra o total e o mes seguinte", () => {
+  it("mostra o total e o primeiro mes com parcela, com o nome do mes (nao 'proximo mes')", () => {
     mocks.commitments.mockReturnValue({
       data: {
         total: 900,
         months: [
-          { month: "2026-12", amount: 600 },
-          { month: "2027-01", amount: 300 },
+          { month: "2027-01", amount: 600 },
+          { month: "2027-02", amount: 300 },
         ],
       },
     });
@@ -326,6 +326,6 @@ describe("CommitmentsCard", () => {
     render(<CommitmentsCard />);
 
     expect(screen.getByText("R$ 900")).toBeInTheDocument();
-    expect(screen.getByText(/R\$ 600/)).toBeInTheDocument();
+    expect(screen.getByText("Depois das faturas em aberto, a partir de jan/2027: R$ 600")).toBeInTheDocument();
   });
 });

@@ -1,7 +1,7 @@
 jest.mock('../../lib/prisma', () => ({
   prisma: {
     account: { findFirst: jest.fn() },
-    creditCardBill: { findMany: jest.fn() },
+    creditCardBill: { findMany: jest.fn(), groupBy: jest.fn() },
     transaction: { findMany: jest.fn() },
   },
 }));
@@ -63,6 +63,63 @@ describe('OpenFinanceCardsService', () => {
   });
 
   describe('getCommitments', () => {
+    beforeEach(() => db.creditCardBill.groupBy.mockResolvedValue([]));
+
+    it('comeca depois da fatura em aberto de cada cartao, sem contar o mes dela duas vezes', async () => {
+      // Ultima fatura fechada venceu em novembro: a aberta e a de dezembro, que ja entra na estimativa dela.
+      db.creditCardBill.groupBy.mockResolvedValue([
+        { accountId: 'acc-1', _max: { dueDate: new Date('2026-11-03T00:00:00.000Z') } },
+      ]);
+      db.transaction.findMany.mockResolvedValue([
+        installment({ installmentNumber: 3, billingDate: new Date('2026-12-01T00:00:00.000Z') }),
+        installment({ installmentNumber: 4, billingDate: new Date('2027-01-01T00:00:00.000Z') }),
+      ]);
+
+      await expect(service.getCommitments('user-1')).resolves.toEqual({
+        total: 100,
+        months: [{ month: '2027-01', amount: 100 }],
+      });
+    });
+
+    it('usa o corte de cada cartao, nao o de outro', async () => {
+      db.creditCardBill.groupBy.mockResolvedValue([
+        { accountId: 'acc-1', _max: { dueDate: new Date('2026-11-03T00:00:00.000Z') } },
+        { accountId: 'acc-2', _max: { dueDate: new Date('2026-12-01T00:00:00.000Z') } },
+      ]);
+      db.transaction.findMany.mockResolvedValue([
+        installment({ installmentNumber: 3, billingDate: new Date('2026-12-01T00:00:00.000Z') }),
+        installment({ accountId: 'acc-2', description: 'Loja Y', amount: 50, installmentNumber: 3, billingDate: new Date('2026-12-01T00:00:00.000Z') }),
+        installment({ accountId: 'acc-2', description: 'Loja Y', amount: 50, installmentNumber: 4, billingDate: new Date('2027-01-01T00:00:00.000Z') }),
+      ]);
+
+      // acc-1 (fatura aberta em dez) conta de jan em diante (projeta a 4/4); acc-2 (aberta em jan) so de fev em diante.
+      await expect(service.getCommitments('user-1')).resolves.toEqual({
+        total: 100,
+        months: [{ month: '2027-01', amount: 100 }],
+      });
+    });
+
+    it('nunca conta meses ja passados, mesmo com a ultima fatura fechada antiga', async () => {
+      db.creditCardBill.groupBy.mockResolvedValue([
+        { accountId: 'acc-1', _max: { dueDate: new Date('2026-05-03T00:00:00.000Z') } },
+      ]);
+      db.transaction.findMany.mockResolvedValue([
+        installment({ installmentNumber: 1, installmentsTotal: 12, billingDate: new Date('2026-08-01T00:00:00.000Z') }),
+      ]);
+
+      const { months } = await service.getCommitments('user-1');
+
+      expect(months[0].month).toBe('2026-12');
+    });
+
+    it('nao projeta quando o banco nao informa o numero da parcela (ex.: anuidade)', async () => {
+      db.transaction.findMany.mockResolvedValue([
+        installment({ description: 'ANUIDADE DIFERENCIADA', installmentNumber: null, installmentsTotal: 12, billingDate: new Date('2025-11-01T00:00:00.000Z') }),
+      ]);
+
+      await expect(service.getCommitments('user-1')).resolves.toEqual({ total: 0, months: [] });
+    });
+
     it('projeta as parcelas restantes a partir da mais recente', async () => {
       db.transaction.findMany.mockResolvedValue([installment()]);
 

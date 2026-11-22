@@ -143,6 +143,9 @@ function invalidateMoneyQueries(queryClient: ReturnType<typeof useQueryClient>) 
   queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
   queryClient.invalidateQueries({ queryKey: ["transactions"] });
   queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
+  // O aporte entra no "Futuro" da Análise (plano da renda).
+  queryClient.invalidateQueries({ queryKey: ["analytics-overview"] });
+  queryClient.invalidateQueries({ queryKey: ["financial-rule"] });
 }
 
 export function useCreateGoal() {

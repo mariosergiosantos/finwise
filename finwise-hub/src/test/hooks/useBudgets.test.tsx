@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useBudgets, useUpsertBudget, useDeleteBudget, useBudgetSpending } from "@/hooks/useBudgets";
@@ -90,6 +91,33 @@ describe("useDeleteBudget", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(vi.mocked(api.delete)).toHaveBeenCalledWith("/budgets/b1");
+  });
+});
+
+describe("orçamentos invalidam o que depende deles (PLAN-04)", () => {
+  const expected = ["budgets", "dashboard", "budget-variance", "budget-spending", "analytics-overview"];
+  const keysOf = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map(([f]) => (f as { queryKey: unknown[] }).queryKey[0]);
+
+  it("salvar atualiza variação, gasto e Análise", async () => {
+    vi.mocked(api.post).mockResolvedValue({});
+    const { result } = renderHook(() => ({ upsert: useUpsertBudget(), qc: useQueryClient() }), { wrapper: createWrapper() });
+    const spy = vi.spyOn(result.current.qc, "invalidateQueries");
+
+    result.current.upsert.mutate({ categoryId: "c1", monthlyLimit: 100 } as never);
+    await waitFor(() => expect(result.current.upsert.isSuccess).toBe(true));
+
+    expect(keysOf(spy)).toEqual(expect.arrayContaining(expected));
+  });
+
+  it("excluir atualiza variação, gasto e Análise", async () => {
+    vi.mocked(api.delete).mockResolvedValue({});
+    const { result } = renderHook(() => ({ del: useDeleteBudget(), qc: useQueryClient() }), { wrapper: createWrapper() });
+    const spy = vi.spyOn(result.current.qc, "invalidateQueries");
+
+    result.current.del.mutate("b1");
+    await waitFor(() => expect(result.current.del.isSuccess).toBe(true));
+
+    expect(keysOf(spy)).toEqual(expect.arrayContaining(expected));
   });
 });
 

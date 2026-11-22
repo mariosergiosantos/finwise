@@ -312,6 +312,15 @@ describe("useUpdateTransaction e useDeleteTransaction atualizam as sugestões de
     expect(keys()).toContain("transfer-suggestions");
   });
 
+  it("delete invalida as metas, porque excluir a ponta de um aporte desfaz o aporte (PLAN-04)", async () => {
+    vi.mocked(api.delete).mockResolvedValue({});
+    const { wrapper, keys } = await clientWithSpy();
+    const { result } = renderHook(() => useDeleteTransaction(), { wrapper });
+    result.current.mutate("1");
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(keys()).toEqual(expect.arrayContaining(["goals", "goals-summary"]));
+  });
+
   it("importar em lote invalida transfer-suggestions e os saldos das contas (o servidor roda a detecção)", async () => {
     vi.mocked(api.post).mockResolvedValue({ count: 1 });
     const { wrapper, keys } = await clientWithSpy();

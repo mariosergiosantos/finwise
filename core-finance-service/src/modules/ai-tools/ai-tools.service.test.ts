@@ -81,6 +81,18 @@ describe('searchTransactions', () => {
     { type: 'income', _sum: { amount: null }, _count: { _all: 1 } },
   ];
 
+  it('escapa % e _ do texto da busca (nao viram curinga do LIKE)', async () => {
+    db.transaction.findMany.mockResolvedValue([]);
+    db.transaction.groupBy.mockResolvedValue([]);
+
+    await service.searchTransactions(self, searchArgs({ text: '100%_a' }));
+
+    const { where } = db.transaction.findMany.mock.calls[0][0];
+    expect(where.AND).toEqual(
+      expect.arrayContaining([{ description: { contains: '100\\%\\_a', mode: 'insensitive' } }]),
+    );
+  });
+
   it('filtra pelo escopo, devolve totais do filtro completo e sanitiza descrições', async () => {
     db.transaction.findMany.mockResolvedValue([
       {

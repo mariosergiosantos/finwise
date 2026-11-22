@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { assertAccountsOwnedBy, assertInstitutionOwnedBy } from '../../lib/account-ownership';
 import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
+import { escapeLikePattern } from '../../lib/like-pattern';
 import { prisma } from '../../lib/prisma';
 import { todayInBrazil } from '../../lib/recurrence';
 import {
@@ -103,8 +104,8 @@ export class InvestmentService {
     if (type) where.type = type;
     if (status) where.status = status;
     else if (!includeRedeemed) where.status = { not: 'redeemed' };
-    if (search) where.name = { contains: search, mode: 'insensitive' };
-    if (institution) where.institution = { contains: institution, mode: 'insensitive' };
+    if (search) where.name = { contains: escapeLikePattern(search), mode: 'insensitive' };
+    if (institution) where.institution = { contains: escapeLikePattern(institution), mode: 'insensitive' };
 
     const [data, total] = await Promise.all([
       prisma.investment.findMany({
@@ -218,8 +219,8 @@ export class InvestmentService {
     const { type, search, institution } = filters;
     const where: Record<string, unknown> = { ...ownedScopeWhere(asScope(userIdOrScope)), status: 'active' };
     if (type) where.type = type;
-    if (search) where.name = { contains: search, mode: 'insensitive' };
-    if (institution) where.institution = { contains: institution, mode: 'insensitive' };
+    if (search) where.name = { contains: escapeLikePattern(search), mode: 'insensitive' };
+    if (institution) where.institution = { contains: escapeLikePattern(institution), mode: 'insensitive' };
 
     const investments = (await prisma.investment.findMany({
       where,

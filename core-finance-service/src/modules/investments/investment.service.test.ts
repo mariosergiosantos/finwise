@@ -64,6 +64,15 @@ describe('InvestmentService', () => {
       });
     });
 
+    it('escapa % e _ em nome e instituicao (nao viram curinga do LIKE)', async () => {
+      await service.list('user-1', { ...base, search: '100%', institution: 'a_b' });
+
+      expect(lastWhere()).toMatchObject({
+        name: { contains: '100\\%', mode: 'insensitive' },
+        institution: { contains: 'a\\_b', mode: 'insensitive' },
+      });
+    });
+
     it('combina tipo de alocacao com os demais filtros', async () => {
       await service.list('user-1', { ...base, type: 'crypto', includeRedeemed: true });
 
@@ -372,6 +381,17 @@ describe('InvestmentService', () => {
     expect(result.byType.crypto).toEqual({ invested: 100, current: 0 });
     expect(result.byInstitution.XP).toEqual({ invested: 150, current: 60 });
     expect(result.byAccount['acc-1']).toEqual({ invested: 150, current: 60 });
+  });
+
+  it('resumo escapa % e _ em nome e instituicao', async () => {
+    prismaMock.investment.findMany.mockResolvedValue([]);
+
+    await service.summary('user-1', { search: '100%', institution: 'a_b' });
+
+    expect(prismaMock.investment.findMany.mock.calls[0][0].where).toMatchObject({
+      name: { contains: '100\\%', mode: 'insensitive' },
+      institution: { contains: 'a\\_b', mode: 'insensitive' },
+    });
   });
 
   it('restringe o resumo por nome, instituição e tipo, sempre só dos ativos', async () => {

@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
 import { ownedScopeWhere, scopeUserIds, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
+import { escapeLikePattern } from '../../lib/like-pattern';
 import { sanitizeForAi } from '../../lib/merchant-key';
 import { prisma } from '../../lib/prisma';
 import { accountService, type AccountService } from '../accounts/account.service';
@@ -174,7 +175,7 @@ export class AiToolsService {
       and.push({ OR: [{ categoryId: { in: filters.categoryIds } }, { subCategoryId: { in: filters.categoryIds } }] });
     }
     if (filters.accountIds) and.push({ accountId: { in: filters.accountIds } });
-    if (args.text) and.push({ description: { contains: args.text, mode: 'insensitive' } });
+    if (args.text) and.push({ description: { contains: escapeLikePattern(args.text), mode: 'insensitive' } });
     if (args.minAmount !== undefined || args.maxAmount !== undefined) {
       and.push({
         amount: {

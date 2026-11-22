@@ -632,12 +632,12 @@ export default function Transactions() {
             <Stat
               label="Saldo do período"
               value={formatCurrency(summary.balance)}
-              tone={summary.balance < 0 ? 'negative' : 'default'}
+              tone={summary.balance > 0 ? 'positive' : summary.balance < 0 ? 'negative' : 'default'}
               loading={loading}
             />
           )}
-          <Stat label="Total Recebido" value={formatCurrency(summary.totalIncome)} loading={loading} />
-          <Stat label="Total Gasto" value={formatCurrency(summary.totalExpenses)} loading={loading} />
+          <Stat label="Total Recebido" value={formatCurrency(summary.totalIncome)} tone="positive" loading={loading} />
+          <Stat label="Total Gasto" value={formatCurrency(summary.totalExpenses)} tone="negative" loading={loading} />
         </StatRow>
 
         {/* Temporário: o banco nem sempre manda todas as linhas da fatura (ex.: parcelas de compras antigas). */}
@@ -799,7 +799,7 @@ export default function Transactions() {
                           </td>
                           <td className="px-4 py-3 text-sm text-muted-foreground">{accountOptionLabel({ name: tx.account, type: tx.accountType }) || '-'}</td>
                           <td className="num whitespace-nowrap px-4 py-3 text-right">
-                            <span className={`text-sm font-medium ${tx.type === 'income' && !tx.isTransfer ? 'text-positive' : 'text-foreground'}`}>
+                            <span className={`text-sm font-medium ${tx.isTransfer ? 'text-foreground' : tx.type === 'income' ? 'text-positive' : 'text-negative'}`}>
                               {tx.type === 'income' ? '+' : '−'}{formatCurrency(tx.amount)}
                             </span>
                           </td>

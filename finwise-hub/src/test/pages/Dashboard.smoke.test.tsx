@@ -223,6 +223,37 @@ describe("Dashboard page — smoke tests", () => {
     expect(screen.getByText(/\+700% em relação a/)).toBeInTheDocument(); // resultado
   });
 
+  describe("cores do fluxo de caixa", () => {
+    // O rótulo da métrica é um <p> seguido do valor; a legenda do gráfico usa o mesmo texto em outra tag.
+    const valueOf = (label: string) =>
+      screen.getAllByText(label).find(el => el.tagName === "P")!.nextElementSibling as HTMLElement;
+
+    it("resultado positivo fica verde; entradas sempre verdes e saídas sempre vermelhas", () => {
+      render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+      expect(valueOf("Resultado do mês").className).toContain("text-positive");
+      expect(valueOf("Entradas").className).toContain("text-positive");
+      expect(valueOf("Saídas").className).toContain("text-negative");
+    });
+
+    it("resultado negativo fica vermelho", () => {
+      vi.mocked(useDashboardData).mockReturnValue(q({ ...mockDashboard, income: 1000, expenses: 3000, balance: -2000 }));
+      render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+      expect(valueOf("Resultado do mês").className).toContain("text-negative");
+    });
+
+    it("resultado zero fica na cor padrão", () => {
+      vi.mocked(useDashboardData).mockReturnValue(q({ ...mockDashboard, income: 0, expenses: 0, balance: 0 }));
+      render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+      const className = valueOf("Resultado do mês").className;
+      expect(className).toContain("text-foreground");
+      expect(className).not.toContain("text-positive");
+      expect(className).not.toContain("text-negative");
+    });
+  });
+
   it("sem dados do mês anterior, não mostra comparação", () => {
     vi.mocked(useDashboardData).mockReturnValue(q({ ...mockDashboard, previous: null }));
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
@@ -286,6 +317,47 @@ describe("Dashboard page — smoke tests", () => {
     expect(screen.getByText("Dívidas").closest("div")).toHaveTextContent(/3\.000,00/);
     // o cartão não conta como conta cadastrada
     expect(screen.getByText("1 conta(s) cadastrada(s)")).toBeInTheDocument();
+  });
+
+  it("investimentos ficam verdes, dívidas e cartões vermelhos, metas e conta na cor padrão", () => {
+    vi.mocked(useAccountsSummary).mockReturnValue(withCards());
+    vi.mocked(useInvestmentsSummary).mockReturnValue(q({ totalInvested: 9000, totalCurrentValue: 10000, totalReturns: 1000, returnPercentage: 11.1, byType: {}, byInstitution: {}, count: 1 }));
+    vi.mocked(useFinancingsSummary).mockReturnValue(q({ totalDebt: 3000, totalMonthlyPayment: 500, totalPaid: 0, totalInstallmentsRemaining: 6 }));
+
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    const valueOf = (label: string) => screen.getByText(label).nextElementSibling as HTMLElement;
+    expect(valueOf("Investimentos").className).toContain("text-positive");
+    expect(valueOf("Dívidas").className).toContain("text-negative");
+    expect(valueOf("Cartões de crédito").className).toContain("text-negative");
+    expect(valueOf("Metas").className).toContain("text-foreground");
+    expect(valueOf("Em conta").className).toContain("text-foreground");
+  });
+
+  it("patrimônio líquido positivo fica verde, negativo vermelho e zero na cor padrão", () => {
+    const nw = () => screen.getByText("Patrimônio líquido").nextElementSibling as HTMLElement;
+    const setWealth = (cash: number, invested: number, debt: number) => {
+      vi.mocked(useAccountsSummary).mockReturnValue(q({ totalBalance: cash, accounts: [] }));
+      vi.mocked(useInvestmentsSummary).mockReturnValue(q({ totalInvested: invested, totalCurrentValue: invested, totalReturns: 0, returnPercentage: 0, byType: {}, byInstitution: {}, count: 0 }));
+      vi.mocked(useFinancingsSummary).mockReturnValue(q({ totalDebt: debt, totalMonthlyPayment: 0, totalPaid: 0, totalInstallmentsRemaining: 0 }));
+    };
+
+    setWealth(1200, 10000, 3000);
+    const first = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(nw().className).toContain("text-positive");
+    first.unmount();
+
+    setWealth(100, 0, 3000);
+    const second = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(nw().className).toContain("text-negative");
+    second.unmount();
+
+    setWealth(3000, 0, 3000);
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    const zero = nw().className;
+    expect(zero).toContain("text-foreground");
+    expect(zero).not.toContain("text-positive");
+    expect(zero).not.toContain("text-negative");
   });
 
   it("mostra o total em aberto nos cartões com a soma das faturas em aberto", () => {
@@ -515,6 +587,18 @@ describe("Dashboard page — últimas transações", () => {
     expect(items[0]).toHaveTextContent("18/11/2026");
     expect(items[0]).toHaveTextContent(/12,50/);
     expect(items[1]).toHaveTextContent("Salário");
+  });
+
+  it("despesa recente fica vermelha e receita recente fica verde", () => {
+    mockLatest(q({
+      data: [tx("t1", "Padaria", 12.5, "expense", "2026-11-18T00:00:00.000Z"), tx("t2", "Salário", 5000, "income", "2026-11-05T00:00:00.000Z", "Receitas")],
+      meta: { page: 1, limit: 5, total: 2 },
+    }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+
+    const items = within(latest()).getAllByRole("listitem");
+    expect(within(items[0]).getByText(/^−/).className).toContain("text-negative");
+    expect(within(items[1]).getByText(/^\+/).className).toContain("text-positive");
   });
 
   it("pede só as 5 mais recentes do mês escolhido", () => {

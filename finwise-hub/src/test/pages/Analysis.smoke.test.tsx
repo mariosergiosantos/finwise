@@ -106,6 +106,16 @@ describe("Analysis page", () => {
     expect(within(screen.getByTestId("bucket-future")).getByText("Faltam R$ 400,00")).toBeInTheDocument();
   });
 
+  it("cores: o que sobra é verde, o que estoura ou falta é vermelho e o total de gastos é vermelho", () => {
+    renderPage();
+
+    expect(screen.getByText("Sobram R$ 1.300,00").className).toContain("text-positive");
+    expect(screen.getByText("R$ 400,00 acima do plano").className).toContain("text-negative");
+    expect(screen.getByText("Faltam R$ 400,00").className).toContain("text-negative");
+    const spent = screen.getByText("Total de gastos no mês").nextElementSibling as HTMLElement;
+    expect(spent.className).toContain("text-negative");
+  });
+
   it("bloco 1: Futuro atingido mostra a meta da fatia cumprida", () => {
     vi.mocked(useAnalyticsOverview).mockReturnValue(q({
       ...mockOverview,

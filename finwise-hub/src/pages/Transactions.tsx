@@ -78,7 +78,7 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     account: tx.account ?? '',
     accountType: tx.accountType,
     accountId: tx.accountId ?? undefined,
-    status: tx.status === 'review' ? 'review' : tx.status,
+    status: (tx.status === 'review' ? 'review' : tx.status) as DisplayTransaction['status'],
     connected: tx.source === 'open_finance',
     excludedFromTotals: tx.excludedFromTotals ?? false,
     exclusionReason: tx.exclusionReason ?? null,

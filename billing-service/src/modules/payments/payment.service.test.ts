@@ -105,7 +105,24 @@ describe('PaymentService', () => {
         (prisma.checkoutSession.create as jest.Mock).mockResolvedValue({});
       });
 
-      it.each([SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE])(
+      it('PAST_DUE (cobranca recusada) tem mensagem propria: regularize a forma de pagamento, nao "mude de plano"', async () => {
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+          status: SubscriptionStatus.PAST_DUE, providerSubscriptionId: 'sub_old', cancelAtPeriodEnd: false,
+        });
+
+        const result = await service.createCheckout('user-1', PlanType.FAMILY);
+
+        expect(result).toEqual({
+          success: false,
+          statusCode: 409,
+          reason: expect.stringContaining('forma de pagamento'),
+        });
+        expect((result as { reason: string }).reason).not.toContain('mudança de plano');
+        expect(fakeProvider.createCheckoutSession).not.toHaveBeenCalled();
+        expect(prisma.checkoutSession.create).not.toHaveBeenCalled();
+      });
+
+      it.each([SubscriptionStatus.ACTIVE])(
         'answers 409 and creates no session when the user already pays (%s)',
         async (status) => {
           (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({

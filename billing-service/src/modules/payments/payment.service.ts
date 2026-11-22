@@ -104,6 +104,15 @@ export class PaymentService {
       select: { status: true, providerSubscriptionId: true, cancelAtPeriodEnd: true },
     });
     if (isRenewingPaidSubscription(currentSubscription)) {
+      if (currentSubscription.status === SubscriptionStatus.PAST_DUE) {
+        // Cobranca recusada: trocar de plano nao resolve; a pessoa precisa regularizar o pagamento.
+        // O bloqueio fica (uma segunda assinatura cobraria em dobro).
+        return {
+          success: false,
+          statusCode: 409,
+          reason: 'A cobrança da sua assinatura foi recusada. Atualize a forma de pagamento e regularize a cobrança em Configurações > Plano antes de assinar de novo.',
+        };
+      }
       return {
         success: false,
         statusCode: 409,

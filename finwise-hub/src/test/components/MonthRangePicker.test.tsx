@@ -97,6 +97,27 @@ describe("MonthRangePicker", () => {
     expect(onApply).toHaveBeenCalledWith({ month: 12, year: 2025 }, { month: 11, year: 2026 });
   });
 
+  it("com maxPeriod, oferece os meses e anos futuros até o limite", async () => {
+    const onApply = vi.fn();
+    render(<MonthRangePicker start={{ month: 11, year: 2026 }} onApply={onApply} maxPeriod={{ month: 3, year: 2027 }} />);
+    await open();
+
+    await userEvent.click(screen.getByRole("combobox", { name: /Ano final/ }));
+    expect(await screen.findByRole("option", { name: "2027" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    await pick(/Ano final/, "2027");
+    // Dezembro de 2027 passa do limite: o mês recua para março, o último permitido.
+    expect(screen.getByRole("combobox", { name: /Mês final/ })).toHaveTextContent("Março");
+    await userEvent.click(screen.getByRole("combobox", { name: /Mês final/ }));
+    expect(await screen.findByRole("option", { name: "Março" })).not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("option", { name: "Abril" })).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+    expect(onApply).toHaveBeenCalledWith({ month: 11, year: 2026 }, { month: 3, year: 2027 });
+  });
+
   it("reabre com o período vigente, descartando o que ficou pela metade", async () => {
     render(<MonthRangePicker start={{ month: 1, year: 2026 }} end={{ month: 3, year: 2026 }} onApply={vi.fn()} />);
     await open();

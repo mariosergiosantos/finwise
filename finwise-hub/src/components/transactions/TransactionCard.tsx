@@ -6,7 +6,7 @@ import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { useDataScope } from "@/hooks/useDataScope";
 import { accountOptionLabel } from "@/hooks/useAccounts";
 import { TransactionRowActions } from "./TransactionRowActions";
-import type { DisplayTransaction } from "./display-transaction";
+import { statusBadgeLabel, statusBadgeTitle, type DisplayTransaction } from "./display-transaction";
 
 interface TransactionCardProps {
   tx: DisplayTransaction;
@@ -55,8 +55,8 @@ export function TransactionCard({ tx, onOpen, onConfirm, onDelete }: Transaction
           {tx.exclusionReason && tx.excludedFromTotals && <Badge variant="neutral" title="Fora dos totais">{EXCLUSION_REASON_LABEL[tx.exclusionReason]}</Badge>}
           {tx.installment && <Badge variant="neutral" aria-label={`Parcela ${tx.installment}`}>{tx.installment}</Badge>}
           {tx.status !== "confirmed" && (
-            <Badge variant={tx.status === "pending" ? "neutral" : "warning"}>
-              {tx.status === "pending" ? "Pendente" : "Em revisão"}
+            <Badge variant={tx.status === "pending" ? "neutral" : "warning"} title={statusBadgeTitle(tx)}>
+              {statusBadgeLabel(tx)}
             </Badge>
           )}
           {tx.needsReview && <Badge variant="warning">Sugestão da IA</Badge>}

@@ -9,7 +9,8 @@ import {
   periodLabel,
   previousPeriod,
   yearOptions, isEarliestPeriod, shiftYear, FIRST_SELECTABLE_YEAR,
-  isBeforePeriod, shortPeriodLabel, periodRangeLabel } from "@/lib/period";
+  isBeforePeriod, shortPeriodLabel, periodRangeLabel,
+  lastSelectablePeriod, MAX_FUTURE_MONTHS } from "@/lib/period";
 
 describe("currentPeriod", () => {
   it("devolve o mês (1-12) e o ano da data", () => {
@@ -98,6 +99,28 @@ describe("yearOptions", () => {
 
   it("com relógio anterior ao lançamento, ainda oferece o ano corrente", () => {
     expect(yearOptions(new Date(2023, 5, 1))).toEqual([2023]);
+  });
+
+  it("com um último período futuro, oferece também os anos até ele", () => {
+    const now = new Date(2026, 10, 14);
+    expect(yearOptions(now, { month: 11, year: 2028 })).toEqual([2028, 2027, 2026, 2025, 2024]);
+  });
+
+  it("um último período antes do ano atual não corta o ano corrente", () => {
+    expect(yearOptions(new Date(2026, 10, 14), { month: 3, year: 2025 })).toEqual([2026, 2025, 2024]);
+  });
+});
+
+describe("lastSelectablePeriod", () => {
+  it("é o mês atual mais MAX_FUTURE_MONTHS meses, virando o ano", () => {
+    expect(MAX_FUTURE_MONTHS).toBe(24);
+    expect(lastSelectablePeriod(new Date(2026, 10, 14))).toEqual({ month: 11, year: 2028 });
+    expect(lastSelectablePeriod(new Date(2026, 0, 31))).toEqual({ month: 1, year: 2028 });
+  });
+
+  it("sem data usa hoje", () => {
+    const now = currentPeriod();
+    expect(lastSelectablePeriod()).toEqual({ month: now.month, year: now.year + 2 });
   });
 });
 

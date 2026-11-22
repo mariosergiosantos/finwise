@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import {
   currentPeriod,
   FIRST_SELECTABLE_YEAR,
-  isCurrentOrFuture,
+  isBeforePeriod,
   isEarliestPeriod,
   isSamePeriod,
   nextPeriod,
@@ -18,17 +18,21 @@ interface MonthNavigatorProps {
   onChange: (period: MonthPeriod) => void;
   /** Anda de ano em ano ("Ano de 2026"), para as telas que também mostram o ano inteiro. */
   yearMode?: boolean;
+  /** Último mês que dá para escolher; sem ele, o mês atual (só Transações olha o futuro). */
+  maxPeriod?: MonthPeriod;
 }
 
 /**
- * Escolha do mês do painel: anterior, próximo (não passa do mês atual) e um atalho de volta ao
- * mês atual. Sem isto o painel só mostrava o mês corrente e não dava para ver como foi o anterior.
+ * Escolha do mês do painel: anterior, próximo (não passa de `maxPeriod`, por padrão o mês atual) e
+ * um atalho de volta ao mês atual. Sem isto o painel só mostrava o mês corrente e não dava para ver
+ * como foi o anterior.
  */
-export function MonthNavigator({ period, onChange, yearMode = false }: MonthNavigatorProps) {
+export function MonthNavigator({ period, onChange, yearMode = false, maxPeriod }: MonthNavigatorProps) {
   const current = currentPeriod();
-  // Nunca antes do primeiro mês do produto nem depois do mês (ou ano) atual.
+  const latest = maxPeriod ?? current;
+  // Nunca antes do primeiro mês do produto nem depois do último mês (ou ano) permitido.
   const atEarliest = yearMode ? period.year <= FIRST_SELECTABLE_YEAR : isEarliestPeriod(period);
-  const atLatest = yearMode ? period.year >= current.year : isCurrentOrFuture(period);
+  const atLatest = yearMode ? period.year >= latest.year : !isBeforePeriod(period, latest);
   const unit = yearMode ? "ano" : "mês";
 
   return (

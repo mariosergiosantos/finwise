@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { ApiError } from "@/lib/api";
-import { currentPeriod, previousPeriod } from "@/lib/period";
+import { currentPeriod, nextPeriod, previousPeriod } from "@/lib/period";
 import { PeriodProvider, usePeriod } from "@/hooks/usePeriod";
 import { useAuth } from "@/hooks/useAuth";
 import { useDataScope } from "@/hooks/useDataScope";
@@ -844,6 +844,116 @@ describe("Transactions page — seletor de período padrão", () => {
     await userEvent.click(screen.getByRole("button", { name: "Por mês" }));
 
     expect(lastArg(0)).toBe(String(currentPeriod().month));
+  });
+});
+
+describe("Transactions page — meses futuros (parcelas do cartão a vencer)", () => {
+  const lastArg = (index: number) => lastOf(vi.mocked(useTransactions).mock.calls)?.[index];
+  const pad = (month: number) => String(month).padStart(2, "0");
+  const next = nextPeriod(currentPeriod());
+  const nextParam = `${next.year}-${pad(next.month)}`;
+
+  function Probe() {
+    const location = useLocation();
+    return <output data-testid="url">{location.search}</output>;
+  }
+  function SharedPeriod() {
+    const { period } = usePeriod();
+    return <output data-testid="shared">{`${period.year}-${pad(period.month)}`}</output>;
+  }
+  const renderAt = (url: string) =>
+    render(
+      <PeriodProvider>
+        <MemoryRouter initialEntries={[url]}>
+          <Probe />
+          <SharedPeriod />
+          <Transactions />
+        </MemoryRouter>
+      </PeriodProvider>,
+    );
+
+  it("deixa avançar para o mês seguinte, refaz a lista com ele e guarda o mês na URL", async () => {
+    renderAt("/transactions");
+
+    const forward = screen.getByRole("button", { name: "Próximo mês" });
+    expect(forward).toBeEnabled();
+    await userEvent.click(forward);
+
+    expect(lastArg(0)).toBe(String(next.month));
+    expect(lastArg(1)).toBe(String(next.year));
+    expect(screen.getByTestId("url")).toHaveTextContent(`mes=${nextParam}`);
+    expect(screen.getByRole("button", { name: "Mês atual" })).toBeInTheDocument();
+  });
+
+  it("o mês futuro não vira o período das outras telas (que não navegam até lá)", async () => {
+    renderAt("/transactions");
+    const current = currentPeriod();
+
+    await userEvent.click(screen.getByRole("button", { name: "Próximo mês" }));
+
+    expect(screen.getByTestId("shared")).toHaveTextContent(`${current.year}-${pad(current.month)}`);
+  });
+
+  it("abre direto num mês futuro vindo da URL sem mexer no período compartilhado", () => {
+    renderAt(`/transactions?mes=${nextParam}`);
+    const current = currentPeriod();
+
+    expect(lastArg(0)).toBe(String(next.month));
+    expect(lastArg(1)).toBe(String(next.year));
+    expect(screen.getByTestId("shared")).toHaveTextContent(`${current.year}-${pad(current.month)}`);
+  });
+
+  it("'Mês atual' volta do futuro e limpa o mês da URL", async () => {
+    renderAt(`/transactions?mes=${nextParam}`);
+
+    await userEvent.click(screen.getByRole("button", { name: "Mês atual" }));
+
+    expect(lastArg(0)).toBe(String(currentPeriod().month));
+    expect(screen.getByTestId("url")).not.toHaveTextContent("mes=");
+  });
+
+  it("um mês além do limite na URL é ignorado e a lista abre no mês atual", () => {
+    renderAt(`/transactions?mes=${currentPeriod().year + 5}-01`);
+
+    expect(lastArg(0)).toBe(String(currentPeriod().month));
+    expect(lastArg(1)).toBe(String(currentPeriod().year));
+  });
+
+  it("no período 'De/Até' aceita meses futuros", async () => {
+    renderAt("/transactions");
+
+    await userEvent.click(screen.getByRole("button", { name: /^Período$/ }));
+    await userEvent.click(screen.getByRole("combobox", { name: /Ano final/ }));
+
+    // O seletor oferece o ano seguinte (e o seguinte a ele, até 24 meses à frente).
+    expect(await screen.findByRole("option", { name: String(currentPeriod().year + 1) })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: String(currentPeriod().year + 2) })).toBeInTheDocument();
+  });
+
+  describe("selo da linha ainda não cobrada", () => {
+    const futureDate = `${nextParam}-15`;
+    const forecastRow = {
+      ...mockTransactions[0], id: "f1", description: "SAMSUNG NO ITAU 3/21", source: "open_finance" as const,
+      status: "pending" as const, transactionDate: futureDate, installmentNumber: 3, installmentsTotal: 21,
+    };
+    const pastPending = { ...forecastRow, id: "p1", description: "Compra pendente", transactionDate: "2024-03-10" };
+
+    it("pendente com data futura aparece como 'Prevista', e a pendente de hoje para trás segue 'Pendente'", () => {
+      vi.mocked(useTransactions).mockReturnValue(q({ data: [forecastRow, pastPending], meta: { page: 1, limit: 20, total: 2 } }));
+      renderAt(`/transactions?mes=${nextParam}`);
+
+      expect(screen.getByText("Prevista")).toHaveAttribute("title", expect.stringContaining("Ainda não cobrada"));
+      expect(screen.getByText("Pendente")).toBeInTheDocument();
+    });
+
+    it("no celular o cartão também mostra 'Prevista'", () => {
+      vi.mocked(useIsMobile).mockReturnValue(true);
+      vi.mocked(useTransactions).mockReturnValue(q({ data: [forecastRow], meta: { page: 1, limit: 20, total: 1 } }));
+      renderAt(`/transactions?mes=${nextParam}`);
+
+      expect(screen.getByText("Prevista")).toBeInTheDocument();
+      vi.mocked(useIsMobile).mockReturnValue(false);
+    });
   });
 });
 

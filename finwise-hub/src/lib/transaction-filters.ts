@@ -1,4 +1,4 @@
-import { currentPeriod, FIRST_SELECTABLE_YEAR, isBeforePeriod, isSamePeriod, type MonthPeriod } from "@/lib/period";
+import { currentPeriod, FIRST_SELECTABLE_YEAR, isBeforePeriod, isSamePeriod, lastSelectablePeriod, type MonthPeriod } from "@/lib/period";
 
 /**
  * Os filtros de Transações que vivem na URL (`/transactions?categoria=…&mes=2026-10`). Assim um
@@ -97,9 +97,9 @@ export interface ParsedTransactionUrl {
 const TYPE_FROM_URL: Record<string, TransactionTypeFilter> = { receita: "income", despesa: "expense" };
 const TYPE_TO_URL: Record<Exclude<TransactionTypeFilter, "all">, string> = { income: "receita", expense: "despesa" };
 
-/** Um ano que o seletor oferece: do primeiro ano do produto até o atual. */
+/** Um ano que o seletor oferece: do primeiro ano do produto até o do último mês permitido (parcelas futuras). */
 function validYear(year: number, now: Date): boolean {
-  return Number.isInteger(year) && year >= FIRST_SELECTABLE_YEAR && year <= now.getFullYear();
+  return Number.isInteger(year) && year >= FIRST_SELECTABLE_YEAR && year <= lastSelectablePeriod(now).year;
 }
 
 export function parseTransactionFilters(params: URLSearchParams, now: Date = new Date()): ParsedTransactionUrl {
@@ -128,15 +128,14 @@ export function parseTransactionFilters(params: URLSearchParams, now: Date = new
   return { ...none, month: start.month, year: start.year, ...range };
 }
 
-/** `AAAA-MM` de um mês que o seletor oferece (não passa do mês atual); senão, nada. */
+/** `AAAA-MM` de um mês que o seletor oferece (não passa de `lastSelectablePeriod`); senão, nada. */
 function parseMonthParam(value: string | null, now: Date): MonthPeriod | undefined {
   const match = /^(\d{4})-(\d{2})$/.exec(value ?? "");
   if (!match) return undefined;
   const year = Number(match[1]);
   const month = Number(match[2]);
-  const current = currentPeriod(now);
-  const inFuture = year * 12 + month > current.year * 12 + current.month;
-  if (month < 1 || month > 12 || !validYear(year, now) || inFuture) return undefined;
+  const beyondLimit = isBeforePeriod(lastSelectablePeriod(now), { month, year });
+  if (month < 1 || month > 12 || !validYear(year, now) || beyondLimit) return undefined;
   return { month, year };
 }
 

@@ -84,12 +84,25 @@ export function compareWithPrevious(current: number, previous: number, previousM
 export const FIRST_SELECTABLE_YEAR = 2024;
 
 /**
- * Anos do seletor: do primeiro ano do produto até o atual, do mais recente para o mais antigo.
- * Antes a lista era fixa em 2024–2026, e em janeiro de 2027 ninguém conseguiria escolher o ano
- * corrente.
+ * Quantos meses à frente a tela de Transações deixa olhar: as parcelas do cartão que o banco já
+ * informa (a Pluggy manda até o fim do parcelamento, que passa de um ano em compras longas).
  */
-export function yearOptions(now: Date = new Date()): number[] {
+export const MAX_FUTURE_MONTHS = 24;
+
+/** O último mês que a tela de Transações oferece: o atual mais `MAX_FUTURE_MONTHS`. */
+export function lastSelectablePeriod(now: Date = new Date()): MonthPeriod {
+  const total = now.getFullYear() * 12 + now.getMonth() + MAX_FUTURE_MONTHS;
+  return { month: (total % 12) + 1, year: Math.floor(total / 12) };
+}
+
+/**
+ * Anos do seletor: do primeiro ano do produto até o atual (ou até `last`, quando a tela deixa olhar o
+ * futuro), do mais recente para o mais antigo. Antes a lista era fixa em 2024–2026, e em janeiro de
+ * 2027 ninguém conseguiria escolher o ano corrente.
+ */
+export function yearOptions(now: Date = new Date(), last?: MonthPeriod): number[] {
   const current = now.getFullYear();
+  const top = Math.max(current, last?.year ?? current);
   const first = Math.min(FIRST_SELECTABLE_YEAR, current);
-  return Array.from({ length: current - first + 1 }, (_, index) => current - index);
+  return Array.from({ length: top - first + 1 }, (_, index) => top - index);
 }

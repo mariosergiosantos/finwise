@@ -601,9 +601,11 @@ export class GoalService {
     const targetAmount = Number(goal.targetAmount);
     const percentage = targetAmount > 0 ? Math.round((currentAmount / targetAmount) * 10000) / 100 : 0;
     const remainingAmount = targetAmount - currentAmount;
-    const now = new Date();
-    const daysRemaining = goal.targetDate ? Math.ceil((goal.targetDate.getTime() - now.getTime()) / 86_400_000) : null;
-    const isOverdue = goal.status === 'active' && !!goal.targetDate && goal.targetDate.getTime() < now.getTime();
+    // Prazo e dia civil (`@db.Date`, meia-noite UTC): compara com o dia de hoje em Brasilia, nao com o
+    // instante atual, senao a meta "vence" as 21h da vespera e conta dia fracionado (PLAN-03).
+    const today = todayInBrazil();
+    const daysRemaining = goal.targetDate ? Math.round((goal.targetDate.getTime() - today.getTime()) / 86_400_000) : null;
+    const isOverdue = goal.status === 'active' && daysRemaining !== null && daysRemaining < 0;
 
     return {
       ...mapGoal(goal),

@@ -256,6 +256,37 @@ describe('GoalService', () => {
       jest.useRealTimers();
     });
 
+    describe('prazo por dia civil de Brasilia (PLAN-03)', () => {
+      afterEach(() => jest.useRealTimers());
+
+      const progressAt = async (instant: string, targetDate: string) => {
+        jest.useFakeTimers().setSystemTime(new Date(instant));
+        (prisma.goal.findMany as jest.Mock).mockResolvedValue([baseGoal({ targetDate: new Date(targetDate), status: 'active' })]);
+        const [result] = await service.list('user-1', undefined, false);
+        return result;
+      };
+
+      it('no proprio dia do prazo nao esta vencida e faltam 0 dias, a qualquer hora (inclusive depois das 21h)', async () => {
+        for (const instant of ['2026-12-31T03:00:00Z', '2026-12-31T15:00:00Z', '2027-01-01T01:30:00Z']) {
+          const result = await progressAt(instant, '2026-12-31');
+          expect(result.isOverdue).toBe(false);
+          expect(result.daysRemaining).toBe(0);
+        }
+      });
+
+      it('na vespera faltam 1 dia, inteiro', async () => {
+        const result = await progressAt('2026-12-30T22:00:00Z', '2026-12-31');
+        expect(result.isOverdue).toBe(false);
+        expect(result.daysRemaining).toBe(1);
+      });
+
+      it('no dia seguinte ao prazo esta vencida ha 1 dia', async () => {
+        const result = await progressAt('2027-01-01T12:00:00Z', '2026-12-31');
+        expect(result.isOverdue).toBe(true);
+        expect(result.daysRemaining).toBe(-1);
+      });
+    });
+
     it('nao marca isOverdue quando meta ja concluida, mesmo com prazo vencido', async () => {
       (prisma.goal.findMany as jest.Mock).mockResolvedValue([
         baseGoal({ targetDate: new Date('2020-01-01'), status: 'completed' }),

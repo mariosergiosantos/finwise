@@ -7,7 +7,7 @@ jest.mock('./redis', () => ({
 }));
 
 import { redis } from './redis';
-import { getPlanFromCache, setPlanInCache, invalidatePlanCache } from './plan-cache';
+import { getPlanFromCache, getLastKnownPlan, setPlanInCache, invalidatePlanCache } from './plan-cache';
 import type { CurrentPlanInfo } from '../modules/auth/current-plan';
 
 const freePlan: CurrentPlanInfo = {
@@ -58,6 +58,34 @@ describe('plan-cache', () => {
         'EX',
         120,
       );
+    });
+  });
+
+  describe('ultimo plano conhecido (AUTH-03)', () => {
+    it('setPlanInCache tambem guarda o ultimo plano conhecido com TTL longo', async () => {
+      (redis.set as jest.Mock).mockResolvedValue('OK');
+
+      await setPlanInCache('user-1', freePlan);
+
+      expect(redis.set).toHaveBeenCalledWith('auth:plan:last:user-1', JSON.stringify(freePlan), 'EX', 86_400);
+    });
+
+    it('getLastKnownPlan devolve null sem entrada e o plano parseado com entrada', async () => {
+      (redis.get as jest.Mock).mockResolvedValueOnce(null);
+      await expect(getLastKnownPlan('user-1')).resolves.toBeNull();
+      expect(redis.get).toHaveBeenCalledWith('auth:plan:last:user-1');
+
+      (redis.get as jest.Mock).mockResolvedValueOnce(JSON.stringify(freePlan));
+      await expect(getLastKnownPlan('user-1')).resolves.toEqual(freePlan);
+    });
+
+    it('invalidar o cache curto preserva o ultimo plano conhecido', async () => {
+      (redis.del as jest.Mock).mockResolvedValue(1);
+
+      await invalidatePlanCache('user-1');
+
+      expect(redis.del).toHaveBeenCalledTimes(1);
+      expect(redis.del).not.toHaveBeenCalledWith('auth:plan:last:user-1');
     });
   });
 

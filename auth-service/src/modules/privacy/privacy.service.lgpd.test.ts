@@ -27,11 +27,13 @@ jest.mock('zlib', () => ({
 
 const mockExportDomain = jest.fn();
 const mockCancel = jest.fn();
+const mockLeaveFamily = jest.fn();
 jest.mock('../../lib/user-data-domains', () => ({
   defaultUserDataDomains: jest.fn(() => []),
   exportDomain: (...args: unknown[]) => mockExportDomain(...args),
   purgeDomain: jest.fn(),
   cancelBillingSubscription: (...args: unknown[]) => mockCancel(...args),
+  leaveBillingFamilyGroup: (...args: unknown[]) => mockLeaveFamily(...args),
 }));
 
 import { prisma } from '../../lib/prisma';
@@ -145,6 +147,31 @@ describe('PrivacyService.deleteMe — cobrança', () => {
     await expect(new PrivacyService(DOMAINS).deleteMe('u1')).rejects.toMatchObject({
       statusCode: 503,
       message: expect.stringContaining('a conta não foi excluída'),
+    });
+
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(revokeUser).not.toHaveBeenCalled();
+  });
+
+  // AUTH-04: a pessoa sai do grupo familiar na exclusao, nao so no purge (30 dias depois).
+  it('tira a pessoa do grupo familiar depois de cancelar a cobrança e ANTES de marcar a conta como excluída', async () => {
+    const order: string[] = [];
+    mockCancel.mockImplementation(async () => { order.push('cancela'); return { cancelled: false }; });
+    mockLeaveFamily.mockImplementation(async () => { order.push('sai-do-grupo'); return {}; });
+    db.$transaction.mockImplementation(async () => { order.push('exclui'); return []; });
+
+    await new PrivacyService(DOMAINS).deleteMe('u1');
+
+    expect(order).toEqual(['cancela', 'sai-do-grupo', 'exclui']);
+    expect(mockLeaveFamily).toHaveBeenCalledWith('u1');
+  });
+
+  it('se o billing não conseguir tirar a pessoa do grupo, a conta NÃO é excluída (503) e dá para tentar de novo', async () => {
+    mockLeaveFamily.mockRejectedValue(new Error('billing-service respondeu 502'));
+
+    await expect(new PrivacyService(DOMAINS).deleteMe('u1')).rejects.toMatchObject({
+      statusCode: 503,
+      message: expect.stringContaining('grupo familiar'),
     });
 
     expect(db.$transaction).not.toHaveBeenCalled();

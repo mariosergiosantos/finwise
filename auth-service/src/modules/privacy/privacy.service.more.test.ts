@@ -17,6 +17,7 @@ jest.mock('../../lib/user-data-domains', () => ({
   exportDomain: jest.fn(),
   purgeDomain: jest.fn(),
   cancelBillingSubscription: jest.fn().mockResolvedValue({ cancelled: false }),
+  leaveBillingFamilyGroup: jest.fn().mockResolvedValue({ leftGroup: false, dissolvedOwnGroup: false }),
 }));
 
 jest.mock('../auth/current-plan', () => ({ getCurrentPlanInfo: jest.fn() }));

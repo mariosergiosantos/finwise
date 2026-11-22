@@ -5,6 +5,7 @@ jest.mock('../../lib/billing-service.client', () => ({ getBillingSnapshot: jest.
 jest.mock('../../lib/plan-cache', () => ({
   getPlanFromCache: (...a: unknown[]) => getPlanFromCache(...a),
   setPlanInCache: (...a: unknown[]) => setPlanInCache(...a),
+  getLastKnownPlan: jest.fn().mockResolvedValue(null),
   invalidatePlanCache: jest.fn(),
 }));
 

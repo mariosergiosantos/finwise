@@ -648,6 +648,46 @@ describe('BillingService', () => {
     });
   });
 
+  it('AUTH-08: resgate simultaneo do mesmo cupom (P2002 na unicidade) vira "ja utilizado", nao 500', async () => {
+    (prisma.$transaction as jest.Mock).mockImplementation(async (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma as typeof prisma));
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      id: 'subscription-1',
+      userId: 'user-1',
+      planId: 'plan-pro',
+      plan: { id: 'plan-pro', price: { valueOf: () => 29.9 } },
+    });
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+      id: 'coupon-1',
+      code: 'SAVE20',
+      isRevoked: false,
+      maxUses: 5,
+      currentUses: 1,
+      restrictedToUserId: null,
+      expiresAt: null,
+      promotionId: 'promotion-1',
+      promotion: {
+        id: 'promotion-1',
+        name: '20% OFF',
+        status: PromotionStatus.ACTIVE,
+        startsAt: new Date(Date.now() - 1_000),
+        expiresAt: null,
+        applicablePlanId: 'plan-pro',
+        maxRedemptions: 10,
+        currentRedemptions: 2,
+        discountType: DiscountType.PERCENTAGE,
+        discountValue: { valueOf: () => 20 },
+      },
+    });
+    (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.couponRedemption.create as jest.Mock).mockRejectedValue({ code: 'P2002' });
+
+    await expect(service.applyCoupon('user-1', 'save20')).resolves.toEqual({
+      success: false,
+      reason: 'Este cupom já foi utilizado por este usuário.',
+      statusCode: 422,
+    });
+  });
+
   it('rejects a coupon already redeemed by the user', async () => {
     (prisma.$transaction as jest.Mock).mockImplementation(async (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma as typeof prisma));
     (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({

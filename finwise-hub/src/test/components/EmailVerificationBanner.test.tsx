@@ -132,6 +132,26 @@ describe("EmailVerificationBanner", () => {
     expect(refreshUser).not.toHaveBeenCalled();
   });
 
+  // AUTH-06: so o 400 quer dizer "codigo errado"; os outros erros nao apagam o que foi digitado.
+  it.each([
+    ["429 (muitas tentativas)", new ApiError("Muitas tentativas", 429, null), /muitas tentativas/i],
+    ["503 (serviço indisponível)", new ApiError("Indisponível", 503, null), /não foi possível confirmar/i],
+    ["falha de rede", new TypeError("Failed to fetch"), /não foi possível confirmar/i],
+  ])("%s não vira 'código inválido' e mantém o que foi digitado", async (_label, error, message) => {
+    asUser(false);
+    routes({ confirm: () => Promise.reject(error) });
+    renderBanner();
+
+    const input = await openDialog();
+    await userEvent.type(input, "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(message)));
+    expect(screen.queryByText(/código inválido ou expirado/i)).not.toBeInTheDocument();
+    expect(input).toHaveValue("123456");
+    expect(refreshUser).not.toHaveBeenCalled();
+  });
+
   it("depois da espera, 'Enviar novo código' pede outro e trava de novo", async () => {
     asUser(false);
     let calls = 0;

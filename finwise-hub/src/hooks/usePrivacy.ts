@@ -52,12 +52,21 @@ export function useUpdateConsents() {
   });
 }
 
+export const EXPORT_POLL_INTERVAL_MS = 4000;
+
+/** Atualiza a lista sozinha enquanto houver pedido na fila ou em processamento (AUTH-07). */
+export function exportRefetchInterval(requests: ExportRequest[] | undefined): number | false {
+  const inProgress = requests?.some((req) => req.status === "pending" || req.status === "processing");
+  return inProgress ? EXPORT_POLL_INTERVAL_MS : false;
+}
+
 export function useExportRequests() {
   const { user } = useAuth();
   return useQuery({
     queryKey: privacyKeys.exportRequests(user?.id),
     queryFn: () => api.get<ExportRequest[]>("/me/export/requests"),
     enabled: !!user,
+    refetchInterval: (query) => exportRefetchInterval(query.state.data),
   });
 }
 
@@ -87,7 +96,7 @@ export function useRequestExport() {
     mutationFn: () => api.post<ExportRequest>("/me/export", {}),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: privacyKeys.exportRequests(user?.id) });
-      toast.success("Solicitação de exportação registrada. Você será notificado quando estiver pronta.");
+      toast.success("Solicitação de exportação registrada. Acompanhe na lista: o download aparece ali quando o arquivo estiver pronto.");
     },
     onError: (error: Error) => {
       toast.error(error.message || "Erro ao solicitar exportação.");

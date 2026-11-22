@@ -4,7 +4,7 @@ import { enforceAiConsent } from '../../lib/ai-consent';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { acquireTurnLock, refundQuota, releaseTurnLock, reserveDailyQuota, type QuotaReservation } from './chat-limits';
-import { ChatBusyError, ChatError, ChatQuotaExceededError, ConversationNotFoundError } from './chat.errors';
+import { ChatBusyError, ChatError, ChatQuotaExceededError, ConversationNotFoundError, wasAiConsumed } from './chat.errors';
 import { chatRepository } from './chat.repository';
 import type { PostMessageBody } from './chat.schema';
 import { chatService } from './chat.service';
@@ -73,8 +73,11 @@ export async function postMessageHandler(request: FastifyRequest<{ Body: PostMes
     const result = await chatService.runTurn({ userId, conversationId, content, scope, features });
     return reply.status(200).send(result);
   } catch (err) {
-    // Pergunta nao atendida por culpa do servico (ou do pedido) nao gasta a cota do usuario.
-    await refundQuota(reservation).catch(() => undefined);
+    // Pergunta nao atendida por culpa do servico (ou do pedido) nao gasta a cota do usuario, mas so
+    // enquanto a IA nao foi chamada: depois de uma resposta da IA o custo ja foi gasto (IA-01).
+    if (!wasAiConsumed(err)) {
+      await refundQuota(reservation).catch(() => undefined);
+    }
 
     if (err instanceof ChatError) {
       return sendChatError(reply, err);

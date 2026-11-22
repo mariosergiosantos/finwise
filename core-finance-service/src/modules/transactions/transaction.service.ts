@@ -24,6 +24,7 @@ import { transferDetectionService } from '../transfer-detection/transfer-detecti
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import { invoiceMonthWhere, monthRangeFilter } from './invoice-month';
 import type { ExportableTransaction } from './transaction-csv';
+import { MAX_DESCRIPTION_LENGTH } from './transaction.schema';
 import type { bulkImportedFileSchema, listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
 
 const ANALYTICS_TRANSACTION_LIMIT = 500;
@@ -708,6 +709,16 @@ export class TransactionService {
     const editable = isConnected
       ? { categoryId: body.categoryId, subCategoryId: body.subCategoryId, excludedFromTotals: body.excludedFromTotals }
       : body;
+
+    // O schema do update nao tem o teto da descricao (lancamento antigo maior que 255 seria barrado em
+    // qualquer edicao); aqui vale para descricao NOVA, e a inalterada passa.
+    if (
+      editable.description !== undefined
+      && editable.description.length > MAX_DESCRIPTION_LENGTH
+      && editable.description !== String(existing.description ?? '').trim()
+    ) {
+      throw Object.assign(new Error('Descricao longa demais (maximo 255 caracteres).'), { statusCode: 400 });
+    }
 
     // Mudar a data para outro mes ocupa a cota do mes de destino: confere como no create (BIL-04).
     if (editable.transactionDate && countsTowardMonthlyQuota(existing)) {

@@ -6,6 +6,7 @@ import { env } from '../../config/env';
 import { revokeOpenFinanceConnections } from '../../lib/core-finance-service.client';
 import { prisma } from '../../lib/prisma';
 import { createServiceLogger } from '../../lib/logger-instance';
+import { clearPlanCache } from '../../lib/plan-cache';
 import { cancelBillingSubscription, defaultUserDataDomains, exportDomain, leaveBillingFamilyGroup, type UserDataDomain } from '../../lib/user-data-domains';
 import { getCurrentPlanInfo } from '../auth/current-plan';
 import { revokeUser } from '../../lib/token-revocation';
@@ -332,7 +333,10 @@ export class PrivacyService {
     // AUTH-04: sai do grupo familiar agora, nao so no purge. Mesma regra: se falhar, a conta
     // nao e excluida (a chamada e idempotente, entao tentar de novo e seguro).
     try {
-      await leaveBillingFamilyGroup(userId);
+      const left = await leaveBillingFamilyGroup(userId);
+      if (left.endpointMissing) {
+        logger.warn({ userId }, 'Billing sem a rota leave-family (versao antiga): exclusao da conta segue sem sair do grupo agora');
+      }
     } catch (error) {
       logger.error({ userId, error: error instanceof Error ? error.message : String(error) }, 'Falha ao sair do grupo familiar ao excluir a conta');
       throw Object.assign(
@@ -358,6 +362,13 @@ export class PrivacyService {
     // Achado 7: revoga o access token em curso (ate 15 min de vida), nao so
     // os refresh tokens. Ver src/lib/token-revocation.ts.
     await revokeUser(userId);
+    // LGPD: o ultimo plano conhecido (auth:plan:last:{userId}, TTL 24h) e dado da pessoa no Redis e
+    // sai agora, nao so quando expirar. Melhor esforco: o TTL cobre uma falha do Redis aqui.
+    try {
+      await clearPlanCache(userId);
+    } catch (error) {
+      logger.warn({ userId, error: error instanceof Error ? error.message : String(error) }, 'Falha ao limpar o cache de plano ao excluir a conta');
+    }
     await revokeOpenFinanceConnections(userId);
   }
 }

@@ -2,6 +2,7 @@ import { Prisma, SubscriptionStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { billingService } from '../billing/billing.service';
 import { evaluateCouponEligibility } from '../../lib/coupon-eligibility';
+import { isUniqueConstraintError } from '../../lib/prisma-errors';
 
 const PLAN_WITH_FEATURES = {
   plan: { include: { features: { include: { feature: true } } } },
@@ -125,14 +126,23 @@ export class InternalAdminUsersService {
 
       const { discountAmount } = eligibility;
 
-      await tx.couponRedemption.create({
-        data: {
-          couponId: coupon.id,
-          userId,
-          subscriptionId: subscription.id,
-          discountAmount,
-        },
-      });
+      try {
+        await tx.couponRedemption.create({
+          data: {
+            couponId: coupon.id,
+            userId,
+            subscriptionId: subscription.id,
+            discountAmount,
+          },
+        });
+      } catch (err) {
+        // Dois resgates simultaneos passam pela checagem de "ja usado"; o segundo bate na
+        // unicidade (couponId, userId) e recebe a mesma resposta do resgate sequencial.
+        if (isUniqueConstraintError(err)) {
+          throw Object.assign(new Error('Este cupom já foi utilizado por este usuário.'), { statusCode: 422 });
+        }
+        throw err;
+      }
 
       await Promise.all([
         tx.coupon.update({

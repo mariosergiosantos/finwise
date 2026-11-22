@@ -23,6 +23,7 @@ jest.mock('../../lib/user-data-domains', () => ({
 jest.mock('../auth/current-plan', () => ({ getCurrentPlanInfo: jest.fn() }));
 
 jest.mock('../../lib/token-revocation', () => ({ revokeUser: jest.fn() }));
+jest.mock('../../lib/plan-cache', () => ({ clearPlanCache: jest.fn().mockResolvedValue(undefined) }));
 
 jest.mock('fs', () => ({ existsSync: jest.fn(), mkdirSync: jest.fn(), writeFileSync: jest.fn() }));
 

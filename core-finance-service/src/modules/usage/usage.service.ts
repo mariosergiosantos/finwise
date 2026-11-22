@@ -1,5 +1,6 @@
 import { selfScope } from '../../lib/data-scope';
 import { countActiveAccounts, countActiveGoals, countMonthlyTransactions } from '../../lib/plan-usage';
+import { todayInBrazil } from '../../lib/recurrence';
 import { findEffectiveBudgets } from '../budgets/effective-budgets';
 
 export interface PlanUsage {
@@ -20,11 +21,13 @@ export class UsageService {
    * os tem em `currentPlan.features`.
    */
   async get(userId: string, now = new Date()): Promise<PlanUsage> {
+    // Mes corrente pelo relogio do Brasil (PLAN-02): `todayInBrazil` devolve a data-calendario em UTC.
+    const today = todayInBrazil(now);
     const [transactionsThisMonth, accountsActive, goalsActive, budgets] = await Promise.all([
       countMonthlyTransactions(userId),
       countActiveAccounts(userId),
       countActiveGoals(userId),
-      findEffectiveBudgets(selfScope(userId), now.getMonth() + 1, now.getFullYear()),
+      findEffectiveBudgets(selfScope(userId), today.getUTCMonth() + 1, today.getUTCFullYear()),
     ]);
 
     return { transactionsThisMonth, budgetsActive: budgets.length, accountsActive, goalsActive };

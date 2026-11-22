@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { assertAccountsOwnedBy, assertInstitutionOwnedBy } from '../../lib/account-ownership';
 import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
+import { escapeLikePattern } from '../../lib/like-pattern';
 import { prisma } from '../../lib/prisma';
 import { todayInBrazil } from '../../lib/recurrence';
 import {
@@ -103,8 +104,8 @@ export class InvestmentService {
     if (type) where.type = type;
     if (status) where.status = status;
     else if (!includeRedeemed) where.status = { not: 'redeemed' };
-    if (search) where.name = { contains: search, mode: 'insensitive' };
-    if (institution) where.institution = { contains: institution, mode: 'insensitive' };
+    if (search) where.name = { contains: escapeLikePattern(search), mode: 'insensitive' };
+    if (institution) where.institution = { contains: escapeLikePattern(institution), mode: 'insensitive' };
 
     const [data, total] = await Promise.all([
       prisma.investment.findMany({
@@ -218,8 +219,8 @@ export class InvestmentService {
     const { type, search, institution } = filters;
     const where: Record<string, unknown> = { ...ownedScopeWhere(asScope(userIdOrScope)), status: 'active' };
     if (type) where.type = type;
-    if (search) where.name = { contains: search, mode: 'insensitive' };
-    if (institution) where.institution = { contains: institution, mode: 'insensitive' };
+    if (search) where.name = { contains: escapeLikePattern(search), mode: 'insensitive' };
+    if (institution) where.institution = { contains: escapeLikePattern(institution), mode: 'insensitive' };
 
     const investments = (await prisma.investment.findMany({
       where,
@@ -237,7 +238,7 @@ export class InvestmentService {
       0,
     );
     const totalCurrentValue = investments.reduce(
-      (sum: number, item: SummaryInvestmentRow) => sum + Number(item.currentValue || item.amount || 0),
+      (sum: number, item: SummaryInvestmentRow) => sum + Number(item.currentValue ?? item.amount ?? 0),
       0,
     );
     const totalReturns = totalCurrentValue - totalInvested;
@@ -251,7 +252,7 @@ export class InvestmentService {
         }
 
         acc[key].invested += Number(item.amount || 0);
-        acc[key].current += Number(item.currentValue || item.amount || 0);
+        acc[key].current += Number(item.currentValue ?? item.amount ?? 0);
         return acc;
       },
       {},
@@ -265,7 +266,7 @@ export class InvestmentService {
         }
 
         acc[key].invested += Number(item.amount || 0);
-        acc[key].current += Number(item.currentValue || item.amount || 0);
+        acc[key].current += Number(item.currentValue ?? item.amount ?? 0);
         return acc;
       },
       {},
@@ -276,7 +277,7 @@ export class InvestmentService {
       if (!item.accountId) continue;
       const entry = (byAccount[item.accountId] ??= { invested: 0, current: 0 });
       entry.invested += Number(item.amount || 0);
-      entry.current += Number(item.currentValue || item.amount || 0);
+      entry.current += Number(item.currentValue ?? item.amount ?? 0);
     }
 
     return {

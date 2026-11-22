@@ -14,6 +14,7 @@ jest.mock('../../lib/prisma', () => ({
 
 jest.mock('../../lib/core-finance-service.client', () => ({ revokeOpenFinanceConnections: jest.fn() }));
 jest.mock('../../lib/token-revocation', () => ({ revokeUser: jest.fn() }));
+jest.mock('../../lib/plan-cache', () => ({ clearPlanCache: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../auth/current-plan', () => ({ getCurrentPlanInfo: jest.fn().mockResolvedValue({ planType: 'PRO' }) }));
 jest.mock('fs', () => ({ existsSync: jest.fn(), mkdirSync: jest.fn(), writeFileSync: jest.fn() }));
 
@@ -39,6 +40,8 @@ jest.mock('../../lib/user-data-domains', () => ({
 import { prisma } from '../../lib/prisma';
 import { revokeOpenFinanceConnections } from '../../lib/core-finance-service.client';
 import { revokeUser } from '../../lib/token-revocation';
+import { clearPlanCache } from '../../lib/plan-cache';
+import { ContextualLogger } from '../../lib/logger';
 import { PrivacyService } from './privacy.service';
 
 const DOMAINS = [
@@ -67,6 +70,7 @@ beforeEach(() => {
   db.$transaction.mockResolvedValue([]);
   mockExportDomain.mockImplementation(async (domain: { name: string }) => ({ owned: `dados de ${domain.name}` }));
   mockCancel.mockResolvedValue({ cancelled: true });
+  mockLeaveFamily.mockResolvedValue({ leftGroup: false, dissolvedOwnGroup: false });
 });
 
 describe('PrivacyService.runExportJob — exportação federada', () => {
@@ -176,6 +180,33 @@ describe('PrivacyService.deleteMe — cobrança', () => {
 
     expect(db.$transaction).not.toHaveBeenCalled();
     expect(revokeUser).not.toHaveBeenCalled();
+  });
+
+  it('apaga o ultimo plano conhecido do Redis (auth:plan:last) ao excluir a conta (LGPD)', async () => {
+    await new PrivacyService(DOMAINS).deleteMe('u1');
+
+    expect(clearPlanCache).toHaveBeenCalledWith('u1');
+  });
+
+  it('falha ao limpar o cache de plano nao desfaz a exclusao (TTL de 24h ja o expira)', async () => {
+    (clearPlanCache as jest.Mock).mockRejectedValueOnce(new Error('redis fora'));
+
+    await expect(new PrivacyService(DOMAINS).deleteMe('u1')).resolves.toBeUndefined();
+
+    expect(revokeOpenFinanceConnections).toHaveBeenCalledWith('u1');
+  });
+
+  it('billing antigo (rota leave-family inexistente) não bloqueia a exclusão da conta', async () => {
+    mockLeaveFamily.mockResolvedValue({ leftGroup: false, dissolvedOwnGroup: false, endpointMissing: true });
+
+    const warn = jest.spyOn(ContextualLogger.prototype, 'warn').mockImplementation(() => undefined);
+
+    await new PrivacyService(DOMAINS).deleteMe('u1');
+
+    expect(db.$transaction).toHaveBeenCalled();
+    expect(revokeUser).toHaveBeenCalledWith('u1');
+    expect(warn).toHaveBeenCalledWith({ userId: 'u1' }, expect.stringContaining('leave-family'));
+    warn.mockRestore();
   });
 
   it('mensagem de erro sem Error também é tratada', async () => {

@@ -27,6 +27,13 @@ describe('UsageService.get', () => {
     expect(countActiveGoals).toHaveBeenCalledWith('user-1');
   });
 
+  it('o mes corrente segue o relogio do Brasil: 01:00 UTC de 1/dez ainda e novembro (PLAN-02)', async () => {
+    await new UsageService().get('user-1', new Date('2026-12-01T01:00:00.000Z'));
+
+    const [, month, year] = (findEffectiveBudgets as jest.Mock).mock.calls[0];
+    expect([month, year]).toEqual([11, 2026]);
+  });
+
   it('busca os orcamentos do mes corrente e so os do proprio usuario (sem familia)', async () => {
     await new UsageService().get('user-1', new Date(2026, 10, 14));
 

@@ -144,7 +144,7 @@ export class InternalAdminPromotionsService {
     discountValue?: number;
     maxRedemptions?: number;
     startsAt?: string;
-    expiresAt?: string;
+    expiresAt?: string | null;
     isPublic?: boolean;
   }) {
     const existing = await prisma.promotion.findUnique({ where: { id } });
@@ -157,7 +157,7 @@ export class InternalAdminPromotionsService {
       discountType: existing.discountType,
       discountValue: data.discountValue ?? Number(existing.discountValue),
       startsAt: data.startsAt !== undefined ? new Date(data.startsAt) : existing.startsAt,
-      expiresAt: data.expiresAt !== undefined ? new Date(data.expiresAt) : existing.expiresAt,
+      expiresAt: data.expiresAt === undefined ? existing.expiresAt : data.expiresAt === null ? null : new Date(data.expiresAt),
     });
 
     const promotion = await prisma.promotion.update({
@@ -168,7 +168,7 @@ export class InternalAdminPromotionsService {
         ...(data.discountValue !== undefined && { discountValue: data.discountValue }),
         ...(data.maxRedemptions !== undefined && { maxRedemptions: data.maxRedemptions }),
         ...(data.startsAt !== undefined && { startsAt: new Date(data.startsAt) }),
-        ...(data.expiresAt !== undefined && { expiresAt: new Date(data.expiresAt) }),
+        ...(data.expiresAt !== undefined && { expiresAt: data.expiresAt === null ? null : new Date(data.expiresAt) }),
         ...(data.isPublic !== undefined && { isPublic: data.isPublic }),
       },
     });

@@ -20,6 +20,7 @@ jest.mock('../../lib/core-finance-service.client', () => ({
 // Redis inexistente: o comando falha (e e engolido), mas o ioredis segue
 // reconectando para sempre e o Jest nunca encerra — o CI do auth-service ficava
 // preso ate o timeout do job.
+jest.mock('../../lib/plan-cache', () => ({ clearPlanCache: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../../lib/token-revocation', () => ({
   revokeUser: jest.fn(),
 }));

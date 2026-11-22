@@ -114,6 +114,46 @@ describe('AuthService e-mail sem distincao de caixa', () => {
     });
   });
 
+  describe('curingas do LIKE no e-mail (_ e %) nao casam com outras contas', () => {
+    const escapedWhere = { email: { equals: 'a\\_b\\%@x.com', mode: 'insensitive' } };
+
+    it('cadastro escapa _ e % na checagem de e-mail existente e grava o e-mail literal', async () => {
+      findFirst.mockResolvedValue(null);
+      create.mockResolvedValue({ id: 'u1', email: 'a_b%@x.com' });
+
+      await service.registerUser({ ...registerInput, email: 'a_b%@x.com' });
+
+      expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: escapedWhere }));
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ email: 'a_b%@x.com' }),
+      }));
+    });
+
+    it('login escapa _ e %', async () => {
+      findFirst.mockResolvedValue(null);
+
+      await service.loginUser('a_b%@x.com', 'password123');
+
+      expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: escapedWhere }));
+    });
+
+    it('recuperacao de senha escapa _ e %', async () => {
+      findFirst.mockResolvedValue(null);
+
+      await service.requestPasswordReset('a_b%@x.com');
+
+      expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: escapedWhere }));
+    });
+
+    it('getInternalUserByEmail escapa _ e %', async () => {
+      findFirst.mockResolvedValue(null);
+
+      await service.getInternalUserByEmail('a_b%@x.com');
+
+      expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: escapedWhere }));
+    });
+  });
+
   describe('getInternalUserByEmail', () => {
     it('busca ignorando a caixa (convite familiar)', async () => {
       findFirst.mockResolvedValue({ id: 'u1', email: 'Ana.QA@Example.com' });

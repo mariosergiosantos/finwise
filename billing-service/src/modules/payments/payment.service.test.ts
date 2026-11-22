@@ -44,7 +44,7 @@ import { getInternalUserById } from '../../lib/auth-service.client';
 import { createServiceLogger } from '../../lib/logger-instance';
 import { publishPlanUpdated } from '../../lib/events';
 import { notifyUser } from '../../lib/notify-user';
-import { ReactivationNotSupportedError } from '../../lib/payments/payment-provider.interface';
+import { ReactivationNotSupportedError, SubscriptionNotFoundError } from '../../lib/payments/payment-provider.interface';
 import { getPaymentProvider } from '../../lib/payments/provider-factory';
 import { prisma } from '../../lib/prisma';
 import { billingService } from '../billing/billing.service';
@@ -105,7 +105,24 @@ describe('PaymentService', () => {
         (prisma.checkoutSession.create as jest.Mock).mockResolvedValue({});
       });
 
-      it.each([SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE])(
+      it('PAST_DUE (cobranca recusada) tem mensagem propria: regularize a forma de pagamento, nao "mude de plano"', async () => {
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+          status: SubscriptionStatus.PAST_DUE, providerSubscriptionId: 'sub_old', cancelAtPeriodEnd: false,
+        });
+
+        const result = await service.createCheckout('user-1', PlanType.FAMILY);
+
+        expect(result).toEqual({
+          success: false,
+          statusCode: 409,
+          reason: expect.stringContaining('forma de pagamento'),
+        });
+        expect((result as { reason: string }).reason).not.toContain('mudança de plano');
+        expect(fakeProvider.createCheckoutSession).not.toHaveBeenCalled();
+        expect(prisma.checkoutSession.create).not.toHaveBeenCalled();
+      });
+
+      it.each([SubscriptionStatus.ACTIVE])(
         'answers 409 and creates no session when the user already pays (%s)',
         async (status) => {
           (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
@@ -759,6 +776,18 @@ describe('PaymentService', () => {
             where: { id: 'pe-dup' },
             data: { status: 'PROCESSED', processedAt: expect.any(Date) },
           });
+        });
+
+        it('cancelamento ja feito no gateway (reentrega): ignora SubscriptionNotFoundError e marca a sessao como FAILED', async () => {
+          (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+            hadTrial: false, status: SubscriptionStatus.ACTIVE, providerSubscriptionId: 'sub_old', cancelAtPeriodEnd: false,
+          });
+          fakeProvider.cancelSubscription.mockRejectedValue(new SubscriptionNotFoundError('sub_new'));
+
+          await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+          expect(prisma.userSubscription.upsert).not.toHaveBeenCalled();
+          expect(prisma.checkoutSession.update).toHaveBeenCalledWith({ where: { id: 'checkout-2' }, data: { status: 'FAILED' } });
         });
 
         it('fails the event (so the provider retries) when the gateway cancellation fails', async () => {

@@ -517,6 +517,11 @@ export class GoalService {
    * (PLAN-01): volta para ativa e limpa `completedAt`. So reabre se a exclusao foi o que cruzou o
    * alvo; meta concluida a mao que ja estava abaixo dele fica como esta. Chamado depois que o
    * aporte (e suas pontas) ja foi apagado, por `deleteContribution` e por `TransactionService.delete`.
+   *
+   * Heuristica, sem marca de "concluida a mao" no banco: `current + removedAmount >= target` so
+   * diz que o aporte removido cobria a diferenca. Meta concluida a mao quando faltava pouco e que
+   * depois recebeu aportes pode, ao ter um desses aportes excluido, reabrir mesmo sem a conclusao
+   * ter sido automatica. O custo e baixo (a pessoa conclui de novo); distinguir exigiria uma coluna.
    */
   async reopenIfBelowTarget(userId: string, goalId: string, removedAmount: number): Promise<void> {
     const goal = await prisma.goal.findUnique({ where: { id: goalId, userId } });

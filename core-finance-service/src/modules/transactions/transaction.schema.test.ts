@@ -45,9 +45,9 @@ describe('descricao do lancamento (TX-08)', () => {
     expect(transactionSchema.safeParse(body({ description: 'a'.repeat(20000) })).success).toBe(false);
   });
 
-  it('a edicao tem a mesma regra', () => {
+  it('a edicao recusa descricao vazia; o teto de 255 e conferido no service (aceita a descricao inalterada)', () => {
     expect(updateTransactionSchema.safeParse({ description: '   ' }).success).toBe(false);
-    expect(updateTransactionSchema.safeParse({ description: 'a'.repeat(256) }).success).toBe(false);
+    expect(updateTransactionSchema.safeParse({ description: 'a'.repeat(256) }).success).toBe(true);
   });
 
   it('a importacao em lote nao e derrubada por uma linha longa do arquivo: corta em 255', () => {

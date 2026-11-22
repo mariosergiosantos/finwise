@@ -96,6 +96,9 @@ export const importDuplicatesSchema = z.object({
 // Zod 4: `.partial()` mantem o `.default()` dos campos; sem este `.extend`, um PUT parcial voltaria
 // estes campos para o padrao do create. No update, campo omitido = nao mexer.
 export const updateTransactionSchema = transactionSchema.partial().extend({
+  // Sem o teto de 255: lancamento antigo pode ter descricao maior e o hub reenvia o texto inteiro em
+  // toda edicao. O service recusa so descricao NOVA acima do teto (igual a gravada passa).
+  description: z.string().trim().min(1, 'Informe uma descricao.').optional().describe('Descricao da transacao'),
   status: z.enum(['pending', 'confirmed', 'review']).optional().describe('Status da transacao'),
   excludedFromTotals: z.boolean().optional().describe('Fora dos totais: movimento entre contas proprias'),
 });

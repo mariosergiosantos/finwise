@@ -150,6 +150,12 @@ export class ChatService {
       await this.deps.clients.finance.post('/internal/ai-tools/scope', { userId, scope });
     } catch (error) {
       if (error instanceof ToolHttpError && error.status === 403) throw new ChatScopeForbiddenError(error.message);
+      if (error instanceof ToolHttpError && error.status === 404) {
+        // Core ainda na versao antiga, sem a rota /scope (ordem de subida do deploy). O escopo
+        // continua validado por ferramenta (`resolveDataScope` em cada /internal/ai-tools/*).
+        logger.warn({}, 'Chat: rota /internal/ai-tools/scope inexistente no core (versao antiga); seguindo sem a pre-validacao');
+        return;
+      }
       logger.error({ error: error instanceof Error ? error.message : String(error) }, 'Chat scope validation failed');
       throw new ChatUnavailableError();
     }

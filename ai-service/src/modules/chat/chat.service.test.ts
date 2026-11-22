@@ -395,6 +395,16 @@ describe('escopo validado antes de qualquer custo de IA (IA-01)', () => {
     expect(finance.post).not.toHaveBeenCalled();
   });
 
+  it('core antigo sem a rota /scope (404): segue; a validação por ferramenta (resolveDataScope) continua valendo', async () => {
+    script(final('ok'));
+    finance.post.mockRejectedValue(new ToolHttpError(404, 'Not Found'));
+
+    const result = await make().runTurn(input({ scope: MEMBER }));
+
+    expect(result).toBeDefined();
+    expect(ai.chat).toHaveBeenCalled();
+  });
+
   it('serviço de dados fora do ar na validação: 503 sem chamar a IA', async () => {
     script(final('nunca'));
     finance.post.mockRejectedValue(new ToolHttpError(503, 'Não foi possível validar o grupo familiar.'));

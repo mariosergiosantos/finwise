@@ -718,6 +718,26 @@ describe("admin pages", () => {
     await waitFor(() => expect(promotionMutations.update).toHaveBeenCalled());
   });
 
+  it("esvaziar a expiracao ao editar envia expiresAt null (remove a expiracao), e criar sem expiracao omite o campo", async () => {
+    const user = userEvent.setup();
+    vi.mocked(usePromotions).mockReturnValue({
+      data: [{ ...promotions[0], expiresAt: "2026-12-31T12:00:00.000Z" }, promotions[1]],
+      isLoading: false,
+    } as never);
+    renderWithProviders(<PromotionsPage />);
+
+    await user.click(screen.getAllByRole("button", { name: /Editar/i })[0]);
+    const dialog = screen.getByRole("dialog");
+    const [, expiresInput] = Array.from(dialog.querySelectorAll('input[type="datetime-local"]')) as HTMLInputElement[];
+    expect(expiresInput.value).not.toBe("");
+    fireEvent.change(expiresInput, { target: { value: "" } });
+    await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() =>
+      expect(promotionMutations.update).toHaveBeenCalledWith(expect.objectContaining({ expiresAt: null })),
+    );
+  });
+
   it("renders coupons and revokes an active unused coupon", async () => {
     const user = userEvent.setup();
     renderWithProviders(<CouponsPage />);

@@ -13,7 +13,7 @@ export const EXPIRES_BEFORE_START_MESSAGE = 'A data de expiração precisa ser d
 /** Regras da promocao (ADM-08): percentual ate 100% e expiracao depois do inicio. O billing-service
 // confere de novo, e no update junta com o que esta gravado. */
 function checkPromotionRules(
-  data: { discountType?: string; discountValue?: number; startsAt?: string; expiresAt?: string },
+  data: { discountType?: string; discountValue?: number; startsAt?: string; expiresAt?: string | null },
   ctx: z.RefinementCtx,
 ): void {
   if (data.discountType === 'PERCENTAGE' && data.discountValue !== undefined && data.discountValue > 100) {
@@ -42,7 +42,8 @@ export const updatePromotionSchema = z.object({
   discountValue: z.number().positive().optional(),
   maxRedemptions: z.number().int().positive().optional(),
   startsAt: z.string().datetime().optional(),
-  expiresAt: z.string().datetime().optional(),
+  // null remove a expiracao (promocao sem fim); omitido mantem o gravado.
+  expiresAt: z.string().datetime().nullable().optional(),
   isPublic: z.boolean().optional(),
 }).superRefine(checkPromotionRules);
 

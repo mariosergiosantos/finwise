@@ -45,6 +45,12 @@ export interface SuggestionDto {
 export interface DetectOptions {
   sinceDays?: number;
   apply?: boolean;
+  /**
+   * So pares (e self_pix) com ao menos uma ponta nestes ids, ex.: as linhas recem-gravadas de uma importacao. A
+   * janela pode ser larga sem remarcar pares antigos sem relacao com o lote (inclusive os desfeitos pelo `--undo`
+   * do backfill). Ausente: todas as candidatas da janela.
+   */
+  transactionIds?: string[];
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -124,7 +130,9 @@ export class TransferDetectionService {
     });
 
     const items = new Map<string, ReportItem>();
-    const inWindow = (id: string) => since === null || (items.get(id)?.date ?? '') >= since;
+    const onlyIds = opts.transactionIds ? new Set(opts.transactionIds) : null;
+    const inWindow = (id: string) =>
+      (since === null || (items.get(id)?.date ?? '') >= since) && (onlyIds === null || onlyIds.has(id));
     const candidates: TransferCandidate[] = [];
     for (const row of rows) {
       const account = row.accountId ? accountById.get(row.accountId) : undefined;

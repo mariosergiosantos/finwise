@@ -1,6 +1,7 @@
 jest.mock('../../config/env', () => ({
   env: {
     PAYMENTS_ENABLED: true,
+    ALLOW_DEMO_PLAN_CHANGE: false,
     PAYMENT_PROVIDER: 'stripe',
     PAYMENT_SUCCESS_URL: 'https://app.test/settings?checkout=success',
     PAYMENT_CANCEL_URL: 'https://app.test/settings?checkout=cancel',
@@ -66,8 +67,8 @@ describe('PaymentService', () => {
   });
 
   describe('getConfig', () => {
-    it('echoes the env flag and provider', () => {
-      expect(service.getConfig()).toEqual({ paymentsEnabled: true, provider: 'stripe' });
+    it('echoes the env flags and provider', () => {
+      expect(service.getConfig()).toEqual({ paymentsEnabled: true, provider: 'stripe', demoPlanChange: false });
     });
   });
 

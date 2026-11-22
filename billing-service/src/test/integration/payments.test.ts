@@ -63,7 +63,7 @@ beforeEach(async () => {
 describe('Jornada: billing real desligado (comportamento padrão inalterado)', () => {
   it('reporta paymentsEnabled=false na configuração pública', async () => {
     const res = await app.inject({ method: 'GET', url: '/billing/config' });
-    expect(res.json()).toEqual({ paymentsEnabled: false, provider: 'stripe' });
+    expect(res.json()).toEqual({ paymentsEnabled: false, provider: 'stripe', demoPlanChange: true });
   });
 
   it('bloqueia o checkout com 409 quando PAYMENTS_ENABLED=false', async () => {
@@ -96,15 +96,18 @@ describe('Jornada: billing real desligado (comportamento padrão inalterado)', (
   });
 
   describe('sem troca de plano de demonstração (padrão em produção, BIL-01)', () => {
-    beforeAll(() => {
+    // O `env` é o singleton do app: restaura o valor mesmo se a asserção falhar.
+    async function withoutDemoPlanChange(run: () => Promise<void>): Promise<void> {
+      const previous = env.ALLOW_DEMO_PLAN_CHANGE;
       env.ALLOW_DEMO_PLAN_CHANGE = false;
-    });
+      try {
+        await run();
+      } finally {
+        env.ALLOW_DEMO_PLAN_CHANGE = previous;
+      }
+    }
 
-    afterAll(() => {
-      env.ALLOW_DEMO_PLAN_CHANGE = true;
-    });
-
-    it('recusa o plano pago com 403 e não muda a assinatura', async () => {
+    it('recusa o plano pago com 403 e não muda a assinatura', () => withoutDemoPlanChange(async () => {
       await seedPlans(prisma);
       const user = makeUser(app);
 
@@ -121,7 +124,12 @@ describe('Jornada: billing real desligado (comportamento padrão inalterado)', (
         paidPlanUnavailable: true,
       });
       expect(await prisma.userSubscription.findUnique({ where: { userId: user.userId } })).toBeNull();
-    });
+    }));
+
+    it('a configuração pública avisa o hub que a troca direta está desligada', () => withoutDemoPlanChange(async () => {
+      const res = await app.inject({ method: 'GET', url: '/billing/config' });
+      expect(res.json()).toEqual({ paymentsEnabled: false, provider: 'stripe', demoPlanChange: false });
+    }));
   });
 });
 
@@ -878,7 +886,7 @@ describe('Jornada: billing real ligado', () => {
   describe('configuração pública de billing', () => {
     it('reporta paymentsEnabled=true enquanto a flag estiver ligada', async () => {
       const res = await app.inject({ method: 'GET', url: '/billing/config' });
-      expect(res.json()).toEqual({ paymentsEnabled: true, provider: 'stripe' });
+      expect(res.json()).toEqual({ paymentsEnabled: true, provider: 'stripe', demoPlanChange: true });
     });
   });
 });

@@ -19,6 +19,8 @@ const DEFAULT_PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
 export interface BillingConfig {
   paymentsEnabled: boolean;
   provider: 'stripe' | 'mercadopago';
+  /** Sem pagamentos, se a troca direta para plano pago (modo demonstração) está ligada (BIL-01). */
+  demoPlanChange: boolean;
 }
 
 export interface InvoiceView {
@@ -45,7 +47,11 @@ export type ReactivateSubscriptionResult = CancelSubscriptionResult;
 
 export class PaymentService {
   getConfig(): BillingConfig {
-    return { paymentsEnabled: env.PAYMENTS_ENABLED, provider: env.PAYMENT_PROVIDER };
+    return {
+      paymentsEnabled: env.PAYMENTS_ENABLED,
+      provider: env.PAYMENT_PROVIDER,
+      demoPlanChange: env.ALLOW_DEMO_PLAN_CHANGE,
+    };
   }
 
   async createCheckout(

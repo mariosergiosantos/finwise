@@ -92,6 +92,11 @@ export function formatPrice(price: number): string {
 export interface BillingConfig {
   paymentsEnabled: boolean;
   provider: "stripe" | "mercadopago";
+  /**
+   * Sem pagamentos, se a troca direta para plano pago (modo demonstração) está ligada. Em produção
+   * vem false e o billing recusa a troca (403). Backend antigo não manda o campo.
+   */
+  demoPlanChange?: boolean;
 }
 
 /**

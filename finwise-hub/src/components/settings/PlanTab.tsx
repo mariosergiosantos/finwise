@@ -69,6 +69,9 @@ export function PlanTab({ user }: PlanTabProps) {
   const { data: billingPlans, isLoading: plansLoading } = useBillingPlans();
   const { data: billingConfig } = useBillingConfig();
   const paymentsEnabled = billingConfig?.paymentsEnabled ?? false;
+  // Sem cobrança e sem modo demonstração (produção antes do gateway), não há como assinar: o
+  // billing responde 403. Sobra o teste grátis. Sem o campo (backend antigo), a troca direta vale.
+  const paidPlansUnavailable = !paymentsEnabled && billingConfig?.demoPlanChange === false;
 
   // Mostra apenas planos ativos na API; todos os dados de apresentação vêm da API quando disponíveis
   const plans = staticPlans
@@ -176,6 +179,7 @@ export function PlanTab({ user }: PlanTabProps) {
       setDowngradeOpen(true);
       return;
     }
+    if (paidPlansUnavailable) return;
     setTargetPlanKey(planKey);
     try {
       if (paymentsEnabled) {
@@ -184,6 +188,8 @@ export function PlanTab({ user }: PlanTabProps) {
         return;
       }
       await updateCurrentPlan.mutateAsync({ planType: toApiPlanType(planKey) });
+    } catch {
+      // erro já notificado pelos hooks (onError com toast)
     } finally {
       setTargetPlanKey(null);
     }
@@ -196,6 +202,7 @@ export function PlanTab({ user }: PlanTabProps) {
           plan={intentPlan}
           planType={planIntent === "family" ? "FAMILY" : "PRO"}
           offerTrial={offerTrial}
+          subscribeAvailable={!paidPlansUnavailable}
           pending={isChangingPlan}
           onSubscribe={() => handlePlanSelection(intentPlan.key)}
           onDismiss={dismissPlanIntent}
@@ -290,19 +297,24 @@ export function PlanTab({ user }: PlanTabProps) {
               <div className="mt-5 space-y-2">
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <StartTrialButton planName={nextPlan.name} className="w-full sm:w-auto" />
-                  <Button
-                    variant="outline"
-                    className="w-full sm:w-auto"
-                    disabled={isChangingPlan}
-                    onClick={() => handlePlanSelection(nextPlan.key)}
-                  >
-                    {isChangingPlan && targetPlanKey === nextPlan.key
-                      ? "Alterando plano..."
-                      : `Assinar ${nextPlan.name}`}
-                  </Button>
+                  {!paidPlansUnavailable && (
+                    <Button
+                      variant="outline"
+                      className="w-full sm:w-auto"
+                      disabled={isChangingPlan}
+                      onClick={() => handlePlanSelection(nextPlan.key)}
+                    >
+                      {isChangingPlan && targetPlanKey === nextPlan.key
+                        ? "Alterando plano..."
+                        : `Assinar ${nextPlan.name}`}
+                    </Button>
+                  )}
                 </div>
                 <TrialTerms />
+                {paidPlansUnavailable && <PaidPlansUnavailableNote />}
               </div>
+            ) : nextPlan && paidPlansUnavailable ? (
+              <PaidPlansUnavailableNote className="mt-5" />
             ) : nextPlan ? (
               <Button
                 className="mt-5 w-full sm:w-auto"
@@ -399,13 +411,18 @@ export function PlanTab({ user }: PlanTabProps) {
                   {offerTrial && isUpgrade && (
                     <StartTrialButton
                       planType={plan.key === "family" ? "FAMILY" : "PRO"}
-                      variant="outline"
+                      // Sem como assinar, o teste é a ação principal do card.
+                      variant={paidPlansUnavailable ? "default" : "outline"}
                       className="w-full"
                     />
                   )}
                   {isCurrentPlan ? (
                     <Button className="w-full" disabled>
                       Seu plano atual
+                    </Button>
+                  ) : paidPlansUnavailable && plan.key !== "free" ? (
+                    <Button className="w-full" variant="outline" disabled>
+                      Assinatura indisponível
                     </Button>
                   ) : (
                     <Button
@@ -438,10 +455,20 @@ export function PlanTab({ user }: PlanTabProps) {
   );
 }
 
+function PaidPlansUnavailableNote({ className }: { className?: string }) {
+  return (
+    <p className={cn("text-xs text-muted-foreground", className)}>
+      A assinatura dos planos pagos ainda não está disponível. Enquanto isso, experimente o teste grátis de 7 dias.
+    </p>
+  );
+}
+
 interface PlanIntentCardProps {
   plan: { key: PlanKey; name: string; price: string; period: string; benefits: string[] };
   planType: "PRO" | "FAMILY";
   offerTrial: boolean;
+  /** false sem pagamentos e sem modo demonstração: o botão de assinar levaria a um 403. */
+  subscribeAvailable: boolean;
   pending: boolean;
   onSubscribe: () => void;
   onDismiss: () => void;
@@ -451,7 +478,7 @@ interface PlanIntentCardProps {
  * Destaque do plano escolhido na tabela de preços da landing. Sem ele, quem clicava em
  * "Assinar Pro" criava a conta, caía no Gratuito e precisava descobrir sozinho onde assinar.
  */
-function PlanIntentCard({ plan, planType, offerTrial, pending, onSubscribe, onDismiss }: PlanIntentCardProps) {
+function PlanIntentCard({ plan, planType, offerTrial, subscribeAvailable, pending, onSubscribe, onDismiss }: PlanIntentCardProps) {
   return (
     <Card className="border-primary ring-1 ring-primary">
       <CardHeader className="space-y-1">
@@ -474,14 +501,17 @@ function PlanIntentCard({ plan, planType, offerTrial, pending, onSubscribe, onDi
         <div className="space-y-2">
           <div className="flex flex-col gap-2 sm:flex-row">
             {offerTrial && <StartTrialButton planType={planType} className="w-full sm:w-auto" />}
-            <Button variant={offerTrial ? "outline" : "default"} className="w-full sm:w-auto" disabled={pending} onClick={onSubscribe}>
-              {pending ? "Alterando plano..." : `Assinar ${plan.name}`}
-            </Button>
+            {subscribeAvailable && (
+              <Button variant={offerTrial ? "outline" : "default"} className="w-full sm:w-auto" disabled={pending} onClick={onSubscribe}>
+                {pending ? "Alterando plano..." : `Assinar ${plan.name}`}
+              </Button>
+            )}
             <Button variant="ghost" className="w-full sm:w-auto" onClick={onDismiss}>
               Agora não
             </Button>
           </div>
           {offerTrial && <TrialTerms />}
+          {!subscribeAvailable && <PaidPlansUnavailableNote />}
         </div>
       </CardContent>
     </Card>

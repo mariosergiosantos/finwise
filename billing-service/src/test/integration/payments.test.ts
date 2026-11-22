@@ -94,6 +94,35 @@ describe('Jornada: billing real desligado (comportamento padrão inalterado)', (
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ planType: 'PRO' });
   });
+
+  describe('sem troca de plano de demonstração (padrão em produção, BIL-01)', () => {
+    beforeAll(() => {
+      env.ALLOW_DEMO_PLAN_CHANGE = false;
+    });
+
+    afterAll(() => {
+      env.ALLOW_DEMO_PLAN_CHANGE = true;
+    });
+
+    it('recusa o plano pago com 403 e não muda a assinatura', async () => {
+      await seedPlans(prisma);
+      const user = makeUser(app);
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: '/subscriptions/me/plan',
+        headers: authHeader(user.token),
+        payload: { planType: 'PRO' },
+      });
+
+      expect(res.statusCode).toBe(403);
+      expect(res.json()).toEqual({
+        message: expect.stringContaining('teste grátis'),
+        paidPlanUnavailable: true,
+      });
+      expect(await prisma.userSubscription.findUnique({ where: { userId: user.userId } })).toBeNull();
+    });
+  });
 });
 
 describe('Jornada: billing real ligado', () => {

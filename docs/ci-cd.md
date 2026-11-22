@@ -131,6 +131,8 @@ SMTP_FROM=FinWise <no-reply@exemplo.com>
 APP_PUBLIC_URL=https://app.exemplo.com
 
 PAYMENTS_ENABLED=false
+# Sem pagamentos, plano pago fica indisponivel (403); o compose de prod fixa
+# ALLOW_DEMO_PLAN_CHANGE=false. O trial de 7 dias segue valendo.
 GEMINI_API_KEY=<opcional>
 OPENROUTER_API_KEY=<opcional>
 ANTHROPIC_API_KEY=<opcional>

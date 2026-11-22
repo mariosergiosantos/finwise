@@ -65,6 +65,13 @@ export class BillingController {
       });
     }
 
+    if ('paidPlanUnavailable' in result) {
+      return reply.status(403).send({
+        message: 'A assinatura dos planos pagos ainda não está disponível. Experimente o teste grátis de 7 dias.',
+        paidPlanUnavailable: true,
+      });
+    }
+
     if ('providerCancelFailed' in result) {
       return reply.status(502).send({
         message: 'Não foi possível cancelar a cobrança no gateway de pagamento. Seu plano não foi alterado; tente novamente.',

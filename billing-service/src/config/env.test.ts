@@ -18,7 +18,7 @@ function loadEnvWith(overrides: Record<string, string | undefined>): typeof impo
 
   const previousEnv = { ...process.env };
   Object.keys(process.env).forEach((key) => {
-    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED' || key.startsWith('PAYMENT')) {
+    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED' || key === 'ALLOW_DEMO_PLAN_CHANGE' || key.startsWith('PAYMENT')) {
       delete process.env[key];
     }
   });
@@ -35,7 +35,7 @@ function loadEnvWith(overrides: Record<string, string | undefined>): typeof impo
 function expectEnvToThrowWith(overrides: Record<string, string | undefined>): void {
   const previousEnv = { ...process.env };
   Object.keys(process.env).forEach((key) => {
-    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED' || key.startsWith('PAYMENT')) {
+    if (key in BASE_ENV || key === 'RATE_LIMIT_DISABLED' || key === 'ALLOW_DEMO_PLAN_CHANGE' || key.startsWith('PAYMENT')) {
       delete process.env[key];
     }
   });
@@ -102,5 +102,31 @@ describe('env (CORS_ORIGIN — achado 7)', () => {
       CORS_ORIGIN: 'https://app.example.com,https://admin.example.com',
     });
     expect(env.CORS_ORIGIN).toBe('https://app.example.com,https://admin.example.com');
+  });
+});
+
+describe('env (ALLOW_DEMO_PLAN_CHANGE — BIL-01, auditoria QA 2026-11-21)', () => {
+  it('defaults to true outside production (dev e testes trocam de plano sem checkout)', () => {
+    expect(loadEnvWith({ NODE_ENV: 'development' }).ALLOW_DEMO_PLAN_CHANGE).toBe(true);
+    expect(loadEnvWith({ NODE_ENV: 'integration-test' }).ALLOW_DEMO_PLAN_CHANGE).toBe(true);
+  });
+
+  it('defaults to false in production', () => {
+    const env = loadEnvWith({ NODE_ENV: 'production', CORS_ORIGIN: 'https://app.example.com' });
+    expect(env.ALLOW_DEMO_PLAN_CHANGE).toBe(false);
+  });
+
+  it('accepts an explicit true in production (stack local em container roda com NODE_ENV=production)', () => {
+    const env = loadEnvWith({
+      NODE_ENV: 'production',
+      CORS_ORIGIN: 'https://app.example.com',
+      ALLOW_DEMO_PLAN_CHANGE: 'true',
+    });
+    expect(env.ALLOW_DEMO_PLAN_CHANGE).toBe(true);
+  });
+
+  it('accepts an explicit false outside production', () => {
+    const env = loadEnvWith({ NODE_ENV: 'development', ALLOW_DEMO_PLAN_CHANGE: 'false' });
+    expect(env.ALLOW_DEMO_PLAN_CHANGE).toBe(false);
   });
 });

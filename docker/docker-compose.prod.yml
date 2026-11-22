@@ -197,6 +197,9 @@ services:
       # Gateway de pagamento atrás de flag: desligado por padrão, ligar só
       # quando as credenciais do provedor estiverem no .env do host.
       PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
+      # BIL-01: sem pagamentos, trocar direto para plano pago (modo demonstração) dava PRO
+      # de graça. Em produção fica sempre desligado; o trial de 7 dias continua valendo.
+      ALLOW_DEMO_PLAN_CHANGE: 'false'
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-stripe}
       PAYMENT_API_KEY: ${PAYMENT_API_KEY:-}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}

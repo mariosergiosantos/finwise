@@ -3,7 +3,15 @@ jest.mock('./prisma', () => ({
 }));
 
 import { prisma } from './prisma';
-import { countActiveAccounts, countActiveGoals, countMonthlyTransactions, countTransactionsInMonth, startOfCurrentMonth, yearMonthOfDate } from './plan-usage';
+import {
+  countActiveAccounts,
+  countActiveGoals,
+  countMonthlyTransactions,
+  countsTowardMonthlyQuota,
+  countTransactionsInMonth,
+  startOfCurrentMonth,
+  yearMonthOfDate,
+} from './plan-usage';
 
 const db = prisma as unknown as Record<string, { count: jest.Mock }>;
 
@@ -93,5 +101,28 @@ describe('transacoes do mes e ajuste de saldo', () => {
       { exclusionReason: null },
       { exclusionReason: { not: 'balance_adjustment' } },
     ]);
+  });
+});
+
+describe('historico do banco desconectado (IMP-06)', () => {
+  // Ao desconectar mantendo os dados, as transacoes do banco viram `manual` (para poder editar e
+  // apagar), mas guardam o `externalId` do provedor. Elas nao sao lancamento da pessoa.
+  it('nao conta linhas com externalId (vieram do banco)', async () => {
+    db.transaction.count.mockResolvedValue(0);
+
+    await countTransactionsInMonth('u1', { year: 2026, month: 5 });
+
+    expect(db.transaction.count.mock.calls[0][0].where).toMatchObject({ externalId: null });
+  });
+
+  it('countsTowardMonthlyQuota segue a mesma regra do contador', () => {
+    const manual = { source: 'manual', transferGroupId: null, exclusionReason: null, externalId: null };
+
+    expect(countsTowardMonthlyQuota(manual)).toBe(true);
+    expect(countsTowardMonthlyQuota({ ...manual, externalId: 'pluggy-1' })).toBe(false);
+    expect(countsTowardMonthlyQuota({ ...manual, source: 'open_finance' })).toBe(false);
+    expect(countsTowardMonthlyQuota({ ...manual, transferGroupId: 'g1' })).toBe(false);
+    expect(countsTowardMonthlyQuota({ ...manual, exclusionReason: 'balance_adjustment' })).toBe(false);
+    expect(countsTowardMonthlyQuota({ ...manual, exclusionReason: 'manual' })).toBe(true);
   });
 });

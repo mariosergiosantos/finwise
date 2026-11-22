@@ -140,6 +140,14 @@ Com `E2E_SEM_PAGAMENTO=1`, a jornada `familia` assina o plano Família pela troc
 direta de plano (`PUT /subscriptions/me/plan`) em vez do Checkout. `pagamento` e
 os demais testes de `billing-variacoes` precisam do Stripe.
 
+A troca direta (modo demonstração) depende de `ALLOW_DEMO_PLAN_CHANGE` no
+billing. O `billing-service/docker-compose.yml` já a liga
+(`${ALLOW_DEMO_PLAN_CHANGE:-true}`), mesmo com `NODE_ENV=production`. Sem ela, o
+billing responde 403 a plano pago e a jornada `familia` falha; confira com
+`podman exec billing-service printenv ALLOW_DEMO_PLAN_CHANGE` ou em
+`GET /billing/config` (`demoPlanChange: true`). O `docker/docker-compose.prod.yml`
+fixa `false`: em produção, sem pagamentos, só há o teste grátis.
+
 ## Testes com `@bug`
 
 Cada teste abaixo tem a tag `@bug` e uma annotation `{ type: 'bug', description }`.

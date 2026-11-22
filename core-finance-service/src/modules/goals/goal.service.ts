@@ -183,20 +183,8 @@ export class GoalService {
     const startDate = data.startDate ?? todayInBrazil();
     if (!goalDatesInOrder(startDate, data.targetDate)) return { invalidDates: true };
 
-    const goalLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.GOALS_ACTIVE);
-
-    if (goalLimit !== undefined && goalLimit !== null) {
-      const currentCount = await countActiveGoals(userId);
-
-      if (currentCount >= goalLimit) {
-        return {
-          limitReached: true,
-          current: currentCount,
-          limit: goalLimit,
-          featureKey: FEATURE_KEYS.GOALS_ACTIVE,
-        };
-      }
-    }
+    const limitReached = await this.activeGoalsLimitReached(userId);
+    if (limitReached) return limitReached;
 
     const goal = await prisma.goal.create({
       data: {
@@ -320,9 +308,40 @@ export class GoalService {
     }
   }
 
-  async unarchive(userId: string, id: string): Promise<MappedGoal | { notFound: true }> {
+  /** Limite `goals_active` do plano: o mesmo ao criar e ao desarquivar. */
+  private async activeGoalsLimitReached(userId: string): Promise<LimitReachedResult | null> {
+    const goalLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.GOALS_ACTIVE);
+    if (goalLimit === undefined || goalLimit === null) return null;
+
+    const currentCount = await countActiveGoals(userId);
+    if (currentCount < goalLimit) return null;
+
+    return {
+      limitReached: true,
+      current: currentCount,
+      limit: goalLimit,
+      featureKey: FEATURE_KEYS.GOALS_ACTIVE,
+    };
+  }
+
+  /**
+   * Tira a meta do arquivo. A que ja tinha sido concluida (`completedAt` nunca e limpo) volta como
+   * concluida; as demais voltam ativas e ocupam o limite do plano como criar (BIL-05). Meta que nao
+   * esta arquivada fica como esta.
+   */
+  async unarchive(userId: string, id: string): Promise<MappedGoal | { notFound: true } | LimitReachedResult> {
+    const existing = await prisma.goal.findUnique({ where: { id, userId } });
+    if (!existing) return { notFound: true };
+    if (existing.status !== 'archived') return mapGoal(existing);
+
+    const status = existing.completedAt ? 'completed' : 'active';
+    if (status === 'active') {
+      const limitReached = await this.activeGoalsLimitReached(userId);
+      if (limitReached) return limitReached;
+    }
+
     try {
-      const goal = await prisma.goal.update({ where: { id, userId }, data: { status: 'active' } });
+      const goal = await prisma.goal.update({ where: { id, userId }, data: { status } });
       return mapGoal(goal);
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {

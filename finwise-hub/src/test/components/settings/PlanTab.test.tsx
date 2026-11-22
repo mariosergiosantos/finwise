@@ -530,3 +530,85 @@ describe("PlanTab — teste grátis", () => {
     expect(screen.queryByRole("button", { name: /grátis por 7 dias/ })).not.toBeInTheDocument();
   });
 });
+
+describe("PlanTab — planos pagos indisponíveis (sem pagamentos e sem modo demonstração)", () => {
+  beforeEach(() => {
+    vi.mocked(useBillingConfig).mockReturnValue(
+      { data: { paymentsEnabled: false, provider: "stripe", demoPlanChange: false }, isLoading: false } as any,
+    );
+  });
+
+  it("não oferece assinar nem fazer upgrade; o teste grátis continua como ação principal", () => {
+    const updateMutation = mutationMock();
+    vi.mocked(useUpdateCurrentPlan).mockReturnValue(updateMutation);
+
+    renderPlanTab(freeUser);
+
+    expect(screen.queryByRole("button", { name: "Assinar Pro" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Fazer upgrade para/i })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Testar o Pro grátis por 7 dias" }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/assinatura dos planos pagos ainda não está disponível/i).length).toBeGreaterThan(0);
+    const unavailable = screen.getAllByRole("button", { name: "Assinatura indisponível" });
+    expect(unavailable.length).toBeGreaterThan(0);
+    for (const button of unavailable) expect(button).toBeDisabled();
+    expect(updateMutation.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("o plano escolhido na landing oferece só o teste grátis", () => {
+    renderPlanTab(freeUser, ["/settings?tab=plan&plan=family"]);
+
+    expect(screen.getByText("Você escolheu o plano Família")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Assinar Família$/ })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Testar o Família grátis por 7 dias" }).length).toBeGreaterThan(0);
+  });
+
+  it("quem já usou o teste vê o aviso no lugar do upgrade", () => {
+    renderPlanTab({ ...freeUser, currentPlan: { ...freeUser.currentPlan, hadTrial: true } });
+
+    expect(screen.queryByRole("button", { name: /Fazer upgrade para/i })).toBeNull();
+    expect(screen.getAllByText(/assinatura dos planos pagos ainda não está disponível/i).length).toBeGreaterThan(0);
+  });
+
+  it("voltar ao Gratuito continua disponível", async () => {
+    renderPlanTab(proUser);
+
+    await userEvent.click(screen.getByRole("button", { name: /Selecionar Gratuito/i }));
+    expect(screen.getByText("Voltar para o Gratuito?")).toBeInTheDocument();
+  });
+
+  it("backend antigo, sem o campo demoPlanChange, mantém a troca direta", () => {
+    vi.mocked(useBillingConfig).mockReturnValue({ data: { paymentsEnabled: false, provider: "stripe" }, isLoading: false } as any);
+
+    renderPlanTab(freeUser);
+
+    expect(screen.getByRole("button", { name: "Assinar Pro" })).toBeEnabled();
+  });
+});
+
+type NodeEvents = {
+  on: (event: string, listener: (...args: unknown[]) => void) => void;
+  off: (event: string, listener: (...args: unknown[]) => void) => void;
+};
+
+describe("PlanTab — erro ao trocar de plano", () => {
+  it("a falha da troca é avisada pelo hook e não vira unhandled rejection", async () => {
+    const updateMutation = mutationMock({ mutateAsync: vi.fn().mockRejectedValue(new ApiError("Indisponível", 403, null)) } as any);
+    vi.mocked(useUpdateCurrentPlan).mockReturnValue(updateMutation);
+    const unhandled = vi.fn();
+    // O tsconfig do app não inclui os tipos do Node; o Vitest roda em Node, então o `process` existe.
+    const nodeProcess = (globalThis as unknown as { process: NodeEvents }).process;
+    nodeProcess.on("unhandledRejection", unhandled);
+
+    try {
+      renderPlanTab(freeUser);
+      await userEvent.click(screen.getByRole("button", { name: "Assinar Pro" }));
+      await waitFor(() => expect(updateMutation.mutateAsync).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Assinar Pro" })).toBeEnabled();
+    } finally {
+      nodeProcess.off("unhandledRejection", unhandled);
+    }
+  });
+});

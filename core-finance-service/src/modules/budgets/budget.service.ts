@@ -3,7 +3,7 @@ import { assertCategoryOwnedBy } from '../../lib/category-ownership';
 import { asScope, selfScope, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { prisma } from '../../lib/prisma';
-import { findEffectiveBudgets, versionsUpTo } from './effective-budgets';
+import { findEffectiveBudgets, pickEffectiveBudgets, versionsUpTo } from './effective-budgets';
 
 type BudgetWithCategory = Awaited<ReturnType<typeof prisma.budget.findMany>>[number] & {
   category: { id: string; name: string } | null;
@@ -33,6 +33,11 @@ function mapBudget(budget: BudgetWithCategory): MappedBudget {
 
 function currentMonthYear(now = new Date()): { month: number; year: number } {
   return { month: now.getMonth() + 1, year: now.getFullYear() };
+}
+
+/** Mes como numero sequencial (ano * 12 + mes), para comparar e percorrer meses. */
+function monthIndex(month: number, year: number): number {
+  return year * 12 + month;
 }
 
 export class BudgetService {
@@ -68,20 +73,29 @@ export class BudgetService {
     const budgetMonth = data.month ?? current.month;
     const budgetYear = data.year ?? current.year;
 
-    const effective = await findEffectiveBudgets(selfScope(userId), budgetMonth, budgetYear);
-    const previous = effective.find((budget) => budget.categoryId === data.categoryId);
+    // Todas as versoes do usuario, futuras inclusive, da mais nova para a mais antiga (o que
+    // `pickEffectiveBudgets` espera). A nova versao alcanca ate o mais tardio entre o mes pedido, o
+    // atual e a versao mais nova que ele ja tem: um orcamento criado para um mes futuro tambem
+    // ocupa o limite naquele mes.
+    const targetIndex = monthIndex(budgetMonth, budgetYear);
+    const rows = await prisma.budget.findMany({
+      where: { userId },
+      orderBy: [{ year: 'desc' }, { month: 'desc' }],
+      include: { category: { select: { id: true, name: true } } },
+    });
+    const lastIndex = Math.max(
+      targetIndex,
+      monthIndex(current.month, current.year),
+      ...rows.map((row) => monthIndex(row.month, row.year)),
+    );
+    const effectiveAt = (index: number) =>
+      pickEffectiveBudgets(rows.filter((row) => monthIndex(row.month, row.year) <= index), selfScope(userId));
+
+    const previous = effectiveAt(targetIndex).find((budget) => budget.categoryId === data.categoryId);
 
     if (!previous) {
-      const budgetLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.BUDGETS_ACTIVE);
-
-      if (budgetLimit !== undefined && budgetLimit !== null && effective.length >= budgetLimit) {
-        return {
-          limitReached: true,
-          current: effective.length,
-          limit: budgetLimit,
-          featureKey: FEATURE_KEYS.BUDGETS_ACTIVE,
-        };
-      }
+      const limitReached = await this.budgetsLimitReached(userId, data.categoryId, rows, targetIndex, lastIndex, effectiveAt);
+      if (limitReached) return limitReached;
     }
 
     const budget = await prisma.budget.upsert({
@@ -112,6 +126,45 @@ export class BudgetService {
     });
 
     return mapBudget(budget);
+  }
+
+  /**
+   * A categoria nova passa a valer do mes pedido em diante, ate a proxima versao dela (ou ate o mais
+   * tardio entre hoje e a versao mais nova do usuario). O limite `budgets_active` vale em cada um
+   * desses meses: antes so o mes pedido era contado, entao criar em meses passados (vazios) ou antes
+   * de versoes futuras burlava o limite do plano (BIL-05).
+   */
+  private async budgetsLimitReached(
+    userId: string,
+    categoryId: string,
+    rows: Array<{ categoryId: string; month: number; year: number }>,
+    targetIndex: number,
+    lastIndex: number,
+    effectiveAt: (index: number) => Array<{ categoryId: string }>,
+  ): Promise<LimitReachedResult | null> {
+    const budgetLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.BUDGETS_ACTIVE);
+    if (budgetLimit === undefined || budgetLimit === null) return null;
+
+    const nextVersionIndex = rows
+      .filter((row) => row.categoryId === categoryId)
+      .map((row) => monthIndex(row.month, row.year))
+      .filter((index) => index > targetIndex)
+      .reduce((min, index) => Math.min(min, index), Infinity);
+    const reachIndex = Math.min(lastIndex, nextVersionIndex - 1);
+
+    for (let index = targetIndex; index <= reachIndex; index += 1) {
+      const effective = effectiveAt(index);
+      if (effective.length >= budgetLimit) {
+        return {
+          limitReached: true,
+          current: effective.length,
+          limit: budgetLimit,
+          featureKey: FEATURE_KEYS.BUDGETS_ACTIVE,
+        };
+      }
+    }
+
+    return null;
   }
 
   /**

@@ -61,6 +61,8 @@ describe('Jornada: medidor de uso do plano', () => {
         { ...base, description: 'Um' },
         { ...base, description: 'Dois' },
         { ...base, description: 'Ponta da transferencia', transferGroupId: '11111111-1111-4111-8111-111111111111', excludedFromTotals: true },
+        // Historico de banco desconectado mantendo os dados: manual, mas com o id do provedor (IMP-06).
+        { ...base, description: 'Do banco desconectado', externalId: 'pluggy-tx-1' },
         { ...base, userId: other.userId, description: 'Do outro', accountId: undefined },
       ],
     });

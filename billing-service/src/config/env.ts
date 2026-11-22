@@ -28,6 +28,12 @@ const envSchema = z
     CORS_ORIGIN: z.string().min(1),
     AUTH_SERVICE_URL: z.url(),
     PAYMENTS_ENABLED: booleanFromEnv.default(false),
+    // BIL-01 (auditoria QA 2026-11-21): com PAYMENTS_ENABLED=false, PUT /subscriptions/me/plan
+    // trocava para plano pago sem cobrança — em produção, qualquer usuário virava PRO de graça.
+    // A troca direta (modo demonstração) agora depende deste flag. Sem valor, vale true fora de
+    // produção e false com NODE_ENV=production (ver transform abaixo). O stack local em
+    // container roda com NODE_ENV=production e liga o flag no próprio compose.
+    ALLOW_DEMO_PLAN_CHANGE: booleanFromEnv.optional(),
     PAYMENT_PROVIDER: z.enum(['stripe', 'mercadopago']).default('stripe'),
     PAYMENT_API_BASE_URL: z.url(),
     PAYMENT_API_KEY: z.string().default(''),
@@ -81,7 +87,11 @@ const envSchema = z
         message: 'CORS_ORIGIN nao pode ser (ou incluir) * quando NODE_ENV=production; defina uma allowlist explicita de origens.',
       });
     }
-  });
+  })
+  .transform((value) => ({
+    ...value,
+    ALLOW_DEMO_PLAN_CHANGE: value.ALLOW_DEMO_PLAN_CHANGE ?? value.NODE_ENV !== 'production',
+  }));
 
 const parsedEnv = envSchema.safeParse(process.env);
 

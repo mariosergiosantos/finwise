@@ -5,9 +5,20 @@ import { bulkTransactionSchema, importDuplicatesSchema, listTransactionsSchema, 
 import { findImportDuplicates } from './import-duplicates';
 import { assertAccountsOwnedBy } from '../../lib/account-ownership';
 import { buildTransactionsCsv } from './transaction-csv';
-import { transactionService } from './transaction.service';
+import { transactionService, type LimitReachedResult } from './transaction.service';
 import { transactionBatchService, type BatchAction } from './transaction-batch.service';
 import { transferService } from './transfer.service';
+
+/** Corpo do 402 da cota mensal: o mesmo ao criar e ao mover uma transacao para um mes cheio. */
+function limitReachedBody(result: LimitReachedResult) {
+  return {
+    message: `Limite de ${result.limit} transacoes por mes atingido no plano atual.`,
+    featureKey: result.featureKey,
+    current: result.current,
+    limit: result.limit,
+    upgradeHint: 'Faca upgrade para o plano Pro em GET /plans.',
+  };
+}
 
 export class TransactionController {
   static async list(request: FastifyRequest, reply: FastifyReply) {
@@ -77,13 +88,7 @@ export class TransactionController {
     const { sub: userId } = request.user as { sub: string };
     const result = await transactionService.create(userId, request.body as any);
     if ('limitReached' in result) {
-      return reply.status(402).send({
-        message: `Limite de ${result.limit} transacoes por mes atingido no plano atual.`,
-        featureKey: result.featureKey,
-        current: result.current,
-        limit: result.limit,
-        upgradeHint: 'Faca upgrade para o plano Pro em GET /plans.',
-      });
+      return reply.status(402).send(limitReachedBody(result));
     }
     return reply.status(201).send(result);
   }
@@ -167,6 +172,14 @@ export class TransactionController {
     }
     if ('transferLocked' in result) {
       return reply.status(409).send({ message: 'Transferencias nao podem ser editadas. Exclua e crie de novo.' });
+    }
+    if ('balanceAdjustmentLocked' in result) {
+      return reply.status(409).send({
+        message: 'Ajuste de saldo não pode virar lançamento comum. Para corrigir, use "Ajustar saldo" na conta.',
+      });
+    }
+    if ('limitReached' in result) {
+      return reply.status(402).send(limitReachedBody(result));
     }
     return reply.send(result);
   }

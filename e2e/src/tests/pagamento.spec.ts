@@ -17,7 +17,7 @@ test(
 
     await test.step('ambiente com pagamentos pelo Stripe', async () => {
       const configuracao = await lerJson(await s.request.get('/billing/config'), 200);
-      expect(configuracao, 'billing-service precisa de PAYMENTS_ENABLED=true e PAYMENT_PROVIDER=stripe').toEqual({
+      expect(configuracao, 'billing-service precisa de PAYMENTS_ENABLED=true e PAYMENT_PROVIDER=stripe').toMatchObject({
         paymentsEnabled: true,
         provider: 'stripe',
       });

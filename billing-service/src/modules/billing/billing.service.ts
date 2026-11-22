@@ -50,6 +50,7 @@ export type UpdateCurrentPlanResult =
   | { userResponse: SubscriptionInfo }
   | { planNotFound: true }
   | { checkoutRequired: true }
+  | { paidPlanUnavailable: true }
   | { providerCancelFailed: true };
 
 /** Campos de vínculo com o gateway, limpos quando a assinatura deixa de ser cobrada. */
@@ -337,6 +338,13 @@ export class BillingService {
     // cancelada fora do app) é tratado como já cancelada e o downgrade segue normalmente.
     if (env.PAYMENTS_ENABLED && planType !== PlanType.FREE) {
       return { checkoutRequired: true };
+    }
+
+    // Sem pagamentos, a troca direta para plano pago é só modo demonstração (BIL-01). Em
+    // produção ela fica desligada: não há checkout a indicar (POST /subscriptions/checkout
+    // devolve 409 sem pagamentos), então a resposta é uma recusa clara, não checkoutRequired.
+    if (!env.PAYMENTS_ENABLED && !env.ALLOW_DEMO_PLAN_CHANGE && planType !== PlanType.FREE) {
+      return { paidPlanUnavailable: true };
     }
 
     const [plan, existingSubscription] = await Promise.all([

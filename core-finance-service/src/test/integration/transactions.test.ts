@@ -101,6 +101,59 @@ describe('Jornada: criar transacao', () => {
   });
 });
 
+describe('Jornada: editar transacao respeita a cota mensal (BIL-04)', () => {
+  it('mover para um mes cheio devolve 402 e mantem a data', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures({ transactions: 1 }), 'FREE');
+
+    const may = await app.inject({ method: 'POST', url: '/transactions', headers: authHeader(user.token), payload: txPayload(cats.parentId) });
+    const june = await app.inject({ method: 'POST', url: '/transactions', headers: authHeader(user.token), payload: txPayload(cats.parentId, { transactionDate: '2026-06-10' }) });
+    expect(may.statusCode).toBe(201);
+    expect(june.statusCode).toBe(201);
+
+    const moved = await app.inject({
+      method: 'PUT',
+      url: `/transactions/${june.json().id}`,
+      headers: authHeader(user.token),
+      payload: { transactionDate: '2026-05-20' },
+    });
+
+    expect(moved.statusCode).toBe(402);
+    expect(moved.json()).toMatchObject({ featureKey: 'transactions_per_month', limit: 1, current: 1 });
+    const row = await prisma.transaction.findUniqueOrThrow({ where: { id: june.json().id } });
+    expect(row.transactionDate.toISOString().slice(0, 10)).toBe('2026-06-10');
+  });
+
+  it('ajuste de saldo nao vira lancamento comum (409)', async () => {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures({ transactions: 1 }), 'FREE');
+    const adjustment = await prisma.transaction.create({
+      data: {
+        userId: user.userId,
+        description: 'Ajuste de saldo',
+        amount: 100,
+        type: 'income',
+        transactionDate: new Date('2026-05-10'),
+        billingDate: new Date('2026-05-10'),
+        excludedFromTotals: true,
+        exclusionReason: 'balance_adjustment',
+      },
+    });
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/transactions/${adjustment.id}`,
+      headers: authHeader(user.token),
+      payload: { excludedFromTotals: false },
+    });
+
+    expect(res.statusCode).toBe(409);
+    const row = await prisma.transaction.findUniqueOrThrow({ where: { id: adjustment.id } });
+    expect(row).toMatchObject({ excludedFromTotals: true, exclusionReason: 'balance_adjustment' });
+  });
+});
+
 describe('Jornada: cartao manual com ciclo de fatura', () => {
   it('a compra cai na fatura pelo fechamento/vencimento e a edicao da data recalcula', async () => {
     const cats = await seedSystemCategories(prisma);

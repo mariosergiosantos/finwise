@@ -161,8 +161,9 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
       toast({ title: "Transação atualizada com sucesso!" });
       offerApplyToSimilar(transactionId, desc, result?.similarCount ?? 0);
       onClose();
-    } catch {
-      toast({ title: "Erro ao atualizar transação", variant: "destructive" });
+    } catch (error) {
+      // Mover para um mês com a cota cheia devolve 402: mostra o aviso do plano (BIL-04).
+      if (!showPlanLimit(error)) toast({ title: "Erro ao atualizar transação", variant: "destructive" });
     }
   };
 

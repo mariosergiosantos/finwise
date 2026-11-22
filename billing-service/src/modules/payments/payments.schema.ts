@@ -4,6 +4,7 @@ import { z } from 'zod';
 export const billingConfigResponseSchema = z.object({
   paymentsEnabled: z.boolean(),
   provider: z.enum(['stripe', 'mercadopago']),
+  demoPlanChange: z.boolean(),
 });
 
 export const createCheckoutBodySchema = z.object({

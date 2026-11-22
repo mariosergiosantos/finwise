@@ -443,8 +443,10 @@ describe('remove', () => {
 
     await service.remove(USER_ID, 'conn-1', true);
 
+    // So o espelho do banco vira manual. As linhas da conciliacao (`statement`) ja sao editaveis e
+    // apagaveis e ficam como estao: assim continuam fora da cota do plano (revisao do IMP-06).
     expect(db.transaction.updateMany).toHaveBeenCalledWith({
-      where: { userId: USER_ID, accountId: { in: ['acc-1'] } },
+      where: { userId: USER_ID, accountId: { in: ['acc-1'] }, source: 'open_finance' },
       data: { source: 'manual' },
     });
     // Saldo inicial recalculado para o saldo da conta nao mudar ao desconectar: 1000 - 200.

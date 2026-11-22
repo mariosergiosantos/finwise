@@ -7,7 +7,7 @@ import { asScope, ownedScopeWhere, transactionScopeWhere, type DataScope } from 
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { FileParser } from '../../lib/file-parser';
 import { merchantKey } from '../../lib/merchant-key';
-import { countTransactionsInMonth, yearMonthOfDate } from '../../lib/plan-usage';
+import { countsTowardMonthlyQuota, countTransactionsInMonth, yearMonthOfDate } from '../../lib/plan-usage';
 import { invoiceDueDate } from '../accounts/card-cycle';
 import { prisma } from '../../lib/prisma';
 import { BudgetAlertService } from '../budgets/budget-alert.service';
@@ -412,20 +412,25 @@ export class TransactionService {
     return invoiceDueDate(body.transactionDate, account.closingDay, account.dueDay);
   }
 
-  async create(userId: string, body: z.infer<typeof transactionSchema>): Promise<any | LimitReachedResult> {
+  /** Cota mensal de transacoes do plano: `LimitReachedResult` se o mes ja esta cheio, senao null. */
+  private async monthlyQuotaReached(userId: string, transactionDate: string): Promise<LimitReachedResult | null> {
     const transactionLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
-    if (transactionLimit !== undefined && transactionLimit !== null) {
-      const currentCount = await countTransactionsInMonth(userId, yearMonthOfDate(body.transactionDate));
+    if (transactionLimit === undefined || transactionLimit === null) return null;
 
-      if (currentCount >= transactionLimit) {
-        return {
-          limitReached: true,
-          current: currentCount,
-          limit: transactionLimit,
-          featureKey: FEATURE_KEYS.TRANSACTIONS_PER_MONTH,
-        };
-      }
-    }
+    const currentCount = await countTransactionsInMonth(userId, yearMonthOfDate(transactionDate));
+    if (currentCount < transactionLimit) return null;
+
+    return {
+      limitReached: true,
+      current: currentCount,
+      limit: transactionLimit,
+      featureKey: FEATURE_KEYS.TRANSACTIONS_PER_MONTH,
+    };
+  }
+
+  async create(userId: string, body: z.infer<typeof transactionSchema>): Promise<any | LimitReachedResult> {
+    const limitReached = await this.monthlyQuotaReached(userId, body.transactionDate);
+    if (limitReached) return limitReached;
 
     await assertAccountsOwnedBy(userId, [body.accountId]);
 
@@ -613,18 +618,35 @@ export class TransactionService {
     id: string,
     userId: string,
     body: z.infer<typeof updateTransactionSchema>,
-  ): Promise<any | { notFound: true } | { transferLocked: true }> {
+  ): Promise<any | { notFound: true } | { transferLocked: true } | { balanceAdjustmentLocked: true } | LimitReachedResult> {
     const existing = await prisma.transaction.findFirst({ where: { id, userId } });
     if (!existing) return { notFound: true };
 
     // As duas pontas da transferencia andam juntas: editar uma deixaria o saldo das contas torto.
     if (existing.transferGroupId) return { transferLocked: true };
 
+    // O ajuste de saldo fica fora dos totais e da cota por ser o saldo informado pela pessoa, nao um
+    // gasto ou receita. Tirar a exclusao (ou troca-la por 'manual') o transformaria num lancamento
+    // comum que nunca passou pela cota (BIL-04).
+    if (existing.exclusionReason === 'balance_adjustment' && body.excludedFromTotals !== undefined) {
+      return { balanceAdjustmentLocked: true };
+    }
+
     // Conectada e espelho do banco: so o que e opiniao do usuario pode mudar.
     const isConnected = existing.source === 'open_finance';
     const editable = isConnected
       ? { categoryId: body.categoryId, subCategoryId: body.subCategoryId, excludedFromTotals: body.excludedFromTotals }
       : body;
+
+    // Mudar a data para outro mes ocupa a cota do mes de destino: confere como no create (BIL-04).
+    if (editable.transactionDate && countsTowardMonthlyQuota(existing)) {
+      const from = yearMonthOfDate(existing.transactionDate.toISOString());
+      const to = yearMonthOfDate(editable.transactionDate);
+      if (from.year !== to.year || from.month !== to.month) {
+        const limitReached = await this.monthlyQuotaReached(userId, editable.transactionDate);
+        if (limitReached) return limitReached;
+      }
+    }
 
     await assertAccountsOwnedBy(userId, [editable.accountId]);
 

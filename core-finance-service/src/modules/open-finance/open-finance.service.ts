@@ -263,6 +263,8 @@ export class OpenFinanceService {
       select: { accountId: true, type: true, amount: true },
     });
 
+    // O externalId fica de proposito: marca a linha como vinda do banco, e o contador da cota do
+    // plano (lib/plan-usage.ts) ignora essas linhas (IMP-06).
     await prisma.transaction.updateMany({
       where: { userId, accountId: { in: accountIds } },
       data: { source: 'manual' },

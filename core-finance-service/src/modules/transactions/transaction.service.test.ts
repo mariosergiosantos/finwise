@@ -1167,7 +1167,7 @@ describe('TransactionService - aprendizado de categoria', () => {
     });
 
     describe('cota mensal ao mudar de mês (BIL-04)', () => {
-      const january = { ...existing, transactionDate: new Date('2027-01-10T00:00:00Z'), excludedFromTotals: false, exclusionReason: null, transferGroupId: null };
+      const january = { ...existing, transactionDate: new Date('2027-01-10T00:00:00Z'), excludedFromTotals: false, exclusionReason: null, transferGroupId: null, externalId: null };
 
       beforeEach(() => {
         (prisma.transaction.findFirst as jest.Mock).mockResolvedValue(january);
@@ -1213,8 +1213,8 @@ describe('TransactionService - aprendizado de categoria', () => {
         expect(prisma.transaction.update).toHaveBeenCalled();
       });
 
-      it('linha que não conta na cota (veio do banco) não reconta ao mudar de mês', async () => {
-        (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ ...january, source: 'pdf_import', externalId: 'ext-1' });
+      it('linha que não conta na cota (banco desconectado: manual com externalId) não reconta ao mudar de mês', async () => {
+        (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ ...january, externalId: 'pluggy-1' });
         getFeatureLimit.mockResolvedValue(50);
 
         await service.update('t1', 'user-1', { transactionDate: '2026-12-15' } as any);

@@ -223,8 +223,13 @@ export default function Financings() {
         toast({ title: "Financiamento criado!" });
       }
       closeForm(false);
-    } catch {
-      toast({ title: `Erro ao ${editingId ? 'atualizar' : 'criar'} financiamento`, variant: "destructive" });
+    } catch (error: unknown) {
+      // O 400 da API explica o que corrigir (ex.: parcelas pagas acima do total).
+      toast({
+        title: `Erro ao ${editingId ? 'atualizar' : 'criar'} financiamento`,
+        description: error instanceof Error ? error.message : "Tente novamente mais tarde.",
+        variant: "destructive",
+      });
     }
   };
 

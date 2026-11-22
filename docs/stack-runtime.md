@@ -52,6 +52,10 @@ auth, billing, core-finance e ai (a lista separada por virgula ja era suportada)
 publicado. `./scripts/start-stack.sh --down` desfaz o hub remoto e os `tailscale serve` 443/8443.
 O `start-stack.ps1` nao faz o remoto: use o `.sh` (Git Bash).
 
+Para hospedar a stack em **outra maquina** e fazer deploy de longe (SSH pela tailnet, sem CI/CD),
+veja `docs/mover-stack-outra-maquina.md` (`scripts/deploy-local.sh`, `deploy-remoto.sh`,
+`db-export.sh`, `db-import.sh`).
+
 ## Variaveis de ambiente dos composes
 
 Os `docker-compose.yml` de cada servico declaram `environment:` com interpolacao (`${VAR}`) e nao

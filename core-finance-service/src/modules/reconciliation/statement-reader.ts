@@ -29,7 +29,7 @@ const CREDIT_HEADERS = ['credito', 'valor credito', 'estorno'];
 const INSTALLMENT_HEADERS = ['parcelamento', 'parcela', 'parcelas'];
 const CARD_HEADERS = ['numero do cartao', 'cartao', 'final do cartao', 'final cartao'];
 
-function normalizeHeader(header: Cell | undefined): string {
+export function normalizeHeader(header: Cell | undefined): string {
   return String(header ?? '')
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')

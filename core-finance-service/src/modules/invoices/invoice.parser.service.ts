@@ -3,6 +3,15 @@
 const pdfParse = require('pdf-parse') as (buffer: Buffer) => Promise<{ text: string; numpages: number }>;
 import { Logged } from '../../lib/logger.decorator';
 import type { ContextualLogger } from '../../lib/logger';
+import { normalizeHeader } from '../reconciliation/statement-reader';
+
+// Candidatos ja normalizados (sem acento, minusculas), comparados por "contem".
+const DATE_HEADERS = ['data', 'date', 'dt lancamento', 'lancamento'];
+const DESCRIPTION_HEADERS = ['descricao', 'titulo', 'historico', 'title', 'description', 'estabelecimento'];
+const AMOUNT_HEADERS = ['valor', 'amount', 'value'];
+const DEBIT_HEADERS = ['debito', 'debit'];
+const CREDIT_HEADERS = ['credito', 'credit'];
+const BALANCE_HEADERS = ['saldo', 'balance'];
 
 export interface ExtractedTransaction {
   rawDescription: string;
@@ -49,13 +58,20 @@ export class InvoiceParserService {
     }
 
     const delimiter = this.detectDelimiter(lines[0]);
-    const headers = lines[0].split(delimiter).map((header) => header.toLowerCase().trim().replace(/"/g, ''));
+    // Sem acento e sem pontuacao: "Débito (R$)" vira "debito r" e casa com "debito".
+    const headers = lines[0].split(delimiter).map((header) => normalizeHeader(header.replace(/"/g, '')));
+    // A coluna de saldo nunca e valor de lancamento ("Saldo (R$)" do extrato).
+    const movementHeaders = headers.map((header) => (BALANCE_HEADERS.some((candidate) => header.includes(candidate)) ? '' : header));
 
-    const dateIdx = this.findColumnIndex(headers, ['data', 'date', 'dt lancamento', 'lançamento']);
-    const descIdx = this.findColumnIndex(headers, ['descricao', 'descrição', 'titulo', 'título', 'historico', 'histórico', 'title', 'description', 'estabelecimento']);
-    const amountIdx = this.findColumnIndex(headers, ['valor', 'amount', 'value', 'debito', 'crédito', 'credito']);
+    const dateIdx = this.findColumnIndex(headers, DATE_HEADERS);
+    const descIdx = this.findColumnIndex(headers, DESCRIPTION_HEADERS);
+    const debitIdx = this.findColumnIndex(movementHeaders, DEBIT_HEADERS);
+    const creditIdx = this.findColumnIndex(movementHeaders, CREDIT_HEADERS);
+    const twoColumns = debitIdx >= 0 && creditIdx >= 0 && debitIdx !== creditIdx;
+    let amountIdx = this.findColumnIndex(movementHeaders, AMOUNT_HEADERS);
+    if (amountIdx < 0) amountIdx = debitIdx >= 0 ? debitIdx : creditIdx;
 
-    this.logger.debug({ dateIdx, descIdx, amountIdx }, 'CSV column indices detected');
+    this.logger.debug({ dateIdx, descIdx, amountIdx, debitIdx, creditIdx, twoColumns }, 'CSV column indices detected');
 
     const results: ExtractedTransaction[] = [];
 
@@ -63,24 +79,31 @@ export class InvoiceParserService {
       const columns = this.splitCsvLine(lines[i], delimiter);
       if (columns.length < 2) continue;
 
-      const rawDescription = (descIdx >= 0 ? columns[descIdx] : columns[1] ?? '').replace(/"/g, '').trim();
-      const rawAmount = (amountIdx >= 0 ? columns[amountIdx] : columns[columns.length - 1] ?? '0').replace(/"/g, '').trim();
-      const rawDate = (dateIdx >= 0 ? columns[dateIdx] : columns[0] ?? '').replace(/"/g, '').trim();
+      const cell = (index: number) => (columns[index] ?? '').replace(/"/g, '').trim();
+      const rawDescription = descIdx >= 0 ? cell(descIdx) : cell(1);
+      const rawDate = dateIdx >= 0 ? cell(dateIdx) : cell(0);
 
-      if (!rawDescription || rawDescription.toLowerCase() === 'descricao' || rawDescription.toLowerCase() === 'descrição') continue;
+      const normalizedDescription = normalizeHeader(rawDescription);
+      if (!rawDescription || normalizedDescription === 'descricao') continue;
 
-      const amount = this.parseAmount(rawAmount);
-      if (amount === null) continue;
+      const movements: Array<{ cents: number; type: 'expense' | 'income' }> = [];
+      if (twoColumns) {
+        // Layout de extrato com duas colunas: debito e saida (despesa), credito e entrada (receita).
+        const credit = this.parseAmount(cell(creditIdx));
+        const debit = this.parseAmount(cell(debitIdx));
+        if (credit) movements.push({ cents: Math.abs(credit), type: 'income' });
+        if (debit) movements.push({ cents: Math.abs(debit), type: 'expense' });
+      } else {
+        const amount = this.parseAmount(amountIdx >= 0 ? cell(amountIdx) : cell(columns.length - 1));
+        if (amount === null) continue;
+        movements.push({ cents: Math.abs(amount), type: amount >= 0 ? 'expense' : 'income' });
+      }
+      if (movements.length === 0) continue;
 
       const date = this.parseDate(rawDate);
-      const type: 'expense' | 'income' = amount >= 0 ? 'expense' : 'income';
-
-      results.push({
-        rawDescription,
-        rawAmount: Math.abs(amount),
-        date,
-        type,
-      });
+      for (const movement of movements) {
+        results.push({ rawDescription, rawAmount: movement.cents, date, type: movement.type });
+      }
     }
 
     return results;

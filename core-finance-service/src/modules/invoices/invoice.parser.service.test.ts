@@ -132,3 +132,30 @@ describe('InvoiceParserService helpers', () => {
     expect(priv.splitCsvLine('a;"b;c";d', ';')).toEqual(['a', 'b;c', 'd']);
   });
 });
+
+describe('InvoiceParserService.parseCSV: cabeçalho com acento e colunas Crédito/Débito (IMP-01)', () => {
+  const bradesco = [
+    'Data;Histórico;Docto.;Crédito (R$);Débito (R$);Saldo (R$)',
+    '05/11/2026;SALARIO;123;5.000,00;;5.000,00',
+    '06/11/2026;MERCADO;456;;150,00;4.850,00',
+  ].join('\n');
+
+  it('débito vira despesa, crédito vira receita e o saldo é ignorado', () => {
+    expect(priv.parseCSV(bradesco)).toEqual([
+      { rawDescription: 'SALARIO', rawAmount: 500000, date: '2026-11-05', type: 'income' },
+      { rawDescription: 'MERCADO', rawAmount: 15000, date: '2026-11-06', type: 'expense' },
+    ]);
+  });
+
+  it('aceita débito com sinal negativo e pula linha sem valor nas duas colunas', () => {
+    const csv = 'Data;Descrição;Débito;Crédito\n01/11/2026;Padaria;-12,50;\n02/11/2026;Linha vazia;;\n';
+    expect(priv.parseCSV(csv)).toEqual([
+      { rawDescription: 'Padaria', rawAmount: 1250, date: '2026-11-01', type: 'expense' },
+    ]);
+  });
+
+  it('casa cabeçalho com acento nas colunas de descrição e de data', () => {
+    const csv = 'Dt Lançamento;Título;Valor\n01/11/2026;Cinema;40,00\n';
+    expect(priv.parseCSV(csv)[0]).toMatchObject({ rawDescription: 'Cinema', rawAmount: 4000, date: '2026-11-01' });
+  });
+});

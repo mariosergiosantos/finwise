@@ -273,6 +273,7 @@ function invalidateAccountBalances(queryClient: QueryClient) {
 /** Excluir a ponta de um aporte desfaz o aporte: o progresso da meta muda. */
 function invalidateGoals(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: ["goals"] });
+  queryClient.invalidateQueries({ queryKey: ["goal"] });
   queryClient.invalidateQueries({ queryKey: ["goals-summary"] });
 }
 
@@ -372,10 +373,6 @@ export function useDeleteTransaction() {
       queryClient.invalidateQueries({ queryKey: ["investments"] });
       queryClient.invalidateQueries({ queryKey: ["investments-summary"] });
       queryClient.invalidateQueries({ queryKey: ["investment-movements"] });
-      // A ponta de um aporte em meta desfaz o aporte (e pode reabrir a meta concluída).
-      queryClient.invalidateQueries({ queryKey: ["goals"] });
-      queryClient.invalidateQueries({ queryKey: ["goal"] });
-      queryClient.invalidateQueries({ queryKey: ["goals-summary"] });
       // Sugestao com a transacao apagada fica velha e some da lista.
       queryClient.invalidateQueries({ queryKey: ["transfer-suggestions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions"] });

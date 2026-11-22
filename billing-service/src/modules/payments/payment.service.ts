@@ -6,7 +6,7 @@ import { createServiceLogger } from '../../lib/logger-instance';
 import { notifyUser } from '../../lib/notify-user';
 import { getPaymentProvider } from '../../lib/payments/provider-factory';
 import { publishPlanUpdated } from '../../lib/events';
-import { ReactivationNotSupportedError, type PaymentWebhookEvent } from '../../lib/payments/payment-provider.interface';
+import { ReactivationNotSupportedError, SubscriptionNotFoundError, type PaymentWebhookEvent } from '../../lib/payments/payment-provider.interface';
 import { prisma } from '../../lib/prisma';
 import { isUniqueConstraintError } from '../../lib/prisma-errors';
 import { billingService } from '../billing/billing.service';
@@ -476,7 +476,13 @@ export class PaymentService {
       && isRenewingPaidSubscription(existingSubscription)
       && existingSubscription.providerSubscriptionId !== event.providerSubscriptionId
     ) {
-      await getPaymentProvider().cancelSubscription(event.providerSubscriptionId, false);
+      try {
+        await getPaymentProvider().cancelSubscription(event.providerSubscriptionId, false);
+      } catch (error) {
+        // Reentrega: o cancelamento anterior deu certo e o update da sessao falhou. Ja cancelada
+        // no gateway e o resultado esperado; segue para marcar a sessao como FAILED.
+        if (!(error instanceof SubscriptionNotFoundError)) throw error;
+      }
       await prisma.checkoutSession.update({ where: { id: checkoutSession.id }, data: { status: 'FAILED' } });
       createServiceLogger('PaymentService').warn(
         { userId: event.userId, duplicateProviderSubscriptionId: event.providerSubscriptionId },

@@ -987,6 +987,42 @@ describe('InternalAdminUsersService', () => {
     });
   });
 
+  it('resgate simultaneo que bate na unicidade (P2002) vira 422 "ja utilizado", nao 500', async () => {
+    (prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: typeof prisma) => Promise<unknown>) => cb(prisma as typeof prisma));
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      id: 'sub-1',
+      userId: 'user-1',
+      planId: 'plan-pro',
+      plan: { id: 'plan-pro', price: { valueOf: () => 29.9 } },
+    });
+    (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+      id: 'coupon-1',
+      code: 'SAVE20',
+      isRevoked: false,
+      maxUses: null,
+      currentUses: 0,
+      expiresAt: null,
+      promotionId: 'promo-1',
+      promotion: {
+        id: 'promo-1',
+        name: '20% OFF',
+        status: PromotionStatus.ACTIVE,
+        discountType: DiscountType.PERCENTAGE,
+        discountValue: { valueOf: () => 20 },
+      },
+    });
+    (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.couponRedemption.create as jest.Mock).mockRejectedValue(
+      Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }),
+    );
+
+    await expect(service.applyCouponByAdmin('user-1', 'SAVE20')).rejects.toMatchObject({
+      statusCode: 422,
+      message: 'Este cupom já foi utilizado por este usuário.',
+    });
+    expect(prisma.coupon.update).not.toHaveBeenCalled();
+  });
+
   // ADM-06: o admin aplica as mesmas regras de elegibilidade do resgate do usuario.
   describe('elegibilidade do cupom aplicado pelo admin (ADM-06)', () => {
     function arrange(couponOverrides: Record<string, unknown> = {}, promotionOverrides: Record<string, unknown> = {}) {

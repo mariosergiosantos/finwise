@@ -72,7 +72,6 @@ const typeIcons: Record<GoalType, React.ElementType> = {
 };
 
 const MANUAL_TYPES: GoalType[] = ["savings", "debt_payoff"];
-const DERIVED_TYPES: GoalType[] = ["spending_limit", "income"];
 
 function isManualType(type: GoalType) {
   return MANUAL_TYPES.includes(type);

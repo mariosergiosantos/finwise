@@ -36,7 +36,6 @@ import { useEffect, useState } from "react";
 import { InvestmentMovementsDialog } from "@/components/investments/InvestmentMovementsDialog";
 import { InvestmentAccountSelect } from "@/components/accounts/InvestmentAccountSelect";
 import { investmentAccountLabel } from "@/components/accounts/investment-account-label";
-import { useAuth } from "@/hooks/useAuth";
 import { useInvestments, useCreateInvestment, useUpdateInvestment, useDeleteInvestment, useInvestmentsSummary, type Investment } from "@/hooks/useInvestments";
 import { useInstitutions } from "@/hooks/useInstitutions";
 import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
@@ -75,7 +74,6 @@ const statusOptions = [
 
 export default function Investments() {
   const formatCurrency = useFormatCurrency();
-  const { user } = useAuth();
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
 
@@ -132,7 +130,7 @@ export default function Investments() {
   const [movementsTargetId, setMovementsTargetId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     name: '',
-    type: 'fixed_income' as const,
+    type: 'fixed_income',
     // Conta de investimentos a que o investimento fica atrelado; a instituição vem dela.
     accountId: null as string | null,
     amount: '',
@@ -140,8 +138,8 @@ export default function Investments() {
     startDate: todayLocal(),
     endDate: '',
     rate: '',
-    rateType: 'prefixado' as const,
-    status: 'active' as const,
+    rateType: 'prefixado',
+    status: 'active',
     description: '',
     sharedWithFamily: false,
   });

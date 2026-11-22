@@ -29,6 +29,24 @@ export interface Investment {
   status: string;
 }
 
+/** Corpo de escrita da API de investimentos (snake_case); a leitura volta no tipo `Investment`. */
+export interface InvestmentWriteInput {
+  name: string;
+  type: string;
+  institution?: string | null;
+  institution_id?: string | null;
+  account_id?: string | null;
+  amount: number;
+  current_value?: number | null;
+  start_date: string;
+  end_date?: string | null;
+  rate?: number | null;
+  rate_type?: string | null;
+  status: string;
+  description?: string | null;
+  shared_with_family?: boolean;
+}
+
 export interface InvestmentFilters {
   /** Trecho do nome do investimento. */
   search?: string;
@@ -74,7 +92,7 @@ export function useCreateInvestment() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (investment: Omit<Investment, 'id'>) => {
+    mutationFn: async (investment: InvestmentWriteInput) => {
       return api.post("/investments", investment);
     },
     onSuccess: () => {
@@ -88,7 +106,7 @@ export function useUpdateInvestment() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ id, ...updates }: Partial<Investment> & { id: string }) => {
+    mutationFn: async ({ id, ...updates }: Partial<InvestmentWriteInput> & { id: string }) => {
       return api.put(`/investments/${id}`, updates);
     },
     onSuccess: () => {

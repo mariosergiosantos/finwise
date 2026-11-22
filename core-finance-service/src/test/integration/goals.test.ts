@@ -322,6 +322,8 @@ describe('Jornada: meta de progresso derivado refletindo transacoes reais', () =
 describe('Jornada: arquivar e reativar meta', () => {
   it('arquiva a meta e ela some da listagem padrao, mas aparece com includeArchived=true', async () => {
     const user = makeUser(app);
+    // Reativar volta a meta para as ativas: confere goals_active no billing, como criar.
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures(), 'FREE');
     const goal = await prisma.goal.create({
       data: { userId: user.userId, name: 'Reserva', type: 'savings', targetAmount: 1000 },
     });

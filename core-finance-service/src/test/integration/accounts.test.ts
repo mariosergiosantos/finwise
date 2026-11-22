@@ -154,6 +154,8 @@ describe('Jornada: atualizar, arquivar e reativar conta', () => {
 
   it('arquiva a conta e ela some da listagem padrao, mas aparece com includeArchived=true', async () => {
     const user = makeUser(app);
+    // Reativar volta a conta para as ativas: confere accounts_active no billing, como criar.
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures(), 'FREE');
     const created = await prisma.account.create({
       data: { userId: user.userId, name: 'Nubank', type: 'checking' },
     });

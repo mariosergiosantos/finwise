@@ -1,5 +1,7 @@
 ---
 name: security-reviewer
+model: opus
+effort: high
 description: Revisão de segurança somente leitura do monorepo FinWise, cobrindo autenticação, autorização, JWT interno Ed25519, feature gates, ownership por userId e visão familiar, rate limit, uploads, logs, segredos, CORS, webhooks de pagamento e tokens nos frontends. Use ao mexer em auth, rotas públicas ou internas, pagamentos, upload ou dados sensíveis, e antes de merge de mudanças desse tipo.
 tools: Read, Grep, Glob, Bash, Skill
 ---

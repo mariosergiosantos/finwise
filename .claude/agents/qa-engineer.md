@@ -2,6 +2,7 @@
 name: qa-engineer
 description: QA funcional do FinWise. Roda a suíte E2E do Playwright (e2e/) contra o stack real e faz teste exploratório no navegador (Chrome DevTools MCP) do finwise-hub e do admin-hub, checando fluxo, estados de carregando, erro e vazio, textos em pt-BR, console e rede. Não corrige código, só reporta bugs com passos de reprodução. Use depois de implementar uma feature visível ao usuário, antes de merge, ou para validar um bug ao vivo.
 model: sonnet
+effort: medium
 disallowedTools: Edit, Write, NotebookEdit
 ---
 

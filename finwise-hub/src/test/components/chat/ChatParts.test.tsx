@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -9,6 +9,7 @@ import { ChatSuggestions } from "@/components/chat/ChatSuggestions";
 import { ChatThread } from "@/components/chat/ChatThread";
 import { ConversationList } from "@/components/chat/ConversationList";
 import type { ChatConversation, ChatMessage } from "@/hooks/useChat";
+import { ValuesVisibilityProvider } from "@/hooks/useValuesVisibility";
 
 const scopeLabel = (scope: string) => (scope === "family" ? "Família (conjunto)" : scope === "self" ? "Só eu" : "Maria");
 
@@ -237,5 +238,45 @@ describe("ConversationList", () => {
     expect(screen.getByRole("button", { name: "Nova conversa" })).toBeDisabled();
     expect(screen.getByRole("button", { name: /^Conversa sem título/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Limpar histórico" })).toBeDisabled();
+  });
+});
+
+describe("modo privacidade (valores ocultos)", () => {
+  const hidden = (ui: React.ReactElement) => {
+    localStorage.setItem("finwise-hide-values", "1");
+    return render(<ValuesVisibilityProvider>{ui}</ValuesVisibilityProvider>);
+  };
+
+  afterEach(() => localStorage.clear());
+
+  it("esconde os valores citados na resposta da IA e na pergunta", () => {
+    hidden(
+      <>
+        <ChatMessageBubble message={{ role: "assistant", content: "Você gastou **R$ 1.234,56** em mercado." }} />
+        <ChatMessageBubble message={{ role: "user", content: "Foi R$ 900 ou mais?" }} />
+      </>,
+    );
+
+    expect(screen.queryByText(/1\.234/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/900/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/R\$ ••••••/)).toHaveLength(2);
+  });
+
+  it("esconde valores no título das conversas", () => {
+    const conversations: ChatConversation[] = [
+      { id: "c1", title: "Posso gastar R$ 5.000 em viagem?", createdAt: "2026-11-10T12:00:00Z", lastMessageAt: "2026-11-10T12:00:00Z" },
+    ];
+    hidden(
+      <ConversationList conversations={conversations} isLoading={false} activeId={null} busy={false} onSelect={vi.fn()} onNew={vi.fn()} onDelete={vi.fn()} onClear={vi.fn()} />,
+    );
+
+    expect(screen.queryByText(/5\.000/)).not.toBeInTheDocument();
+    expect(screen.getByText("Posso gastar R$ •••••• em viagem?")).toBeInTheDocument();
+  });
+
+  it("com os valores visíveis, o texto fica como veio", () => {
+    render(<ChatMessageBubble message={{ role: "assistant", content: "Gastou R$ 10" }} />);
+
+    expect(screen.getByText("Gastou R$ 10")).toBeInTheDocument();
   });
 });

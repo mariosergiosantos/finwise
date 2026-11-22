@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ChatConversation } from "@/hooks/useChat";
+import { useMaskCurrencyText } from "@/hooks/useValuesVisibility";
 import { cn, formatDate } from "@/lib/utils";
 
 interface ConversationListProps {
@@ -29,11 +30,12 @@ interface ConversationListProps {
 
 type Confirmation = { type: "one"; id: string; title: string } | { type: "all" } | null;
 
-const titleOf = (conversation: ChatConversation) => conversation.title?.trim() || "Conversa sem título";
-
 /** Histórico de conversas, com "Nova conversa", exclusão individual e "Limpar histórico" (ambas com confirmação). */
 export function ConversationList({ conversations, isLoading, activeId, busy, onSelect, onNew, onDelete, onClear }: ConversationListProps) {
   const [confirmation, setConfirmation] = useState<Confirmation>(null);
+  const maskText = useMaskCurrencyText();
+  // O título nasce da primeira pergunta, que pode citar valores.
+  const titleOf = (conversation: ChatConversation) => maskText(conversation.title?.trim() || "Conversa sem título");
 
   const confirm = () => {
     if (confirmation?.type === "one") onDelete(confirmation.id);

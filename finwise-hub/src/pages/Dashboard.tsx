@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Building2, CheckCircle2, CreditCard, Landmark, Lock, RefreshCw, Target, TrendingUp } from "lucide-react";
 import { allBudgetsWithinLimit } from "@/lib/budget-status";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-import { useFormatCurrency, useValuesVisibility } from "@/hooks/useValuesVisibility";
+import { useFormatCurrency, useMaskCurrencyText, useValuesVisibility } from "@/hooks/useValuesVisibility";
 import { useDashboardData } from "@/hooks/useDashboard";
 import { useBudgets, useBudgetSpending } from "@/hooks/useBudgets";
 import { useAIInsights, useGenerateAIInsights } from "@/hooks/useAnalytics";
@@ -79,6 +79,7 @@ function BudgetProgressItem({ category, limit, spent, to }: { category: string; 
 
 function InsightItem({ insight }: { insight: Insight }) {
   const formatCurrency = useFormatCurrency();
+  const maskText = useMaskCurrencyText();
   // Tipo fora do contrato (linhas antigas gravadas como "general") cai em "Dica".
   const label = Object.prototype.hasOwnProperty.call(INSIGHT_LABEL, insight.type) ? INSIGHT_LABEL[insight.type] : INSIGHT_LABEL.tip;
   const savings = insightSavings(insight.savingsAmount);
@@ -87,11 +88,11 @@ function InsightItem({ insight }: { insight: Insight }) {
   return (
     <li className="min-w-0 py-4 first:pt-0 last:pb-0">
       <Badge variant={label.variant}>{label.text}</Badge>
-      <p className="mt-2 break-words text-sm font-medium text-foreground">{insight.title}</p>
-      <p className="mt-1 break-words text-sm leading-relaxed text-muted-foreground">{insight.description}</p>
+      <p className="mt-2 break-words text-sm font-medium text-foreground">{maskText(insight.title)}</p>
+      <p className="mt-1 break-words text-sm leading-relaxed text-muted-foreground">{maskText(insight.description)}</p>
       {insight.action && (
         <p className="mt-3 break-words rounded-md bg-muted px-3 py-2 text-sm leading-relaxed text-foreground">
-          <span className="font-medium">O que fazer:</span> {insight.action}
+          <span className="font-medium">O que fazer:</span> {maskText(insight.action)}
         </p>
       )}
       {(savings > 0 || link) && (

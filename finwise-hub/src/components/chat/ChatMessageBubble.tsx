@@ -1,10 +1,12 @@
 import { cn } from "@/lib/utils";
+import { useMaskCurrencyText } from "@/hooks/useValuesVisibility";
 import type { ChatMessage } from "@/hooks/useChat";
 import { SafeMarkdown } from "@/components/chat/SafeMarkdown";
 
 /** Uma mensagem da conversa. A resposta da IA passa pelo renderizador seguro (sem HTML, imagem ou link). */
 export function ChatMessageBubble({ message }: { message: Pick<ChatMessage, "role" | "content"> }) {
   const isUser = message.role === "user";
+  const content = useMaskCurrencyText()(message.content);
 
   return (
     <div className={cn("flex", isUser ? "justify-end" : "justify-start")}>
@@ -15,9 +17,9 @@ export function ChatMessageBubble({ message }: { message: Pick<ChatMessage, "rol
         )}
       >
         {isUser ? (
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.content}</p>
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{content}</p>
         ) : (
-          <SafeMarkdown content={message.content} className="break-words" />
+          <SafeMarkdown content={content} className="break-words" />
         )}
       </div>
     </div>

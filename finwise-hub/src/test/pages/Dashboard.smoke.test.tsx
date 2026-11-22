@@ -16,6 +16,7 @@ import Dashboard from "@/pages/Dashboard";
 import { ApiError } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { currentPeriod, previousPeriod } from "@/lib/period";
+import { ValuesVisibilityProvider } from "@/hooks/useValuesVisibility";
 
 vi.mock("@/components/AppLayout", () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
@@ -439,6 +440,23 @@ describe("Dashboard — card de Insights", () => {
     expect(screen.getByText("Defina a próxima meta de investimento.")).toBeInTheDocument();
     expect(within(insightItem("Meta de reserva batida")).getByRole("link", { name: "Ver metas" })).toHaveAttribute("href", "/goals");
     expect(screen.queryByText(/Economia:/)).not.toBeInTheDocument();
+  });
+
+  it("com os valores ocultos, os insights não mostram o dinheiro escrito no texto da IA", () => {
+    localStorage.setItem("finwise-hide-values", "1");
+    vi.mocked(useAIInsights).mockReturnValue(q([
+      { id: "p", type: "saving", title: "Corte R$ 300 em delivery", description: "Você gastou R$ 1.234,56 neste mês.", action: "Limite a R$ 400,00 por mês.", savingsAmount: 200 },
+    ]));
+
+    render(<MemoryRouter><ValuesVisibilityProvider><Dashboard /></ValuesVisibilityProvider></MemoryRouter>);
+    localStorage.clear();
+
+    const item = screen.getByText(/Corte/).closest("li") as HTMLElement;
+    expect(item).toHaveTextContent("Corte R$ •••••• em delivery");
+    expect(item).toHaveTextContent("Você gastou R$ •••••• neste mês.");
+    expect(item).toHaveTextContent("Limite a R$ •••••• por mês.");
+    expect(item).not.toHaveTextContent(/300|1\.234|400/);
+    expect(item).not.toHaveTextContent(/200/);
   });
 
   it("linha antiga, sem os campos novos, aparece como antes", () => {

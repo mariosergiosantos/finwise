@@ -205,6 +205,41 @@ export class TransactionService {
     };
   }
 
+  /**
+   * Recusa (400) o id de categoria que nao existe ou e de outro usuario e a subcategoria que nao e filha da
+   * categoria escolhida. Sem isto o `resolveCategoryFields` descartava o id em silencio e o lancamento ficava
+   * sem categoria (TX-03). `null` e uma escolha valida ("sem categoria"); so id informado e conferido.
+   */
+  private assertCategoryIdsKnown(
+    input: { categoryId?: string | null; subCategoryId?: string | null },
+    categories: ExistingCategory[],
+  ): void {
+    const byId = new Map(categories.map((category) => [category.id, category]));
+    const { categoryId, subCategoryId } = input;
+
+    if (categoryId && !byId.has(categoryId)) {
+      throw Object.assign(new Error('Categoria informada não encontrada.'), { statusCode: 400 });
+    }
+    if (!subCategoryId) return;
+
+    const subCategory = byId.get(subCategoryId);
+    if (!subCategory) {
+      throw Object.assign(new Error('Categoria informada não encontrada.'), { statusCode: 400 });
+    }
+    if (!subCategory.parent_id || (categoryId && subCategory.parent_id !== categoryId)) {
+      throw Object.assign(new Error('A subcategoria não pertence à categoria escolhida.'), { statusCode: 400 });
+    }
+  }
+
+  /** Confere a escolha de categoria antes de gravar (criar, editar, lote). */
+  async assertCategoryChoice(
+    userId: string,
+    input: { categoryId?: string | null; subCategoryId?: string | null },
+  ): Promise<void> {
+    if (!input.categoryId && !input.subCategoryId) return;
+    this.assertCategoryIdsKnown(input, await this.categoryService.findAll(userId));
+  }
+
   private hasRequiredCategoryPair(fields: { categoryId: string | null; subCategoryId: string | null }): boolean {
     return Boolean(fields.categoryId && fields.subCategoryId);
   }
@@ -449,6 +484,7 @@ export class TransactionService {
     await assertAccountsOwnedBy(userId, [body.accountId]);
 
     const categories = await this.categoryService.findAll(userId);
+    this.assertCategoryIdsKnown(body, categories);
     const categoryFields = this.resolveCategoryFields(body, categories);
     const billingDate = new Date(body.billingDate ?? (await this.cardBillingDate(userId, body)) ?? body.transactionDate);
 
@@ -672,9 +708,12 @@ export class TransactionService {
     await assertAccountsOwnedBy(userId, [editable.accountId]);
 
     const shouldUpdateCategory = editable.categoryId !== undefined || editable.subCategoryId !== undefined;
-    const categoryFields = shouldUpdateCategory
-      ? this.resolveCategoryFields(editable, await this.categoryService.findAll(userId))
-      : undefined;
+    let categoryFields: ReturnType<TransactionService['resolveCategoryFields']> | undefined;
+    if (shouldUpdateCategory) {
+      const categories = await this.categoryService.findAll(userId);
+      this.assertCategoryIdsKnown(editable, categories);
+      categoryFields = this.resolveCategoryFields(editable, categories);
+    }
 
     await this.budgetAlertService.checkUpdate(
       userId,

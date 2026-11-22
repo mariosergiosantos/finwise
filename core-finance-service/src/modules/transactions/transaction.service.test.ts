@@ -546,11 +546,34 @@ describe('TransactionService.create', () => {
     expect(createArgs()).toMatchObject({ categoryId: 'cat-outros', subCategoryId: 'sub-naoclass' });
   });
 
-  it('descarta subCategoryId cujo parent não bate com a categoria', async () => {
-    getFeatureLimit.mockResolvedValue(null);
-    (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1', amount: '50', transactionDate: new Date() });
-    await service.create('user-1', { ...body, categoryId: 'cat-alim', subCategoryId: 'sub-naoclass' } as any);
-    expect(createArgs()).toMatchObject({ categoryId: 'cat-alim', subCategoryId: null });
+  describe('categoria inexistente ou de outra raiz (TX-03)', () => {
+    beforeEach(() => getFeatureLimit.mockResolvedValue(null));
+
+    it('subCategoryId cujo pai não é a categoria informada: 400, sem gravar', async () => {
+      await expect(
+        service.create('user-1', { ...body, categoryId: 'cat-alim', subCategoryId: 'sub-naoclass' } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: 'A subcategoria não pertence à categoria escolhida.' });
+      expect(prisma.transaction.create).not.toHaveBeenCalled();
+    });
+
+    it('categoryId que não existe (ou é de outro usuário): 400, sem gravar', async () => {
+      await expect(
+        service.create('user-1', { ...body, categoryId: 'cat-de-outro', subCategoryId: 'sub-mercado' } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: 'Categoria informada não encontrada.' });
+      expect(prisma.transaction.create).not.toHaveBeenCalled();
+    });
+
+    it('subCategoryId que não existe: 400', async () => {
+      await expect(
+        service.create('user-1', { ...body, categoryId: 'cat-alim', subCategoryId: 'sub-fantasma' } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: 'Categoria informada não encontrada.' });
+    });
+
+    it('subCategoryId que é uma categoria raiz (sem pai): 400', async () => {
+      await expect(
+        service.create('user-1', { ...body, categoryId: 'cat-alim', subCategoryId: 'cat-outros' } as any),
+      ).rejects.toMatchObject({ statusCode: 400 });
+    });
   });
 
   it('usa billingDate quando informado', async () => {
@@ -816,7 +839,7 @@ describe('TransactionService.update', () => {
     it('transacao conectada ao banco nao recalcula', async () => {
       (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ ...existing, source: 'open_finance' });
 
-      await service.update('t1', 'user-1', { transactionDate: '2026-11-12', categoryId: 'cat-1' } as any);
+      await service.update('t1', 'user-1', { transactionDate: '2026-11-12', categoryId: 'cat-alim' } as any);
 
       expect(update().mock.calls[0][0].data.billingDate).toBeUndefined();
     });
@@ -832,6 +855,34 @@ describe('TransactionService.update', () => {
   it('retorna notFound quando transação inexistente', async () => {
     (prisma.transaction.findFirst as jest.Mock).mockResolvedValue(null);
     expect(await service.update('t1', 'user-1', {} as any)).toEqual({ notFound: true });
+  });
+
+  describe('categoria inexistente ou de outra raiz (TX-03)', () => {
+    beforeEach(() => {
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1', categoryId: 'cat-alim', subCategoryId: 'sub-mercado' });
+      (prisma.transaction.update as jest.Mock).mockResolvedValue({ id: 't1', amount: '20', transactionDate: new Date() });
+    });
+
+    it('categoria que não existe: 400 e a categoria atual é preservada (nada é gravado)', async () => {
+      await expect(
+        service.update('t1', 'user-1', { categoryId: 'cat-de-outro', subCategoryId: 'sub-fantasma' } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: 'Categoria informada não encontrada.' });
+      expect(prisma.transaction.update).not.toHaveBeenCalled();
+    });
+
+    it('subcategoria de outra raiz: 400', async () => {
+      await expect(
+        service.update('t1', 'user-1', { categoryId: 'cat-alim', subCategoryId: 'sub-naoclass' } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: 'A subcategoria não pertence à categoria escolhida.' });
+      expect(prisma.transaction.update).not.toHaveBeenCalled();
+    });
+
+    it('null explícito continua limpando a categoria (é uma escolha do usuário, não um id desconhecido)', async () => {
+      await service.update('t1', 'user-1', { categoryId: null, subCategoryId: null } as any);
+
+      const data = (prisma.transaction.update as jest.Mock).mock.calls[0][0].data;
+      expect(data).toMatchObject({ categoryId: null, subCategoryId: null });
+    });
   });
 
   it('atualiza sem recalcular categoria quando não enviada', async () => {

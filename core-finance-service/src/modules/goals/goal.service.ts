@@ -175,9 +175,13 @@ export class GoalService {
     return { ...withProgress, contributions: contributions.map(mapContribution) };
   }
 
-  async create(userId: string, data: CreateGoalInput): Promise<GoalWithProgress | LimitReachedResult> {
+  async create(userId: string, data: CreateGoalInput): Promise<GoalWithProgress | LimitReachedResult | { invalidDates: true }> {
     await assertAccountsOwnedBy(userId, [data.accountId]);
     await assertCategoryOwnedBy(userId, [data.categoryId]);
+
+    // Sem startDate o inicio e hoje no Brasil (o CURRENT_DATE do banco e UTC e, a noite, ja seria amanha).
+    const startDate = data.startDate ?? todayInBrazil();
+    if (!goalDatesInOrder(startDate, data.targetDate)) return { invalidDates: true };
 
     const goalLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.GOALS_ACTIVE);
 
@@ -201,7 +205,7 @@ export class GoalService {
         description: data.description ?? null,
         type: (data.type ?? 'savings') as Prisma.GoalCreateInput['type'],
         targetAmount: data.targetAmount,
-        ...(data.startDate !== undefined ? { startDate: data.startDate } : {}),
+        startDate,
         targetDate: data.targetDate ?? null,
         accountId: data.accountId ?? null,
         categoryId: data.categoryId ?? null,
@@ -254,25 +258,28 @@ export class GoalService {
     }
   }
 
-  /** Data alvo >= inicio. Com so uma das datas no corpo, a outra vem do que esta gravado. */
+  /**
+   * Data alvo >= inicio, conferida so quando startDate ou targetDate mudam de fato: o hub reenvia a data
+   * alvo em todo PUT, e uma meta antiga fora de ordem nao pode ficar sem edicao. A data que nao mudou vem
+   * do que esta gravado.
+   */
   private async checkDates(
     userId: string,
     id: string,
     data: UpdateGoalInput,
   ): Promise<{ notFound: true } | { invalidDates: true } | null> {
-    const hasStart = data.startDate !== undefined;
-    const hasTarget = data.targetDate !== undefined;
-    if (!hasStart && !hasTarget) return null;
+    if (data.startDate === undefined && data.targetDate === undefined) return null;
 
-    let startDate = data.startDate;
-    let targetDate = data.targetDate;
-    if (!hasStart || !hasTarget) {
-      const existing = await prisma.goal.findFirst({ where: { id, userId }, select: { startDate: true, targetDate: true } });
-      if (!existing) return { notFound: true };
-      startDate = startDate ?? existing.startDate;
-      targetDate = hasTarget ? targetDate : existing.targetDate;
-    }
+    const existing = await prisma.goal.findFirst({ where: { id, userId }, select: { startDate: true, targetDate: true } });
+    if (!existing) return { notFound: true };
 
+    const time = (date: Date | null | undefined) => date?.getTime() ?? null;
+    const startChanged = data.startDate !== undefined && time(data.startDate) !== time(existing.startDate);
+    const targetChanged = data.targetDate !== undefined && time(data.targetDate) !== time(existing.targetDate);
+    if (!startChanged && !targetChanged) return null;
+
+    const startDate = data.startDate ?? existing.startDate;
+    const targetDate = data.targetDate !== undefined ? data.targetDate : existing.targetDate;
     return goalDatesInOrder(startDate, targetDate) ? null : { invalidDates: true };
   }
 

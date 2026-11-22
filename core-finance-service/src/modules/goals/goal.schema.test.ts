@@ -19,9 +19,9 @@ describe('datas da meta', () => {
     expect(createGoalSchema.safeParse({ ...goal, targetDate: '2020-01-01' }).success).toBe(true);
   });
 
-  it('update recusa quando as duas datas vem no corpo e nao batem', () => {
-    expect(updateGoalSchema.safeParse({ startDate: '2026-06-01', targetDate: '2026-05-31' }).success).toBe(false);
-    expect(updateGoalSchema.safeParse({ targetDate: '2026-05-31' }).success).toBe(true);
+  // No update quem confere e o service, e so quando a data muda em relacao ao gravado.
+  it('update deixa as datas para o service', () => {
+    expect(updateGoalSchema.safeParse({ startDate: '2026-06-01', targetDate: '2026-05-31' }).success).toBe(true);
   });
 });
 

@@ -47,6 +47,10 @@ export class GoalController {
 
     const result = await goalService.create(userId, data);
 
+    if ('invalidDates' in result) {
+      return reply.status(400).send({ message: GOAL_DATES_MESSAGE });
+    }
+
     if ('limitReached' in result) {
       return reply.status(402).send({
         message: `Limite de ${result.limit} metas ativas atingido no plano atual.`,

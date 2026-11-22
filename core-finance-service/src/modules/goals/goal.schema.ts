@@ -21,7 +21,11 @@ const goalBaseSchema = z.object({
 
 export const GOAL_DATES_MESSAGE = 'A data alvo não pode ser anterior à data de início.';
 
-/** Data alvo antes do inicio nao faz sentido (mesmo dia vale). Com so uma das datas, o service confere. */
+/**
+ * Data alvo antes do inicio nao faz sentido (mesmo dia vale). O create confere aqui quando as duas
+ * vem; sem startDate (o hub nunca manda), o service confere contra hoje no Brasil. O update fica todo
+ * com o service, que so confere quando uma das datas muda em relacao ao gravado.
+ */
 export function goalDatesInOrder(startDate: Date | undefined, targetDate: Date | null | undefined): boolean {
   if (!startDate || !targetDate) return true;
   return targetDate.getTime() >= startDate.getTime();
@@ -36,7 +40,7 @@ export const createGoalSchema = goalBaseSchema.refine(datesInOrder, DATES_ISSUE)
 // estes campos para o padrao do create. No update, campo omitido = nao mexer.
 export const updateGoalSchema = goalBaseSchema.partial().extend({
   type: goalTypeSchema.optional(),
-}).refine(datesInOrder, DATES_ISSUE);
+});
 
 export const goalParamsSchema = z.object({ id: z.string().uuid() });
 

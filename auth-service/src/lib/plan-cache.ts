@@ -34,6 +34,14 @@ export async function setPlanInCache(userId: string, plan: CurrentPlanInfo): Pro
   await redis.set(lastKnownKey(userId), serialized, 'EX', LAST_KNOWN_TTL_SECONDS);
 }
 
+/**
+ * Apaga tudo o que o auth guarda do plano da pessoa no Redis (cache curto e ultimo plano
+ * conhecido). Usado na exclusao da conta: a reserva de 24h nao pode sobreviver a ela (LGPD).
+ */
+export async function clearPlanCache(userId: string): Promise<void> {
+  await redis.del(cacheKey(userId), lastKnownKey(userId));
+}
+
 /** Invalida so o cache curto; o ultimo plano conhecido segue como reserva ate o billing responder. */
 export async function invalidatePlanCache(userId: string): Promise<void> {
   await redis.del(cacheKey(userId));

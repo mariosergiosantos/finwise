@@ -7,7 +7,7 @@ jest.mock('./redis', () => ({
 }));
 
 import { redis } from './redis';
-import { getPlanFromCache, getLastKnownPlan, setPlanInCache, invalidatePlanCache } from './plan-cache';
+import { getPlanFromCache, getLastKnownPlan, setPlanInCache, invalidatePlanCache, clearPlanCache } from './plan-cache';
 import type { CurrentPlanInfo } from '../modules/auth/current-plan';
 
 const freePlan: CurrentPlanInfo = {
@@ -86,6 +86,16 @@ describe('plan-cache', () => {
 
       expect(redis.del).toHaveBeenCalledTimes(1);
       expect(redis.del).not.toHaveBeenCalledWith('auth:plan:last:user-1');
+    });
+  });
+
+  describe('clearPlanCache (exclusao da conta, LGPD)', () => {
+    it('remove o cache curto E o ultimo plano conhecido', async () => {
+      (redis.del as jest.Mock).mockResolvedValue(2);
+
+      await clearPlanCache('user-1');
+
+      expect(redis.del).toHaveBeenCalledWith('auth:plan:user-1', 'auth:plan:last:user-1');
     });
   });
 

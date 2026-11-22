@@ -10,6 +10,7 @@ import {
   trackAdminRefreshToken,
   untrackAdminRefreshToken,
 } from '../../lib/admin-session-revocation';
+import { ADMIN_REFRESH_AUDIENCE } from '../../middlewares/verify-admin-jwt';
 import { notificationServiceClient } from '../../lib/notification-service.client';
 import {
   RESET_CODE_TTL_SECONDS,
@@ -252,7 +253,8 @@ export class AdminAuthService {
     const ttlSeconds = ttlDays * 24 * 60 * 60;
 
     const refreshToken = await signFn(
-      { sub: adminId, role, email, type: 'refresh', jti },
+      // `aud` proprio: o verifyAdminJWT recusa este token como Bearer (ADM-01).
+      { sub: adminId, role, email, type: 'refresh', aud: ADMIN_REFRESH_AUDIENCE, jti },
       { expiresIn: `${ttlDays}d` },
     );
 

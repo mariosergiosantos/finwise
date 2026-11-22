@@ -19,6 +19,7 @@ import {
   storeVerifyCode,
 } from '../../lib/email-verification-code';
 import { createServiceLogger } from '../../lib/logger-instance';
+import { readRefreshGrace, releaseRefreshGrace, reserveRefreshGrace } from '../../lib/refresh-grace';
 import { toOnboardingState, type OnboardingState } from '../onboarding/onboarding.service';
 import { getCurrentPlanInfo, type CurrentPlanInfo } from './current-plan';
 import type { PlanType } from './plan.types';
@@ -62,19 +63,43 @@ export type ConfirmEmailVerificationResult =
 
 const log = createServiceLogger('AuthService');
 
+const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * Quem perde a corrida espera o claim do vencedor por ate ~500 ms antes de
+ * desistir (a janela em si fica no Redis, ver src/lib/refresh-grace.ts).
+ */
+const ROTATION_WAIT_ATTEMPTS = 10;
+const ROTATION_WAIT_MS = 50;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+type StoredRefreshToken = {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  revoked: boolean;
+  replacedById: string | null;
+  expiresAt: Date;
+};
+
+type RefreshResult =
+  | { userId: string; email: string; newRefreshToken: string }
+  | { invalidToken: true }
+  | { userNotFound: true };
+
 export class AuthService {
   private hashToken(token: string): string {
     return crypto.createHash('sha256').update(token).digest('hex');
   }
 
-  private async createRefreshToken(userId: string): Promise<string> {
+  private buildRefreshToken(userId: string) {
     const token = crypto.randomBytes(40).toString('hex');
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
+    return { token, data: { userId, tokenHash: this.hashToken(token), expiresAt } };
+  }
 
-    await prisma.refreshToken.create({
-      data: { userId, tokenHash: this.hashToken(token), expiresAt },
-    });
-
+  private async createRefreshToken(userId: string): Promise<string> {
+    const { token, data } = this.buildRefreshToken(userId);
+    await prisma.refreshToken.create({ data });
     return token;
   }
 
@@ -208,31 +233,100 @@ export class AuthService {
     return { userId: user.id, email: user.email, refreshToken };
   }
 
-  async refreshTokens(refreshToken: string): Promise<
-    | { userId: string; email: string; newRefreshToken: string }
-    | { invalidToken: true }
-    | { userNotFound: true }
-  > {
+  /**
+   * Rotaciona o refresh token (AUTH-05). Quem vence reserva a janela no Redis
+   * com o sucessor (NX) e faz o claim condicional (`revoked: false`). Quem
+   * reapresenta o mesmo cookie dentro da janela recebe o MESMO sucessor, sem
+   * criar outro token (`resolveRevokedToken`). Sem a janela, e reuso.
+   */
+  async refreshTokens(refreshToken: string): Promise<RefreshResult> {
     const tokenHash = this.hashToken(refreshToken);
     const stored = await prisma.refreshToken.findUnique({ where: { tokenHash } });
 
-    if (!stored || stored.revoked || stored.expiresAt < new Date()) {
+    if (!stored || stored.expiresAt < new Date()) {
       return { invalidToken: true };
     }
 
-    await prisma.refreshToken.update({
-      where: { id: stored.id },
-      data: { revoked: true },
-    });
+    if (stored.revoked) {
+      return this.resolveRevokedToken(stored, tokenHash);
+    }
 
     const user = await prisma.user.findUnique({ where: { id: stored.userId } });
-
     if (!user || user.deletedAt) {
+      await prisma.refreshToken.updateMany({ where: { id: stored.id, revoked: false }, data: { revoked: true } });
       return { userNotFound: true };
     }
 
-    const newRefreshToken = await this.createRefreshToken(user.id);
-    return { userId: user.id, email: user.email, newRefreshToken };
+    const next = this.buildRefreshToken(user.id);
+    const reservation = await reserveRefreshGrace(tokenHash, next.token);
+    if (reservation === 'taken') {
+      // Outra requisicao com o mesmo cookie esta rotacionando: espera o sucessor dela.
+      return this.resolveRevokedToken(stored, tokenHash);
+    }
+
+    // 'unavailable' (Redis fora) segue sem janela: quem chegar depois cai como reuso.
+    const candidate = await prisma.refreshToken.create({ data: next.data });
+    const claimed = await prisma.refreshToken.updateMany({
+      where: { id: stored.id, revoked: false },
+      data: { revoked: true, replacedById: candidate.id },
+    });
+
+    if (claimed.count === 1) {
+      return { userId: user.id, email: user.email, newRefreshToken: next.token };
+    }
+
+    // Revogado entre a leitura e o claim (logout, troca de senha): nada de token solto.
+    await prisma.refreshToken.deleteMany({ where: { id: candidate.id } });
+    if (reservation === 'reserved') await releaseRefreshGrace(tokenHash);
+    const current = await prisma.refreshToken.findUnique({ where: { id: stored.id } });
+    return this.rejectRevokedToken(current ?? stored);
+  }
+
+  /**
+   * Token ja revogado (ou em rotacao por outra requisicao). Dentro da janela,
+   * devolve o sucessor reservado, desde que ele seja o gravado em
+   * `replacedById` e siga valido. Assim o token devolvido continua na cadeia:
+   * o replay depois da janela revoga tudo, inclusive ele.
+   */
+  private async resolveRevokedToken(stored: StoredRefreshToken, tokenHash: string): Promise<RefreshResult> {
+    const successorToken = await readRefreshGrace(tokenHash);
+    let current: StoredRefreshToken | null = stored;
+
+    if (successorToken) {
+      const successorHash = this.hashToken(successorToken);
+      for (let attempt = 0; attempt < ROTATION_WAIT_ATTEMPTS; attempt += 1) {
+        current = await prisma.refreshToken.findUnique({ where: { id: stored.id } });
+        if (!current || current.revoked) break;
+        await sleep(ROTATION_WAIT_MS); // o vencedor ainda nao fez o claim
+      }
+
+      if (current?.revoked && current.replacedById) {
+        const successor = await prisma.refreshToken.findUnique({ where: { id: current.replacedById } });
+        if (successor && !successor.revoked && successor.tokenHash === successorHash) {
+          const user = await prisma.user.findUnique({ where: { id: stored.userId } });
+          if (!user || user.deletedAt) return { userNotFound: true };
+          return { userId: user.id, email: user.email, newRefreshToken: successorToken };
+        }
+      }
+    }
+
+    return this.rejectRevokedToken(current ?? stored);
+  }
+
+  /**
+   * Token revogado por rotacao e reapresentado fora da janela: alguem guardou
+   * uma copia. Revoga todos os refresh tokens do usuario. Revogacao explicita
+   * (logout, troca de senha, exclusao) nao tem sucessor e so recebe 401.
+   */
+  private async rejectRevokedToken(token: StoredRefreshToken): Promise<RefreshResult> {
+    if (token.replacedById) {
+      await prisma.refreshToken.updateMany({
+        where: { userId: token.userId, revoked: false },
+        data: { revoked: true },
+      });
+      log.warn({ userId: token.userId }, 'Reuso de refresh token rotacionado: todas as sessoes foram encerradas');
+    }
+    return { invalidToken: true };
   }
 
   async revokeRefreshToken(refreshToken: string): Promise<void> {
@@ -274,7 +368,7 @@ export class AuthService {
     userId: string,
     currentPassword: string,
     newPassword: string,
-  ): Promise<{ ok: true } | { notFound: true } | { wrongPassword: true }> {
+  ): Promise<{ ok: true; refreshToken: string } | { notFound: true } | { wrongPassword: true }> {
     const user = await prisma.user.findUnique({ where: { id: userId } });
 
     if (!user || user.deletedAt) {
@@ -289,14 +383,19 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
-    await prisma.user.update({
-      where: { id: userId },
-      data: { password: hashedPassword },
-    });
+    // AUTH-01: trocar a senha encerra as sessoes dos outros dispositivos. Quem
+    // trocou continua logado com um refresh novo (o controller grava no cookie),
+    // criado na mesma transacao da revogacao.
+    const next = this.buildRefreshToken(user.id);
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: userId }, data: { password: hashedPassword } }),
+      prisma.refreshToken.updateMany({ where: { userId: user.id, revoked: false }, data: { revoked: true } }),
+      prisma.refreshToken.create({ data: next.data }),
+    ]);
 
     await this.notifyPasswordChanged(user.id, user.email);
 
-    return { ok: true };
+    return { ok: true, refreshToken: next.token };
   }
 
   /**

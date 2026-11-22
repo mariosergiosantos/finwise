@@ -53,6 +53,10 @@ model RefreshToken {
   tokenHash String   @unique @map("token_hash")
   expiresAt DateTime @map("expires_at")
   revoked   Boolean  @default(false)
+  /// Token emitido na rotacao deste (AUTH-05). Preenchido so quando a revogacao
+  /// veio de um refresh: separa a corrida entre abas (janela curta) do reuso de
+  /// um token roubado, que derruba todas as sessoes do usuario.
+  replacedById String? @db.Uuid @map("replaced_by_id")
   createdAt DateTime @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

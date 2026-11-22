@@ -68,6 +68,23 @@ describe('Jornada: Gestão de administradores (SUPERADMIN)', () => {
     expect(getRes.json().email).toBe(newEmail);
   });
 
+  it('rebaixamento cruzado simultaneo entre os 2 SUPERADMINs deixa ao menos 1 ativo (advisory lock)', async () => {
+    const a = await seedAndLoginAdmin(app, prisma, { role: 'SUPERADMIN' });
+    const b = await seedAndLoginAdmin(app, prisma, { role: 'SUPERADMIN' });
+    const demote = (actor: { accessToken: string }, targetId: string) => app.inject({
+      method: 'PATCH',
+      url: `/admin/admins/${targetId}`,
+      headers: authHeader(actor.accessToken),
+      payload: { role: 'SUPPORT' },
+    });
+
+    const [ab, ba] = await Promise.all([demote(a, b.id), demote(b, a.id)]);
+
+    expect([ab.statusCode, ba.statusCode].filter((code) => code === 200)).toHaveLength(1);
+    expect([ab.statusCode, ba.statusCode].sort()).toEqual([200, 409]);
+    expect(await prisma.adminUser.count({ where: { role: 'SUPERADMIN', isActive: true } })).toBe(1);
+  });
+
   it('rejeita criação com email duplicado (409)', async () => {
     const superAdmin = await seedAndLoginAdmin(app, prisma, { role: 'SUPERADMIN' });
     const email = uniqueEmail('dup');

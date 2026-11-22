@@ -3,6 +3,7 @@ import { assertCategoryOwnedBy } from '../../lib/category-ownership';
 import { asScope, selfScope, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { prisma } from '../../lib/prisma';
+import { todayInBrazil } from '../../lib/recurrence';
 import { findEffectiveBudgets, pickEffectiveBudgets, versionsUpTo } from './effective-budgets';
 
 type BudgetWithCategory = Awaited<ReturnType<typeof prisma.budget.findMany>>[number] & {
@@ -31,8 +32,10 @@ function mapBudget(budget: BudgetWithCategory): MappedBudget {
   return { ...budget, monthlyLimit: Number(budget.monthlyLimit) };
 }
 
+/** Mes e ano de hoje no fuso do Brasil (o servidor roda em UTC: entre 21h e 23h59 do ultimo dia ja seria o mes seguinte). */
 function currentMonthYear(now = new Date()): { month: number; year: number } {
-  return { month: now.getMonth() + 1, year: now.getFullYear() };
+  const today = todayInBrazil(now);
+  return { month: today.getUTCMonth() + 1, year: today.getUTCFullYear() };
 }
 
 /** Mes como numero sequencial (ano * 12 + mes), para comparar e percorrer meses. */

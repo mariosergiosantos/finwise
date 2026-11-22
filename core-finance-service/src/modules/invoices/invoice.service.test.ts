@@ -27,7 +27,7 @@ import { transactionCategorizer } from '../categorization/transaction-categorize
 import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { CategoryService } from '../categories/category.service';
 import { InvoiceParserService } from './invoice.parser.service';
-import { InvoiceService } from './invoice.service';
+import { InvoiceService, MAX_INVOICE_ROWS } from './invoice.service';
 
 describe('InvoiceService', () => {
   let service: InvoiceService;
@@ -48,6 +48,30 @@ describe('InvoiceService', () => {
 
     expect(result).toEqual({ noTransactions: true });
     expect(transactionCategorizer.categorize).not.toHaveBeenCalled();
+  });
+
+  it('teto de linhas por arquivo (IMP-07): passou do limite, recusa SEM categorizar (sem custo de IA)', async () => {
+    const rows = Array.from({ length: MAX_INVOICE_ROWS + 1 }, (_, i) => ({ rawDescription: `Compra ${i}`, rawAmount: 100, date: '2026-05-01', type: 'expense' as const }));
+    mockParser.parse.mockResolvedValue(rows);
+
+    const result = await service.parseInvoice('user-1', Buffer.from('x'), 'text/csv', 'enorme.csv');
+
+    expect(result).toEqual({ tooManyRows: true, found: MAX_INVOICE_ROWS + 1, max: MAX_INVOICE_ROWS });
+    expect(mockCategoryService.findAllForCategorization).not.toHaveBeenCalled();
+    expect(transactionCategorizer.categorize).not.toHaveBeenCalled();
+  });
+
+  it('exatamente no teto ainda é aceito', async () => {
+    const rows = Array.from({ length: MAX_INVOICE_ROWS }, (_, i) => ({ rawDescription: `Compra ${i}`, rawAmount: 100, date: '2026-05-01', type: 'expense' as const }));
+    mockParser.parse.mockResolvedValue(rows);
+    mockCategoryService.findAllForCategorization.mockResolvedValue([]);
+    (transactionCategorizer.categorize as jest.Mock).mockResolvedValue(
+      rows.map(() => ({ categoryId: null, subCategoryId: null, categoryName: null, subCategoryName: null, confidence: 0, source: null })),
+    );
+
+    const result = await service.parseInvoice('user-1', Buffer.from('x'), 'text/csv', 'grande.csv');
+
+    expect(result).toMatchObject({ totalFound: MAX_INVOICE_ROWS });
   });
 
   it('retorna parseError quando parser lança exceção', async () => {

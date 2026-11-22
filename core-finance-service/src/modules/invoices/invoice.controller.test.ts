@@ -115,6 +115,23 @@ describe('InvoiceController.parse — plano Gratuito', () => {
   });
 });
 
+describe('InvoiceController.parse — teto de linhas (IMP-07)', () => {
+  it('arquivo com linhas demais responde 413 com a mensagem clara e os números', async () => {
+    parse.mockResolvedValue({ tooManyRows: true, found: 2500, max: 1000 });
+    const res = reply();
+
+    await InvoiceController.parse(request('extrato.csv', 'text/csv'), res);
+
+    expect(res.status).toHaveBeenCalledWith(413);
+    expect(res.send).toHaveBeenCalledWith({
+      message: expect.stringMatching(/2\.?500 lançamentos.*máximo de 1\.?000/),
+      code: 'INVOICE_TOO_MANY_ROWS',
+      found: 2500,
+      max: 1000,
+    });
+  });
+});
+
 describe('InvoiceController.parse — conta escolhida (IMP-03)', () => {
   const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111';
 

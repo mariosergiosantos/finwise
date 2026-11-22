@@ -93,6 +93,15 @@ export class InvoiceController {
       return reply.status(400).send({ message: 'Conta informada não encontrada.' });
     }
 
+    if ('tooManyRows' in result) {
+      return reply.status(413).send({
+        message: `O arquivo tem ${result.found.toLocaleString('pt-BR')} lançamentos, mais que o máximo de ${result.max.toLocaleString('pt-BR')} por arquivo. Divida o arquivo por período e envie de novo.`,
+        code: 'INVOICE_TOO_MANY_ROWS',
+        found: result.found,
+        max: result.max,
+      });
+    }
+
     if ('parseError' in result) {
       request.log.error({ message: result.message }, 'Erro ao parsear arquivo');
       return reply.status(422).send({

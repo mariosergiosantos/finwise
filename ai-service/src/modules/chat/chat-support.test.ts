@@ -194,7 +194,13 @@ describe('ChatRepository', () => {
     expect(db.chatConversation.create).toHaveBeenCalledWith({ data: { userId: 'u1', title: 'titulo' }, select: { id: true } });
     expect(db.chatConversation.findFirst).toHaveBeenCalledWith({ where: { id: 'c1', userId: 'u1' }, select: { id: true } });
     expect(db.chatConversation.findMany.mock.calls[0][0]).toMatchObject({ where: { userId: 'u1' }, orderBy: { lastMessageAt: 'desc' }, take: 50 });
-    expect(db.chatMessage.findMany.mock.calls[0][0]).toMatchObject({ where: { conversationId: 'c1', userId: 'u1' }, orderBy: { createdAt: 'asc' } });
+    expect(db.chatMessage.findMany.mock.calls[0][0]).toMatchObject({ where: { conversationId: 'c1', userId: 'u1' }, orderBy: { createdAt: 'desc' }, take: 200 });
+  });
+
+  it('histórico em conversa longa: busca as 200 MAIS RECENTES (desc) e devolve em ordem cronológica (IA-04)', async () => {
+    db.chatMessage.findMany.mockResolvedValue([{ id: 'm3' }, { id: 'm2' }, { id: 'm1' }]);
+
+    expect((await repo.listMessages('u1', 'c1')).map((message) => message.id)).toEqual(['m1', 'm2', 'm3']);
   });
 
   it('mensagens recentes: só as válidas, em ordem cronológica, e nada quando o limite é 0', async () => {

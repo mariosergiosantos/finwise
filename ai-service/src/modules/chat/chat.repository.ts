@@ -39,13 +39,16 @@ export class ChatRepository {
     });
   }
 
-  listMessages(userId: string, conversationId: string) {
-    return prisma.chatMessage.findMany({
+  /** As `MAX_LISTED_MESSAGES` mais recentes da conversa, em ordem cronologica (a resposta nova nunca fica de fora). */
+  async listMessages(userId: string, conversationId: string) {
+    const rows = await prisma.chatMessage.findMany({
       where: { conversationId, userId },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
       take: MAX_LISTED_MESSAGES,
       select: { id: true, role: true, content: true, scope: true, status: true, createdAt: true },
     });
+
+    return rows.reverse();
   }
 
   /** As ultimas `take` mensagens validas da conversa, em ordem cronologica. */

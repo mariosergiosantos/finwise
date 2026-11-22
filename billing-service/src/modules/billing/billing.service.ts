@@ -594,6 +594,24 @@ export class BillingService {
 
     await this.ensureSubscription(userId);
 
+    try {
+      return await this.redeemCoupon(userId, normalizedCode);
+    } catch (err) {
+      // AUTH-08: dois resgates simultaneos passam pela checagem de "ja usado"; o segundo bate na
+      // unicidade (couponId, userId) e deve receber a mesma resposta do resgate sequencial. A
+      // transacao ja foi desfeita, entao o contador do cupom nao foi incrementado.
+      if (isUniqueConstraintError(err)) {
+        return {
+          success: false,
+          reason: 'Este cupom já foi utilizado por este usuário.',
+          statusCode: 422,
+        };
+      }
+      throw err;
+    }
+  }
+
+  private redeemCoupon(userId: string, normalizedCode: string) {
     return prisma.$transaction(async (tx) => {
       const [subscription, coupon] = await Promise.all([
         tx.userSubscription.findUnique({

@@ -380,6 +380,20 @@ describe('Jornada: aporte, resgate e rendimento de investimento', () => {
   const movimentar = (user: { token: string }, id: string, payload: Record<string, unknown>) =>
     app.inject({ method: 'POST', url: `/investments/${id}/movements`, headers: authHeader(user.token), payload });
 
+  it('aportes simultaneos nao perdem atualizacao: a posicao fecha com a soma dos movimentos (WEA-01)', async () => {
+    const user = await makeProUser();
+    const id = await criarPosicao(user);
+
+    const respostas = await Promise.all(
+      Array.from({ length: 5 }, () => movimentar(user, id, { kind: 'contribution', amount: 100 })),
+    );
+    expect(respostas.map((res) => res.statusCode)).toEqual([201, 201, 201, 201, 201]);
+
+    const posicao = (await app.inject({ method: 'GET', url: `/investments/${id}`, headers: authHeader(user.token) })).json();
+    expect(posicao).toMatchObject({ amount: 1500, currentValue: 2000 });
+    expect(await prisma.investmentMovement.count({ where: { investmentId: id } })).toBe(5);
+  });
+
   it('aporte com conta: sobe a posicao e cria a saida fora dos totais; excluir a ponta desfaz tudo', async () => {
     const user = await makeProUser();
     const id = await criarPosicao(user);

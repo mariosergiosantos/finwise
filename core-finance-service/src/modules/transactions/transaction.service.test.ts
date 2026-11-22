@@ -829,6 +829,33 @@ describe('TransactionService.update', () => {
       expect(prisma.account.findFirst).not.toHaveBeenCalled();
     });
 
+    // O hub reenvia data e conta em toda edicao; sem comparar com o que ja esta gravado, corrigir so a
+    // descricao de uma linha importada trocava o billingDate (dia 1 da fatura) pela data da compra (TX-05).
+    it('reenviar a mesma data e a mesma conta nao recalcula a fatura (TX-05)', async () => {
+      (prisma.account.findFirst as jest.Mock).mockResolvedValue({ type: 'credit_card', source: 'manual', closingDay: 10, dueDay: 17 });
+
+      await service.update('t1', 'user-1', { description: 'Novo', transactionDate: '2026-11-05', accountId: 'card-1' } as any);
+
+      expect(update().mock.calls[0][0].data.billingDate).toBeUndefined();
+      expect(prisma.account.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('reenviar conta nula quando o lancamento ja nao tem conta tambem nao recalcula (TX-05)', async () => {
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ ...existing, accountId: null });
+
+      await service.update('t1', 'user-1', { description: 'Novo', transactionDate: '2026-11-05', accountId: null } as any);
+
+      expect(update().mock.calls[0][0].data.billingDate).toBeUndefined();
+    });
+
+    it('trocar so a conta recalcula a fatura pela data que ja estava gravada', async () => {
+      (prisma.account.findFirst as jest.Mock).mockResolvedValue({ type: 'credit_card', source: 'manual', closingDay: 10, dueDay: 17 });
+
+      await service.update('t1', 'user-1', { transactionDate: '2026-11-05', accountId: 'card-2' } as any);
+
+      expect(update().mock.calls[0][0].data.billingDate).toEqual(new Date('2026-11-17'));
+    });
+
     it('editar so a descricao nao mexe na fatura (nem consulta a conta)', async () => {
       await service.update('t1', 'user-1', { description: 'Novo' } as any);
 

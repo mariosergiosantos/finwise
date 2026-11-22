@@ -735,8 +735,13 @@ export class TransactionService {
     // Mudar a data (ou a conta) de uma compra manual recalcula a fatura: o cartao com ciclo manda, senao
     // ela acompanha a data da compra. O que o chamador informou (parcelas) vale sempre.
     let billingDateInput: string | undefined = editable.billingDate;
-    if (billingDateInput === undefined && !isConnected && (editable.transactionDate !== undefined || editable.accountId !== undefined)) {
-      const date = editable.transactionDate ?? existing.transactionDate.toISOString().slice(0, 10);
+    // So quando data ou conta MUDAM de fato: o hub reenvia as duas em toda edicao, e recalcular entao
+    // tirava da fatura a linha importada com `billingDate` proprio (TX-05).
+    const existingDate = () => existing.transactionDate.toISOString().slice(0, 10);
+    const dateChanged = () => editable.transactionDate !== undefined && editable.transactionDate !== existingDate();
+    const accountChanged = () => editable.accountId !== undefined && editable.accountId !== existing.accountId;
+    if (billingDateInput === undefined && !isConnected && (dateChanged() || accountChanged())) {
+      const date = editable.transactionDate ?? existingDate();
       const accountId = editable.accountId !== undefined ? editable.accountId : existing.accountId;
       billingDateInput = (await this.cardBillingDate(userId, { accountId, transactionDate: date })) ?? date;
     }

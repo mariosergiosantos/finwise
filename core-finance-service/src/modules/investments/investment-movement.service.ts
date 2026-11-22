@@ -83,6 +83,10 @@ function mapMovement(row: any): MappedInvestmentMovement {
  * Serializa os movimentos de uma mesma posicao (WEA-01): cada um le `amount`/`currentValue` e grava
  * valores absolutos, entao dois simultaneos perdiam atualizacao. O lock vale ate o fim do
  * `$transaction` e e por posicao, nao bloqueia as demais.
+ *
+ * Serializa SO os movimentos (aporte, resgate, rendimento): a edicao direta da posicao
+ * (`InvestmentService.update`) e o sync do Open Finance nao pegam este lock e podem correr com um
+ * movimento em andamento.
  */
 async function lockPosition(tx: Prisma.TransactionClient, investmentId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`investment:${investmentId}`}))`;

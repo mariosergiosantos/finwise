@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma';
+import { resolveImportedInstallment } from './installment-import';
 
 export interface ImportDuplicateItem {
   description: string;
@@ -32,10 +33,14 @@ export async function findImportDuplicates(
   userId: string,
   accountId: string | null,
   items: ImportDuplicateItem[],
+  billingDate?: string,
 ): Promise<boolean[]> {
   if (items.length === 0) return [];
 
-  const dates = items.map((item) => item.transactionDate).sort();
+  // Parcela de compra antiga e gravada no mes da fatura (ver installment-import): e por essa data que ela
+  // existe no banco. A data do arquivo segue valendo como segunda chance, para o que foi gravado antes disso.
+  const storedDates = items.map((item) => resolveImportedInstallment(item.description, item.transactionDate, billingDate).transactionDate);
+  const dates = [...items.map((item) => item.transactionDate), ...storedDates].sort();
   // totals-filter: nao-se-aplica (duplicata: qualquer lancamento existente conta, inclusive os fora dos totais)
   const rows = await prisma.transaction.findMany({
     where: {
@@ -52,11 +57,12 @@ export async function findImportDuplicates(
     remaining.set(k, (remaining.get(k) ?? 0) + 1);
   }
 
-  return items.map((item) => {
-    const k = key(item.transactionDate, toCents(item.amount), item.type, item.description);
-    const count = remaining.get(k) ?? 0;
-    if (count === 0) return false;
-    remaining.set(k, count - 1);
+  return items.map((item, index) => {
+    const cents = toCents(item.amount);
+    const candidates = [storedDates[index], item.transactionDate].map((date) => key(date, cents, item.type, item.description));
+    const found = candidates.find((candidate) => (remaining.get(candidate) ?? 0) > 0);
+    if (found === undefined) return false;
+    remaining.set(found, (remaining.get(found) ?? 0) - 1);
     return true;
   });
 }

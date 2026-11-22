@@ -91,4 +91,50 @@ describe('findImportDuplicates', () => {
 
     expect(findMany.mock.calls[0][0].where.accountId).toBeNull();
   });
+
+  describe('parcela de fatura (data gravada no mes da fatura)', () => {
+    const parcel = (date: string) => existing('ALIANCA AMERICA ID03/09', 307.24, 'expense', date);
+
+    it('acha a parcela ja gravada no mes de fechamento, mesmo o arquivo trazendo a data da compra', async () => {
+      findMany.mockResolvedValue([parcel('2025-04-24')]);
+
+      const result = await findImportDuplicates(
+        'u1', 'acc-1', [item('ALIANCA AMERICA ID03/09', 307.24, '2025-01-02')], '2025-05-01',
+      );
+
+      expect(result).toEqual([true]);
+      const range = findMany.mock.calls[0][0].where.transactionDate;
+      expect(range.gte.toISOString()).toBe('2025-01-02T00:00:00.000Z');
+      expect(range.lte.toISOString()).toBe('2025-04-24T00:00:00.000Z');
+    });
+
+    it('ainda acha a parcela antiga gravada com a data da compra (antes do backfill)', async () => {
+      findMany.mockResolvedValue([parcel('2025-01-02')]);
+
+      const result = await findImportDuplicates(
+        'u1', 'acc-1', [item('ALIANCA AMERICA ID03/09', 307.24, '2025-01-02')], '2025-05-01',
+      );
+
+      expect(result).toEqual([true]);
+    });
+
+    it('uma parcela gravada so cobre uma linha do arquivo', async () => {
+      findMany.mockResolvedValue([parcel('2025-04-24')]);
+
+      const result = await findImportDuplicates('u1', 'acc-1', [
+        item('ALIANCA AMERICA ID03/09', 307.24, '2025-01-02'),
+        item('ALIANCA AMERICA ID03/09', 307.24, '2025-01-02'),
+      ], '2025-05-01');
+
+      expect(result).toEqual([true, false]);
+    });
+
+    it('sem data de cobranca compara so pela data do arquivo', async () => {
+      findMany.mockResolvedValue([parcel('2025-04-24')]);
+
+      const result = await findImportDuplicates('u1', 'acc-1', [item('ALIANCA AMERICA ID03/09', 307.24, '2025-01-02')]);
+
+      expect(result).toEqual([false]);
+    });
+  });
 });

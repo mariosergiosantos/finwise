@@ -10,6 +10,7 @@ import { escapeLikePattern } from '../../lib/like-pattern';
 import { merchantKey } from '../../lib/merchant-key';
 import { countsTowardMonthlyQuota, countTransactionsInMonth, yearMonthOfDate } from '../../lib/plan-usage';
 import { invoiceDueDate } from '../accounts/card-cycle';
+import { resolveImportedInstallment } from './installment-import';
 import { prisma } from '../../lib/prisma';
 import { BudgetAlertService } from '../budgets/budget-alert.service';
 import { CategoryService } from '../categories/category.service';
@@ -547,12 +548,18 @@ export class TransactionService {
     importedFile?: z.infer<typeof bulkImportedFileSchema>,
     log: Log = NOOP_LOG,
   ): Promise<BulkResult | LimitReachedResult | ValidationErrorResult> {
+    // Parcela de fatura (compra antiga) chega com a data da compra; no app ela fica no mes da fatura. A data
+    // resolvida vale ja para a cota do plano, que conta pelo mes em que a linha vai ficar.
+    const installments = transactions.map((transaction) =>
+      resolveImportedInstallment(transaction.description, transaction.transactionDate, transaction.billingDate),
+    );
+
     const transactionLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
     if (transactionLimit !== undefined && transactionLimit !== null) {
       // Cada mes tem a sua cota: um extrato de varios meses so e recusado se UM deles estourar.
       const perMonth = new Map<string, { month: { year: number; month: number }; count: number }>();
-      for (const transaction of transactions) {
-        const month = yearMonthOfDate(transaction.transactionDate);
+      for (const [index] of transactions.entries()) {
+        const month = yearMonthOfDate(installments[index].transactionDate);
         const key = `${month.year}-${month.month}`;
         const entry = perMonth.get(key) ?? { month, count: 0 };
         entry.count += 1;
@@ -641,8 +648,10 @@ export class TransactionService {
         type: transaction.type as TransactionType,
         categoryId: categoryFields.categoryId,
         subCategoryId: categoryFields.subCategoryId,
-        transactionDate: new Date(transaction.transactionDate),
+        transactionDate: new Date(installments[index].transactionDate),
         billingDate: new Date(transaction.billingDate ?? transaction.transactionDate),
+        installmentNumber: installments[index].installmentNumber,
+        installmentsTotal: installments[index].installmentsTotal,
         status: transaction.status as TransactionStatus,
         accountId: transaction.accountId,
         importedFileId: importedFileId || transaction.importedFileId,

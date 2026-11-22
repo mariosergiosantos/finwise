@@ -81,6 +81,7 @@ export const batchTransactionsSchema = z.discriminatedUnion('action', [
 
 export const importDuplicatesSchema = z.object({
   accountId: z.string().uuid().nullable().optional().describe('Conta do arquivo; sem ela, compara so com o que nao tem conta'),
+  billingDate: calendarDateSchema.optional().describe('Vencimento da fatura (YYYY-MM-DD): parcela de compra antiga e comparada pela data em que sera gravada, no mes da fatura'),
   items: z
     .array(
       z.object({

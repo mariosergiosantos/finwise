@@ -130,6 +130,8 @@ export default function ImportInbox() {
   const [includeDuplicates, setIncludeDuplicates] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Mês da fatura: o servidor grava parcela de compra antiga nesse mês e confere duplicidade por ele.
+  const billingDate = `${refYear}-${String(parseInt(refMonth) + 1).padStart(2, '0')}-01`;
 
   useEffect(() => {
     if (parsedTransactions.length > 0) {
@@ -146,6 +148,7 @@ export default function ImportInbox() {
       checkDuplicates
         .mutateAsync({
           accountId: selectedAccountId || null,
+          billingDate,
           items: items.map(tx => ({ description: tx.description, amount: tx.amount, type: tx.type as 'income' | 'expense', transactionDate: tx.date })),
         })
         .then(({ duplicates }) => setDuplicateIds(new Set(items.filter((_, i) => duplicates[i]).map(tx => tx.id))))
@@ -224,9 +227,6 @@ export default function ImportInbox() {
       for (const tx of validTxs) {
         if (hasInvalidAmount(edits[tx.id])) throw new Error(`Valor inválido na linha "${tx.description}".`);
       }
-
-      const billingMonth = String(parseInt(refMonth) + 1).padStart(2, '0');
-      const billingDate = `${refYear}-${billingMonth}-01`;
 
       const txs = validTxs.map(tx => {
         const cat = reviewCategories[tx.id] || tx.category;

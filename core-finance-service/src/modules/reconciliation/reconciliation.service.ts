@@ -5,6 +5,7 @@ import { merchantKey } from '../../lib/merchant-key';
 import { prisma } from '../../lib/prisma';
 import { CategoryService } from '../categories/category.service';
 import { transactionCategorizer, type CategorizeOutput } from '../categorization/transaction-categorizer';
+import { PARCEL_DAY } from '../transactions/installment-import';
 import { invoiceMonthWhere, monthRangeFilter } from '../transactions/invoice-month';
 import { matchStatement, type AppRow, type MatchResult, type StatementEntry } from './statement-matcher';
 import { readStatement, StatementReadError, type StatementLine } from './statement-reader';
@@ -81,8 +82,6 @@ function pickOrientation(lines: StatementLine[], expectedCents: number | null): 
   return { invert: false, netCents: net, ok: false };
 }
 
-const FALLBACK_PARCEL_DAY = 24;
-
 function mostFrequent(values: string[]): string | null {
   const counts = new Map<string, number>();
   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -99,7 +98,7 @@ function installmentDate(rows: AppRow[], dueMonth: number, dueYear: number): Dat
   if (existing) return new Date(`${existing}T00:00:00Z`);
 
   const previous = dueMonth === 1 ? { month: 12, year: dueYear - 1 } : { month: dueMonth - 1, year: dueYear };
-  return new Date(Date.UTC(previous.year, previous.month - 1, FALLBACK_PARCEL_DAY));
+  return new Date(Date.UTC(previous.year, previous.month - 1, PARCEL_DAY));
 }
 
 export class ReconciliationService {

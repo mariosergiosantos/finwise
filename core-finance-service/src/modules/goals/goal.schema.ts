@@ -19,7 +19,11 @@ export const createGoalSchema = z.object({
   sharedWithFamily: z.boolean().optional(),
 });
 
-export const updateGoalSchema = createGoalSchema.partial();
+// Zod 4: `.partial()` mantem o `.default()` dos campos; sem este `.extend`, um PUT parcial voltaria
+// estes campos para o padrao do create. No update, campo omitido = nao mexer.
+export const updateGoalSchema = createGoalSchema.partial().extend({
+  type: goalTypeSchema.optional(),
+});
 
 export const goalParamsSchema = z.object({ id: z.string().uuid() });
 

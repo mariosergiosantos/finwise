@@ -30,8 +30,10 @@ const createAccountBase = z.object({
 export const createAccountSchema = createAccountBase.refine(cycleComplete, CYCLE_MESSAGE);
 
 // Depois de criada, o saldo so muda pelo ajuste (POST /:id/adjust-balance): o update ignora o campo.
+// Zod 4: `.partial()` mantem o `.default()` dos campos; sem default no update, omitir um campo nao
+// pode mudar a conta (ex. voltar um cartao para 'other' ou descompartilhar).
 export const updateAccountSchema = createAccountBase.omit({ openingBalance: true }).partial().extend({
-  // Sem default no update: omitir o campo nao pode descompartilhar a conta.
+  type: accountTypeSchema.optional(),
   sharedWithFamily: z.boolean().optional(),
   // So para contas antigas, que ainda podem ter saldo inicial; contas novas nunca o recebem.
   initialBalance: z.number().optional(),

@@ -36,7 +36,12 @@ export const financingSchema = z.object({
   shared_with_family: z.boolean().optional(),
 });
 
-export const updateFinancingSchema = financingSchema.partial();
+// Zod 4: `.partial()` mantem o `.default()` dos campos; sem este `.extend`, um PUT parcial voltaria
+// estes campos para o padrao do create. No update, campo omitido = nao mexer.
+export const updateFinancingSchema = financingSchema.partial().extend({
+  installments_paid: z.number().int().nonnegative().optional(),
+  status: financingStatusSchema.optional(),
+});
 
 /** Atualizar o saldo devedor: o pagamento em si aparece nas transacoes da conta, aqui so se corrige o que o banco diz que falta. */
 export const updateFinancingBalanceSchema = z.object({

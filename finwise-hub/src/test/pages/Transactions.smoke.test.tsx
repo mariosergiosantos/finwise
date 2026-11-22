@@ -410,6 +410,17 @@ describe("Transactions page — fila A revisar e aprendizado", () => {
     expect(screen.getByRole("button", { name: /a revisar \(3\)/i })).toHaveAttribute("aria-pressed", "true");
   });
 
+  // Antes: com a fila ligada o saldo e o gráfico seguiam somando tudo, e a lista podia estar vazia.
+  it("o resumo (saldo, totais e gráfico) segue a fila: pede só o que está a revisar", async () => {
+    vi.mocked(useTransactionsSummary).mockReturnValue(summaryWith(3));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    expect(lastOf(vi.mocked(useTransactionsSummary).mock.calls)![10]).toBe(false);
+
+    await userEvent.click(screen.getByRole("button", { name: /a revisar \(3\)/i }));
+
+    expect(lastOf(vi.mocked(useTransactionsSummary).mock.calls)![10]).toBe(true);
+  });
+
   it("marca a sugestão da IA e confirma com a mesma categoria", async () => {
     vi.mocked(useTransactions).mockReturnValue(q({ data: [uncertain], meta: { page: 1, limit: 20, total: 1 } }));
     const update = m();

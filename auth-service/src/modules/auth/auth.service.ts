@@ -22,6 +22,7 @@ import { createServiceLogger } from '../../lib/logger-instance';
 import { readRefreshGrace, releaseRefreshGrace, reserveRefreshGrace } from '../../lib/refresh-grace';
 import { toOnboardingState, type OnboardingState } from '../onboarding/onboarding.service';
 import { getCurrentPlanInfo, type CurrentPlanInfo } from './current-plan';
+import { escapeLikePattern } from '../../lib/like-pattern';
 import type { PlanType } from './plan.types';
 
 /** E-mail canonico: sem espacos nas pontas e em minusculas (AUTH-02). */
@@ -32,9 +33,11 @@ function normalizeEmail(email: string): string {
 /**
  * Filtro por e-mail que ignora a caixa: contas antigas podem estar gravadas com
  * maiusculas, entao um `findUnique` exato no e-mail minusculo nao as acharia.
+ * O `insensitive` vira `ILIKE $1` sem escape, entao `_` e `%` do e-mail sao escapados para
+ * casar so o texto literal (senao `a_b@x.com` casaria com `axb@x.com`).
  */
 function emailEquals(email: string) {
-  return { email: { equals: normalizeEmail(email), mode: 'insensitive' as const } };
+  return { email: { equals: escapeLikePattern(normalizeEmail(email)), mode: 'insensitive' as const } };
 }
 
 /** Violacao de unique (P2002): outra requisicao criou a mesma linha primeiro. */

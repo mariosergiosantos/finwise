@@ -305,6 +305,17 @@ describe("useUpdateTransaction e useDeleteTransaction atualizam as sugestões de
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(keys()).toContain("transfer-suggestions");
   });
+
+  it("importar em lote invalida transfer-suggestions e os saldos das contas (o servidor roda a detecção)", async () => {
+    vi.mocked(api.post).mockResolvedValue({ count: 1 });
+    const { wrapper, keys } = await clientWithSpy();
+    const { result } = renderHook(() => useBulkCreateTransactions(), { wrapper });
+    result.current.mutate({ transactions: [] });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    for (const key of ["transfer-suggestions", "transactions", "transactions-summary", "accounts", "accounts-summary"]) {
+      expect(keys()).toContain(key);
+    }
+  });
 });
 
 // Análise e orçamentos leem os mesmos lançamentos: sem invalidar, a tela aberta fica com o número antigo

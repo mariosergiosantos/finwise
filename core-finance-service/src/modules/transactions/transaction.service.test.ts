@@ -681,6 +681,15 @@ describe('TransactionService.bulk', () => {
       expect(prisma.importedFile.create).not.toHaveBeenCalled();
     });
 
+    it('roda a detecção de transferências depois de gravar, fora do $transaction (IMP-02)', async () => {
+      await service.bulk('user-1', [tx, tx] as any, undefined, importedFile);
+
+      expect(detectForUser).toHaveBeenCalledTimes(1);
+      expect(detectForUser.mock.calls[0][0]).toBe('user-1');
+      expect(detectForUser.mock.calls[0][1]).toMatchObject({ apply: true });
+      expect(detectForUser.mock.invocationCallOrder[0]).toBeGreaterThan(txClient.transaction.createMany.mock.invocationCallOrder[0]);
+    });
+
     it('lote recusado (cota ou validação) não cria o arquivo', async () => {
       getFeatureLimit.mockResolvedValue(1);
       (prisma.transaction.count as jest.Mock).mockResolvedValue(1);
@@ -691,6 +700,61 @@ describe('TransactionService.bulk', () => {
       expect(await service.bulk('user-1', [invalid] as any, undefined, importedFile)).toMatchObject({ validationError: true });
 
       expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(detectForUser).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('detecção de transferências depois do lote (IMP-02)', () => {
+    const log = { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() };
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-11-21T12:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] });
+      getFeatureLimit.mockResolvedValue(null);
+      (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 1 });
+    });
+
+    afterEach(() => jest.useRealTimers());
+
+    it('lote sem arquivo também roda a detecção, com a janela padrão para lançamentos recentes', async () => {
+      await service.bulk('user-1', [{ ...tx, transactionDate: '2026-11-20' }] as any, undefined, undefined, log);
+
+      expect(detectForUser).toHaveBeenCalledWith('user-1', { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true });
+      expect(detectForUser.mock.invocationCallOrder[0]).toBeGreaterThan((prisma.transaction.createMany as jest.Mock).mock.invocationCallOrder[0]);
+    });
+
+    it('extrato antigo alarga a janela até a data mais antiga do lote', async () => {
+      await service.bulk('user-1', [
+        { ...tx, transactionDate: '2026-11-01' },
+        { ...tx, transactionDate: '2026-06-15' },
+      ] as any, undefined, undefined, log);
+
+      // 2026-06-15 -> 2026-11-21: 159 dias (+1 de folga para a data inteira entrar).
+      expect(detectForUser).toHaveBeenCalledWith('user-1', { sinceDays: 160, apply: true });
+    });
+
+    it('a janela tem teto, mesmo com lançamento muito antigo', async () => {
+      await service.bulk('user-1', [{ ...tx, transactionDate: '2019-01-01' }] as any, undefined, undefined, log);
+
+      expect(detectForUser).toHaveBeenCalledWith('user-1', { sinceDays: 400, apply: true });
+    });
+
+    it('falha da detecção não derruba a importação e loga sem dados pessoais', async () => {
+      detectForUser.mockRejectedValue(new Error('Maria 10,00'));
+
+      const result = await service.bulk('user-1', [tx] as any, undefined, undefined, log);
+
+      expect(result).toEqual({ count: 1 });
+      expect(log.warn).toHaveBeenCalled();
+      expect(JSON.stringify(log.warn.mock.calls)).not.toContain('Maria');
+    });
+
+    it('lote recusado pela cota não roda a detecção', async () => {
+      getFeatureLimit.mockResolvedValue(1);
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(1);
+
+      await service.bulk('user-1', [tx] as any, undefined, undefined, log);
+
+      expect(detectForUser).not.toHaveBeenCalled();
     });
   });
 

@@ -390,6 +390,11 @@ export function useBulkCreateTransactions() {
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["plan-usage"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      // O servidor roda a detecção de transferências depois de gravar: pode marcar pares ou criar sugestões.
+      queryClient.invalidateQueries({ queryKey: ["transfer-suggestions"] });
+      // Lançamentos numa conta mudam o saldo dela.
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
     },
   });
 }

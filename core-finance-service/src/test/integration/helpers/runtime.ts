@@ -8,7 +8,7 @@ type IntegrationRuntime = {
 
 let runtime: IntegrationRuntime | null = null;
 
-export const WIREMOCK_URL = process.env.AUTH_SERVICE_URL ?? 'http://localhost:8088';
+export const WIREMOCK_URL = process.env.WIREMOCK_URL!;
 
 export async function startIntegrationRuntime(): Promise<IntegrationRuntime> {
   if (runtime) return runtime;

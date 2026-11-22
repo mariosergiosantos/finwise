@@ -20,7 +20,7 @@ let redis: Redis;
 let processDeliveryMessage: typeof import('../../workers/delivery.worker').processDeliveryMessage;
 
 const NOTIFICATION_DELIVERY_STREAM = 'notifications.delivery_requests';
-const WIREMOCK_URL = process.env.TWILIO_API_BASE_URL ?? 'http://localhost:8088';
+const WIREMOCK_URL = process.env.WIREMOCK_URL!;
 
 beforeAll(async () => {
   ({ app, prisma, redis } = await startIntegrationRuntime());

@@ -9,7 +9,7 @@ type IntegrationRuntime = {
 let runtime: IntegrationRuntime | null = null;
 
 // Os dois vizinhos HTTP (billing e core-finance) apontam para o mesmo WireMock.
-export const WIREMOCK_URL = process.env.BILLING_SERVICE_URL ?? 'http://localhost:8088';
+export const WIREMOCK_URL = process.env.WIREMOCK_URL!;
 
 export async function startIntegrationRuntime(): Promise<IntegrationRuntime> {
   if (runtime) return runtime;

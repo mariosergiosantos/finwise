@@ -63,7 +63,7 @@ const AI_CHAT_COMPLETIONS_PATH = '/v1/chat/completions';
 
 /**
  * Base do WireMock que faz o papel do LM Studio: a origem de `LMSTUDIO_BASE_URL`
- * (`http://localhost:8088/v1` -> `http://localhost:8088`).
+ * (`<WIREMOCK_URL>/v1` -> `<WIREMOCK_URL>`).
  */
 export function aiProviderStubBaseUrl(): string {
   return new URL(process.env.LMSTUDIO_BASE_URL!).origin;

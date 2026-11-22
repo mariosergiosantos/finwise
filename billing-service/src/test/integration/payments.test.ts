@@ -16,7 +16,7 @@ import {
 import { findNotificationRequests } from './helpers/notification-stream';
 
 // billing-service não tem cadastro próprio: os usuários vêm do auth-service via JWT.
-const WIREMOCK_URL = process.env.AUTH_SERVICE_URL ?? 'http://localhost:8088';
+const WIREMOCK_URL = process.env.WIREMOCK_URL!;
 const PAYMENT_WEBHOOK_SECRET = 'integration-payment-webhook-secret';
 
 let app: FastifyInstance;

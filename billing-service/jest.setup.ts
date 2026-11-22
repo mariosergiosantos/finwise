@@ -12,7 +12,7 @@ process.env.CORS_ORIGIN ??= '*';
 process.env.AUTH_SERVICE_URL ??= 'http://localhost:3001';
 process.env.PAYMENTS_ENABLED ??= 'false';
 process.env.PAYMENT_PROVIDER ??= 'stripe';
-process.env.PAYMENT_API_BASE_URL ??= 'http://localhost:8088';
+process.env.PAYMENT_API_BASE_URL ??= 'http://payments.invalid';
 process.env.PAYMENT_API_KEY ??= 'test-payment-api-key';
 process.env.PAYMENT_WEBHOOK_SECRET ??= 'test-payment-webhook-secret';
 process.env.PAYMENT_SUCCESS_URL ??= 'http://localhost:8080/settings?checkout=success';

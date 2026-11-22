@@ -5,8 +5,13 @@ jest.mock('../../lib/admin-prisma', () => ({
       findUnique: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      count: jest.fn(),
     },
   },
+}));
+
+jest.mock('../../lib/admin-session-revocation', () => ({
+  revokeAllAdminSessions: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../../lib/audit', () => ({
@@ -20,6 +25,8 @@ jest.mock('bcrypt', () => ({
 
 import { adminPrisma } from '../../lib/admin-prisma';
 import { AdminsService } from './admins.service';
+import { logAdminAction } from '../../lib/audit';
+import { revokeAllAdminSessions } from '../../lib/admin-session-revocation';
 
 const service = new AdminsService();
 const prisma = adminPrisma as jest.Mocked<typeof adminPrisma>;
@@ -72,9 +79,91 @@ describe('AdminsService.updateAdmin', () => {
 
   it('atualiza role', async () => {
     (prisma.adminUser.findUnique as jest.Mock).mockResolvedValue(adminBase);
+    (prisma.adminUser.count as jest.Mock).mockResolvedValue(2);
     (prisma.adminUser.update as jest.Mock).mockResolvedValue({ ...adminBase, role: 'SUPPORT' });
     const result = await service.updateAdmin('uuid-1', { role: 'SUPPORT' }, 'other-actor');
     expect(result.role).toBe('SUPPORT');
+  });
+
+  // ADM-02 (auditoria QA 2026-11-21): o middleware confia no role do token; sem
+  // revogar, o token antigo valia SUPERADMIN (ou valia de todo) por ate 8h.
+  it('encerra as sessoes do admin rebaixado', async () => {
+    (prisma.adminUser.findUnique as jest.Mock).mockResolvedValue(adminBase);
+    (prisma.adminUser.count as jest.Mock).mockResolvedValue(2);
+    (prisma.adminUser.update as jest.Mock).mockResolvedValue({ ...adminBase, role: 'SUPPORT' });
+    await service.updateAdmin('uuid-1', { role: 'SUPPORT' }, 'other-actor');
+    expect(revokeAllAdminSessions).toHaveBeenCalledWith('uuid-1');
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'admin.updated', payload: expect.objectContaining({ sessionsRevoked: true }) }),
+    );
+  });
+
+  it('encerra as sessoes do admin desativado', async () => {
+    const support = { ...adminBase, role: 'SUPPORT' };
+    (prisma.adminUser.findUnique as jest.Mock).mockResolvedValue(support);
+    (prisma.adminUser.update as jest.Mock).mockResolvedValue({ ...support, isActive: false });
+    await service.updateAdmin('uuid-1', { isActive: false }, 'other-actor');
+    expect(revokeAllAdminSessions).toHaveBeenCalledWith('uuid-1');
+  });
+
+  it('encerra as sessoes quando o admin e promovido', async () => {
+    const support = { ...adminBase, role: 'SUPPORT' };
+    (prisma.adminUser.findUnique as jest.Mock).mockResolvedValue(support);
+    (prisma.adminUser.update as jest.Mock).mockResolvedValue(adminBase);
+    await service.updateAdmin('uuid-1', { role: 'SUPERADMIN' }, 'other-actor');
+    expect(revokeAllAdminSessions).toHaveBeenCalledWith('uuid-1');
+  });
+
+  it('nao encerra sessoes quando nada de acesso muda', async () => {
+    (prisma.adminUser.findUnique as jest.Mock).mockResolvedValue(adminBase);
+    (prisma.adminUser.update as jest.Mock).mockResolvedValue(adminBase);
+    await service.updateAdmin('uuid-1', { role: 'SUPERADMIN', isActive: true }, 'other-actor');
+    expect(revokeAllAdminSessions).not.toHaveBeenCalled();
+  });
+
+  it('salva a mudanca e audita sessionsRevoked false quando o Redis falha', async () => {
+    const support = { ...adminBase, role: 'SUPPORT' };
+    (prisma.adminUser.findUnique as jest.Mock).mockResolvedValue(support);
+    (prisma.adminUser.update as jest.Mock).mockResolvedValue({ ...support, isActive: false });
+    (revokeAllAdminSessions as jest.Mock).mockRejectedValueOnce(new Error('redis down'));
+    await expect(service.updateAdmin('uuid-1', { isActive: false }, 'other-actor')).resolves.toBeDefined();
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: expect.objectContaining({ sessionsRevoked: false }) }),
+    );
+  });
+
+  it('impede rebaixar o ultimo SUPERADMIN ativo (409)', async () => {
+    (prisma.adminUser.findUnique as jest.Mock).mockResolvedValue(adminBase);
+    (prisma.adminUser.count as jest.Mock).mockResolvedValue(1);
+    await expect(
+      service.updateAdmin('uuid-1', { role: 'SUPPORT' }, 'other-actor'),
+    ).rejects.toMatchObject({ statusCode: 409, message: 'Não é possível desativar ou rebaixar o último SUPERADMIN ativo' });
+    expect(prisma.adminUser.count).toHaveBeenCalledWith({ where: { role: 'SUPERADMIN', isActive: true } });
+    expect(prisma.adminUser.update).not.toHaveBeenCalled();
+    expect(revokeAllAdminSessions).not.toHaveBeenCalled();
+  });
+
+  it('impede desativar o ultimo SUPERADMIN ativo (409)', async () => {
+    (prisma.adminUser.findUnique as jest.Mock).mockResolvedValue(adminBase);
+    (prisma.adminUser.count as jest.Mock).mockResolvedValue(1);
+    await expect(
+      service.updateAdmin('uuid-1', { isActive: false }, 'other-actor'),
+    ).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it('permite desativar um SUPERADMIN quando ha outro ativo', async () => {
+    (prisma.adminUser.findUnique as jest.Mock).mockResolvedValue(adminBase);
+    (prisma.adminUser.count as jest.Mock).mockResolvedValue(2);
+    (prisma.adminUser.update as jest.Mock).mockResolvedValue({ ...adminBase, isActive: false });
+    await expect(service.updateAdmin('uuid-1', { isActive: false }, 'other-actor')).resolves.toMatchObject({ isActive: false });
+  });
+
+  it('nao conta SUPERADMINs ao mexer num SUPPORT', async () => {
+    const support = { ...adminBase, role: 'SUPPORT' };
+    (prisma.adminUser.findUnique as jest.Mock).mockResolvedValue(support);
+    (prisma.adminUser.update as jest.Mock).mockResolvedValue({ ...support, isActive: false });
+    await service.updateAdmin('uuid-1', { isActive: false }, 'other-actor');
+    expect(prisma.adminUser.count).not.toHaveBeenCalled();
   });
 
   it('impede que SUPERADMIN desative a si mesmo', async () => {
@@ -101,6 +190,19 @@ describe('AdminsService.resetPassword', () => {
     await expect(
       service.resetPassword('uuid-1', { newPassword: 'novaSenha123' }, 'actor-id'),
     ).resolves.toBeUndefined();
+  });
+
+  it('encerra as sessoes do admin que teve a senha redefinida (ADM-02)', async () => {
+    const admin = { id: 'uuid-1', email: 'a@a.com', role: 'SUPPORT', isActive: true, lastLoginAt: null, createdAt: new Date() };
+    (prisma.adminUser.findUnique as jest.Mock).mockResolvedValue(admin);
+    (prisma.adminUser.update as jest.Mock).mockResolvedValue(admin);
+
+    await service.resetPassword('uuid-1', { newPassword: 'novaSenha123' }, 'actor-id');
+
+    expect(revokeAllAdminSessions).toHaveBeenCalledWith('uuid-1');
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'admin.password_reset', payload: { sessionsRevoked: true } }),
+    );
   });
 
   it('lança 404 para admin inexistente', async () => {

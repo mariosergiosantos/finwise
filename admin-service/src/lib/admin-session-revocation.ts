@@ -2,18 +2,23 @@ import { env } from '../config/env';
 import { redis } from './redis';
 
 /**
- * Encerrar todas as sessoes de um admin (usado apos a recuperacao de senha).
+ * Encerrar todas as sessoes de um admin (recuperacao de senha, senha redefinida
+ * por outro admin, desativacao e mudanca de role).
  *
  * - Refresh tokens: cada `admin:refresh:{jti}` e indexado no set
  *   `admin:refresh:byAdmin:{adminId}` para poder ser apagado em lote.
  * - Access tokens (8h, nunca checados contra o banco): a marca
  *   `admin_revoked_before:{adminId}` guarda o epoch (s) da revogacao; o
- *   `verifyAdminJWT` rejeita tokens com `iat` anterior. TTL de 8h = vida do token.
+ *   `verifyAdminJWT` rejeita tokens com `iat` anterior. A marca dura o TTL do
+ *   refresh (ADMIN_REFRESH_TOKEN_TTL_DAYS), nao so as 8h do access: qualquer
+ *   token assinado antes da revogacao segue recusado enquanto puder existir.
  *
  * A checagem do access token e fail-open (Redis fora nao derruba o portal),
  * mesmo trade-off documentado em login-lockout.ts.
  */
-export const ADMIN_ACCESS_TOKEN_TTL_SECONDS = 8 * 60 * 60;
+function revocationMarkTtlSeconds(): number {
+  return env.ADMIN_REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60;
+}
 
 export function adminRefreshKey(jti: string): string {
   return `admin:refresh:${jti}`;
@@ -62,7 +67,7 @@ export async function revokeAllAdminSessions(adminId: string): Promise<void> {
     adminRevokedBeforeKey(adminId),
     String(Math.floor(Date.now() / 1000)),
     'EX',
-    ADMIN_ACCESS_TOKEN_TTL_SECONDS,
+    revocationMarkTtlSeconds(),
   );
 }
 

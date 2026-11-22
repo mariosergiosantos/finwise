@@ -2,9 +2,10 @@ jest.mock('./redis', () => ({
   redis: { sadd: jest.fn(), expire: jest.fn(), srem: jest.fn(), smembers: jest.fn(), del: jest.fn(), set: jest.fn(), get: jest.fn() },
 }));
 
+jest.mock('../config/env', () => ({ env: { NODE_ENV: 'test', ADMIN_REFRESH_TOKEN_TTL_DAYS: 30 } }));
+
 import { redis } from './redis';
 import {
-  ADMIN_ACCESS_TOKEN_TTL_SECONDS,
   adminRefreshIndexKey,
   adminRevokedBeforeKey,
   isAdminTokenRevoked,
@@ -45,7 +46,25 @@ describe('revokeAllAdminSessions', () => {
     await revokeAllAdminSessions('a1');
 
     expect(r.del).toHaveBeenCalledWith('admin:refresh:j1', 'admin:refresh:j2', 'admin:refresh:byAdmin:a1');
-    expect(r.set).toHaveBeenCalledWith(adminRevokedBeforeKey('a1'), '1700000000', 'EX', ADMIN_ACCESS_TOKEN_TTL_SECONDS);
+    // ADM-02: a marca dura o TTL do refresh (30 dias), nao so o do access (8h).
+    expect(r.set).toHaveBeenCalledWith(adminRevokedBeforeKey('a1'), '1700000000', 'EX', 30 * 24 * 60 * 60);
+    jest.restoreAllMocks();
+  });
+
+  it('com estado real no Redis: token SUPERADMIN emitido antes da revogacao deixa de valer', async () => {
+    const store = new Map<string, string>();
+    r.smembers.mockResolvedValue([]);
+    r.del.mockResolvedValue(1);
+    r.set.mockImplementation(async (key: string, value: string) => { store.set(key, value); return 'OK'; });
+    r.get.mockImplementation(async (key: string) => store.get(key) ?? null);
+    const nowSeconds = 1_700_000_000;
+    jest.spyOn(Date, 'now').mockReturnValue(nowSeconds * 1000);
+
+    const iatAntesDoRebaixamento = nowSeconds - 60;
+    await expect(isAdminTokenRevoked('a1', iatAntesDoRebaixamento)).resolves.toBe(false);
+    await revokeAllAdminSessions('a1');
+    await expect(isAdminTokenRevoked('a1', iatAntesDoRebaixamento)).resolves.toBe(true);
+    await expect(isAdminTokenRevoked('a1', nowSeconds + 1)).resolves.toBe(false);
     jest.restoreAllMocks();
   });
 });

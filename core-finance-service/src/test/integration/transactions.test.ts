@@ -571,6 +571,66 @@ describe('Jornada: criacao em lote (bulk) com limit gate', () => {
     expect(await prisma.transaction.count({ where: { userId: user.userId } })).toBe(2);
   });
 
+  it('roda a detecção de transferências: pagamento da fatura e crédito no cartão, em lotes separados, saem dos totais', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const checking = await prisma.account.create({ data: { userId: user.userId, name: 'Corrente', type: 'checking' } });
+    const card = await prisma.account.create({ data: { userId: user.userId, name: 'Cartao', type: 'credit_card' } });
+    const row = (accountId: string, description: string, type: 'expense' | 'income') => ({
+      description, amount: 1000, type, categoryId: cats.parentId, subCategoryId: cats.subId,
+      transactionDate: '2026-11-10', accountId,
+    });
+
+    const first = await app.inject({
+      method: 'POST', url: '/transactions/bulk', headers: authHeader(user.token),
+      payload: { transactions: [row(checking.id, 'PAGAMENTO FATURA CARTAO', 'expense')] },
+    });
+    const second = await app.inject({
+      method: 'POST', url: '/transactions/bulk', headers: authHeader(user.token),
+      payload: { transactions: [row(card.id, 'PAGAMENTO RECEBIDO', 'income')] },
+    });
+    expect(first.statusCode).toBe(201);
+    expect(second.statusCode).toBe(201);
+
+    const legs = await prisma.transaction.findMany({ where: { userId: user.userId }, orderBy: { type: 'asc' } });
+    expect(legs).toHaveLength(2);
+    for (const leg of legs) {
+      expect(leg).toMatchObject({ excludedFromTotals: true, exclusionReason: 'bill_payment' });
+    }
+    expect(legs[0].pairedTransactionId).toBe(legs[1].id);
+  });
+
+  it('a detecção do lote não remarca par antigo sem relação com o arquivo', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const checking = await prisma.account.create({ data: { userId: user.userId, name: 'Corrente', type: 'checking' } });
+    const card = await prisma.account.create({ data: { userId: user.userId, name: 'Cartao', type: 'credit_card' } });
+    // Par elegivel ja no banco (ex.: desfeito pelo --undo do backfill), dentro da janela alargada pelo lote.
+    const base = { userId: user.userId, amount: 700, categoryId: cats.parentId, subCategoryId: cats.subId, status: 'confirmed' as const };
+    await prisma.transaction.createMany({
+      data: [
+        { ...base, accountId: checking.id, type: 'expense', description: 'PAGAMENTO FATURA CARTAO', transactionDate: new Date('2026-09-01'), billingDate: new Date('2026-09-01') },
+        { ...base, accountId: card.id, type: 'income', description: 'PAGAMENTO RECEBIDO', transactionDate: new Date('2026-09-01'), billingDate: new Date('2026-09-01') },
+      ],
+    });
+
+    const res = await app.inject({
+      method: 'POST', url: '/transactions/bulk', headers: authHeader(user.token),
+      payload: {
+        transactions: [{
+          description: 'Mercado', amount: 50, type: 'expense', categoryId: cats.parentId, subCategoryId: cats.subId,
+          transactionDate: '2026-08-25', accountId: checking.id,
+        }],
+      },
+    });
+    expect(res.statusCode).toBe(201);
+
+    const old = await prisma.transaction.findMany({ where: { userId: user.userId, amount: 700 } });
+    expect(old.map((leg) => leg.excludedFromTotals)).toEqual([false, false]);
+  });
+
   it('bloqueia o lote com 402 quando excede o restante do limite mensal', async () => {
     const cats = await seedSystemCategories(prisma);
     const user = makeUser(app);

@@ -16,10 +16,14 @@ jest.mock('../../lib/prisma', () => ({
       update: jest.fn(),
     },
     account: { findFirst: jest.fn() },
-    goalContribution: { deleteMany: jest.fn() },
+    goalContribution: { deleteMany: jest.fn(), findFirst: jest.fn() },
     creditCardBill: { findMany: jest.fn() },
     $transaction: jest.fn(),
   },
+}));
+
+jest.mock('../goals/goal.service', () => ({
+  goalService: { reopenIfBelowTarget: jest.fn().mockResolvedValue(undefined) },
 }));
 
 jest.mock('../investments/investment-movement.service', () => ({
@@ -82,6 +86,7 @@ jest.mock('../transfer-detection/transfer-detection.service', () => ({
 }));
 
 import { prisma } from '../../lib/prisma';
+import { goalService } from '../goals/goal.service';
 import { investmentMovementService } from '../investments/investment-movement.service';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
@@ -934,6 +939,24 @@ describe('TransactionService.delete', () => {
     expect(prisma.goalContribution.deleteMany).toHaveBeenCalledWith({ where: { id: 'c1', userId: 'user-1' } });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(prisma.transaction.delete).not.toHaveBeenCalled();
+  });
+
+  it('excluir a ponta de um aporte que concluiu a meta reavalia a meta com o valor do aporte removido (PLAN-01)', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({
+      id: 't1', source: 'manual', transferGroupId: 'g1', goalContributionId: 'c1',
+    });
+    (prisma.goalContribution.findFirst as jest.Mock).mockResolvedValue({ goalId: 'goal-1', amount: '100' });
+    (prisma.$transaction as jest.Mock).mockImplementation(async (ops: Array<Promise<unknown>>) => Promise.all(ops));
+    (prisma.transaction.deleteMany as jest.Mock).mockResolvedValue({ count: 2 });
+    (prisma.goalContribution.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
+
+    expect(await service.delete('t1', 'user-1')).toEqual({ ok: true });
+
+    expect(prisma.goalContribution.findFirst).toHaveBeenCalledWith({
+      where: { id: 'c1', userId: 'user-1' },
+      select: { goalId: true, amount: true },
+    });
+    expect(goalService.reopenIfBelowTarget).toHaveBeenCalledWith('user-1', 'goal-1', 100);
   });
 
   it('excluir a ponta de um aporte de investimento desfaz o movimento inteiro (posição e pontas)', async () => {

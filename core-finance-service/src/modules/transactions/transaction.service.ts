@@ -17,6 +17,7 @@ import type { AiTransaction, ExistingCategory } from '../../lib/ai-service.clien
 import { aiServiceClient } from '../../lib/ai-service.client';
 import { categorizationRuleService } from '../categorization/categorization-rule.service';
 import { transactionCategorizer } from '../categorization/transaction-categorizer';
+import { goalService } from '../goals/goal.service';
 import { investmentMovementService } from '../investments/investment-movement.service';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
@@ -809,10 +810,16 @@ export class TransactionService {
     // (as duas pontas e a contribuicao). Senao o progresso da meta seguiria contando dinheiro que
     // ja nao se moveu, ou o saldo ficaria com um movimento que a meta nao conta.
     if (existing.goalContributionId) {
+      const contribution = await prisma.goalContribution.findFirst({
+        where: { id: existing.goalContributionId, userId },
+        select: { goalId: true, amount: true },
+      });
       await prisma.$transaction([
         prisma.transaction.deleteMany({ where: { userId, goalContributionId: existing.goalContributionId } }),
         prisma.goalContribution.deleteMany({ where: { id: existing.goalContributionId, userId } }),
       ]);
+      // A meta concluida por esse aporte volta a ativa (PLAN-01).
+      if (contribution) await goalService.reopenIfBelowTarget(userId, contribution.goalId, Number(contribution.amount));
       return { ok: true };
     }
 

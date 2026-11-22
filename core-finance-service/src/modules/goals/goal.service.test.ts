@@ -1035,5 +1035,56 @@ describe('GoalService', () => {
       ];
       expect(order[0]).toBeLessThan(order[1]);
     });
+
+    describe('meta concluida pelo aporte (PLAN-01)', () => {
+      beforeEach(() => {
+        (prisma.$transaction as jest.Mock).mockImplementation(async (ops: Array<Promise<unknown>>) => Promise.all(ops));
+        (prisma.transaction.deleteMany as jest.Mock).mockResolvedValue({ count: 0 });
+        (prisma.goalContribution.delete as jest.Mock).mockResolvedValue({});
+        (prisma.goalContribution.findUnique as jest.Mock).mockResolvedValue({ id: 'c1', amount: '10000' });
+      });
+
+      it('volta a meta para ativa e limpa completedAt quando o valor cai abaixo do alvo', async () => {
+        (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ status: 'completed', completedAt: new Date() }));
+        (prisma.goalContribution.groupBy as jest.Mock).mockResolvedValue([]);
+        (prisma.goal.update as jest.Mock).mockResolvedValue(baseGoal());
+
+        await service.deleteContribution('user-1', 'g1', 'c1');
+
+        expect(prisma.goal.update).toHaveBeenCalledWith({
+          where: { id: 'g1', userId: 'user-1' },
+          data: { status: 'active', completedAt: null },
+        });
+      });
+
+      it('mantem concluida quando ainda sobra valor igual ou acima do alvo', async () => {
+        (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ status: 'completed', completedAt: new Date() }));
+        (prisma.goalContribution.groupBy as jest.Mock).mockResolvedValue([{ goalId: 'g1', _sum: { amount: '10000' } }]);
+
+        await service.deleteContribution('user-1', 'g1', 'c1');
+
+        expect(prisma.goal.update).not.toHaveBeenCalled();
+      });
+
+      it('nao reabre meta concluida a mao que ja estava abaixo do alvo antes da exclusao', async () => {
+        (prisma.goalContribution.findUnique as jest.Mock).mockResolvedValue({ id: 'c1', amount: '100' });
+        (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ status: 'completed', completedAt: new Date() }));
+        (prisma.goalContribution.groupBy as jest.Mock).mockResolvedValue([{ goalId: 'g1', _sum: { amount: '500' } }]);
+
+        await service.deleteContribution('user-1', 'g1', 'c1');
+
+        expect(prisma.goal.update).not.toHaveBeenCalled();
+      });
+
+      it('nao mexe em meta ativa, arquivada ou inexistente', async () => {
+        (prisma.goalContribution.groupBy as jest.Mock).mockResolvedValue([]);
+        for (const goal of [baseGoal({ status: 'active' }), baseGoal({ status: 'archived' }), null]) {
+          (prisma.goal.findUnique as jest.Mock).mockResolvedValue(goal);
+          await service.deleteContribution('user-1', 'g1', 'c1');
+        }
+
+        expect(prisma.goal.update).not.toHaveBeenCalled();
+      });
+    });
   });
 });

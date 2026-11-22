@@ -500,16 +500,23 @@ describe('Jornada: aporte, resgate e rendimento de investimento', () => {
     expect(await prisma.transaction.count({ where: { userId: user.userId } })).toBe(0);
   });
 
-  it('recusa resgate acima do valor atual e conta de investimento ou de outro usuario (400)', async () => {
+  it('recusa resgate acima do valor atual e conta de cartao ou de outro usuario (400)', async () => {
     const user = await makeProUser();
     const outro = await makeProUser();
     const id = await criarPosicao(user);
     const institutionId = await createInstitution(app, user.token, 'Corretora Y');
     const contaInvest = await createInvestmentAccount(user.token, institutionId);
     const contaDeOutro = await criarConta(outro, 'Conta alheia');
+    const cartao = await app.inject({
+      method: 'POST',
+      url: '/accounts',
+      headers: authHeader(user.token),
+      payload: { name: 'Cartao', type: 'credit_card', institutionId },
+    });
+    expect(cartao.statusCode).toBe(201);
 
     expect((await movimentar(user, id, { kind: 'withdrawal', amount: 1500.01 })).statusCode).toBe(400);
-    expect((await movimentar(user, id, { kind: 'contribution', amount: 10, account_id: contaInvest })).statusCode).toBe(400);
+    expect((await movimentar(user, id, { kind: 'contribution', amount: 10, account_id: cartao.json().id })).statusCode).toBe(400);
     expect((await movimentar(user, id, { kind: 'contribution', amount: 10, account_id: contaDeOutro })).statusCode).toBe(400);
     // Rendimento nao move dinheiro: informar conta e erro de validacao.
     expect((await movimentar(user, id, { kind: 'yield', amount: 10, account_id: contaInvest })).statusCode).toBe(400);
@@ -561,5 +568,63 @@ describe('Jornada: aporte, resgate e rendimento de investimento', () => {
     const fim = new Date(Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth() + 1, 0, 23, 59, 59, 999));
 
     await expect(findFutureContributions(selfScope(user.userId), inicio, fim)).resolves.toMatchObject({ investmentTransfers: 300 });
+  });
+
+  it('WEA-03: transferir para a corretora e aportar do caixa dela nao conta o dinheiro duas vezes no patrimonio nem no Futuro', async () => {
+    const user = await makeProUser();
+    const institutionId = await createInstitution(app, user.token, 'Corretora XP');
+    const corrente = await criarConta(user, 'Corrente');
+    const corretora = await createInvestmentAccount(user.token, institutionId);
+    await prisma.account.update({ where: { id: corrente }, data: { initialBalance: 1000 } });
+    const hoje = new Date().toISOString().slice(0, 10);
+
+    // Patrimonio como o hub calcula: saldo das contas (caixa) + valor atual das posicoes.
+    const patrimonio = async () => {
+      const contas = (await app.inject({ method: 'GET', url: '/accounts/summary', headers: authHeader(user.token) })).json();
+      const resumo = (await app.inject({ method: 'GET', url: '/investments/summary', headers: authHeader(user.token) })).json();
+      const saldos = Object.fromEntries(contas.accounts.map((a: { id: string; balance: number }) => [a.id, a.balance]));
+      return { saldos, total: (contas.totalBalance as number) + (resumo.totalCurrentValue as number) };
+    };
+    const futuro = async () => {
+      const { findFutureContributions } = await import('../../modules/analytics/future-contributions');
+      const { selfScope } = await import('../../lib/data-scope');
+      const inicio = new Date(`${hoje.slice(0, 7)}-01T00:00:00.000Z`);
+      const fim = new Date(Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth() + 1, 0, 23, 59, 59, 999));
+      return (await findFutureContributions(selfScope(user.userId), inicio, fim)).investmentTransfers;
+    };
+
+    // Ponto de partida: R$ 1.000 na corrente e uma posicao de R$ 1.000 = R$ 2.000.
+    const id = await criarPosicao(user, { amount: 1000, current_value: 1000, account_id: corretora });
+    expect((await patrimonio()).total).toBe(2000);
+
+    const transferencia = await app.inject({
+      method: 'POST',
+      url: '/transactions/transfers',
+      headers: authHeader(user.token),
+      payload: { fromAccountId: corrente, toAccountId: corretora, amount: 1000, date: hoje },
+    });
+    expect(transferencia.statusCode).toBe(201);
+    expect((await patrimonio()).total).toBe(2000);
+    expect(await futuro()).toBe(1000);
+
+    // O caixa da corretora vira posicao: o dinheiro muda de lugar, nao aparece de novo.
+    const aporte = await movimentar(user, id, { kind: 'contribution', amount: 1000, account_id: corretora, occurred_at: hoje });
+    expect(aporte.statusCode).toBe(201);
+    const depois = await patrimonio();
+    expect(depois.saldos[corrente]).toBe(0);
+    expect(depois.saldos[corretora]).toBe(0);
+    expect(depois.total).toBe(2000);
+    expect(await futuro()).toBe(1000);
+
+    const ponta = await prisma.transaction.findFirstOrThrow({ where: { userId: user.userId, investmentMovementId: aporte.json().movement.id } });
+    expect(ponta).toMatchObject({ accountId: corretora, type: 'expense', excludedFromTotals: true, exclusionReason: 'investment' });
+
+    // Desfazer pela ponta devolve o caixa e tira o aporte da posicao: o patrimonio continua o mesmo.
+    const exclusao = await app.inject({ method: 'DELETE', url: `/transactions/${ponta.id}`, headers: authHeader(user.token) });
+    expect(exclusao.statusCode).toBe(204);
+    const desfeito = await patrimonio();
+    expect(desfeito.saldos[corretora]).toBe(1000);
+    expect(desfeito.total).toBe(2000);
+    expect(await futuro()).toBe(1000);
   });
 });

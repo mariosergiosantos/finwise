@@ -19,6 +19,11 @@ const round = (value: number) => Math.round(value * 100) / 100;
  * segunda soma: o aporte ja foi contado na primeira. Aportes e resgates de investimento
  * (`investmentMovementId`) entram pela terceira consulta, pela ponta na conta comum. Resgates (saida da conta de investimento)
  * abatem os aportes do mesmo periodo, ate zero.
+ *
+ * Quando a ponta do aporte/resgate fica numa conta `investment` (caixa da corretora, WEA-03), as duas
+ * consultas a veem e se anulam: a segunda a le com o sinal da ponta e a terceira com o sinal oposto.
+ * Isso e proposital: transferir para a corretora ja contou o dinheiro (segunda consulta); levar o caixa
+ * para a posicao nao guarda dinheiro novo.
  */
 export async function findFutureContributions(scope: DataScope, startDate: Date, endDate: Date): Promise<FutureContributions> {
   const [goalSum, transfers, movementLegs] = await Promise.all([

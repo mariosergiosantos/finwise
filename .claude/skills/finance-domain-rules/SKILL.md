@@ -69,10 +69,15 @@ core-finance-service; as de patrimônio (`src/modules/investments/` e `financing
 - Movimentos de investimento (`investment_movements`, `InvestmentMovementService`): aporte, resgate, rendimento e perda
   mexem em `amount` (aplicado) e `currentValue` da posição no mesmo `$transaction`; `costDelta`/`valueDelta` com sinal
   guardam o efeito para desfazer exato. Resgate tira o aplicado na proporção do valor atual (preço médio). Aporte e
-  resgate com conta informada criam UMA ponta na conta comum (saída = aporte, entrada = resgate; `excludedFromTotals`,
+  resgate com conta informada criam UMA ponta na conta escolhida (saída = aporte, entrada = resgate; `excludedFromTotals`,
   `exclusionReason: investment`, `investmentMovementId`, `transferGroupId`): a outra metade é a própria posição, então
-  não há ponta na conta de investimento (somaria duas vezes no saldo). Conta de investimento, cartão e conta conectada
-  não servem de origem/destino. O Futuro da Análise lê essas pontas (`future-contributions.ts`). Excluir a ponta
+  nunca há uma segunda ponta. A conta pode ser comum ou `investment` (o caixa da corretora, WEA-03): transferir para a
+  corretora e depois aportar a partir dela move o caixa para a posição, sem contar o dinheiro duas vezes no patrimônio
+  (saldo das contas + valor das posições). Sem checagem de saldo, como nas contas comuns: o caixa pode ficar negativo (o
+  hub avisa). Cartão e conta conectada não servem de origem/destino. O Futuro da Análise lê essas pontas
+  (`future-contributions.ts`): a ponta numa conta `investment` é vista pela consulta das transferências e pela dos
+  movimentos, que se anulam de propósito (a transferência já contou o dinheiro). Criar a posição não mexe no caixa: para
+  usar o caixa, crie a posição e faça o aporte pela conta. Excluir a ponta
   (`TransactionService.delete`) ou o movimento desfaz tudo; recusa (409) se a posição ficaria negativa. Posição
   `open_finance` nunca recebe movimento nem edição de valor.
 - Financiamento: não há "pagar parcela" (o pagamento é uma transação na conta). `POST /financings/:id/balance` só

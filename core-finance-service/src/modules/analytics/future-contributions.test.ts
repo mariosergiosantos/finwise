@@ -110,4 +110,59 @@ describe('findFutureContributions', () => {
       investmentTransfers: 0,
     });
   });
+
+  describe('WEA-03: aporte que sai do caixa da corretora', () => {
+    type Row = { amount: string; type: 'income' | 'expense'; transferGroupId: string | null; goalContributionId: string | null; investmentMovementId: string | null; accountType: string };
+
+    /** Banco em memoria que aplica so os filtros que as duas consultas de pontas usam. */
+    function mockLedger(rows: Row[]) {
+      findMany.mockImplementation(async ({ where }: { where: Record<string, any> }) =>
+        rows
+          .filter((row) => {
+            if (where.investmentMovementId) return row.investmentMovementId !== null;
+            return row.transferGroupId !== null && row.goalContributionId === null && row.accountType === where.account.type;
+          })
+          .map(({ amount, type }) => ({ amount, type })),
+      );
+    }
+
+    const leg = (overrides: Partial<Row>): Row => ({
+      amount: '1000',
+      type: 'expense',
+      transferGroupId: null,
+      goalContributionId: null,
+      investmentMovementId: null,
+      accountType: 'checking',
+      ...overrides,
+    });
+    const transferToBroker = [
+      leg({ type: 'expense', transferGroupId: 'g1', accountType: 'checking' }),
+      leg({ type: 'income', transferGroupId: 'g1', accountType: 'investment' }),
+    ];
+
+    it('transfere 1000 para a corretora e aporta 1000 do caixa dela: o Futuro fica em 1000, nao 2000', async () => {
+      aggregate.mockResolvedValue({ _sum: { amount: null } });
+      mockLedger([...transferToBroker, leg({ type: 'expense', transferGroupId: 'g2', investmentMovementId: 'm1', accountType: 'investment' })]);
+
+      await expect(findFutureContributions(selfScope('me'), start, end)).resolves.toMatchObject({ investmentTransfers: 1000 });
+    });
+
+    it('aporte do caixa da corretora num mes sem a transferencia nao soma nem subtrai nada', async () => {
+      aggregate.mockResolvedValue({ _sum: { amount: null } });
+      mockLedger([leg({ type: 'expense', transferGroupId: 'g2', investmentMovementId: 'm1', accountType: 'investment' })]);
+
+      await expect(findFutureContributions(selfScope('me'), start, end)).resolves.toMatchObject({ investmentTransfers: 0 });
+    });
+
+    it('resgate que volta ao caixa da corretora nao tira o dinheiro do Futuro', async () => {
+      aggregate.mockResolvedValue({ _sum: { amount: null } });
+      mockLedger([
+        ...transferToBroker,
+        leg({ type: 'expense', transferGroupId: 'g2', investmentMovementId: 'm1', accountType: 'investment' }),
+        leg({ amount: '400', type: 'income', transferGroupId: 'g3', investmentMovementId: 'm2', accountType: 'investment' }),
+      ]);
+
+      await expect(findFutureContributions(selfScope('me'), start, end)).resolves.toMatchObject({ investmentTransfers: 1000 });
+    });
+  });
 });

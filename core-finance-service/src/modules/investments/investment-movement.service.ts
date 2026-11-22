@@ -11,7 +11,7 @@ export interface AddMovementInput {
   amount: number;
   occurredAt?: Date;
   note?: string | null;
-  /** Conta de origem (aporte) ou de destino (resgate). So conta manual, de movimento (nao investimento nem cartao). */
+  /** Conta de origem (aporte) ou de destino (resgate). So conta manual; conta de cartao nao vale. A conta `investment` e o caixa da corretora. */
   accountId?: string | null;
 }
 
@@ -136,7 +136,10 @@ export class InvestmentMovementService {
           where: { id: input.accountId, userId },
           select: { id: true, type: true, source: true },
         });
-        if (!account || account.type === 'investment' || account.type === 'credit_card') return { invalidAccount: true } as const;
+        // A conta `investment` (caixa da corretora) vale como origem do aporte e destino do resgate: sem
+        // isso o dinheiro transferido para a corretora e a posicao criada somariam duas vezes (WEA-03).
+        // Sem checagem de saldo, como nas contas comuns: o caixa pode ficar negativo ate a pessoa ajustar.
+        if (!account || account.type === 'credit_card') return { invalidAccount: true } as const;
         if (account.source === 'open_finance') return { connectedAccount: true } as const;
       }
 

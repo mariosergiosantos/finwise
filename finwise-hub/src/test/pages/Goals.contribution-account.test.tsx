@@ -36,6 +36,7 @@ vi.mock("@/hooks/useAccounts", async () => ({
       { id: "a-cc", name: "Corrente", source: "manual" },
       { id: "a-poup", name: "Poupança", source: "manual" },
       { id: "a-banco", name: "Banco conectado", source: "open_finance" },
+      { id: "a-corretora", name: "Caixa da corretora", source: "manual", type: "investment" },
     ],
     isLoading: false,
   }),
@@ -136,6 +137,8 @@ describe("Goals — aporte com conta de origem", () => {
     expect(dialogButtons).toContain("Corrente");
     expect(dialogButtons.filter((t) => t === "Poupança")).toHaveLength(0);
     expect(dialogButtons).not.toContain("Banco conectado");
+    // O caixa da corretora também fica de fora: esse dinheiro já entrou no Futuro ao ir para a corretora (PLAN-06).
+    expect(dialogButtons.some((text) => text?.includes("Caixa da corretora"))).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Corrente" }));
     expect(screen.getByText("Vira uma transferência para Poupança: os dois saldos são atualizados e não conta como gasto.")).toBeDefined();

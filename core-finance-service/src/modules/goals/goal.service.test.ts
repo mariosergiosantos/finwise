@@ -1010,6 +1010,33 @@ describe('GoalService', () => {
       expect(prisma.goalContribution.create).not.toHaveBeenCalled();
     });
 
+    it('recusa conta de investimentos como origem: o dinheiro ja entrou no Futuro ao ir para a corretora (PLAN-06)', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ accountId: GOAL_ACCOUNT }));
+      (prisma.account.findMany as jest.Mock).mockResolvedValue([
+        { id: FROM, source: 'manual', type: 'investment' },
+        { id: GOAL_ACCOUNT, source: 'manual', type: 'checking' },
+      ]);
+
+      const result = await service.addContribution('user-1', 'g1', { amount: 500, fromAccountId: FROM });
+
+      expect(result).toEqual({ investmentAccount: true });
+      expect(prisma.goalContribution.create).not.toHaveBeenCalled();
+      expect(prisma.transaction.create).not.toHaveBeenCalled();
+    });
+
+    it('aceita conta de investimentos como DESTINO da meta (a ponta tem goalContributionId e conta so no total das metas)', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ accountId: GOAL_ACCOUNT }));
+      (prisma.account.findMany as jest.Mock).mockResolvedValue([
+        { id: FROM, source: 'manual', type: 'checking' },
+        { id: GOAL_ACCOUNT, source: 'manual', type: 'investment' },
+      ]);
+
+      const result = await service.addContribution('user-1', 'g1', { amount: 500, fromAccountId: FROM });
+
+      expect(result).not.toHaveProperty('investmentAccount');
+      expect(result).not.toHaveProperty('invalidAccount');
+    });
+
     it('conta de origem de outro usuario: a validacao de dono recusa antes de gravar', async () => {
       (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal());
       (assertAccountsOwnedBy as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('Conta informada não encontrada.'), { statusCode: 400 }));

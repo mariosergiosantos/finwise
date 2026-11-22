@@ -266,10 +266,12 @@ export default function Goals() {
     }
   };
 
-  // Contas que podem ser a origem do aporte: da pessoa, sem a conta da meta e sem as conectadas ao
-  // banco (o saldo delas vem do banco, o app não move).
+  // Contas que podem ser a origem do aporte: da pessoa, sem a conta da meta, sem as conectadas ao banco (o
+  // saldo delas vem do banco, o app não move) e sem o caixa da corretora (esse dinheiro já entrou no Futuro
+  // da Análise quando foi transferido para ela; o aporte do investimento é que sai do caixa).
   const originAccounts = accounts.filter(
-    (account) => account.id !== contributingGoal?.accountId && account.source !== "open_finance",
+    (account) =>
+      account.id !== contributingGoal?.accountId && account.source !== "open_finance" && account.type !== "investment",
   );
   const linkedAccountName = (() => {
     const linked = accounts.find((account) => account.id === contributingGoal?.accountId);

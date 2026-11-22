@@ -72,11 +72,11 @@ describe("useUpsertBudget", () => {
     vi.mocked(api.post).mockResolvedValue({ id: "b-new" });
 
     const { result } = renderHook(() => useUpsertBudget(), { wrapper: createWrapper() });
-    result.current.mutate({ category: "Transporte", monthlyLimit: 300 });
+    result.current.mutate({ categoryId: "cat-transporte", monthlyLimit: 300 });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(vi.mocked(api.post)).toHaveBeenCalledWith("/budgets/upsert", {
-      category: "Transporte",
+      categoryId: "cat-transporte",
       monthlyLimit: 300,
     });
   });

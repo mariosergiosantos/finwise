@@ -100,6 +100,8 @@ function mapFinancing(financing: any): MappedFinancing {
   };
 }
 
+type InvalidInstallments = { invalidInstallments: true };
+
 export class FinancingService {
   async list(
     userIdOrScope: string | DataScope,
@@ -168,10 +170,22 @@ export class FinancingService {
     id: string,
     userId: string,
     body: FinancingUpdateDto,
-  ): Promise<MappedFinancing | { notFound: true }> {
+  ): Promise<MappedFinancing | { notFound: true } | InvalidInstallments> {
     await assertInstitutionOwnedBy(userId, body.institution_id);
 
-    const current = await prisma.financing.findFirst({ where: { id, userId }, select: { source: true } });
+    const current = await prisma.financing.findFirst({
+      where: { id, userId },
+      select: { source: true, installmentsTotal: true, installmentsPaid: true },
+    });
+
+    // Conectado so muda o compartilhamento; manual confere as parcelas junto com o que esta gravado.
+    if (
+      current
+      && current.source !== 'open_finance'
+      && (body.installments_paid ?? current.installmentsPaid) > (body.installments_total ?? current.installmentsTotal)
+    ) {
+      return { invalidInstallments: true };
+    }
 
     const result = await prisma.financing.updateMany({
       where: { id, userId },
@@ -278,7 +292,7 @@ export class FinancingService {
     id: string,
     userId: string,
     body: UpdateFinancingBalanceDto,
-  ): Promise<MappedFinancing | { notFound: true } | { readOnly: true } | { invalidInstallments: true }> {
+  ): Promise<MappedFinancing | { notFound: true } | { readOnly: true } | InvalidInstallments> {
     const financing = await prisma.financing.findFirst({ where: { id, userId } });
 
     if (!financing || financing.status === 'cancelled') return { notFound: true };

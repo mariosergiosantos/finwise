@@ -368,6 +368,7 @@ describe('GoalService', () => {
           description: null,
           type: 'savings',
           targetAmount: 10000,
+          startDate: expect.any(Date),
           targetDate: null,
           accountId: null,
           categoryId: null,
@@ -376,6 +377,32 @@ describe('GoalService', () => {
         },
       });
       expect(result).toMatchObject({ name: 'Reserva de emergencia' });
+    });
+
+    // PLAN-05: o hub nao manda startDate. O inicio efetivo e hoje no Brasil (nao o CURRENT_DATE em UTC
+    // do banco), conferido contra a data alvo e gravado explicitamente.
+    describe('inicio efetivo', () => {
+      afterEach(() => jest.useRealTimers());
+
+      it('sem startDate grava hoje no Brasil (23h de Brasilia ainda e o mesmo dia)', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-11-22T02:00:00Z'));
+        getFeatureLimit.mockResolvedValue(null);
+        (prisma.goal.create as jest.Mock).mockResolvedValue(baseGoal());
+
+        await service.create('user-1', { name: 'X', targetAmount: 100, targetDate: new Date('2026-11-21') });
+
+        expect((prisma.goal.create as jest.Mock).mock.calls[0][0].data.startDate).toEqual(new Date('2026-11-21T00:00:00Z'));
+      });
+
+      it('sem startDate recusa data alvo antes de hoje, sem criar', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-11-21T15:00:00Z'));
+        getFeatureLimit.mockResolvedValue(null);
+
+        const result = await service.create('user-1', { name: 'X', targetAmount: 100, targetDate: new Date('2026-11-20') });
+
+        expect(result).toEqual({ invalidDates: true });
+        expect(prisma.goal.create).not.toHaveBeenCalled();
+      });
     });
 
     it('inclui startDate no payload quando informada', async () => {
@@ -434,6 +461,7 @@ describe('GoalService', () => {
     });
 
     it('atualiza todos os campos quando fornecidos', async () => {
+      (prisma.goal.findFirst as jest.Mock).mockResolvedValue(baseGoal());
       (prisma.goal.update as jest.Mock).mockResolvedValue(baseGoal());
 
       const startDate = new Date('2026-01-05');
@@ -479,6 +507,70 @@ describe('GoalService', () => {
         data: { name: 'So nome' },
       });
       expect(result).toMatchObject({ name: 'So nome' });
+    });
+
+    // PLAN-05: so confere quando startDate ou targetDate mudam de fato; a outra data vem do gravado.
+    it('recusa data alvo nova antes do inicio gravado, sem atualizar', async () => {
+      (prisma.goal.findFirst as jest.Mock).mockResolvedValue(baseGoal({ startDate: new Date('2026-06-01') }));
+
+      const result = await service.update('user-1', 'g1', { targetDate: new Date('2026-05-31') });
+
+      expect(result).toEqual({ invalidDates: true });
+      expect(prisma.goal.findFirst).toHaveBeenCalledWith({
+        where: { id: 'g1', userId: 'user-1' },
+        select: { startDate: true, targetDate: true },
+      });
+      expect(prisma.goal.update).not.toHaveBeenCalled();
+    });
+
+    it('recusa inicio novo depois da data alvo gravada', async () => {
+      (prisma.goal.findFirst as jest.Mock).mockResolvedValue(baseGoal({ targetDate: new Date('2026-12-31') }));
+
+      expect(await service.update('user-1', 'g1', { startDate: new Date('2027-01-01') })).toEqual({ invalidDates: true });
+      expect(prisma.goal.update).not.toHaveBeenCalled();
+    });
+
+    it('recusa as duas datas novas fora de ordem', async () => {
+      (prisma.goal.findFirst as jest.Mock).mockResolvedValue(baseGoal());
+
+      const result = await service.update('user-1', 'g1', { startDate: new Date('2026-06-01'), targetDate: new Date('2026-01-01') });
+
+      expect(result).toEqual({ invalidDates: true });
+      expect(prisma.goal.update).not.toHaveBeenCalled();
+    });
+
+    // O hub reenvia a data alvo em todo PUT: uma meta antiga com prazo antes do inicio gravado (dado
+    // legado, ou inicio em UTC) precisa continuar editavel.
+    it('reenviar as datas gravadas (mesmo fora de ordem) nao trava a edicao', async () => {
+      const legacy = baseGoal({ startDate: new Date('2026-06-01'), targetDate: new Date('2026-05-31') });
+      (prisma.goal.findFirst as jest.Mock).mockResolvedValue(legacy);
+      (prisma.goal.update as jest.Mock).mockResolvedValue(legacy);
+
+      const result = await service.update('user-1', 'g1', {
+        name: 'So o nome',
+        targetDate: new Date('2026-05-31'),
+        startDate: new Date('2026-06-01'),
+      });
+
+      expect(result).not.toHaveProperty('invalidDates');
+      expect(prisma.goal.update).toHaveBeenCalled();
+    });
+
+    it('aceita mudar o inicio quando a meta nao tem data alvo, ou limpar a data alvo', async () => {
+      (prisma.goal.findFirst as jest.Mock).mockResolvedValue(baseGoal({ targetDate: null }));
+      (prisma.goal.update as jest.Mock).mockResolvedValue(baseGoal());
+
+      await service.update('user-1', 'g1', { startDate: new Date('2030-01-01') });
+      await service.update('user-1', 'g1', { targetDate: null });
+
+      expect(prisma.goal.update).toHaveBeenCalledTimes(2);
+    });
+
+    it('meta inexistente ao conferir as datas devolve notFound', async () => {
+      (prisma.goal.findFirst as jest.Mock).mockResolvedValue(null);
+
+      expect(await service.update('user-1', 'g1', { targetDate: new Date('2026-05-31') })).toEqual({ notFound: true });
+      expect(prisma.goal.update).not.toHaveBeenCalled();
     });
 
     it('retorna notFound quando Prisma lanca P2025', async () => {

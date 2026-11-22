@@ -1,6 +1,6 @@
 jest.mock('../../lib/prisma', () => ({
   prisma: {
-    financing: { findMany: jest.fn(), count: jest.fn() },
+    financing: { findMany: jest.fn(), count: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn() },
   },
 }));
 
@@ -78,5 +78,32 @@ describe('gate de patrimônio em GET /financings', () => {
     hasFeatureAccess.mockResolvedValue(true);
 
     expect((await get('/financings?type=imoveis')).statusCode).toBe(400);
+  });
+});
+
+// Regressao TX-01: PUT so com a descricao voltava um financiamento quitado para ativo com 0 parcelas pagas.
+describe('PUT /financings/:id parcial', () => {
+  const ID = '22222222-2222-4222-8222-222222222222';
+  const paidOff = {
+    id: ID, userId: 'user-1', name: 'Carro', type: 'vehicle', institution: null, institutionId: null,
+    totalAmount: '20000', outstandingAmount: '0', monthlyPayment: '1000', interestRate: null,
+    installmentsTotal: 20, installmentsPaid: 20, startDate: new Date('2024-01-01'), endDate: null,
+    status: 'paid_off', description: 'x', source: 'manual', sharedWithFamily: false,
+  };
+
+  it('so a descricao nao mexe em status nem em parcelas pagas', async () => {
+    hasFeatureAccess.mockResolvedValue(true);
+    prismaMock.financing.findFirst.mockResolvedValue(paidOff);
+    prismaMock.financing.updateMany.mockResolvedValue({ count: 1 });
+
+    const res = await app.inject({
+      method: 'PUT', url: `/financings/${ID}`, headers: { authorization: `Bearer ${token}` }, payload: { description: 'x' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const { data } = prismaMock.financing.updateMany.mock.calls[0][0];
+    expect(data.status).toBeUndefined();
+    expect(data.installmentsPaid).toBeUndefined();
+    expect(res.json()).toMatchObject({ status: 'paid_off', installmentsPaid: 20 });
   });
 });

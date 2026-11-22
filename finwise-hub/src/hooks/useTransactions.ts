@@ -96,6 +96,7 @@ function normalizeTransaction(raw: RawTransaction): Transaction {
   const category = normalizeCategoryName(raw.category);
   const subCategory = normalizeCategoryName(raw.subCategory);
 
+  // Categoria e subcategoria ja normalizadas para o nome; o TS nao estreita o spread condicional.
   return {
     ...raw,
     ...(category !== undefined && { category }),
@@ -104,7 +105,7 @@ function normalizeTransaction(raw: RawTransaction): Transaction {
     accountType: raw.account?.type,
     // Decimal do Prisma chega como string.
     ...(raw.categoryConfidence != null && { categoryConfidence: Number(raw.categoryConfidence) }),
-  };
+  } as Transaction;
 }
 
 /** Como o mês é contado: pela data da compra (ou parcela) ou pelo mês da fatura do cartão. */
@@ -312,7 +313,7 @@ export function useUpdateTransaction() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ id, ...updates }: Partial<Transaction> & { id: string }) => {
+    mutationFn: async ({ id, ...updates }: Partial<Omit<Transaction, 'subCategory'>> & { id: string; subCategory?: string | null }) => {
       // `similarCount`: outras transações do mesmo estabelecimento ainda com outra categoria.
       return api.put<{ similarCount?: number }>(`/transactions/${id}`, updates);
     },

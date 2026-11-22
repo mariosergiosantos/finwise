@@ -11,6 +11,7 @@ import { prisma } from '../../lib/prisma';
 import { todayInBrazil } from '../../lib/recurrence';
 import { transferLeg } from '../transactions/transfer-legs';
 import { GoalAlertService } from './goal-alert.service';
+import { goalDatesInOrder } from './goal.schema';
 
 type GoalRecord = Awaited<ReturnType<typeof prisma.goal.findMany>>[number];
 type ContributionRecord = Awaited<ReturnType<typeof prisma.goalContribution.findMany>>[number];
@@ -174,9 +175,13 @@ export class GoalService {
     return { ...withProgress, contributions: contributions.map(mapContribution) };
   }
 
-  async create(userId: string, data: CreateGoalInput): Promise<GoalWithProgress | LimitReachedResult> {
+  async create(userId: string, data: CreateGoalInput): Promise<GoalWithProgress | LimitReachedResult | { invalidDates: true }> {
     await assertAccountsOwnedBy(userId, [data.accountId]);
     await assertCategoryOwnedBy(userId, [data.categoryId]);
+
+    // Sem startDate o inicio e hoje no Brasil (o CURRENT_DATE do banco e UTC e, a noite, ja seria amanha).
+    const startDate = data.startDate ?? todayInBrazil();
+    if (!goalDatesInOrder(startDate, data.targetDate)) return { invalidDates: true };
 
     const limitReached = await this.activeGoalsLimitReached(userId);
     if (limitReached) return limitReached;
@@ -188,7 +193,7 @@ export class GoalService {
         description: data.description ?? null,
         type: (data.type ?? 'savings') as Prisma.GoalCreateInput['type'],
         targetAmount: data.targetAmount,
-        ...(data.startDate !== undefined ? { startDate: data.startDate } : {}),
+        startDate,
         targetDate: data.targetDate ?? null,
         accountId: data.accountId ?? null,
         categoryId: data.categoryId ?? null,
@@ -202,9 +207,16 @@ export class GoalService {
     return withProgress;
   }
 
-  async update(userId: string, id: string, data: UpdateGoalInput): Promise<GoalWithProgress | { notFound: true }> {
+  async update(
+    userId: string,
+    id: string,
+    data: UpdateGoalInput,
+  ): Promise<GoalWithProgress | { notFound: true } | { invalidDates: true }> {
     await assertAccountsOwnedBy(userId, [data.accountId]);
     await assertCategoryOwnedBy(userId, [data.categoryId]);
+
+    const datesCheck = await this.checkDates(userId, id, data);
+    if (datesCheck) return datesCheck;
 
     try {
       const goal = await prisma.goal.update({
@@ -232,6 +244,31 @@ export class GoalService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Data alvo >= inicio, conferida so quando startDate ou targetDate mudam de fato: o hub reenvia a data
+   * alvo em todo PUT, e uma meta antiga fora de ordem nao pode ficar sem edicao. A data que nao mudou vem
+   * do que esta gravado.
+   */
+  private async checkDates(
+    userId: string,
+    id: string,
+    data: UpdateGoalInput,
+  ): Promise<{ notFound: true } | { invalidDates: true } | null> {
+    if (data.startDate === undefined && data.targetDate === undefined) return null;
+
+    const existing = await prisma.goal.findFirst({ where: { id, userId }, select: { startDate: true, targetDate: true } });
+    if (!existing) return { notFound: true };
+
+    const time = (date: Date | null | undefined) => date?.getTime() ?? null;
+    const startChanged = data.startDate !== undefined && time(data.startDate) !== time(existing.startDate);
+    const targetChanged = data.targetDate !== undefined && time(data.targetDate) !== time(existing.targetDate);
+    if (!startChanged && !targetChanged) return null;
+
+    const startDate = data.startDate ?? existing.startDate;
+    const targetDate = data.targetDate !== undefined ? data.targetDate : existing.targetDate;
+    return goalDatesInOrder(startDate, targetDate) ? null : { invalidDates: true };
   }
 
   async complete(userId: string, id: string): Promise<MappedGoal | { notFound: true }> {

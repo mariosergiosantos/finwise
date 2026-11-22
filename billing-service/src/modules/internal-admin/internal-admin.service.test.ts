@@ -291,6 +291,51 @@ describe('InternalAdminPromotionsService', () => {
     expect(result.name).toBe('Updated Promo');
   });
 
+  // ADM-08: no update a regra vale para o resultado, juntando o corpo com o que esta gravado.
+  it('recusa (400) percentual acima de 100 numa promocao percentual gravada', async () => {
+    (prisma.promotion.findUnique as jest.Mock).mockResolvedValue(makePromotion());
+
+    await expect(service.updatePromotion('promo-1', { discountValue: 101 })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'O desconto percentual não pode passar de 100%.',
+    });
+    expect(prisma.promotion.update).not.toHaveBeenCalled();
+  });
+
+  it('aceita valor acima de 100 numa promocao de valor fixo', async () => {
+    (prisma.promotion.findUnique as jest.Mock).mockResolvedValue(makePromotion({ discountType: DiscountType.FIXED_AMOUNT }));
+    (prisma.promotion.update as jest.Mock).mockResolvedValue(makePromotion({ discountType: DiscountType.FIXED_AMOUNT }));
+
+    await service.updatePromotion('promo-1', { discountValue: 150 });
+
+    expect(prisma.promotion.update).toHaveBeenCalled();
+  });
+
+  it('recusa (400) expiracao antes do inicio gravado', async () => {
+    (prisma.promotion.findUnique as jest.Mock).mockResolvedValue(makePromotion({ startsAt: new Date('2026-11-27T00:00:00.000Z') }));
+
+    await expect(service.updatePromotion('promo-1', { expiresAt: '2026-11-01T00:00:00.000Z' })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'A data de expiração precisa ser depois do início.',
+    });
+    expect(prisma.promotion.update).not.toHaveBeenCalled();
+  });
+
+  it('recusa (400) inicio depois da expiracao gravada', async () => {
+    (prisma.promotion.findUnique as jest.Mock).mockResolvedValue(makePromotion({ expiresAt: new Date('2026-11-30T00:00:00.000Z') }));
+
+    await expect(service.updatePromotion('promo-1', { startsAt: '2026-12-01T00:00:00.000Z' })).rejects.toMatchObject({ statusCode: 400 });
+    expect(prisma.promotion.update).not.toHaveBeenCalled();
+  });
+
+  it('create recusa (400) as mesmas regras mesmo sem passar pelo schema', async () => {
+    const base = { name: 'X', discountType: DiscountType.PERCENTAGE, discountValue: 20, startsAt: '2026-11-27T00:00:00.000Z', isPublic: true, createdByAdminId: 'admin-1' };
+
+    await expect(service.createPromotion({ ...base, discountValue: 120 })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(service.createPromotion({ ...base, expiresAt: '2026-11-01T00:00:00.000Z' })).rejects.toMatchObject({ statusCode: 400 });
+    expect(prisma.promotion.create).not.toHaveBeenCalled();
+  });
+
   it('throws 404 when updating a non-existent promotion', async () => {
     (prisma.promotion.findUnique as jest.Mock).mockResolvedValue(null);
 

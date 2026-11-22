@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
 import { idParamSchema } from '../../lib/schemas';
 import {
+  INSTALLMENTS_ABOVE_TOTAL_MESSAGE,
   financingSchema,
   listFinancingsSchema,
   updateFinancingBalanceSchema,
@@ -54,6 +55,10 @@ export class FinancingController {
     const body = updateFinancingSchema.parse(request.body);
     const result = await financingService.update(id, request.user.sub, body);
 
+    if ('invalidInstallments' in result) {
+      return reply.status(400).send({ message: INSTALLMENTS_ABOVE_TOTAL_MESSAGE });
+    }
+
     if ('notFound' in result) {
       return reply.status(404).send({ message: 'Financing not found' });
     }
@@ -101,7 +106,7 @@ export class FinancingController {
     }
 
     if ('invalidInstallments' in result) {
-      return reply.status(400).send({ message: 'As parcelas pagas nao podem passar do total de parcelas.' });
+      return reply.status(400).send({ message: INSTALLMENTS_ABOVE_TOTAL_MESSAGE });
     }
 
     if ('notFound' in result) {

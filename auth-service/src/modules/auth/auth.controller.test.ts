@@ -7,6 +7,7 @@ jest.mock('./auth.service', () => ({
     buildAccessTokenClaims: jest.fn(),
     requestPasswordReset: jest.fn(),
     resetPasswordWithCode: jest.fn(),
+    changePassword: jest.fn(),
   },
 }));
 
@@ -219,6 +220,50 @@ describe('AuthController.logout', () => {
 
     expect(authService.revokeRefreshToken).not.toHaveBeenCalled();
     expect(reply.clearCookie).toHaveBeenCalledWith('refresh_token', { path: '/auth' });
+  });
+});
+
+// AUTH-01 (auditoria QA 2026-11-21): trocar a senha encerra as outras sessoes;
+// a sessao de quem trocou continua com o refresh novo entregue no cookie.
+describe('AuthController.changePassword', () => {
+  const request = () => createRequest({
+    user: { sub: 'user-1' },
+    body: { currentPassword: 'Antiga123', newPassword: 'NovaSenha1' },
+  });
+
+  it('responde 204 e entrega o novo refresh token no cookie', async () => {
+    (authService.changePassword as jest.Mock).mockResolvedValue({ ok: true, refreshToken: 'novo-refresh' });
+    const reply = createReply();
+
+    await AuthController.changePassword(request() as any, reply as any);
+
+    expect(authService.changePassword).toHaveBeenCalledWith('user-1', 'Antiga123', 'NovaSenha1');
+    expect(reply.setCookie).toHaveBeenCalledWith(
+      'refresh_token',
+      'novo-refresh',
+      expect.objectContaining({ httpOnly: true, path: '/auth' }),
+    );
+    expect(reply.status).toHaveBeenCalledWith(204);
+  });
+
+  it('responde 400 sem mexer no cookie quando a senha atual esta errada', async () => {
+    (authService.changePassword as jest.Mock).mockResolvedValue({ wrongPassword: true });
+    const reply = createReply();
+
+    await AuthController.changePassword(request() as any, reply as any);
+
+    expect(reply.status).toHaveBeenCalledWith(400);
+    expect(reply.setCookie).not.toHaveBeenCalled();
+  });
+
+  it('responde 404 quando o usuario nao existe', async () => {
+    (authService.changePassword as jest.Mock).mockResolvedValue({ notFound: true });
+    const reply = createReply();
+
+    await AuthController.changePassword(request() as any, reply as any);
+
+    expect(reply.status).toHaveBeenCalledWith(404);
+    expect(reply.setCookie).not.toHaveBeenCalled();
   });
 });
 

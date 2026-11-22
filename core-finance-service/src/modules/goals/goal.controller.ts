@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
 import {
+  GOAL_DATES_MESSAGE,
   createGoalContributionSchema,
   createGoalSchema,
   goalContributionParamsSchema,
@@ -57,6 +58,10 @@ export class GoalController {
 
     const result = await goalService.create(userId, data);
 
+    if ('invalidDates' in result) {
+      return reply.status(400).send({ message: GOAL_DATES_MESSAGE });
+    }
+
     if ('limitReached' in result) {
       return reply.status(402).send(limitReachedBody(result));
     }
@@ -70,6 +75,10 @@ export class GoalController {
     const data = updateGoalSchema.parse(request.body);
 
     const result = await goalService.update(userId, id, data);
+
+    if ('invalidDates' in result) {
+      return reply.status(400).send({ message: GOAL_DATES_MESSAGE });
+    }
 
     if ('notFound' in result) {
       return reply.status(404).send({ message: 'Meta nao encontrada.' });

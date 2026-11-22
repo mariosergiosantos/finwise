@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { scopeParamSchema } from '../../lib/data-scope';
-import { paginationSchema } from '../../lib/schemas';
+import { MAX_MONEY_AMOUNT, calendarDateSchema, moneyAmountSchema, paginationSchema } from '../../lib/schemas';
 
 export const listTransactionsSchema = paginationSchema.extend({
   scope: scopeParamSchema,
@@ -20,18 +20,23 @@ export const uploadTransactionSchema = z.object({});
 
 export const transactionSchema = z.object({
   description: z.string().min(1).describe('Descricao da transacao'),
-  amount: z.number().describe('Valor da transacao'),
+  amount: moneyAmountSchema.describe('Valor da transacao (positivo; o sinal vem do tipo)'),
   type: z.enum(['income', 'expense']).describe('Tipo da transacao'),
   categoryId: z.string().uuid().describe('UUID da categoria'),
   subCategoryId: z.string().uuid().nullable().optional().describe('UUID da subcategoria'),
-  transactionDate: z.string().describe('Data da transacao (YYYY-MM-DD)'),
-  billingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Data de competencia na fatura (YYYY-MM-DD). Em parcelas indica o mes de cobranca; nas demais, igual a transactionDate.'),
+  transactionDate: calendarDateSchema.describe('Data da transacao (YYYY-MM-DD)'),
+  billingDate: calendarDateSchema.optional().describe('Data de competencia na fatura (YYYY-MM-DD). Em parcelas indica o mes de cobranca; nas demais, igual a transactionDate.'),
   status: z.enum(['pending', 'confirmed', 'review']).default('confirmed').describe('Status da transacao'),
   accountId: z.string().uuid().optional().nullable().describe('UUID da conta vinculada'),
   importedFileId: z.string().uuid().optional().nullable().describe('ID do arquivo importado vinculado'),
 });
 
+// Valor do arquivo importado: aceita zero porque o parser pode trazer uma linha "0,00" e ela nao pode
+// derrubar o lote inteiro. Negativo nunca: o parser ja devolve o valor absoluto e o sinal vai no `type`.
+const importedAmountSchema = z.number().nonnegative().max(MAX_MONEY_AMOUNT);
+
 const bulkTransactionItemSchema = transactionSchema.extend({
+  amount: importedAmountSchema.describe('Valor importado (zero ou positivo)'),
   categoryId: z.string().uuid().describe('UUID da categoria importada'),
   subCategoryId: z.string().uuid().describe('UUID da subcategoria importada'),
   // Eco da sugestao recebida em /invoices/parse. Se a escolha final for igual a sugestao, a origem
@@ -75,15 +80,18 @@ export const importDuplicatesSchema = z.object({
     .array(
       z.object({
         description: z.string().min(1),
-        amount: z.number(),
+        amount: importedAmountSchema,
         type: z.enum(['income', 'expense']),
-        transactionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        transactionDate: calendarDateSchema,
       }),
     )
     .max(2000),
 });
 
+// Zod 4: `.partial()` mantem o `.default()` dos campos; sem este `.extend`, um PUT parcial voltaria
+// estes campos para o padrao do create. No update, campo omitido = nao mexer.
 export const updateTransactionSchema = transactionSchema.partial().extend({
+  status: z.enum(['pending', 'confirmed', 'review']).optional().describe('Status da transacao'),
   excludedFromTotals: z.boolean().optional().describe('Fora dos totais: movimento entre contas proprias'),
 });
 
@@ -91,8 +99,8 @@ export const transferSchema = z
   .object({
     fromAccountId: z.string().uuid().describe('Conta de onde o dinheiro sai'),
     toAccountId: z.string().uuid().describe('Conta para onde o dinheiro vai'),
-    amount: z.number().positive().describe('Valor transferido'),
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Data da transferencia (YYYY-MM-DD)'),
+    amount: moneyAmountSchema.describe('Valor transferido'),
+    date: calendarDateSchema.describe('Data da transferencia (YYYY-MM-DD)'),
     description: z.string().trim().max(120).optional().describe('Observacao opcional'),
   })
   .refine((body) => body.fromAccountId !== body.toAccountId, {

@@ -8,6 +8,21 @@ export interface AdminJwtPayload {
   role: AdminRole;
   email: string;
   iat?: number;
+  type?: string;
+  aud?: string | string[];
+}
+
+/**
+ * Audiencia exclusiva do refresh token de admin (ADM-01, auditoria QA 2026-11-21).
+ * O refresh e assinado com o mesmo ADMIN_JWT_SECRET; sem distinguir o tipo, ele
+ * valia como Bearer em qualquer rota por 30 dias, inclusive depois do logout.
+ */
+export const ADMIN_REFRESH_AUDIENCE = 'admin-refresh';
+
+function isRefreshToken(payload: AdminJwtPayload): boolean {
+  const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  // `type` cobre os refresh emitidos antes da audiencia existir.
+  return payload.type === 'refresh' || audiences.includes(ADMIN_REFRESH_AUDIENCE);
 }
 
 /**
@@ -25,6 +40,10 @@ export async function verifyAdminJWT(
     await request.jwtVerify();
     decoded = request.user as AdminJwtPayload;
   } catch {
+    return reply.status(401).send({ message: 'Token de admin inválido ou expirado' });
+  }
+
+  if (isRefreshToken(decoded)) {
     return reply.status(401).send({ message: 'Token de admin inválido ou expirado' });
   }
 

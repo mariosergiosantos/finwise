@@ -23,11 +23,11 @@ afterEach(() => {
 describe("api.get", () => {
   it("envia GET com Authorization quando há token em memória", async () => {
     setAccessToken("test-token");
-    global.fetch = mockFetch(200, { id: 1 });
+    globalThis.fetch = mockFetch(200, { id: 1 });
 
     const result = await api.get("/test");
 
-    expect(global.fetch).toHaveBeenCalledWith(
+    expect(globalThis.fetch).toHaveBeenCalledWith(
       expect.stringContaining("/test"),
       expect.objectContaining({
         method: "GET",
@@ -40,42 +40,42 @@ describe("api.get", () => {
 
   it("rotas não-auth usam same-origin; rotas /auth usam include", async () => {
     setAccessToken("test-token");
-    global.fetch = mockFetch(200, { ok: true });
+    globalThis.fetch = mockFetch(200, { ok: true });
 
     await api.get("/transactions");
     await api.get("/auth/me");
 
-    const calls = (global.fetch as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls[0][1].credentials).toBe("same-origin");
     expect(calls[1][1].credentials).toBe("include");
   });
 
   it("envia GET sem Authorization quando não há token", async () => {
-    global.fetch = mockFetch(200, { data: "ok" });
+    globalThis.fetch = mockFetch(200, { data: "ok" });
 
     await api.get("/test");
 
-    const [, options] = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [, options] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(options.headers?.Authorization).toBeUndefined();
     expect(options.credentials).toBe("same-origin");
   });
 
   it("retorna objeto vazio para 204 No Content", async () => {
-    global.fetch = vi.fn().mockResolvedValue({ status: 204, ok: true, json: () => Promise.resolve(null) });
+    globalThis.fetch = vi.fn().mockResolvedValue({ status: 204, ok: true, json: () => Promise.resolve(null) });
 
     const result = await api.get("/test");
     expect(result).toEqual({});
   });
 
   it("lança erro com mensagem da API em resposta não-ok", async () => {
-    global.fetch = mockFetch(400, { message: "Bad request" }, false);
+    globalThis.fetch = mockFetch(400, { message: "Bad request" }, false);
 
     await expect(api.get("/test")).rejects.toThrow("Bad request");
   });
 
   it("lança ApiError com status e body da resposta para quem precisar tratar um código específico", async () => {
     const body = { message: "Checkout obrigatório.", checkoutRequired: true };
-    global.fetch = mockFetch(402, body, false);
+    globalThis.fetch = mockFetch(402, body, false);
 
     const { ApiError } = await import("@/lib/api");
     await expect(api.get("/test")).rejects.toMatchObject({
@@ -91,7 +91,7 @@ describe("api.get", () => {
       message: "Validation Error",
       errors: [{ message: "A senha deve ter no minimo 8 caracteres." }, { message: "outro erro" }],
     };
-    global.fetch = mockFetch(400, body, false);
+    globalThis.fetch = mockFetch(400, body, false);
 
     await expect(api.get("/test")).rejects.toMatchObject({
       message: "A senha deve ter no minimo 8 caracteres.",
@@ -102,22 +102,22 @@ describe("api.get", () => {
 
   // O texto cru ("Validation Error") era mostrado ao usuário em inglês.
   it("traduz 'Validation Error' quando errors está ausente ou vazio", async () => {
-    global.fetch = mockFetch(400, { message: "Validation Error" }, false);
+    globalThis.fetch = mockFetch(400, { message: "Validation Error" }, false);
     await expect(api.get("/test")).rejects.toThrow("Os dados informados não são válidos. Revise e tente de novo.");
 
-    global.fetch = mockFetch(400, { message: "Validation Error", errors: [] }, false);
+    globalThis.fetch = mockFetch(400, { message: "Validation Error", errors: [] }, false);
     await expect(api.get("/test")).rejects.toThrow("Os dados informados não são válidos. Revise e tente de novo.");
   });
 
   it("mantém message original quando não é 'Validation Error', mesmo com errors presente", async () => {
     const body = { message: "Checkout obrigatório.", errors: [{ message: "ignorado" }] };
-    global.fetch = mockFetch(402, body, false);
+    globalThis.fetch = mockFetch(402, body, false);
 
     await expect(api.get("/test")).rejects.toMatchObject({ message: "Checkout obrigatório." });
   });
 
   it("ignora errors[0] sem message string e usa a mensagem de dados inválidos", async () => {
-    global.fetch = mockFetch(400, { message: "Validation Error", errors: [{ code: "too_small" }] }, false);
+    globalThis.fetch = mockFetch(400, { message: "Validation Error", errors: [{ code: "too_small" }] }, false);
     await expect(api.get("/test")).rejects.toThrow("Os dados informados não são válidos. Revise e tente de novo.");
   });
 });
@@ -289,7 +289,7 @@ describe("api — 401 token refresh", () => {
   it("fila requisições concorrentes durante refresh em andamento", async () => {
     setAccessToken("old-token");
 
-    let refreshResolver: ((value: unknown) => void) | null = null;
+    let refreshResolver = (_value: unknown): void => undefined;
     const refreshPromise = new Promise((resolve) => {
       refreshResolver = resolve;
     });
@@ -312,7 +312,7 @@ describe("api — 401 token refresh", () => {
     await Promise.resolve();
     const secondRequest = api.get("/protected");
 
-    refreshResolver?.({
+    refreshResolver({
       status: 200,
       ok: true,
       json: () => Promise.resolve({ token: "new-token" }),
@@ -436,6 +436,98 @@ describe("api.upload", () => {
     expect(logoutSpy).toHaveBeenCalled();
 
     window.removeEventListener("auth:logout", logoutSpy);
+  });
+});
+
+// AUTH-05 (auditoria QA 2026-11-21): o upload chamava tryRefresh por conta
+// propria. Com a rotacao estrita no auth-service, dois refresh com o mesmo
+// cookie na mesma aba sao desnecessarios e arriscados: todos dividem um so.
+describe("refresh compartilhado", () => {
+  function deferredRefresh() {
+    let resolve: ((value: unknown) => void) | null = null;
+    const promise = new Promise((r) => {
+      resolve = r;
+    });
+    return {
+      promise,
+      succeed: (token: string) =>
+        resolve?.({ status: 200, ok: true, json: () => Promise.resolve({ token }) }),
+    };
+  }
+
+  const refreshCalls = () =>
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) =>
+      String(url).includes("/auth/refresh")
+    );
+
+  it("upload e requisição comum com 401 ao mesmo tempo disparam um único refresh", async () => {
+    setAccessToken("old-token");
+    const refresh = deferredRefresh();
+    const seen: Record<string, number> = {};
+
+    globalThis.fetch = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
+      if (url.includes("/auth/refresh")) return refresh.promise;
+      const auth = (options?.headers as Record<string, string> | undefined)?.Authorization;
+      seen[url] = (seen[url] ?? 0) + 1;
+      if (auth === "Bearer new-token") {
+        return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ ok: url }) });
+      }
+      return Promise.resolve({ status: 401, ok: false, json: () => Promise.resolve({}) });
+    });
+
+    const upload = api.upload("/upload", new File(["x"], "f.pdf"));
+    const get = api.get("/protected");
+    await new Promise((r) => setTimeout(r, 0));
+    refresh.succeed("new-token");
+
+    await expect(upload).resolves.toEqual({ ok: expect.stringContaining("/upload") });
+    await expect(get).resolves.toEqual({ ok: expect.stringContaining("/protected") });
+    expect(refreshCalls()).toHaveLength(1);
+  });
+
+  it("dois uploads com 401 ao mesmo tempo dividem o mesmo refresh", async () => {
+    setAccessToken("old-token");
+    const refresh = deferredRefresh();
+
+    globalThis.fetch = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
+      if (url.includes("/auth/refresh")) return refresh.promise;
+      const auth = (options?.headers as Record<string, string> | undefined)?.Authorization;
+      if (auth === "Bearer new-token") {
+        return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ done: true }) });
+      }
+      return Promise.resolve({ status: 401, ok: false, json: () => Promise.resolve({}) });
+    });
+
+    const first = api.upload("/upload", new File(["a"], "a.pdf"));
+    const second = api.upload("/upload", new File(["b"], "b.pdf"));
+    await new Promise((r) => setTimeout(r, 0));
+    refresh.succeed("new-token");
+
+    await expect(first).resolves.toEqual({ done: true });
+    await expect(second).resolves.toEqual({ done: true });
+    expect(refreshCalls()).toHaveLength(1);
+  });
+
+  it("tryRefresh chamado duas vezes em paralelo (StrictMode) faz uma só chamada", async () => {
+    const { tryRefresh } = await import("@/lib/api");
+    const refresh = deferredRefresh();
+    globalThis.fetch = vi.fn().mockImplementation(() => refresh.promise);
+
+    const a = tryRefresh();
+    const b = tryRefresh();
+    refresh.succeed("tok-1");
+
+    await expect(a).resolves.toBe("tok-1");
+    await expect(b).resolves.toBe("tok-1");
+    expect(refreshCalls()).toHaveLength(1);
+
+    // Terminado o refresh, o próximo volta a chamar o servidor.
+    const again = deferredRefresh();
+    globalThis.fetch = vi.fn().mockImplementation(() => again.promise);
+    const c = tryRefresh();
+    again.succeed("tok-2");
+    await expect(c).resolves.toBe("tok-2");
+    expect(refreshCalls()).toHaveLength(1);
   });
 });
 

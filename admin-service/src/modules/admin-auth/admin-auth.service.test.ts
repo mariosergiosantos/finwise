@@ -136,6 +136,21 @@ describe('AdminAuthService', () => {
       expect(trackAdminRefreshToken).toHaveBeenCalledWith(fakeAdmin.id, 'test-jti-uuid', expect.any(Number));
     });
 
+    it('emite o novo refresh com type refresh e audiencia propria (ADM-01)', async () => {
+      verifyFn.mockResolvedValue({ sub: fakeAdmin.id, type: 'refresh', jti: 'old-jti' });
+      redisMock.get.mockResolvedValue(JSON.stringify({ adminId: fakeAdmin.id }));
+      mockFindUnique.mockResolvedValue(fakeAdmin);
+
+      await service.refresh('old-refresh', signFn, verifyFn);
+
+      // access: sem type nem aud; refresh: type + aud que o verifyAdminJWT recusa
+      expect(signFn).toHaveBeenCalledWith({ sub: fakeAdmin.id, role: fakeAdmin.role, email: fakeAdmin.email });
+      expect(signFn).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'refresh', aud: 'admin-refresh', jti: 'test-jti-uuid' }),
+        expect.objectContaining({ expiresIn: expect.any(String) }),
+      );
+    });
+
     it('lança 401 se JWT inválido', async () => {
       verifyFn.mockRejectedValue(new Error('invalid'));
       await expect(service.refresh('bad', signFn, verifyFn)).rejects.toMatchObject({ statusCode: 401 });

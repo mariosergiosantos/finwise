@@ -155,6 +155,8 @@ export class AuthController {
       return reply.status(400).send({ message: 'Senha atual incorreta.' });
     }
 
+    // As outras sessoes foram revogadas; esta segue com o refresh novo.
+    reply.setCookie('refresh_token', result.refreshToken, COOKIE_OPTIONS);
     return reply.status(204).send();
   }
 

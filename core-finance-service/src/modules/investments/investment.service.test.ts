@@ -360,6 +360,20 @@ describe('InvestmentService', () => {
     });
   });
 
+  it('valor atual 0 e valor atual (posicao zerada), nao vira o valor aplicado, em todos os totais', async () => {
+    prismaMock.investment.findMany.mockResolvedValue([
+      { amount: 100, currentValue: 0, type: 'crypto', institution: 'XP', accountId: 'acc-1' },
+      { amount: 50, currentValue: 60, type: 'funds', institution: 'XP', accountId: 'acc-1' },
+    ]);
+
+    const result = await service.summary('user-1');
+
+    expect(result.totalCurrentValue).toBe(60);
+    expect(result.byType.crypto).toEqual({ invested: 100, current: 0 });
+    expect(result.byInstitution.XP).toEqual({ invested: 150, current: 60 });
+    expect(result.byAccount['acc-1']).toEqual({ invested: 150, current: 60 });
+  });
+
   it('restringe o resumo por nome, instituição e tipo, sempre só dos ativos', async () => {
     prismaMock.investment.findMany.mockResolvedValue([]);
 

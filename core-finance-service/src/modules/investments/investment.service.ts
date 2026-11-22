@@ -237,7 +237,7 @@ export class InvestmentService {
       0,
     );
     const totalCurrentValue = investments.reduce(
-      (sum: number, item: SummaryInvestmentRow) => sum + Number(item.currentValue || item.amount || 0),
+      (sum: number, item: SummaryInvestmentRow) => sum + Number(item.currentValue ?? item.amount ?? 0),
       0,
     );
     const totalReturns = totalCurrentValue - totalInvested;
@@ -251,7 +251,7 @@ export class InvestmentService {
         }
 
         acc[key].invested += Number(item.amount || 0);
-        acc[key].current += Number(item.currentValue || item.amount || 0);
+        acc[key].current += Number(item.currentValue ?? item.amount ?? 0);
         return acc;
       },
       {},
@@ -265,7 +265,7 @@ export class InvestmentService {
         }
 
         acc[key].invested += Number(item.amount || 0);
-        acc[key].current += Number(item.currentValue || item.amount || 0);
+        acc[key].current += Number(item.currentValue ?? item.amount ?? 0);
         return acc;
       },
       {},
@@ -276,7 +276,7 @@ export class InvestmentService {
       if (!item.accountId) continue;
       const entry = (byAccount[item.accountId] ??= { invested: 0, current: 0 });
       entry.invested += Number(item.amount || 0);
-      entry.current += Number(item.currentValue || item.amount || 0);
+      entry.current += Number(item.currentValue ?? item.amount ?? 0);
     }
 
     return {

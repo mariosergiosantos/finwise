@@ -12,7 +12,7 @@ const MESSAGES = {
   readOnly: { status: 409, message: 'Posição conectada ao banco: atualizada pela sincronização.' },
   notActive: { status: 409, message: 'Só é possível movimentar uma posição ativa.' },
   insufficient: { status: 400, message: 'O valor passa do valor atual da posição.' },
-  invalidAccount: { status: 400, message: 'Escolha uma conta corrente, poupança ou carteira sua.' },
+  invalidAccount: { status: 400, message: 'Escolha uma conta corrente, poupança, carteira ou de investimentos sua.' },
   connectedAccount: { status: 400, message: 'Contas conectadas ao banco não aceitam lançamento manual.' },
   conflict: { status: 409, message: 'Exclua antes os movimentos posteriores deste investimento.' },
 } as const;

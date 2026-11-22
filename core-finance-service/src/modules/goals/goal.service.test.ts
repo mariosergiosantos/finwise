@@ -481,6 +481,51 @@ describe('GoalService', () => {
       expect(result).toMatchObject({ name: 'So nome' });
     });
 
+    // PLAN-05: com so uma das datas no corpo, a outra vem do que esta gravado.
+    it('recusa data alvo antes do inicio gravado, sem atualizar', async () => {
+      (prisma.goal.findFirst as jest.Mock).mockResolvedValue(baseGoal({ startDate: new Date('2026-06-01') }));
+
+      const result = await service.update('user-1', 'g1', { targetDate: new Date('2026-05-31') });
+
+      expect(result).toEqual({ invalidDates: true });
+      expect(prisma.goal.findFirst).toHaveBeenCalledWith({
+        where: { id: 'g1', userId: 'user-1' },
+        select: { startDate: true, targetDate: true },
+      });
+      expect(prisma.goal.update).not.toHaveBeenCalled();
+    });
+
+    it('recusa inicio depois da data alvo gravada', async () => {
+      (prisma.goal.findFirst as jest.Mock).mockResolvedValue(baseGoal({ targetDate: new Date('2026-12-31') }));
+
+      expect(await service.update('user-1', 'g1', { startDate: new Date('2027-01-01') })).toEqual({ invalidDates: true });
+      expect(prisma.goal.update).not.toHaveBeenCalled();
+    });
+
+    it('recusa as duas datas novas fora de ordem sem consultar o banco', async () => {
+      const result = await service.update('user-1', 'g1', { startDate: new Date('2026-06-01'), targetDate: new Date('2026-01-01') });
+
+      expect(result).toEqual({ invalidDates: true });
+      expect(prisma.goal.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('aceita mudar o inicio quando a meta nao tem data alvo, ou limpar a data alvo', async () => {
+      (prisma.goal.findFirst as jest.Mock).mockResolvedValue(baseGoal({ targetDate: null }));
+      (prisma.goal.update as jest.Mock).mockResolvedValue(baseGoal());
+
+      await service.update('user-1', 'g1', { startDate: new Date('2030-01-01') });
+      await service.update('user-1', 'g1', { targetDate: null });
+
+      expect(prisma.goal.update).toHaveBeenCalledTimes(2);
+    });
+
+    it('meta inexistente ao conferir as datas devolve notFound', async () => {
+      (prisma.goal.findFirst as jest.Mock).mockResolvedValue(null);
+
+      expect(await service.update('user-1', 'g1', { targetDate: new Date('2026-05-31') })).toEqual({ notFound: true });
+      expect(prisma.goal.update).not.toHaveBeenCalled();
+    });
+
     it('retorna notFound quando Prisma lanca P2025', async () => {
       const err = new Prisma.PrismaClientKnownRequestError('not found', { code: 'P2025', clientVersion: '7.0.0' });
       (prisma.goal.update as jest.Mock).mockRejectedValue(err);

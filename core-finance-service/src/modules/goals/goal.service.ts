@@ -11,6 +11,7 @@ import { prisma } from '../../lib/prisma';
 import { todayInBrazil } from '../../lib/recurrence';
 import { transferLeg } from '../transactions/transfer-legs';
 import { GoalAlertService } from './goal-alert.service';
+import { goalDatesInOrder } from './goal.schema';
 
 type GoalRecord = Awaited<ReturnType<typeof prisma.goal.findMany>>[number];
 type ContributionRecord = Awaited<ReturnType<typeof prisma.goalContribution.findMany>>[number];
@@ -214,9 +215,16 @@ export class GoalService {
     return withProgress;
   }
 
-  async update(userId: string, id: string, data: UpdateGoalInput): Promise<GoalWithProgress | { notFound: true }> {
+  async update(
+    userId: string,
+    id: string,
+    data: UpdateGoalInput,
+  ): Promise<GoalWithProgress | { notFound: true } | { invalidDates: true }> {
     await assertAccountsOwnedBy(userId, [data.accountId]);
     await assertCategoryOwnedBy(userId, [data.categoryId]);
+
+    const datesCheck = await this.checkDates(userId, id, data);
+    if (datesCheck) return datesCheck;
 
     try {
       const goal = await prisma.goal.update({
@@ -244,6 +252,28 @@ export class GoalService {
       }
       throw error;
     }
+  }
+
+  /** Data alvo >= inicio. Com so uma das datas no corpo, a outra vem do que esta gravado. */
+  private async checkDates(
+    userId: string,
+    id: string,
+    data: UpdateGoalInput,
+  ): Promise<{ notFound: true } | { invalidDates: true } | null> {
+    const hasStart = data.startDate !== undefined;
+    const hasTarget = data.targetDate !== undefined;
+    if (!hasStart && !hasTarget) return null;
+
+    let startDate = data.startDate;
+    let targetDate = data.targetDate;
+    if (!hasStart || !hasTarget) {
+      const existing = await prisma.goal.findFirst({ where: { id, userId }, select: { startDate: true, targetDate: true } });
+      if (!existing) return { notFound: true };
+      startDate = startDate ?? existing.startDate;
+      targetDate = hasTarget ? targetDate : existing.targetDate;
+    }
+
+    return goalDatesInOrder(startDate, targetDate) ? null : { invalidDates: true };
   }
 
   async complete(userId: string, id: string): Promise<MappedGoal | { notFound: true }> {

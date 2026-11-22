@@ -5,7 +5,7 @@ export const goalTypeSchema = z.enum(['savings', 'debt_payoff', 'spending_limit'
 
 export const goalStatusSchema = z.enum(['active', 'completed', 'archived']);
 
-export const createGoalSchema = z.object({
+const goalBaseSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional().nullable(),
   type: goalTypeSchema.optional().default('savings'),
@@ -19,11 +19,24 @@ export const createGoalSchema = z.object({
   sharedWithFamily: z.boolean().optional(),
 });
 
+export const GOAL_DATES_MESSAGE = 'A data alvo não pode ser anterior à data de início.';
+
+/** Data alvo antes do inicio nao faz sentido (mesmo dia vale). Com so uma das datas, o service confere. */
+export function goalDatesInOrder(startDate: Date | undefined, targetDate: Date | null | undefined): boolean {
+  if (!startDate || !targetDate) return true;
+  return targetDate.getTime() >= startDate.getTime();
+}
+
+const datesInOrder = (data: { startDate?: Date; targetDate?: Date | null }) => goalDatesInOrder(data.startDate, data.targetDate);
+const DATES_ISSUE = { message: GOAL_DATES_MESSAGE, path: ['targetDate'] };
+
+export const createGoalSchema = goalBaseSchema.refine(datesInOrder, DATES_ISSUE);
+
 // Zod 4: `.partial()` mantem o `.default()` dos campos; sem este `.extend`, um PUT parcial voltaria
 // estes campos para o padrao do create. No update, campo omitido = nao mexer.
-export const updateGoalSchema = createGoalSchema.partial().extend({
+export const updateGoalSchema = goalBaseSchema.partial().extend({
   type: goalTypeSchema.optional(),
-});
+}).refine(datesInOrder, DATES_ISSUE);
 
 export const goalParamsSchema = z.object({ id: z.string().uuid() });
 

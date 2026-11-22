@@ -30,6 +30,7 @@ import {
   useDeletePromotion,
   usePromotions,
   useUpdatePromotion,
+  useUpdatePromotionStatus,
 } from "@/hooks/usePromotions";
 import { renderWithProviders, superAdmin, supportAdmin } from "@/test/test-utils";
 import AdminsPage from "./Admins";
@@ -69,6 +70,7 @@ vi.mock("@/hooks/usePromotions", () => ({
   usePromotions: vi.fn(),
   useCreatePromotion: vi.fn(),
   useUpdatePromotion: vi.fn(),
+  useUpdatePromotionStatus: vi.fn(),
   useDeletePromotion: vi.fn(),
 }));
 
@@ -124,6 +126,7 @@ const planMutations = {
 const promotionMutations = {
   create: vi.fn(),
   update: vi.fn(),
+  status: vi.fn(),
   delete: vi.fn(),
 };
 const couponMutations = {
@@ -280,6 +283,7 @@ function resetMocks(admin = superAdmin) {
   vi.mocked(usePromotions).mockReturnValue({ data: promotions, isLoading: false } as never);
   vi.mocked(useCreatePromotion).mockReturnValue(mutation(promotionMutations.create) as never);
   vi.mocked(useUpdatePromotion).mockReturnValue(mutation(promotionMutations.update) as never);
+  vi.mocked(useUpdatePromotionStatus).mockReturnValue(mutation(promotionMutations.status) as never);
   vi.mocked(useDeletePromotion).mockReturnValue(mutation(promotionMutations.delete) as never);
   vi.mocked(useCoupons).mockReturnValue({
     data: [
@@ -592,6 +596,31 @@ describe("admin pages", () => {
 
     await user.click(screen.getByRole("button", { name: /Nova/i }));
     expect(screen.getByRole("dialog")).toHaveTextContent(/Nova/);
+  });
+
+  it("publica uma promoção em rascunho e pausa uma ativa (ADM-04)", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PromotionsPage />);
+
+    // promo-1 está ACTIVE (Pausar); promo-2 está DRAFT (Publicar).
+    await user.click(screen.getByRole("button", { name: /Publicar/i }));
+    await waitFor(() => expect(promotionMutations.status).toHaveBeenCalledWith("ACTIVE"));
+    expect(useUpdatePromotionStatus).toHaveBeenCalledWith("promo-2");
+
+    await user.click(screen.getByRole("button", { name: /Pausar/i }));
+    await waitFor(() => expect(promotionMutations.status).toHaveBeenCalledWith("PAUSED"));
+  });
+
+  it("reativa uma promoção pausada (ADM-04)", async () => {
+    const user = userEvent.setup();
+    vi.mocked(usePromotions).mockReturnValue({
+      data: [{ ...promotions[0], status: "PAUSED" as const }],
+      isLoading: false,
+    } as never);
+    renderWithProviders(<PromotionsPage />);
+
+    await user.click(screen.getByRole("button", { name: /Reativar/i }));
+    await waitFor(() => expect(promotionMutations.status).toHaveBeenCalledWith("ACTIVE"));
   });
 
   it("submits promotion create and edit dialogs", async () => {

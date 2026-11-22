@@ -8,6 +8,7 @@ import {
   usePromotions,
   useCreatePromotion,
   useUpdatePromotion,
+  useUpdatePromotionStatus,
   useDeletePromotion,
   type Promotion,
 } from "@/hooks/usePromotions";
@@ -23,7 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FormDialog } from "@/components/ui/form-dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Plus, Pencil, Trash2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Play, Pause } from "lucide-react";
 
 const STATUS_LABELS: Record<Promotion["status"], string> = {
   DRAFT: "Rascunho",
@@ -38,6 +39,34 @@ const STATUS_VARIANT: Record<Promotion["status"], "neutral" | "positive" | "warn
   PAUSED: "warning",
   EXPIRED: "neutral",
 };
+
+// A promoção nasce em rascunho e o resgate só vale com ela ativa; sem essa ação os cupons nunca funcionam (ADM-04).
+const STATUS_ACTIONS: Partial<Record<Promotion["status"], { label: string; next: Promotion["status"]; pauses?: boolean }>> = {
+  DRAFT: { label: "Publicar", next: "ACTIVE" },
+  ACTIVE: { label: "Pausar", next: "PAUSED", pauses: true },
+  PAUSED: { label: "Reativar", next: "ACTIVE" },
+};
+
+function PromoStatusButton({ promo }: { promo: Promotion }) {
+  const statusMutation = useUpdatePromotionStatus(promo.id);
+  const action = STATUS_ACTIONS[promo.status];
+  if (!action) return null;
+
+  const handleClick = async () => {
+    try {
+      await statusMutation.mutateAsync(action.next);
+      toast.success(action.pauses ? "Promoção pausada" : "Promoção ativada");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao alterar o status da promoção");
+    }
+  };
+
+  return (
+    <Button variant="outline" size="sm" onClick={handleClick} disabled={statusMutation.isPending} className="gap-1">
+      {action.pauses ? <Pause size={13} /> : <Play size={13} />} {action.label}
+    </Button>
+  );
+}
 
 const promoSchema = z.object({
   name: z.string().min(1, "Nome obrigatório"),
@@ -235,7 +264,8 @@ export default function PromotionsPage() {
                   {promo.maxRedemptions ? ` / ${promo.maxRedemptions} máx.` : ""}
                 </p>
                 <RoleGate roles={["SUPERADMIN"]}>
-                  <div className="flex gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <PromoStatusButton promo={promo} />
                     <Button variant="outline" size="sm" onClick={() => { setEditPromo(promo); setDialogOpen(true); }} className="gap-1">
                       <Pencil size={13} /> Editar
                     </Button>

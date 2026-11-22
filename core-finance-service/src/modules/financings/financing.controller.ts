@@ -4,7 +4,6 @@ import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
 import { idParamSchema } from '../../lib/schemas';
 import {
   INSTALLMENTS_ABOVE_TOTAL_MESSAGE,
-  OUTSTANDING_ABOVE_TOTAL_MESSAGE,
   financingSchema,
   listFinancingsSchema,
   updateFinancingBalanceSchema,
@@ -60,10 +59,6 @@ export class FinancingController {
       return reply.status(400).send({ message: INSTALLMENTS_ABOVE_TOTAL_MESSAGE });
     }
 
-    if ('invalidOutstanding' in result) {
-      return reply.status(400).send({ message: OUTSTANDING_ABOVE_TOTAL_MESSAGE });
-    }
-
     if ('notFound' in result) {
       return reply.status(404).send({ message: 'Financing not found' });
     }
@@ -112,10 +107,6 @@ export class FinancingController {
 
     if ('invalidInstallments' in result) {
       return reply.status(400).send({ message: INSTALLMENTS_ABOVE_TOTAL_MESSAGE });
-    }
-
-    if ('invalidOutstanding' in result) {
-      return reply.status(400).send({ message: OUTSTANDING_ABOVE_TOTAL_MESSAGE });
     }
 
     if ('notFound' in result) {

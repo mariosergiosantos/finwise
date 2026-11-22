@@ -341,9 +341,9 @@ describe('FinancingService', () => {
   });
 });
 
-// WEA-06: parcelas pagas acima do total ou saldo devedor acima do valor total deixavam o resumo com
-// totalPaid negativo. No update a conta e feita com o que ja esta gravado.
-describe('FinancingService: parcelas e saldo coerentes no update', () => {
+// WEA-06: parcelas pagas acima do total sao recusadas, conferidas com o que ja esta gravado. Saldo devedor
+// acima do valor total e legitimo (TR/IPCA, juros de atraso; o Open Finance tambem traz assim).
+describe('FinancingService: parcelas coerentes no update', () => {
   const stored = {
     id: 'fin-1', userId: 'user-1', name: 'Carro', type: 'vehicle', institution: null, institutionId: null,
     totalAmount: '1000', outstandingAmount: '800', monthlyPayment: '100', interestRate: null,
@@ -367,20 +367,15 @@ describe('FinancingService: parcelas e saldo coerentes no update', () => {
     expect(prismaMock.financing.updateMany).not.toHaveBeenCalled();
   });
 
-  it('recusa saldo devedor acima do valor total gravado', async () => {
-    expect(await service.update('fin-1', 'user-1', { outstanding_amount: 1500 })).toEqual({ invalidOutstanding: true });
-    expect(prismaMock.financing.updateMany).not.toHaveBeenCalled();
-  });
-
-  it('recusa reduzir o valor total abaixo do saldo devedor gravado', async () => {
-    expect(await service.update('fin-1', 'user-1', { total_amount: 500 })).toEqual({ invalidOutstanding: true });
-    expect(prismaMock.financing.updateMany).not.toHaveBeenCalled();
-  });
-
-  it('aceita quando os valores novos ficam coerentes entre si', async () => {
-    const result = await service.update('fin-1', 'user-1', { total_amount: 500, outstanding_amount: 400, installments_total: 2, installments_paid: 2 });
-    expect(result).not.toHaveProperty('invalidInstallments');
+  it('aceita saldo devedor acima do valor total', async () => {
+    const result = await service.update('fin-1', 'user-1', { outstanding_amount: 1500 });
     expect(result).not.toHaveProperty('invalidOutstanding');
+    expect(prismaMock.financing.updateMany.mock.calls[0][0].data.outstandingAmount).toBe(1500);
+  });
+
+  it('aceita quando as parcelas novas ficam coerentes entre si', async () => {
+    const result = await service.update('fin-1', 'user-1', { installments_total: 2, installments_paid: 2 });
+    expect(result).not.toHaveProperty('invalidInstallments');
     expect(prismaMock.financing.updateMany).toHaveBeenCalled();
   });
 
@@ -397,9 +392,13 @@ describe('FinancingService: parcelas e saldo coerentes no update', () => {
     expect(await service.update('fin-1', 'user-1', { installments_paid: 11 })).toEqual({ notFound: true });
   });
 
-  it('updateBalance recusa saldo devedor acima do valor total', async () => {
-    expect(await service.updateBalance('fin-1', 'user-1', { outstanding_amount: 1001 })).toEqual({ invalidOutstanding: true });
-    expect(prismaMock.financing.update).not.toHaveBeenCalled();
+  it('updateBalance aceita saldo devedor acima do valor total', async () => {
+    prismaMock.financing.update.mockResolvedValue({ ...stored, outstandingAmount: '1001' });
+
+    const result = await service.updateBalance('fin-1', 'user-1', { outstanding_amount: 1001 });
+
+    expect(result).not.toHaveProperty('invalidOutstanding');
+    expect(prismaMock.financing.update).toHaveBeenCalled();
   });
 });
 

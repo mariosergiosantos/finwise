@@ -1,4 +1,5 @@
-// WEA-06: parcelas pagas acima do total e saldo devedor acima do valor total eram aceitos.
+// WEA-06: parcelas pagas acima do total eram aceitas. Saldo devedor acima do valor total e legitimo
+// (correcao por TR/IPCA, juros de atraso) e continua aceito.
 import { financingSchema, updateFinancingSchema } from './financing.schema';
 
 const body = (overrides: Record<string, unknown> = {}) => ({
@@ -25,20 +26,15 @@ describe('financingSchema (create)', () => {
     });
   });
 
-  it('recusa saldo devedor acima do valor total', () => {
-    const result = financingSchema.safeParse(body({ outstanding_amount: 1000.01 }));
-    expect(result.success).toBe(false);
-    expect(result.error?.issues[0]).toMatchObject({
-      path: ['outstanding_amount'],
-      message: 'O saldo devedor nao pode passar do valor total.',
-    });
+  it('aceita saldo devedor acima do valor total (financiamento corrigido)', () => {
+    expect(financingSchema.safeParse(body({ outstanding_amount: 1200 })).success).toBe(true);
   });
 });
 
 describe('updateFinancingSchema', () => {
-  it('recusa quando os dois lados vem no corpo e nao batem', () => {
+  it('recusa parcelas acima do total quando os dois vem no corpo; saldo acima do total passa', () => {
     expect(updateFinancingSchema.safeParse({ installments_total: 5, installments_paid: 6 }).success).toBe(false);
-    expect(updateFinancingSchema.safeParse({ total_amount: 100, outstanding_amount: 200 }).success).toBe(false);
+    expect(updateFinancingSchema.safeParse({ total_amount: 100, outstanding_amount: 200 }).success).toBe(true);
   });
 
   it('so um lado no corpo passa (o service confere com o que esta gravado)', () => {

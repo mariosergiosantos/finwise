@@ -85,6 +85,7 @@ describe('assertAccountsAcceptManualEntries', () => {
     await expect(assertAccountsAcceptManualEntries('user-1', ['a1', 'a2'])).rejects.toMatchObject({
       statusCode: 409,
       message: CONNECTED_ACCOUNT_MANUAL_ENTRY_MESSAGE,
+      errorCode: 'CONNECTED_ACCOUNT_MANUAL_ENTRY',
     });
   });
 });

@@ -116,6 +116,18 @@ Gratuito, até 5 conexões do mesmo titular e sem uso comercial. Conecte os banc
 - [ ] `PAYMENTS_ENABLED` ligado, com I3, I4 e I5 resolvidos.
 - [ ] Definir `OPEN_FINANCE_ENABLED` e as credenciais no host.
 
+## Conta conectada não aceita lançamento manual
+
+O sync só pareia por `externalId`, `providerId` ou `fingerprint`, então uma linha digitada à mão (ou importada por
+arquivo) numa conta conectada seria duplicada na próxima sincronização. Por isso `POST /transactions`,
+`/transactions/bulk` (importação por arquivo, o lote inteiro), `/transactions/recurring` (fixo e parcelado) e o `PUT`
+que troca o lançamento para uma conta conectada devolvem **409** ("Esta conta é sincronizada com o banco: os
+lançamentos vêm do banco. Para lançar à mão, use uma conta manual."). A regra mora em
+`assertAccountsAcceptManualEntries` (`core-finance-service/src/lib/account-ownership.ts`), o mesmo critério
+(`source: 'open_finance'`) do ajuste de saldo, da transferência e do aporte. Não passam por ela: o sync, a conciliação
+abaixo (inserção `source = statement`), as ocorrências de regras recorrentes já existentes e a edição de categoria ou
+descrição de lançamentos existentes. Para corrigir diferenças da fatura, use **Conciliar**.
+
 ## Conciliação com a fatura em arquivo
 
 A Pluggy nem sempre entrega todas as linhas de uma fatura (por exemplo, parcelas de compras antigas). Em

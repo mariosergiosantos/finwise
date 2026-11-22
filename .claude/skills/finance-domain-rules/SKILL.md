@@ -46,6 +46,13 @@ core-finance-service; as de patrimônio (`src/modules/investments/` e `financing
   edição (409).
 - Conta conectada por Open Finance nunca é origem nem destino (o saldo vem do banco, um lançamento
   manual duplicaria na sincronização); a mesma conta nos dois lados é 400.
+- Lançamento manual em conta conectada (`source: 'open_finance'`) é 409 (TX-06): `POST /transactions`,
+  `POST /transactions/bulk` (lote inteiro), `PUT /transactions/:id` ao TROCAR para conta conectada e
+  `POST /transactions/recurring`. Um só helper, `assertAccountsAcceptManualEntries` em
+  `src/lib/account-ownership.ts`; caminho novo que grave transação a pedido da pessoa chama o helper.
+  Não passam por ele (gravam pelo prisma): sync do Open Finance, conciliação de fatura (`source: 'statement'`),
+  geração de ocorrências de regras que já existiam e as pontas de transferência/aporte. Editar categoria ou
+  descrição de lançamento já existente continua permitido.
 - Excluir o aporte (`deleteContribution`) ou qualquer ponta (`TransactionService.delete`) remove o
   aporte e todas as pontas. Excluir a meta mantém as pontas (`goal_contribution_id` vira NULL).
 - Todo novo caminho que crie ou apague transações precisa respeitar esse vínculo.

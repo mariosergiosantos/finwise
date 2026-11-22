@@ -8,7 +8,8 @@ import {
   nextPeriod,
   periodLabel,
   previousPeriod,
-  yearOptions, isEarliestPeriod, shiftYear, FIRST_SELECTABLE_YEAR } from "@/lib/period";
+  yearOptions, isEarliestPeriod, shiftYear, FIRST_SELECTABLE_YEAR,
+  isBeforePeriod, shortPeriodLabel, periodRangeLabel } from "@/lib/period";
 
 describe("currentPeriod", () => {
   it("devolve o mês (1-12) e o ano da data", () => {
@@ -110,5 +111,26 @@ describe("isEarliestPeriod / shiftYear", () => {
   it("muda o ano mantendo o mês", () => {
     expect(shiftYear({ month: 5, year: 2026 }, -1)).toEqual({ month: 5, year: 2025 });
     expect(shiftYear({ month: 5, year: 2025 }, 1)).toEqual({ month: 5, year: 2026 });
+  });
+});
+
+describe("isBeforePeriod", () => {
+  it("compara por ano e mês", () => {
+    expect(isBeforePeriod({ month: 1, year: 2026 }, { month: 3, year: 2026 })).toBe(true);
+    expect(isBeforePeriod({ month: 12, year: 2025 }, { month: 1, year: 2026 })).toBe(true);
+    expect(isBeforePeriod({ month: 3, year: 2026 }, { month: 1, year: 2026 })).toBe(false);
+    expect(isBeforePeriod({ month: 3, year: 2026 }, { month: 3, year: 2026 })).toBe(false);
+  });
+});
+
+describe("shortPeriodLabel / periodRangeLabel", () => {
+  it("abrevia o mês sem o ponto: Jan/2026", () => {
+    expect(shortPeriodLabel({ month: 1, year: 2026 })).toBe("Jan/2026");
+    expect(shortPeriodLabel({ month: 5, year: 2026 })).toBe("Mai/2026");
+    expect(shortPeriodLabel({ month: 9, year: 2026 })).toBe("Set/2026");
+  });
+
+  it("junta o início e o fim: Jan/2026 – Mar/2026", () => {
+    expect(periodRangeLabel({ month: 1, year: 2026 }, { month: 3, year: 2026 })).toBe("Jan/2026 – Mar/2026");
   });
 });

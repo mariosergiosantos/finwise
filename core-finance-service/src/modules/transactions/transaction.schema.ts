@@ -5,10 +5,15 @@ import { MAX_MONEY_AMOUNT, calendarDateSchema, moneyAmountSchema, paginationSche
 /** Teto da descricao: o texto vai para a lista, o CSV e a busca; 20 mil caracteres quebravam a tela. */
 export const MAX_DESCRIPTION_LENGTH = 255;
 
+/** Teto do ano da consulta: acima disso o `Date.UTC` estoura e a consulta dava 500 em vez de 400. */
+const MAX_QUERY_YEAR = 2100;
+
 export const listTransactionsSchema = paginationSchema.extend({
   scope: scopeParamSchema,
   month: z.coerce.number().min(1).max(12).optional().describe('Mes da consulta (1-12)'),
-  year: z.coerce.number().min(2000).optional().describe('Ano da consulta'),
+  year: z.coerce.number().min(2000).max(MAX_QUERY_YEAR).optional().describe('Ano da consulta'),
+  end_month: z.coerce.number().int().min(1).max(12).optional().describe('Mes final de um periodo de varios meses (1-12); exige month, year e end_year'),
+  end_year: z.coerce.number().int().min(2000).max(MAX_QUERY_YEAR).optional().describe('Ano final de um periodo de varios meses; exige month, year e end_month'),
   category_id: z.string().uuid().optional().describe('Filtrar por UUID da categoria'),
   sub_category_id: z.string().uuid().optional().describe('Filtrar por UUID da subcategoria'),
   account_id: z.string().uuid().optional().describe('Filtrar por UUID da conta'),
@@ -16,7 +21,23 @@ export const listTransactionsSchema = paginationSchema.extend({
   search: z.string().optional().describe('Busca por descricao'),
   type: z.enum(['income', 'expense']).optional().describe('Filtrar por tipo da transacao'),
   needs_review: z.enum(['true']).optional().describe('Somente sugestoes da IA com baixa confianca, ainda nao confirmadas'),
+  sort: z.enum(['date', 'amount', 'description', 'category', 'account']).optional().describe('Campo da ordenacao; padrao: data, da mais recente'),
+  order: z.enum(['asc', 'desc']).optional().describe('Direcao da ordenacao; padrao: desc para data e valor, asc para os textos'),
   view: z.enum(['purchase', 'invoice']).optional().describe('Como o mes e contado: purchase = data da compra/parcela; invoice = mes da fatura do cartao'),
+}).superRefine((query, ctx) => {
+  const { month, year, end_month: endMonth, end_year: endYear } = query;
+  if (endMonth === undefined && endYear === undefined) return;
+  if (endMonth === undefined || endYear === undefined) {
+    ctx.addIssue({ code: 'custom', path: [endMonth === undefined ? 'end_month' : 'end_year'], message: 'Informe o mes e o ano do fim do periodo.' });
+    return;
+  }
+  if (month === undefined || year === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['month'], message: 'O periodo precisa de mes e ano de inicio.' });
+    return;
+  }
+  if (endYear * 12 + endMonth < year * 12 + month) {
+    ctx.addIssue({ code: 'custom', path: ['end_month'], message: 'O fim do periodo nao pode ser antes do inicio.' });
+  }
 });
 
 export const uploadTransactionSchema = z.object({});

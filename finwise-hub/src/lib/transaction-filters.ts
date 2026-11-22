@@ -1,4 +1,4 @@
-import { currentPeriod, FIRST_SELECTABLE_YEAR, isSamePeriod, type MonthPeriod } from "@/lib/period";
+import { currentPeriod, FIRST_SELECTABLE_YEAR, isBeforePeriod, isSamePeriod, type MonthPeriod } from "@/lib/period";
 
 /**
  * Os filtros de Transações que vivem na URL (`/transactions?categoria=…&mes=2026-10`). Assim um
@@ -27,13 +27,71 @@ export const DEFAULT_TRANSACTION_FILTERS: TransactionFilters = {
   onlyReview: false,
 };
 
+/** Campos pelos quais a lista pode ser ordenada (mesmos nomes da API). */
+export type TransactionSortField = "date" | "amount" | "description" | "category" | "account";
+export type SortDirection = "asc" | "desc";
+
+export interface TransactionSort {
+  field: TransactionSortField;
+  direction: SortDirection;
+}
+
+/** A ordem de sempre: data, da mais recente. */
+export const DEFAULT_TRANSACTION_SORT: TransactionSort = { field: "date", direction: "desc" };
+
+/** Data e valor abrem pelo maior/mais recente; texto, de A a Z. */
+const DEFAULT_DIRECTION: Record<TransactionSortField, SortDirection> = {
+  date: "desc",
+  amount: "desc",
+  description: "asc",
+  category: "asc",
+  account: "asc",
+};
+
+const SORT_FROM_URL: Record<string, TransactionSortField> = {
+  data: "date",
+  valor: "amount",
+  descricao: "description",
+  categoria: "category",
+  conta: "account",
+};
+const SORT_TO_URL: Record<TransactionSortField, string> = {
+  date: "data",
+  amount: "valor",
+  description: "descricao",
+  category: "categoria",
+  account: "conta",
+};
+
+export function isDefaultSort(sort: TransactionSort): boolean {
+  return sort.field === DEFAULT_TRANSACTION_SORT.field && sort.direction === DEFAULT_TRANSACTION_SORT.direction;
+}
+
+/** Clique no cabeçalho: campo novo abre pela direção padrão dele; o mesmo campo inverte. */
+export function nextSort(current: TransactionSort, field: TransactionSortField): TransactionSort {
+  if (current.field === field) return { field, direction: current.direction === "asc" ? "desc" : "asc" };
+  return { field, direction: DEFAULT_DIRECTION[field] };
+}
+
+function parseSort(params: URLSearchParams): TransactionSort {
+  const field = SORT_FROM_URL[params.get("ordenar") ?? ""];
+  if (!field) return DEFAULT_TRANSACTION_SORT;
+  const direction = params.get("ordem");
+  return { field, direction: direction === "asc" || direction === "desc" ? direction : DEFAULT_DIRECTION[field] };
+}
+
 export interface ParsedTransactionUrl {
   filters: TransactionFilters;
+  /** `ordenar` + `ordem`: o campo e a direção da tabela; sem eles, data da mais recente. */
+  sort: TransactionSort;
   /** Só vêm preenchidos quando a URL traz um período válido (`mes` ou `ano`). */
   month: number | undefined;
   year: number | undefined;
   /** `ano=AAAA`: a lista inteira do ano, não de um mês. */
   wholeYear: boolean;
+  /** `ate=AAAA-MM`: fim de um período de vários meses que começa em `mes`. Só vem com `mes` válido. */
+  endMonth: number | undefined;
+  endYear: number | undefined;
 }
 
 const TYPE_FROM_URL: Record<string, TransactionTypeFilter> = { receita: "income", despesa: "expense" };
@@ -54,29 +112,44 @@ export function parseTransactionFilters(params: URLSearchParams, now: Date = new
     onlyReview: params.get("revisar") === "1",
   };
 
-  const none = { filters, month: undefined, year: undefined, wholeYear: false };
+  const none = { filters, sort: parseSort(params), month: undefined, year: undefined, wholeYear: false, endMonth: undefined, endYear: undefined };
 
   const wholeYearParam = params.get("ano");
   if (wholeYearParam !== null) {
     const year = /^\d{4}$/.test(wholeYearParam) ? Number(wholeYearParam) : NaN;
-    return validYear(year, now) ? { filters, month: undefined, year, wholeYear: true } : none;
+    return validYear(year, now) ? { ...none, year, wholeYear: true } : none;
   }
 
-  const match = /^(\d{4})-(\d{2})$/.exec(params.get("mes") ?? "");
-  if (!match) return none;
+  const start = parseMonthParam(params.get("mes"), now);
+  if (!start) return none;
+  // O fim só vale depois do início; igual ao início é um mês só, e um valor ruim não derruba o `mes`.
+  const end = parseMonthParam(params.get("ate"), now);
+  const range = end && isBeforePeriod(start, end) ? { endMonth: end.month, endYear: end.year } : {};
+  return { ...none, month: start.month, year: start.year, ...range };
+}
+
+/** `AAAA-MM` de um mês que o seletor oferece (não passa do mês atual); senão, nada. */
+function parseMonthParam(value: string | null, now: Date): MonthPeriod | undefined {
+  const match = /^(\d{4})-(\d{2})$/.exec(value ?? "");
+  if (!match) return undefined;
   const year = Number(match[1]);
   const month = Number(match[2]);
   const current = currentPeriod(now);
   const inFuture = year * 12 + month > current.year * 12 + current.month;
-  if (month < 1 || month > 12 || !validYear(year, now) || inFuture) return none;
-  return { filters, month, year, wholeYear: false };
+  if (month < 1 || month > 12 || !validYear(year, now) || inFuture) return undefined;
+  return { month, year };
 }
+
+const periodParam = ({ month, year }: MonthPeriod) => `${year}-${String(month).padStart(2, "0")}`;
 
 export function buildTransactionParams(
   filters: TransactionFilters,
   period: MonthPeriod,
   wholeYear: boolean,
   now: Date = new Date(),
+  /** Fim de um período de vários meses (o início é `period`); ignorado no "ano todo". */
+  endPeriod?: MonthPeriod,
+  sort: TransactionSort = DEFAULT_TRANSACTION_SORT,
 ): URLSearchParams {
   const params = new URLSearchParams();
   if (filters.search) params.set("busca", filters.search);
@@ -85,11 +158,18 @@ export function buildTransactionParams(
   if (filters.account !== "all") params.set("conta", filters.account);
   if (filters.type !== "all") params.set("tipo", TYPE_TO_URL[filters.type]);
   if (filters.onlyReview) params.set("revisar", "1");
+  if (!isDefaultSort(sort)) {
+    params.set("ordenar", SORT_TO_URL[sort.field]);
+    params.set("ordem", sort.direction);
+  }
 
   if (wholeYear) {
     params.set("ano", String(period.year));
-  } else if (!isSamePeriod(period, currentPeriod(now))) {
-    params.set("mes", `${period.year}-${String(period.month).padStart(2, "0")}`);
+  } else {
+    const range = endPeriod && isBeforePeriod(period, endPeriod) ? endPeriod : undefined;
+    // Com período de vários meses o início sempre vai: sem ele o fim não teria de onde partir.
+    if (range || !isSamePeriod(period, currentPeriod(now))) params.set("mes", periodParam(period));
+    if (range) params.set("ate", periodParam(range));
   }
   return params;
 }

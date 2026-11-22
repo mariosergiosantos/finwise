@@ -35,13 +35,16 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { saveBlob } from "@/lib/download";
 import { MonthNavigator } from "@/components/data/MonthNavigator";
+import { MonthRangePicker } from "@/components/data/MonthRangePicker";
+import { MobileSortSelect, SortableHeader } from "@/components/transactions/TransactionSortControls";
 import { usePeriod } from "@/hooks/usePeriod";
-import { currentPeriod, isSamePeriod, type MonthPeriod } from "@/lib/period";
+import { currentPeriod, isSamePeriod, periodRangeLabel, type MonthPeriod } from "@/lib/period";
 import {
   buildTransactionParams,
   DEFAULT_TRANSACTION_FILTERS,
   parseTransactionFilters,
   type TransactionFilters,
+  type TransactionSort,
   type TransactionTypeFilter,
 } from "@/lib/transaction-filters";
 import { useSearchParams } from "react-router-dom";
@@ -308,6 +311,8 @@ export default function Transactions() {
   const [searchParams, setSearchParams] = useSearchParams();
   const parsed = useMemo(() => parseTransactionFilters(searchParams), [searchParams]);
   const filters = parsed.filters;
+  // A ordenação da tabela não é filtro: "Limpar filtros", mês e filtros novos não a desfazem.
+  const sort = parsed.sort;
   const search = filters.search;
   const categoryFilter = filters.category;
   const subCategoryFilter = filters.subCategory;
@@ -326,16 +331,24 @@ export default function Transactions() {
   const period = { month: parsed.month ?? sharedPeriod.month, year: parsed.year ?? sharedPeriod.year };
   const selectedMonth = wholeYear ? 'all' : String(period.month);
   const selectedYear = String(period.year);
+  // Período de vários meses ("jan/2026 a mar/2026"): `period` é o início e isto, o fim. Só vem da URL.
+  const endPeriod: MonthPeriod | undefined =
+    parsed.endMonth !== undefined && parsed.endYear !== undefined ? { month: parsed.endMonth, year: parsed.endYear } : undefined;
+  const selectedEndMonth = endPeriod ? String(endPeriod.month) : undefined;
+  const selectedEndYear = endPeriod ? String(endPeriod.year) : undefined;
   const [monthViewChoice, setMonthViewChoice] = useState<TransactionMonthView>('purchase');
 
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
   // Uma única porta de saída para qualquer mudança de filtro ou período: atualiza a URL (sem empilhar
   // histórico), mantém o período compartilhado em dia e volta para a página 1.
-  const commit = (next: { filters?: TransactionFilters; period?: MonthPeriod; wholeYear?: boolean }) => {
+  const commit = (next: { filters?: TransactionFilters; period?: MonthPeriod; wholeYear?: boolean; endPeriod?: MonthPeriod; sort?: TransactionSort }) => {
     const nextPeriod = next.period ?? period;
+    // Trocar de mês ou ir para o "Ano todo" desfaz o período de vários meses; mudar só um filtro, não.
+    const keepsRange = next.period === undefined && next.wholeYear === undefined;
+    const nextEnd = next.endPeriod ?? (keepsRange ? endPeriod : undefined);
     if (!isSamePeriod(nextPeriod, sharedPeriod)) setPeriod(nextPeriod);
-    setSearchParams(buildTransactionParams(next.filters ?? filters, nextPeriod, next.wholeYear ?? wholeYear), { replace: true });
+    setSearchParams(buildTransactionParams(next.filters ?? filters, nextPeriod, next.wholeYear ?? wholeYear, new Date(), nextEnd, next.sort ?? sort), { replace: true });
     setPage(1);
   };
   // Um link para esta página com a página já aberta, ou um período vindo na URL, vale na hora.
@@ -347,7 +360,7 @@ export default function Transactions() {
   // Chegando de outra tela num mês que não é o atual, a URL passa a dizer qual é.
   useEffect(() => {
     if (parsed.year === undefined && !isSamePeriod(sharedPeriod, currentPeriod())) {
-      setSearchParams(buildTransactionParams(filters, sharedPeriod, false), { replace: true });
+      setSearchParams(buildTransactionParams(filters, sharedPeriod, false, new Date(), undefined, sort), { replace: true });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const updateTx = useUpdateTransaction();
@@ -368,13 +381,13 @@ export default function Transactions() {
   // A escolha "por fatura" só vale com um cartão de crédito selecionado; sem ele o mês é o da compra.
   const cardSelected = accounts.find(a => a.id === accountFilter)?.type === 'credit_card';
   const monthView: TransactionMonthView = cardSelected ? monthViewChoice : 'purchase';
-  const { data: dbTransactionsResponse, isLoading, isPlaceholderData, isError: listError, refetch: refetchList } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, onlyReview, monthView);
-  const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, monthView);
+  const { data: dbTransactionsResponse, isLoading, isPlaceholderData, isError: listError, refetch: refetchList } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, onlyReview, monthView, selectedEndMonth, selectedEndYear, sort);
+  const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, monthView, selectedEndMonth, selectedEndYear);
 
   const loading = isLoading || summaryLoading;
   const filtersActive = search.trim() !== '' || categoryFilter !== 'all' || subCategoryFilter !== 'all'
     || accountFilter !== 'all' || typeFilter !== 'all' || onlyReview;
-  // O período (mês e ano) não é filtro: fica como está.
+  // O período (mês, ano ou vários meses) não é filtro: fica como está.
   const clearFilters = () => commit({ filters: DEFAULT_TRANSACTION_FILTERS });
   const reviewCount = summaryResponse?.needsReviewCount ?? 0;
 
@@ -436,6 +449,8 @@ export default function Transactions() {
       const file = await exportTransactions.mutateAsync({
         month: selectedMonth,
         year: selectedYear,
+        endMonth: selectedEndMonth,
+        endYear: selectedEndYear,
         category: categoryFilter,
         type: typeFilter,
         search: activeSearch,
@@ -443,6 +458,7 @@ export default function Transactions() {
         accountId: accountFilter,
         onlyNeedsReview: onlyReview,
         view: monthView,
+        sort,
       });
       saveBlob(file.blob, file.filename);
       if (file.truncated) {
@@ -543,7 +559,24 @@ export default function Transactions() {
           )}
 
           <div className="flex flex-wrap gap-2">
-            <MonthNavigator period={period} onChange={p => commit({ period: p })} yearMode={wholeYear} />
+            {endPeriod ? (
+              <div className="flex items-center gap-1" role="group" aria-label="Período">
+                <span className="min-w-[11rem] text-center text-sm font-medium text-foreground" aria-live="polite">
+                  {periodRangeLabel(period, endPeriod)}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8"
+                  aria-label="Voltar para um mês só"
+                  onClick={() => commit({ period })}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            ) : (
+              <MonthNavigator period={period} onChange={p => commit({ period: p })} yearMode={wholeYear} />
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -552,6 +585,11 @@ export default function Transactions() {
             >
               {wholeYear ? 'Por mês' : 'Ano todo'}
             </Button>
+            <MonthRangePicker
+              start={period}
+              end={endPeriod}
+              onApply={(start, end) => commit(isSamePeriod(start, end) ? { period: start, wholeYear: false } : { period: start, endPeriod: end, wholeYear: false })}
+            />
 
             <Select
               value={categoryFilter}
@@ -597,6 +635,7 @@ export default function Transactions() {
                 </SelectContent>
               </Select>
             )}
+            {isMobile && <MobileSortSelect sort={sort} onSort={s => commit({ sort: s })} />}
             <Select value={typeFilter} onValueChange={v => commit({ filters: { ...filters, type: v as TransactionTypeFilter } })}>
               <SelectTrigger className="h-8 w-[120px] text-[13px]"><SelectValue placeholder="Tipo" /></SelectTrigger>
               <SelectContent>
@@ -627,7 +666,7 @@ export default function Transactions() {
 
         <StatRow>
           {monthView === 'invoice' && summaryResponse?.invoiceTotal !== undefined ? (
-            <Stat label="Total da fatura" value={formatCurrency(summaryResponse.invoiceTotal)} loading={loading} />
+            <Stat label={endPeriod ? "Total das faturas" : "Total da fatura"} value={formatCurrency(summaryResponse.invoiceTotal)} loading={loading} />
           ) : (
             <Stat
               label="Saldo do período"
@@ -643,7 +682,7 @@ export default function Transactions() {
         {/* Temporário: o banco nem sempre manda todas as linhas da fatura (ex.: parcelas de compras antigas). */}
         {monthView === 'invoice' && summaryResponse?.invoiceDifference !== undefined && summaryResponse.invoiceBankTotal !== undefined && (
           <p role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px] text-foreground">
-            O banco informa <strong>{formatCurrency(summaryResponse.invoiceBankTotal)}</strong> para esta fatura, mas as transações listadas somam{' '}
+            O banco informa <strong>{formatCurrency(summaryResponse.invoiceBankTotal)}</strong> para {endPeriod ? 'estas faturas' : 'esta fatura'}, mas as transações listadas somam{' '}
             <strong>{formatCurrency(summaryResponse.invoiceTotal ?? 0)}</strong>.{' '}
             {summaryResponse.invoiceDifference > 0
               ? `${formatCurrency(summaryResponse.invoiceDifference)} da fatura não estão nas transações (o banco não enviou essas linhas, como parcelas de compras antigas).`
@@ -741,9 +780,12 @@ export default function Transactions() {
                           />
                         )}
                       </th>
-                      {['Data', 'Descrição', 'Categoria', 'Conta', 'Valor', ''].map(h => (
-                        <th key={h || 'acoes'} className={`text-xs font-medium text-muted-foreground px-4 py-3 ${h === 'Valor' ? 'text-right' : 'text-left'}`}>{h}</th>
-                      ))}
+                      <SortableHeader label="Data" field="date" sort={sort} onSort={s => commit({ sort: s })} />
+                      <SortableHeader label="Descrição" field="description" sort={sort} onSort={s => commit({ sort: s })} />
+                      <SortableHeader label="Categoria" field="category" sort={sort} onSort={s => commit({ sort: s })} />
+                      <SortableHeader label="Conta" field="account" sort={sort} onSort={s => commit({ sort: s })} />
+                      <SortableHeader label="Valor" field="amount" sort={sort} onSort={s => commit({ sort: s })} align="right" />
+                      <th className="px-4 py-3" />
                     </tr>
                   </thead>
                   <tbody>

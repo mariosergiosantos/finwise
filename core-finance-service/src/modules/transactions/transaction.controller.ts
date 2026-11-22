@@ -108,11 +108,11 @@ export class TransactionController {
   /** Quais linhas de um arquivo a pessoa ja tem lancadas (por conta, dia, valor, tipo e descricao). */
   static async importDuplicates(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-    const { accountId, items } = importDuplicatesSchema.parse(request.body);
+    const { accountId, billingDate, items } = importDuplicatesSchema.parse(request.body);
 
     if (accountId) await assertAccountsOwnedBy(userId, [accountId]);
 
-    return reply.send({ duplicates: await findImportDuplicates(userId, accountId ?? null, items) });
+    return reply.send({ duplicates: await findImportDuplicates(userId, accountId ?? null, items, billingDate) });
   }
 
   static async bulk(request: FastifyRequest, reply: FastifyReply) {

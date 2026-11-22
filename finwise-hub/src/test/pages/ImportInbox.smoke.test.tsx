@@ -785,8 +785,11 @@ describe("ImportInbox page — revisão editável e duplicatas", () => {
       renderImportInbox();
 
       await waitFor(() => expect(checkDuplicates).toHaveBeenCalled());
+      // O mês da fatura (o padrão é o atual) segue junto: o servidor compara parcela pela data em que ela é gravada.
+      const now = new Date();
       expect(checkDuplicates.mock.calls[0][0]).toEqual({
         accountId: null,
+        billingDate: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`,
         items: [
           { description: "Padaria Central", amount: 12.5, type: "expense", transactionDate: "2026-11-03" },
           { description: "Mercado Bom", amount: 80, type: "expense", transactionDate: "2026-11-04" },

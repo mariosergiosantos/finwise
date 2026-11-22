@@ -26,6 +26,12 @@ describe('importDuplicatesSchema', () => {
     expect(() => importDuplicatesSchema.parse({ accountId: 'x', items: [] })).toThrow();
   });
 
+  it('aceita a data de cobranca da fatura, opcional e no formato AAAA-MM-DD', () => {
+    expect(importDuplicatesSchema.parse({ items: [line()], billingDate: '2025-05-01' }).billingDate).toBe('2025-05-01');
+    expect(importDuplicatesSchema.parse({ items: [line()] }).billingDate).toBeUndefined();
+    expect(() => importDuplicatesSchema.parse({ items: [line()], billingDate: '01/05/2025' })).toThrow();
+  });
+
   it('limita o tamanho do lote', () => {
     expect(() => importDuplicatesSchema.parse({ items: Array.from({ length: 2001 }, () => line()) })).toThrow();
   });

@@ -25,7 +25,7 @@ Upload e parsing precisam ser seguros e resistentes a arquivo malformado.
 - Salvar a revisão no hub é UMA chamada: `POST /transactions/bulk` com `importedFile` (metadados do arquivo) cria o
   registro e as transações no mesmo `$transaction` e devolve `importedFileId`; lote recusado (cota, validação) ou
   falha não deixa registro no histórico. `importedFileId` de um arquivo já criado continua aceito (hub antigo).
-- Data de cada lançamento importado = data da compra ou da parcela (ver `finance-domain-rules`).
+- Data de cada lançamento importado = data da compra; parcela 2 em diante de fatura (descrição "03/09", mês da fatura escolhido na importação) vai para o dia 24 do mês anterior ao vencimento, como o Open Finance e a conciliação (`transactions/installment-import.ts`, aplicado no `/transactions/bulk` e na checagem `/transactions/duplicates`; histórico: `npm run backfill:installments`, dry-run por padrão).
 - Conciliação de fatura (`src/modules/reconciliation/`) compara o arquivo do banco (xlsx/csv) com a
   fatura e usa o mesmo gate `invoice_parsing`.
 - Nunca registre em log o conteúdo do arquivo.

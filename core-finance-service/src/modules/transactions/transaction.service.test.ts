@@ -732,6 +732,47 @@ describe('TransactionService.bulk', () => {
     expect(result).toEqual({ count: 1 });
   });
 
+  describe('parcelas de fatura importada', () => {
+    const invoiceLine = { ...tx, description: 'ALIANCA AMERICA ID03/09', transactionDate: '2025-01-02', billingDate: '2025-05-01' };
+
+    it('grava a parcela no mes da fatura e guarda numero e total', async () => {
+      getFeatureLimit.mockResolvedValue(null);
+      (prisma.transaction.createManyAndReturn as jest.Mock).mockResolvedValue([{ id: 't-1' }, { id: 't-2' }]);
+
+      await service.bulk('user-1', [invoiceLine, { ...tx, description: 'MERCADO', transactionDate: '2025-04-10', billingDate: '2025-05-01' }] as any);
+
+      const rows = (prisma.transaction.createManyAndReturn as jest.Mock).mock.calls[0][0].data;
+      expect(rows[0]).toMatchObject({
+        transactionDate: new Date('2025-04-24'),
+        billingDate: new Date('2025-05-01'),
+        installmentNumber: 3,
+        installmentsTotal: 9,
+      });
+      expect(rows[1]).toMatchObject({ transactionDate: new Date('2025-04-10'), installmentNumber: null, installmentsTotal: null });
+    });
+
+    it('sem data de cobranca a linha segue como veio (nao e fatura)', async () => {
+      getFeatureLimit.mockResolvedValue(null);
+      (prisma.transaction.createManyAndReturn as jest.Mock).mockResolvedValue([{ id: 't-1' }]);
+
+      await service.bulk('user-1', [{ ...invoiceLine, billingDate: undefined }] as any);
+
+      const rows = (prisma.transaction.createManyAndReturn as jest.Mock).mock.calls[0][0].data;
+      expect(rows[0]).toMatchObject({ transactionDate: new Date('2025-01-02'), installmentNumber: null });
+    });
+
+    it('a cota do plano conta pelo mes em que a parcela fica (abril), nao pelo da compra (janeiro)', async () => {
+      getFeatureLimit.mockResolvedValue(5);
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+      (prisma.transaction.createManyAndReturn as jest.Mock).mockResolvedValue([{ id: 't-1' }]);
+
+      await service.bulk('user-1', [invoiceLine] as any);
+
+      const months = (prisma.transaction.count as jest.Mock).mock.calls.map((c) => c[0].where.transactionDate.gte.toISOString());
+      expect(months).toEqual(['2025-04-01T00:00:00.000Z']);
+    });
+  });
+
   describe('importedFileId de outro usuario (IMP-08)', () => {
     beforeEach(() => {
       getFeatureLimit.mockResolvedValue(null);

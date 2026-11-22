@@ -3,3 +3,6 @@ build
 coverage
 .env
 *.log
+
+# Arquivos de desfazer dos backfills (scripts/backfill-*.ts)
+backfill-*.json

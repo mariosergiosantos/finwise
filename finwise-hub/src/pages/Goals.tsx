@@ -152,7 +152,8 @@ export default function Goals() {
       description: goal.description ?? "",
       type: goal.type,
       targetAmount: String(goal.targetAmount).replace(".", ","),
-      targetDate: goal.targetDate ?? "",
+      // A API devolve o DateTime completo ("2026-12-31T00:00:00.000Z"); o campo de data trabalha com AAAA-MM-DD.
+      targetDate: goal.targetDate?.slice(0, 10) ?? "",
       accountId: goal.accountId ?? "",
       categoryId: goal.categoryId ?? "",
       sharedWithFamily: goal.sharedWithFamily ?? false,

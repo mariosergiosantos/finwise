@@ -1,0 +1,28 @@
+# Hub para acesso remoto via Tailscale (HTTPS), em paralelo ao hub local.
+#
+# A URL da API e fixada no build (VITE_API_URL), entao o acesso de fora de casa precisa de uma
+# imagem propria apontando para o nome da tailnet. O hub local (docker-compose.yml, :8080 ->
+# localhost:9000) continua intocado.
+#
+# Quem sobe e o scripts/start-stack.sh, que detecta o dominio da tailnet e exporta:
+#   REMOTE_API_URL   ex.: https://pc-escritorio.tail7b8905.ts.net:8443  (gateway via tailscale serve)
+#   REMOTE_SITE_URL  ex.: https://pc-escritorio.tail7b8905.ts.net
+# O `tailscale serve` publica 443 -> 127.0.0.1:8082 (este container) e 8443 -> 127.0.0.1:9000.
+name: finwise-hub-remoto
+
+services:
+  finwise-hub-remoto:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${REMOTE_API_URL:?defina REMOTE_API_URL (o start-stack.sh faz isso)}
+    container_name: finwise-hub-remoto
+    ports:
+      - '8082:8080'
+    environment:
+      # Mesma razao do compose local: a API e cross-origin, entao a CSP precisa liberar a origem.
+      CSP_EXTRA_CONNECT_SRC: ${REMOTE_API_URL}
+      SITE_URL: ${REMOTE_SITE_URL:-http://localhost:8082}
+      SEO_INDEXABLE: 'false'
+    restart: unless-stopped

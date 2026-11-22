@@ -139,6 +139,49 @@ clean_stale_dnat() {
   [ "$removed" -eq 0 ] || echo "  $removed regra(s) DNAT antiga(s) removida(s)."
 }
 
+# Acesso de fora de casa via Tailscale (HTTPS), em paralelo ao acesso local.
+# Detecta o dominio da tailnet (so existe com "Enable HTTPS" ligado no painel do Tailscale) e
+# exporta o que os composes usam: CORS_ORIGIN passa a aceitar tambem a origem remota, e
+# REMOTE_API_URL/REMOTE_SITE_URL alimentam o hub remoto. Sem Tailscale, sem HTTPS ou com
+# REMOTE_ACCESS=off, nao faz nada e a stack sobe so local, como antes.
+TS_BIN=""
+REMOTE_HOST=""
+detect_remote_access() {
+  [ "${REMOTE_ACCESS:-auto}" != "off" ] || return 0
+  TS_BIN="$(command -v tailscale 2>/dev/null || command -v tailscale.exe 2>/dev/null || true)"
+  if [ -z "$TS_BIN" ] && [ -x "/c/Program Files/Tailscale/tailscale.exe" ]; then
+    TS_BIN="/c/Program Files/Tailscale/tailscale.exe"
+  fi
+  [ -n "$TS_BIN" ] || return 0
+
+  REMOTE_HOST="$("$TS_BIN" status --json 2>/dev/null | node -e '
+    let s = "";
+    process.stdin.on("data", (d) => (s += d)).on("end", () => {
+      try { process.stdout.write((JSON.parse(s).CertDomains || [])[0] || ""); } catch {}
+    });' 2>/dev/null | tr -d '\r' || true)"
+  if [ -z "$REMOTE_HOST" ]; then
+    echo "aviso: Tailscale sem HTTPS habilitado (ou desconectado); subindo so o acesso local" >&2
+    return 0
+  fi
+
+  export REMOTE_API_URL="https://${REMOTE_HOST}:8443"
+  export REMOTE_SITE_URL="https://${REMOTE_HOST}"
+  export CORS_ORIGIN="${CORS_ORIGIN:-http://localhost:8080},https://${REMOTE_HOST}"
+  echo "Acesso remoto: https://${REMOTE_HOST} (API em ${REMOTE_API_URL})"
+}
+
+# Publica o hub remoto (443) e o gateway da API (8443) na tailnet. Idempotente.
+publish_remote_access() {
+  [ -n "$REMOTE_HOST" ] || return 0
+  echo "== Subindo finwise-hub-remoto =="
+  podman compose -f finwise-hub/docker-compose.remote.yml up -d $BUILD
+  echo "== Publicando na tailnet (tailscale serve) =="
+  "$TS_BIN" serve --bg --https=443 http://127.0.0.1:8082 >/dev/null \
+    || echo "aviso: falha ao publicar o hub remoto (443)" >&2
+  "$TS_BIN" serve --bg --https=8443 http://127.0.0.1:9000 >/dev/null \
+    || echo "aviso: falha ao publicar a API (8443)" >&2
+}
+
 wait_healthy() {
   local container="$1"
   local timeout="${2:-120}"
@@ -157,6 +200,16 @@ wait_healthy() {
 }
 
 if [ -n "$DOWN" ]; then
+  # Hub remoto e publicacao na tailnet (no-op quando nunca foram criados).
+  if [ -f finwise-hub/docker-compose.remote.yml ]; then
+    echo "== Derrubando acesso remoto =="
+    REMOTE_API_URL=down podman compose -f finwise-hub/docker-compose.remote.yml down || true
+    detect_remote_access
+    if [ -n "$REMOTE_HOST" ]; then
+      "$TS_BIN" serve --https=443 off >/dev/null 2>&1 || true
+      "$TS_BIN" serve --https=8443 off >/dev/null 2>&1 || true
+    fi
+  fi
   echo "== Derrubando aplicacoes =="
   for (( idx=${#SERVICES[@]}-1; idx>=0; idx-- )); do
     svc="${SERVICES[$idx]}"
@@ -171,6 +224,7 @@ fi
 
 export_internal_keys
 export_lmstudio_base_url
+detect_remote_access
 
 echo "== Subindo infra ($INFRA) =="
 podman compose -f "$INFRA" up -d $BUILD
@@ -186,8 +240,11 @@ done
 echo "== Limpando regras DNAT antigas (se houver) =="
 clean_stale_dnat
 
+publish_remote_access
+
 echo
 echo "Stack no ar:"
 echo "  Gateway API : http://localhost:9000"
 echo "  Frontend    : http://localhost:8080"
+[ -z "$REMOTE_HOST" ] || echo "  Remoto      : https://${REMOTE_HOST}  (so dispositivos da sua tailnet)"
 echo "  Health checks por servico em docs/stack-runtime.md"

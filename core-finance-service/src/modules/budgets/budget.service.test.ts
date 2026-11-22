@@ -232,6 +232,44 @@ describe('BudgetService', () => {
         expect(result).toMatchObject({ id: 'b4' });
       });
     });
+
+    describe('versões em mês futuro (BIL-05)', () => {
+      // Relógio fixo em 14/11/2026 (beforeEach). A, B e C valem a partir de dezembro.
+      const december = ['c-a', 'c-b', 'c-c'].map((categoryId) =>
+        version({ id: `d-${categoryId}`, month: 12, categoryId, category: { id: categoryId, name: categoryId } }),
+      );
+
+      it('criar em novembro confere também dezembro, onde já há 3 vigentes', async () => {
+        findMany.mockResolvedValue(december);
+        getFeatureLimit.mockResolvedValue(3);
+
+        const result = await service.upsert('user-1', { categoryId: 'c-d', monthlyLimit: 100, month: 11, year: 2026 });
+
+        expect(result).toEqual({ limitReached: true, current: 3, limit: 3, featureKey: 'budgets_active' });
+        expect(upsert).not.toHaveBeenCalled();
+        // Sem teto de mês na consulta: precisa enxergar as versões futuras.
+        expect(findMany.mock.calls[0][0].where).toEqual({ userId: 'user-1' });
+      });
+
+      it('criar em mês passado também alcança as versões futuras', async () => {
+        findMany.mockResolvedValue(december);
+        getFeatureLimit.mockResolvedValue(3);
+
+        const result = await service.upsert('user-1', { categoryId: 'c-d', monthlyLimit: 100, month: 8, year: 2026 });
+
+        expect(result).toMatchObject({ limitReached: true, current: 3 });
+      });
+
+      it('com folga no futuro, grava', async () => {
+        findMany.mockResolvedValue(december);
+        getFeatureLimit.mockResolvedValue(4);
+        upsert.mockResolvedValue(version({ id: 'b5', month: 11 }));
+
+        const result = await service.upsert('user-1', { categoryId: 'c-d', monthlyLimit: 100, month: 11, year: 2026 });
+
+        expect(result).toMatchObject({ id: 'b5' });
+      });
+    });
   });
 
   describe('delete', () => {

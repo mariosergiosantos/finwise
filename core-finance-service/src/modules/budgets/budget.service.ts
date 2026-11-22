@@ -40,11 +40,6 @@ function monthIndex(month: number, year: number): number {
   return year * 12 + month;
 }
 
-function fromMonthIndex(index: number): { month: number; year: number } {
-  const year = Math.floor((index - 1) / 12);
-  return { month: index - year * 12, year };
-}
-
 export class BudgetService {
   /**
    * Orcamentos vigentes no mes (padrao: o atual): um por categoria, ja resolvido. O cliente nao
@@ -78,16 +73,21 @@ export class BudgetService {
     const budgetMonth = data.month ?? current.month;
     const budgetYear = data.year ?? current.year;
 
-    // Todas as versoes ate o ultimo mes que a nova pode alcancar (o pedido ou, se for passado, o
-    // atual), da mais nova para a mais antiga: e o que `pickEffectiveBudgets` espera.
+    // Todas as versoes do usuario, futuras inclusive, da mais nova para a mais antiga (o que
+    // `pickEffectiveBudgets` espera). A nova versao alcanca ate o mais tardio entre o mes pedido, o
+    // atual e a versao mais nova que ele ja tem: um orcamento criado para um mes futuro tambem
+    // ocupa o limite naquele mes.
     const targetIndex = monthIndex(budgetMonth, budgetYear);
-    const lastIndex = Math.max(targetIndex, monthIndex(current.month, current.year));
-    const last = fromMonthIndex(lastIndex);
     const rows = await prisma.budget.findMany({
-      where: { userId, ...versionsUpTo(last.month, last.year) },
+      where: { userId },
       orderBy: [{ year: 'desc' }, { month: 'desc' }],
       include: { category: { select: { id: true, name: true } } },
     });
+    const lastIndex = Math.max(
+      targetIndex,
+      monthIndex(current.month, current.year),
+      ...rows.map((row) => monthIndex(row.month, row.year)),
+    );
     const effectiveAt = (index: number) =>
       pickEffectiveBudgets(rows.filter((row) => monthIndex(row.month, row.year) <= index), selfScope(userId));
 
@@ -129,9 +129,10 @@ export class BudgetService {
   }
 
   /**
-   * A categoria nova passa a valer do mes pedido em diante, ate a proxima versao dela (ou ate hoje).
-   * O limite `budgets_active` vale em cada um desses meses: antes so o mes pedido era contado, entao
-   * criar em meses passados (vazios) burlava o limite do plano (BIL-05).
+   * A categoria nova passa a valer do mes pedido em diante, ate a proxima versao dela (ou ate o mais
+   * tardio entre hoje e a versao mais nova do usuario). O limite `budgets_active` vale em cada um
+   * desses meses: antes so o mes pedido era contado, entao criar em meses passados (vazios) ou antes
+   * de versoes futuras burlava o limite do plano (BIL-05).
    */
   private async budgetsLimitReached(
     userId: string,

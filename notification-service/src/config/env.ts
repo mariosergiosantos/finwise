@@ -38,6 +38,9 @@ const envSchema = z.object({
   ),
   NOTIFICATION_WORKERS_ENABLED: booleanFromEnv.default(true),
   NOTIFICATION_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
+  // Atraso entre tentativas de entrega: base * 2^(tentativa-1), limitado pelo teto (IA-02).
+  NOTIFICATION_RETRY_BASE_DELAY_MS: z.coerce.number().int().min(0).default(30_000),
+  NOTIFICATION_RETRY_MAX_DELAY_MS: z.coerce.number().int().min(0).default(900_000),
   TWILIO_API_BASE_URL: z.url().default('https://api.twilio.com'),
   TWILIO_ACCOUNT_SID: z.string().default(''),
   TWILIO_AUTH_TOKEN: z.string().default(''),

@@ -71,6 +71,9 @@ export const goalsBodySchema = z.object({
 
 export const accountsBodySchema = z.object({ ...identity });
 
+/** Validacao previa do escopo pelo ai-service, antes de gastar IA (so `userId` e `scope`). */
+export const scopeBodySchema = z.object({ ...identity });
+
 export const creditCardsBodySchema = z.object({
   ...identity,
   account: z.string().trim().min(1).max(60).optional(),

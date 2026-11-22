@@ -8,6 +8,7 @@ import {
   ChatTimeoutError,
   ChatUnavailableError,
   ConversationNotFoundError,
+  wasAiConsumed,
 } from './chat.errors';
 import { ChatService, chatService, type ChatTurnInput } from './chat.service';
 
@@ -349,14 +350,97 @@ describe('falhas', () => {
     expect(seen).toHaveLength(1);
   });
 
-  it('escopo recusado pelo serviço de dados aborta a pergunta (403), sem recomeçar nem gravar', async () => {
+  it('escopo recusado no meio do turno (depois da IA) aborta a pergunta (403), sem recomeçar nem gravar, e conta como consumo de IA', async () => {
     const seen = script(callsTurn([{ id: 'c1', name: 'get_accounts' }]), final('nunca'));
-    finance.post.mockRejectedValue(new ToolHttpError(403, 'Este usuário não faz parte do seu grupo familiar.'));
+    finance.post.mockImplementation(async (path: string) => {
+      if (path === '/internal/ai-tools/scope') return { mode: 'member' };
+      throw new ToolHttpError(403, 'Este usuário não faz parte do seu grupo familiar.');
+    });
 
-    await expect(make().runTurn(input({ scope: '11111111-1111-4111-8111-111111111111' }))).rejects.toThrow(ChatScopeForbiddenError);
+    const error = await make().runTurn(input({ scope: MEMBER })).catch((e: unknown) => e);
 
+    expect(error).toBeInstanceOf(ChatScopeForbiddenError);
+    expect(wasAiConsumed(error)).toBe(true);
     expect(seen).toHaveLength(1);
     expect(repo.addMessage).not.toHaveBeenCalled();
+  });
+});
+
+const MEMBER = '11111111-1111-4111-8111-111111111111';
+
+describe('escopo validado antes de qualquer custo de IA (IA-01)', () => {
+  it('membro fora do grupo familiar: 403 sem chamar a IA e sem marcar consumo (a cota pode voltar)', async () => {
+    script(final('nunca'));
+    finance.post.mockRejectedValue(new ToolHttpError(403, 'Este usuário não faz parte do seu grupo familiar.'));
+
+    const error = await make().runTurn(input({ scope: MEMBER })).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ChatScopeForbiddenError);
+    expect(wasAiConsumed(error)).toBe(false);
+    expect(ai.chat).not.toHaveBeenCalled();
+    expect(ai.generate).not.toHaveBeenCalled();
+    expect(finance.post).toHaveBeenCalledWith('/internal/ai-tools/scope', { userId: 'u1', scope: MEMBER });
+  });
+
+  it('membro do grupo: valida uma vez e segue para a IA; self não consulta o serviço de dados', async () => {
+    script(final('ok'));
+    finance.post.mockResolvedValue({ mode: 'member' });
+
+    await make().runTurn(input({ scope: MEMBER }));
+    expect(finance.post).toHaveBeenCalledTimes(1);
+
+    finance.post.mockClear();
+    script(final('ok'));
+    await make().runTurn(input({ scope: 'self' }));
+    expect(finance.post).not.toHaveBeenCalled();
+  });
+
+  it('serviço de dados fora do ar na validação: 503 sem chamar a IA', async () => {
+    script(final('nunca'));
+    finance.post.mockRejectedValue(new ToolHttpError(503, 'Não foi possível validar o grupo familiar.'));
+
+    const error = await make().runTurn(input({ scope: 'family' })).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ChatUnavailableError);
+    expect(wasAiConsumed(error)).toBe(false);
+    expect(ai.chat).not.toHaveBeenCalled();
+  });
+
+  it('conversa inexistente e provedor caindo antes de qualquer resposta: nenhum consumo marcado', async () => {
+    repo.findConversation.mockResolvedValue(null);
+    const notFound = await make().runTurn(input({ conversationId: 'c' })).catch((e: unknown) => e);
+    expect(wasAiConsumed(notFound)).toBe(false);
+
+    repo.findConversation.mockResolvedValue({ id: 'conv-1' });
+    script(new Error('caiu'));
+    const down = await make().runTurn(input()).catch((e: unknown) => e);
+    expect(down).toBeInstanceOf(ChatUnavailableError);
+    expect(wasAiConsumed(down)).toBe(false);
+  });
+
+  it('falha depois de a IA responder (provedor cai no 2º passo, banco ao gravar) marca consumo', async () => {
+    script(callsTurn([{ id: 'c1', name: 'get_accounts' }]), new Error('caiu'), new Error('caiu de novo'));
+    const unavailable = await make().runTurn(input()).catch((e: unknown) => e);
+    expect(unavailable).toBeInstanceOf(ChatUnavailableError);
+    expect(wasAiConsumed(unavailable)).toBe(true);
+
+    script(final('resposta'));
+    repo.addMessage.mockRejectedValue(new Error('db caiu'));
+    const dbFailure = await make().runTurn(input()).catch((e: unknown) => e);
+    expect((dbFailure as Error).message).toBe('db caiu');
+    expect(wasAiConsumed(dbFailure)).toBe(true);
+  });
+
+  it('modo sem tool calling: redação que falha não marca; redação que respondeu e falhou ao gravar marca', async () => {
+    ai.chat.mockRejectedValue(new NoChatProviderError());
+    ai.generate.mockRejectedValue(new Error('caiu'));
+    const failed = await make().runTurn(input()).catch((e: unknown) => e);
+    expect(wasAiConsumed(failed)).toBe(false);
+
+    ai.generate.mockResolvedValue({ text: 'ok', provider: 'gemini' });
+    repo.addMessage.mockRejectedValue(new Error('db caiu'));
+    const saved = await make().runTurn(input()).catch((e: unknown) => e);
+    expect(wasAiConsumed(saved)).toBe(true);
   });
 });
 

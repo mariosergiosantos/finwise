@@ -14,6 +14,7 @@ import {
   investmentsBodySchema,
   overviewBodySchema,
   recurringBodySchema,
+  scopeBodySchema,
   searchTransactionsBodySchema,
 } from './ai-tools.schema';
 import { portfolioAiToolsService } from './ai-tools.portfolio.service';
@@ -30,6 +31,12 @@ const AI_TOOLS_CALLERS = ['ai-service'];
 export async function aiToolsRoutes(app: FastifyInstance) {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
   const preHandler = [verifyServiceToken, requireInternalIssuer(AI_TOOLS_CALLERS)];
+
+  // Valida o escopo sem consultar dados: o chat o chama ANTES de qualquer custo de IA (403 se o membro nao e do grupo).
+  typedApp.post('/scope', { schema: { body: scopeBodySchema }, preHandler }, async (request, reply) => {
+    const scope = await resolveDataScope(request.body.userId, request.body.scope);
+    return reply.send({ mode: scope.mode });
+  });
 
   typedApp.post('/overview', { schema: { body: overviewBodySchema }, preHandler }, async (request, reply) => {
     const scope = await resolveDataScope(request.body.userId, request.body.scope);

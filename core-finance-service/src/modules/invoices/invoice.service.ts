@@ -30,7 +30,14 @@ export type InvoiceParseOutcome =
   | InvoiceParseResult
   | { parseError: true; message: string }
   | { noTransactions: true }
+  | { tooManyRows: true; found: number; max: number }
   | { accountNotFound: true };
+
+/**
+ * Teto de linhas por arquivo (IMP-07): cada linha pode ir a categorizacao por IA, entao um arquivo
+ * sem teto vira custo sem limite. Um extrato de varios meses de cartao tem poucas centenas de linhas.
+ */
+export const MAX_INVOICE_ROWS = 1000;
 
 export class InvoiceService {
   private readonly parserService = new InvoiceParserService();
@@ -70,6 +77,10 @@ export class InvoiceService {
 
     if (extractedTransactions.length === 0) {
       return { noTransactions: true };
+    }
+
+    if (extractedTransactions.length > MAX_INVOICE_ROWS) {
+      return { tooManyRows: true, found: extractedTransactions.length, max: MAX_INVOICE_ROWS };
     }
 
     const categoriesToUse = await this.categoryService.findAllForCategorization(userId);

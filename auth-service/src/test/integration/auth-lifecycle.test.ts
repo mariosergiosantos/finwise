@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
-import crypto from 'crypto';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
 import { registerUser, uniqueEmail } from './helpers/auth';
 import { findNotificationRequests } from './helpers/notification-stream';
@@ -190,14 +189,13 @@ describe('Jornada: politica de senha no cadastro (achado 12)', () => {
   });
 });
 
-/** Faz o refresh token parecer emitido ha `msAgo` (o servico deriva a emissao do expiresAt). */
-async function ageRefreshToken(token: string, msAgo: number): Promise<void> {
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  const stored = await prisma.refreshToken.findUniqueOrThrow({ where: { tokenHash } });
-  await prisma.refreshToken.update({
-    where: { id: stored.id },
-    data: { expiresAt: new Date(stored.expiresAt.getTime() - msAgo) },
-  });
+/** Espera a janela de corrida do refresh (REFRESH_GRACE_SECONDS = 3 s, TTL no Redis) passar. */
+const waitGraceWindow = () => new Promise((resolve) => setTimeout(resolve, 3_500));
+
+function refreshCookie(res: { headers: Record<string, unknown> }): string {
+  const header = res.headers['set-cookie'] as string | string[];
+  const str = Array.isArray(header) ? header[0] : header;
+  return str.match(/refresh_token=([^;]+)/)?.[1] ?? '';
 }
 
 describe('Jornada: rotação de refresh token e logout', () => {
@@ -219,9 +217,9 @@ describe('Jornada: rotação de refresh token e logout', () => {
     const newRefreshToken = newRefreshMatch?.[1] ?? '';
     expect(newRefreshToken).not.toBe(user.refreshTokenCookie);
 
-    // AUTH-05: fora da janela de corrida entre abas (10 s), reapresentar o token
-    // antigo e reuso. Envelhece o sucessor em vez de esperar.
-    await ageRefreshToken(newRefreshToken, 60_000);
+    // AUTH-05: fora da janela de corrida entre abas (3 s), reapresentar o token
+    // antigo e reuso.
+    await waitGraceWindow();
 
     const reuseOld = await app.inject({
       method: 'POST',
@@ -239,7 +237,7 @@ describe('Jornada: rotação de refresh token e logout', () => {
     expect(successorAfterReuse.statusCode).toBe(401);
   });
 
-  it('aceita o mesmo refresh duas vezes quase ao mesmo tempo (duas abas)', async () => {
+  it('3 refresh com o mesmo cookie na janela devolvem o mesmo sucessor, e o replay depois dela derruba tudo', async () => {
     const user = await registerUser(app);
     const call = () => app.inject({
       method: 'POST',
@@ -248,9 +246,24 @@ describe('Jornada: rotação de refresh token e logout', () => {
     });
 
     const [first, second] = await Promise.all([call(), call()]);
+    const third = await call();
 
-    expect(first.statusCode).toBe(200);
-    expect(second.statusCode).toBe(200);
+    for (const res of [first, second, third]) expect(res.statusCode).toBe(200);
+    const cookies = [first, second, third].map(refreshCookie);
+    expect(cookies[0]).not.toBe('');
+    expect(new Set(cookies).size).toBe(1);
+    expect(await prisma.refreshToken.count({ where: { userId: user.userId, revoked: false } })).toBe(1);
+
+    // O sucessor entregue na janela segue na cadeia de deteccao de reuso.
+    await waitGraceWindow();
+    expect((await call()).statusCode).toBe(401);
+    expect(await prisma.refreshToken.count({ where: { userId: user.userId, revoked: false } })).toBe(0);
+    const successor = await app.inject({
+      method: 'POST',
+      url: '/auth/refresh',
+      headers: { Cookie: `refresh_token=${cookies[0]}` },
+    });
+    expect(successor.statusCode).toBe(401);
   });
 
   it('logout revoga o refresh token e apaga o cookie', async () => {

@@ -11,6 +11,12 @@ jest.mock('../../lib/notification-service.client', () => ({
   notificationServiceClient: { sendTransactionalEmail: jest.fn().mockResolvedValue(undefined) },
 }));
 
+jest.mock('../../lib/refresh-grace', () => ({
+  reserveRefreshGrace: jest.fn().mockResolvedValue('reserved'),
+  readRefreshGrace: jest.fn().mockResolvedValue(null),
+  releaseRefreshGrace: jest.fn(),
+}));
+
 jest.mock('bcrypt', () => ({ hash: jest.fn(), compare: jest.fn() }));
 jest.mock('./current-plan', () => ({ getCurrentPlanInfo: jest.fn() }));
 jest.mock('../../lib/notify-user', () => ({

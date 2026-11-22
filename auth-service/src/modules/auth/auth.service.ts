@@ -19,6 +19,7 @@ import {
   storeVerifyCode,
 } from '../../lib/email-verification-code';
 import { createServiceLogger } from '../../lib/logger-instance';
+import { readRefreshGrace, releaseRefreshGrace, reserveRefreshGrace } from '../../lib/refresh-grace';
 import { toOnboardingState, type OnboardingState } from '../onboarding/onboarding.service';
 import { getCurrentPlanInfo, type CurrentPlanInfo } from './current-plan';
 import type { PlanType } from './plan.types';
@@ -64,15 +65,17 @@ const log = createServiceLogger('AuthService');
 
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /**
- * AUTH-05: janela em que reapresentar um refresh ja rotacionado e tratado como
- * corrida legitima (duas abas renovando juntas com o mesmo cookie) e nao como
- * reuso. Fora dela, ou se o sucessor ja foi revogado, e reuso.
+ * Quem perde a corrida espera o claim do vencedor por ate ~500 ms antes de
+ * desistir (a janela em si fica no Redis, ver src/lib/refresh-grace.ts).
  */
-const REFRESH_REUSE_GRACE_MS = 10_000;
+const ROTATION_WAIT_ATTEMPTS = 10;
+const ROTATION_WAIT_MS = 50;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type StoredRefreshToken = {
   id: string;
   userId: string;
+  tokenHash: string;
   revoked: boolean;
   replacedById: string | null;
   expiresAt: Date;
@@ -231,11 +234,10 @@ export class AuthService {
   }
 
   /**
-   * Rotaciona o refresh token (AUTH-05). O sucessor e criado antes e a revogacao
-   * do atual e condicional (`revoked: false`), entao so uma requisicao vence a
-   * corrida. Quem perde, ou quem apresenta um token ja rotacionado, passa por
-   * `resolveRevokedToken`: corrida entre abas recebe um token; reuso derruba
-   * todas as sessoes do usuario.
+   * Rotaciona o refresh token (AUTH-05). Quem vence reserva a janela no Redis
+   * com o sucessor (NX) e faz o claim condicional (`revoked: false`). Quem
+   * reapresenta o mesmo cookie dentro da janela recebe o MESMO sucessor, sem
+   * criar outro token (`resolveRevokedToken`). Sem a janela, e reuso.
    */
   async refreshTokens(refreshToken: string): Promise<RefreshResult> {
     const tokenHash = this.hashToken(refreshToken);
@@ -246,7 +248,7 @@ export class AuthService {
     }
 
     if (stored.revoked) {
-      return this.resolveRevokedToken(stored);
+      return this.resolveRevokedToken(stored, tokenHash);
     }
 
     const user = await prisma.user.findUnique({ where: { id: stored.userId } });
@@ -256,6 +258,13 @@ export class AuthService {
     }
 
     const next = this.buildRefreshToken(user.id);
+    const reservation = await reserveRefreshGrace(tokenHash, next.token);
+    if (reservation === 'taken') {
+      // Outra requisicao com o mesmo cookie esta rotacionando: espera o sucessor dela.
+      return this.resolveRevokedToken(stored, tokenHash);
+    }
+
+    // 'unavailable' (Redis fora) segue sem janela: quem chegar depois cai como reuso.
     const candidate = await prisma.refreshToken.create({ data: next.data });
     const claimed = await prisma.refreshToken.updateMany({
       where: { id: stored.id, revoked: false },
@@ -266,39 +275,42 @@ export class AuthService {
       return { userId: user.id, email: user.email, newRefreshToken: next.token };
     }
 
-    // Outra requisicao revogou este token entre a leitura e o claim.
-    const current = await prisma.refreshToken.findUnique({ where: { id: stored.id } });
-    if (current && (await this.isConcurrentRotation(current))) {
-      return { userId: user.id, email: user.email, newRefreshToken: next.token };
-    }
-
+    // Revogado entre a leitura e o claim (logout, troca de senha): nada de token solto.
     await prisma.refreshToken.deleteMany({ where: { id: candidate.id } });
+    if (reservation === 'reserved') await releaseRefreshGrace(tokenHash);
+    const current = await prisma.refreshToken.findUnique({ where: { id: stored.id } });
     return this.rejectRevokedToken(current ?? stored);
   }
 
-  private async resolveRevokedToken(stored: StoredRefreshToken): Promise<RefreshResult> {
-    if (!(await this.isConcurrentRotation(stored))) {
-      return this.rejectRevokedToken(stored);
+  /**
+   * Token ja revogado (ou em rotacao por outra requisicao). Dentro da janela,
+   * devolve o sucessor reservado, desde que ele seja o gravado em
+   * `replacedById` e siga valido. Assim o token devolvido continua na cadeia:
+   * o replay depois da janela revoga tudo, inclusive ele.
+   */
+  private async resolveRevokedToken(stored: StoredRefreshToken, tokenHash: string): Promise<RefreshResult> {
+    const successorToken = await readRefreshGrace(tokenHash);
+    let current: StoredRefreshToken | null = stored;
+
+    if (successorToken) {
+      const successorHash = this.hashToken(successorToken);
+      for (let attempt = 0; attempt < ROTATION_WAIT_ATTEMPTS; attempt += 1) {
+        current = await prisma.refreshToken.findUnique({ where: { id: stored.id } });
+        if (!current || current.revoked) break;
+        await sleep(ROTATION_WAIT_MS); // o vencedor ainda nao fez o claim
+      }
+
+      if (current?.revoked && current.replacedById) {
+        const successor = await prisma.refreshToken.findUnique({ where: { id: current.replacedById } });
+        if (successor && !successor.revoked && successor.tokenHash === successorHash) {
+          const user = await prisma.user.findUnique({ where: { id: stored.userId } });
+          if (!user || user.deletedAt) return { userNotFound: true };
+          return { userId: user.id, email: user.email, newRefreshToken: successorToken };
+        }
+      }
     }
 
-    const user = await prisma.user.findUnique({ where: { id: stored.userId } });
-    if (!user || user.deletedAt) {
-      return { userNotFound: true };
-    }
-
-    const newRefreshToken = await this.createRefreshToken(user.id);
-    return { userId: user.id, email: user.email, newRefreshToken };
-  }
-
-  /** Rotacionado ha pouco e o sucessor segue valido: e a outra aba, nao reuso. */
-  private async isConcurrentRotation(token: StoredRefreshToken): Promise<boolean> {
-    if (!token.replacedById) return false;
-
-    const successor = await prisma.refreshToken.findUnique({ where: { id: token.replacedById } });
-    if (!successor || successor.revoked) return false;
-
-    const successorIssuedAt = successor.expiresAt.getTime() - REFRESH_TOKEN_TTL_MS;
-    return Date.now() - successorIssuedAt <= REFRESH_REUSE_GRACE_MS;
+    return this.rejectRevokedToken(current ?? stored);
   }
 
   /**

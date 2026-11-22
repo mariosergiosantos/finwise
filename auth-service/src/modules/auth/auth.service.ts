@@ -67,14 +67,15 @@ export class AuthService {
     return crypto.createHash('sha256').update(token).digest('hex');
   }
 
-  private async createRefreshToken(userId: string): Promise<string> {
+  private buildRefreshToken(userId: string) {
     const token = crypto.randomBytes(40).toString('hex');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    return { token, data: { userId, tokenHash: this.hashToken(token), expiresAt } };
+  }
 
-    await prisma.refreshToken.create({
-      data: { userId, tokenHash: this.hashToken(token), expiresAt },
-    });
-
+  private async createRefreshToken(userId: string): Promise<string> {
+    const { token, data } = this.buildRefreshToken(userId);
+    await prisma.refreshToken.create({ data });
     return token;
   }
 
@@ -274,7 +275,7 @@ export class AuthService {
     userId: string,
     currentPassword: string,
     newPassword: string,
-  ): Promise<{ ok: true } | { notFound: true } | { wrongPassword: true }> {
+  ): Promise<{ ok: true; refreshToken: string } | { notFound: true } | { wrongPassword: true }> {
     const user = await prisma.user.findUnique({ where: { id: userId } });
 
     if (!user || user.deletedAt) {
@@ -289,14 +290,19 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
-    await prisma.user.update({
-      where: { id: userId },
-      data: { password: hashedPassword },
-    });
+    // AUTH-01: trocar a senha encerra as sessoes dos outros dispositivos. Quem
+    // trocou continua logado com um refresh novo (o controller grava no cookie),
+    // criado na mesma transacao da revogacao.
+    const next = this.buildRefreshToken(user.id);
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: userId }, data: { password: hashedPassword } }),
+      prisma.refreshToken.updateMany({ where: { userId: user.id, revoked: false }, data: { revoked: true } }),
+      prisma.refreshToken.create({ data: next.data }),
+    ]);
 
     await this.notifyPasswordChanged(user.id, user.email);
 
-    return { ok: true };
+    return { ok: true, refreshToken: next.token };
   }
 
   /**

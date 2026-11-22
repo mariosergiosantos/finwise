@@ -3,6 +3,7 @@ jest.mock('../../lib/prisma', () => ({
     user: { findUnique: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
     profile: { upsert: jest.fn() },
     refreshToken: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+    $transaction: jest.fn(),
   },
 }));
 
@@ -152,7 +153,8 @@ describe('changePassword', () => {
     (bcrypt.compare as jest.Mock).mockResolvedValue(true);
     (bcrypt.hash as jest.Mock).mockResolvedValue('newhash');
     (prisma.user.update as jest.Mock).mockResolvedValue({});
-    expect(await service.changePassword('u1', 'old', 'new')).toEqual({ ok: true });
+    (prisma.$transaction as jest.Mock).mockResolvedValue([]);
+    expect(await service.changePassword('u1', 'old', 'new')).toEqual({ ok: true, refreshToken: expect.any(String) });
     expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { password: 'newhash' } });
   });
 });

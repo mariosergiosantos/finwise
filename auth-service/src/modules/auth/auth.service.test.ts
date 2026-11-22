@@ -319,12 +319,47 @@ describe('AuthService', () => {
       });
       (bcrypt.compare as jest.Mock).mockResolvedValue(true);
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-new');
-      (prisma.user.update as jest.Mock).mockResolvedValue({});
+      (prisma.user.update as jest.Mock).mockReturnValue('update-op');
+      (prisma.refreshToken.updateMany as jest.Mock).mockReturnValue('revoke-op');
+      (prisma.refreshToken.create as jest.Mock).mockReturnValue('create-op');
+      (prisma.$transaction as jest.Mock).mockResolvedValue([]);
 
-      await expect(service.changePassword('user-123', 'old', 'new')).resolves.toEqual({ ok: true });
+      const result = await service.changePassword('user-123', 'old', 'new');
+
+      expect(result).toEqual({ ok: true, refreshToken: expect.any(String) });
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'user-123' },
         data: { password: 'hashed-new' },
+      });
+    });
+
+    // AUTH-01: as outras sessoes (outros dispositivos) caem; a de quem trocou
+    // segue com um refresh novo, criado na mesma transacao.
+    it('revokes every refresh token and issues a new one in the same transaction', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'user-123', email: 'user@test.com', password: 'hashed-old', deletedAt: null,
+      });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-new');
+      (prisma.user.update as jest.Mock).mockReturnValue('update-op');
+      (prisma.refreshToken.updateMany as jest.Mock).mockReturnValue('revoke-op');
+      (prisma.refreshToken.create as jest.Mock).mockReturnValue('create-op');
+      (prisma.$transaction as jest.Mock).mockResolvedValue([]);
+
+      const result = await service.changePassword('user-123', 'old', 'new');
+
+      expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'user-123', revoked: false },
+        data: { revoked: true },
+      });
+      expect(prisma.$transaction).toHaveBeenCalledWith(['update-op', 'revoke-op', 'create-op']);
+      const refreshToken = (result as { refreshToken: string }).refreshToken;
+      expect(prisma.refreshToken.create).toHaveBeenCalledWith({
+        data: {
+          userId: 'user-123',
+          tokenHash: crypto.createHash('sha256').update(refreshToken).digest('hex'),
+          expiresAt: expect.any(Date),
+        },
       });
     });
 
@@ -338,6 +373,7 @@ describe('AuthService', () => {
       (prisma.profile.findUnique as jest.Mock).mockResolvedValue({ displayName: 'Maria' });
       (bcrypt.compare as jest.Mock).mockResolvedValue(true);
       (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-new');
+      (prisma.$transaction as jest.Mock).mockResolvedValue([]);
 
       await service.changePassword('user-123', 'old', 'new');
 

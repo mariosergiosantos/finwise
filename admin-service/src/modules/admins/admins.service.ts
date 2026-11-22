@@ -7,6 +7,11 @@ import { CreateAdminInput, UpdateAdminInput, ResetPasswordInput } from './admins
 
 const BCRYPT_ROUNDS = 12;
 
+/** Chave do pg_advisory_xact_lock que serializa remocoes de SUPERADMIN ativo. */
+const SUPERADMIN_CHANGE_LOCK_KEY = 4_001_001;
+
+type AdminTransaction = Pick<typeof adminPrisma, 'adminUser'>;
+
 export class AdminsService {
   async listAdmins() {
     return adminPrisma.adminUser.findMany({
@@ -67,18 +72,25 @@ export class AdminsService {
       }
     }
 
-    if (current.role === 'SUPERADMIN' && current.isActive && (deactivating || roleChanging)) {
-      await this.assertNotLastActiveSuperAdmin();
-    }
-
-    const updated = await adminPrisma.adminUser.update({
+    const changes = {
       where: { id },
       data: {
         ...(data.role !== undefined && { role: data.role }),
         ...(data.isActive !== undefined && { isActive: data.isActive }),
       },
       select: { id: true, email: true, role: true, isActive: true, lastLoginAt: true, createdAt: true },
-    });
+    };
+    const removesSuperAdmin = current.role === 'SUPERADMIN' && current.isActive && (deactivating || roleChanging);
+
+    const updated = removesSuperAdmin
+      ? await adminPrisma.$transaction(async (tx) => {
+        // Lock fixo antes do count: dois rebaixamentos simultaneos nao podem
+        // contar 2 SUPERADMINs cada um e zerar o total (write skew).
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SUPERADMIN_CHANGE_LOCK_KEY})`;
+        await this.assertNotLastActiveSuperAdmin(tx);
+        return tx.adminUser.update(changes);
+      })
+      : await adminPrisma.adminUser.update(changes);
 
     // ADM-02: o verifyAdminJWT confia no role do token; sem revogar, o token
     // antigo seguia valendo (com o role antigo) por ate 8h.
@@ -118,8 +130,8 @@ export class AdminsService {
     });
   }
 
-  private async assertNotLastActiveSuperAdmin(): Promise<void> {
-    const activeSuperAdmins = await adminPrisma.adminUser.count({ where: { role: 'SUPERADMIN', isActive: true } });
+  private async assertNotLastActiveSuperAdmin(tx: AdminTransaction): Promise<void> {
+    const activeSuperAdmins = await tx.adminUser.count({ where: { role: 'SUPERADMIN', isActive: true } });
     if (activeSuperAdmins <= 1) {
       throw Object.assign(
         new Error('Não é possível desativar ou rebaixar o último SUPERADMIN ativo'),

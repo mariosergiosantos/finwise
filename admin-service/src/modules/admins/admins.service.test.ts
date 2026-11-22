@@ -1,5 +1,5 @@
-jest.mock('../../lib/admin-prisma', () => ({
-  adminPrisma: {
+jest.mock('../../lib/admin-prisma', () => {
+  const adminPrisma: Record<string, unknown> = {
     adminUser: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
@@ -7,8 +7,12 @@ jest.mock('../../lib/admin-prisma', () => ({
       update: jest.fn(),
       count: jest.fn(),
     },
-  },
-}));
+    $executeRaw: jest.fn().mockResolvedValue(0),
+  };
+  // A transacao interativa recebe o proprio mock como cliente da transacao.
+  adminPrisma.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(adminPrisma));
+  return { adminPrisma };
+});
 
 jest.mock('../../lib/admin-session-revocation', () => ({
   revokeAllAdminSessions: jest.fn().mockResolvedValue(undefined),
@@ -149,6 +153,49 @@ describe('AdminsService.updateAdmin', () => {
     await expect(
       service.updateAdmin('uuid-1', { isActive: false }, 'other-actor'),
     ).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  // Revisao de seguranca: count + update fora de transacao deixava dois
+  // rebaixamentos simultaneos zerarem os SUPERADMINs. O advisory lock fixo,
+  // tomado na transacao antes do count, serializa essas mudancas.
+  it('conta e atualiza na mesma transacao, depois do advisory lock', async () => {
+    (prisma.adminUser.findUnique as jest.Mock).mockResolvedValue(adminBase);
+    (prisma.adminUser.count as jest.Mock).mockResolvedValue(2);
+    (prisma.adminUser.update as jest.Mock).mockResolvedValue({ ...adminBase, role: 'SUPPORT' });
+
+    await service.updateAdmin('uuid-1', { role: 'SUPPORT' }, 'other-actor');
+
+    const lock = (prisma.$executeRaw as jest.Mock);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(lock).toHaveBeenCalledTimes(1);
+    expect((lock.mock.calls[0][0] as TemplateStringsArray).join('?')).toContain('pg_advisory_xact_lock');
+    const order = (fn: unknown) => (fn as jest.Mock).mock.invocationCallOrder[0];
+    expect(order(lock)).toBeLessThan(order(prisma.adminUser.count));
+    expect(order(prisma.adminUser.count)).toBeLessThan(order(prisma.adminUser.update));
+  });
+
+  it('com o lock, o segundo rebaixamento simultaneo ve 1 SUPERADMIN e recebe 409', async () => {
+    (prisma.adminUser.findUnique as jest.Mock).mockResolvedValue(adminBase);
+    (prisma.adminUser.count as jest.Mock).mockResolvedValueOnce(2).mockResolvedValueOnce(1);
+    (prisma.adminUser.update as jest.Mock).mockResolvedValue({ ...adminBase, role: 'SUPPORT' });
+
+    const results = await Promise.allSettled([
+      service.updateAdmin('uuid-1', { role: 'SUPPORT' }, 'actor-a'),
+      service.updateAdmin('uuid-2', { role: 'SUPPORT' }, 'actor-b'),
+    ]);
+
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({ reason: { statusCode: 409 } });
+    expect(prisma.adminUser.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('mexer num SUPPORT nao toma o lock nem abre transacao', async () => {
+    const support = { ...adminBase, role: 'SUPPORT' };
+    (prisma.adminUser.findUnique as jest.Mock).mockResolvedValue(support);
+    (prisma.adminUser.update as jest.Mock).mockResolvedValue({ ...support, isActive: false });
+    await service.updateAdmin('uuid-1', { isActive: false }, 'other-actor');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
   });
 
   it('permite desativar um SUPERADMIN quando ha outro ativo', async () => {

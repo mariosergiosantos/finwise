@@ -262,6 +262,7 @@ export default function Dashboard() {
       label="Cartões de crédito"
       icon={CreditCard}
       value={formatCurrency(creditCardDebt)}
+      tone="negative"
       hint={`Faturas em aberto ${formatCurrency(openBillsTotal)}`}
       loading={loading}
     />
@@ -289,6 +290,7 @@ export default function Dashboard() {
                 size="hero"
                 label="Saldo em Conta"
                 value={formatCurrency(cashOnHand)}
+                tone={cashOnHand < 0 ? "negative" : "default"}
                 hint={cashHint}
                 loading={loading}
               />
@@ -311,7 +313,7 @@ export default function Dashboard() {
                 label="Patrimônio líquido"
                 value={formatCurrency(netWorth)}
                 hint={hasCreditCards ? "Saldo + Invest - Dívidas - Cartões" : "Saldo + Invest - Dívidas"}
-                tone={netWorth < 0 ? "negative" : "default"}
+                tone={netWorth > 0 ? "positive" : netWorth < 0 ? "negative" : "default"}
                 loading={loading}
               />
               <StatRow className="border-t pt-5">
@@ -319,6 +321,7 @@ export default function Dashboard() {
                   label="Em conta"
                   icon={Landmark}
                   value={formatCurrency(cashOnHand)}
+                  tone={cashOnHand < 0 ? "negative" : "default"}
                   hint={cashHint}
                   loading={loading}
                 />
@@ -326,6 +329,7 @@ export default function Dashboard() {
                   label="Investimentos"
                   icon={TrendingUp}
                   value={formatCurrency(investedAmount)}
+                  tone="positive"
                   hint={investmentsSummary?.returnPercentage ? `${investmentsSummary.returnPercentage.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% de rendimento` : "Total alocado"}
                   loading={loading}
                 />
@@ -333,6 +337,7 @@ export default function Dashboard() {
                   label="Dívidas"
                   icon={Building2}
                   value={formatCurrency(debtAmount)}
+                  tone="negative"
                   hint={financingsSummary?.totalMonthlyPayment ? `${formatCurrency(financingsSummary.totalMonthlyPayment)}/mês` : "Saldo devedor"}
                   loading={loading}
                 />
@@ -372,19 +377,21 @@ export default function Dashboard() {
                   <Stat
                     label="Resultado do mês"
                     value={formatCurrency(balance)}
-                    tone={balance < 0 ? "negative" : "default"}
+                    tone={balance > 0 ? "positive" : balance < 0 ? "negative" : "default"}
                     hint={compare(balance, dashData?.previous?.balance)}
                     loading={loading}
                   />
                   <Stat
                     label="Entradas"
                     value={formatCurrency(monthIncome)}
+                    tone="positive"
                     hint={compare(monthIncome, dashData?.previous?.income)}
                     loading={loading}
                   />
                   <Stat
                     label="Saídas"
                     value={formatCurrency(monthExpenses)}
+                    tone="negative"
                     hint={compare(monthExpenses, dashData?.previous?.expenses)}
                     loading={loading}
                   />
@@ -497,7 +504,7 @@ export default function Dashboard() {
                             {formatDate(tx.transactionDate)}{tx.category ? ` · ${tx.category}` : ""}
                           </p>
                         </div>
-                        <span className={cn("num shrink-0 text-sm font-medium", tx.type === "income" ? "text-positive" : "text-foreground")}>
+                        <span className={cn("num shrink-0 text-sm font-medium", tx.type === "income" ? "text-positive" : "text-negative")}>
                           {tx.type === "income" ? "+" : "−"}{formatCurrency(tx.amount)}
                         </span>
                       </li>

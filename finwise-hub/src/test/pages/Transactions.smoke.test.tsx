@@ -952,3 +952,53 @@ describe("Transactions page — falha ao carregar", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/não foi possível carregar as transações/i);
   });
 });
+
+describe("Transactions page — cores dos valores", () => {
+  const summaryOf = (totalIncome: number, totalExpenses: number) =>
+    q({ totalIncome, totalExpenses, balance: totalIncome - totalExpenses, categoryBreakdown: [] });
+  const valueOf = (label: string) => screen.getByText(label).nextElementSibling as HTMLElement;
+
+  it("saldo positivo fica verde; recebido sempre verde e gasto sempre vermelho", () => {
+    vi.mocked(useTransactionsSummary).mockReturnValue(summaryOf(1000, 300));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(valueOf("Saldo do período").className).toContain("text-positive");
+    expect(valueOf("Total Recebido").className).toContain("text-positive");
+    expect(valueOf("Total Gasto").className).toContain("text-negative");
+  });
+
+  it("saldo negativo fica vermelho", () => {
+    vi.mocked(useTransactionsSummary).mockReturnValue(summaryOf(100, 400));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(valueOf("Saldo do período").className).toContain("text-negative");
+  });
+
+  it("saldo zero fica na cor padrão, e recebido/gasto mantêm verde/vermelho mesmo zerados", () => {
+    vi.mocked(useTransactionsSummary).mockReturnValue(summaryOf(0, 0));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    const balance = valueOf("Saldo do período");
+    expect(balance.className).toContain("text-foreground");
+    expect(balance.className).not.toContain("text-positive");
+    expect(balance.className).not.toContain("text-negative");
+    expect(valueOf("Total Recebido").className).toContain("text-positive");
+    expect(valueOf("Total Gasto").className).toContain("text-negative");
+  });
+
+  it("valor negativo (despesa) na lista fica vermelho e receita fica verde", () => {
+    vi.mocked(useTransactions).mockReturnValue(
+      q({
+        data: [
+          { id: "e1", description: "Mercado", amount: 50, type: "expense", category: "Alimentação", transactionDate: "2026-11-10", status: "confirmed" },
+          { id: "i1", description: "Salário", amount: 900, type: "income", category: "Renda", transactionDate: "2026-11-11", status: "confirmed" },
+        ],
+        meta: { page: 1, limit: 20, total: 2 },
+      }),
+    );
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(screen.getByText(/^−/).className).toContain("text-negative");
+    expect(screen.getByText(/^\+/).className).toContain("text-positive");
+  });
+});

@@ -42,7 +42,7 @@ export function TransactionCard({ tx, onOpen, onConfirm, onDelete }: Transaction
             <p className="truncate text-sm font-medium text-foreground">{tx.description}</p>
             <p className="num text-xs text-muted-foreground">{formatDate(tx.date)}</p>
           </div>
-          <span className={`num shrink-0 text-sm font-medium ${tx.type === "income" && !tx.isTransfer ? "text-positive" : "text-foreground"}`}>
+          <span className={`num shrink-0 text-sm font-medium ${tx.isTransfer ? "text-foreground" : tx.type === "income" ? "text-positive" : "text-negative"}`}>
             {tx.type === "income" ? "+" : "−"}{formatCurrency(tx.amount)}
           </span>
         </div>

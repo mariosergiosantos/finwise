@@ -53,7 +53,7 @@ function RuleRow({ rule }: { rule: RecurringRule }) {
         )}
       </div>
 
-      <span className={`num shrink-0 text-sm font-medium ${rule.type === "income" ? "text-positive" : "text-foreground"}`}>
+      <span className={`num shrink-0 text-sm font-medium ${rule.type === "income" ? "text-positive" : "text-negative"}`}>
         {rule.type === "income" ? "+" : "−"}
         {formatCurrency(rule.amount)}
       </span>

@@ -40,7 +40,7 @@ function bucketStatusText(bucket: IncomeBucket, formatCurrency: FormatCurrency) 
       : { text: `Faltam ${formatCurrency(gap)}`, tone: 'text-negative' };
   }
   return bucket.status === 'ok'
-    ? { text: `Sobram ${formatCurrency(gap)}`, tone: 'text-muted-foreground' }
+    ? { text: `Sobram ${formatCurrency(gap)}`, tone: 'text-positive' }
     : { text: `${formatCurrency(gap)} acima do plano`, tone: 'text-negative' };
 }
 
@@ -172,6 +172,7 @@ function ChangesBlock({ overview, isLoading, formatCurrency }: { overview?: Anal
           size="hero"
           label="Total de gastos no mês"
           value={formatCurrency(overview?.totalSpent ?? 0)}
+          tone="negative"
           hint={hint}
           loading={isLoading}
         />

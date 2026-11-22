@@ -1147,3 +1147,87 @@ describe('Jornada: exportar transacoes em CSV', () => {
     expect((await app.inject({ method: 'GET', url: '/transactions/export?month=13', headers: authHeader(user.token) })).statusCode).toBe(400);
   });
 });
+
+describe('Jornada: validacao de lancamentos e categorias (TX-03, TX-05, TX-08, IMP-08)', () => {
+  const post = (token: string, payload: Record<string, unknown>) =>
+    app.inject({ method: 'POST', url: '/transactions', headers: authHeader(token), payload });
+
+  it('subcategoria de outra raiz ou categoria inexistente devolve 400 em vez de gravar sem categoria (TX-03)', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+
+    const otherRoot = await post(user.token, txPayload(cats.parentId, { subCategoryId: cats.outrosSubId }));
+    const unknown = await post(user.token, txPayload('00000000-0000-4000-8000-000000000001'));
+
+    expect(otherRoot.statusCode).toBe(400);
+    expect(unknown.statusCode).toBe(400);
+    expect(await prisma.transaction.count({ where: { userId: user.userId } })).toBe(0);
+  });
+
+  it('editar so a descricao de uma linha importada mantem o billingDate da fatura (TX-05)', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const account = await prisma.account.create({
+      data: { userId: user.userId, name: 'Cartao', type: 'credit_card', source: 'manual' },
+    });
+    const row = await prisma.transaction.create({
+      data: {
+        userId: user.userId, description: 'Compra', amount: 10, type: 'expense', categoryId: cats.parentId,
+        accountId: account.id, transactionDate: new Date('2026-10-20'), billingDate: new Date('2026-11-01'), status: 'confirmed',
+      },
+    });
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/transactions/${row.id}`,
+      headers: authHeader(user.token),
+      payload: { description: 'Compra corrigida', transactionDate: '2026-10-20', accountId: account.id },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const after = await prisma.transaction.findUnique({ where: { id: row.id } });
+    expect(after?.billingDate.toISOString().slice(0, 10)).toBe('2026-11-01');
+  });
+
+  it('descricao so com espacos ou gigante da 400, e % na busca nao casa com tudo (TX-08)', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    expect((await post(user.token, txPayload(cats.parentId, { description: '   ' }))).statusCode).toBe(400);
+    expect((await post(user.token, txPayload(cats.parentId, { description: 'x'.repeat(20000) }))).statusCode).toBe(400);
+    expect((await post(user.token, txPayload(cats.parentId, { description: 'Mercado' }))).statusCode).toBe(201);
+
+    const res = await app.inject({ method: 'GET', url: '/transactions?search=%25', headers: authHeader(user.token) });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toHaveLength(0);
+  });
+
+  it('bulk com importedFileId de outro usuario devolve 400 (IMP-08)', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const other = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const foreignFile = await prisma.importedFile.create({
+      data: { userId: other.userId, fileName: 'alheio.pdf', totalAmount: 0, transactionsCount: 0, status: 'completed' },
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/transactions/bulk',
+      headers: authHeader(user.token),
+      payload: {
+        importedFileId: foreignFile.id,
+        transactions: [{
+          description: 'Importada', amount: 20, type: 'expense', categoryId: cats.parentId,
+          subCategoryId: cats.subId, transactionDate: '2026-05-10',
+        }],
+      },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(await prisma.transaction.count({ where: { userId: user.userId } })).toBe(0);
+  });
+});

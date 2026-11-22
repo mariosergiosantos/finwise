@@ -105,14 +105,15 @@ describe('refreshTokens', () => {
 
   it('userNotFound quando usuário ausente ou deletado', async () => {
     (prisma.refreshToken.findUnique as jest.Mock).mockResolvedValue({ id: 'rt1', userId: 'u1', revoked: false, expiresAt: new Date(Date.now() + 10000) });
-    (prisma.refreshToken.update as jest.Mock).mockResolvedValue({});
+    (prisma.refreshToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
     (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
     expect(await service.refreshTokens('rt')).toEqual({ userNotFound: true });
   });
 
   it('sucesso revoga antigo e gera novo token', async () => {
     (prisma.refreshToken.findUnique as jest.Mock).mockResolvedValue({ id: 'rt1', userId: 'u1', revoked: false, expiresAt: new Date(Date.now() + 10000) });
-    (prisma.refreshToken.update as jest.Mock).mockResolvedValue({});
+    (prisma.refreshToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+    (prisma.refreshToken.create as jest.Mock).mockResolvedValue({ id: 'rt2' });
     (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'u1', email: 'a@x.com', deletedAt: null });
     const result = await service.refreshTokens('rt');
     expect(result).toMatchObject({ userId: 'u1', email: 'a@x.com' });

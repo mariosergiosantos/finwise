@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
+import crypto from 'crypto';
 import { startIntegrationRuntime, resetIntegrationDatabase, stopIntegrationRuntime } from './helpers/runtime';
 import { registerUser, uniqueEmail } from './helpers/auth';
 import { findNotificationRequests } from './helpers/notification-stream';
@@ -189,6 +190,16 @@ describe('Jornada: politica de senha no cadastro (achado 12)', () => {
   });
 });
 
+/** Faz o refresh token parecer emitido ha `msAgo` (o servico deriva a emissao do expiresAt). */
+async function ageRefreshToken(token: string, msAgo: number): Promise<void> {
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const stored = await prisma.refreshToken.findUniqueOrThrow({ where: { tokenHash } });
+  await prisma.refreshToken.update({
+    where: { id: stored.id },
+    data: { expiresAt: new Date(stored.expiresAt.getTime() - msAgo) },
+  });
+}
+
 describe('Jornada: rotação de refresh token e logout', () => {
   it('renova tokens e invalida o refresh token antigo', async () => {
     const user = await registerUser(app);
@@ -208,12 +219,38 @@ describe('Jornada: rotação de refresh token e logout', () => {
     const newRefreshToken = newRefreshMatch?.[1] ?? '';
     expect(newRefreshToken).not.toBe(user.refreshTokenCookie);
 
+    // AUTH-05: fora da janela de corrida entre abas (10 s), reapresentar o token
+    // antigo e reuso. Envelhece o sucessor em vez de esperar.
+    await ageRefreshToken(newRefreshToken, 60_000);
+
     const reuseOld = await app.inject({
       method: 'POST',
       url: '/auth/refresh',
       headers: { Cookie: `refresh_token=${user.refreshTokenCookie}` },
     });
     expect(reuseOld.statusCode).toBe(401);
+
+    // Deteccao de reuso: o sucessor legitimo tambem cai.
+    const successorAfterReuse = await app.inject({
+      method: 'POST',
+      url: '/auth/refresh',
+      headers: { Cookie: `refresh_token=${newRefreshToken}` },
+    });
+    expect(successorAfterReuse.statusCode).toBe(401);
+  });
+
+  it('aceita o mesmo refresh duas vezes quase ao mesmo tempo (duas abas)', async () => {
+    const user = await registerUser(app);
+    const call = () => app.inject({
+      method: 'POST',
+      url: '/auth/refresh',
+      headers: { Cookie: `refresh_token=${user.refreshTokenCookie}` },
+    });
+
+    const [first, second] = await Promise.all([call(), call()]);
+
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
   });
 
   it('logout revoga o refresh token e apaga o cookie', async () => {

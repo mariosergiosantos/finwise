@@ -62,6 +62,27 @@ export type ConfirmEmailVerificationResult =
 
 const log = createServiceLogger('AuthService');
 
+const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * AUTH-05: janela em que reapresentar um refresh ja rotacionado e tratado como
+ * corrida legitima (duas abas renovando juntas com o mesmo cookie) e nao como
+ * reuso. Fora dela, ou se o sucessor ja foi revogado, e reuso.
+ */
+const REFRESH_REUSE_GRACE_MS = 10_000;
+
+type StoredRefreshToken = {
+  id: string;
+  userId: string;
+  revoked: boolean;
+  replacedById: string | null;
+  expiresAt: Date;
+};
+
+type RefreshResult =
+  | { userId: string; email: string; newRefreshToken: string }
+  | { invalidToken: true }
+  | { userNotFound: true };
+
 export class AuthService {
   private hashToken(token: string): string {
     return crypto.createHash('sha256').update(token).digest('hex');
@@ -69,7 +90,7 @@ export class AuthService {
 
   private buildRefreshToken(userId: string) {
     const token = crypto.randomBytes(40).toString('hex');
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
     return { token, data: { userId, tokenHash: this.hashToken(token), expiresAt } };
   }
 
@@ -209,31 +230,91 @@ export class AuthService {
     return { userId: user.id, email: user.email, refreshToken };
   }
 
-  async refreshTokens(refreshToken: string): Promise<
-    | { userId: string; email: string; newRefreshToken: string }
-    | { invalidToken: true }
-    | { userNotFound: true }
-  > {
+  /**
+   * Rotaciona o refresh token (AUTH-05). O sucessor e criado antes e a revogacao
+   * do atual e condicional (`revoked: false`), entao so uma requisicao vence a
+   * corrida. Quem perde, ou quem apresenta um token ja rotacionado, passa por
+   * `resolveRevokedToken`: corrida entre abas recebe um token; reuso derruba
+   * todas as sessoes do usuario.
+   */
+  async refreshTokens(refreshToken: string): Promise<RefreshResult> {
     const tokenHash = this.hashToken(refreshToken);
     const stored = await prisma.refreshToken.findUnique({ where: { tokenHash } });
 
-    if (!stored || stored.revoked || stored.expiresAt < new Date()) {
+    if (!stored || stored.expiresAt < new Date()) {
       return { invalidToken: true };
     }
 
-    await prisma.refreshToken.update({
-      where: { id: stored.id },
-      data: { revoked: true },
-    });
+    if (stored.revoked) {
+      return this.resolveRevokedToken(stored);
+    }
 
     const user = await prisma.user.findUnique({ where: { id: stored.userId } });
+    if (!user || user.deletedAt) {
+      await prisma.refreshToken.updateMany({ where: { id: stored.id, revoked: false }, data: { revoked: true } });
+      return { userNotFound: true };
+    }
 
+    const next = this.buildRefreshToken(user.id);
+    const candidate = await prisma.refreshToken.create({ data: next.data });
+    const claimed = await prisma.refreshToken.updateMany({
+      where: { id: stored.id, revoked: false },
+      data: { revoked: true, replacedById: candidate.id },
+    });
+
+    if (claimed.count === 1) {
+      return { userId: user.id, email: user.email, newRefreshToken: next.token };
+    }
+
+    // Outra requisicao revogou este token entre a leitura e o claim.
+    const current = await prisma.refreshToken.findUnique({ where: { id: stored.id } });
+    if (current && (await this.isConcurrentRotation(current))) {
+      return { userId: user.id, email: user.email, newRefreshToken: next.token };
+    }
+
+    await prisma.refreshToken.deleteMany({ where: { id: candidate.id } });
+    return this.rejectRevokedToken(current ?? stored);
+  }
+
+  private async resolveRevokedToken(stored: StoredRefreshToken): Promise<RefreshResult> {
+    if (!(await this.isConcurrentRotation(stored))) {
+      return this.rejectRevokedToken(stored);
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: stored.userId } });
     if (!user || user.deletedAt) {
       return { userNotFound: true };
     }
 
     const newRefreshToken = await this.createRefreshToken(user.id);
     return { userId: user.id, email: user.email, newRefreshToken };
+  }
+
+  /** Rotacionado ha pouco e o sucessor segue valido: e a outra aba, nao reuso. */
+  private async isConcurrentRotation(token: StoredRefreshToken): Promise<boolean> {
+    if (!token.replacedById) return false;
+
+    const successor = await prisma.refreshToken.findUnique({ where: { id: token.replacedById } });
+    if (!successor || successor.revoked) return false;
+
+    const successorIssuedAt = successor.expiresAt.getTime() - REFRESH_TOKEN_TTL_MS;
+    return Date.now() - successorIssuedAt <= REFRESH_REUSE_GRACE_MS;
+  }
+
+  /**
+   * Token revogado por rotacao e reapresentado fora da janela: alguem guardou
+   * uma copia. Revoga todos os refresh tokens do usuario. Revogacao explicita
+   * (logout, troca de senha, exclusao) nao tem sucessor e so recebe 401.
+   */
+  private async rejectRevokedToken(token: StoredRefreshToken): Promise<RefreshResult> {
+    if (token.replacedById) {
+      await prisma.refreshToken.updateMany({
+        where: { userId: token.userId, revoked: false },
+        data: { revoked: true },
+      });
+      log.warn({ userId: token.userId }, 'Reuso de refresh token rotacionado: todas as sessoes foram encerradas');
+    }
+    return { invalidToken: true };
   }
 
   async revokeRefreshToken(refreshToken: string): Promise<void> {

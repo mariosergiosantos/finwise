@@ -94,7 +94,24 @@ export function setAccessToken(token: string | null): void {
 let isRefreshing = false;
 let refreshQueue: ((token: string | null) => void)[] = [];
 
-export async function tryRefresh(): Promise<string | null> {
+/**
+ * Refresh em andamento, dividido por todo mundo da aba (requisições, upload,
+ * bootstrap do useAuth, StrictMode). O auth-service rotaciona o refresh token
+ * com claim único (AUTH-05): dois POST /auth/refresh com o mesmo cookie são
+ * desperdício e, fora da janela curta de corrida, contam como reuso.
+ */
+let refreshInFlight: Promise<string | null> | null = null;
+
+export function tryRefresh(): Promise<string | null> {
+  if (!refreshInFlight) {
+    refreshInFlight = refreshAccessToken().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
+async function refreshAccessToken(): Promise<string | null> {
   try {
     const res = await fetch(`${API_URL}/auth/refresh`, {
       method: 'POST',

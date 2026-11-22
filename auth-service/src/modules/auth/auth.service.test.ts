@@ -5,7 +5,7 @@ jest.mock('../../lib/prisma', () => ({
   prisma: {
     user: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
     profile: { upsert: jest.fn(), findUnique: jest.fn() },
-    refreshToken: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+    refreshToken: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn(), deleteMany: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
@@ -244,30 +244,167 @@ describe('AuthService', () => {
     });
   });
 
+  // AUTH-05 (auditoria QA 2026-11-21): a rotacao era findUnique + update sem
+  // condicao, entao duas requisicoes com o mesmo refresh emitiam dois tokens, e
+  // um refresh ja rotacionado (roubado) so recebia 401, sem derrubar a familia.
   describe('refreshTokens', () => {
-    const storedToken = {
+    const TTL_MS = 7 * 24 * 60 * 60 * 1000;
+    const future = () => new Date(Date.now() + 3_600_000);
+    const storedToken = (over: Record<string, unknown> = {}) => ({
       id: 'rt-1',
       userId: 'user-123',
       tokenHash: 'hash',
       revoked: false,
-      expiresAt: new Date(Date.now() + 3_600_000),
-    };
+      replacedById: null,
+      expiresAt: future(),
+      ...over,
+    });
+    const successor = (issuedMsAgo: number, over: Record<string, unknown> = {}) => ({
+      id: 'rt-2',
+      userId: 'user-123',
+      revoked: false,
+      replacedById: null,
+      expiresAt: new Date(Date.now() - issuedMsAgo + TTL_MS),
+      ...over,
+    });
+    const tokenFind = prisma.refreshToken.findUnique as jest.Mock;
+    const claim = prisma.refreshToken.updateMany as jest.Mock;
 
-    it('rotates the refresh token when it is valid', async () => {
-      (prisma.refreshToken.findUnique as jest.Mock).mockResolvedValue(storedToken);
-      (prisma.refreshToken.update as jest.Mock).mockResolvedValue({});
+    beforeEach(() => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'user-123', email: 'u@e.com', deletedAt: null });
-      (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
+      (prisma.refreshToken.create as jest.Mock).mockResolvedValue({ id: 'candidate-id' });
+      (prisma.refreshToken.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
+    });
+
+    // mockResolvedValueOnce que sobrar nao pode vazar para os outros describes.
+    afterEach(() => {
+      tokenFind.mockReset();
+      claim.mockReset();
+      (prisma.refreshToken.create as jest.Mock).mockReset();
+    });
+
+    it('rotates with a conditional claim and links the successor', async () => {
+      tokenFind.mockResolvedValue(storedToken());
+      claim.mockResolvedValue({ count: 1 });
 
       const result = await service.refreshTokens('input-token');
 
-      expect(result).toEqual(
-        expect.objectContaining({
-          userId: 'user-123',
-          email: 'u@e.com',
-          newRefreshToken: expect.any(String),
-        }),
-      );
+      expect(result).toEqual({ userId: 'user-123', email: 'u@e.com', newRefreshToken: expect.any(String) });
+      expect(claim).toHaveBeenCalledWith({
+        where: { id: 'rt-1', revoked: false },
+        data: { revoked: true, replacedById: 'candidate-id' },
+      });
+      expect(prisma.refreshToken.update).not.toHaveBeenCalled();
+      expect(prisma.refreshToken.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('two near-simultaneous refreshes with the same cookie both succeed (other tab)', async () => {
+      tokenFind
+        .mockResolvedValueOnce(storedToken())
+        .mockResolvedValueOnce(storedToken({ revoked: true, replacedById: 'rt-2' }))
+        .mockResolvedValueOnce(successor(500));
+      claim.mockResolvedValueOnce({ count: 0 });
+
+      const result = await service.refreshTokens('input-token');
+
+      expect(result).toEqual(expect.objectContaining({ newRefreshToken: expect.any(String) }));
+      expect(prisma.refreshToken.deleteMany).not.toHaveBeenCalled();
+      expect(claim).toHaveBeenCalledTimes(1);
+    });
+
+    it('accepts an already rotated token inside the grace window', async () => {
+      tokenFind
+        .mockResolvedValueOnce(storedToken({ revoked: true, replacedById: 'rt-2' }))
+        .mockResolvedValueOnce(successor(2_000));
+
+      const result = await service.refreshTokens('input-token');
+
+      expect(result).toEqual(expect.objectContaining({ userId: 'user-123', newRefreshToken: expect.any(String) }));
+      expect(claim).not.toHaveBeenCalled();
+    });
+
+    it('reuse of a rotated token outside the grace window revokes every token of the user', async () => {
+      tokenFind
+        .mockResolvedValueOnce(storedToken({ revoked: true, replacedById: 'rt-2' }))
+        .mockResolvedValueOnce(successor(60_000));
+      claim.mockResolvedValue({ count: 3 });
+
+      await expect(service.refreshTokens('input-token')).resolves.toEqual({ invalidToken: true });
+
+      expect(claim).toHaveBeenCalledWith({ where: { userId: 'user-123', revoked: false }, data: { revoked: true } });
+      expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+    });
+
+    it('reuse when the successor was already revoked (logout, password change) also revokes everything', async () => {
+      tokenFind
+        .mockResolvedValueOnce(storedToken({ revoked: true, replacedById: 'rt-2' }))
+        .mockResolvedValueOnce(successor(1_000, { revoked: true }));
+      claim.mockResolvedValue({ count: 0 });
+
+      await expect(service.refreshTokens('input-token')).resolves.toEqual({ invalidToken: true });
+      expect(claim).toHaveBeenCalledWith({ where: { userId: 'user-123', revoked: false }, data: { revoked: true } });
+    });
+
+    it('a token revoked without rotation (logout, password change) only gets 401', async () => {
+      tokenFind.mockResolvedValueOnce(storedToken({ revoked: true, replacedById: null }));
+
+      await expect(service.refreshTokens('input-token')).resolves.toEqual({ invalidToken: true });
+      expect(claim).not.toHaveBeenCalled();
+      expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+    });
+
+    it('losing the claim to a reuse drops the candidate and revokes the family', async () => {
+      tokenFind
+        .mockResolvedValueOnce(storedToken())
+        .mockResolvedValueOnce(storedToken({ revoked: true, replacedById: 'rt-2' }))
+        .mockResolvedValueOnce(successor(60_000));
+      claim.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 2 });
+
+      await expect(service.refreshTokens('input-token')).resolves.toEqual({ invalidToken: true });
+
+      expect(prisma.refreshToken.deleteMany).toHaveBeenCalledWith({ where: { id: 'candidate-id' } });
+      expect(claim).toHaveBeenLastCalledWith({ where: { userId: 'user-123', revoked: false }, data: { revoked: true } });
+    });
+
+    it('losing the claim to a plain revocation drops the candidate and returns 401', async () => {
+      tokenFind
+        .mockResolvedValueOnce(storedToken())
+        .mockResolvedValueOnce(storedToken({ revoked: true, replacedById: null }));
+      claim.mockResolvedValueOnce({ count: 0 });
+
+      await expect(service.refreshTokens('input-token')).resolves.toEqual({ invalidToken: true });
+      expect(prisma.refreshToken.deleteMany).toHaveBeenCalledWith({ where: { id: 'candidate-id' } });
+      expect(claim).toHaveBeenCalledTimes(1);
+    });
+
+    it('treats a missing successor as reuse', async () => {
+      tokenFind
+        .mockResolvedValueOnce(storedToken({ revoked: true, replacedById: 'rt-2' }))
+        .mockResolvedValueOnce(null);
+      claim.mockResolvedValue({ count: 0 });
+
+      await expect(service.refreshTokens('input-token')).resolves.toEqual({ invalidToken: true });
+      expect(claim).toHaveBeenCalledWith({ where: { userId: 'user-123', revoked: false }, data: { revoked: true } });
+    });
+
+    it('revokes the token and returns userNotFound when the account was deleted', async () => {
+      tokenFind.mockResolvedValueOnce(storedToken());
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'user-123', email: 'u@e.com', deletedAt: new Date() });
+      claim.mockResolvedValue({ count: 1 });
+
+      await expect(service.refreshTokens('input-token')).resolves.toEqual({ userNotFound: true });
+      expect(claim).toHaveBeenCalledWith({ where: { id: 'rt-1', revoked: false }, data: { revoked: true } });
+      expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+    });
+
+    it('returns userNotFound in the grace path when the account was deleted', async () => {
+      tokenFind
+        .mockResolvedValueOnce(storedToken({ revoked: true, replacedById: 'rt-2' }))
+        .mockResolvedValueOnce(successor(1_000));
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.refreshTokens('input-token')).resolves.toEqual({ userNotFound: true });
+      expect(prisma.refreshToken.create).not.toHaveBeenCalled();
     });
   });
 

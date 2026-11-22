@@ -259,10 +259,22 @@ export class AccountService {
     userId: string,
     id: string,
     data: UpdateAccountInput,
-  ): Promise<MappedAccount | { notFound: true }> {
+  ): Promise<MappedAccount | { notFound: true } | { hasInvestments: true } | { investmentsUnavailable: true }> {
     await assertInstitutionOwnedBy(userId, data.institutionId);
 
     const existing = await prisma.account.findUnique({ where: { id, userId }, select: { source: true, type: true } });
+
+    // Conta `investment` com posicoes nao deixa de ser `investment`: o `delete` so confere as posicoes
+    // quando o tipo atual e esse, entao trocar o tipo contornava a trava e soltava as posicoes (WEA-02).
+    // Sem a contagem (consulta falhou), nao troca as cegas.
+    if (existing?.type === 'investment' && data.type !== undefined && data.type !== 'investment' && existing.source !== 'open_finance') {
+      try {
+        if ((await this.positions.countPositionsByAccount(userId, id)) > 0) return { hasInvestments: true };
+      } catch (error) {
+        console.warn(`[accounts] nao foi possivel contar os investimentos da conta ${id}:`, error);
+        return { investmentsUnavailable: true };
+      }
+    }
     // Conectada: tipo, instituicao, saldo, limite e datas da fatura vem do banco. Nome, cor e compartilhamento sao do usuario.
     const fromBank = existing?.source === 'open_finance'
       ? { type: undefined, institutionId: undefined, initialBalance: undefined, closingDay: undefined, dueDay: undefined, creditLimit: undefined }

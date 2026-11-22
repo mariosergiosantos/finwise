@@ -64,6 +64,18 @@ export class AccountController {
       return reply.status(404).send({ message: 'Conta nao encontrada.' });
     }
 
+    if ('hasInvestments' in result) {
+      return reply.status(409).send({
+        message: 'Esta conta tem investimentos atrelados. Mova ou exclua os investimentos antes de mudar o tipo dela.',
+      });
+    }
+
+    if ('investmentsUnavailable' in result) {
+      return reply.status(503).send({
+        message: 'Nao foi possivel verificar os investimentos desta conta agora. Tente novamente em instantes.',
+      });
+    }
+
     return reply.send(result);
   }
 

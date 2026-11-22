@@ -250,7 +250,7 @@ export default function Investments() {
         ownAccounts.find((account) => account.type === 'investment' && !!inv.institution_id && account.institutionId === inv.institution_id)?.id ??
         null,
       amount: String(inv.amount).replace('.', ','),
-      currentValue: inv.currentValue ? String(inv.currentValue).replace('.', ',') : '',
+      currentValue: inv.currentValue != null ? String(inv.currentValue).replace('.', ',') : '',
       startDate: inv.startDate ? new Date(inv.startDate).toISOString().split('T')[0] : '',
       endDate: inv.endDate ? new Date(inv.endDate).toISOString().split('T')[0] : '',
       rate: inv.rate ? String(inv.rate).replace('.', ',') : '',
@@ -450,7 +450,7 @@ export default function Investments() {
             ) : (
               <div className="divide-y">
                 {investments.map((inv) => {
-                  const returns = (inv.currentValue || inv.amount) - inv.amount;
+                  const returns = (inv.currentValue ?? inv.amount) - inv.amount;
                   const returnPct = inv.amount > 0 ? (returns / inv.amount) * 100 : 0;
                   const account = inv.account_id ? accountsById.get(inv.account_id) : undefined;
                   return (
@@ -521,7 +521,7 @@ export default function Investments() {
                           </div>
                           <div>
                             <p className="text-xs text-muted-foreground">Atual</p>
-                            <p className="num text-sm font-medium text-foreground">{formatCurrency(inv.currentValue || inv.amount)}</p>
+                            <p className="num text-sm font-medium text-foreground">{formatCurrency(inv.currentValue ?? inv.amount)}</p>
                           </div>
                           <div>
                             <p className="text-xs text-muted-foreground">Rendimento</p>

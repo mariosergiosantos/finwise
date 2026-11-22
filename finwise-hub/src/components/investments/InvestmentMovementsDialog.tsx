@@ -71,7 +71,7 @@ export function InvestmentMovementsDialog({ investment, readOnly = false, onClos
   const { toast } = useToast();
   const formatCurrency = useFormatCurrency();
 
-  const currentValue = investment.currentValue || investment.amount;
+  const currentValue = investment.currentValue ?? investment.amount;
   const [action, setAction] = useState<Action>("contribution");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayLocal());

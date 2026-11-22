@@ -449,3 +449,28 @@ describe('InvestmentService: vínculos com conta e instituição são do própri
     expect(prismaMock.institution.count).not.toHaveBeenCalled();
   });
 });
+
+describe('InvestmentService.update: data final (WEA-05)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prismaMock.investment.findFirst.mockResolvedValue({ id: 'inv-1', source: 'manual', amount: '1000', currentValue: '1000', startDate: new Date('2026-01-01'), status: 'active' });
+    prismaMock.investment.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  const sentEndDate = () => prismaMock.investment.updateMany.mock.calls[0][0].data.endDate;
+
+  it('end_date null limpa a data', async () => {
+    await service.update('inv-1', 'user-1', { end_date: null });
+    expect(sentEndDate()).toBeNull();
+  });
+
+  it('end_date omitido não mexe na data', async () => {
+    await service.update('inv-1', 'user-1', { name: 'Outro' });
+    expect(sentEndDate()).toBeUndefined();
+  });
+
+  it('end_date informado grava a data', async () => {
+    await service.update('inv-1', 'user-1', { end_date: '2030-05-01' });
+    expect(sentEndDate()).toEqual(new Date('2030-05-01'));
+  });
+});

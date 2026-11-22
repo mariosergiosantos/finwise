@@ -173,6 +173,33 @@ describe("InvestmentMovementsDialog", () => {
     await waitFor(() => expect(createAsync).toHaveBeenCalledWith(expect.objectContaining({ kind: "loss", amount: 19.75 })));
   });
 
+  describe("posição com perda total (valor atual 0, WEA-04)", () => {
+    const zeroed = { ...(investment as object), amount: 1000, currentValue: 0 } as never;
+
+    it("mostra atual R$ 0,00, não o valor aplicado", () => {
+      renderDialog({ investment: zeroed });
+
+      expect(screen.getByText(/atual R\$\s*0,00/)).toBeInTheDocument();
+    });
+
+    it("atualizar para 1200 manda rendimento de 1200, não de 200", async () => {
+      renderDialog({ investment: zeroed });
+      fireEvent.click(screen.getByRole("button", { name: "Atualizar valor" }));
+      expect(screen.getByLabelText("Valor atual (R$)")).toHaveValue("0");
+
+      fireEvent.change(screen.getByLabelText("Valor atual (R$)"), { target: { value: "1200" } });
+      fireEvent.click(screen.getByRole("button", { name: "Registrar" }));
+
+      await waitFor(() => expect(createAsync).toHaveBeenCalledWith(expect.objectContaining({ kind: "yield", amount: 1200 })));
+    });
+
+    it("sem valor atual informado (null), parte do aplicado", () => {
+      renderDialog({ investment: { ...(investment as object), amount: 1000, currentValue: null } as never });
+
+      expect(screen.getByText(/atual R\$\s*1\.000,00/)).toBeInTheDocument();
+    });
+  });
+
   it("recusa valor inválido sem chamar a API", () => {
     renderDialog();
 

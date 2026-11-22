@@ -418,7 +418,9 @@ export default function Goals() {
                           : goal.daysRemaining !== null
                             ? goal.isOverdue
                               ? `Prazo vencido há ${Math.abs(goal.daysRemaining)} dia(s)`
-                              : `${goal.daysRemaining} dia(s) restante(s)`
+                              : goal.daysRemaining === 0
+                                ? "Vence hoje"
+                                : `${goal.daysRemaining} dia(s) restante(s)`
                             : "Sem prazo definido"}
                       </p>
                       {goal.status === "completed" && <CheckCircle2 className="h-4 w-4 text-positive" />}

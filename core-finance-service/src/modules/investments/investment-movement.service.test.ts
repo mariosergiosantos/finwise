@@ -1,4 +1,5 @@
 const mockTx = {
+  $executeRaw: jest.fn(),
   investment: { findFirst: jest.fn(), update: jest.fn() },
   investmentMovement: { create: jest.fn(), findFirst: jest.fn(), delete: jest.fn() },
   account: { findFirst: jest.fn() },
@@ -50,6 +51,7 @@ const movementRow = (overrides: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockTx.$executeRaw.mockResolvedValue(1);
   mockTx.investment.update.mockResolvedValue(position());
   mockTx.investmentMovement.create.mockImplementation(({ data }: any) => Promise.resolve({ ...movementRow(), ...data }));
   mockTx.account.findFirst.mockResolvedValue({ id: ACC, type: 'checking', source: 'manual' });
@@ -213,6 +215,44 @@ describe('InvestmentMovementService.addMovement', () => {
   });
 });
 
+describe('serializacao por posicao (WEA-01)', () => {
+  const lockText = () => (mockTx.$executeRaw.mock.calls[0][0] as string[]).join('?');
+
+  it('addMovement trava a posicao (advisory lock da transacao) antes de ler os valores', async () => {
+    mockTx.investment.findFirst.mockResolvedValue(position());
+
+    await service.addMovement(USER, INV, { kind: 'contribution', amount: 100 });
+
+    expect(mockTx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(lockText()).toContain('pg_advisory_xact_lock');
+    expect(mockTx.$executeRaw.mock.calls[0][1]).toBe(`investment:${INV}`);
+    expect(mockTx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(mockTx.investment.findFirst.mock.invocationCallOrder[0]);
+  });
+
+  it('deleteMovement trava a posicao do movimento e relê o movimento depois do lock', async () => {
+    mockTx.investmentMovement.findFirst.mockResolvedValue(movementRow());
+    mockTx.investment.findFirst.mockResolvedValue(position({ amount: '1200', currentValue: '1700' }));
+
+    await service.deleteMovement(USER, 'mov-1');
+
+    expect(mockTx.$executeRaw.mock.calls[0][1]).toBe(`investment:${INV}`);
+    expect(mockTx.investmentMovement.findFirst).toHaveBeenCalledTimes(2);
+    const [firstRead, secondRead] = mockTx.investmentMovement.findFirst.mock.invocationCallOrder;
+    const lock = mockTx.$executeRaw.mock.invocationCallOrder[0];
+    expect(firstRead).toBeLessThan(lock);
+    expect(lock).toBeLessThan(secondRead);
+    expect(lock).toBeLessThan(mockTx.investment.findFirst.mock.invocationCallOrder[0]);
+  });
+
+  it('deleteMovement de movimento que sumiu durante a espera do lock devolve notFound, sem apagar nada', async () => {
+    mockTx.investmentMovement.findFirst.mockResolvedValueOnce(movementRow()).mockResolvedValueOnce(null);
+
+    expect(await service.deleteMovement(USER, 'mov-1')).toEqual({ notFound: true });
+    expect(mockTx.investmentMovement.delete).not.toHaveBeenCalled();
+    expect(mockTx.investment.update).not.toHaveBeenCalled();
+  });
+});
+
 describe('InvestmentMovementService.deleteMovement', () => {
   it('desfaz o efeito na posicao e apaga as pontas antes do movimento', async () => {
     mockTx.investmentMovement.findFirst.mockResolvedValue(movementRow());
@@ -265,7 +305,7 @@ describe('InvestmentMovementService.deleteMovement', () => {
     mockTx.investmentMovement.findFirst.mockResolvedValueOnce(null);
     expect(await service.deleteMovement(USER, 'mov-1')).toEqual({ notFound: true });
 
-    mockTx.investmentMovement.findFirst.mockResolvedValueOnce(movementRow());
+    mockTx.investmentMovement.findFirst.mockResolvedValue(movementRow());
     mockTx.investment.findFirst.mockResolvedValueOnce(null);
     expect(await service.deleteMovement(USER, 'mov-1')).toEqual({ notFound: true });
   });

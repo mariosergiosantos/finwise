@@ -23,8 +23,16 @@ interface UploadResult {
   transactions: ParsedTransaction[];
 }
 
+/** O que acompanha o arquivo: o tipo da conta decide o sinal do extrato no servidor. */
+export interface InvoiceUploadOptions {
+  accountId?: string;
+  /** Mês (1-12) e ano da fatura: o servidor usa para o ano das datas sem ano (dd/mm). */
+  referenceMonth?: number;
+  referenceYear?: number;
+}
+
 interface UseInvoiceUploadReturn {
-  upload: (file: File) => Promise<void>;
+  upload: (file: File, options?: InvoiceUploadOptions) => Promise<void>;
   isUploading: boolean;
   parsedTransactions: ParsedTransaction[];
   fileName: string | null;
@@ -39,7 +47,7 @@ export function useInvoiceUpload(): UseInvoiceUploadReturn {
   const [fileName, setFileName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const upload = useCallback(async (file: File) => {
+  const upload = useCallback(async (file: File, options: InvoiceUploadOptions = {}) => {
     if (!user) {
       setError('Você precisa estar autenticado para fazer upload de faturas.');
       return;
@@ -51,7 +59,13 @@ export function useInvoiceUpload(): UseInvoiceUploadReturn {
     setFileName(null);
 
     try {
-      const result = await api.upload<UploadResult>('/invoices/parse', file);
+      const fields: Record<string, string> = {};
+      if (options.accountId) fields.accountId = options.accountId;
+      if (options.referenceMonth && options.referenceYear) {
+        fields.referenceMonth = String(options.referenceMonth);
+        fields.referenceYear = String(options.referenceYear);
+      }
+      const result = await api.upload<UploadResult>('/invoices/parse', file, fields);
       setParsedTransactions(result.transactions);
       setFileName(result.fileName);
     } catch (err: unknown) {

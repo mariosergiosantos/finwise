@@ -381,6 +381,24 @@ describe("ImportInbox page — smoke tests", () => {
     });
   });
 
+  it("envia a conta escolhida junto com o arquivo (o sinal do extrato depende do tipo da conta)", async () => {
+    const upload = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(useInvoiceUpload).mockReturnValue({
+      upload, isUploading: false, parsedTransactions: [], fileName: null, error: null, reset: resetUpload,
+    });
+    renderImportInbox();
+
+    await userEvent.click(screen.getAllByRole("combobox")[0]);
+    await userEvent.click(await screen.findByRole("option", { name: /Nubank/ }));
+    const file = new File(["x"], "extrato.csv", { type: "text/csv" });
+    fireEvent.change(screen.getByLabelText("Selecionar arquivo de fatura"), { target: { files: [file] } });
+
+    const now = new Date();
+    await waitFor(() => expect(upload).toHaveBeenCalledWith(file, {
+      accountId: "acc-1", referenceMonth: now.getMonth() + 1, referenceYear: now.getFullYear(),
+    }));
+  });
+
   it("no plano com importação mostra o fluxo normal", () => {
     vi.mocked(useAuth).mockReturnValue({
       user: { id: "u1", email: "p@t.com", currentPlan: { features: [{ featureKey: "invoice_parsing", limit: null }, { featureKey: "ai_categorization", limit: null }] } },

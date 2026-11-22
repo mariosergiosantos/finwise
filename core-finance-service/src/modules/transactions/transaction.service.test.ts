@@ -5,6 +5,7 @@ jest.mock('../../lib/prisma', () => ({
       count: jest.fn(),
       create: jest.fn(),
       createMany: jest.fn(),
+      createManyAndReturn: jest.fn(),
       findFirst: jest.fn(),
       update: jest.fn(),
       delete: jest.fn(),
@@ -608,7 +609,7 @@ describe('TransactionService.bulk', () => {
     getFeatureLimit.mockResolvedValue(5);
     (prisma.transaction.count as jest.Mock).mockResolvedValue(4);
     const items = [tx, { ...tx, transactionDate: '2026-04-10' }, { ...tx, transactionDate: '2026-03-10' }];
-    (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 3 });
+    (prisma.transaction.createManyAndReturn as jest.Mock).mockResolvedValue([{ id: 't-1' }, { id: 't-2' }, { id: 't-3' }]);
 
     const result = await service.bulk('user-1', items as any);
 
@@ -636,26 +637,26 @@ describe('TransactionService.bulk', () => {
     getFeatureLimit.mockResolvedValue(null);
     const result = await service.bulk('user-1', [{ ...tx, categoryId: undefined, subCategoryId: undefined, category: undefined, subCategory: undefined }] as any);
     expect(result).toMatchObject({ validationError: true, index: 0 });
-    expect(prisma.transaction.createMany).not.toHaveBeenCalled();
+    expect(prisma.transaction.createManyAndReturn).not.toHaveBeenCalled();
   });
 
   it('cria em lote quando válido e usa importedFileId fornecido', async () => {
     getFeatureLimit.mockResolvedValue(null);
-    (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 1 });
+    (prisma.transaction.createManyAndReturn as jest.Mock).mockResolvedValue([{ id: 't-1' }]);
     const result = await service.bulk('user-1', [tx] as any, 'file-1');
-    const rows = (prisma.transaction.createMany as jest.Mock).mock.calls[0][0].data;
+    const rows = (prisma.transaction.createManyAndReturn as jest.Mock).mock.calls[0][0].data;
     expect(rows[0]).toMatchObject({ importedFileId: 'file-1', categoryId: 'cat-alim', accountId: 'acc-1' });
     expect(result).toEqual({ count: 1 });
   });
 
   describe('com o registro do arquivo (importedFile): tudo ou nada', () => {
     const importedFile = { fileName: 'fatura.pdf', fileType: 'pdf', bank: 'Conta', totalAmount: 20, referenceMonth: 5, referenceYear: 2026 };
-    const txClient = { importedFile: { create: jest.fn() }, transaction: { createMany: jest.fn() } };
+    const txClient = { importedFile: { create: jest.fn() }, transaction: { createManyAndReturn: jest.fn() } };
 
     beforeEach(() => {
       getFeatureLimit.mockResolvedValue(null);
       txClient.importedFile.create.mockResolvedValue({ id: 'file-new' });
-      txClient.transaction.createMany.mockResolvedValue({ count: 2 });
+      txClient.transaction.createManyAndReturn.mockResolvedValue([{ id: 't-1' }, { id: 't-2' }]);
       (prisma.$transaction as jest.Mock).mockImplementation(async (fn: (client: typeof txClient) => unknown) => fn(txClient));
     });
 
@@ -667,18 +668,29 @@ describe('TransactionService.bulk', () => {
         userId: 'user-1', fileName: 'fatura.pdf', fileType: 'pdf', bank: 'Conta', transactionsCount: 2,
         referenceMonth: 5, referenceYear: 2026, status: 'completed',
       });
-      const rows = txClient.transaction.createMany.mock.calls[0][0].data;
+      const rows = txClient.transaction.createManyAndReturn.mock.calls[0][0].data;
       expect(rows.map((row: any) => row.importedFileId)).toEqual(['file-new', 'file-new']);
       expect(prisma.importedFile.create).not.toHaveBeenCalled();
-      expect(prisma.transaction.createMany).not.toHaveBeenCalled();
+      expect(prisma.transaction.createManyAndReturn).not.toHaveBeenCalled();
       expect(result).toEqual({ count: 2, importedFileId: 'file-new' });
     });
 
     it('se gravar as transações falhar, o erro sobe e nada fica no histórico (a transação desfaz o arquivo)', async () => {
-      txClient.transaction.createMany.mockRejectedValue(new Error('boom'));
+      txClient.transaction.createManyAndReturn.mockRejectedValue(new Error('boom'));
 
       await expect(service.bulk('user-1', [tx, tx] as any, undefined, importedFile)).rejects.toThrow('boom');
       expect(prisma.importedFile.create).not.toHaveBeenCalled();
+    });
+
+    it('roda a detecção de transferências depois de gravar, fora do $transaction (IMP-02)', async () => {
+      await service.bulk('user-1', [tx, tx] as any, undefined, importedFile);
+
+      expect(detectForUser).toHaveBeenCalledTimes(1);
+      expect(detectForUser.mock.calls[0][0]).toBe('user-1');
+      // So pares com uma ponta nas linhas recem-gravadas: o resto do historico nao e remarcado.
+      expect(detectForUser.mock.calls[0][1]).toMatchObject({ apply: true, transactionIds: ['t-1', 't-2'] });
+      expect(txClient.transaction.createManyAndReturn.mock.calls[0][0].select).toEqual({ id: true });
+      expect(detectForUser.mock.invocationCallOrder[0]).toBeGreaterThan(txClient.transaction.createManyAndReturn.mock.invocationCallOrder[0]);
     });
 
     it('lote recusado (cota ou validação) não cria o arquivo', async () => {
@@ -691,12 +703,68 @@ describe('TransactionService.bulk', () => {
       expect(await service.bulk('user-1', [invalid] as any, undefined, importedFile)).toMatchObject({ validationError: true });
 
       expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(detectForUser).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('detecção de transferências depois do lote (IMP-02)', () => {
+    const log = { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() };
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-11-21T12:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] });
+      getFeatureLimit.mockResolvedValue(null);
+      (prisma.transaction.createManyAndReturn as jest.Mock).mockResolvedValue([{ id: 't-1' }]);
+    });
+
+    afterEach(() => jest.useRealTimers());
+
+    it('lote sem arquivo também roda a detecção, com a janela padrão para lançamentos recentes', async () => {
+      await service.bulk('user-1', [{ ...tx, transactionDate: '2026-11-20' }] as any, undefined, undefined, log);
+
+      expect(detectForUser).toHaveBeenCalledWith('user-1', { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true, transactionIds: ['t-1'] });
+      expect((prisma.transaction.createManyAndReturn as jest.Mock).mock.calls[0][0].select).toEqual({ id: true });
+      expect(detectForUser.mock.invocationCallOrder[0]).toBeGreaterThan((prisma.transaction.createManyAndReturn as jest.Mock).mock.invocationCallOrder[0]);
+    });
+
+    it('extrato antigo alarga a janela até a data mais antiga do lote', async () => {
+      await service.bulk('user-1', [
+        { ...tx, transactionDate: '2026-11-01' },
+        { ...tx, transactionDate: '2026-06-15' },
+      ] as any, undefined, undefined, log);
+
+      // 2026-06-15 -> 2026-11-21: 159 dias (+1 de folga para a data inteira entrar).
+      expect(detectForUser).toHaveBeenCalledWith('user-1', { sinceDays: 160, apply: true, transactionIds: ['t-1'] });
+    });
+
+    it('a janela tem teto, mesmo com lançamento muito antigo', async () => {
+      await service.bulk('user-1', [{ ...tx, transactionDate: '2019-01-01' }] as any, undefined, undefined, log);
+
+      expect(detectForUser).toHaveBeenCalledWith('user-1', { sinceDays: 400, apply: true, transactionIds: ['t-1'] });
+    });
+
+    it('falha da detecção não derruba a importação e loga sem dados pessoais', async () => {
+      detectForUser.mockRejectedValue(new Error('Maria 10,00'));
+
+      const result = await service.bulk('user-1', [tx] as any, undefined, undefined, log);
+
+      expect(result).toEqual({ count: 1 });
+      expect(log.warn).toHaveBeenCalled();
+      expect(JSON.stringify(log.warn.mock.calls)).not.toContain('Maria');
+    });
+
+    it('lote recusado pela cota não roda a detecção', async () => {
+      getFeatureLimit.mockResolvedValue(1);
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(1);
+
+      await service.bulk('user-1', [tx] as any, undefined, undefined, log);
+
+      expect(detectForUser).not.toHaveBeenCalled();
     });
   });
 
   it('checa orçamento estourado do lote antes de persistir', async () => {
     getFeatureLimit.mockResolvedValue(null);
-    (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 1 });
+    (prisma.transaction.createManyAndReturn as jest.Mock).mockResolvedValue([{ id: 't-1' }]);
     await service.bulk('user-1', [tx] as any);
 
     expect(mockCheckBulk).toHaveBeenCalledWith('user-1', [
@@ -1251,11 +1319,11 @@ describe('TransactionService - aprendizado de categoria', () => {
 
     beforeEach(() => {
       getFeatureLimit.mockResolvedValue(null);
-      (prisma.transaction.createMany as jest.Mock).mockResolvedValue({ count: 1 });
+      (prisma.transaction.createManyAndReturn as jest.Mock).mockResolvedValue([{ id: 't-1' }]);
       learnMany.mockResolvedValue([{ merchantKey: 'x' }]);
     });
 
-    const rows = () => (prisma.transaction.createMany as jest.Mock).mock.calls[0][0].data;
+    const rows = () => (prisma.transaction.createManyAndReturn as jest.Mock).mock.calls[0][0].data;
 
     it('sem sugestão (cliente antigo ou lançamento manual): origem user e nada aprendido', async () => {
       await service.bulk('user-1', [tx] as any);

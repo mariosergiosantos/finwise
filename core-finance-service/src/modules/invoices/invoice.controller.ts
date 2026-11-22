@@ -1,5 +1,6 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { invoiceService } from './invoice.service';
+import { invoiceParseFieldsSchema } from './invoice.schema';
 import { transactionCategorizer } from '../categorization/transaction-categorizer';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
@@ -7,6 +8,20 @@ import { FeatureGateUnavailableError } from '../../middlewares/check-feature';
 
 function isCsv(filename: string, mimetype: string): boolean {
   return mimetype === 'text/csv' || mimetype === 'application/csv' || filename.toLowerCase().endsWith('.csv');
+}
+
+/** Campos de texto que vieram antes do arquivo no multipart (`data.fields`); arquivos extras sao ignorados. */
+function readTextFields(fields: unknown): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!fields || typeof fields !== 'object') return result;
+  for (const [name, entry] of Object.entries(fields as Record<string, unknown>)) {
+    const part = Array.isArray(entry) ? entry[0] : entry;
+    if (part && typeof part === 'object' && (part as { type?: unknown }).type === 'field') {
+      const value = (part as { value?: unknown }).value;
+      if (typeof value === 'string') result[name] = value;
+    }
+  }
+  return result;
 }
 
 export class InvoiceController {
@@ -61,13 +76,22 @@ export class InvoiceController {
       }
     }
 
+    const parsedFields = invoiceParseFieldsSchema.safeParse(readTextFields(data.fields));
+    if (!parsedFields.success) {
+      return reply.status(400).send({ message: parsedFields.error.issues[0]?.message ?? 'Dados inválidos.' });
+    }
+
     const fileBuffer = await data.toBuffer();
 
     if (fileBuffer.length === 0) {
       return reply.status(400).send({ message: 'Arquivo vazio.' });
     }
 
-    const result = await invoiceService.parseInvoice(userId, fileBuffer, data.mimetype, data.filename);
+    const result = await invoiceService.parseInvoice(userId, fileBuffer, data.mimetype, data.filename, parsedFields.data);
+
+    if ('accountNotFound' in result) {
+      return reply.status(400).send({ message: 'Conta informada não encontrada.' });
+    }
 
     if ('parseError' in result) {
       request.log.error({ message: result.message }, 'Erro ao parsear arquivo');

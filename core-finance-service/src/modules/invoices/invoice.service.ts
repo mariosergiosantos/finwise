@@ -1,7 +1,9 @@
 import { getInternalUserConsent } from '../../lib/auth-service.client';
+import { prisma } from '../../lib/prisma';
 import { CategoryService } from '../categories/category.service';
 import { transactionCategorizer } from '../categorization/transaction-categorizer';
-import { InvoiceParserService } from './invoice.parser.service';
+import { InvoiceParserService, type ParseOptions } from './invoice.parser.service';
+import type { InvoiceParseFields } from './invoice.schema';
 
 export interface ParsedTransaction {
   description: string;
@@ -27,7 +29,8 @@ export interface InvoiceParseResult {
 export type InvoiceParseOutcome =
   | InvoiceParseResult
   | { parseError: true; message: string }
-  | { noTransactions: true };
+  | { noTransactions: true }
+  | { accountNotFound: true };
 
 export class InvoiceService {
   private readonly parserService = new InvoiceParserService();
@@ -43,10 +46,24 @@ export class InvoiceService {
     fileBuffer: Buffer,
     mimetype: string,
     filename: string,
+    fields: InvoiceParseFields = {},
   ): Promise<InvoiceParseOutcome> {
+    const options: ParseOptions = {};
+    // Mes/ano de referencia da fatura: dao o ano das datas `dd/mm` sem ano.
+    if (fields.referenceMonth && fields.referenceYear) {
+      options.referenceMonth = fields.referenceMonth;
+      options.referenceYear = fields.referenceYear;
+    }
+    if (fields.accountId) {
+      // O tipo da conta decide o sinal (extrato de conta x fatura de cartao); so vale conta do proprio usuario.
+      const account = await prisma.account.findFirst({ where: { id: fields.accountId, userId }, select: { type: true } });
+      if (!account) return { accountNotFound: true };
+      options.accountKind = account.type === 'credit_card' ? 'card' : 'account';
+    }
+
     let extractedTransactions;
     try {
-      extractedTransactions = await this.parserService.parse(fileBuffer, mimetype, filename);
+      extractedTransactions = await this.parserService.parse(fileBuffer, mimetype, filename, options);
     } catch (error: any) {
       return { parseError: true, message: error?.message ?? 'Parse error' };
     }

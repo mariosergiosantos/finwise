@@ -125,7 +125,7 @@ export class TransactionController {
     const { transactions, importedFileId, importedFile } = parsedBody.data;
 
     try {
-      const result = await transactionService.bulk(userId, transactions, importedFileId, importedFile);
+      const result = await transactionService.bulk(userId, transactions, importedFileId, importedFile, request.log as any);
       if ('limitReached' in result) {
         const message = result.remaining !== undefined
           ? `Esta operacao adicionaria ${transactions.length} transacoes, mas restam apenas ${result.remaining} no limite do mes.`

@@ -109,6 +109,20 @@ export type Log = {
 
 const NOOP_LOG: Log = { info: () => {}, debug: () => {}, warn: () => {}, error: () => {} };
 
+/** Teto da janela da deteccao apos o lote: extrato muito antigo nao varre o historico inteiro do usuario. */
+export const MAX_IMPORT_DETECTION_DAYS = 400;
+
+/**
+ * Janela da deteccao apos importar: a padrao, alargada ate o lancamento mais antigo do lote (extrato de meses atras
+ * tambem precisa parear a fatura com o pagamento), com teto. A deteccao recebe os ids do lote, entao so procura
+ * parceiras das linhas novas: a janela larga nao remarca pares antigos sem relacao com o arquivo.
+ */
+function detectionWindowDays(rows: Prisma.TransactionCreateManyInput[], now: Date): number {
+  const oldest = Math.min(...rows.map((row) => new Date(row.transactionDate as Date | string).getTime()));
+  const days = Math.floor((now.getTime() - oldest) / 86_400_000) + 1;
+  return Math.min(MAX_IMPORT_DETECTION_DAYS, Math.max(AUTO_DETECTION_WINDOW_DAYS, days));
+}
+
 /** Confianca minima (0-1) para uma sugestao da IA aceita pelo usuario virar regra de categorizacao. */
 export const AI_LEARN_MIN_CONFIDENCE = 0.8;
 
@@ -479,6 +493,7 @@ export class TransactionService {
     transactions: Array<z.infer<typeof import('./transaction.schema').bulkTransactionSchema>['transactions'][number]>,
     importedFileId?: string | null,
     importedFile?: z.infer<typeof bulkImportedFileSchema>,
+    log: Log = NOOP_LOG,
   ): Promise<BulkResult | LimitReachedResult | ValidationErrorResult> {
     const transactionLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
     if (transactionLimit !== undefined && transactionLimit !== null) {
@@ -602,16 +617,22 @@ export class TransactionService {
         const file = await tx.importedFile.create({
           data: { userId, ...importedFile, totalAmount: importedFile.totalAmount ?? 0, transactionsCount: validRows.length, status: 'completed' },
         });
-        const created = await tx.transaction.createMany({ data: validRows.map((row) => ({ ...row, importedFileId: file.id })) });
-        return { count: created.count, importedFileId: file.id };
+        const created = await tx.transaction.createManyAndReturn({
+          data: validRows.map((row) => ({ ...row, importedFileId: file.id })),
+          select: { id: true },
+        });
+        return { ids: created.map((row) => row.id), importedFileId: file.id };
       });
       await this.learnFromCorrections(userId, corrections);
-      return saved;
+      await this.runDetection(userId, log, detectionWindowDays(validRows, new Date()), saved.ids);
+      return { count: saved.ids.length, importedFileId: saved.importedFileId };
     }
 
-    const data = await prisma.transaction.createMany({ data: validRows });
+    const created = await prisma.transaction.createManyAndReturn({ data: validRows, select: { id: true } });
+    const ids = created.map((row) => row.id);
     await this.learnFromCorrections(userId, corrections);
-    return { count: data.count };
+    await this.runDetection(userId, log, detectionWindowDays(validRows, new Date()), ids);
+    return { count: ids.length };
   }
 
   async update(
@@ -955,9 +976,14 @@ export class TransactionService {
   }
 
   /** Melhor esforco: a deteccao de transferencias nunca faz a importacao falhar. */
-  private async runDetection(userId: string, log: Log): Promise<void> {
+  private async runDetection(
+    userId: string,
+    log: Log,
+    sinceDays: number = AUTO_DETECTION_WINDOW_DAYS,
+    transactionIds?: string[],
+  ): Promise<void> {
     try {
-      await transferDetectionService.detectForUser(userId, { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true });
+      await transferDetectionService.detectForUser(userId, { sinceDays, apply: true, ...(transactionIds ? { transactionIds } : {}) });
     } catch {
       log.warn({ userId }, 'Deteccao de transferencias falhou apos a importacao');
     }

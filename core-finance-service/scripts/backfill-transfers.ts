@@ -19,7 +19,8 @@ import { transferDetectionService } from '../src/modules/transfer-detection/tran
 
 const UNDO_WARNING =
   `ATENÇÃO: o --undo não registra descarte. O sync do Open Finance reexecuta a detecção nos últimos ${AUTO_DETECTION_WINDOW_DAYS} dias, ` +
-  'então os pares desse período podem ser marcados de novo no próximo sync.';
+  'então os pares desse período podem ser marcados de novo no próximo sync. ' +
+  'A importação de arquivo só procura pares para as linhas que acabou de gravar e não remarca os pares desfeitos.';
 
 async function classifyLegacyReasons(userId: string): Promise<string[]> {
   const rows = await prisma.transaction.findMany({

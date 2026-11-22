@@ -187,6 +187,51 @@ describe('TransferDetectionService', () => {
     expect(db.transaction.findMany.mock.calls[0][0].where).not.toHaveProperty('transactionDate');
   });
 
+  describe('só os pares com uma ponta no lote importado (transactionIds)', () => {
+    // Par antigo elegivel, sem relacao com o lote (ex.: desfeito pelo --undo do backfill).
+    const oldExpense = tx('e-old', 'a-bank', 'expense', 90, '2026-03-10', 'Pagamento de fatura cartao');
+    const oldIncome = tx('i-old', 'a-card', 'income', 90, '2026-03-10', 'Pagamento recebido');
+
+    beforeEach(() => db.transaction.findMany.mockResolvedValue([billExpense, billIncome, oldExpense, oldIncome]));
+
+    it('par antigo elegível sem relação com o lote não é marcado nem sugerido', async () => {
+      const report = await service.detectForUser(USER, { apply: true, sinceDays: 400, transactionIds: ['i1'] });
+
+      expect(report.autoPairs.map((p) => p.expense.id)).toEqual(['e1']);
+      expect(report.changedTransactionIds.sort()).toEqual(['e1', 'i1']);
+      const touched = db.transaction.updateMany.mock.calls.map((c) => c[0].where.id);
+      expect(touched).not.toContain('e-old');
+      expect(touched).not.toContain('i-old');
+    });
+
+    it('a ponta do lote pareia com uma parceira que já estava no banco', async () => {
+      const report = await service.detectForUser(USER, { transactionIds: ['e1'] });
+
+      expect(report.autoPairs.map((p) => [p.expense.id, p.income.id])).toEqual([['e1', 'i1']]);
+    });
+
+    it('sugestões e self_pix também ficam restritos ao lote', async () => {
+      db.transaction.findMany.mockResolvedValue([
+        tx('e1', 'a-bank', 'expense', 100, '2026-11-10', 'Pix enviado - DES Maria Silva'),
+        tx('i1', 'a-card', 'income', 100, '2026-11-10', 'Credito'),
+        tx('i2', 'a-card', 'income', 100, '2026-11-11', 'Credito'),
+        tx('e9', 'a-bank', 'expense', 40, '2026-11-12', 'Pix enviado - DES Maria Silva'),
+      ]);
+
+      const report = await service.detectForUser(USER, { transactionIds: ['i2'] });
+
+      expect(report.suggestedPairs.map((p) => [p.expense.id, p.income.id])).toEqual([['e1', 'i2']]);
+      expect(report.selfPix).toEqual([]);
+    });
+
+    it('lista vazia não marca nada', async () => {
+      const report = await service.detectForUser(USER, { apply: true, transactionIds: [] });
+
+      expect(report.autoPairs).toEqual([]);
+      expect(db.transaction.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe('sugestões', () => {
     // Duas entradas de mesmo valor: ambiguo, vira sugestao (nunca automatico).
     const ambiguous = [

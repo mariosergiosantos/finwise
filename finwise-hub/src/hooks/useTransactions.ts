@@ -391,6 +391,11 @@ export function useBulkCreateTransactions() {
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["plan-usage"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      // O servidor roda a detecção de transferências depois de gravar: pode marcar pares ou criar sugestões.
+      queryClient.invalidateQueries({ queryKey: ["transfer-suggestions"] });
+      // Lançamentos numa conta mudam o saldo dela.
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
     },
   });
 }
@@ -453,13 +458,25 @@ export function useDeleteImportedFile() {
   });
 }
 
+/** Linha do histórico de importações (`GET /imported-files`), com os campos que a tela usa. */
+export interface ImportedFileRow {
+  id: string;
+  fileName: string;
+  bank?: string | null;
+  totalAmount: number;
+  transactionsCount: number;
+  referenceMonth?: number | null;
+  referenceYear?: number | null;
+  createdAt: string;
+}
+
 export function useImportedFiles() {
   const { user } = useAuth();
 
   return useQuery({
     queryKey: ["imported-files", user?.id],
     queryFn: async () => {
-      return api.get<unknown[]>("/imported-files");
+      return api.get<ImportedFileRow[]>("/imported-files");
     },
     enabled: !!user,
   });

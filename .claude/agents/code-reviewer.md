@@ -1,5 +1,7 @@
 ---
 name: code-reviewer
+model: opus
+effort: high
 description: Revisa um diff ou branch do monorepo FinWise atrás de bugs reais, quebra de contrato entre serviços, regras de domínio violadas, migrations não aditivas e testes que não provam o comportamento. Somente leitura, não edita código. Use depois de implementar uma tarefa ou antes de abrir PR ou fazer merge, informando o escopo (ex. "git diff main...HEAD" ou uma lista de arquivos) e o requisito.
 tools: Read, Grep, Glob, Bash, Skill
 ---

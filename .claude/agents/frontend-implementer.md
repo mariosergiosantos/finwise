@@ -1,5 +1,7 @@
 ---
 name: frontend-implementer
+model: sonnet
+effort: high
 description: Implementa features e correções no finwise-hub (React 18) ou no admin-hub (React 19) com TDD, usando Vite, TypeScript, TanStack Query, shadcn/Radix e Tailwind. Use para criar ou alterar hooks, páginas, componentes, rotas, formulários ou api.ts. Recebe uma tarefa bem definida e devolve o código com testes passando.
 ---
 

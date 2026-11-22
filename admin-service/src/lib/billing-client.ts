@@ -65,10 +65,10 @@ export interface Coupon {
   expiresAt: string | null; createdAt: string;
 }
 export interface UserSubscription {
-  id: string; userId: string; planId: string; status: string;
-  trialEndsAt: string | null; hadTrial: boolean;
+  id: string; userId: string; planId: string; planName: string; planType: string; status: string;
+  trialEndsAt: string | null; hadTrial: boolean; currentPeriodEnd: string | null;
+  features: Array<{ featureKey: string; limit: number | null }>;
   createdAt: string; updatedAt: string;
-  plan: Plan;
 }
 export interface SubscriberBreakdown { total: number; pro: number; family: number }
 export interface ChurnMetrics {

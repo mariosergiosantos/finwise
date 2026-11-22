@@ -5,11 +5,12 @@ import { useAdminAuth } from "@/hooks/useAdminAuth";
 export interface UserSubscription {
   userId: string;
   planId: string;
-  planType: string;
-  planName: string;
+  // Nome, tipo, fim do periodo e features vem do billing; ficam opcionais para a tela nao quebrar se faltarem.
+  planType?: string;
+  planName?: string;
   status: string;
-  currentPeriodEnd: string | null;
-  features: Array<{ featureKey: string; limit: number | null }>;
+  currentPeriodEnd?: string | null;
+  features?: Array<{ featureKey: string; limit: number | null }>;
 }
 
 export function useUserSubscription(userId: string) {

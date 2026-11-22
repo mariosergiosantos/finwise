@@ -1,27 +1,43 @@
-import { DiscountType, PromotionStatus, SubscriptionStatus } from '@prisma/client';
+import { DiscountType, Prisma, PromotionStatus, SubscriptionStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { billingService } from '../billing/billing.service';
+
+const PLAN_WITH_FEATURES = {
+  plan: { include: { features: { include: { feature: true } } } },
+} as const;
+
+type SubscriptionWithPlan = Prisma.UserSubscriptionGetPayload<{ include: typeof PLAN_WITH_FEATURES }>;
+
+// O admin-hub precisa do nome e do tipo do plano, do fim do período e das features (ADM-03).
+function toSubscriptionResponse(subscription: SubscriptionWithPlan) {
+  return {
+    id: subscription.id,
+    userId: subscription.userId,
+    planId: subscription.planId,
+    planName: subscription.plan.name,
+    planType: subscription.plan.type,
+    status: subscription.status,
+    hadTrial: subscription.hadTrial,
+    trialEndsAt: subscription.trialEndsAt?.toISOString() ?? null,
+    currentPeriodEnd: subscription.currentPeriodEnd?.toISOString() ?? null,
+    features: subscription.plan.features.map((pf) => ({ featureKey: pf.feature.key, limit: pf.limit })),
+    createdAt: subscription.createdAt.toISOString(),
+    updatedAt: subscription.updatedAt.toISOString(),
+  };
+}
 
 export class InternalAdminUsersService {
   async getUserSubscription(userId: string) {
     const subscription = await prisma.userSubscription.findUnique({
       where: { userId },
+      include: PLAN_WITH_FEATURES,
     });
 
     if (!subscription) {
       throw Object.assign(new Error('Assinatura não encontrada.'), { statusCode: 404 });
     }
 
-    return {
-      id: subscription.id,
-      userId: subscription.userId,
-      planId: subscription.planId,
-      status: subscription.status,
-      hadTrial: subscription.hadTrial,
-      trialEndsAt: subscription.trialEndsAt?.toISOString() ?? null,
-      createdAt: subscription.createdAt.toISOString(),
-      updatedAt: subscription.updatedAt.toISOString(),
-    };
+    return toSubscriptionResponse(subscription);
   }
 
   async overrideSubscription(userId: string, data: {
@@ -52,21 +68,13 @@ export class InternalAdminUsersService {
         trialEndsAt: data.expiresAt ? new Date(data.expiresAt) : null,
         hadTrial: existing?.hadTrial ?? false,
       },
+      include: PLAN_WITH_FEATURES,
     });
 
     // Membros do grupo familiar herdam o plano do dono: propaga para o grupo inteiro.
     await billingService.notifyOwnerAndFamily(userId, { source: 'internal-admin' });
 
-    return {
-      id: subscription.id,
-      userId: subscription.userId,
-      planId: subscription.planId,
-      status: subscription.status,
-      hadTrial: subscription.hadTrial,
-      trialEndsAt: subscription.trialEndsAt?.toISOString() ?? null,
-      createdAt: subscription.createdAt.toISOString(),
-      updatedAt: subscription.updatedAt.toISOString(),
-    };
+    return toSubscriptionResponse(subscription);
   }
 
   async applyCouponByAdmin(userId: string, couponCode: string) {

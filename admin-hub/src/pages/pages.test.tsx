@@ -738,6 +738,21 @@ describe("admin pages", () => {
     );
   });
 
+  it("não quebra quando a assinatura vem sem features nem nome do plano (ADM-03)", async () => {
+    const user = userEvent.setup();
+    vi.mocked(useUserSubscription).mockReturnValue({
+      data: { userId: "user-1", planId: "plan-pro", status: "ACTIVE", hadTrial: false },
+      isLoading: false,
+    } as never);
+    renderWithProviders(<UsersPage />);
+
+    await user.type(screen.getByPlaceholderText(/ID ou e-mail/i), "user-1");
+    await user.click(screen.getByRole("button", { name: /Buscar/i }));
+
+    expect(screen.getByText("Assinatura")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Trocar Plano/i })).toBeInTheDocument();
+  });
+
   it("renders user subscription loading and empty states", async () => {
     const user = userEvent.setup();
     vi.mocked(useUserSubscription).mockReturnValue({ data: undefined, isLoading: true } as never);

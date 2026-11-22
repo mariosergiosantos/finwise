@@ -530,12 +530,69 @@ describe('InternalAdminUsersService', () => {
       trialEndsAt: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
+      plan: { id: 'plan-1', name: 'Plano', type: PlanType.PRO, features: [] },
     });
 
     const result = await service.getUserSubscription('user-1');
 
     expect(result.userId).toBe('user-1');
     expect(result.status).toBe(SubscriptionStatus.ACTIVE);
+  });
+
+  it('returns plan name, type, period end and features so the admin-hub can render the subscription (ADM-03)', async () => {
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      id: 'sub-1',
+      userId: 'user-1',
+      planId: 'plan-pro',
+      status: SubscriptionStatus.ACTIVE,
+      hadTrial: false,
+      trialEndsAt: null,
+      currentPeriodEnd: new Date('2025-02-01T00:00:00.000Z'),
+      createdAt: new Date('2024-01-01'),
+      updatedAt: new Date('2024-01-01'),
+      plan: {
+        id: 'plan-pro',
+        name: 'Pro',
+        type: PlanType.PRO,
+        features: [
+          { limit: 500, feature: { key: 'transactions' } },
+          { limit: null, feature: { key: 'ai_chat' } },
+        ],
+      },
+    });
+
+    const result = await service.getUserSubscription('user-1');
+
+    expect(result).toMatchObject({
+      planName: 'Pro',
+      planType: PlanType.PRO,
+      currentPeriodEnd: '2025-02-01T00:00:00.000Z',
+      features: [
+        { featureKey: 'transactions', limit: 500 },
+        { featureKey: 'ai_chat', limit: null },
+      ],
+    });
+  });
+
+  it('returns the same enriched shape after an override (ADM-03)', async () => {
+    (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-pro', type: PlanType.PRO, isActive: true });
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({
+      id: 'sub-1',
+      userId: 'user-1',
+      planId: 'plan-pro',
+      status: SubscriptionStatus.ACTIVE,
+      hadTrial: false,
+      trialEndsAt: null,
+      currentPeriodEnd: null,
+      createdAt: new Date('2024-01-01'),
+      updatedAt: new Date('2024-01-01'),
+      plan: { id: 'plan-pro', name: 'Pro', type: PlanType.PRO, features: [] },
+    });
+
+    const result = await service.overrideSubscription('user-1', { planId: 'plan-pro', reason: 'x' });
+
+    expect(result).toMatchObject({ planName: 'Pro', planType: PlanType.PRO, currentPeriodEnd: null, features: [] });
   });
 
   it('throws 404 when user subscription not found', async () => {
@@ -562,6 +619,7 @@ describe('InternalAdminUsersService', () => {
       trialEndsAt: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
+      plan: { id: 'plan-1', name: 'Plano', type: PlanType.PRO, features: [] },
     });
 
     const result = await service.overrideSubscription('user-1', {
@@ -585,6 +643,7 @@ describe('InternalAdminUsersService', () => {
       trialEndsAt: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
+      plan: { id: 'plan-1', name: 'Plano', type: PlanType.PRO, features: [] },
     });
 
     await service.overrideSubscription('user-1', { planId: 'plan-free', reason: 'Downgrade' });
@@ -608,6 +667,7 @@ describe('InternalAdminUsersService', () => {
       trialEndsAt: new Date('2024-12-31T00:00:00.000Z'),
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
+      plan: { id: 'plan-1', name: 'Plano', type: PlanType.PRO, features: [] },
     });
 
     const result = await service.overrideSubscription('user-1', {
@@ -617,6 +677,7 @@ describe('InternalAdminUsersService', () => {
     });
 
     expect(prisma.userSubscription.upsert).toHaveBeenCalledWith({
+      include: expect.anything(),
       where: { userId: 'user-1' },
       create: expect.objectContaining({
         trialEndsAt: new Date('2024-12-31T00:00:00.000Z'),

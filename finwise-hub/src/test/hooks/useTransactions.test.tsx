@@ -19,7 +19,13 @@ import {
   useApplyCategoryToSimilar,
   useExportTransactions,
   needsReview,
+  type BulkTransactionInput,
+  type Transaction,
 } from "@/hooks/useTransactions";
+
+// Os testes mandam só os campos que importam para o caso; o resto do tipo não muda o comportamento do hook.
+const newTransaction = (fields: Partial<Transaction>) => fields as Omit<Transaction, "id">;
+const bulkRow = (fields: Partial<BulkTransactionInput>) => fields as BulkTransactionInput;
 import { createWrapper } from "@/test/test-utils";
 
 vi.mock("@/lib/api", () => ({
@@ -218,7 +224,7 @@ describe("useCreateTransaction", () => {
     vi.mocked(api.post).mockResolvedValue({ id: "new-1" });
 
     const { result } = renderHook(() => useCreateTransaction(), { wrapper: createWrapper() });
-    result.current.mutate({ description: "New", amount: 50, type: "expense" });
+    result.current.mutate(newTransaction({ description: "New", amount: 50, type: "expense" }));
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(vi.mocked(api.post)).toHaveBeenCalledWith("/transactions", expect.objectContaining({ amount: 50 }));
@@ -411,7 +417,7 @@ describe("useBulkCreateTransactions", () => {
     vi.mocked(api.post).mockResolvedValue({ created: 3 });
 
     const { result } = renderHook(() => useBulkCreateTransactions(), { wrapper: createWrapper() });
-    result.current.mutate({ transactions: [{ amount: 10 }, { amount: 20 }], importedFileId: "file-1" });
+    result.current.mutate({ transactions: [bulkRow({ amount: 10 }), bulkRow({ amount: 20 })], importedFileId: "file-1" });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(vi.mocked(api.post)).toHaveBeenCalledWith("/transactions/bulk", {
@@ -525,7 +531,7 @@ describe("invalidação do resumo (transactions-summary) após mutações", () =
     const callsBeforeMutation = vi.mocked(api.get).mock.calls.length;
 
     const create = renderHook(() => useCreateTransaction(), { wrapper });
-    create.result.current.mutate({ description: "Nova", amount: 50, type: "expense" });
+    create.result.current.mutate(newTransaction({ description: "Nova", amount: 50, type: "expense" }));
     await waitFor(() => expect(create.result.current.isSuccess).toBe(true));
 
     await waitFor(() => expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThan(callsBeforeMutation));

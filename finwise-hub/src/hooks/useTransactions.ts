@@ -104,7 +104,7 @@ function normalizeTransaction(raw: RawTransaction): Transaction {
     accountType: raw.account?.type,
     // Decimal do Prisma chega como string.
     ...(raw.categoryConfidence != null && { categoryConfidence: Number(raw.categoryConfidence) }),
-  };
+  } as Transaction;
 }
 
 /** Como o mês é contado: pela data da compra (ou parcela) ou pelo mês da fatura do cartão. */
@@ -457,13 +457,25 @@ export function useDeleteImportedFile() {
   });
 }
 
+/** Linha do histórico de importações (`GET /imported-files`), com os campos que a tela usa. */
+export interface ImportedFileRow {
+  id: string;
+  fileName: string;
+  bank?: string | null;
+  totalAmount: number;
+  transactionsCount: number;
+  referenceMonth?: number | null;
+  referenceYear?: number | null;
+  createdAt: string;
+}
+
 export function useImportedFiles() {
   const { user } = useAuth();
 
   return useQuery({
     queryKey: ["imported-files", user?.id],
     queryFn: async () => {
-      return api.get<unknown[]>("/imported-files");
+      return api.get<ImportedFileRow[]>("/imported-files");
     },
     enabled: !!user,
   });

@@ -101,7 +101,7 @@ describe("NewTransactionDialog: conta conectada ao banco (TX-06)", () => {
   });
 
   it("mostra a mensagem do 409 do servidor no aviso, em vez do erro genérico", async () => {
-    createTx.mockRejectedValue(new ApiError(MENSAGEM, 409, { message: MENSAGEM }));
+    createTx.mockRejectedValue(new ApiError(MENSAGEM, 409, { message: MENSAGEM, code: "CONNECTED_ACCOUNT_MANUAL_ENTRY" }));
     renderDialog();
     await fillRequired();
     await userEvent.click(screen.getByRole("button", { name: "Conta Corrente | Conta corrente" }));
@@ -127,7 +127,7 @@ describe("NewTransactionDialog: conta conectada ao banco (TX-06)", () => {
   });
 
   it("o 409 também aparece com clareza ao criar lançamento fixo ou parcelado", async () => {
-    createRecurring.mockRejectedValue(new ApiError(MENSAGEM, 409, { message: MENSAGEM }));
+    createRecurring.mockRejectedValue(new ApiError(MENSAGEM, 409, { message: MENSAGEM, code: "CONNECTED_ACCOUNT_MANUAL_ENTRY" }));
     renderDialog();
     await fillRequired();
     await userEvent.click(screen.getByRole("button", { name: "Todo mês (fixo)" }));

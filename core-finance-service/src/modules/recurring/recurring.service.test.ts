@@ -8,10 +8,13 @@ jest.mock('../../lib/prisma', () => ({
       update: jest.fn(),
       deleteMany: jest.fn(),
     },
+    account: { findFirst: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
 
+const mockLogger = { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() };
+jest.mock('../../lib/logger-instance', () => ({ createServiceLogger: () => mockLogger }));
 jest.mock('../../lib/billing-service.client', () => ({ billingFeatureGateClient: { getFeatureLimit: jest.fn() } }));
 jest.mock('../../lib/plan-usage', () => ({ countTransactionsInMonth: jest.fn() }));
 jest.mock('../../lib/category-ownership', () => ({ assertCategoryOwnedBy: jest.fn().mockResolvedValue(undefined) }));
@@ -33,6 +36,7 @@ const checkCreate = jest.fn();
 const service = new RecurringService({ checkCreate } as never);
 
 const rt = prisma.recurringTransaction as unknown as Record<string, jest.Mock>;
+const accountFindFirst = (prisma as unknown as { account: { findFirst: jest.Mock } }).account.findFirst;
 const txClient = {
   recurringTransaction: { updateMany: jest.fn() },
   transaction: { create: jest.fn() },
@@ -80,6 +84,8 @@ beforeEach(() => {
   (assertAccountsAcceptManualEntries as jest.Mock).mockResolvedValue(undefined);
   checkCreate.mockResolvedValue(undefined);
   rt.count.mockResolvedValue(0);
+  accountFindFirst.mockResolvedValue(null);
+  rt.update.mockResolvedValue({});
   txClient.recurringTransaction.updateMany.mockResolvedValue({ count: 1 });
   txClient.transaction.create.mockResolvedValue({});
   (prisma.$transaction as jest.Mock).mockImplementation((fn: (tx: unknown) => unknown) => fn(txClient));
@@ -249,13 +255,46 @@ describe('RecurringService.create em conta conectada ao banco (TX-06)', () => {
     expect(txClient.transaction.create).not.toHaveBeenCalled();
   });
 
-  it('o job continua gerando as ocorrencias de regras que ja existiam (nao confere a conta)', async () => {
+  it('o job gera as ocorrencias de regra em conta manual', async () => {
     rt.findMany.mockResolvedValue([rule()]);
 
-    await service.runDue(NOW);
+    const result = await service.runDue(NOW);
 
-    expect(assertAccountsAcceptManualEntries).not.toHaveBeenCalled();
+    expect(result).toEqual({ rules: 1, generated: 1 });
+    expect(accountFindFirst).toHaveBeenCalledWith({
+      where: { id: 'acc-1', userId: 'user-1', source: 'open_finance' },
+      select: { id: true },
+    });
     expect(txClient.transaction.create).toHaveBeenCalled();
+    expect(rt.update).not.toHaveBeenCalled();
+  });
+
+  it('o job PAUSA a regra que ja existia numa conta conectada: nao gera e marca inativa', async () => {
+    accountFindFirst.mockResolvedValue({ id: 'acc-1' });
+    rt.findMany.mockResolvedValue([rule()]);
+
+    const result = await service.runDue(NOW);
+
+    expect(result).toEqual({ rules: 1, generated: 0 });
+    expect(txClient.transaction.create).not.toHaveBeenCalled();
+    expect(rt.update).toHaveBeenCalledWith({ where: { id: 'r1' }, data: { active: false } });
+  });
+
+  it('a pausa registra warn so com o id da regra (sem descricao nem valor)', async () => {
+    accountFindFirst.mockResolvedValue({ id: 'acc-1' });
+
+    await service.generateDue(rule() as never, d('2026-11-14'));
+
+    const warn = mockLogger.warn.mock.calls[0];
+    expect(warn[0]).toEqual({ ruleId: 'r1' });
+    expect(JSON.stringify(warn)).not.toMatch(/Aluguel|1500/);
+  });
+
+  it('regra sem conta nao consulta a conta e gera normalmente', async () => {
+    const result = await service.generateDue(rule({ accountId: null }) as never, d('2026-11-14'));
+
+    expect(result).toBe(1);
+    expect(accountFindFirst).not.toHaveBeenCalled();
   });
 });
 
@@ -422,6 +461,35 @@ describe('RecurringService.setActive', () => {
       where: { id: 'r1' },
       data: { active: true, nextOccurrence: 1, nextDueDate: d('2026-12-10') },
     });
+  });
+
+  it('retomar em conta conectada recusa com 409 e nao altera a regra', async () => {
+    rt.findFirst.mockResolvedValue(rule({ active: false }));
+    (assertAccountsAcceptManualEntries as jest.Mock).mockRejectedValue(Object.assign(new Error('conta conectada'), { statusCode: 409 }));
+
+    await expect(service.setActive('user-1', 'r1', true, NOW)).rejects.toMatchObject({ statusCode: 409 });
+
+    expect(assertAccountsAcceptManualEntries).toHaveBeenCalledWith('user-1', ['acc-1']);
+    expect(rt.update).not.toHaveBeenCalled();
+  });
+
+  it('retomar volta a funcionar quando a conta voltou a ser manual', async () => {
+    rt.findFirst.mockResolvedValue(rule({ active: false }));
+    rt.update.mockResolvedValue(rule({ active: true, nextOccurrence: 1, nextDueDate: d('2026-12-10') }));
+
+    const result = await service.setActive('user-1', 'r1', true, NOW);
+
+    expect(assertAccountsAcceptManualEntries).toHaveBeenCalledWith('user-1', ['acc-1']);
+    expect(result).toMatchObject({ rule: { active: true } });
+  });
+
+  it('pausar em conta conectada continua permitido (nao confere a conta)', async () => {
+    rt.findFirst.mockResolvedValue(rule());
+    rt.update.mockResolvedValue(rule({ active: false }));
+
+    await service.setActive('user-1', 'r1', false, NOW);
+
+    expect(assertAccountsAcceptManualEntries).not.toHaveBeenCalled();
   });
 
   it('pedir o estado em que a regra já está não muda nada', async () => {

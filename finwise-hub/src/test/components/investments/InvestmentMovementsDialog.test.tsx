@@ -140,6 +140,17 @@ describe("InvestmentMovementsDialog", () => {
     expect(screen.queryByText(/ficará negativo/i)).toBeNull();
   });
 
+  it("WEA-03: a frase do Futuro só aparece quando o aporte sai de uma conta comum; da corretora, o Futuro já contou ao transferir", () => {
+    renderDialog();
+
+    fireEvent.click(screen.getByRole("button", { name: /Conta Itaú/ }));
+    expect(screen.getByText(/aporte entra no Futuro da Análise/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Corretora \| Investimento/ }));
+    expect(screen.queryByText(/aporte entra no Futuro da Análise/i)).toBeNull();
+    expect(screen.getByText(/Futuro já contou esse dinheiro quando você o transferiu para a corretora/i)).toBeInTheDocument();
+  });
+
   it("WEA-03: avisa, sem bloquear, quando o aporte passa do caixa da conta de investimentos", async () => {
     renderDialog();
 
@@ -147,6 +158,8 @@ describe("InvestmentMovementsDialog", () => {
     fireEvent.change(screen.getByLabelText("Valor (R$)"), { target: { value: "1.500,00" } });
 
     expect(screen.getByRole("note")).toHaveTextContent(/caixa .*1\.000,00.* menor que o aporte.*ficará negativo/i);
+    // Quem tem a conta corrente conectada não consegue transferir: "Ajustar saldo" da corretora também resolve.
+    expect(screen.getByRole("note")).toHaveTextContent(/Ajustar saldo/);
     fireEvent.click(screen.getByRole("button", { name: "Registrar" }));
     await waitFor(() => expect(createAsync).toHaveBeenCalledWith(expect.objectContaining({ amount: 1500, account_id: "a-inv" })));
   });
@@ -160,6 +173,7 @@ describe("InvestmentMovementsDialog", () => {
     fireEvent.change(screen.getByLabelText("Valor (R$)"), { target: { value: "300" } });
     fireEvent.click(screen.getByRole("button", { name: "Registrar" }));
 
+    expect(screen.getByText(/volta para o caixa da corretora/i)).toBeInTheDocument();
     await waitFor(() => expect(createAsync).toHaveBeenCalledWith(expect.objectContaining({ kind: "withdrawal", account_id: "a-inv" })));
   });
 

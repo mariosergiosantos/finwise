@@ -356,6 +356,7 @@ export default function Transactions() {
 
   const { data: backendCategories = [] } = useFlatCategories();
   const { data: accounts = [] } = useAccounts();
+  const { data: ownAccounts = [] } = useOwnAccounts();
   const { isReadOnly, scope } = useDataScope();
   const { data: transferSuggestions, isLoading: suggestionsLoading } = useTransferSuggestions();
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -483,9 +484,11 @@ export default function Transactions() {
 
   // Só um lançamento simples volta só com os campos: transferência, aporte em meta ou em investimento e
   // lançamento do banco têm vínculos (outra ponta, meta, posição) que o "Desfazer" não recria, e o que está
-  // fora dos totais (ex.: ajuste de saldo) voltaria contando neles.
+  // fora dos totais (ex.: ajuste de saldo) voltaria contando neles. Em conta conectada ao banco (linha da
+  // conciliação, ou lançamento manual antigo de antes da conexão) o servidor recusaria lançar de novo (TX-06).
   const canRestore = (tx: DisplayTransaction) =>
-    !tx.connected && !tx.isTransfer && !tx.isGoalContribution && !tx.isInvestmentMovement && !tx.excludedFromTotals;
+    !tx.connected && !tx.isTransfer && !tx.isGoalContribution && !tx.isInvestmentMovement && !tx.excludedFromTotals &&
+    !ownAccounts.some(a => a.id === tx.accountId && isConnectedAccount(a));
 
   const handleDelete = async (id: string) => {
     const tx = filtered.find(item => item.id === id);

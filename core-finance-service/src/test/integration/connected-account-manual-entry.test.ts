@@ -64,7 +64,7 @@ describe('Jornada: conta conectada ao banco nao aceita lancamento manual (TX-06)
     });
 
     expect(res.statusCode).toBe(409);
-    expect(res.json().message).toBe(MENSAGEM);
+    expect(res.json()).toMatchObject({ message: MENSAGEM, code: 'CONNECTED_ACCOUNT_MANUAL_ENTRY' });
     expect(await count(user.userId)).toBe(0);
   });
 
@@ -97,6 +97,7 @@ describe('Jornada: conta conectada ao banco nao aceita lancamento manual (TX-06)
     });
 
     expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe('CONNECTED_ACCOUNT_MANUAL_ENTRY');
     expect(await count(user.userId)).toBe(0);
   });
 
@@ -120,6 +121,7 @@ describe('Jornada: conta conectada ao banco nao aceita lancamento manual (TX-06)
 
     const toConnected = await put(own.id, { accountId: connected.id });
     expect(toConnected.statusCode).toBe(409);
+    expect(toConnected.json().code).toBe('CONNECTED_ACCOUNT_MANUAL_ENTRY');
     expect((await prisma.transaction.findUniqueOrThrow({ where: { id: own.id } })).accountId).toBe(manual.id);
 
     const sameAccount = await put(legacy.id, { accountId: connected.id, description: 'Antiga editada' });
@@ -141,7 +143,44 @@ describe('Jornada: conta conectada ao banco nao aceita lancamento manual (TX-06)
     });
 
     expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe('CONNECTED_ACCOUNT_MANUAL_ENTRY');
     expect(await prisma.recurringTransaction.count({ where: { userId: user.userId } })).toBe(0);
     expect(await count(user.userId)).toBe(0);
+  });
+
+  it('regra que ja existia e cuja conta foi conectada depois: o job pausa em vez de gerar; reativar so com a conta manual', async () => {
+    const { cats, user, manual } = await setup();
+    // Primeira data daqui a 2 meses (dentro dos 24 permitidos): nada sai na criacao.
+    const now = new Date();
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 10));
+    const afterStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 11, 15));
+    const created = await app.inject({
+      method: 'POST', url: '/transactions/recurring', headers: authHeader(user.token),
+      payload: {
+        description: 'Aluguel', amount: 1500, type: 'expense', categoryId: cats.parentId, subCategoryId: cats.subId,
+        accountId: manual.id, startDate: start.toISOString().slice(0, 10),
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const ruleId = created.json().id as string;
+    await prisma.account.update({ where: { id: manual.id }, data: { source: 'open_finance', externalId: 'ext-late' } });
+
+    // Import dinamico: o runtime faz jest.resetModules() e o service precisa do mesmo Prisma do app.
+    const { recurringService } = await import('../../modules/recurring/recurring.service');
+    const run = await recurringService.runDue(afterStart);
+
+    expect(run.generated).toBe(0);
+    expect(await count(user.userId)).toBe(0);
+    expect((await prisma.recurringTransaction.findUniqueOrThrow({ where: { id: ruleId } })).active).toBe(false);
+
+    const resume = () => app.inject({
+      method: 'PATCH', url: `/transactions/recurring/${ruleId}`, headers: authHeader(user.token), payload: { active: true },
+    });
+    const refused = await resume();
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().code).toBe('CONNECTED_ACCOUNT_MANUAL_ENTRY');
+
+    await prisma.account.update({ where: { id: manual.id }, data: { source: 'manual', externalId: null } });
+    expect((await resume()).statusCode).toBe(200);
   });
 });

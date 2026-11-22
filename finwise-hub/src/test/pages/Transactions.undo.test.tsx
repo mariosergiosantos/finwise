@@ -16,7 +16,7 @@ import {
   useExportTransactions,
   needsReview,
 } from "@/hooks/useTransactions";
-import { useAccounts } from "@/hooks/useAccounts";
+import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useTransferSuggestions } from "@/hooks/useTransferSuggestions";
 import Transactions from "@/pages/Transactions";
 
@@ -118,7 +118,7 @@ describe("Transactions — desfazer exclusão", () => {
   });
 
   it("conta que passou a ser conectada ao banco (409): explica o motivo em vez de pedir para lançar de novo (TX-06)", async () => {
-    create.mockRejectedValue(new ApiError("Esta conta é sincronizada com o banco.", 409, {}));
+    create.mockRejectedValue(new ApiError("Esta conta é sincronizada com o banco.", 409, { code: "CONNECTED_ACCOUNT_MANUAL_ENTRY" }));
     renderPage();
     await deleteRow("Supermercado");
     await waitFor(() => expect(toastMock).toHaveBeenCalled());
@@ -129,6 +129,28 @@ describe("Transactions — desfazer exclusão", () => {
       title: "Não foi possível restaurar",
       description: "Esta conta é sincronizada com o banco.",
     }));
+  });
+
+  it("lançamento numa conta conectada ao banco (conciliação ou manual antigo) não oferece 'Desfazer': o servidor recusaria (TX-06)", async () => {
+    vi.mocked(useOwnAccounts).mockReturnValue(q([{ id: "acc-1", name: "Itaú", type: "checking", source: "open_finance" }]));
+    renderPage();
+
+    await deleteRow("Supermercado");
+
+    await waitFor(() => expect(del).toHaveBeenCalledWith("t1"));
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Transação excluída com sucesso!" })));
+    expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ action: expect.anything() }));
+  });
+
+  it("conta manual continua oferecendo 'Desfazer'", async () => {
+    vi.mocked(useOwnAccounts).mockReturnValue(q([{ id: "acc-1", name: "Carteira", type: "checking", source: "manual" }]));
+    renderPage();
+
+    await deleteRow("Supermercado");
+
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ action: expect.objectContaining({ label: "Desfazer" }) })),
+    );
   });
 
   it("se não for possível restaurar (ex.: limite do plano), avisa em vez de falhar calado", async () => {

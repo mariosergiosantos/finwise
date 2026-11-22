@@ -25,6 +25,9 @@ export async function assertAccountsOwnedBy(
 export const CONNECTED_ACCOUNT_MANUAL_ENTRY_MESSAGE =
   'Esta conta é sincronizada com o banco: os lançamentos vêm do banco. Para lançar à mão, use uma conta manual.';
 
+/** Codigo do corpo do 409: o hub distingue esta recusa dos outros 409 do PUT (transferencia, ajuste de saldo). */
+export const CONNECTED_ACCOUNT_MANUAL_ENTRY_CODE = 'CONNECTED_ACCOUNT_MANUAL_ENTRY';
+
 /**
  * Recusa (409) lancamento manual em conta conectada ao banco (`source: 'open_finance'`, o mesmo criterio
  * do ajuste de saldo, da transferencia e do aporte). O sync so pareia por `externalId`/`providerId`/
@@ -49,7 +52,10 @@ export async function assertAccountsAcceptManualEntries(
   });
 
   if (connected.length > 0) {
-    throw Object.assign(new Error(CONNECTED_ACCOUNT_MANUAL_ENTRY_MESSAGE), { statusCode: 409 });
+    throw Object.assign(new Error(CONNECTED_ACCOUNT_MANUAL_ENTRY_MESSAGE), {
+      statusCode: 409,
+      errorCode: CONNECTED_ACCOUNT_MANUAL_ENTRY_CODE,
+    });
   }
 }
 

@@ -125,8 +125,10 @@ que troca o lançamento para uma conta conectada devolvem **409** ("Esta conta �
 lançamentos vêm do banco. Para lançar à mão, use uma conta manual."). A regra mora em
 `assertAccountsAcceptManualEntries` (`core-finance-service/src/lib/account-ownership.ts`), o mesmo critério
 (`source: 'open_finance'`) do ajuste de saldo, da transferência e do aporte. Não passam por ela: o sync, a conciliação
-abaixo (inserção `source = statement`), as ocorrências de regras recorrentes já existentes e a edição de categoria ou
-descrição de lançamentos existentes. Para corrigir diferenças da fatura, use **Conciliar**.
+abaixo (inserção `source = statement`) e a edição de categoria ou descrição de lançamentos existentes. Regras
+recorrentes que já existiam numa conta que depois foi conectada são pausadas: o job não gera a ocorrência, marca a regra
+como inativa e retomar devolve 409 (volta a funcionar se a conta voltar a ser manual). Para corrigir diferenças da
+fatura, use **Conciliar**.
 
 ## Conciliação com a fatura em arquivo
 

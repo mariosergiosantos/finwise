@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createElement, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import {
   useAccounts,
@@ -17,10 +17,12 @@ import {
   accountOptionLabel,
   isConnectedAccount,
   manualEntryAccountLabel,
+  connectedAccountRefusal,
 } from "@/hooks/useAccounts";
 import { createWrapper } from "@/test/test-utils";
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/api")>("@/lib/api")),
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
 }));
 vi.mock("@/hooks/useAuth");
@@ -214,5 +216,24 @@ describe("useAdjustAccountBalance", () => {
 
     result.current.mutate({ id: "a-1", balance: 100 });
     await waitFor(() => expect(result.current.isError).toBe(true));
+  });
+});
+
+describe("connectedAccountRefusal", () => {
+  it("devolve a mensagem so quando o 409 traz o code de conta conectada", () => {
+    const error = new ApiError("Esta conta é sincronizada com o banco.", 409, { message: "x", code: "CONNECTED_ACCOUNT_MANUAL_ENTRY" });
+    expect(connectedAccountRefusal(error)).toBe("Esta conta é sincronizada com o banco.");
+  });
+
+  it("outros 409 do PUT (transferência, ajuste de saldo) e 409 sem corpo não são confundidos com ele", () => {
+    expect(connectedAccountRefusal(new ApiError("Transferencias nao podem ser editadas.", 409, { message: "x" }))).toBeNull();
+    expect(connectedAccountRefusal(new ApiError("Ajuste", 409, { code: "OUTRO" }))).toBeNull();
+    expect(connectedAccountRefusal(new ApiError("sem corpo", 409, undefined))).toBeNull();
+    expect(connectedAccountRefusal(new ApiError("sem corpo", 409, null))).toBeNull();
+  });
+
+  it("outro status ou erro que não é ApiError devolve null", () => {
+    expect(connectedAccountRefusal(new ApiError("x", 400, { code: "CONNECTED_ACCOUNT_MANUAL_ENTRY" }))).toBeNull();
+    expect(connectedAccountRefusal(new Error("falhou"))).toBeNull();
   });
 });

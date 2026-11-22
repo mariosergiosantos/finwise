@@ -183,6 +183,9 @@ export class RecurringService {
       return { rule: toView(paused) };
     }
 
+    // Conta conectada ao banco nao aceita lancamento manual (TX-06): retomar geraria duplicata do sync.
+    await assertAccountsAcceptManualEntries(userId, [rule.accountId]);
+
     // Ao retomar, os meses em que ficou pausada nao viram um monte de lancamentos de uma vez:
     // a regra volta na proxima data que ainda nao passou.
     const index = firstOccurrenceOnOrAfter(rule.startDate, rule.dayOfMonth, rule.nextOccurrence, todayInBrazil(now));
@@ -235,6 +238,10 @@ export class RecurringService {
     let current = rule;
     let created = 0;
 
+    if (current.active && current.nextDueDate.getTime() <= today.getTime() && (await this.pauseIfConnectedAccount(current))) {
+      return 0;
+    }
+
     while (current.active && current.nextDueDate.getTime() <= today.getTime() && created < MAX_PER_RUN) {
       const next = await this.generateNext(current);
       if (!next) break;
@@ -244,6 +251,25 @@ export class RecurringService {
     }
 
     return created;
+  }
+
+  /**
+   * Regra que ja existia numa conta que depois foi conectada ao banco: o sync traz os mesmos lancamentos,
+   * entao gerar a ocorrencia duplicaria (TX-06). Pausa a regra (`active: false`) em vez de gerar; se a
+   * conta voltar a ser manual, a pessoa retoma. Log so com o id da regra.
+   */
+  private async pauseIfConnectedAccount(rule: RecurringRule): Promise<boolean> {
+    if (!rule.accountId) return false;
+
+    const connected = await prisma.account.findFirst({
+      where: { id: rule.accountId, userId: rule.userId, source: 'open_finance' },
+      select: { id: true },
+    });
+    if (!connected) return false;
+
+    await prisma.recurringTransaction.update({ where: { id: rule.id }, data: { active: false } });
+    logger.warn({ ruleId: rule.id }, 'Regra recorrente pausada: a conta agora e sincronizada com o banco');
+    return true;
   }
 
   private async generateNext(rule: RecurringRule): Promise<RecurringRule | null> {

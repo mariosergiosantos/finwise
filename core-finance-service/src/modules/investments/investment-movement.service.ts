@@ -134,12 +134,13 @@ export class InvestmentMovementService {
       if (input.accountId) {
         const account = await tx.account.findFirst({
           where: { id: input.accountId, userId },
-          select: { id: true, type: true, source: true },
+          select: { id: true, type: true, source: true, archivedAt: true },
         });
         // A conta `investment` (caixa da corretora) vale como origem do aporte e destino do resgate: sem
         // isso o dinheiro transferido para a corretora e a posicao criada somariam duas vezes (WEA-03).
         // Sem checagem de saldo, como nas contas comuns: o caixa pode ficar negativo ate a pessoa ajustar.
-        if (!account || account.type === 'credit_card') return { invalidAccount: true } as const;
+        // Conta arquivada fica fora do resumo (`getSummary`): a ponta sumiria e o patrimonio subiria sem ela.
+        if (!account || account.type === 'credit_card' || account.archivedAt) return { invalidAccount: true } as const;
         if (account.source === 'open_finance') return { connectedAccount: true } as const;
       }
 

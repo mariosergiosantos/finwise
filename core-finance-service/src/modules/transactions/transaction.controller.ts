@@ -151,7 +151,10 @@ export class TransactionController {
       return reply.status(201).send(result);
     } catch (error: any) {
       if (error.statusCode) {
-        return reply.status(error.statusCode).send({ message: error.message });
+        return reply.status(error.statusCode).send({
+          message: error.message,
+          ...(typeof error.errorCode === 'string' ? { code: error.errorCode } : {}),
+        });
       }
       request.log.error({ error: error.message, stack: error.stack }, 'Error in bulk transaction creation');
       return reply.status(500).send({ message: 'Erro ao salvar transacoes em lote' });

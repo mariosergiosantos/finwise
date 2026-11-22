@@ -209,6 +209,8 @@ app.setErrorHandler((error, _request, reply) => {
   if (err.statusCode) {
     return reply.status(err.statusCode).send({
       message: err.message || 'Request Error',
+      // Codigo estavel de negocio (ex.: CONNECTED_ACCOUNT_MANUAL_ENTRY) para o cliente nao depender so do status.
+      ...(typeof err.errorCode === 'string' ? { code: err.errorCode } : {}),
     });
   }
 

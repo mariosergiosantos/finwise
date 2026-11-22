@@ -11,6 +11,8 @@ interface MonthRangePickerProps {
   /** O fim do período de vários meses, quando há um. */
   end?: MonthPeriod;
   onApply: (start: MonthPeriod, end: MonthPeriod) => void;
+  /** Último mês que dá para escolher; sem ele, o mês atual. */
+  maxPeriod?: MonthPeriod;
 }
 
 const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
@@ -20,21 +22,20 @@ function capitalized(month: number): string {
   return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 }
 
-/** Um ano do seletor com o mês que ainda não chegou recuado para o mês atual. */
-function withinToday(period: MonthPeriod): MonthPeriod {
-  const current = currentPeriod();
-  return period.year === current.year && period.month > current.month ? { ...period, month: current.month } : period;
+/** Um período depois do último permitido recuado para o último (ex.: dezembro num ano que só vai até junho). */
+function withinMax(period: MonthPeriod, max: MonthPeriod): MonthPeriod {
+  return isBeforePeriod(max, period) ? max : period;
 }
 
 interface PeriodFieldsProps {
   label: string;
   value: MonthPeriod;
+  max: MonthPeriod;
   onChange: (period: MonthPeriod) => void;
 }
 
-function PeriodFields({ label, value, onChange }: PeriodFieldsProps) {
-  const current = currentPeriod();
-  const years = yearOptions();
+function PeriodFields({ label, value, max, onChange }: PeriodFieldsProps) {
+  const years = yearOptions(new Date(), max);
 
   return (
     <div className="grid grid-cols-[3rem_1fr_5rem] items-center gap-2">
@@ -45,13 +46,13 @@ function PeriodFields({ label, value, onChange }: PeriodFieldsProps) {
         </SelectTrigger>
         <SelectContent>
           {MONTHS.map(month => (
-            <SelectItem key={month} value={String(month)} disabled={value.year === current.year && month > current.month}>
+            <SelectItem key={month} value={String(month)} disabled={isBeforePeriod(max, { month, year: value.year })}>
               {capitalized(month)}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
-      <Select value={String(value.year)} onValueChange={year => onChange(withinToday({ ...value, year: Number(year) }))}>
+      <Select value={String(value.year)} onValueChange={year => onChange(withinMax({ ...value, year: Number(year) }, max))}>
         <SelectTrigger className="h-8 text-[13px]" aria-label={`Ano ${label === "De" ? "inicial" : "final"}`}>
           <SelectValue />
         </SelectTrigger>
@@ -69,7 +70,8 @@ function PeriodFields({ label, value, onChange }: PeriodFieldsProps) {
  * Escolha de um período de vários meses ("de janeiro de 2026 a março de 2026") para as telas que já
  * filtram por um mês só. Os dois lados são inclusivos; o rascunho só vira filtro ao aplicar.
  */
-export function MonthRangePicker({ start, end, onApply }: MonthRangePickerProps) {
+export function MonthRangePicker({ start, end, onApply, maxPeriod }: MonthRangePickerProps) {
+  const max = maxPeriod ?? currentPeriod();
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState<MonthPeriod>(start);
   const [to, setTo] = useState<MonthPeriod>(end ?? start);
@@ -97,8 +99,8 @@ export function MonthRangePicker({ start, end, onApply }: MonthRangePickerProps)
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 space-y-3">
-        <PeriodFields label="De" value={from} onChange={setFrom} />
-        <PeriodFields label="Até" value={to} onChange={setTo} />
+        <PeriodFields label="De" value={from} max={max} onChange={setFrom} />
+        <PeriodFields label="Até" value={to} max={max} onChange={setTo} />
         {invalid && (
           <p role="alert" className="text-xs text-destructive">O fim do período não pode ser antes do início.</p>
         )}

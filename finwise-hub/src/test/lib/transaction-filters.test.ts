@@ -44,7 +44,7 @@ describe("parseTransactionFilters", () => {
   });
 
   it("ignora 'ate' inválido, antes do início, no futuro ou sem 'mes' válido (o mês segue valendo)", () => {
-    for (const bad of ["ate=2026-13", "ate=abc", "ate=2026-01", "ate=2027-01", "ate=2010-05"]) {
+    for (const bad of ["ate=2026-13", "ate=abc", "ate=2026-01", "ate=2028-12", "ate=2010-05"]) {
       expect(parse(`mes=2026-03&${bad}`)).toMatchObject({ month: 3, year: 2026, endMonth: undefined, endYear: undefined });
     }
     expect(parse("ate=2026-03")).toMatchObject({ month: undefined, endMonth: undefined, endYear: undefined });
@@ -55,10 +55,18 @@ describe("parseTransactionFilters", () => {
     expect(parse("ano=2025&ate=2025-06")).toMatchObject({ wholeYear: true, endMonth: undefined, endYear: undefined });
   });
 
-  it("ignora período inválido, futuro ou anterior ao primeiro ano do produto", () => {
-    for (const bad of ["mes=2026-13", "mes=abc", "mes=2027-01", "mes=2010-05", "ano=2099", "ano=x"]) {
+  it("ignora período inválido, além do limite futuro ou anterior ao primeiro ano do produto", () => {
+    for (const bad of ["mes=2026-13", "mes=abc", "mes=2028-12", "mes=2010-05", "ano=2099", "ano=x"]) {
       expect(parse(bad)).toMatchObject({ month: undefined, year: undefined, wholeYear: false });
     }
+  });
+
+  it("aceita meses futuros (parcelas do cartão a vencer) até o limite de 24 meses", () => {
+    expect(parse("mes=2027-01")).toMatchObject({ month: 1, year: 2027, wholeYear: false });
+    expect(parse("mes=2028-11")).toMatchObject({ month: 11, year: 2028 });
+    expect(parse("mes=2027-01&ate=2027-06")).toMatchObject({ month: 1, year: 2027, endMonth: 6, endYear: 2027 });
+    expect(parse("ano=2027")).toMatchObject({ year: 2027, wholeYear: true });
+    expect(parse("ano=2028")).toMatchObject({ year: 2028, wholeYear: true });
   });
 });
 

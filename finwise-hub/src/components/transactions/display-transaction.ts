@@ -31,3 +31,24 @@ export interface DisplayTransaction {
   /** Sugestão da IA com baixa confiança, ainda não confirmada por você. */
   needsReview: boolean;
 }
+
+/**
+ * Lançamento ainda pendente com data depois de hoje: no cartão são as parcelas que o banco já
+ * informa e que ainda não foram cobradas. A lista as mostra como "Prevista", não como "Pendente".
+ */
+export function isForecast(tx: Pick<DisplayTransaction, 'status' | 'date'>, now: Date = new Date()): boolean {
+  if (tx.status !== 'pending') return false;
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return tx.date.slice(0, 10) > today;
+}
+
+/** Texto do selo de um lançamento que não está confirmado. */
+export function statusBadgeLabel(tx: Pick<DisplayTransaction, 'status' | 'date'>): string {
+  if (isForecast(tx)) return 'Prevista';
+  return tx.status === 'pending' ? 'Pendente' : 'Em revisão';
+}
+
+/** Dica do selo "Prevista"; os demais não têm. */
+export function statusBadgeTitle(tx: Pick<DisplayTransaction, 'status' | 'date'>): string | undefined {
+  return isForecast(tx) ? 'Ainda não cobrada: o banco já informou esta parcela.' : undefined;
+}

@@ -38,7 +38,7 @@ import { MonthNavigator } from "@/components/data/MonthNavigator";
 import { MonthRangePicker } from "@/components/data/MonthRangePicker";
 import { MobileSortSelect, SortableHeader } from "@/components/transactions/TransactionSortControls";
 import { usePeriod } from "@/hooks/usePeriod";
-import { currentPeriod, isSamePeriod, periodRangeLabel, type MonthPeriod } from "@/lib/period";
+import { currentPeriod, isBeforePeriod, isSamePeriod, lastSelectablePeriod, periodRangeLabel, type MonthPeriod } from "@/lib/period";
 import {
   buildTransactionParams,
   DEFAULT_TRANSACTION_FILTERS,
@@ -59,7 +59,7 @@ import { TransactionRowActions } from "@/components/transactions/TransactionRowA
 import { TransactionsLimitHint } from "@/components/settings/PlanUsageMeter";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
 import { TransactionBatchBar } from "@/components/transactions/TransactionBatchBar";
-import type { DisplayTransaction } from "@/components/transactions/display-transaction";
+import { statusBadgeLabel, statusBadgeTitle, type DisplayTransaction } from "@/components/transactions/display-transaction";
 import { accountOptionLabel, connectedAccountRefusal, isConnectedAccount, manualEntryAccountLabel, useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
 import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
@@ -326,7 +326,11 @@ export default function Transactions() {
   const [showTransfer, setShowTransfer] = useState(false);
   const [showRecurring, setShowRecurring] = useState(false);
   // Período compartilhado com as outras telas; a URL, quando traz um, manda. "Ano todo" é só desta.
+  // Só esta tela olha meses futuros (parcelas do cartão a vencer): as outras não navegam até lá, então
+  // um mês futuro fica na URL e nunca entra no período compartilhado.
   const { period: sharedPeriod, setPeriod } = usePeriod();
+  const lastPeriod = lastSelectablePeriod();
+  const isFuturePeriod = (candidate: MonthPeriod) => isBeforePeriod(currentPeriod(), candidate);
   const wholeYear = parsed.wholeYear;
   const period = { month: parsed.month ?? sharedPeriod.month, year: parsed.year ?? sharedPeriod.year };
   const selectedMonth = wholeYear ? 'all' : String(period.month);
@@ -347,13 +351,13 @@ export default function Transactions() {
     // Trocar de mês ou ir para o "Ano todo" desfaz o período de vários meses; mudar só um filtro, não.
     const keepsRange = next.period === undefined && next.wholeYear === undefined;
     const nextEnd = next.endPeriod ?? (keepsRange ? endPeriod : undefined);
-    if (!isSamePeriod(nextPeriod, sharedPeriod)) setPeriod(nextPeriod);
+    if (!isSamePeriod(nextPeriod, sharedPeriod) && !isFuturePeriod(nextPeriod)) setPeriod(nextPeriod);
     setSearchParams(buildTransactionParams(next.filters ?? filters, nextPeriod, next.wholeYear ?? wholeYear, new Date(), nextEnd, next.sort ?? sort), { replace: true });
     setPage(1);
   };
   // Um link para esta página com a página já aberta, ou um período vindo na URL, vale na hora.
   useEffect(() => {
-    if (parsed.year !== undefined && !isSamePeriod(period, sharedPeriod)) setPeriod(period);
+    if (parsed.year !== undefined && !isSamePeriod(period, sharedPeriod) && !isFuturePeriod(period)) setPeriod(period);
   }, [parsed.month, parsed.year]); // eslint-disable-line react-hooks/exhaustive-deps
   const urlParamsKey = searchParams.toString();
   useEffect(() => { setPage(1); }, [urlParamsKey]);
@@ -575,7 +579,7 @@ export default function Transactions() {
                 </Button>
               </div>
             ) : (
-              <MonthNavigator period={period} onChange={p => commit({ period: p })} yearMode={wholeYear} />
+              <MonthNavigator period={period} onChange={p => commit({ period: p })} yearMode={wholeYear} maxPeriod={lastPeriod} />
             )}
             <Button
               variant="ghost"
@@ -588,6 +592,7 @@ export default function Transactions() {
             <MonthRangePicker
               start={period}
               end={endPeriod}
+              maxPeriod={lastPeriod}
               onApply={(start, end) => commit(isSamePeriod(start, end) ? { period: start, wholeYear: false } : { period: start, endPeriod: end, wholeYear: false })}
             />
 
@@ -828,8 +833,8 @@ export default function Transactions() {
                               {tx.exclusionReason && tx.excludedFromTotals && <Badge variant="neutral" title="Fora dos totais">{EXCLUSION_REASON_LABEL[tx.exclusionReason]}</Badge>}
                               {tx.installment && <Badge variant="neutral" aria-label={`Parcela ${tx.installment}`}>{tx.installment}</Badge>}
                               {tx.status !== 'confirmed' && (
-                                <Badge variant={tx.status === 'pending' ? 'neutral' : 'warning'}>
-                                  {tx.status === 'pending' ? 'Pendente' : 'Em revisão'}
+                                <Badge variant={tx.status === 'pending' ? 'neutral' : 'warning'} title={statusBadgeTitle(tx)}>
+                                  {statusBadgeLabel(tx)}
                                 </Badge>
                               )}
                             </div>

@@ -98,6 +98,20 @@ describe("Transactions — editar com o limite do plano (BIL-04)", () => {
     expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Erro ao atualizar transação" }));
   });
 
+  it("409 de conta conectada ao banco mostra a mensagem do servidor (TX-06)", async () => {
+    update.mockRejectedValue(new ApiError("Esta conta é sincronizada com o banco: os lançamentos vêm do banco.", 409, {}));
+
+    await saveEdit();
+
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith({
+        title: "Esta conta não aceita lançamento manual",
+        description: "Esta conta é sincronizada com o banco: os lançamentos vêm do banco.",
+        variant: "destructive",
+      }),
+    );
+  });
+
   it("outros erros continuam com a mensagem genérica", async () => {
     update.mockRejectedValue(new Error("falhou"));
 

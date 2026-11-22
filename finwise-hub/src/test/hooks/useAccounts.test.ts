@@ -16,6 +16,8 @@ import {
   useAdjustAccountBalance,
   ACCOUNT_TYPE_LABELS,
   accountOptionLabel,
+  isConnectedAccount,
+  manualEntryAccountLabel,
 } from "@/hooks/useAccounts";
 import { createWrapper } from "@/test/test-utils";
 
@@ -156,6 +158,21 @@ describe("useOwnAccounts", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(api.get).toHaveBeenCalledWith("/accounts?includeArchived=false");
     expect(result.current.data).toEqual([mockAccount]);
+  });
+});
+
+describe("isConnectedAccount e manualEntryAccountLabel", () => {
+  it("só a conta sincronizada com o banco (open_finance) é conectada", () => {
+    expect(isConnectedAccount({ source: "open_finance" })).toBe(true);
+    expect(isConnectedAccount({ source: "manual" })).toBe(false);
+    expect(isConnectedAccount({})).toBe(false);
+  });
+
+  it("o rótulo para lançar à mão explica por que a conta conectada não serve", () => {
+    expect(manualEntryAccountLabel({ name: "Banco Bradesco", type: "checking", source: "manual" })).toBe("Banco Bradesco | Conta corrente");
+    expect(manualEntryAccountLabel({ name: "Banco Bradesco", type: "checking", source: "open_finance" })).toBe(
+      "Banco Bradesco | Conta corrente (sincronizada com o banco)",
+    );
   });
 });
 

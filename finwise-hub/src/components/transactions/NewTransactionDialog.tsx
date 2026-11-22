@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useAuth } from "@/hooks/useAuth";
 import { useCreateTransaction } from "@/hooks/useTransactions";
 import { useCreateRecurring } from "@/hooks/useRecurring";
-import { accountOptionLabel, useOwnAccounts } from "@/hooks/useAccounts";
+import { connectedAccountRefusal, isConnectedAccount, manualEntryAccountLabel, useOwnAccounts } from "@/hooks/useAccounts";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
 import { useToast } from "@/hooks/use-toast";
@@ -33,6 +33,14 @@ export function NewTransactionDialog({ open, onClose }: { open: boolean; onClose
   const [installments, setInstallments] = useState('');
   const createRecurring = useCreateRecurring();
   const repeating = repeat !== 'none';
+
+  // 409: a conta escolhida é sincronizada com o banco (a lista já a desabilita; isto cobre a lista velha em cache).
+  const notifyConnectedAccount = (error: unknown): boolean => {
+    const message = connectedAccountRefusal(error);
+    if (!message) return false;
+    toast({ title: "Esta conta não aceita lançamento manual", description: message, variant: "destructive" });
+    return true;
+  };
 
   const handleSaveRecurring = async () => {
     const total = repeat === 'installments' ? Number(installments) : null;
@@ -64,6 +72,7 @@ export function NewTransactionDialog({ open, onClose }: { open: boolean; onClose
     } catch (error: unknown) {
       // 402: a cota mensal do plano (as ocorrências que já venceram entram na hora e contam nela).
       if (showPlanLimit(error)) return;
+      if (notifyConnectedAccount(error)) return;
       toast({
         title: "Erro ao criar o lançamento",
         description: error instanceof Error ? error.message : "Tente novamente mais tarde.",
@@ -109,7 +118,7 @@ export function NewTransactionDialog({ open, onClose }: { open: boolean; onClose
       setDesc(''); setAmount(''); setCategory(''); setSubCategory(''); setAccountId('');
       onClose();
     } catch (error: unknown) {
-      if (!showPlanLimit(error)) toast({ title: "Erro ao salvar transação", variant: "destructive" });
+      if (!showPlanLimit(error) && !notifyConnectedAccount(error)) toast({ title: "Erro ao salvar transação", variant: "destructive" });
     }
   };
 
@@ -174,9 +183,16 @@ export function NewTransactionDialog({ open, onClose }: { open: boolean; onClose
             <Select value={accountId} onValueChange={setAccountId}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
-                {accounts.map(a => <SelectItem key={a.id} value={a.id}>{accountOptionLabel(a)}</SelectItem>)}
+                {accounts.map(a => (
+                  <SelectItem key={a.id} value={a.id} disabled={isConnectedAccount(a)}>{manualEntryAccountLabel(a)}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
+            {accounts.some(isConnectedAccount) && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Contas sincronizadas com o banco recebem os lançamentos direto do banco. Para lançar à mão, use uma conta manual.
+              </p>
+            )}
           </div>
           <div>
             <Label>Repetição</Label>

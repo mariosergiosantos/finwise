@@ -125,6 +125,18 @@ describe('FinancingController', () => {
     expect(reply.status).toHaveBeenCalledWith(404);
   });
 
+  // WEA-06: parcelas pagas acima do total viram 400 no update.
+  it('responde 400 quando o update deixaria as parcelas pagas acima do total', async () => {
+    serviceMock.update.mockResolvedValue({ invalidInstallments: true } as any);
+    const reply = createReply();
+    await FinancingController.update(
+      { params: { id: validId }, body: { installments_paid: 30 }, user: { sub: 'user-1' } } as any,
+      reply as any,
+    );
+    expect(reply.status).toHaveBeenCalledWith(400);
+    expect(reply.send).toHaveBeenCalledWith({ message: 'As parcelas pagas nao podem passar do total de parcelas.' });
+  });
+
   it('atualiza o saldo devedor e devolve o financiamento', async () => {
     serviceMock.updateBalance.mockResolvedValue({ id: 'fin-1', outstandingAmount: 500 } as any);
     const reply = createReply();

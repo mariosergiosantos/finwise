@@ -1,4 +1,4 @@
-import { paginationSchema } from './schemas';
+import { MAX_MONEY_AMOUNT, calendarDateSchema, moneyAmountSchema, paginationSchema } from './schemas';
 
 describe('paginationSchema', () => {
   it('aplica defaults quando nao informado', () => {
@@ -29,5 +29,44 @@ describe('paginationSchema', () => {
   it('rejeita page/limit nao inteiros', () => {
     expect(() => paginationSchema.parse({ page: 1.5 })).toThrow();
     expect(() => paginationSchema.parse({ limit: 10.5 })).toThrow();
+  });
+});
+
+describe('calendarDateSchema', () => {
+  it('aceita data de calendario no formato AAAA-MM-DD', () => {
+    expect(calendarDateSchema.parse('2026-11-21')).toBe('2026-11-21');
+    expect(calendarDateSchema.parse('2024-02-29')).toBe('2024-02-29');
+  });
+
+  it('recusa texto e formato errado', () => {
+    expect(calendarDateSchema.safeParse('banana').success).toBe(false);
+    expect(calendarDateSchema.safeParse('21/11/2026').success).toBe(false);
+    expect(calendarDateSchema.safeParse('2026-11-21T10:00:00Z').success).toBe(false);
+  });
+
+  // new Date('2026-02-31') vira 03/03: a data inexistente nao pode ser deslocada em silencio.
+  it('recusa dia que nao existe no mes', () => {
+    expect(calendarDateSchema.safeParse('2026-02-31').success).toBe(false);
+    expect(calendarDateSchema.safeParse('2025-02-29').success).toBe(false);
+    expect(calendarDateSchema.safeParse('2026-13-01').success).toBe(false);
+    expect(calendarDateSchema.safeParse('2026-04-00').success).toBe(false);
+  });
+
+  it('explica o erro em portugues', () => {
+    const result = calendarDateSchema.safeParse('2026-02-31');
+    expect(result.success ? '' : result.error.issues[0].message).toBe('Data inválida (use AAAA-MM-DD).');
+  });
+});
+
+describe('moneyAmountSchema', () => {
+  it('aceita valor positivo ate o teto da coluna Decimal(12,2)', () => {
+    expect(moneyAmountSchema.parse(0.01)).toBe(0.01);
+    expect(moneyAmountSchema.parse(MAX_MONEY_AMOUNT)).toBe(9999999999.99);
+  });
+
+  it('recusa zero, negativo, acima do teto e nao finito', () => {
+    for (const value of [0, -1, 10000000000, 1e15, Infinity, NaN]) {
+      expect(moneyAmountSchema.safeParse(value).success).toBe(false);
+    }
   });
 });

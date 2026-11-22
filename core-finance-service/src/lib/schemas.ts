@@ -13,6 +13,25 @@ export const dateStringSchema = z.string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato de data invalido (esperado YYYY-MM-DD)')
   .describe('Data no formato YYYY-MM-DD');
 
+/** `YYYY-MM-DD` que existe no calendario: `new Date('2026-02-31')` viraria 03/03 em silencio. */
+export function isCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export const calendarDateSchema = z.string()
+  .refine(isCalendarDate, { message: 'Data inválida (use AAAA-MM-DD).' })
+  .describe('Data no formato YYYY-MM-DD');
+
+/** Teto das colunas de dinheiro Decimal(12,2): acima disso o banco recusa (e a API devolvia 500). */
+export const MAX_MONEY_AMOUNT = 9999999999.99;
+
+/** Valor de lancamento: sempre positivo (o sinal vem do `type`) e dentro do teto da coluna. */
+export const moneyAmountSchema = z.number()
+  .positive('O valor precisa ser maior que zero.')
+  .max(MAX_MONEY_AMOUNT, 'Valor acima do limite permitido.');
+
 export const monthYearQuerySchema = z.object({
   month: z.coerce.number().optional().default(() => new Date().getMonth() + 1).describe('Mes da consulta (1-12)'),
   year: z.coerce.number().optional().default(() => new Date().getFullYear()).describe('Ano da consulta'),

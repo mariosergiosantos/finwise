@@ -1,6 +1,6 @@
 jest.mock('../../lib/prisma', () => ({
   prisma: {
-    investment: { findMany: jest.fn(), count: jest.fn() },
+    investment: { findMany: jest.fn(), count: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn() },
   },
 }));
 
@@ -127,5 +127,31 @@ describe('visão familiar em GET /investments', () => {
     expect(prismaMock.investment.findMany.mock.calls.at(-1)[0].where).toMatchObject({
       OR: [{ userId: 'user-1' }, { userId: { in: ['user-2'] }, sharedWithFamily: true }],
     });
+  });
+});
+
+// Regressao TX-01: PUT so com a descricao voltava um cripto resgatado para renda fixa ativa.
+describe('PUT /investments/:id parcial', () => {
+  const ID = '33333333-3333-4333-8333-333333333333';
+  const redeemed = {
+    id: ID, userId: 'user-1', name: 'BTC', type: 'crypto', institution: null, institutionId: null, accountId: null,
+    amount: '1000', currentValue: '0', startDate: new Date('2024-01-01'), endDate: null, rate: null, rateType: null,
+    status: 'redeemed', description: 'x', source: 'manual', sharedWithFamily: false,
+  };
+
+  it('so a descricao nao mexe em tipo nem em status', async () => {
+    hasFeatureAccess.mockResolvedValue(true);
+    prismaMock.investment.findFirst.mockResolvedValue(redeemed);
+    prismaMock.investment.updateMany.mockResolvedValue({ count: 1 });
+
+    const res = await app.inject({
+      method: 'PUT', url: `/investments/${ID}`, headers: { authorization: `Bearer ${token}` }, payload: { description: 'x' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const { data } = prismaMock.investment.updateMany.mock.calls[0][0];
+    expect(data.type).toBeUndefined();
+    expect(data.status).toBeUndefined();
+    expect(res.json()).toMatchObject({ type: 'crypto', status: 'redeemed' });
   });
 });

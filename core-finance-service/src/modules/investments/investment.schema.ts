@@ -62,4 +62,9 @@ export const investmentSchema = z.object({
   shared_with_family: z.boolean().optional(),
 });
 
-export const updateInvestmentSchema = investmentSchema.partial();
+// Zod 4: `.partial()` mantem o `.default()` dos campos; sem este `.extend`, um PUT parcial voltaria
+// estes campos para o padrao do create. No update, campo omitido = nao mexer.
+export const updateInvestmentSchema = investmentSchema.partial().extend({
+  type: investmentTypeSchema.optional(),
+  status: investmentStatusSchema.optional(),
+});

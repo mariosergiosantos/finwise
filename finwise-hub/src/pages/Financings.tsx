@@ -39,7 +39,6 @@ import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { useState } from "react";
 import { FinancingBalanceDialog } from "@/components/financings/FinancingBalanceDialog";
 import { InstitutionNameSelect } from "@/components/institutions/InstitutionNameSelect";
-import { useAuth } from "@/hooks/useAuth";
 import { useFinancings, useCreateFinancing, useUpdateFinancing, useDeleteFinancing, useFinancingsSummary, type Financing } from "@/hooks/useFinancings";
 import { useToast } from "@/hooks/use-toast";
 import { parseCurrencyInput, todayLocal } from "@/lib/utils";
@@ -75,7 +74,6 @@ function getStatusLabel(status: string) {
 
 export default function Financings() {
   const formatCurrency = useFormatCurrency();
-  const { user } = useAuth();
   
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
@@ -94,7 +92,7 @@ export default function Financings() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     name: '',
-    type: 'personal' as const,
+    type: 'personal' as string,
     institution: '',
     institutionId: null as string | null,
     totalAmount: '',
@@ -105,7 +103,7 @@ export default function Financings() {
     installmentsPaid: '0',
     startDate: todayLocal(),
     endDate: '',
-    status: 'active' as const,
+    status: 'active' as string,
     description: '',
     sharedWithFamily: false,
   });
@@ -223,8 +221,13 @@ export default function Financings() {
         toast({ title: "Financiamento criado!" });
       }
       closeForm(false);
-    } catch {
-      toast({ title: `Erro ao ${editingId ? 'atualizar' : 'criar'} financiamento`, variant: "destructive" });
+    } catch (error: unknown) {
+      // O 400 da API explica o que corrigir (ex.: parcelas pagas acima do total).
+      toast({
+        title: `Erro ao ${editingId ? 'atualizar' : 'criar'} financiamento`,
+        description: error instanceof Error ? error.message : "Tente novamente mais tarde.",
+        variant: "destructive",
+      });
     }
   };
 

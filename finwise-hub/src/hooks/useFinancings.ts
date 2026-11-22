@@ -100,6 +100,17 @@ export function useUpdateFinancingBalance() {
   });
 }
 
+/** Resposta de GET /financings/summary (so financiamentos ativos). */
+export interface FinancingsSummary {
+  totalDebt: number;
+  totalMonthlyPayment: number;
+  totalOriginalAmount: number;
+  totalPaid: number;
+  totalInstallmentsRemaining: number;
+  byType: Record<string, { total: number; outstanding: number; monthly: number }>;
+  count: number;
+}
+
 export function useFinancingsSummary() {
   const { user } = useAuth();
   const { scope } = useDataScope();
@@ -107,7 +118,7 @@ export function useFinancingsSummary() {
   return useQuery({
     queryKey: ["financings-summary", user?.id, scope],
     queryFn: async () => {
-      return api.get<unknown>(withScope("/financings/summary", scope));
+      return api.get<FinancingsSummary>(withScope("/financings/summary", scope));
     },
     enabled: !!user,
     retry: retryUnlessUpgradeRequired,

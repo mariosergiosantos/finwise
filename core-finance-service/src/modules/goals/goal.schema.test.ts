@@ -1,4 +1,29 @@
-import { listGoalsQuerySchema } from './goal.schema';
+import { createGoalSchema, listGoalsQuerySchema, updateGoalSchema } from './goal.schema';
+
+// PLAN-05: a meta aceitava data alvo antes da data de inicio.
+describe('datas da meta', () => {
+  const goal = { name: 'Viagem', targetAmount: 1000 };
+
+  it('create recusa data alvo antes do inicio, com mensagem em portugues', () => {
+    const result = createGoalSchema.safeParse({ ...goal, startDate: '2026-06-01', targetDate: '2026-05-31' });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]).toMatchObject({
+      path: ['targetDate'],
+      message: 'A data alvo não pode ser anterior à data de início.',
+    });
+  });
+
+  it('create aceita data alvo no mesmo dia ou depois do inicio, e sem uma das datas', () => {
+    expect(createGoalSchema.safeParse({ ...goal, startDate: '2026-06-01', targetDate: '2026-06-01' }).success).toBe(true);
+    expect(createGoalSchema.safeParse({ ...goal, startDate: '2026-06-01', targetDate: null }).success).toBe(true);
+    expect(createGoalSchema.safeParse({ ...goal, targetDate: '2020-01-01' }).success).toBe(true);
+  });
+
+  // No update quem confere e o service, e so quando a data muda em relacao ao gravado.
+  it('update deixa as datas para o service', () => {
+    expect(updateGoalSchema.safeParse({ startDate: '2026-06-01', targetDate: '2026-05-31' }).success).toBe(true);
+  });
+});
 
 describe('listGoalsQuerySchema.includeArchived', () => {
   it('assume false quando o parametro nao vem', () => {

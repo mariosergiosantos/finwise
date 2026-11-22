@@ -1,6 +1,24 @@
 import { DiscountType, PromotionStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
-import { VALID_TRANSITIONS } from './internal-admin-promotions.schema';
+import { EXPIRES_BEFORE_START_MESSAGE, PERCENTAGE_ABOVE_100_MESSAGE, VALID_TRANSITIONS } from './internal-admin-promotions.schema';
+
+/**
+ * Percentual ate 100% e expiracao depois do inicio, conferidos no resultado final (no update, o corpo
+ * junto com o que esta gravado: o tipo do desconto nao muda depois de criado).
+ */
+function assertPromotionRules(promotion: {
+  discountType: DiscountType;
+  discountValue: number;
+  startsAt: Date;
+  expiresAt: Date | null;
+}): void {
+  if (promotion.discountType === DiscountType.PERCENTAGE && promotion.discountValue > 100) {
+    throw Object.assign(new Error(PERCENTAGE_ABOVE_100_MESSAGE), { statusCode: 400 });
+  }
+  if (promotion.expiresAt && promotion.expiresAt.getTime() <= promotion.startsAt.getTime()) {
+    throw Object.assign(new Error(EXPIRES_BEFORE_START_MESSAGE), { statusCode: 400 });
+  }
+}
 
 function serializePromotion(promotion: {
   id: string;
@@ -95,6 +113,13 @@ export class InternalAdminPromotionsService {
     isPublic: boolean;
     createdByAdminId: string;
   }) {
+    assertPromotionRules({
+      discountType: data.discountType,
+      discountValue: data.discountValue,
+      startsAt: new Date(data.startsAt),
+      expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
+    });
+
     const promotion = await prisma.promotion.create({
       data: {
         name: data.name,
@@ -127,6 +152,13 @@ export class InternalAdminPromotionsService {
     if (!existing) {
       throw Object.assign(new Error('Promoção não encontrada.'), { statusCode: 404 });
     }
+
+    assertPromotionRules({
+      discountType: existing.discountType,
+      discountValue: data.discountValue ?? Number(existing.discountValue),
+      startsAt: data.startsAt !== undefined ? new Date(data.startsAt) : existing.startsAt,
+      expiresAt: data.expiresAt !== undefined ? new Date(data.expiresAt) : existing.expiresAt,
+    });
 
     const promotion = await prisma.promotion.update({
       where: { id },

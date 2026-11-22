@@ -24,6 +24,22 @@ export const couponQuerySchema = z.object({
   promotionId: z.string().uuid().optional(),
 });
 
+export const PERCENTAGE_ABOVE_100_MESSAGE = 'O desconto percentual não pode passar de 100%.';
+export const EXPIRES_BEFORE_START_MESSAGE = 'A data de expiração precisa ser depois do início.';
+
+/** Regras da promocao (ADM-08): percentual ate 100% e expiracao depois do inicio. Confere o que veio. */
+function checkPromotionRules(
+  data: { discountType?: string; discountValue?: number; startsAt?: string; expiresAt?: string },
+  ctx: z.RefinementCtx,
+): void {
+  if (data.discountType === 'PERCENTAGE' && data.discountValue !== undefined && data.discountValue > 100) {
+    ctx.addIssue({ code: 'custom', path: ['discountValue'], message: PERCENTAGE_ABOVE_100_MESSAGE });
+  }
+  if (data.startsAt && data.expiresAt && new Date(data.expiresAt).getTime() <= new Date(data.startsAt).getTime()) {
+    ctx.addIssue({ code: 'custom', path: ['expiresAt'], message: EXPIRES_BEFORE_START_MESSAGE });
+  }
+}
+
 export const createPromotionBodySchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
@@ -34,7 +50,7 @@ export const createPromotionBodySchema = z.object({
   startsAt: z.string().datetime(),
   expiresAt: z.string().datetime().optional(),
   isPublic: z.boolean(),
-});
+}).superRefine(checkPromotionRules);
 
 export const updatePromotionBodySchema = z.object({
   name: z.string().min(1).optional(),
@@ -44,7 +60,7 @@ export const updatePromotionBodySchema = z.object({
   startsAt: z.string().datetime().optional(),
   expiresAt: z.string().datetime().optional(),
   isPublic: z.boolean().optional(),
-});
+}).superRefine(checkPromotionRules);
 
 export const updatePromotionStatusBodySchema = z.object({
   status: z.nativeEnum(PromotionStatus),

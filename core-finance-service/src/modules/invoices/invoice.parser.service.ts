@@ -28,6 +28,9 @@ export type AccountKind = 'card' | 'account';
 
 export interface ParseOptions {
   accountKind?: AccountKind;
+  /** Mes (1-12) e ano da fatura/extrato: dao o ano das datas `dd/mm` sem ano. */
+  referenceMonth?: number;
+  referenceYear?: number;
 }
 
 @Logged('InvoiceParser')
@@ -114,7 +117,7 @@ export class InvoiceParserService {
       }
       if (movements.length === 0) continue;
 
-      const date = this.parseDate(rawDate);
+      const date = this.parseDate(rawDate, options);
       for (const movement of movements) {
         results.push({ rawDescription, rawAmount: movement.cents, date, type: movement.type });
       }
@@ -140,7 +143,7 @@ export class InvoiceParserService {
         results.push({
           rawDescription: match[2].trim(),
           rawAmount: Math.abs(amount),
-          date: this.parseDate(match[1]),
+          date: this.parseDate(match[1], options),
           type: this.typeOfSigned(amount, options),
         });
         continue;
@@ -153,7 +156,7 @@ export class InvoiceParserService {
         results.push({
           rawDescription: match[1].trim(),
           rawAmount: Math.abs(amount),
-          date: this.parseDate(match[2]),
+          date: this.parseDate(match[2], options),
           type: this.typeOfSigned(amount, options),
         });
       }
@@ -217,7 +220,22 @@ export class InvoiceParserService {
     return Math.round(value * 100);
   }
 
-  private parseDate(raw: string): string {
+  /**
+   * `dd/mm` sem ano: o ano vem da referencia (mes depois do de referencia e do ano anterior, ex.: compra de dezembro
+   * na fatura de janeiro); sem referencia, o ano corrente. Lancamento importado nunca fica no futuro: se cair depois
+   * de hoje, volta um ano.
+   */
+  private shortDate(day: number, month: number, options: ParseOptions): string {
+    const today = new Date().toISOString().split('T')[0];
+    let year = Number(today.slice(0, 4));
+    if (options.referenceYear && options.referenceMonth) {
+      year = month > options.referenceMonth ? options.referenceYear - 1 : options.referenceYear;
+    }
+    const format = (y: number) => `${y}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    return format(year) > today ? format(year - 1) : format(year);
+  }
+
+  private parseDate(raw: string, options: ParseOptions = {}): string {
     if (!raw) {
       const defaultDate = new Date().toISOString().split('T')[0];
       this.logger.debug({ raw, defaultDate }, 'Using current date (no raw date provided)');
@@ -239,10 +257,7 @@ export class InvoiceParserService {
 
     const shortMatch = raw.match(/^(\d{1,2})[/-](\d{1,2})$/);
     if (shortMatch) {
-      const day = shortMatch[1].padStart(2, '0');
-      const month = shortMatch[2].padStart(2, '0');
-      const year = new Date().getFullYear();
-      return `${year}-${month}-${day}`;
+      return this.shortDate(Number(shortMatch[1]), Number(shortMatch[2]), options);
     }
 
     try {

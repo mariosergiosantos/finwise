@@ -393,7 +393,10 @@ describe("ImportInbox page — smoke tests", () => {
     const file = new File(["x"], "extrato.csv", { type: "text/csv" });
     fireEvent.change(screen.getByLabelText("Selecionar arquivo de fatura"), { target: { files: [file] } });
 
-    await waitFor(() => expect(upload).toHaveBeenCalledWith(file, expect.objectContaining({ accountId: "acc-1" })));
+    const now = new Date();
+    await waitFor(() => expect(upload).toHaveBeenCalledWith(file, {
+      accountId: "acc-1", referenceMonth: now.getMonth() + 1, referenceYear: now.getFullYear(),
+    }));
   });
 
   it("no plano com importação mostra o fluxo normal", () => {

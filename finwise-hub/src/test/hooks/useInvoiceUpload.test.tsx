@@ -99,6 +99,18 @@ describe("useInvoiceUpload", () => {
     expect(api.upload).toHaveBeenCalledWith("/invoices/parse", file, { accountId: "acc-1" });
   });
 
+  it("manda o mês/ano de referência (o servidor dá o ano das datas dd/mm)", async () => {
+    const file = new File(["x"], "fatura.csv", { type: "text/csv" });
+    vi.mocked(api.upload).mockResolvedValue({ fileName: "fatura.csv", totalFound: 0, transactions: [] });
+
+    const { result } = renderHook(() => useInvoiceUpload());
+    await act(async () => {
+      await result.current.upload(file, { accountId: "acc-1", referenceMonth: 1, referenceYear: 2026 });
+    });
+
+    expect(api.upload).toHaveBeenCalledWith("/invoices/parse", file, { accountId: "acc-1", referenceMonth: "1", referenceYear: "2026" });
+  });
+
   it("surfaces API failures", async () => {
     const file = new File(["invoice"], "invoice.csv", { type: "text/csv" });
 

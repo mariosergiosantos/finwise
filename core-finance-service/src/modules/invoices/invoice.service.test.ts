@@ -154,6 +154,12 @@ describe('InvoiceService', () => {
       expect(mockParser.parse).not.toHaveBeenCalled();
     });
 
+    it('repassa o mês/ano de referência ao parser (ano das datas dd/mm, IMP-04)', async () => {
+      await service.parseInvoice('user-1', Buffer.from(''), 'text/csv', 'x.csv', { referenceMonth: 1, referenceYear: 2026 });
+
+      expect(mockParser.parse).toHaveBeenCalledWith(expect.any(Buffer), 'text/csv', 'x.csv', { referenceMonth: 1, referenceYear: 2026 });
+    });
+
     it('sem conta informada não consulta o banco e mantém o comportamento atual', async () => {
       await service.parseInvoice('user-1', Buffer.from(''), 'text/csv', 'x.csv');
 

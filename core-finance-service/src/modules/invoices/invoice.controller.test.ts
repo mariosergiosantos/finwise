@@ -133,6 +133,21 @@ describe('InvoiceController.parse — conta escolhida (IMP-03)', () => {
     expect(parse).toHaveBeenCalledWith('user-1', expect.any(Buffer), 'text/csv', 'extrato.csv', {});
   });
 
+  it('converte mês/ano de referência em número (IMP-04)', async () => {
+    await InvoiceController.parse(request('fatura.csv', 'text/csv', BODY, { referenceMonth: '1', referenceYear: '2026' }), reply());
+
+    expect(parse).toHaveBeenCalledWith('user-1', expect.any(Buffer), 'text/csv', 'fatura.csv', { referenceMonth: 1, referenceYear: 2026 });
+  });
+
+  it('mês de referência fora de 1-12 responde 400', async () => {
+    const res = reply();
+
+    await InvoiceController.parse(request('fatura.csv', 'text/csv', BODY, { referenceMonth: '13', referenceYear: '2026' }), res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(parse).not.toHaveBeenCalled();
+  });
+
   it('accountId inválido responde 400 sem parsear', async () => {
     const res = reply();
 

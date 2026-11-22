@@ -49,6 +49,11 @@ export class InvoiceService {
     fields: InvoiceParseFields = {},
   ): Promise<InvoiceParseOutcome> {
     const options: ParseOptions = {};
+    // Mes/ano de referencia da fatura: dao o ano das datas `dd/mm` sem ano.
+    if (fields.referenceMonth && fields.referenceYear) {
+      options.referenceMonth = fields.referenceMonth;
+      options.referenceYear = fields.referenceYear;
+    }
     if (fields.accountId) {
       // O tipo da conta decide o sinal (extrato de conta x fatura de cartao); so vale conta do proprio usuario.
       const account = await prisma.account.findFirst({ where: { id: fields.accountId, userId }, select: { type: true } });

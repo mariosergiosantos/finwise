@@ -10,6 +10,8 @@ const optionalField = <T extends z.ZodTypeAny>(schema: T) =>
  */
 export const invoiceParseFieldsSchema = z.object({
   accountId: optionalField(z.string().uuid('Conta inválida.')),
+  referenceMonth: optionalField(z.coerce.number().int().min(1, 'Mês de referência inválido.').max(12, 'Mês de referência inválido.')),
+  referenceYear: optionalField(z.coerce.number().int().min(2000, 'Ano de referência inválido.').max(2100, 'Ano de referência inválido.')),
 });
 
 export type InvoiceParseFields = z.infer<typeof invoiceParseFieldsSchema>;

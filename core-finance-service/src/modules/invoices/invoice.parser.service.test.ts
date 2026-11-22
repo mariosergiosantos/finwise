@@ -97,9 +97,39 @@ describe('InvoiceParserService.parseDate', () => {
     expect(priv.parseDate('1/2/24')).toBe('2024-02-01');
   });
 
-  it('usa ano atual para formato curto dd/mm', () => {
-    const year = new Date().getFullYear();
-    expect(priv.parseDate('10/05')).toBe(`${year}-05-10`);
+  describe('dd/mm sem ano (IMP-04)', () => {
+    beforeEach(() => jest.useFakeTimers({ now: new Date('2026-11-21T12:00:00Z') }));
+    afterEach(() => jest.useRealTimers());
+
+    it('sem referência usa o ano corrente quando a data não fica no futuro', () => {
+      expect(priv.parseDate('10/05')).toBe('2026-05-10');
+      expect(priv.parseDate('21/11')).toBe('2026-11-21');
+    });
+
+    it('sem referência nunca gera data futura: dezembro em novembro é do ano anterior', () => {
+      expect(priv.parseDate('15/12')).toBe('2025-12-15');
+      expect(priv.parseDate('22/11')).toBe('2025-11-22');
+    });
+
+    it('com mês/ano de referência, mês depois do de referência é do ano anterior', () => {
+      const reference = { referenceMonth: 1, referenceYear: 2026 };
+      expect(priv.parseDate('15/12', reference)).toBe('2025-12-15');
+      expect(priv.parseDate('05/01', reference)).toBe('2026-01-05');
+    });
+
+    it('com referência no passado mantém o ano da referência', () => {
+      expect(priv.parseDate('10/03', { referenceMonth: 4, referenceYear: 2024 })).toBe('2024-03-10');
+    });
+
+    it('mesmo com referência, data que cairia no futuro volta um ano', () => {
+      expect(priv.parseDate('15/12', { referenceMonth: 12, referenceYear: 2026 })).toBe('2025-12-15');
+    });
+
+    it('a referência chega do parse() até o CSV', async () => {
+      const csv = 'data;descricao;valor\n15/12;Loja;10,00\n';
+      const result = await service.parse(Buffer.from(csv), 'text/csv', 'fatura.csv', { referenceMonth: 1, referenceYear: 2025 });
+      expect(result[0].date).toBe('2024-12-15');
+    });
   });
 
   it('usa Date() para formatos parseáveis genéricos', () => {

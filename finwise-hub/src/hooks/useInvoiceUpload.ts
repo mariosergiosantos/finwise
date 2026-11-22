@@ -26,6 +26,9 @@ interface UploadResult {
 /** O que acompanha o arquivo: o tipo da conta decide o sinal do extrato no servidor. */
 export interface InvoiceUploadOptions {
   accountId?: string;
+  /** Mês (1-12) e ano da fatura: o servidor usa para o ano das datas sem ano (dd/mm). */
+  referenceMonth?: number;
+  referenceYear?: number;
 }
 
 interface UseInvoiceUploadReturn {
@@ -58,6 +61,10 @@ export function useInvoiceUpload(): UseInvoiceUploadReturn {
     try {
       const fields: Record<string, string> = {};
       if (options.accountId) fields.accountId = options.accountId;
+      if (options.referenceMonth && options.referenceYear) {
+        fields.referenceMonth = String(options.referenceMonth);
+        fields.referenceYear = String(options.referenceYear);
+      }
       const result = await api.upload<UploadResult>('/invoices/parse', file, fields);
       setParsedTransactions(result.transactions);
       setFileName(result.fileName);

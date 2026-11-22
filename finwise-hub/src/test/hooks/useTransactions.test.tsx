@@ -360,6 +360,39 @@ describe("mutações de lançamento atualizam Análise e orçamentos", () => {
     for (const key of ANALYSIS_KEYS) expect(keys()).toContain(key);
   });
 
+  // TX-07: o card de saldo (Dashboard) e a tela de contas ficavam velhos depois de lançar/editar/excluir.
+  it.each([
+    ["criar", 0],
+    ["editar", 1],
+    ["excluir", 2],
+    ["excluir arquivo importado", 6],
+  ])("%s também atualiza o saldo das contas", async (_nome, i) => {
+    cases[i][1]();
+    const { wrapper, keys } = await clientWithSpy();
+    const { result } = renderHook(() => hooks[i](), { wrapper });
+    cases[i][2](result.current);
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    for (const key of ["accounts", "accounts-summary"]) expect(keys()).toContain(key);
+  });
+
+  it("excluir também atualiza as metas (excluir a ponta de um aporte desfaz o aporte)", async () => {
+    vi.mocked(api.delete).mockResolvedValue({});
+    const { wrapper, keys } = await clientWithSpy();
+    const { result } = renderHook(() => useDeleteTransaction(), { wrapper });
+    result.current.mutate("1");
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    for (const key of ["goals", "goals-summary"]) expect(keys()).toContain(key);
+  });
+
+  it("excluir em lote também atualiza as metas", async () => {
+    vi.mocked(api.post).mockResolvedValue({ done: 1, skipped: [] });
+    const { wrapper, keys } = await clientWithSpy();
+    const { result } = renderHook(() => useBatchTransactions(), { wrapper });
+    result.current.mutate({ action: "delete", ids: ["1"] });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    for (const key of ["goals", "goals-summary"]) expect(keys()).toContain(key);
+  });
+
   it("excluir também atualiza os investimentos (a ponta de um aporte desfaz o movimento da posição)", async () => {
     vi.mocked(api.delete).mockResolvedValue({});
     const { wrapper, keys } = await clientWithSpy();

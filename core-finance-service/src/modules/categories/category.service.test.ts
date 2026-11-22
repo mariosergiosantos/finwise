@@ -15,6 +15,10 @@ jest.mock('../../lib/prisma', () => ({
     transaction: {
       count: jest.fn(),
     },
+    budget: {
+      deleteMany: jest.fn(),
+    },
+    $transaction: jest.fn(),
   },
 }));
 
@@ -231,14 +235,38 @@ describe('CategoryService', () => {
     it('retorna conflict quando categoria está em uso', async () => {
       (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'c1', isSystem: false });
       (prisma.transaction.count as jest.Mock).mockResolvedValue(3);
-      expect(await service.delete('c1', 'user-1')).toEqual({ conflict: true });
+      expect(await service.delete('c1', 'user-1')).toEqual({ conflict: 'transactions' });
       expect(prisma.category.delete).not.toHaveBeenCalled();
+    });
+
+    it('retorna conflict quando a categoria tem subcategorias (a FK de parent_id daria 500)', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'c1', isSystem: false });
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+      (prisma.category.count as jest.Mock).mockResolvedValue(2);
+      expect(await service.delete('c1', 'user-1')).toEqual({ conflict: 'children' });
+      expect(prisma.category.count).toHaveBeenCalledWith({ where: { parentId: 'c1' } });
+      expect(prisma.category.delete).not.toHaveBeenCalled();
+    });
+
+    it('apaga junto os orçamentos da categoria (a FK é RESTRICT e o "excluir orçamento" só inativa a linha) (TX-04)', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'c1', isSystem: false });
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+      (prisma.category.count as jest.Mock).mockResolvedValue(0);
+      (prisma.budget.deleteMany as jest.Mock).mockReturnValue('budget-op');
+      (prisma.category.delete as jest.Mock).mockReturnValue('category-op');
+      (prisma.$transaction as jest.Mock).mockResolvedValue([]);
+
+      expect(await service.delete('c1', 'user-1')).toEqual({ ok: true });
+
+      expect(prisma.budget.deleteMany).toHaveBeenCalledWith({ where: { categoryId: 'c1', userId: 'user-1' } });
+      expect(prisma.$transaction).toHaveBeenCalledWith(['budget-op', 'category-op']);
     });
 
     it('deleta e retorna ok quando não está em uso', async () => {
       (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'c1', isSystem: false });
       (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
-      (prisma.category.delete as jest.Mock).mockResolvedValue({});
+      (prisma.category.count as jest.Mock).mockResolvedValue(0);
+      (prisma.$transaction as jest.Mock).mockResolvedValue([]);
       expect(await service.delete('c1', 'user-1')).toEqual({ ok: true });
       expect(prisma.category.delete).toHaveBeenCalledWith({ where: { id: 'c1' } });
     });

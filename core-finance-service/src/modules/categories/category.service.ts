@@ -165,10 +165,21 @@ export class CategoryService {
     });
 
     if (inUse > 0) {
-      return { conflict: true } as const;
+      return { conflict: 'transactions' } as const;
     }
 
-    await prisma.category.delete({ where: { id } });
+    // `categories.parent_id` nao tem ON DELETE: apagar o pai com subcategorias estourava a FK (500).
+    if ((await prisma.category.count({ where: { parentId: id } })) > 0) {
+      return { conflict: 'children' } as const;
+    }
+
+    // A FK de `budgets.category_id` e RESTRICT e "excluir orcamento" so inativa a linha (versao
+    // `active = false`): sem apagar essas linhas a categoria nunca mais podia ser excluida (TX-04).
+    // A categoria e do usuario e nao tem lancamentos, entao nao ha gasto cujo historico se perca.
+    await prisma.$transaction([
+      prisma.budget.deleteMany({ where: { categoryId: id, userId } }),
+      prisma.category.delete({ where: { id } }),
+    ]);
     return { ok: true } as const;
   }
 }

@@ -7,7 +7,7 @@ import {
   WIREMOCK_URL,
 } from './helpers/runtime';
 import { authHeader, makeUser, seedSystemCategories } from './helpers/auth';
-import { resetWiremock } from './helpers/wiremock';
+import { proFeatures, resetWiremock, stubBillingFeatures } from './helpers/wiremock';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
@@ -162,6 +162,47 @@ describe('Jornada: CRUD de categoria customizada', () => {
       url: `/categories/${custom.id}`,
       headers: authHeader(user.token),
     });
+    expect(res.statusCode).toBe(409);
+  });
+
+  it('exclui categoria propria que ja teve orcamento (apaga as versoes do orcamento) (TX-04)', async () => {
+    await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const custom = await prisma.category.create({
+      data: { name: 'ComOrcamento', userId: user.userId, isSystem: false },
+    });
+    const budget = await app.inject({
+      method: 'POST',
+      url: '/budgets/upsert',
+      headers: authHeader(user.token),
+      payload: { categoryId: custom.id, monthlyLimit: 300, month: 5, year: 2026 },
+    });
+    expect(budget.statusCode).toBe(200);
+
+    const res = await app.inject({
+      method: 'DELETE',
+      url: `/categories/${custom.id}`,
+      headers: authHeader(user.token),
+    });
+
+    expect(res.statusCode).toBe(204);
+    expect(await prisma.budget.count({ where: { categoryId: custom.id } })).toBe(0);
+    expect(await prisma.category.count({ where: { id: custom.id } })).toBe(0);
+  });
+
+  it('categoria com subcategorias devolve 409 em vez de 500 (TX-04)', async () => {
+    await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    const parent = await prisma.category.create({ data: { name: 'Pai', userId: user.userId, isSystem: false } });
+    await prisma.category.create({ data: { name: 'Filha', parentId: parent.id, userId: user.userId, isSystem: false } });
+
+    const res = await app.inject({
+      method: 'DELETE',
+      url: `/categories/${parent.id}`,
+      headers: authHeader(user.token),
+    });
+
     expect(res.statusCode).toBe(409);
   });
 });

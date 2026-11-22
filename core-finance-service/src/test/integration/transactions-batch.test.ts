@@ -100,6 +100,21 @@ describe('Jornada: acoes em lote nas transacoes', () => {
     expect(rows.every((row) => row.subCategoryId === cats.subId && row.categorySource === 'user')).toBe(true);
   });
 
+  it('categoria inexistente recusa o lote com 400 e nao apaga a categoria dos lancamentos (TX-03)', async () => {
+    const { cats, user, make } = await setup();
+    const a = await make(user.userId, 'Mercado A');
+
+    const res = await batch(user.token, {
+      action: 'categorize',
+      ids: [a.id],
+      categoryId: '00000000-0000-4000-8000-000000000001',
+      subCategoryId: '00000000-0000-4000-8000-000000000002',
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect((await prisma.transaction.findUnique({ where: { id: a.id } }))?.categoryId).toBe(cats.parentId);
+  });
+
   it('valida o corpo: lista vazia, mais de 100 ids e categoria sem subcategoria dao 400; sem token, 401', async () => {
     const { cats, user } = await setup();
     const id = 'a0000000-0000-4000-8000-0000000000cc';

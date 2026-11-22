@@ -341,6 +341,68 @@ describe('FinancingService', () => {
   });
 });
 
+// WEA-06: parcelas pagas acima do total ou saldo devedor acima do valor total deixavam o resumo com
+// totalPaid negativo. No update a conta e feita com o que ja esta gravado.
+describe('FinancingService: parcelas e saldo coerentes no update', () => {
+  const stored = {
+    id: 'fin-1', userId: 'user-1', name: 'Carro', type: 'vehicle', institution: null, institutionId: null,
+    totalAmount: '1000', outstandingAmount: '800', monthlyPayment: '100', interestRate: null,
+    installmentsTotal: 10, installmentsPaid: 2, startDate: new Date('2026-01-01'), endDate: null,
+    status: 'active', source: 'manual', description: null,
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prismaMock.financing.findFirst.mockResolvedValue(stored);
+    prismaMock.financing.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  it('recusa parcelas pagas acima do total gravado', async () => {
+    expect(await service.update('fin-1', 'user-1', { installments_paid: 11 })).toEqual({ invalidInstallments: true });
+    expect(prismaMock.financing.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('recusa reduzir o total de parcelas abaixo das ja pagas', async () => {
+    expect(await service.update('fin-1', 'user-1', { installments_total: 1 })).toEqual({ invalidInstallments: true });
+    expect(prismaMock.financing.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('recusa saldo devedor acima do valor total gravado', async () => {
+    expect(await service.update('fin-1', 'user-1', { outstanding_amount: 1500 })).toEqual({ invalidOutstanding: true });
+    expect(prismaMock.financing.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('recusa reduzir o valor total abaixo do saldo devedor gravado', async () => {
+    expect(await service.update('fin-1', 'user-1', { total_amount: 500 })).toEqual({ invalidOutstanding: true });
+    expect(prismaMock.financing.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('aceita quando os valores novos ficam coerentes entre si', async () => {
+    const result = await service.update('fin-1', 'user-1', { total_amount: 500, outstanding_amount: 400, installments_total: 2, installments_paid: 2 });
+    expect(result).not.toHaveProperty('invalidInstallments');
+    expect(result).not.toHaveProperty('invalidOutstanding');
+    expect(prismaMock.financing.updateMany).toHaveBeenCalled();
+  });
+
+  it('financiamento conectado ao banco so muda o compartilhamento, sem conferir valores', async () => {
+    prismaMock.financing.findFirst.mockResolvedValue({ ...stored, source: 'open_finance' });
+    const result = await service.update('fin-1', 'user-1', { installments_paid: 11, shared_with_family: true });
+    expect(result).not.toHaveProperty('invalidInstallments');
+    expect(prismaMock.financing.updateMany.mock.calls[0][0].data).toEqual({ sharedWithFamily: true });
+  });
+
+  it('financiamento inexistente segue devolvendo notFound', async () => {
+    prismaMock.financing.findFirst.mockResolvedValue(null);
+    prismaMock.financing.updateMany.mockResolvedValue({ count: 0 });
+    expect(await service.update('fin-1', 'user-1', { installments_paid: 11 })).toEqual({ notFound: true });
+  });
+
+  it('updateBalance recusa saldo devedor acima do valor total', async () => {
+    expect(await service.updateBalance('fin-1', 'user-1', { outstanding_amount: 1001 })).toEqual({ invalidOutstanding: true });
+    expect(prismaMock.financing.update).not.toHaveBeenCalled();
+  });
+});
+
 describe('FinancingService: instituição vinculada é do próprio usuário', () => {
   const OTHER_INSTITUTION = '22222222-2222-4222-8222-222222222222';
   const body = {

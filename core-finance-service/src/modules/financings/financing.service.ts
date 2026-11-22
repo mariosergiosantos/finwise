@@ -100,6 +100,20 @@ function mapFinancing(financing: any): MappedFinancing {
   };
 }
 
+type InvalidTotals = { invalidInstallments: true } | { invalidOutstanding: true };
+
+/** Parcelas pagas <= total de parcelas e saldo devedor <= valor total (senao o "ja pago" fica negativo). */
+function invalidTotals(values: {
+  totalAmount: number;
+  outstandingAmount: number;
+  installmentsTotal: number;
+  installmentsPaid: number;
+}): InvalidTotals | null {
+  if (values.installmentsPaid > values.installmentsTotal) return { invalidInstallments: true };
+  if (values.outstandingAmount > values.totalAmount) return { invalidOutstanding: true };
+  return null;
+}
+
 export class FinancingService {
   async list(
     userIdOrScope: string | DataScope,
@@ -168,10 +182,24 @@ export class FinancingService {
     id: string,
     userId: string,
     body: FinancingUpdateDto,
-  ): Promise<MappedFinancing | { notFound: true }> {
+  ): Promise<MappedFinancing | { notFound: true } | InvalidTotals> {
     await assertInstitutionOwnedBy(userId, body.institution_id);
 
-    const current = await prisma.financing.findFirst({ where: { id, userId }, select: { source: true } });
+    const current = await prisma.financing.findFirst({
+      where: { id, userId },
+      select: { source: true, totalAmount: true, outstandingAmount: true, installmentsTotal: true, installmentsPaid: true },
+    });
+
+    // Conectado so muda o compartilhamento; manual confere o resultado junto com o que esta gravado.
+    if (current && current.source !== 'open_finance') {
+      const invalid = invalidTotals({
+        totalAmount: body.total_amount ?? Number(current.totalAmount),
+        outstandingAmount: body.outstanding_amount ?? Number(current.outstandingAmount),
+        installmentsTotal: body.installments_total ?? current.installmentsTotal,
+        installmentsPaid: body.installments_paid ?? current.installmentsPaid,
+      });
+      if (invalid) return invalid;
+    }
 
     const result = await prisma.financing.updateMany({
       where: { id, userId },
@@ -278,15 +306,19 @@ export class FinancingService {
     id: string,
     userId: string,
     body: UpdateFinancingBalanceDto,
-  ): Promise<MappedFinancing | { notFound: true } | { readOnly: true } | { invalidInstallments: true }> {
+  ): Promise<MappedFinancing | { notFound: true } | { readOnly: true } | InvalidTotals> {
     const financing = await prisma.financing.findFirst({ where: { id, userId } });
 
     if (!financing || financing.status === 'cancelled') return { notFound: true };
     if (financing.source === 'open_finance') return { readOnly: true };
 
-    if (body.installments_paid !== undefined && body.installments_paid > financing.installmentsTotal) {
-      return { invalidInstallments: true };
-    }
+    const invalid = invalidTotals({
+      totalAmount: Number(financing.totalAmount),
+      outstandingAmount: body.outstanding_amount,
+      installmentsTotal: financing.installmentsTotal,
+      installmentsPaid: body.installments_paid ?? financing.installmentsPaid,
+    });
+    if (invalid) return invalid;
 
     const updated = await prisma.financing.update({
       where: { id },

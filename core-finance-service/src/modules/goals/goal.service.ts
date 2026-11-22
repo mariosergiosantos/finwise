@@ -97,7 +97,7 @@ export interface CreateGoalContributionInput {
 }
 
 /** Resultado de um aporte que nao pode ser registrado com a conta informada. */
-export type ContributionAccountProblem = { invalidAccount: true } | { connectedAccount: true };
+export type ContributionAccountProblem = { invalidAccount: true } | { connectedAccount: true } | { investmentAccount: true };
 
 const MANUAL_TYPES = new Set(['savings', 'debt_payoff']);
 const DERIVED_TYPES = new Set(['spending_limit', 'income']);
@@ -439,7 +439,7 @@ export class GoalService {
   }
 
   /**
-   * As contas do aporte precisam ser da pessoa, diferentes entre si e nao conectadas ao banco:
+   * As contas do aporte precisam ser da pessoa, diferentes entre si, nao conectadas ao banco e, na origem, nao de investimentos:
    * conta conectada usa o saldo do banco (que ja contem o movimento), e um lancamento manual nao
    * mudaria o saldo mostrado e a proxima sincronizacao o duplicaria (mesma regra da transferencia).
    */
@@ -455,9 +455,16 @@ export class GoalService {
     }
 
     const ids = [fromAccountId, ...(goalAccountId ? [goalAccountId] : [])];
-    const accounts = await prisma.account.findMany({ where: { userId, id: { in: ids } }, select: { id: true, source: true } });
+    const accounts = await prisma.account.findMany({ where: { userId, id: { in: ids } }, select: { id: true, source: true, type: true } });
     if (accounts.some((account) => account.source === 'open_finance')) {
       return { connectedAccount: true };
+    }
+
+    // O caixa da corretora nao e origem de aporte em meta: o dinheiro ja entrou no "Futuro" da Analise ao ser
+    // transferido para a corretora, e o aporte da meta o contaria de novo (o aporte do investimento, esse sim, sai
+    // do caixa e se anula). A conta de investimentos continua valendo como DESTINO da meta.
+    if (accounts.some((account) => account.id === fromAccountId && account.type === 'investment')) {
+      return { investmentAccount: true };
     }
 
     return null;

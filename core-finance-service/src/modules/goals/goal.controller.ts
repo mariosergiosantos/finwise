@@ -170,6 +170,12 @@ export class GoalController {
       });
     }
 
+    if ('investmentAccount' in result) {
+      return reply.status(400).send({
+        message: 'O caixa da corretora nao pode ser a origem de um aporte em meta: esse dinheiro ja foi contado quando foi transferido para a corretora. Escolha outra conta ou registre o aporte sem conta de origem.',
+      });
+    }
+
     return reply.status(201).send(result);
   }
 

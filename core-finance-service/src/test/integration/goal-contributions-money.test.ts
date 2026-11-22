@@ -209,23 +209,27 @@ describe('Jornada: aporte em meta que move dinheiro', () => {
     expect(edit.statusCode).toBe(409);
   });
 
-  it('recusas: mesma conta nos dois lados (400), conta de outro usuario (400) e conta conectada ao banco (409), sem gravar nada', async () => {
+  it('recusas: mesma conta nos dois lados (400), conta de outro usuario (400), conta conectada ao banco (409) e caixa da corretora como origem (400), sem gravar nada', async () => {
     const user = await proUser();
     const other = await proUser();
     const savings = await createAccount(user.token, 'Poupanca', 0);
     const foreign = await createAccount(other.token, 'Do outro', 500);
     const bank = await prisma.account.create({ data: { userId: user.userId, name: 'Banco', type: 'checking', source: 'open_finance' } });
+    const broker = await prisma.account.create({ data: { userId: user.userId, name: 'Corretora', type: 'investment', source: 'manual' } });
     const linked = await createGoal(user.token, savings.id);
     const free = await createGoal(user.token);
 
     const same = await contribute(user.token, linked.id, { amount: 50, fromAccountId: savings.id });
     const stranger = await contribute(user.token, free.id, { amount: 50, fromAccountId: foreign.id });
     const connected = await contribute(user.token, free.id, { amount: 50, fromAccountId: bank.id });
+    const fromBroker = await contribute(user.token, free.id, { amount: 50, fromAccountId: broker.id });
 
     expect(same.statusCode).toBe(400);
     expect(stranger.statusCode).toBe(400);
     expect(connected.statusCode).toBe(409);
     expect(connected.json().message).toContain('sem conta de origem');
+    expect(fromBroker.statusCode).toBe(400);
+    expect(fromBroker.json().message).toContain('caixa da corretora');
     expect(await prisma.goalContribution.count({ where: { userId: user.userId } })).toBe(0);
     expect(await prisma.transaction.count({ where: { userId: user.userId } })).toBe(0);
   });

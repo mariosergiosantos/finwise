@@ -24,6 +24,11 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { saveBlob } from "@/lib/download";
 import { toast as sonnerToast } from "sonner";
 
+/** Última chamada registrada de um mock (o `Array.prototype.at` não está na lib do tsconfig do hub). */
+function lastOf<T>(calls: T[]): T | undefined {
+  return calls[calls.length - 1];
+}
+
 vi.mock("@/hooks/usePlanUsage", () => ({ usePlanUsage: () => ({ rows: [] }) }));
 vi.mock("sonner", () => {
   const toast = Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() });
@@ -165,7 +170,7 @@ describe("Transactions page — mês por fatura (cartão)", () => {
     render(<MemoryRouter><Transactions /></MemoryRouter>);
 
     expect(screen.queryByRole("combobox", { name: "Mês por" })).toBeNull();
-    expect(vi.mocked(useTransactions).mock.calls.at(-1)?.[10]).toBe("purchase");
+    expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[10]).toBe("purchase");
   });
 
   it("com um cartão selecionado oferece 'Mês por fatura' e mostra o total da fatura", async () => {
@@ -178,8 +183,8 @@ describe("Transactions page — mês por fatura (cartão)", () => {
     );
     await userEvent.click(await screen.findByRole("option", { name: "Mês por fatura" }));
 
-    expect(vi.mocked(useTransactions).mock.calls.at(-1)?.[10]).toBe("invoice");
-    expect(vi.mocked(useTransactionsSummary).mock.calls.at(-1)?.[7]).toBe("invoice");
+    expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[10]).toBe("invoice");
+    expect(lastOf(vi.mocked(useTransactionsSummary).mock.calls)?.[7]).toBe("invoice");
     expect(screen.getByText("Total da fatura")).toBeInTheDocument();
     expect(screen.getByText(/10\.293,61/)).toBeInTheDocument();
   });
@@ -231,7 +236,7 @@ describe("Transactions page — mês por fatura (cartão)", () => {
     await chooseAccount(/Itaú Personnalité/, /Conta Itaú/);
 
     expect(screen.queryByRole("combobox", { name: "Mês por" })).toBeNull();
-    expect(vi.mocked(useTransactions).mock.calls.at(-1)?.[10]).toBe("purchase");
+    expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[10]).toBe("purchase");
   });
 });
 
@@ -388,17 +393,17 @@ describe("Transactions page — fila A revisar e aprendizado", () => {
     expect(screen.queryByRole("button", { name: /a revisar/i })).toBeNull();
   });
 
-  it("mostra a contagem e filtra ignorando o período ao ativar", async () => {
+  it("mostra a contagem e filtra dentro do período escolhido ao ativar", async () => {
     vi.mocked(useTransactionsSummary).mockReturnValue(summaryWith(3));
-    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={["/transactions?mes=2026-03"]}><Transactions /></MemoryRouter>);
 
     const button = screen.getByRole("button", { name: /a revisar \(3\)/i });
     expect(button).toHaveAttribute("aria-pressed", "false");
     await userEvent.click(button);
 
-    const lastCall = vi.mocked(useTransactions).mock.calls.at(-1)!;
-    expect(lastCall[0]).toBe("all");
-    expect(lastCall[1]).toBe("all");
+    const lastCall = lastOf(vi.mocked(useTransactions).mock.calls)!;
+    expect(lastCall[0]).toBe("3");
+    expect(lastCall[1]).toBe("2026");
     expect(lastCall[9]).toBe(true);
     expect(screen.getByRole("button", { name: /a revisar \(3\)/i })).toHaveAttribute("aria-pressed", "true");
   });
@@ -476,7 +481,7 @@ describe("Transactions page — fila A revisar e aprendizado", () => {
     it("oferece aplicar às parecidas e aplica ao confirmar", async () => {
       const { apply } = await editAndSave(2);
 
-      const [message, options] = vi.mocked(sonnerToast).mock.calls[0] as [string, { description: string; action: { label: string; onClick: () => void } }];
+      const [message, options] = vi.mocked(sonnerToast).mock.calls[0] as unknown as [string, { description: string; action: { label: string; onClick: () => void } }];
       expect(message).toContain("Supermercado");
       expect(options.description).toBe("Há 2 transações parecidas com outra categoria.");
       expect(options.action.label).toBe("Aplicar às outras 2");
@@ -488,7 +493,7 @@ describe("Transactions page — fila A revisar e aprendizado", () => {
 
     it("singular quando só há uma parecida", async () => {
       await editAndSave(1);
-      const [, options] = vi.mocked(sonnerToast).mock.calls[0] as [string, { description: string; action: { label: string } }];
+      const [, options] = vi.mocked(sonnerToast).mock.calls[0] as unknown as [string, { description: string; action: { label: string } }];
       expect(options.description).toBe("Há 1 transação parecida com outra categoria.");
       expect(options.action.label).toBe("Aplicar à outra");
     });
@@ -519,7 +524,7 @@ describe("Transactions page — fila A revisar e aprendizado", () => {
       const { apply } = await editAndSave(3);
       apply.mutateAsync.mockRejectedValue(new Error("x"));
 
-      const [, options] = vi.mocked(sonnerToast).mock.calls[0] as [string, { action: { onClick: () => void } }];
+      const [, options] = vi.mocked(sonnerToast).mock.calls[0] as unknown as [string, { action: { onClick: () => void } }];
       options.action.onClick();
 
       await vi.waitFor(() => expect(sonnerToast.error).toHaveBeenCalledWith("Não foi possível aplicar às transações parecidas."));

@@ -1718,5 +1718,19 @@ describe('TransactionService - aprendizado de categoria', () => {
       });
       expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where).toMatchObject({ categorySource: 'ai' });
     });
+
+    it('summary conta a fila de revisão só dentro do período e dos filtros da lista', async () => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(2);
+
+      await service.summary('user-1', { page: 1, limit: 10, year: '2026', category_id: 'cat-1' } as any);
+
+      const where = (prisma.transaction.count as jest.Mock).mock.calls[0][0].where;
+      expect(where).toMatchObject({ userId: 'user-1', categoryId: 'cat-1', categorySource: 'ai' });
+      expect(where.transactionDate).toEqual({
+        gte: new Date('2026-01-01T00:00:00.000Z'),
+        lte: new Date('2026-12-31T23:59:59.999Z'),
+      });
+    });
   });
 });

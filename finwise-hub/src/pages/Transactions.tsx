@@ -368,7 +368,7 @@ export default function Transactions() {
   // A escolha "por fatura" só vale com um cartão de crédito selecionado; sem ele o mês é o da compra.
   const cardSelected = accounts.find(a => a.id === accountFilter)?.type === 'credit_card';
   const monthView: TransactionMonthView = cardSelected ? monthViewChoice : 'purchase';
-  const { data: dbTransactionsResponse, isLoading, isPlaceholderData, isError: listError, refetch: refetchList } = useTransactions(onlyReview ? 'all' : selectedMonth, onlyReview ? 'all' : selectedYear, page, limit, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, onlyReview, monthView);
+  const { data: dbTransactionsResponse, isLoading, isPlaceholderData, isError: listError, refetch: refetchList } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, onlyReview, monthView);
   const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, monthView);
 
   const loading = isLoading || summaryLoading;
@@ -430,12 +430,12 @@ export default function Transactions() {
     }
   };
 
-  // Exporta o que a lista mostra: mesmos filtros (inclusive a fila "A revisar", que ignora o período).
+  // Exporta o que a lista mostra: mesmos filtros (inclusive a fila "A revisar", que segue o período).
   const handleExport = async () => {
     try {
       const file = await exportTransactions.mutateAsync({
-        month: onlyReview ? 'all' : selectedMonth,
-        year: onlyReview ? 'all' : selectedYear,
+        month: selectedMonth,
+        year: selectedYear,
         category: categoryFilter,
         type: typeFilter,
         search: activeSearch,

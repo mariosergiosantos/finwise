@@ -14,7 +14,7 @@ export interface TransactionFilters {
   subCategory: string;
   account: string;
   type: TransactionTypeFilter;
-  /** Fila "A revisar": sugestões da IA com baixa confiança, de qualquer período. */
+  /** Fila "A revisar": sugestões da IA com baixa confiança, do período e dos demais filtros em vigor. */
   onlyReview: boolean;
 }
 

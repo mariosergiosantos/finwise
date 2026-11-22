@@ -390,9 +390,10 @@ export class TransactionService {
 
     const where = applyListFilters({ ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS }, filters);
 
-    // A fila de revisao e do proprio usuario: itens de outros membros da familia sao so leitura.
+    // A fila de revisao e do proprio usuario (itens de outros membros da familia sao so leitura) e
+    // segue os mesmos filtros da lista, periodo incluido: o numero do botao e o que a lista mostra.
     const needsReviewCount = await prisma.transaction.count({
-      where: { userId: scope.requesterId, ...NEEDS_REVIEW_WHERE },
+      where: applyListFilters({ userId: scope.requesterId }, { ...filters, needs_review: 'true' }),
     });
 
     // totals-filter: nao-se-aplica (o where ja inclui COUNTED_IN_TOTALS (montado acima))

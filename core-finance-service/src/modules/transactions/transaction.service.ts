@@ -2,7 +2,7 @@ import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
 import { Prisma, TransactionStatus, TransactionType } from '@prisma/client';
 import { z } from 'zod';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
-import { assertAccountsOwnedBy } from '../../lib/account-ownership';
+import { assertAccountsAcceptManualEntries, assertAccountsOwnedBy } from '../../lib/account-ownership';
 import { asScope, ownedScopeWhere, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { FileParser } from '../../lib/file-parser';
@@ -485,6 +485,7 @@ export class TransactionService {
     if (limitReached) return limitReached;
 
     await assertAccountsOwnedBy(userId, [body.accountId]);
+    await assertAccountsAcceptManualEntries(userId, [body.accountId]);
 
     const categories = await this.categoryService.findAll(userId);
     this.assertCategoryIdsKnown(body, categories);
@@ -583,6 +584,7 @@ export class TransactionService {
     }
 
     await assertAccountsOwnedBy(userId, transactions.map((transaction) => transaction.accountId));
+    await assertAccountsAcceptManualEntries(userId, transactions.map((transaction) => transaction.accountId));
     await this.assertImportedFilesOwnedBy(userId, [importedFileId, ...transactions.map((transaction) => transaction.importedFileId)]);
 
     const categories = await this.categoryService.findAll(userId);
@@ -731,6 +733,11 @@ export class TransactionService {
     }
 
     await assertAccountsOwnedBy(userId, [editable.accountId]);
+    // So quando a conta MUDA: o hub reenvia a conta em toda edicao, e um lancamento antigo digitado
+    // numa conta que depois foi conectada continua editavel (TX-06).
+    if (editable.accountId && editable.accountId !== existing.accountId) {
+      await assertAccountsAcceptManualEntries(userId, [editable.accountId]);
+    }
 
     const shouldUpdateCategory = editable.categoryId !== undefined || editable.subCategoryId !== undefined;
     let categoryFields: ReturnType<TransactionService['resolveCategoryFields']> | undefined;

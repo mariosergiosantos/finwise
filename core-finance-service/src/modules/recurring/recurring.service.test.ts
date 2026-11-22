@@ -15,12 +15,15 @@ jest.mock('../../lib/prisma', () => ({
 jest.mock('../../lib/billing-service.client', () => ({ billingFeatureGateClient: { getFeatureLimit: jest.fn() } }));
 jest.mock('../../lib/plan-usage', () => ({ countTransactionsInMonth: jest.fn() }));
 jest.mock('../../lib/category-ownership', () => ({ assertCategoryOwnedBy: jest.fn().mockResolvedValue(undefined) }));
-jest.mock('../../lib/account-ownership', () => ({ assertAccountsOwnedBy: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../../lib/account-ownership', () => ({
+  assertAccountsOwnedBy: jest.fn().mockResolvedValue(undefined),
+  assertAccountsAcceptManualEntries: jest.fn().mockResolvedValue(undefined),
+}));
 
 import { Prisma } from '@prisma/client';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { countTransactionsInMonth } from '../../lib/plan-usage';
-import { assertAccountsOwnedBy } from '../../lib/account-ownership';
+import { assertAccountsAcceptManualEntries, assertAccountsOwnedBy } from '../../lib/account-ownership';
 import { assertCategoryOwnedBy } from '../../lib/category-ownership';
 import { parseDateOnly } from '../../lib/recurrence';
 import { prisma } from '../../lib/prisma';
@@ -74,6 +77,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   (assertCategoryOwnedBy as jest.Mock).mockResolvedValue(undefined);
   (assertAccountsOwnedBy as jest.Mock).mockResolvedValue(undefined);
+  (assertAccountsAcceptManualEntries as jest.Mock).mockResolvedValue(undefined);
   checkCreate.mockResolvedValue(undefined);
   rt.count.mockResolvedValue(0);
   txClient.recurringTransaction.updateMany.mockResolvedValue({ count: 1 });
@@ -223,6 +227,35 @@ describe('RecurringService.create', () => {
 
     expect(rt.create.mock.calls[0][0].data).toMatchObject({ subCategoryId: null, accountId: null, type: 'income' });
     expect(result).toMatchObject({ generatedNow: 0 });
+  });
+});
+
+describe('RecurringService.create em conta conectada ao banco (TX-06)', () => {
+  it('confere a conta antes de gravar a regra', async () => {
+    rt.create.mockResolvedValue(rule());
+    rt.findFirst.mockResolvedValue(rule());
+
+    await service.create('user-1', input, NOW);
+
+    expect(assertAccountsAcceptManualEntries).toHaveBeenCalledWith('user-1', ['acc-1']);
+  });
+
+  it('recusa com 409, sem gravar a regra nem gerar ocorrencias', async () => {
+    (assertAccountsAcceptManualEntries as jest.Mock).mockRejectedValue(Object.assign(new Error('conta conectada'), { statusCode: 409 }));
+
+    await expect(service.create('user-1', input, NOW)).rejects.toMatchObject({ statusCode: 409 });
+
+    expect(rt.create).not.toHaveBeenCalled();
+    expect(txClient.transaction.create).not.toHaveBeenCalled();
+  });
+
+  it('o job continua gerando as ocorrencias de regras que ja existiam (nao confere a conta)', async () => {
+    rt.findMany.mockResolvedValue([rule()]);
+
+    await service.runDue(NOW);
+
+    expect(assertAccountsAcceptManualEntries).not.toHaveBeenCalled();
+    expect(txClient.transaction.create).toHaveBeenCalled();
   });
 });
 

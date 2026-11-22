@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { z } from 'zod';
-import { assertAccountsOwnedBy } from '../../lib/account-ownership';
+import { assertAccountsAcceptManualEntries, assertAccountsOwnedBy } from '../../lib/account-ownership';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { assertCategoryOwnedBy } from '../../lib/category-ownership';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
@@ -88,6 +88,7 @@ export class RecurringService {
   async create(userId: string, input: z.infer<typeof createRecurringSchema>, now: Date = new Date()): Promise<(ReturnType<typeof toView> & { generatedNow: number }) | RecurringLimitReached> {
     await assertCategoryOwnedBy(userId, [input.categoryId, input.subCategoryId]);
     await assertAccountsOwnedBy(userId, [input.accountId]);
+    await assertAccountsAcceptManualEntries(userId, [input.accountId]);
 
     const today = todayInBrazil(now);
     const startDate = parseDateOnly(input.startDate);

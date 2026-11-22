@@ -14,8 +14,9 @@ import {
   useDeleteAccount,
   useOwnAccounts,
   useAdjustAccountBalance,
-  ACCOUNT_TYPE_LABELS,
   accountOptionLabel,
+  isConnectedAccount,
+  manualEntryAccountLabel,
 } from "@/hooks/useAccounts";
 import { createWrapper } from "@/test/test-utils";
 
@@ -87,15 +88,15 @@ describe("useCreateAccount", () => {
   it("calls POST /accounts", async () => {
     vi.mocked(api.post).mockResolvedValue(mockAccount);
     const { result } = renderHook(() => useCreateAccount(), { wrapper: createWrapper() });
-    result.current.mutate({ name: "Nubank", type: "checking" });
+    result.current.mutate({ name: "Nubank", type: "checking", institutionId: "inst-1" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/accounts", { name: "Nubank", type: "checking" });
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith("/accounts", { name: "Nubank", type: "checking", institutionId: "inst-1" });
   });
 
   it("transitions to error on failure (e.g. limite de plano atingido)", async () => {
     vi.mocked(api.post).mockRejectedValue(new Error("Limite de 2 contas ativas atingido no plano atual."));
     const { result } = renderHook(() => useCreateAccount(), { wrapper: createWrapper() });
-    result.current.mutate({ name: "Nubank" });
+    result.current.mutate({ name: "Nubank", institutionId: "inst-1" });
     await waitFor(() => expect(result.current.isError).toBe(true));
   });
 });
@@ -156,6 +157,21 @@ describe("useOwnAccounts", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(api.get).toHaveBeenCalledWith("/accounts?includeArchived=false");
     expect(result.current.data).toEqual([mockAccount]);
+  });
+});
+
+describe("isConnectedAccount e manualEntryAccountLabel", () => {
+  it("só a conta sincronizada com o banco (open_finance) é conectada", () => {
+    expect(isConnectedAccount({ source: "open_finance" })).toBe(true);
+    expect(isConnectedAccount({ source: "manual" })).toBe(false);
+    expect(isConnectedAccount({})).toBe(false);
+  });
+
+  it("o rótulo para lançar à mão explica por que a conta conectada não serve", () => {
+    expect(manualEntryAccountLabel({ name: "Banco Bradesco", type: "checking", source: "manual" })).toBe("Banco Bradesco | Conta corrente");
+    expect(manualEntryAccountLabel({ name: "Banco Bradesco", type: "checking", source: "open_finance" })).toBe(
+      "Banco Bradesco | Conta corrente (sincronizada com o banco)",
+    );
   });
 });
 

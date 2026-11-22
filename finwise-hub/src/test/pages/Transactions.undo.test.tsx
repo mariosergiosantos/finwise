@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useDataScope } from "@/hooks/useDataScope";
 import {
@@ -114,6 +115,20 @@ describe("Transactions — desfazer exclusão", () => {
       transactionDate: "2026-11-01", accountId: "acc-1", status: "confirmed",
     }));
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Transação restaurada" }));
+  });
+
+  it("conta que passou a ser conectada ao banco (409): explica o motivo em vez de pedir para lançar de novo (TX-06)", async () => {
+    create.mockRejectedValue(new ApiError("Esta conta é sincronizada com o banco.", 409, {}));
+    renderPage();
+    await deleteRow("Supermercado");
+    await waitFor(() => expect(toastMock).toHaveBeenCalled());
+
+    await toastMock.mock.calls.find(([arg]) => arg.action)![0].action.onClick();
+
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Não foi possível restaurar",
+      description: "Esta conta é sincronizada com o banco.",
+    }));
   });
 
   it("se não for possível restaurar (ex.: limite do plano), avisa em vez de falhar calado", async () => {

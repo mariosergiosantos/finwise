@@ -125,20 +125,29 @@ describe("ImportInbox page — smoke tests", () => {
     expect(screen.getByLabelText("Selecionar arquivo de fatura")).toBeInTheDocument();
   });
 
-  it("avisa que importar por arquivo numa conta conectada ao banco pode duplicar e leva para \"Conciliar\"", async () => {
+  it("não deixa escolher conta conectada ao banco para importar por arquivo (TX-06) e leva para \"Conciliar\"", async () => {
     vi.mocked(useOwnAccounts).mockReturnValue(q([
       { id: "card-1", userId: "u1", name: "Cartão Itaú", type: "credit_card", source: "open_finance", institutionName: null, color: null, initialBalance: 0, archivedAt: null, createdAt: "", updatedAt: "" },
+      { id: "acc-2", userId: "u1", name: "Carteira", type: "cash", source: "manual", institutionName: null, color: null, initialBalance: 0, archivedAt: null, createdAt: "", updatedAt: "" },
     ]));
     renderImportInbox();
-    expect(screen.queryByText(/já recebe os lançamentos direto do banco/)).toBeNull();
 
+    expect(screen.getByText(/Contas sincronizadas com o banco não aceitam importação por arquivo/)).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole("combobox")[0]);
-    await userEvent.click(await screen.findByRole("option", { name: /Cartão Itaú/ }));
-    expect(screen.getByText(/já recebe os lançamentos direto do banco/)).toBeInTheDocument();
+    const connectedOption = await screen.findByRole("option", { name: /Cartão Itaú.*sincronizada com o banco/ });
+    expect(connectedOption).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("option", { name: /Carteira/ })).not.toHaveAttribute("aria-disabled", "true");
 
+    await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", { name: "Conciliar" }));
     expect(screen.getByRole("combobox", { name: "Mês de vencimento" })).toBeInTheDocument();
   });
+
+  it("sem conta conectada, não mostra o aviso de importação", () => {
+    renderImportInbox();
+    expect(screen.queryByText(/não aceitam importação por arquivo/)).toBeNull();
+  });
+
 
   it("renders the initial upload state and empty history", () => {
     renderImportInbox();

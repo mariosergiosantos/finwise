@@ -33,6 +33,8 @@ jest.mock('../investments/investment-movement.service', () => ({
 
 jest.mock('../../lib/account-ownership', () => ({
   assertAccountsOwnedBy: jest.fn().mockResolvedValue(undefined),
+  assertAccountsAcceptManualEntries: jest.fn().mockResolvedValue(undefined),
+  CONNECTED_ACCOUNT_MANUAL_ENTRY_MESSAGE: 'conta conectada',
 }));
 
 jest.mock('../../lib/billing-service.client', () => ({
@@ -87,6 +89,7 @@ jest.mock('../transfer-detection/transfer-detection.service', () => ({
 }));
 
 import { prisma } from '../../lib/prisma';
+import { assertAccountsAcceptManualEntries, CONNECTED_ACCOUNT_MANUAL_ENTRY_MESSAGE } from '../../lib/account-ownership';
 import { goalService } from '../goals/goal.service';
 import { investmentMovementService } from '../investments/investment-movement.service';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
@@ -106,6 +109,9 @@ const learn = transactionCategorizer.learn as jest.Mock;
 const learnMany = transactionCategorizer.learnMany as jest.Mock;
 const countSimilar = categorizationRuleService.countSimilar as jest.Mock;
 const applyToSimilar = categorizationRuleService.applyToSimilar as jest.Mock;
+
+const assertManualEntries = assertAccountsAcceptManualEntries as jest.Mock;
+const connectedRefusal = () => Object.assign(new Error(CONNECTED_ACCOUNT_MANUAL_ENTRY_MESSAGE), { statusCode: 409 });
 
 const unflagPair = transferDetectionService.unflagPair as jest.Mock;
 const deleteInvestmentMovement = investmentMovementService.deleteMovement as jest.Mock;
@@ -448,6 +454,29 @@ describe('TransactionService.create', () => {
     transactionDate: '2026-05-10', status: 'confirmed',
   };
 
+  describe('conta conectada ao banco (TX-06)', () => {
+    it('confere a conta informada e cria quando ela aceita lancamento manual', async () => {
+      getFeatureLimit.mockResolvedValue(null);
+      (prisma.transaction.create as jest.Mock).mockResolvedValue({ amount: 50, transactionDate: new Date('2026-05-10') });
+
+      await service.create('user-1', { ...body, accountId: 'acc-manual' } as any);
+
+      expect(assertManualEntries).toHaveBeenCalledWith('user-1', ['acc-manual']);
+      expect(prisma.transaction.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('recusa com 409 e nao grava nada em conta conectada', async () => {
+      getFeatureLimit.mockResolvedValue(null);
+      assertManualEntries.mockRejectedValue(connectedRefusal());
+
+      await expect(service.create('user-1', { ...body, accountId: 'acc-banco' } as any)).rejects.toMatchObject({
+        statusCode: 409,
+        message: CONNECTED_ACCOUNT_MANUAL_ENTRY_MESSAGE,
+      });
+      expect(prisma.transaction.create).not.toHaveBeenCalled();
+    });
+  });
+
   describe('data da fatura em cartao manual com ciclo', () => {
     const cardBody = { ...body, transactionDate: '2026-11-11', accountId: 'card-1' };
 
@@ -629,6 +658,19 @@ describe('TransactionService.bulk', () => {
     transactionDate: '2026-05-10', status: 'confirmed', accountId: 'acc-1',
     categoryId: 'cat-alim', subCategoryId: 'sub-mercado',
   };
+
+  describe('conta conectada ao banco (TX-06)', () => {
+    it('recusa o lote inteiro com 409 quando alguma linha aponta para conta conectada', async () => {
+      getFeatureLimit.mockResolvedValue(null);
+      assertManualEntries.mockRejectedValue(connectedRefusal());
+
+      await expect(service.bulk('user-1', [tx, { ...tx, accountId: 'acc-banco' }] as any)).rejects.toMatchObject({ statusCode: 409 });
+
+      expect(assertManualEntries).toHaveBeenCalledWith('user-1', ['acc-1', 'acc-banco']);
+      expect(prisma.transaction.createManyAndReturn).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
 
   it('retorna limitReached quando remaining <= 0', async () => {
     getFeatureLimit.mockResolvedValue(1);
@@ -847,6 +889,51 @@ describe('TransactionService.bulk', () => {
 });
 
 describe('TransactionService.update', () => {
+  describe('troca de conta para uma conectada ao banco (TX-06)', () => {
+    const existing = { id: 't1', source: 'manual', accountId: 'acc-1', transactionDate: new Date('2026-11-05') };
+
+    beforeEach(() => {
+      (prisma.transaction.findFirst as jest.Mock).mockResolvedValue(existing);
+      (prisma.transaction.update as jest.Mock).mockResolvedValue({ id: 't1', amount: '20', transactionDate: new Date() });
+    });
+
+    it('recusa com 409 e nao grava quando a nova conta e conectada', async () => {
+      assertManualEntries.mockRejectedValue(connectedRefusal());
+
+      await expect(service.update('t1', 'user-1', { accountId: 'acc-banco' } as any)).rejects.toMatchObject({ statusCode: 409 });
+
+      expect(assertManualEntries).toHaveBeenCalledWith('user-1', ['acc-banco']);
+      expect(prisma.transaction.update).not.toHaveBeenCalled();
+    });
+
+    it('nao confere quando a conta nao muda (o hub reenvia a conta em toda edicao; lancamento antigo segue editavel)', async () => {
+      await service.update('t1', 'user-1', { accountId: 'acc-1', description: 'Novo nome' } as any);
+
+      expect(assertManualEntries).not.toHaveBeenCalled();
+      expect(prisma.transaction.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('nao confere quando a conta e removida (accountId nulo)', async () => {
+      await service.update('t1', 'user-1', { accountId: null } as any);
+
+      expect(assertManualEntries).not.toHaveBeenCalled();
+      expect(prisma.transaction.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('nao confere ao editar so a descricao', async () => {
+      await service.update('t1', 'user-1', { description: 'x' } as any);
+
+      expect(assertManualEntries).not.toHaveBeenCalled();
+    });
+
+    it('trocar para uma conta manual segue permitido', async () => {
+      await service.update('t1', 'user-1', { accountId: 'acc-2' } as any);
+
+      expect(assertManualEntries).toHaveBeenCalledWith('user-1', ['acc-2']);
+      expect(prisma.transaction.update).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('data da fatura ao editar a data da compra', () => {
     const existing = { id: 't1', source: 'manual', accountId: 'card-1', transactionDate: new Date('2026-11-05') };
     const update = () => (prisma.transaction.update as jest.Mock);

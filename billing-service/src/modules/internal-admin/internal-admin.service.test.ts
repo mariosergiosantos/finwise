@@ -321,6 +321,19 @@ describe('InternalAdminPromotionsService', () => {
     expect(prisma.promotion.update).not.toHaveBeenCalled();
   });
 
+  it('expiresAt null remove a expiracao gravada (promocao sem fim)', async () => {
+    (prisma.promotion.findUnique as jest.Mock).mockResolvedValue(makePromotion({ expiresAt: new Date('2026-11-30T00:00:00.000Z') }));
+    (prisma.promotion.update as jest.Mock).mockResolvedValue(makePromotion({ expiresAt: null }));
+
+    const result = await service.updatePromotion('promo-1', { expiresAt: null });
+
+    expect(prisma.promotion.update).toHaveBeenCalledWith({
+      where: { id: 'promo-1' },
+      data: expect.objectContaining({ expiresAt: null }),
+    });
+    expect(result.expiresAt).toBeNull();
+  });
+
   it('recusa (400) inicio depois da expiracao gravada', async () => {
     (prisma.promotion.findUnique as jest.Mock).mockResolvedValue(makePromotion({ expiresAt: new Date('2026-11-30T00:00:00.000Z') }));
 

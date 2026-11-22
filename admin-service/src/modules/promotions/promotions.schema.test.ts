@@ -42,4 +42,10 @@ describe('updatePromotionSchema', () => {
     expect(updatePromotionSchema.safeParse({ expiresAt: '2026-11-01T00:00:00.000Z' }).success).toBe(true);
     expect(updatePromotionSchema.safeParse({ discountValue: 150 }).success).toBe(true);
   });
+
+  it('expiresAt null passa no update (remove a expiracao)', () => {
+    const parsed = updatePromotionSchema.safeParse({ expiresAt: null });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.expiresAt).toBeNull();
+  });
 });

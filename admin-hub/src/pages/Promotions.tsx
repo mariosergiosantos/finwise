@@ -146,11 +146,13 @@ function PromoDialog({
       startsAt: toISO(data.startsAt),
       expiresAt: toISO(data.expiresAt),
     };
+    // Ao editar, expiração esvaziada vai como null (remove a expiração); omitir manteria a antiga.
+    const expiresAtOnUpdate = toISO(data.expiresAt) ?? null;
     try {
       if (promo) {
         // discountType não é editável após a criação — o backend rejeita campos extras
         const { discountType: _discountType, ...updatePayload } = payload;
-        await updateMutation.mutateAsync(updatePayload);
+        await updateMutation.mutateAsync({ ...updatePayload, expiresAt: expiresAtOnUpdate });
         toast.success("Promoção atualizada");
       } else {
         await createMutation.mutateAsync(payload as CreatePromotionInput);

@@ -62,7 +62,7 @@ export function useUpdatePromotion(id: string) {
   const qc = useQueryClient();
   const { admin } = useAdminAuth();
   return useMutation({
-    mutationFn: (data: Partial<Omit<CreatePromotionInput, "discountType">>) =>
+    mutationFn: (data: Partial<Omit<CreatePromotionInput, "discountType" | "expiresAt">> & { expiresAt?: string | null }) =>
       api.put<Promotion>(`/admin/promotions/${id}`, data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["promotions", admin?.id] }),
   });

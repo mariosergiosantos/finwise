@@ -86,7 +86,12 @@ export class InvoiceParserService {
     const creditIdx = this.findColumnIndex(movementHeaders, CREDIT_HEADERS);
     const twoColumns = debitIdx >= 0 && creditIdx >= 0 && debitIdx !== creditIdx;
     let amountIdx = this.findColumnIndex(movementHeaders, AMOUNT_HEADERS);
+    // Sem coluna "valor", uma coluna so de debito ou de credito: o nome da coluna decide o tipo, nao o sinal.
+    // Vale tambem para "Valor Débito" sozinho.
     if (amountIdx < 0) amountIdx = debitIdx >= 0 ? debitIdx : creditIdx;
+    let singleColumnType: 'expense' | 'income' | null = null;
+    if (!twoColumns && amountIdx >= 0 && amountIdx === debitIdx) singleColumnType = 'expense';
+    if (!twoColumns && amountIdx >= 0 && amountIdx === creditIdx) singleColumnType = 'income';
 
     this.logger.debug({ dateIdx, descIdx, amountIdx, debitIdx, creditIdx, twoColumns }, 'CSV column indices detected');
 
@@ -113,7 +118,7 @@ export class InvoiceParserService {
       } else {
         const amount = this.parseAmount(amountIdx >= 0 ? cell(amountIdx) : cell(columns.length - 1));
         if (amount === null) continue;
-        movements.push({ cents: Math.abs(amount), type: this.typeOfSigned(amount, options) });
+        movements.push({ cents: Math.abs(amount), type: singleColumnType ?? this.typeOfSigned(amount, options) });
       }
       if (movements.length === 0) continue;
 

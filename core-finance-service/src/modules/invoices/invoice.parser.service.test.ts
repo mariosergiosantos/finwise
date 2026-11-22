@@ -206,6 +206,26 @@ describe('InvoiceParserService: sinal conforme o tipo da conta (IMP-03)', () => 
     expect(result.map((row) => [row.rawDescription, row.type])).toEqual([['Mercado Central', 'expense'], ['Salario', 'income']]);
   });
 
+  it.each(['account', 'card', undefined] as const)('só a coluna Débito: é despesa em módulo, qualquer que seja a conta (%s)', (accountKind) => {
+    const csv = 'Data;Histórico;Débito;Saldo\n05/11/2026;MERCADO;150,00;850,00\n06/11/2026;TARIFA;-12,00;838,00\n';
+    expect(priv.parseCSV(csv, { accountKind })).toEqual([
+      { rawDescription: 'MERCADO', rawAmount: 15000, date: '2026-11-05', type: 'expense' },
+      { rawDescription: 'TARIFA', rawAmount: 1200, date: '2026-11-06', type: 'expense' },
+    ]);
+  });
+
+  it.each(['account', 'card', undefined] as const)('só a coluna Crédito: é receita em módulo, qualquer que seja a conta (%s)', (accountKind) => {
+    const csv = 'Data;Histórico;Crédito (R$)\n05/11/2026;ESTORNO;30,00\n';
+    expect(priv.parseCSV(csv, { accountKind })).toEqual([
+      { rawDescription: 'ESTORNO', rawAmount: 3000, date: '2026-11-05', type: 'income' },
+    ]);
+  });
+
+  it('"Valor Débito" sozinho também segue o nome da coluna', () => {
+    const csv = 'Data;Descrição;Valor Débito\n05/11/2026;MERCADO;150,00\n';
+    expect(priv.parseCSV(csv, { accountKind: 'account' })[0]).toMatchObject({ rawAmount: 15000, type: 'expense' });
+  });
+
   it('colunas Débito/Crédito não dependem do tipo da conta', () => {
     const csv = 'Data;Histórico;Crédito;Débito\n05/11/2026;SALARIO;10,00;\n06/11/2026;MERCADO;;5,00\n';
     expect(priv.parseCSV(csv, { accountKind: 'account' }).map((row: any) => row.type)).toEqual(['income', 'expense']);

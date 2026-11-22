@@ -11,10 +11,11 @@ jest.mock('../../config/env', () => ({
 jest.mock('../../lib/prisma', () => ({
   prisma: {
     plan: { findUnique: jest.fn() },
-    coupon: { findUnique: jest.fn(), update: jest.fn() },
+    coupon: { findUnique: jest.fn(), updateMany: jest.fn(), fields: { maxUses: 'coupon.maxUses' } },
     couponRedemption: { findUnique: jest.fn(), create: jest.fn() },
-    promotion: { update: jest.fn() },
-    checkoutSession: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+    promotion: { updateMany: jest.fn(), fields: { maxRedemptions: 'promotion.maxRedemptions' } },
+    checkoutSession: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn(), count: jest.fn() },
+    $transaction: jest.fn(),
     invoice: { findMany: jest.fn(), create: jest.fn() },
     paymentEvent: { create: jest.fn(), update: jest.fn() },
     userSubscription: { findUnique: jest.fn(), upsert: jest.fn(), update: jest.fn() },
@@ -64,6 +65,10 @@ describe('PaymentService', () => {
     jest.clearAllMocks();
     (getPaymentProvider as jest.Mock).mockReturnValue(fakeProvider);
     (createServiceLogger as jest.Mock).mockReturnValue(fakeLogger);
+    (prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: typeof prisma) => Promise<unknown>) => cb(prisma));
+    (prisma.coupon.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+    (prisma.promotion.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+    (prisma.checkoutSession.count as jest.Mock).mockResolvedValue(0);
   });
 
   describe('getConfig', () => {
@@ -168,6 +173,75 @@ describe('PaymentService', () => {
       expect(fakeProvider.createCheckoutSession).toHaveBeenCalledWith(expect.objectContaining({ amount: 23.92 }));
       expect(prisma.checkoutSession.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ amount: 23.92, discountAmount: 5.98, couponCode: 'SAVE20' }),
+      });
+    });
+
+    describe('reserva de usos do cupom no checkout (BIL-06)', () => {
+      function arrangeCoupon(overrides: Record<string, unknown>) {
+        (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-pro', isActive: true, name: 'Pro', price: 29.9 });
+        (getInternalUserById as jest.Mock).mockResolvedValue({ id: 'user-1', email: 'user@example.com' });
+        (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+          id: 'coupon-1',
+          code: 'ONCE',
+          isRevoked: false,
+          maxUses: 1,
+          currentUses: 0,
+          restrictedToUserId: null,
+          expiresAt: null,
+          promotionId: 'promotion-1',
+          promotion: {
+            status: 'ACTIVE',
+            startsAt: new Date(Date.now() - 1000),
+            expiresAt: null,
+            applicablePlanId: null,
+            maxRedemptions: null,
+            currentRedemptions: 0,
+            discountType: 'PERCENTAGE',
+            discountValue: 20,
+          },
+          ...overrides,
+        });
+        (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue(null);
+        fakeProvider.createCheckoutSession.mockResolvedValue({ providerSessionId: 'cs_x', checkoutUrl: 'https://checkout.test/cs_x' });
+        (prisma.checkoutSession.create as jest.Mock).mockResolvedValue({});
+      }
+
+      it('recusa o checkout quando os usos restantes já estão reservados por outras sessões abertas', async () => {
+        arrangeCoupon({});
+        (prisma.checkoutSession.count as jest.Mock).mockResolvedValue(1);
+
+        await expect(service.createCheckout('user-1', PlanType.PRO, 'once')).resolves.toEqual({
+          success: false,
+          statusCode: 422,
+          reason: 'Cupom sem usos disponíveis.',
+        });
+        expect(prisma.checkoutSession.count).toHaveBeenCalledWith({
+          where: {
+            couponCode: 'ONCE',
+            status: 'PENDING',
+            expiresAt: { gt: expect.any(Date) },
+            userId: { not: 'user-1' },
+          },
+        });
+        expect(fakeProvider.createCheckoutSession).not.toHaveBeenCalled();
+      });
+
+      it('segue normalmente quando ainda sobra uso depois das reservas', async () => {
+        arrangeCoupon({ maxUses: 3, currentUses: 1 });
+        (prisma.checkoutSession.count as jest.Mock).mockResolvedValue(1);
+
+        await expect(service.createCheckout('user-1', PlanType.PRO, 'once')).resolves.toEqual({
+          success: true,
+          checkoutUrl: 'https://checkout.test/cs_x',
+        });
+      });
+
+      it('não consulta reservas quando o cupom não tem limite de usos', async () => {
+        arrangeCoupon({ maxUses: null });
+
+        await service.createCheckout('user-1', PlanType.PRO, 'once');
+
+        expect(prisma.checkoutSession.count).not.toHaveBeenCalled();
       });
     });
 
@@ -490,8 +564,18 @@ describe('PaymentService', () => {
         expect(prisma.couponRedemption.create).toHaveBeenCalledWith({
           data: { couponId: 'coupon-1', userId: 'user-1', subscriptionId: 'checkout-1', discountAmount: 5.98 },
         });
-        expect(prisma.coupon.update).toHaveBeenCalled();
-        expect(prisma.promotion.update).toHaveBeenCalled();
+        // O incremento é condicional: só vale se ainda houver uso (BIL-06).
+        expect(prisma.coupon.updateMany).toHaveBeenCalledWith({
+          where: { id: 'coupon-1', OR: [{ maxUses: null }, { currentUses: { lt: 'coupon.maxUses' } }] },
+          data: { currentUses: { increment: 1 } },
+        });
+        expect(prisma.promotion.updateMany).toHaveBeenCalledWith({
+          where: {
+            id: 'promotion-1',
+            OR: [{ maxRedemptions: null }, { currentRedemptions: { lt: 'promotion.maxRedemptions' } }],
+          },
+          data: { currentRedemptions: { increment: 1 } },
+        });
         expect(billingService.notifyOwnerAndFamily).toHaveBeenCalledWith('user-1');
         expect(prisma.paymentEvent.update).toHaveBeenCalledWith({
           where: { id: 'pe-1' },
@@ -617,7 +701,45 @@ describe('PaymentService', () => {
         await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
 
         expect(prisma.couponRedemption.create).not.toHaveBeenCalled();
-        expect(prisma.coupon.update).not.toHaveBeenCalled();
+        expect(prisma.coupon.updateMany).not.toHaveBeenCalled();
+      });
+
+      // BIL-06: com maxUses=1, N contas abrem checkout antes do primeiro pagamento; o webhook não
+      // pode gastar além do limite.
+      it.each([
+        ['o cupom', { coupon: { count: 0 }, promotion: { count: 1 } }],
+        ['a promoção', { coupon: { count: 1 }, promotion: { count: 0 } }],
+      ])('não registra o resgate quando %s já está esgotado, mas conclui a assinatura', async (_label, claims) => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue({
+          providerEventId: 'evt_5',
+          type: 'checkout.completed',
+          userId: 'user-1',
+          providerSessionId: 'cs_5',
+        });
+        (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-5' });
+        (prisma.checkoutSession.findUnique as jest.Mock).mockResolvedValue({
+          id: 'checkout-5',
+          planId: 'plan-pro',
+          couponCode: 'SAVE20',
+          discountAmount: { valueOf: () => 5.98 },
+          plan: { type: PlanType.PRO },
+        });
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+        (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({});
+        (prisma.checkoutSession.update as jest.Mock).mockResolvedValue({});
+        (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({ id: 'coupon-1', promotionId: 'promotion-1' });
+        (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue(null);
+        (prisma.coupon.updateMany as jest.Mock).mockResolvedValue(claims.coupon);
+        (prisma.promotion.updateMany as jest.Mock).mockResolvedValue(claims.promotion);
+        (billingService.getSubscriptionInfo as jest.Mock).mockResolvedValue({ effectivePlanType: PlanType.PRO });
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(fakeLogger.warn).toHaveBeenCalledWith(
+          expect.objectContaining({ couponId: 'coupon-1', userId: 'user-1' }),
+          expect.stringContaining('esgotado'),
+        );
+        expect(billingService.notifyOwnerAndFamily).toHaveBeenCalledWith('user-1');
       });
     });
 

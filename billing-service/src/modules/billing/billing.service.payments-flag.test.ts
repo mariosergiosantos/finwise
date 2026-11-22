@@ -65,3 +65,22 @@ describe('BillingService.updateCurrentPlan — PAYMENTS_ENABLED=true', () => {
     });
   });
 });
+
+describe('BillingService.applyCoupon — PAYMENTS_ENABLED=true (BIL-06)', () => {
+  const service = new BillingService();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('recusa a rota legada: com billing real o cupom só vale no checkout, e nada é gasto', async () => {
+    await expect(service.applyCoupon('user-1', 'save20')).resolves.toEqual({
+      success: false,
+      statusCode: 409,
+      reason: 'Com pagamentos habilitados, o cupom é aplicado no checkout.',
+    });
+
+    expect(prisma.userSubscription.findUnique).not.toHaveBeenCalled();
+    expect(prisma.userSubscription.upsert).not.toHaveBeenCalled();
+  });
+});

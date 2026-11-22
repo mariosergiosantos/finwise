@@ -1,6 +1,6 @@
 # Acompanhamento da auditoria de QA — 2026-11-21
 
-Planilha de registro dos 54 achados de `qa-audit-2026-11-21.md`. A coluna **Status** é a fonte do andamento; atualize-a quando um achado for corrigido (e o PR entrar na main). Leva 1: PRs #131 a #134; leva 2: PRs #136 a #142 (o #142 reúne os ajustes das revisões); testes de integração em paralelo: PR #143. Também existe em CSV (`qa-audit-2026-11-21-acompanhamento.csv`) para abrir no Excel.
+Planilha de registro dos 56 achados de `qa-audit-2026-11-21.md`. A coluna **Status** é a fonte do andamento; atualize-a quando um achado for corrigido (e o PR entrar na main). Leva 1: PRs #131 a #134; leva 2: PRs #136 a #142 (o #142 reúne os ajustes das revisões); testes de integração em paralelo: PR #143; leva 3: PRs #146 a #150 (TX-06, WEA-03, ajustes das revisões, PLAN-06 e PLAN-07, dois achados novos). Também existe em CSV (`qa-audit-2026-11-21-acompanhamento.csv`) para abrir no Excel.
 
 ## Resumo por status e severidade
 
@@ -8,8 +8,9 @@ Planilha de registro dos 54 achados de `qa-audit-2026-11-21.md`. A coluna **Stat
 |---|---|---|---|---|---|
 | Corrigido na main (leva 1) | 2 | 4 | 8 | 4 | 18 |
 | Corrigido na main (leva 2) | 0 | 4 | 17 | 13 | 34 |
-| Pendente | 0 | 0 | 2 | 0 | 2 |
-| **Total** | 2 | 8 | 27 | 17 | 54 |
+| Corrigido na main (leva 3) | 0 | 0 | 3 | 1 | 4 |
+| Pendente | 0 | 0 | 0 | 0 | 0 |
+| **Total** | 2 | 8 | 28 | 18 | 56 |
 
 ## Por grupo
 
@@ -17,10 +18,10 @@ Planilha de registro dos 54 achados de `qa-audit-2026-11-21.md`. A coluna **Stat
 |---|---|---|
 | G1 Autenticação | 8 | 0 |
 | G2 Billing | 6 | 0 |
-| G3 Lançamentos | 8 | 1 |
+| G3 Lançamentos | 9 | 0 |
 | G4 Importação | 8 | 0 |
-| G5 Planejamento | 5 | 0 |
-| G6 Patrimônio | 5 | 1 |
+| G5 Planejamento | 7 | 0 |
+| G6 Patrimônio | 6 | 0 |
 | G7 IA e mensageria | 4 | 0 |
 | G8 Administração | 8 | 0 |
 
@@ -28,8 +29,6 @@ Planilha de registro dos 54 achados de `qa-audit-2026-11-21.md`. A coluna **Stat
 
 | ID | Severidade | Grupo | Evidência | Tema | Status | Achado | Observações |
 |---|---|---|---|---|---|---|---|
-| TX-06 | Média | G3 Lançamentos | código | Lançamentos e categorias | Pendente (decisão de produto) | Conta conectada aceita lançamento manual, e a sincronização depois duplica | Decisão de produto. Recomendação: bloquear lançamento manual (409) em conta conectada; conciliar depois, se houver demanda |
-| WEA-03 | Média | G6 Patrimônio | código | Metas, orçamentos e patrimônio | Pendente (decisão de produto) | O fluxo manual com corretora conta o mesmo dinheiro duas vezes no patrimônio | Decisão de produto. Recomendação: permitir conta investment como origem do aporte |
 | ADM-01 | Crítica | G8 Administração | ao vivo | Segurança de sessão | Corrigido (PR #131) | O refresh token do admin (30 dias) é aceito como access token e sobrevive ao logout |  |
 | BIL-01 | Crítica | G2 Billing | ao vivo | Cotas e limites do plano | Corrigido (PR #133) | Com `PAYMENTS_ENABLED=false`, qualquer usuário vira PRO ou Família de graça |  |
 | ADM-02 | Alta | G8 Administração | código | Segurança de sessão | Corrigido (PR #131) | Desativar, rebaixar ou redefinir a senha de um admin não encerra as sessões dele |  |
@@ -59,12 +58,15 @@ Planilha de registro dos 54 achados de `qa-audit-2026-11-21.md`. A coluna **Stat
 | IMP-07 | Média | G4 Importação | código | IA e notificações | Corrigido (PR #141) | `/invoices/parse` sem rate limit, com categorização por IA de todas as linhas | O limite de 10 arquivos por hora também conta tentativas com erro (decisão de produto) |
 | PLAN-01 | Média | G5 Planejamento | ao vivo | Metas, orçamentos e patrimônio | Corrigido (PR #140) | Excluir o aporte não reverte a meta concluída: ela fica "concluída" com 0% | A reabertura da meta não confere o limite goals_active do plano |
 | PLAN-02 | Média | G5 Planejamento | código | Metas, orçamentos e patrimônio | Corrigido (PR #140) | O orçamento usa o mês do relógio do servidor (UTC), não o do Brasil |  |
+| PLAN-06 | Média | G5 Planejamento | código | Metas, orçamentos e patrimônio | Corrigido (PR #149) | Aporte em meta com origem em conta investment contava o mesmo dinheiro duas vezes no Futuro | Achado novo da revisão do WEA-03: aporte em meta com origem em conta investment contava o dinheiro duas vezes no Futuro; agora 400, e a conta investment segue valendo como destino |
 | TX-02 | Média | G3 Lançamentos | ao vivo | PUT parcial e validações | Corrigido (PR #132) | Valor e data do lançamento sem validação: valor negativo inverte os totais, 31/02 vira 03/03, data inválida dá 500 |  |
 | TX-03 | Média | G3 Lançamentos | ao vivo | Lançamentos e categorias | Corrigido (PR #138) | Categoria inexistente ou de outro usuário, no lote ou no PUT, apaga a categoria em silêncio |  |
 | TX-04 | Média | G3 Lançamentos | ao vivo | Lançamentos e categorias | Corrigido (PR #138) | Excluir uma categoria própria que já teve orçamento dá 500, e a categoria fica impossível de excluir |  |
 | TX-05 | Média | G3 Lançamentos | código | Lançamentos e categorias | Corrigido (PR #138) | Editar qualquer campo de um lançamento importado recalcula o `billingDate` e o tira da fatura |  |
+| TX-06 | Média | G3 Lançamentos | código | Lançamentos e categorias | Corrigido (PR #146) | Conta conectada aceita lançamento manual, e a sincronização depois duplica | Decisão do usuário: bloquear (409 com code CONNECTED_ACCOUNT_MANUAL_ENTRY). Regras recorrentes que já existiam em conta conectada são pausadas (PR #148); regra parcelada pausada não tem como reativar |
 | WEA-01 | Média | G6 Patrimônio | ao vivo | Metas, orçamentos e patrimônio | Corrigido (PR #140) | Movimentos de investimento simultâneos perdem atualização |  |
 | WEA-02 | Média | G6 Patrimônio | ao vivo | Metas, orçamentos e patrimônio | Corrigido (PR #140) | Conta `investment` com posições pode trocar de tipo e ser excluída sem o 409 |  |
+| WEA-03 | Média | G6 Patrimônio | código | Metas, orçamentos e patrimônio | Corrigido (PR #147) | O fluxo manual com corretora conta o mesmo dinheiro duas vezes no patrimônio | Decisão do usuário: aporte pode sair do caixa da conta investment. O caixa pode ficar negativo (o hub avisa); criar a posição usando o caixa não foi implementado |
 | ADM-08 | Baixa | G8 Administração | ao vivo | PUT parcial e validações | Corrigido (PR #132) | Promoção aceita desconto acima de 100% e datas invertidas, e override com `expiresAt` nunca expira |  |
 | AUTH-05 | Baixa | G1 Autenticação | código | Segurança de sessão | Corrigido (PR #131) | Rotação do refresh não é atômica e o upload renova o token fora da fila |  |
 | AUTH-06 | Baixa | G1 Autenticação | código | Conta e LGPD | Corrigido (PR #139) | A confirmação de e-mail mostra "Código inválido" para qualquer erro |  |
@@ -76,6 +78,7 @@ Planilha de registro dos 54 achados de `qa-audit-2026-11-21.md`. A coluna **Stat
 | PLAN-03 | Baixa | G5 Planejamento | código | Metas, orçamentos e patrimônio | Corrigido (PR #140) | A meta aparece "vencida há 0 dia(s)" no próprio dia do prazo |  |
 | PLAN-04 | Baixa | G5 Planejamento | código | Metas, orçamentos e patrimônio | Corrigido (PR #140) | Aportes e orçamentos não invalidam a Análise, e excluir a ponta não invalida as metas |  |
 | PLAN-05 | Baixa | G5 Planejamento | ao vivo | PUT parcial e validações | Corrigido (PR #132) | Meta aceita prazo anterior à data de início |  |
+| PLAN-07 | Baixa | G5 Planejamento | ao vivo | Metas, orçamentos e patrimônio | Corrigido (PR #150) | Ao editar uma meta, o prazo aparecia como 30T00:00:00.000Z/11/2027 (a API devolve o DateTime completo) | Achado do usuário ao testar o hub: ao editar a meta o prazo aparecia como 30T00:00:00.000Z/11/2027; o DateInput agora aceita o timestamp da API |
 | TX-07 | Baixa | G3 Lançamentos | código | Lançamentos e categorias | Corrigido (PR #138) | O saldo das contas não se atualiza depois de criar, editar ou excluir um lançamento |  |
 | TX-08 | Baixa | G3 Lançamentos | ao vivo | Lançamentos e categorias | Corrigido (PR #138) | Descrição sem limite de tamanho ou só com espaços, e `%` na busca casa com tudo |  |
 | TX-09 | Baixa | G3 Lançamentos | suspeita | Lançamentos e categorias | Corrigido (PR #138) | "Ajustar saldo" sem trava (corrida teórica) |  |

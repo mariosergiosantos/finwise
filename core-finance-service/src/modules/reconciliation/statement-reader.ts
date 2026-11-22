@@ -20,7 +20,23 @@ export const MAX_STATEMENT_BYTES = 5 * 1024 * 1024;
 export const MAX_STATEMENT_ROWS = 5000;
 
 // "PAGAMENTO EFETUADO" e o pagamento da fatura; "PAGTO CONTA TITULOS" e uma cobranca no cartao e conta como compra.
-const NOT_PURCHASE = /^\s*pagamento\b|^\s*(pagto|pgto)\s+(fatura|efetuado|recebido|da fatura)\b|saldo (anterior|restante)|total (da )?fatura|^\s*(sub)?total\b/i;
+/** Linha de resumo do banco (saldo anterior, total, subtotal), nunca um lancamento. Tambem usada pela importacao. */
+export const SUMMARY_LINE = /saldo (anterior|restante)|total (da )?fatura|^\s*(sub)?total\b/i;
+const NOT_PURCHASE = new RegExp(
+  `^\\s*pagamento\\b|^\\s*(pagto|pgto)\\s+(fatura|efetuado|recebido|da fatura)\\b|${SUMMARY_LINE.source}`,
+  'i',
+);
+
+/** Linhas em que o cabecalho da tabela e procurado: bancos poem blocos de resumo/preambulo acima dele. */
+export const HEADER_SEARCH_ROWS = 40;
+
+/** Indice da primeira linha (entre as primeiras `HEADER_SEARCH_ROWS`) que `isHeader` aceita, ou -1. */
+export function findHeaderRow<T>(rows: T[], isHeader: (row: T) => boolean): number {
+  for (let i = 0; i < Math.min(rows.length, HEADER_SEARCH_ROWS); i += 1) {
+    if (isHeader(rows[i])) return i;
+  }
+  return -1;
+}
 const DATE_HEADERS = ['data', 'data da compra', 'data compra', 'data lancamento', 'dt lancamento', 'date', 'data de lancamento'];
 const DESCRIPTION_HEADERS = ['descricao', 'lancamento', 'estabelecimento', 'historico', 'description', 'titulo', 'detalhes'];
 const AMOUNT_HEADERS = ['valor', 'valor r', 'valor brl', 'amount', 'value'];
@@ -298,15 +314,8 @@ export function readStatement(buffer: Buffer, filename: string, context?: ReadSt
   }
 
   // O cabecalho pode vir depois de blocos de resumo do banco: procura nas primeiras linhas.
-  let headerIndex = -1;
-  let columns: ColumnMap | null = null;
-  for (let i = 0; i < Math.min(rows.length, 40); i += 1) {
-    columns = detectColumns(rows[i].map(normalizeHeader));
-    if (columns) {
-      headerIndex = i;
-      break;
-    }
-  }
+  const headerIndex = findHeaderRow(rows, (row) => detectColumns(row.map(normalizeHeader)) !== null);
+  const columns = headerIndex >= 0 ? detectColumns(rows[headerIndex].map(normalizeHeader)) : null;
   if (!columns || headerIndex < 0) {
     throw new StatementReadError(
       'Não encontrei o cabeçalho das colunas (data, descrição e valor). Confira se o arquivo é a fatura do cartão.',

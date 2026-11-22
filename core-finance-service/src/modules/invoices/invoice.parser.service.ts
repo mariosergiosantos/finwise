@@ -3,7 +3,7 @@
 const pdfParse = require('pdf-parse') as (buffer: Buffer) => Promise<{ text: string; numpages: number }>;
 import { Logged } from '../../lib/logger.decorator';
 import type { ContextualLogger } from '../../lib/logger';
-import { normalizeHeader } from '../reconciliation/statement-reader';
+import { findHeaderRow, normalizeHeader, SUMMARY_LINE } from '../reconciliation/statement-reader';
 
 // Candidatos ja normalizados (sem acento, minusculas), comparados por "contem".
 const DATE_HEADERS = ['data', 'date', 'dt lancamento', 'lancamento'];
@@ -74,9 +74,20 @@ export class InvoiceParserService {
       return [];
     }
 
-    const delimiter = this.detectDelimiter(lines[0]);
     // Sem acento e sem pontuacao: "Débito (R$)" vira "debito r" e casa com "debito".
-    const headers = lines[0].split(delimiter).map((header) => normalizeHeader(header.replace(/"/g, '')));
+    const headersOf = (line: string) =>
+      line.split(this.detectDelimiter(line)).map((header) => normalizeHeader(header.replace(/"/g, '')));
+    // O cabecalho pode vir depois de um preambulo do banco ("Extrato de: Agencia ... Conta ..."); sem nenhum
+    // reconhecivel, a primeira linha vale como cabecalho (colunas por posicao).
+    const found = findHeaderRow(lines, (line) => {
+      const candidate = headersOf(line);
+      return this.findColumnIndex(candidate, DATE_HEADERS) >= 0
+        && this.findColumnIndex(candidate, DESCRIPTION_HEADERS) >= 0
+        && [AMOUNT_HEADERS, DEBIT_HEADERS, CREDIT_HEADERS].some((names) => this.findColumnIndex(candidate, names) >= 0);
+    });
+    const headerIndex = found >= 0 ? found : 0;
+    const delimiter = this.detectDelimiter(lines[headerIndex]);
+    const headers = headersOf(lines[headerIndex]);
     // A coluna de saldo nunca e valor de lancamento ("Saldo (R$)" do extrato).
     const movementHeaders = headers.map((header) => (BALANCE_HEADERS.some((candidate) => header.includes(candidate)) ? '' : header));
 
@@ -97,7 +108,7 @@ export class InvoiceParserService {
 
     const results: ExtractedTransaction[] = [];
 
-    for (let i = 1; i < lines.length; i++) {
+    for (let i = headerIndex + 1; i < lines.length; i++) {
       const columns = this.splitCsvLine(lines[i], delimiter);
       if (columns.length < 2) continue;
 
@@ -107,6 +118,8 @@ export class InvoiceParserService {
 
       const normalizedDescription = normalizeHeader(rawDescription);
       if (!rawDescription || normalizedDescription === 'descricao') continue;
+      // Saldo anterior, total e subtotal do banco nao sao lancamentos (o pagamento da fatura e: o hub decide).
+      if (SUMMARY_LINE.test(rawDescription) || SUMMARY_LINE.test(rawDate)) continue;
 
       const movements: Array<{ cents: number; type: 'expense' | 'income' }> = [];
       if (twoColumns) {

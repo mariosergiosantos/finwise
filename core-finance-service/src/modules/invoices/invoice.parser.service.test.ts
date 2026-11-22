@@ -232,6 +232,31 @@ describe('InvoiceParserService: sinal conforme o tipo da conta (IMP-03)', () => 
   });
 });
 
+describe('InvoiceParserService.parseCSV: preâmbulo antes do cabeçalho e linhas de total', () => {
+  it('acha o cabeçalho depois do preâmbulo do banco e ignora as linhas de total', () => {
+    const csv = [
+      'Extrato de: Agência 1234 Conta 56789-0',
+      '',
+      'Data;Histórico;Docto.;Crédito (R$);Débito (R$);Saldo (R$)',
+      '01/11/2026;SALDO ANTERIOR;;;;1.000,00',
+      '05/11/2026;SALARIO;123;5.000,00;;6.000,00',
+      '06/11/2026;MERCADO;456;;150,00;5.850,00',
+      ';Total;;5.000,00;150,00;',
+      'Total;;;5.000,00;150,00;',
+    ].join('\n');
+
+    expect(priv.parseCSV(csv)).toEqual([
+      { rawDescription: 'SALARIO', rawAmount: 500000, date: '2026-11-05', type: 'income' },
+      { rawDescription: 'MERCADO', rawAmount: 15000, date: '2026-11-06', type: 'expense' },
+    ]);
+  });
+
+  it('subtotal e total da fatura também ficam de fora; pagamento da fatura não (o hub decide)', () => {
+    const csv = 'Data,Descrição,Valor\n10/11/2026,Padaria,12.00\n10/11/2026,Subtotal,12.00\n,Total da fatura,12.00\n11/11/2026,Pagamento recebido,-500.00\n';
+    expect(priv.parseCSV(csv).map((row: any) => row.rawDescription)).toEqual(['Padaria', 'Pagamento recebido']);
+  });
+});
+
 describe('InvoiceParserService.parseCSV: cabeçalho com acento e colunas Crédito/Débito (IMP-01)', () => {
   const bradesco = [
     'Data;Histórico;Docto.;Crédito (R$);Débito (R$);Saldo (R$)',

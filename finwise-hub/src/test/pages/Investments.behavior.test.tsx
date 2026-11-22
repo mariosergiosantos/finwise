@@ -178,6 +178,18 @@ describe("Investments page — behavior", () => {
     expect(toast).toHaveBeenCalledWith({ title: expect.stringMatching(/criado/i) });
   });
 
+  it("WEA-03: o formulário explica como usar o caixa da corretora (criar a posição e aportar pela conta)", () => {
+    render(
+      <MemoryRouter>
+        <Investments />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Novo Investimento/i }));
+
+    expect(screen.getByText(/Para usar o caixa da corretora, crie a posição e faça o aporte pela conta/i)).toBeInTheDocument();
+  });
+
   it("não salva sem escolher a conta de investimentos", async () => {
     render(
       <MemoryRouter>

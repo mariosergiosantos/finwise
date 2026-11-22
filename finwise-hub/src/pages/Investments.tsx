@@ -653,7 +653,9 @@ export default function Investments() {
               <Label>Conta de investimentos *</Label>
               <InvestmentAccountSelect value={formData.accountId} onChange={(account) => setFormData(prev => ({ ...prev, accountId: account.id }))} />
               <p className="mt-1 text-xs text-muted-foreground">
-                A instituição do investimento é a da conta escolhida.
+                A instituição do investimento é a da conta escolhida. O valor investido aqui não sai do caixa da conta. Para usar o
+                caixa da corretora, crie a posição e faça o aporte pela conta (botão de movimentar da lista), assim o dinheiro não
+                conta duas vezes no patrimônio.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-4">

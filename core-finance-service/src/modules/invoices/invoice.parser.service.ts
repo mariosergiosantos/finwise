@@ -209,6 +209,10 @@ export class InvoiceParserService {
       normalized = clean.replace(/\./g, '').replace(',', '.');
     } else if (/^-?\d{1,3}(,\d{3})*\.\d{2}$/.test(clean)) {
       normalized = clean.replace(/,/g, '');
+    } else if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(clean) || /^-?[1-9]\d{0,2}(,\d{3})+$/.test(clean)) {
+      // Milhar sem centavos: "1.500" (pt-BR) ou "1,500" (en-US) e 1500, nunca 1,50. Grupo de 3 digitos depois do
+      // separador e o que distingue de "1.50"/"10.5" (ponto decimal), que seguem no ramo de baixo.
+      normalized = clean.replace(/[.,]/g, '');
     } else if (/^-?\d+,\d{1,2}$/.test(clean)) {
       normalized = clean.replace(',', '.');
     } else {

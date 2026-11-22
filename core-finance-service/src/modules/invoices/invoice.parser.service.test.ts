@@ -82,6 +82,22 @@ describe('InvoiceParserService.parseAmount', () => {
     expect(priv.parseAmount(raw)).toBe(expected);
   });
 
+  // IMP-05: ponto como milhar sem centavos (pt-BR) e ponto decimal (en-US) convivem.
+  it.each([
+    ['1.500', 150000],
+    ['-1.500', -150000],
+    ['12.345.678', 1234567800],
+    ['R$ 2.000', 200000],
+    ['1,500', 150000],
+    ['1.50', 150],
+    ['10.5', 1050],
+    ['0.500', 50],
+    ['1500', 150000],
+    ['-50.00', -5000],
+  ])('milhar x decimal: %s vira %i centavos', (raw, expected) => {
+    expect(priv.parseAmount(raw)).toBe(expected);
+  });
+
   it.each(['', '   ', '-', '+', 'abc'])('retorna null para entrada inválida %s', (raw) => {
     expect(priv.parseAmount(raw)).toBeNull();
   });

@@ -182,7 +182,8 @@ export class InvestmentService {
         amount: body.amount,
         currentValue: body.current_value,
         startDate: body.start_date ? new Date(body.start_date) : undefined,
-        endDate: body.end_date ? new Date(body.end_date) : undefined,
+        // null limpa a data; omitido nao mexe (WEA-05).
+        endDate: body.end_date === null ? null : body.end_date ? new Date(body.end_date) : undefined,
         rate: body.rate,
         rateType: body.rate_type,
         status: body.status,

@@ -113,6 +113,16 @@ function normalizeTransaction(raw: RawTransaction): Transaction {
 /** Como o mês é contado: pela data da compra (ou parcela) ou pelo mês da fatura do cartão. */
 export type TransactionMonthView = 'purchase' | 'invoice';
 
+/** Período da consulta: mês e ano ('all' = sem filtro) e, num período de vários meses, o mês e o ano do fim. */
+function appendPeriod(params: URLSearchParams, month: string, year: string, endMonth?: string, endYear?: string) {
+  if (month && month !== 'all') params.append('month', month);
+  if (year && year !== 'all') params.append('year', year);
+  if (endMonth && endYear) {
+    params.append('end_month', endMonth);
+    params.append('end_year', endYear);
+  }
+}
+
 export function useTransactions(
   month: string,
   year: string,
@@ -125,16 +135,18 @@ export function useTransactions(
   accountId?: string,
   onlyNeedsReview: boolean = false,
   view: TransactionMonthView = 'purchase',
+  /** Fim de um período de vários meses (o início é `month`/`year`). */
+  endMonth?: string,
+  endYear?: string,
 ) {
   const { user } = useAuth();
   const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["transactions", user?.id, scope, month, year, page, limit, category, type, search, subCategory, accountId, onlyNeedsReview, view],
+    queryKey: ["transactions", user?.id, scope, month, year, endMonth, endYear, page, limit, category, type, search, subCategory, accountId, onlyNeedsReview, view],
     queryFn: async () => {
       const params = new URLSearchParams();
-      if (month && month !== 'all') params.append('month', month);
-      if (year && year !== 'all') params.append('year', year);
+      appendPeriod(params, month, year, endMonth, endYear);
       params.append('page', String(page));
       params.append('limit', String(limit));
       if (category && category !== 'all') params.append('category_id', category);
@@ -158,6 +170,8 @@ export function useTransactions(
 export interface TransactionExportFilters {
   month: string;
   year: string;
+  endMonth?: string;
+  endYear?: string;
   category?: string;
   type?: string;
   search?: string;
@@ -177,8 +191,7 @@ export function useExportTransactions() {
   return useMutation({
     mutationFn: async (filters: TransactionExportFilters) => {
       const params = new URLSearchParams();
-      if (filters.month && filters.month !== 'all') params.append('month', filters.month);
-      if (filters.year && filters.year !== 'all') params.append('year', filters.year);
+      appendPeriod(params, filters.month, filters.year, filters.endMonth, filters.endYear);
       if (filters.category && filters.category !== 'all') params.append('category_id', filters.category);
       if (filters.type && filters.type !== 'all') params.append('type', filters.type);
       if (filters.search) params.append('search', filters.search);
@@ -202,16 +215,17 @@ export function useTransactionsSummary(
   subCategory?: string,
   accountId?: string,
   view: TransactionMonthView = 'purchase',
+  endMonth?: string,
+  endYear?: string,
 ) {
   const { user } = useAuth();
   const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["transactions-summary", user?.id, scope, month, year, category, type, search, subCategory, accountId, view],
+    queryKey: ["transactions-summary", user?.id, scope, month, year, endMonth, endYear, category, type, search, subCategory, accountId, view],
     queryFn: async () => {
       const params = new URLSearchParams();
-      if (month && month !== 'all') params.append('month', month);
-      if (year && year !== 'all') params.append('year', year);
+      appendPeriod(params, month, year, endMonth, endYear);
       if (category && category !== 'all') params.append('category_id', category);
       if (type && type !== 'all') params.append('type', type);
       if (search) params.append('search', search);

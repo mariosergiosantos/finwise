@@ -929,6 +929,158 @@ describe("Transactions page — filtros na URL", () => {
 });
 
 
+describe("Transactions page — período de vários meses", () => {
+  // Argumentos posicionais dos hooks: lista = [..., view(10), endMonth(11), endYear(12)]; resumo = [..., view(7), endMonth(8), endYear(9)].
+  const listArg = (index: number) => lastOf(vi.mocked(useTransactions).mock.calls)?.[index];
+  const summaryArg = (index: number) => lastOf(vi.mocked(useTransactionsSummary).mock.calls)?.[index];
+
+  function Probe() {
+    const location = useLocation();
+    return <output data-testid="url">{location.search}</output>;
+  }
+  const renderAt = (url: string) =>
+    render(
+      <MemoryRouter initialEntries={[url]}>
+        <Probe />
+        <Transactions />
+      </MemoryRouter>,
+    );
+  const pick = async (name: RegExp, option: string) => {
+    await userEvent.click(screen.getByRole("combobox", { name }));
+    await userEvent.click(await screen.findByRole("option", { name: option }));
+  };
+  const applyJanToMar = async () => {
+    await userEvent.click(screen.getByRole("button", { name: /^Período$/ }));
+    await pick(/Ano inicial/, "2026");
+    await pick(/Mês inicial/, "Janeiro");
+    await pick(/Ano final/, "2026");
+    await pick(/Mês final/, "Março");
+    await userEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+  };
+
+  it("abre pela URL (mes + ate): a lista e o resumo usam o período e o rótulo mostra os dois meses", () => {
+    renderAt("/transactions?mes=2026-01&ate=2026-03");
+
+    expect([listArg(0), listArg(1), listArg(11), listArg(12)]).toEqual(["1", "2026", "3", "2026"]);
+    expect([summaryArg(0), summaryArg(1), summaryArg(8), summaryArg(9)]).toEqual(["1", "2026", "3", "2026"]);
+    expect(screen.getByText("Jan/2026 – Mar/2026")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mês anterior" })).not.toBeInTheDocument();
+  });
+
+  it("sem período de vários meses, o fim não é enviado", () => {
+    renderAt("/transactions?mes=2026-01");
+
+    expect([listArg(11), listArg(12)]).toEqual([undefined, undefined]);
+    expect([summaryArg(8), summaryArg(9)]).toEqual([undefined, undefined]);
+  });
+
+  it("escolher de janeiro de 2026 a março de 2026 refaz a lista, volta à página 1 e escreve na URL", async () => {
+    renderAt("/transactions");
+
+    await applyJanToMar();
+
+    expect([listArg(0), listArg(1), listArg(11), listArg(12)]).toEqual(["1", "2026", "3", "2026"]);
+    expect(listArg(2)).toBe(1);
+    expect(screen.getByTestId("url")).toHaveTextContent("mes=2026-01&ate=2026-03");
+    expect(screen.getByText("Jan/2026 – Mar/2026")).toBeInTheDocument();
+  });
+
+  it("os outros filtros não desfazem o período", async () => {
+    renderAt("/transactions?mes=2026-01&ate=2026-03");
+
+    fireEvent.change(screen.getByPlaceholderText("Buscar transações..."), { target: { value: "padaria" } });
+
+    expect(screen.getByTestId("url")).toHaveTextContent("busca=padaria");
+    expect(screen.getByTestId("url")).toHaveTextContent("ate=2026-03");
+    expect(listArg(12)).toBe("2026");
+  });
+
+  it("o X volta para um mês só (o inicial) e tira o fim da URL", async () => {
+    renderAt("/transactions?mes=2026-01&ate=2026-03");
+
+    await userEvent.click(screen.getByRole("button", { name: "Voltar para um mês só" }));
+
+    expect(screen.getByTestId("url")).toHaveTextContent("mes=2026-01");
+    expect(screen.getByTestId("url")).not.toHaveTextContent("ate=");
+    expect([listArg(0), listArg(1), listArg(11)]).toEqual(["1", "2026", undefined]);
+    expect(screen.getByRole("button", { name: "Mês anterior" })).toBeInTheDocument();
+  });
+
+  it("'Ano todo' sai do período de vários meses", async () => {
+    renderAt("/transactions?mes=2026-01&ate=2026-03");
+
+    await userEvent.click(screen.getByRole("button", { name: "Ano todo" }));
+
+    expect(screen.getByTestId("url")).toHaveTextContent("ano=2026");
+    expect(screen.getByTestId("url")).not.toHaveTextContent("ate=");
+    expect([listArg(0), listArg(1), listArg(11)]).toEqual(["all", "2026", undefined]);
+  });
+
+  it("aplicar o mesmo mês nos dois lados vale como mês único", async () => {
+    renderAt("/transactions");
+
+    await userEvent.click(screen.getByRole("button", { name: /^Período$/ }));
+    await pick(/Ano inicial/, "2026");
+    await pick(/Mês inicial/, "Fevereiro");
+    await pick(/Ano final/, "2026");
+    await pick(/Mês final/, "Fevereiro");
+    await userEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+
+    expect(screen.getByTestId("url")).toHaveTextContent("mes=2026-02");
+    expect(screen.getByTestId("url")).not.toHaveTextContent("ate=");
+    expect(listArg(11)).toBeUndefined();
+    expect(screen.getByRole("button", { name: "Mês anterior" })).toBeInTheDocument();
+  });
+
+  it("a partir do 'Ano todo', escolher um período sai do ano todo e vale o intervalo", async () => {
+    renderAt("/transactions?ano=2026");
+
+    await applyJanToMar();
+
+    expect(screen.getByTestId("url")).toHaveTextContent("mes=2026-01&ate=2026-03");
+    expect(screen.getByTestId("url")).not.toHaveTextContent("ano=");
+    expect([listArg(0), listArg(1), listArg(11), listArg(12)]).toEqual(["1", "2026", "3", "2026"]);
+  });
+
+  it("a partir do 'Ano todo', aplicar um mês só vira mês único", async () => {
+    renderAt("/transactions?ano=2026");
+
+    await userEvent.click(screen.getByRole("button", { name: /^Período$/ }));
+    await pick(/Mês inicial/, "Fevereiro");
+    await pick(/Mês final/, "Fevereiro");
+    await userEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+
+    expect(screen.getByTestId("url")).toHaveTextContent("mes=2026-02");
+    expect(screen.getByTestId("url")).not.toHaveTextContent("ano=");
+    expect(listArg(0)).toBe("2");
+  });
+
+  it("na visão por fatura, o período fala em 'faturas' (várias somadas)", () => {
+    vi.mocked(useAccounts).mockReturnValue(q([{ id: "card-1", name: "Cartão", type: "credit_card", institutionId: "i1" }]));
+    vi.mocked(useTransactionsSummary).mockReturnValue(
+      q({ totalExpenses: 10, totalIncome: 0, balance: -10, categoryBreakdown: [], invoiceTotal: 10, invoiceBankTotal: 25, invoiceDifference: 15 }),
+    );
+    renderAt("/transactions?mes=2026-01&ate=2026-03&conta=card-1");
+
+    return userEvent.click(screen.getByRole("combobox", { name: "Mês por" }))
+      .then(() => userEvent.click(screen.getByRole("option", { name: "Mês por fatura" })))
+      .then(() => {
+        expect(screen.getByText("Total das faturas")).toBeInTheDocument();
+        expect(screen.getByText(/para estas faturas/)).toBeInTheDocument();
+      });
+  });
+
+  it("exporta o CSV do período inteiro", async () => {
+    const mutateAsync = vi.fn().mockResolvedValue({ blob: new Blob(["csv"]), filename: "f.csv", truncated: false });
+    vi.mocked(useExportTransactions).mockReturnValue({ ...m(), mutateAsync });
+    renderAt("/transactions?mes=2026-01&ate=2026-03");
+
+    await userEvent.click(screen.getByRole("button", { name: /exportar csv/i }));
+
+    expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ month: "1", year: "2026", endMonth: "3", endYear: "2026" }));
+  });
+});
+
 describe("Transactions page — falha ao carregar", () => {
   // Antes: "Nenhuma transação encontrada" — a mesma tela de quem não tem transação nenhuma.
   it("mostra o erro com 'Tentar de novo' em vez de 'Nenhuma transação encontrada'", () => {

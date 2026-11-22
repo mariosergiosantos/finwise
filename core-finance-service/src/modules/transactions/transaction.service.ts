@@ -23,7 +23,7 @@ import { goalService } from '../goals/goal.service';
 import { investmentMovementService } from '../investments/investment-movement.service';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
-import { invoiceMonthWhere, monthRangeFilter } from './invoice-month';
+import { invoiceMonthWhere, listRangeFilter } from './invoice-month';
 import type { ExportableTransaction } from './transaction-csv';
 import { MAX_DESCRIPTION_LENGTH } from './transaction.schema';
 import type { bulkImportedFileSchema, listTransactionsSchema, transactionSchema, updateTransactionSchema } from './transaction.schema';
@@ -45,9 +45,9 @@ type ListFilters = z.infer<typeof listTransactionsSchema>;
 
 /** Filtros da listagem, compartilhados por list, summary e export: o que se exporta e o que se ve. */
 function applyListFilters(where: Prisma.TransactionWhereInput, filters: ListFilters): Prisma.TransactionWhereInput {
-  const { category_id, sub_category_id, account_id, status, month, year, search, type, needs_review, view } = filters;
+  const { category_id, sub_category_id, account_id, status, search, type, needs_review, view } = filters;
   // Padrao: mes da compra (ou da parcela). A visao por fatura serve para conferir o total de uma fatura do cartao.
-  const range = monthRangeFilter(year, month);
+  const range = listRangeFilter(filters);
 
   if (range) {
     if (view === 'invoice') {
@@ -438,12 +438,21 @@ export class TransactionService {
     const invoiceTotal = Math.round(net * 100) / 100;
     const { account_id: accountId, month, year } = filters;
     if (!accountId || !month || !year) return { invoiceTotal };
+    const dueDate = listRangeFilter(filters);
 
     const bills = await prisma.creditCardBill.findMany({
-      where: { accountId, dueDate: monthRangeFilter(year, month), account: ownedScopeWhere(scope) as Prisma.AccountWhereInput },
-      select: { totalAmount: true },
+      where: { accountId, dueDate, account: ownedScopeWhere(scope) as Prisma.AccountWhereInput },
+      select: { totalAmount: true, dueDate: true },
     });
     if (bills.length === 0) return { invoiceTotal };
+    // Em varios meses so compara com o banco se todos tiverem fatura: do contrario o total do banco
+    // ficaria de fora de parte das compras e a diferenca apareceria falsa.
+    const { end_year: endYear, end_month: endMonth } = filters;
+    if (endYear && endMonth) {
+      const monthsInPeriod = endYear * 12 + endMonth - (year * 12 + month) + 1;
+      const monthsWithBill = new Set(bills.map((bill) => bill.dueDate.getUTCFullYear() * 12 + bill.dueDate.getUTCMonth())).size;
+      if (monthsWithBill < monthsInPeriod) return { invoiceTotal };
+    }
 
     const invoiceBankTotal = Math.round(bills.reduce((sum, bill) => sum + Number(bill.totalAmount), 0) * 100) / 100;
     const invoiceDifference = Math.round((invoiceBankTotal - invoiceTotal) * 100) / 100;

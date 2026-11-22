@@ -36,6 +36,11 @@ export function shiftYear({ month, year }: MonthPeriod, delta: number): MonthPer
   return { month, year: year + delta };
 }
 
+/** O primeiro período é estritamente anterior ao segundo. */
+export function isBeforePeriod(a: MonthPeriod, b: MonthPeriod): boolean {
+  return a.year * 12 + a.month < b.year * 12 + b.month;
+}
+
 /** "novembro" */
 export function monthName(month: number): string {
   return new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2026, month - 1, 1)));
@@ -45,6 +50,19 @@ export function monthName(month: number): string {
 export function periodLabel({ month, year }: MonthPeriod): string {
   const name = monthName(month);
   return `${name.charAt(0).toUpperCase()}${name.slice(1)} de ${year}`;
+}
+
+/** "Jan/2026" */
+export function shortPeriodLabel({ month, year }: MonthPeriod): string {
+  const name = new Intl.DateTimeFormat("pt-BR", { month: "short", timeZone: "UTC" })
+    .format(new Date(Date.UTC(2026, month - 1, 1)))
+    .replace(".", "");
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)}/${year}`;
+}
+
+/** "Jan/2026 – Mar/2026" */
+export function periodRangeLabel(start: MonthPeriod, end: MonthPeriod): string {
+  return `${shortPeriodLabel(start)} – ${shortPeriodLabel(end)}`;
 }
 
 /**

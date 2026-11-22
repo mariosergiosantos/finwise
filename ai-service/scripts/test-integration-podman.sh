@@ -1,27 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Ancora no diretorio do servico (pai de scripts/), independente do cwd de invocacao.
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
-
-COMPOSE_FILE="podman-compose.integration.yml"
-cleanup() {
-  podman compose -f "$COMPOSE_FILE" down -v >/dev/null 2>&1 || true
-}
-trap cleanup EXIT
-
-echo "[integration] subindo Postgres/Redis/WireMock via Podman..."
-podman compose -f "$COMPOSE_FILE" up -d --wait
-
-# Carrega as variaveis de integracao do .env.integration (fonte unica,
-# compartilhada com o CI para evitar divergencia entre local e pipeline).
-set -a
-# shellcheck disable=SC1091
-source .env.integration
-set +a
-
-echo "[integration] aplicando migracoes Prisma..."
-npx prisma migrate deploy
-
-echo "[integration] rodando Jest (integracao)..."
-npx jest --config jest.integration.config.js --runInBand "$@"
+# Delega ao runner da raiz: sobe o compose deste servico (portas proprias),
+# le o .env.integration linha a linha, aplica o schema, roda o Jest e derruba a infra.
+# Argumentos extras vao para o Jest. Para rodar varios servicos juntos:
+# node scripts/test-integration-all.mjs (na raiz).
+exec node "$(dirname "${BASH_SOURCE[0]}")/../../scripts/test-integration-all.mjs" --only ai-service -- "$@"

@@ -160,7 +160,6 @@ async function runService(service, options) {
     const extra = options.jestArgs.length ? ` -- ${options.jestArgs.join(' ')}` : '';
     const code = await run(`npm run test:integration:ci${extra}`, ctx);
     result.ok = code === 0;
-    result.stage = 'ok';
     return result;
   } finally {
     if (!options.keep) {

@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useDataScope, withScope } from "@/hooks/useDataScope";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
 export type AccountType = "checking" | "savings" | "investment" | "credit_card" | "cash" | "other";
@@ -22,6 +22,33 @@ export function accountOptionLabel(account: { name?: string | null; type?: strin
   if (!account.name) return "";
   const typeLabel = account.type ? ACCOUNT_TYPE_LABELS[account.type as AccountType] : undefined;
   return typeLabel ? `${account.name} | ${typeLabel}` : account.name;
+}
+
+/** Conta sincronizada com o banco (Open Finance): os lançamentos vêm do banco, não se lança à mão nela. */
+export function isConnectedAccount(account: { source?: string | null }): boolean {
+  return account.source === "open_finance";
+}
+
+/** Rótulo do seletor de conta nos formulários de lançamento manual: a conectada diz por que não serve. */
+export function manualEntryAccountLabel(account: { name?: string | null; type?: string | null; source?: string | null }): string {
+  const label = accountOptionLabel(account);
+  return isConnectedAccount(account) ? `${label} (sincronizada com o banco)` : label;
+}
+
+/** `code` do corpo do 409 que o core-finance manda quando a conta escolhida é conectada ao banco. */
+export const CONNECTED_ACCOUNT_MANUAL_ENTRY = "CONNECTED_ACCOUNT_MANUAL_ENTRY";
+
+/**
+ * A mensagem do 409 de lançamento manual em conta conectada ("Esta conta é sincronizada com o banco..."),
+ * ou `null` para qualquer outro erro. Confere o `code` do corpo, não só o status: o `PUT /transactions/:id`
+ * também devolve 409 para transferência e ajuste de saldo, que não têm a ver com a conta.
+ * Os formulários mostram essa mensagem em vez do erro genérico.
+ */
+export function connectedAccountRefusal(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+
+  const body = error.body as { code?: unknown } | null | undefined;
+  return body?.code === CONNECTED_ACCOUNT_MANUAL_ENTRY ? error.message : null;
 }
 
 export interface AccountInstitution {

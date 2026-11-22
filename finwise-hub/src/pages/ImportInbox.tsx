@@ -20,7 +20,7 @@ import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { useState, useEffect, useCallback, useMemo, useRef, type DragEvent, type ChangeEvent } from "react";
 import { useBulkCreateTransactions, useImportedFiles, useDeleteImportedFile } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
-import { accountOptionLabel, useOwnAccounts } from "@/hooks/useAccounts";
+import { isConnectedAccount, manualEntryAccountLabel, useOwnAccounts } from "@/hooks/useAccounts";
 import { useAuth } from "@/hooks/useAuth";
 import { describePlanLimit, hasPlanFeature } from "@/lib/plan-gate";
 import { useInvoiceUpload, type ParsedTransaction } from "@/hooks/useInvoiceUpload";
@@ -375,7 +375,7 @@ export default function ImportInbox() {
                   </SelectTrigger>
                   <SelectContent>
                     {accounts.map(a => (
-                      <SelectItem key={a.id} value={a.id}>{accountOptionLabel(a)}</SelectItem>
+                      <SelectItem key={a.id} value={a.id} disabled={isConnectedAccount(a)}>{manualEntryAccountLabel(a)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -388,9 +388,9 @@ export default function ImportInbox() {
                 </p>
               )}
 
-              {selectedAccount?.source === 'open_finance' && (
-                <p role="alert" className="md:col-span-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px]">
-                  Esta conta já recebe os lançamentos direto do banco. Importar a fatura por arquivo pode duplicar transações.
+              {accounts.some(isConnectedAccount) && (
+                <p role="note" className="md:col-span-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px]">
+                  Contas sincronizadas com o banco não aceitam importação por arquivo: os lançamentos vêm do banco e o arquivo duplicaria.
                   Para corrigir diferenças, use <button type="button" className="font-medium underline" onClick={() => setMode('reconcile')}>Conciliar</button>.
                 </p>
               )}

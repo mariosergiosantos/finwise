@@ -26,7 +26,7 @@ import {
   type InvestmentMovement,
   type InvestmentMovementKind,
 } from "@/hooks/useInvestments";
-import { accountOptionLabel, useOwnAccounts } from "@/hooks/useAccounts";
+import { accountOptionLabel, useAccountsSummary, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { formatDate, parseCurrencyInput, todayLocal } from "@/lib/utils";
@@ -68,6 +68,7 @@ export function InvestmentMovementsDialog({ investment, readOnly = false, onClos
   const createMovement = useCreateInvestmentMovement();
   const deleteMovement = useDeleteInvestmentMovement();
   const { data: ownAccounts = [] } = useOwnAccounts();
+  const { data: accountsSummary } = useAccountsSummary();
   const { toast } = useToast();
   const formatCurrency = useFormatCurrency();
 
@@ -80,10 +81,19 @@ export function InvestmentMovementsDialog({ investment, readOnly = false, onClos
   const [toDelete, setToDelete] = useState<InvestmentMovement | null>(null);
 
   const canRegister = !readOnly && investment.status === "active";
-  // Conta de movimento, manual: a conectada ao banco duplicaria o lançamento na sincronização.
-  const accounts = ownAccounts.filter(
-    (account) => account.type !== "investment" && account.type !== "credit_card" && account.source !== "open_finance",
-  );
+  // Conta manual, de movimento ou de investimentos (o caixa da corretora): a conectada ao banco duplicaria
+  // o lançamento na sincronização e o cartão não é origem de aporte.
+  const accounts = ownAccounts.filter((account) => account.type !== "credit_card" && account.source !== "open_finance");
+  const balanceOf = (id: string) => accountsSummary?.accounts.find((account) => account.id === id)?.balance;
+  const selectedAccount = accounts.find((account) => account.id === accountId);
+  const selectedCash = selectedAccount?.type === "investment" ? balanceOf(selectedAccount.id) : undefined;
+  const typedAmount = parseCurrencyInput(amount);
+  const exceedsCash =
+    action === "contribution" && selectedCash !== undefined && Number.isFinite(typedAmount) && typedAmount > selectedCash;
+  const optionLabel = (account: (typeof accounts)[number]) => {
+    const cash = account.type === "investment" && action === "contribution" ? balanceOf(account.id) : undefined;
+    return cash === undefined ? accountOptionLabel(account) : `${accountOptionLabel(account)} · caixa ${formatCurrency(cash)}`;
+  };
   const movesMoney = action !== "update";
 
   const chooseAction = (next: Action) => {
@@ -197,15 +207,32 @@ export function InvestmentMovementsDialog({ investment, readOnly = false, onClos
                   <SelectContent>
                     <SelectItem value={NO_ACCOUNT}>Não movimentar nenhuma conta</SelectItem>
                     {accounts.map((account) => (
-                      <SelectItem key={account.id} value={account.id}>{accountOptionLabel(account)}</SelectItem>
+                      <SelectItem key={account.id} value={account.id}>{optionLabel(account)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {action === "contribution"
-                    ? "Com uma conta, o dinheiro sai dela e o aporte entra no Futuro da Análise."
-                    : "Com uma conta, o dinheiro resgatado entra nela."}
-                </p>
+                {/* Do caixa da corretora o Futuro já contou o dinheiro quando foi transferido para ela: dizer que o aporte entra nele seria falso. */}
+                {!(action === "contribution" && selectedAccount?.type === "investment") && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {action === "contribution"
+                      ? "Com uma conta, o dinheiro sai dela e o aporte entra no Futuro da Análise."
+                      : "Com uma conta, o dinheiro resgatado entra nela."}
+                  </p>
+                )}
+                {selectedAccount?.type === "investment" && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {action === "contribution"
+                      ? "O aporte sai do caixa da corretora: o dinheiro que você transferiu para ela vira posição, sem contar duas vezes no patrimônio. O Futuro já contou esse dinheiro quando você o transferiu para a corretora."
+                      : "O dinheiro resgatado volta para o caixa da corretora."}
+                  </p>
+                )}
+                {exceedsCash && (
+                  <p className="mt-1 rounded-md bg-muted px-3 py-2 text-xs text-foreground" role="note">
+                    O caixa dessa conta ({formatCurrency(selectedCash ?? 0)}) é menor que o aporte: o saldo dela ficará negativo. Transfira o
+                    dinheiro para a corretora antes ou, se não puder transferir (conta corrente conectada ao banco), use "Ajustar saldo" na
+                    conta da corretora.
+                  </p>
+                )}
               </div>
             )}
             <div>

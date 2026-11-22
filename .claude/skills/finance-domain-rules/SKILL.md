@@ -50,6 +50,14 @@ core-finance-service; as de patrimônio (`src/modules/investments/` e `financing
   transferido para ela (consulta das transferências em `future-contributions.ts`), e o aporte da meta entra de novo em
   `goal_contributions`, dobrando. Como destino ela vale: a ponta de entrada leva `goalContributionId` e só conta uma vez.
   O aporte do investimento (`investment_movements`) é que pode sair do caixa, porque a ponta dele se anula.
+- Lançamento manual em conta conectada (`source: 'open_finance'`) é 409 (TX-06): `POST /transactions`,
+  `POST /transactions/bulk` (lote inteiro), `PUT /transactions/:id` ao TROCAR para conta conectada e
+  `POST /transactions/recurring`. Um só helper, `assertAccountsAcceptManualEntries` em
+  `src/lib/account-ownership.ts`; caminho novo que grave transação a pedido da pessoa chama o helper.
+  Não passam por ele (gravam pelo prisma): sync do Open Finance, conciliação de fatura (`source: 'statement'`) e as
+  pontas de transferência/aporte. O job de regras recorrentes que já existiam em conta conectada PAUSA a regra
+  (`active: false`) em vez de gerar, e `setActive(true)` recusa (409) enquanto a conta for conectada. Editar categoria
+  ou descrição de lançamento já existente continua permitido.
 - Excluir o aporte (`deleteContribution`) ou qualquer ponta (`TransactionService.delete`) remove o
   aporte e todas as pontas. Excluir a meta mantém as pontas (`goal_contribution_id` vira NULL).
 - Todo novo caminho que crie ou apague transações precisa respeitar esse vínculo.
@@ -66,12 +74,19 @@ core-finance-service; as de patrimônio (`src/modules/investments/` e `financing
 - Movimentos de investimento (`investment_movements`, `InvestmentMovementService`): aporte, resgate, rendimento e perda
   mexem em `amount` (aplicado) e `currentValue` da posição no mesmo `$transaction`; `costDelta`/`valueDelta` com sinal
   guardam o efeito para desfazer exato. Resgate tira o aplicado na proporção do valor atual (preço médio). Aporte e
-  resgate com conta informada criam UMA ponta na conta comum (saída = aporte, entrada = resgate; `excludedFromTotals`,
+  resgate com conta informada criam UMA ponta na conta escolhida (saída = aporte, entrada = resgate; `excludedFromTotals`,
   `exclusionReason: investment`, `investmentMovementId`, `transferGroupId`): a outra metade é a própria posição, então
-  não há ponta na conta de investimento (somaria duas vezes no saldo). Conta de investimento, cartão e conta conectada
-  não servem de origem/destino. O Futuro da Análise lê essas pontas (`future-contributions.ts`). Excluir a ponta
+  nunca há uma segunda ponta. A conta pode ser comum ou `investment` (o caixa da corretora, WEA-03): transferir para a
+  corretora e depois aportar a partir dela move o caixa para a posição, sem contar o dinheiro duas vezes no patrimônio
+  (saldo das contas + valor das posições). Sem checagem de saldo, como nas contas comuns: o caixa pode ficar negativo (o
+  hub avisa). Cartão e conta conectada não servem de origem/destino. O Futuro da Análise lê essas pontas
+  (`future-contributions.ts`): a ponta numa conta `investment` é vista pela consulta das transferências e pela dos
+  movimentos, que se anulam de propósito (a transferência já contou o dinheiro). Criar a posição não mexe no caixa: para
+  usar o caixa, crie a posição e faça o aporte pela conta. Excluir a ponta
   (`TransactionService.delete`) ou o movimento desfaz tudo; recusa (409) se a posição ficaria negativa. Posição
-  `open_finance` nunca recebe movimento nem edição de valor.
+  `open_finance` nunca recebe movimento nem edição de valor. Conta arquivada não serve de origem/destino (400): o resumo
+  a ignora. Excluir a posição inteira solta as pontas (`investmentMovementId` vira nulo, SetNull) em vez de apagá-las:
+  a ponta na corretora fica como transferência (`transferGroupId`) e passa a abater o Futuro do mês.
 - Financiamento: não há "pagar parcela" (o pagamento é uma transação na conta). `POST /financings/:id/balance` só
   corrige o saldo devedor e as parcelas pagas (saldo 0 quita; maior que 0 reabre). O `source` vai na resposta e o
   front esconde as ações dos itens do banco.

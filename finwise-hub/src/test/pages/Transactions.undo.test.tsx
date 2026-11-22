@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useDataScope } from "@/hooks/useDataScope";
 import {
@@ -15,7 +16,7 @@ import {
   useExportTransactions,
   needsReview,
 } from "@/hooks/useTransactions";
-import { useAccounts } from "@/hooks/useAccounts";
+import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useTransferSuggestions } from "@/hooks/useTransferSuggestions";
 import Transactions from "@/pages/Transactions";
 
@@ -114,6 +115,42 @@ describe("Transactions — desfazer exclusão", () => {
       transactionDate: "2026-11-01", accountId: "acc-1", status: "confirmed",
     }));
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Transação restaurada" }));
+  });
+
+  it("conta que passou a ser conectada ao banco (409): explica o motivo em vez de pedir para lançar de novo (TX-06)", async () => {
+    create.mockRejectedValue(new ApiError("Esta conta é sincronizada com o banco.", 409, { code: "CONNECTED_ACCOUNT_MANUAL_ENTRY" }));
+    renderPage();
+    await deleteRow("Supermercado");
+    await waitFor(() => expect(toastMock).toHaveBeenCalled());
+
+    await toastMock.mock.calls.find(([arg]) => arg.action)![0].action.onClick();
+
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Não foi possível restaurar",
+      description: "Esta conta é sincronizada com o banco.",
+    }));
+  });
+
+  it("lançamento numa conta conectada ao banco (conciliação ou manual antigo) não oferece 'Desfazer': o servidor recusaria (TX-06)", async () => {
+    vi.mocked(useOwnAccounts).mockReturnValue(q([{ id: "acc-1", name: "Itaú", type: "checking", source: "open_finance" }]));
+    renderPage();
+
+    await deleteRow("Supermercado");
+
+    await waitFor(() => expect(del).toHaveBeenCalledWith("t1"));
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Transação excluída com sucesso!" })));
+    expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ action: expect.anything() }));
+  });
+
+  it("conta manual continua oferecendo 'Desfazer'", async () => {
+    vi.mocked(useOwnAccounts).mockReturnValue(q([{ id: "acc-1", name: "Carteira", type: "checking", source: "manual" }]));
+    renderPage();
+
+    await deleteRow("Supermercado");
+
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ action: expect.objectContaining({ label: "Desfazer" }) })),
+    );
   });
 
   it("se não for possível restaurar (ex.: limite do plano), avisa em vez de falhar calado", async () => {

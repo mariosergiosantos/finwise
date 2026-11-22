@@ -3,13 +3,13 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { InvestmentMovementsDialog } from "@/components/investments/InvestmentMovementsDialog";
 import { useCreateInvestmentMovement, useDeleteInvestmentMovement, useInvestmentMovements } from "@/hooks/useInvestments";
-import { useOwnAccounts } from "@/hooks/useAccounts";
+import { useAccountsSummary, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
 
 vi.mock("@/hooks/useInvestments");
 vi.mock("@/hooks/useAccounts", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useAccounts")>("@/hooks/useAccounts");
-  return { ...actual, useOwnAccounts: vi.fn() };
+  return { ...actual, useOwnAccounts: vi.fn(), useAccountsSummary: vi.fn() };
 });
 vi.mock("@/hooks/use-toast");
 
@@ -63,6 +63,7 @@ beforeEach(() => {
   deleteAsync.mockResolvedValue(undefined);
   vi.mocked(useToast).mockReturnValue({ toast } as never);
   vi.mocked(useOwnAccounts).mockReturnValue({ data: accounts } as never);
+  vi.mocked(useAccountsSummary).mockReturnValue({ data: { accounts: [{ id: "a-inv", balance: 1000 }, { id: "a-cc", balance: 50 }] } } as never);
   vi.mocked(useCreateInvestmentMovement).mockReturnValue({ mutateAsync: createAsync, isPending: false } as never);
   vi.mocked(useDeleteInvestmentMovement).mockReturnValue({ mutateAsync: deleteAsync, isPending: false } as never);
   vi.mocked(useInvestmentMovements).mockReturnValue({
@@ -114,13 +115,66 @@ describe("InvestmentMovementsDialog", () => {
     expect(toast).toHaveBeenCalledWith({ title: "Aporte registrado!" });
   });
 
-  it("só oferece contas comuns e manuais (nem investimento, nem cartão, nem conectada)", () => {
+  it("oferece contas comuns e a de investimentos, mas nem cartão nem conectada", () => {
     renderDialog();
 
     expect(screen.getByRole("button", { name: /Conta Itaú/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Corretora/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Corretora/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Cartão/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Conta conectada/ })).toBeNull();
+  });
+
+  it("WEA-03: a conta de investimentos aparece com o caixa disponível e serve de origem do aporte", async () => {
+    renderDialog();
+
+    const option = screen.getByRole("button", { name: /Corretora \| Investimento/ });
+    expect(option).toHaveTextContent(/caixa R\$\s*1\.000,00/);
+    expect(screen.getByRole("button", { name: /Conta Itaú/ })).not.toHaveTextContent(/caixa/);
+
+    fireEvent.click(option);
+    expect(screen.getByText(/sai do caixa da corretora/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Valor (R$)"), { target: { value: "1000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }));
+
+    await waitFor(() => expect(createAsync).toHaveBeenCalledWith(expect.objectContaining({ kind: "contribution", amount: 1000, account_id: "a-inv" })));
+    expect(screen.queryByText(/ficará negativo/i)).toBeNull();
+  });
+
+  it("WEA-03: a frase do Futuro só aparece quando o aporte sai de uma conta comum; da corretora, o Futuro já contou ao transferir", () => {
+    renderDialog();
+
+    fireEvent.click(screen.getByRole("button", { name: /Conta Itaú/ }));
+    expect(screen.getByText(/aporte entra no Futuro da Análise/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Corretora \| Investimento/ }));
+    expect(screen.queryByText(/aporte entra no Futuro da Análise/i)).toBeNull();
+    expect(screen.getByText(/Futuro já contou esse dinheiro quando você o transferiu para a corretora/i)).toBeInTheDocument();
+  });
+
+  it("WEA-03: avisa, sem bloquear, quando o aporte passa do caixa da conta de investimentos", async () => {
+    renderDialog();
+
+    fireEvent.click(screen.getByRole("button", { name: /Corretora \| Investimento/ }));
+    fireEvent.change(screen.getByLabelText("Valor (R$)"), { target: { value: "1.500,00" } });
+
+    expect(screen.getByRole("note")).toHaveTextContent(/caixa .*1\.000,00.* menor que o aporte.*ficará negativo/i);
+    // Quem tem a conta corrente conectada não consegue transferir: "Ajustar saldo" da corretora também resolve.
+    expect(screen.getByRole("note")).toHaveTextContent(/Ajustar saldo/);
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }));
+    await waitFor(() => expect(createAsync).toHaveBeenCalledWith(expect.objectContaining({ amount: 1500, account_id: "a-inv" })));
+  });
+
+  it("WEA-03: no resgate a conta de investimentos devolve o dinheiro ao caixa", async () => {
+    renderDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Resgate" }));
+
+    expect(screen.getByRole("button", { name: /Corretora \| Investimento/ })).not.toHaveTextContent(/caixa/);
+    fireEvent.click(screen.getByRole("button", { name: /Corretora/ }));
+    fireEvent.change(screen.getByLabelText("Valor (R$)"), { target: { value: "300" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar" }));
+
+    expect(screen.getByText(/volta para o caixa da corretora/i)).toBeInTheDocument();
+    await waitFor(() => expect(createAsync).toHaveBeenCalledWith(expect.objectContaining({ kind: "withdrawal", account_id: "a-inv" })));
   });
 
   it("aporte sem conta escolhida não movimenta dinheiro (account_id nulo)", async () => {

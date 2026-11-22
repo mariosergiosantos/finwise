@@ -129,6 +129,56 @@ describe('InvestmentMovementService.addMovement', () => {
     expect(mockTx.transaction.create.mock.calls[0][0].data.transferGroupId).toEqual(expect.any(String));
   });
 
+  it('WEA-03: aporte pode sair do caixa de uma conta de investimentos manual (ponta fora dos totais, ligada ao movimento)', async () => {
+    mockTx.investment.findFirst.mockResolvedValue(position());
+    mockTx.account.findFirst.mockResolvedValue({ id: ACC, type: 'investment', source: 'manual' });
+
+    const result = await service.addMovement(USER, INV, { kind: 'contribution', amount: 1000, accountId: ACC });
+
+    const movementId = mockTx.investmentMovement.create.mock.calls[0][0].data.id;
+    expect(result).toMatchObject({ movement: { kind: 'contribution', amount: 1000 } });
+    expect(mockTx.transaction.create).toHaveBeenCalledTimes(1);
+    expect(mockTx.transaction.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        accountId: ACC,
+        type: 'expense',
+        amount: 1000,
+        excludedFromTotals: true,
+        exclusionReason: 'investment',
+        investmentMovementId: movementId,
+      }),
+    });
+  });
+
+  it('WEA-03: nao trava quando o caixa da conta de investimentos e menor que o aporte (igual as contas comuns)', async () => {
+    mockTx.investment.findFirst.mockResolvedValue(position());
+    mockTx.account.findFirst.mockResolvedValue({ id: ACC, type: 'investment', source: 'manual' });
+
+    const result = await service.addMovement(USER, INV, { kind: 'contribution', amount: 5000, accountId: ACC });
+
+    expect(result).toMatchObject({ movement: { amount: 5000 } });
+    expect(mockTx.transaction.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('WEA-03: resgate pode voltar para o caixa de uma conta de investimentos manual', async () => {
+    mockTx.investment.findFirst.mockResolvedValue(position());
+    mockTx.account.findFirst.mockResolvedValue({ id: ACC, type: 'investment', source: 'manual' });
+
+    await service.addMovement(USER, INV, { kind: 'withdrawal', amount: 300, accountId: ACC });
+
+    expect(mockTx.transaction.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ accountId: ACC, type: 'income', amount: 300, exclusionReason: 'investment' }),
+    });
+  });
+
+  it('WEA-03: conta de investimentos conectada ao banco continua recusada', async () => {
+    mockTx.investment.findFirst.mockResolvedValue(position());
+    mockTx.account.findFirst.mockResolvedValue({ id: ACC, type: 'investment', source: 'open_finance' });
+
+    expect(await service.addMovement(USER, INV, { kind: 'contribution', amount: 1, accountId: ACC })).toEqual({ connectedAccount: true });
+    expect(mockTx.transaction.create).not.toHaveBeenCalled();
+  });
+
   it('resgate com conta de destino cria uma ponta de entrada e reduz a posicao', async () => {
     mockTx.investment.findFirst.mockResolvedValue(position());
 
@@ -191,19 +241,25 @@ describe('InvestmentMovementService.addMovement', () => {
     expect(mockTx.investment.update).not.toHaveBeenCalled();
   });
 
-  it('recusa conta que nao e do usuario, de investimento ou de cartao', async () => {
+  it('recusa conta que nao e do usuario ou de cartao', async () => {
     mockTx.investment.findFirst.mockResolvedValue(position());
 
     mockTx.account.findFirst.mockResolvedValueOnce(null);
     expect(await service.addMovement(USER, INV, { kind: 'contribution', amount: 1, accountId: ACC })).toEqual({ invalidAccount: true });
-    expect(mockTx.account.findFirst).toHaveBeenCalledWith({ where: { id: ACC, userId: USER }, select: { id: true, type: true, source: true } });
-
-    mockTx.account.findFirst.mockResolvedValueOnce({ id: ACC, type: 'investment', source: 'manual' });
-    expect(await service.addMovement(USER, INV, { kind: 'contribution', amount: 1, accountId: ACC })).toEqual({ invalidAccount: true });
+    expect(mockTx.account.findFirst).toHaveBeenCalledWith({ where: { id: ACC, userId: USER }, select: { id: true, type: true, source: true, archivedAt: true } });
 
     mockTx.account.findFirst.mockResolvedValueOnce({ id: ACC, type: 'credit_card', source: 'manual' });
     expect(await service.addMovement(USER, INV, { kind: 'contribution', amount: 1, accountId: ACC })).toEqual({ invalidAccount: true });
     expect(mockTx.investmentMovement.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['contribution', 'withdrawal'] as const)('recusa conta arquivada no %s: o resumo ignora a conta e o patrimonio subiria sem a ponta', async (kind) => {
+    mockTx.investment.findFirst.mockResolvedValue(position());
+    mockTx.account.findFirst.mockResolvedValue({ id: ACC, type: 'investment', source: 'manual', archivedAt: new Date('2026-10-01') });
+
+    expect(await service.addMovement(USER, INV, { kind, amount: 1, accountId: ACC })).toEqual({ invalidAccount: true });
+    expect(mockTx.investmentMovement.create).not.toHaveBeenCalled();
+    expect(mockTx.transaction.create).not.toHaveBeenCalled();
   });
 
   it('recusa conta conectada ao banco: o lancamento manual duplicaria na sincronizacao', async () => {

@@ -1,9 +1,14 @@
 jest.mock('./prisma', () => ({
-  prisma: { account: { count: jest.fn() }, institution: { count: jest.fn() } },
+  prisma: { account: { count: jest.fn(), findMany: jest.fn() }, institution: { count: jest.fn() } },
 }));
 
 import { prisma } from './prisma';
-import { assertAccountsOwnedBy, assertInstitutionOwnedBy } from './account-ownership';
+import {
+  assertAccountsAcceptManualEntries,
+  assertAccountsOwnedBy,
+  assertInstitutionOwnedBy,
+  CONNECTED_ACCOUNT_MANUAL_ENTRY_MESSAGE,
+} from './account-ownership';
 
 const count = prisma.account.count as jest.Mock;
 
@@ -51,5 +56,36 @@ describe('assertInstitutionOwnedBy', () => {
     institutionCount.mockResolvedValue(0);
 
     await expect(assertInstitutionOwnedBy('user-1', 'i-alheia')).rejects.toMatchObject({ statusCode: 400 });
+  });
+});
+
+describe('assertAccountsAcceptManualEntries', () => {
+  const findMany = prisma.account.findMany as jest.Mock;
+
+  beforeEach(() => jest.resetAllMocks());
+
+  it('nao consulta o banco sem conta (lancamento sem conta e permitido)', async () => {
+    await expect(assertAccountsAcceptManualEntries('user-1', [null, undefined])).resolves.toBeUndefined();
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it('aceita contas manuais, consultando so as do usuario e sem repeticoes', async () => {
+    findMany.mockResolvedValue([]);
+
+    await expect(assertAccountsAcceptManualEntries('user-1', ['a1', 'a1', null])).resolves.toBeUndefined();
+    expect(findMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1', id: { in: ['a1'] }, source: 'open_finance' },
+      select: { id: true },
+    });
+  });
+
+  it('recusa com 409 e a mensagem em portugues quando alguma conta e conectada ao banco', async () => {
+    findMany.mockResolvedValue([{ id: 'a2' }]);
+
+    await expect(assertAccountsAcceptManualEntries('user-1', ['a1', 'a2'])).rejects.toMatchObject({
+      statusCode: 409,
+      message: CONNECTED_ACCOUNT_MANUAL_ENTRY_MESSAGE,
+      errorCode: 'CONNECTED_ACCOUNT_MANUAL_ENTRY',
+    });
   });
 });

@@ -16,7 +16,7 @@ import {
   useExportTransactions,
   needsReview,
 } from "@/hooks/useTransactions";
-import { useAccounts } from "@/hooks/useAccounts";
+import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useTransferSuggestions } from "@/hooks/useTransferSuggestions";
 import Transactions from "@/pages/Transactions";
 
@@ -98,6 +98,33 @@ describe("Transactions — editar com o limite do plano (BIL-04)", () => {
     expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Erro ao atualizar transação" }));
   });
 
+  it("409 de conta conectada ao banco mostra a mensagem do servidor (TX-06)", async () => {
+    update.mockRejectedValue(
+      new ApiError("Esta conta é sincronizada com o banco: os lançamentos vêm do banco.", 409, { code: "CONNECTED_ACCOUNT_MANUAL_ENTRY" }),
+    );
+
+    await saveEdit();
+
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith({
+        title: "Esta conta não aceita lançamento manual",
+        description: "Esta conta é sincronizada com o banco: os lançamentos vêm do banco.",
+        variant: "destructive",
+      }),
+    );
+  });
+
+  it("outro 409 do PUT (ex.: transferência não editável) não vira o aviso de conta conectada", async () => {
+    update.mockRejectedValue(new ApiError("Transferencias nao podem ser editadas. Exclua e crie de novo.", 409, { message: "x" }));
+
+    await saveEdit();
+
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Erro ao atualizar transação", variant: "destructive" })),
+    );
+    expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Esta conta não aceita lançamento manual" }));
+  });
+
   it("outros erros continuam com a mensagem genérica", async () => {
     update.mockRejectedValue(new Error("falhou"));
 
@@ -106,5 +133,28 @@ describe("Transactions — editar com o limite do plano (BIL-04)", () => {
     await waitFor(() =>
       expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Erro ao atualizar transação", variant: "destructive" })),
     );
+  });
+});
+
+describe("Transactions — seletor de conta do drawer de edição (TX-06)", () => {
+  it("a conta conectada atual segue escolhível; outra conta conectada vem desabilitada e a manual, habilitada", async () => {
+    vi.mocked(useTransactions).mockReturnValue(
+      q({ data: [{ ...rows[0], accountId: "acc-atual" }], meta: { page: 1, limit: 20, total: 1 } }),
+    );
+    vi.mocked(useOwnAccounts).mockReturnValue(q([
+      { id: "acc-atual", name: "Itaú", type: "checking", source: "open_finance" },
+      { id: "acc-outra", name: "Bradesco", type: "checking", source: "open_finance" },
+      { id: "acc-manual", name: "Carteira", type: "checking", source: "manual" },
+    ]));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await userEvent.click(screen.getByText("Supermercado"));
+
+    const trigger = within(screen.getByRole("dialog")).getAllByRole("combobox").find(c => /Itaú/.test(c.textContent ?? ""))!;
+    await userEvent.click(trigger);
+
+    const isDisabled = (option: HTMLElement) => option.getAttribute("aria-disabled") === "true";
+    expect(isDisabled(screen.getByRole("option", { name: /Itaú.*sincronizada com o banco/ }))).toBe(false);
+    expect(isDisabled(screen.getByRole("option", { name: /Bradesco.*sincronizada com o banco/ }))).toBe(true);
+    expect(isDisabled(screen.getByRole("option", { name: /Carteira/ }))).toBe(false);
   });
 });

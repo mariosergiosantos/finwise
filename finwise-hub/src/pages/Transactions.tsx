@@ -57,7 +57,7 @@ import { TransactionsLimitHint } from "@/components/settings/PlanUsageMeter";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
 import { TransactionBatchBar } from "@/components/transactions/TransactionBatchBar";
 import type { DisplayTransaction } from "@/components/transactions/display-transaction";
-import { accountOptionLabel, useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
+import { accountOptionLabel, connectedAccountRefusal, isConnectedAccount, manualEntryAccountLabel, useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
 import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
 import { Transaction as DbTransaction } from "@/hooks/useTransactions";
@@ -163,7 +163,11 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
       onClose();
     } catch (error) {
       // Mover para um mês com a cota cheia devolve 402: mostra o aviso do plano (BIL-04).
-      if (!showPlanLimit(error)) toast({ title: "Erro ao atualizar transação", variant: "destructive" });
+      if (showPlanLimit(error)) return;
+      const refusal = connectedAccountRefusal(error);
+      toast(refusal
+        ? { title: "Esta conta não aceita lançamento manual", description: refusal, variant: "destructive" }
+        : { title: "Erro ao atualizar transação", variant: "destructive" });
     }
   };
 
@@ -253,7 +257,12 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
             <Select value={accountId} disabled={connected} onValueChange={setAccountId}>
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
-                {accounts.map(a => <SelectItem key={a.id} value={a.id}>{accountOptionLabel(a)}</SelectItem>)}
+                {accounts.map(a => (
+                  // A conta atual segue escolhível (lançamento antigo, de antes da conta ser conectada); trocar para outra conectada, não (TX-06).
+                  <SelectItem key={a.id} value={a.id} disabled={isConnectedAccount(a) && a.id !== transaction?.accountId}>
+                    {manualEntryAccountLabel(a)}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -347,6 +356,7 @@ export default function Transactions() {
 
   const { data: backendCategories = [] } = useFlatCategories();
   const { data: accounts = [] } = useAccounts();
+  const { data: ownAccounts = [] } = useOwnAccounts();
   const { isReadOnly, scope } = useDataScope();
   const { data: transferSuggestions, isLoading: suggestionsLoading } = useTransferSuggestions();
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -466,15 +476,19 @@ export default function Transactions() {
       toast({ title: "Transação restaurada" });
     } catch (error) {
       // O limite do plano pode ter sido ocupado por outro lançamento enquanto isso.
-      if (!showPlanLimit(error)) toast({ title: "Não foi possível restaurar", description: "Lance a transação de novo.", variant: "destructive" });
+      if (showPlanLimit(error)) return;
+      // Lançamento antigo numa conta que depois foi conectada ao banco: o servidor recusa lançar de novo (TX-06).
+      toast({ title: "Não foi possível restaurar", description: connectedAccountRefusal(error) ?? "Lance a transação de novo.", variant: "destructive" });
     }
   };
 
   // Só um lançamento simples volta só com os campos: transferência, aporte em meta ou em investimento e
   // lançamento do banco têm vínculos (outra ponta, meta, posição) que o "Desfazer" não recria, e o que está
-  // fora dos totais (ex.: ajuste de saldo) voltaria contando neles.
+  // fora dos totais (ex.: ajuste de saldo) voltaria contando neles. Em conta conectada ao banco (linha da
+  // conciliação, ou lançamento manual antigo de antes da conexão) o servidor recusaria lançar de novo (TX-06).
   const canRestore = (tx: DisplayTransaction) =>
-    !tx.connected && !tx.isTransfer && !tx.isGoalContribution && !tx.isInvestmentMovement && !tx.excludedFromTotals;
+    !tx.connected && !tx.isTransfer && !tx.isGoalContribution && !tx.isInvestmentMovement && !tx.excludedFromTotals &&
+    !ownAccounts.some(a => a.id === tx.accountId && isConnectedAccount(a));
 
   const handleDelete = async (id: string) => {
     const tx = filtered.find(item => item.id === id);

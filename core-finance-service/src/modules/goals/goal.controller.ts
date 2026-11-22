@@ -8,7 +8,18 @@ import {
   listGoalsQuerySchema,
   updateGoalSchema,
 } from './goal.schema';
-import { goalService } from './goal.service';
+import { goalService, type LimitReachedResult } from './goal.service';
+
+/** Corpo do 402 de `goals_active`: o mesmo ao criar e ao desarquivar. */
+function limitReachedBody(result: LimitReachedResult) {
+  return {
+    message: `Limite de ${result.limit} metas ativas atingido no plano atual.`,
+    featureKey: result.featureKey,
+    current: result.current,
+    limit: result.limit,
+    upgradeHint: 'Faca upgrade para o plano Pro em GET /plans.',
+  };
+}
 
 export class GoalController {
   static async list(request: FastifyRequest, reply: FastifyReply) {
@@ -47,13 +58,7 @@ export class GoalController {
     const result = await goalService.create(userId, data);
 
     if ('limitReached' in result) {
-      return reply.status(402).send({
-        message: `Limite de ${result.limit} metas ativas atingido no plano atual.`,
-        featureKey: result.featureKey,
-        current: result.current,
-        limit: result.limit,
-        upgradeHint: 'Faca upgrade para o plano Pro em GET /plans.',
-      });
+      return reply.status(402).send(limitReachedBody(result));
     }
 
     return reply.status(201).send(result);
@@ -107,6 +112,10 @@ export class GoalController {
 
     if ('notFound' in result) {
       return reply.status(404).send({ message: 'Meta nao encontrada.' });
+    }
+
+    if ('limitReached' in result) {
+      return reply.status(402).send(limitReachedBody(result));
     }
 
     return reply.send(result);

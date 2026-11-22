@@ -177,20 +177,8 @@ export class AccountService {
       return { invalidOpeningBalance: true };
     }
 
-    const accountLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.ACCOUNTS_ACTIVE);
-
-    if (accountLimit !== undefined && accountLimit !== null) {
-      const currentCount = await countActiveAccounts(userId);
-
-      if (currentCount >= accountLimit) {
-        return {
-          limitReached: true,
-          current: currentCount,
-          limit: accountLimit,
-          featureKey: FEATURE_KEYS.ACCOUNTS_ACTIVE,
-        };
-      }
-    }
+    const limitReached = await this.activeAccountsLimitReached(userId);
+    if (limitReached) return limitReached;
 
     await assertInstitutionOwnedBy(userId, data.institutionId);
 
@@ -319,7 +307,32 @@ export class AccountService {
     }
   }
 
-  async unarchive(userId: string, id: string): Promise<MappedAccount | { notFound: true }> {
+  /** Limite `accounts_active` do plano: o mesmo ao criar e ao desarquivar. */
+  private async activeAccountsLimitReached(userId: string): Promise<LimitReachedResult | null> {
+    const accountLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.ACCOUNTS_ACTIVE);
+    if (accountLimit === undefined || accountLimit === null) return null;
+
+    const currentCount = await countActiveAccounts(userId);
+    if (currentCount < accountLimit) return null;
+
+    return {
+      limitReached: true,
+      current: currentCount,
+      limit: accountLimit,
+      featureKey: FEATURE_KEYS.ACCOUNTS_ACTIVE,
+    };
+  }
+
+  async unarchive(userId: string, id: string): Promise<MappedAccount | { notFound: true } | LimitReachedResult> {
+    const existing = await prisma.account.findUnique({ where: { id, userId }, select: { archivedAt: true } });
+    if (!existing) return { notFound: true };
+
+    // Desarquivar volta a conta para as ativas: ocupa o limite do plano como criar (BIL-05).
+    if (existing.archivedAt) {
+      const limitReached = await this.activeAccountsLimitReached(userId);
+      if (limitReached) return limitReached;
+    }
+
     try {
       const account = await prisma.account.update({
         where: { id, userId },

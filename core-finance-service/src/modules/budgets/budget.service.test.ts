@@ -191,6 +191,47 @@ describe('BudgetService', () => {
 
       expect(result).toMatchObject({ id: 'b9' });
     });
+
+    describe('mês anterior ao atual (BIL-05)', () => {
+      // Outubro e novembro já têm 2 categorias vigentes; setembro não tinha nenhuma.
+      const full = [
+        version({ id: 'n1', month: 11, categoryId: 'c-a', category: { id: 'c-a', name: 'A' } }),
+        version({ id: 'o1', month: 10, categoryId: 'c-b', category: { id: 'c-b', name: 'B' } }),
+      ];
+
+      it('criar em setembro conta as categorias vigentes até o mês atual', async () => {
+        findMany.mockResolvedValue(full);
+        getFeatureLimit.mockResolvedValue(2);
+
+        const result = await service.upsert('user-1', { categoryId: 'c-nova', monthlyLimit: 300, month: 9, year: 2026 });
+
+        expect(result).toEqual({ limitReached: true, current: 2, limit: 2, featureKey: 'budgets_active' });
+        expect(upsert).not.toHaveBeenCalled();
+      });
+
+      it('com folga em todos os meses até o atual, grava', async () => {
+        findMany.mockResolvedValue(full);
+        getFeatureLimit.mockResolvedValue(3);
+        upsert.mockResolvedValue(version({ id: 'b3', month: 9 }));
+
+        const result = await service.upsert('user-1', { categoryId: 'c-nova', monthlyLimit: 300, month: 9, year: 2026 });
+
+        expect(result).toMatchObject({ id: 'b3' });
+      });
+
+      it('para de contar no mês em que a categoria já tem versão mais nova (ex. excluída em outubro)', async () => {
+        findMany.mockResolvedValue([
+          ...full,
+          version({ id: 'x-del', month: 10, categoryId: 'c-nova', active: false, category: { id: 'c-nova', name: 'N' } }),
+        ]);
+        getFeatureLimit.mockResolvedValue(2);
+        upsert.mockResolvedValue(version({ id: 'b4', month: 9 }));
+
+        const result = await service.upsert('user-1', { categoryId: 'c-nova', monthlyLimit: 300, month: 9, year: 2026 });
+
+        expect(result).toMatchObject({ id: 'b4' });
+      });
+    });
   });
 
   describe('delete', () => {

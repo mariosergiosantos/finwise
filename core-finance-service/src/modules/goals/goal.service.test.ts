@@ -562,6 +562,8 @@ describe('GoalService', () => {
     });
 
     it('reativa meta definindo status active', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ status: 'archived' }));
+      getFeatureLimit.mockResolvedValue(null);
       (prisma.goal.update as jest.Mock).mockResolvedValue(baseGoal({ status: 'active' }));
 
       await service.unarchive('user-1', 'g1');
@@ -583,15 +585,63 @@ describe('GoalService', () => {
       await expect(service.archive('user-1', 'g1')).rejects.toThrow('db down');
     });
 
+    it('unarchive retorna notFound quando a meta nao e do usuario', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(null);
+
+      expect(await service.unarchive('user-1', 'g1')).toEqual({ notFound: true });
+      expect(prisma.goal.findUnique).toHaveBeenCalledWith({ where: { id: 'g1', userId: 'user-1' } });
+      expect(prisma.goal.update).not.toHaveBeenCalled();
+    });
+
     it('unarchive retorna notFound quando Prisma lanca P2025', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ status: 'archived' }));
       const err = new Prisma.PrismaClientKnownRequestError('not found', { code: 'P2025', clientVersion: '7.0.0' });
       (prisma.goal.update as jest.Mock).mockRejectedValue(err);
       expect(await service.unarchive('user-1', 'g1')).toEqual({ notFound: true });
     });
 
     it('unarchive relanca outros erros', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ status: 'archived' }));
       (prisma.goal.update as jest.Mock).mockRejectedValue(new Error('db down'));
       await expect(service.unarchive('user-1', 'g1')).rejects.toThrow('db down');
+    });
+
+    it('unarchive confere o limite de metas ativas do plano (BIL-05)', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(baseGoal({ status: 'archived' }));
+      getFeatureLimit.mockResolvedValue(1);
+      (prisma.goal.count as jest.Mock).mockResolvedValue(1);
+
+      const result = await service.unarchive('user-1', 'g1');
+
+      expect(result).toEqual({ limitReached: true, current: 1, limit: 1, featureKey: 'goals_active' });
+      expect(getFeatureLimit).toHaveBeenCalledWith('user-1', 'goals_active');
+      expect(prisma.goal.update).not.toHaveBeenCalled();
+    });
+
+    it('meta concluida e arquivada volta como concluida, sem consumir o limite (BIL-05)', async () => {
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(
+        baseGoal({ status: 'archived', completedAt: new Date('2026-08-01') }),
+      );
+      (prisma.goal.update as jest.Mock).mockResolvedValue(baseGoal({ status: 'completed' }));
+
+      await service.unarchive('user-1', 'g1');
+
+      expect(getFeatureLimit).not.toHaveBeenCalled();
+      expect(prisma.goal.update).toHaveBeenCalledWith({
+        where: { id: 'g1', userId: 'user-1' },
+        data: { status: 'completed' },
+      });
+    });
+
+    it.each(['active', 'completed'])('meta %s (nao arquivada) nao muda de status nem consome o limite', async (status) => {
+      const goal = baseGoal({ status });
+      (prisma.goal.findUnique as jest.Mock).mockResolvedValue(goal);
+
+      const result = await service.unarchive('user-1', 'g1');
+
+      expect(prisma.goal.update).not.toHaveBeenCalled();
+      expect(getFeatureLimit).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ id: 'g1', status });
     });
   });
 

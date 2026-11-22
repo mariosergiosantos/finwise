@@ -85,6 +85,34 @@ describe('Jornada: criar e listar contas', () => {
     expect(await prisma.account.count({ where: { userId: user.userId } })).toBe(1);
   });
 
+  it('desarquivar com o limite de accounts_active cheio devolve 402 (BIL-05)', async () => {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, freeFeatures({ accounts: 1 }), 'FREE');
+    const institutionId = await createInstitution(app, user.token);
+
+    const archivedAccount = await prisma.account.create({
+      data: { userId: user.userId, name: 'Antiga', type: 'checking', institutionId, archivedAt: new Date() },
+    });
+    const active = await app.inject({
+      method: 'POST',
+      url: '/accounts',
+      headers: authHeader(user.token),
+      payload: { name: 'Nubank', type: 'checking', institutionId },
+    });
+    expect(active.statusCode).toBe(201);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/accounts/${archivedAccount.id}/unarchive`,
+      headers: authHeader(user.token),
+      payload: {},
+    });
+
+    expect(res.statusCode).toBe(402);
+    expect(res.json()).toMatchObject({ featureKey: 'accounts_active', limit: 1, current: 1 });
+    expect((await prisma.account.findUniqueOrThrow({ where: { id: archivedAccount.id } })).archivedAt).not.toBeNull();
+  });
+
   it('exige autenticacao (401 sem token)', async () => {
     const res = await app.inject({ method: 'GET', url: '/accounts' });
     expect(res.statusCode).toBe(401);

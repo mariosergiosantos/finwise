@@ -215,7 +215,11 @@ describe('AccountService', () => {
       });
     });
 
+    const archived = { id: 'a1', userId: 'user-1', archivedAt: new Date('2026-10-01') };
+
     it('reativa conta limpando archivedAt', async () => {
+      (prisma.account.findUnique as jest.Mock).mockResolvedValue(archived);
+      getFeatureLimit.mockResolvedValue(null);
       (prisma.account.update as jest.Mock).mockResolvedValue({
         id: 'a1', userId: 'user-1', name: 'Nubank', type: 'checking', institutionName: null, color: null, initialBalance: '0', archivedAt: null, createdAt: new Date(), updatedAt: new Date(),
       });
@@ -240,15 +244,51 @@ describe('AccountService', () => {
       await expect(service.archive('user-1', 'a1')).rejects.toThrow('db down');
     });
 
+    it('unarchive retorna notFound quando a conta nao e do usuario', async () => {
+      (prisma.account.findUnique as jest.Mock).mockResolvedValue(null);
+
+      expect(await service.unarchive('user-1', 'a1')).toEqual({ notFound: true });
+      expect(prisma.account.findUnique).toHaveBeenCalledWith({
+        where: { id: 'a1', userId: 'user-1' },
+        select: { archivedAt: true },
+      });
+      expect(prisma.account.update).not.toHaveBeenCalled();
+    });
+
     it('unarchive retorna notFound quando Prisma lanca P2025', async () => {
+      (prisma.account.findUnique as jest.Mock).mockResolvedValue(archived);
       const err = new Prisma.PrismaClientKnownRequestError('not found', { code: 'P2025', clientVersion: '7.0.0' });
       (prisma.account.update as jest.Mock).mockRejectedValue(err);
       expect(await service.unarchive('user-1', 'a1')).toEqual({ notFound: true });
     });
 
     it('unarchive relanca outros erros', async () => {
+      (prisma.account.findUnique as jest.Mock).mockResolvedValue(archived);
       (prisma.account.update as jest.Mock).mockRejectedValue(new Error('db down'));
       await expect(service.unarchive('user-1', 'a1')).rejects.toThrow('db down');
+    });
+
+    it('unarchive confere o limite de contas ativas do plano (BIL-05)', async () => {
+      (prisma.account.findUnique as jest.Mock).mockResolvedValue(archived);
+      getFeatureLimit.mockResolvedValue(2);
+      (prisma.account.count as jest.Mock).mockResolvedValue(2);
+
+      const result = await service.unarchive('user-1', 'a1');
+
+      expect(result).toEqual({ limitReached: true, current: 2, limit: 2, featureKey: 'accounts_active' });
+      expect(getFeatureLimit).toHaveBeenCalledWith('user-1', 'accounts_active');
+      expect(prisma.account.update).not.toHaveBeenCalled();
+    });
+
+    it('unarchive de conta que ja esta ativa nao consome o limite', async () => {
+      (prisma.account.findUnique as jest.Mock).mockResolvedValue({ ...archived, archivedAt: null });
+      (prisma.account.update as jest.Mock).mockResolvedValue({
+        id: 'a1', userId: 'user-1', name: 'Nubank', type: 'checking', institutionName: null, color: null, initialBalance: '0', archivedAt: null, createdAt: new Date(), updatedAt: new Date(),
+      });
+
+      await service.unarchive('user-1', 'a1');
+
+      expect(getFeatureLimit).not.toHaveBeenCalled();
     });
   });
 

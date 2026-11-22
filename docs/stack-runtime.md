@@ -26,6 +26,36 @@ os containers caem no boot.
 
 As secoes abaixo descrevem os comandos individuais por tras do script.
 
+### Acesso de fora de casa (Tailscale)
+
+O `start-stack.sh` sobe o acesso remoto **em paralelo** ao local, sem alterar o local
+(`http://localhost:8080` + API em `http://localhost:9000`). Pre-requisitos, uma vez so: Tailscale
+instalado nesta maquina e **HTTPS habilitado** no painel (login.tailscale.com/admin/dns > "Enable
+HTTPS Certificates"); o dispositivo que acessa precisa estar conectado na mesma tailnet.
+
+Sem HTTPS na tailnet (ou sem Tailscale) o script avisa e sobe so o acesso local. Para desligar o
+remoto de proposito: `REMOTE_ACCESS=off ./scripts/start-stack.sh`.
+
+| Onde | URL | Quem atende |
+|---|---|---|
+| Local | `http://localhost:8080` | `finwise-hub` (API em `localhost:9000`) |
+| Remoto | `https://<maquina>.<tailnet>.ts.net` (porta 443, sem digitar porta) | `finwise-hub-remoto` (`:8082`) |
+| API do remoto | `https://<maquina>.<tailnet>.ts.net:8443` (o hub usa sozinho) | gateway `:9000` via `tailscale serve` |
+
+Por que existe um segundo hub: a URL da API e fixada no build (`VITE_API_URL`), e `localhost` em
+outro aparelho nao e esta maquina. `finwise-hub/docker-compose.remote.yml` builda a mesma imagem
+apontando para a API da tailnet. Por que HTTPS: o cookie do refresh token e `Secure`
+(`NODE_ENV=production`) e o navegador o descarta em HTTP fora do `localhost`.
+
+O script tambem exporta `CORS_ORIGIN="http://localhost:8080,https://<dominio>"` para
+auth, billing, core-finance e ai (a lista separada por virgula ja era suportada). O admin-hub nao e
+publicado. `./scripts/start-stack.sh --down` desfaz o hub remoto e os `tailscale serve` 443/8443.
+O `start-stack.ps1` nao faz o remoto: use o `.sh` (Git Bash).
+
+Para hospedar a stack em **outra maquina** e fazer deploy de longe (SSH pela tailnet, sem CI/CD),
+veja `docs/mover-stack-outra-maquina.md` (`scripts/deploy-local.sh`, `deploy-remoto.sh`,
+`db-export.sh`, `db-import.sh`).
+
 ## Variaveis de ambiente dos composes
 
 Os `docker-compose.yml` de cada servico declaram `environment:` com interpolacao (`${VAR}`) e nao

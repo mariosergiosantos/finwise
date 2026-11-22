@@ -53,3 +53,6 @@ e2e/blob-report/
 
 fatura-paga-final*
 .claude/hooks/.cache/
+
+# Estado do deploy local (scripts/deploy-local.sh): ultimo commit implantado nesta maquina
+.deploy-state

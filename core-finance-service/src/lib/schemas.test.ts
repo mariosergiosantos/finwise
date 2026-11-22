@@ -1,4 +1,18 @@
-import { MAX_MONEY_AMOUNT, calendarDateSchema, moneyAmountSchema, paginationSchema } from './schemas';
+import { MAX_MONEY_AMOUNT, calendarDateSchema, moneyAmountSchema, monthYearQuerySchema, paginationSchema } from './schemas';
+
+describe('monthYearQuerySchema (mes corrente pelo relogio do Brasil, PLAN-02)', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('01:00 UTC de 1/jan e ainda 31/dez no Brasil: o padrao e dezembro do ano anterior', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-01T01:00:00.000Z'));
+
+    expect(monthYearQuerySchema.parse({})).toEqual({ month: 12, year: 2026 });
+  });
+
+  it('valores informados vencem o padrao', () => {
+    expect(monthYearQuerySchema.parse({ month: '3', year: '2025' })).toEqual({ month: 3, year: 2025 });
+  });
+});
 
 describe('paginationSchema', () => {
   it('aplica defaults quando nao informado', () => {

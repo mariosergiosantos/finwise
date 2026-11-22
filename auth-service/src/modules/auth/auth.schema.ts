@@ -24,7 +24,7 @@ const strongPasswordSchema = z
   .describe('Senha com no minimo 8 caracteres, contendo letras e numeros');
 
 export const registerSchema = z.object({
-  email: z.string().email().describe('Endereco de e-mail valido'),
+  email: z.string().trim().toLowerCase().email().describe('Endereco de e-mail valido'),
   password: strongPasswordSchema,
   displayName: z
     .string()
@@ -44,7 +44,7 @@ export const registerSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.string().email().describe('E-mail do usuario'),
+  email: z.string().trim().toLowerCase().email().describe('E-mail do usuario'),
   // Sem a nova politica: contas antigas com senha curta precisam continuar logando.
   password: z.string().describe('Senha do usuario'),
 });
@@ -59,11 +59,11 @@ export const changePasswordSchema = z.object({
 });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().email().describe('E-mail da conta que tera a senha recuperada'),
+  email: z.string().trim().toLowerCase().email().describe('E-mail da conta que tera a senha recuperada'),
 });
 
 export const resetPasswordSchema = z.object({
-  email: z.string().email().describe('E-mail da conta'),
+  email: z.string().trim().toLowerCase().email().describe('E-mail da conta'),
   code: z.string().regex(/^\d{6}$/, 'O codigo deve ter 6 digitos.').describe('Codigo de 6 digitos recebido por e-mail'),
   newPassword: strongPasswordSchema.describe('Nova senha com no minimo 8 caracteres, contendo letras e numeros'),
 });

@@ -24,6 +24,24 @@ import { toOnboardingState, type OnboardingState } from '../onboarding/onboardin
 import { getCurrentPlanInfo, type CurrentPlanInfo } from './current-plan';
 import type { PlanType } from './plan.types';
 
+/** E-mail canonico: sem espacos nas pontas e em minusculas (AUTH-02). */
+function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+/**
+ * Filtro por e-mail que ignora a caixa: contas antigas podem estar gravadas com
+ * maiusculas, entao um `findUnique` exato no e-mail minusculo nao as acharia.
+ */
+function emailEquals(email: string) {
+  return { email: { equals: normalizeEmail(email), mode: 'insensitive' as const } };
+}
+
+/** Violacao de unique (P2002): outra requisicao criou a mesma linha primeiro. */
+function isUniqueViolation(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && (error as { code?: string }).code === 'P2002');
+}
+
 type UserResponse = {
   id: string;
   email: string;
@@ -163,26 +181,37 @@ export class AuthService {
     termsAcceptedAt: string;
     termsVersion?: string;
   }): Promise<{ userId: string; email: string; refreshToken: string } | { alreadyExists: true }> {
-    const existing = await prisma.user.findUnique({ where: { email: data.email } });
+    const email = normalizeEmail(data.email);
+    const existing = await prisma.user.findFirst({ where: emailEquals(email), select: { id: true } });
 
     if (existing) {
       return { alreadyExists: true };
     }
 
     const hashedPassword = await bcrypt.hash(data.password, 10);
-    const displayName = data.displayName?.trim() || data.email.split('@')[0];
+    const displayName = data.displayName?.trim() || email.split('@')[0];
 
-    const user = await prisma.user.create({
-      data: {
-        email: data.email,
-        password: hashedPassword,
-        termsAcceptedAt: new Date(data.termsAcceptedAt),
-        termsVersion: data.termsVersion,
-        profile: {
-          create: { displayName },
+    let user;
+    try {
+      user = await prisma.user.create({
+        data: {
+          email,
+          password: hashedPassword,
+          termsAcceptedAt: new Date(data.termsAcceptedAt),
+          termsVersion: data.termsVersion,
+          profile: {
+            create: { displayName },
+          },
         },
-      },
-    });
+      });
+    } catch (error) {
+      // AUTH-08: dois cadastros simultaneos passam pela checagem acima; o segundo bate na
+      // unicidade do banco e deve receber a mesma resposta do cadastro sequencial.
+      if (isUniqueViolation(error)) {
+        return { alreadyExists: true };
+      }
+      throw error;
+    }
 
     const refreshToken = await this.createRefreshToken(user.id);
 
@@ -213,7 +242,7 @@ export class AuthService {
     | { invalidCredentials: true }
     | { accountDeleted: true }
   > {
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await prisma.user.findFirst({ where: emailEquals(email), orderBy: { createdAt: 'asc' } });
 
     if (!user) {
       return { invalidCredentials: true };
@@ -407,8 +436,9 @@ export class AuthService {
     const reservation = await reserveResetCodeSend(email);
     if (!('ok' in reservation)) return reservation;
 
-    const user = await prisma.user.findUnique({
-      where: { email: email.trim() },
+    const user = await prisma.user.findFirst({
+      where: emailEquals(email),
+      orderBy: { createdAt: 'asc' },
       include: { profile: true },
     });
 
@@ -416,7 +446,7 @@ export class AuthService {
       return { accepted: true, resendAvailableIn: RESET_RESEND_COOLDOWN_SECONDS };
     }
 
-    const stored = await storeResetCode(email, user.id);
+    const stored = await storeResetCode(normalizeEmail(email), user.id);
     if ('unavailable' in stored) return stored;
 
     await notificationServiceClient.sendTransactionalEmail({
@@ -600,8 +630,9 @@ export class AuthService {
   }
 
   async getInternalUserByEmail(email: string) {
-    const user = await prisma.user.findUnique({
-      where: { email },
+    const user = await prisma.user.findFirst({
+      where: emailEquals(email),
+      orderBy: { createdAt: 'asc' },
       select: {
         id: true,
         email: true,

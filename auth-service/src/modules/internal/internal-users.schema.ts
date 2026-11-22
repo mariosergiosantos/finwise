@@ -9,5 +9,5 @@ export const internalUsersBatchBodySchema = z.object({
 });
 
 export const internalUserByEmailQuerySchema = z.object({
-  email: z.string().email().describe('E-mail do usuario'),
+  email: z.string().trim().toLowerCase().email().describe('E-mail do usuario'),
 });

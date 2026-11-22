@@ -16,8 +16,8 @@ jest.mock('../../lib/prisma', () => ({
     promotion: { updateMany: jest.fn(), fields: { maxRedemptions: 'promotion.maxRedemptions' } },
     checkoutSession: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn(), count: jest.fn() },
     $transaction: jest.fn(),
-    invoice: { findMany: jest.fn(), create: jest.fn() },
-    paymentEvent: { create: jest.fn(), update: jest.fn() },
+    invoice: { findMany: jest.fn(), create: jest.fn(), upsert: jest.fn() },
+    paymentEvent: { create: jest.fn(), update: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
     userSubscription: { findUnique: jest.fn(), upsert: jest.fn(), update: jest.fn() },
   },
 }));
@@ -416,12 +416,107 @@ describe('PaymentService', () => {
       expect(prisma.paymentEvent.create).not.toHaveBeenCalled();
     });
 
-    it('is idempotent on a redelivered event (unique constraint on create)', async () => {
-      fakeProvider.verifyAndParseWebhook.mockResolvedValue({ providerEventId: 'evt_1', type: 'unknown' });
-      (prisma.paymentEvent.create as jest.Mock).mockRejectedValue({ code: 'P2002' });
+    describe('reentrega de um evento já gravado (BIL-02)', () => {
+      const failedCheckout = {
+        providerEventId: 'evt_retry',
+        type: 'checkout.completed',
+        userId: 'user-1',
+        providerSessionId: 'cs_1',
+        providerSubscriptionId: 'sub_1',
+        providerCustomerId: 'cus_1',
+      };
 
-      await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
-      expect(prisma.paymentEvent.update).not.toHaveBeenCalled();
+      beforeEach(() => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue(failedCheckout);
+        (prisma.paymentEvent.create as jest.Mock).mockRejectedValue({ code: 'P2002' });
+        (prisma.checkoutSession.findUnique as jest.Mock).mockResolvedValue({
+          id: 'cs-row', planId: 'plan-pro', plan: { type: PlanType.PRO }, couponCode: null,
+        });
+        (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+      });
+
+      it('is a 200 no-op when the event was already PROCESSED', async () => {
+        (prisma.paymentEvent.findUnique as jest.Mock).mockResolvedValue({ id: 'pe-9', status: 'PROCESSED' });
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.paymentEvent.updateMany).not.toHaveBeenCalled();
+        expect(prisma.userSubscription.upsert).not.toHaveBeenCalled();
+      });
+
+      it('is a 200 no-op when the event was already IGNORED', async () => {
+        (prisma.paymentEvent.findUnique as jest.Mock).mockResolvedValue({ id: 'pe-9', status: 'IGNORED' });
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+        expect(prisma.paymentEvent.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('reprocesses a FAILED event: claims it, applies it and marks it PROCESSED', async () => {
+        (prisma.paymentEvent.findUnique as jest.Mock).mockResolvedValue({ id: 'pe-9', status: 'FAILED' });
+        (prisma.paymentEvent.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
+
+        expect(prisma.paymentEvent.updateMany).toHaveBeenCalledWith({
+          where: {
+            id: 'pe-9',
+            OR: [
+              { status: 'FAILED' },
+              {
+                status: 'RECEIVED',
+                OR: [
+                  { processedAt: { lt: expect.any(Date) } },
+                  { processedAt: null, createdAt: { lt: expect.any(Date) } },
+                ],
+              },
+            ],
+          },
+          data: { status: 'RECEIVED', processedAt: expect.any(Date), error: null },
+        });
+        expect(prisma.userSubscription.upsert).toHaveBeenCalledTimes(1);
+        expect(prisma.paymentEvent.update).toHaveBeenCalledWith({
+          where: { id: 'pe-9' },
+          data: { status: 'PROCESSED', processedAt: expect.any(Date) },
+        });
+      });
+
+      it('marks the event FAILED again and rethrows (5xx) when the retry fails too', async () => {
+        (prisma.paymentEvent.findUnique as jest.Mock).mockResolvedValue({ id: 'pe-9', status: 'FAILED' });
+        (prisma.paymentEvent.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+        (prisma.checkoutSession.findUnique as jest.Mock).mockResolvedValue(null);
+
+        await expect(service.handleWebhook('{}', {})).rejects.toThrow(/CheckoutSession não encontrado/);
+
+        expect(prisma.paymentEvent.update).toHaveBeenCalledWith({
+          where: { id: 'pe-9' },
+          data: expect.objectContaining({ status: 'FAILED' }),
+        });
+      });
+
+      it('answers 409 (provider retries later) without processing when another delivery holds the event', async () => {
+        (prisma.paymentEvent.findUnique as jest.Mock).mockResolvedValue({ id: 'pe-9', status: 'RECEIVED' });
+        (prisma.paymentEvent.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 409 });
+
+        expect(prisma.userSubscription.upsert).not.toHaveBeenCalled();
+        expect(prisma.paymentEvent.update).not.toHaveBeenCalled();
+      });
+
+      it('answers 409 when the row vanished between the conflict and the lookup', async () => {
+        (prisma.paymentEvent.findUnique as jest.Mock).mockResolvedValue(null);
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 409 });
+      });
+
+      it('never reprocesses before verifying the signature', async () => {
+        fakeProvider.verifyAndParseWebhook.mockResolvedValue(null);
+
+        await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 401 });
+
+        expect(prisma.paymentEvent.findUnique).not.toHaveBeenCalled();
+        expect(prisma.paymentEvent.updateMany).not.toHaveBeenCalled();
+      });
     });
 
     it('rethrows unexpected errors from persisting the event', async () => {
@@ -503,7 +598,7 @@ describe('PaymentService', () => {
 
       await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
 
-      expect(prisma.invoice.create).not.toHaveBeenCalled();
+      expect(prisma.invoice.upsert).not.toHaveBeenCalled();
       expect(prisma.paymentEvent.update).toHaveBeenCalledWith({
         where: { id: 'pe-21' },
         data: { status: 'IGNORED', processedAt: expect.any(Date) },
@@ -761,14 +856,17 @@ describe('PaymentService', () => {
           },
         });
         (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-2' });
-        (prisma.invoice.create as jest.Mock).mockResolvedValue({});
+        (prisma.invoice.upsert as jest.Mock).mockResolvedValue({});
         (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ id: 'sub-1' });
         (prisma.userSubscription.update as jest.Mock).mockResolvedValue({});
 
         await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
 
-        expect(prisma.invoice.create).toHaveBeenCalledWith({
-          data: expect.objectContaining({ userId: 'user-1', providerInvoiceId: 'in_1', status: 'PAID' }),
+        // upsert: a retentativa de um evento que falhou depois de gravar a fatura não pode bater na unique (BIL-02).
+        expect(prisma.invoice.upsert).toHaveBeenCalledWith({
+          where: { providerInvoiceId: 'in_1' },
+          create: expect.objectContaining({ userId: 'user-1', providerInvoiceId: 'in_1', status: 'PAID' }),
+          update: {},
         });
         expect(prisma.userSubscription.update).toHaveBeenCalledWith({
           where: { userId: 'user-1' },
@@ -794,7 +892,7 @@ describe('PaymentService', () => {
           },
         });
         (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-5' });
-        (prisma.invoice.create as jest.Mock).mockResolvedValue({});
+        (prisma.invoice.upsert as jest.Mock).mockResolvedValue({});
         (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
 
         await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
@@ -823,12 +921,12 @@ describe('PaymentService', () => {
           },
         });
         (prisma.paymentEvent.create as jest.Mock).mockResolvedValue({ id: 'pe-11' });
-        (prisma.invoice.create as jest.Mock).mockResolvedValue({});
+        (prisma.invoice.upsert as jest.Mock).mockResolvedValue({});
         (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({ providerSubscriptionId: 'sub_new' });
 
         await expect(service.handleWebhook('{}', {})).resolves.toEqual({ statusCode: 200 });
 
-        expect(prisma.invoice.create).toHaveBeenCalled();
+        expect(prisma.invoice.upsert).toHaveBeenCalled();
         expect(prisma.userSubscription.update).not.toHaveBeenCalled();
         expect(notifyUser).not.toHaveBeenCalled();
         expect(fakeLogger.info).toHaveBeenCalledWith(

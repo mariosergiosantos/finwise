@@ -15,6 +15,9 @@ const CHECKOUT_EXPIRATION_MS = 30 * 60 * 1000;
 // Fallback quando o provider não informa o fim do período de cobrança (não deveria
 // acontecer nos eventos que tratamos, mas evita deixar currentPeriodEnd em branco).
 const DEFAULT_PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
+// Um evento que ficou em RECEIVED além deste prazo é de um processamento que morreu no meio (restart,
+// queda do banco): o reenvio do provedor pode reassumi-lo. Antes disso, outra entrega ainda o processa.
+const EVENT_PROCESSING_STALE_MS = 5 * 60 * 1000;
 
 export interface BillingConfig {
   paymentsEnabled: boolean;
@@ -249,9 +252,11 @@ export class PaymentService {
   }
 
   /**
-   * Processa um webhook já com assinatura validada pelo provider. Retorna o status HTTP a
-   * responder: 200 mesmo em reentrega (idempotente via `PaymentEvent.providerEventId`
-   * único) ou em evento fora do nosso domínio (`type === 'unknown'`).
+   * Processa um webhook com assinatura validada pelo provider. Retorna o status HTTP a
+   * responder: 200 em reentrega de evento já tratado (`PROCESSED`/`IGNORED`) ou fora do nosso domínio
+   * (`type === 'unknown'`); 409 quando outra entrega do mesmo evento ainda o processa (o provider
+   * reenvia). Falha no processamento relança o erro (5xx) e deixa o evento `FAILED`: a reentrega do
+   * provider é a retentativa (BIL-02).
    */
   async handleWebhook(rawBody: string, headers: Record<string, string | undefined>): Promise<{ statusCode: number }> {
     const provider = getPaymentProvider();
@@ -268,25 +273,10 @@ export class PaymentService {
       payload = { raw: rawBody };
     }
 
-    let paymentEventId: string;
-    try {
-      const created = await prisma.paymentEvent.create({
-        data: {
-          provider: provider.name,
-          providerEventId: event.providerEventId,
-          type: event.type,
-          payload: payload as any,
-          status: 'RECEIVED',
-        },
-      });
-      paymentEventId = created.id;
-    } catch (err) {
-      if (isUniqueConstraintError(err)) {
-        // Reentrega do mesmo evento — já processado (ou em processamento). No-op idempotente.
-        return { statusCode: 200 };
-      }
-      throw err;
-    }
+    const claimed = await this.claimPaymentEvent(provider.name, event, payload);
+    if (claimed.kind === 'done') return { statusCode: 200 };
+    if (claimed.kind === 'busy') return { statusCode: 409 };
+    const paymentEventId = claimed.id;
 
     try {
       const resolvedEvent = await this.resolveEventUser(event);
@@ -317,6 +307,60 @@ export class PaymentService {
     }
 
     return { statusCode: 200 };
+  }
+
+  /**
+   * Grava o evento (único por `providerEventId`) ou, na reentrega, decide se ele deve ser reprocessado.
+   * `PROCESSED`/`IGNORED` são finais (no-op, o que também barra replay). `FAILED`, ou `RECEIVED` parado
+   * há mais de `EVENT_PROCESSING_STALE_MS`, é reassumido por um `updateMany` condicional, de modo que
+   * só uma entrega concorrente vence. Em `RECEIVED`, `processedAt` guarda o instante da reassunção.
+   */
+  private async claimPaymentEvent(
+    providerName: string,
+    event: PaymentWebhookEvent,
+    payload: unknown,
+  ): Promise<{ kind: 'claimed'; id: string } | { kind: 'done' } | { kind: 'busy' }> {
+    try {
+      const created = await prisma.paymentEvent.create({
+        data: {
+          provider: providerName,
+          providerEventId: event.providerEventId,
+          type: event.type,
+          payload: payload as any,
+          status: 'RECEIVED',
+        },
+      });
+      return { kind: 'claimed', id: created.id };
+    } catch (err) {
+      if (!isUniqueConstraintError(err)) throw err;
+    }
+
+    const existing = await prisma.paymentEvent.findUnique({
+      where: { providerEventId: event.providerEventId },
+      select: { id: true, status: true },
+    });
+    if (!existing) return { kind: 'busy' };
+    if (existing.status === 'PROCESSED' || existing.status === 'IGNORED') return { kind: 'done' };
+
+    const staleBefore = new Date(Date.now() - EVENT_PROCESSING_STALE_MS);
+    const claim = await prisma.paymentEvent.updateMany({
+      where: {
+        id: existing.id,
+        OR: [
+          { status: 'FAILED' },
+          {
+            status: 'RECEIVED',
+            OR: [
+              { processedAt: { lt: staleBefore } },
+              { processedAt: null, createdAt: { lt: staleBefore } },
+            ],
+          },
+        ],
+      },
+      data: { status: 'RECEIVED', processedAt: new Date(), error: null },
+    });
+
+    return claim.count === 1 ? { kind: 'claimed', id: existing.id } : { kind: 'busy' };
   }
 
   /**
@@ -495,8 +539,11 @@ export class PaymentService {
   private async handleInvoicePaid(event: PaymentWebhookEvent, providerName: string): Promise<void> {
     if (!event.userId || !event.invoice) return;
 
-    await prisma.invoice.create({
-      data: {
+    // upsert: se o processamento anterior gravou a fatura e falhou depois, a retentativa não pode
+    // morrer na unique de `providerInvoiceId` (BIL-02).
+    await prisma.invoice.upsert({
+      where: { providerInvoiceId: event.invoice.providerInvoiceId },
+      create: {
         userId: event.userId,
         provider: providerName,
         providerInvoiceId: event.invoice.providerInvoiceId,
@@ -508,6 +555,7 @@ export class PaymentService {
         periodEnd: event.invoice.periodEnd,
         hostedInvoiceUrl: event.invoice.hostedInvoiceUrl,
       },
+      update: {},
     });
 
     const subscription = await prisma.userSubscription.findUnique({ where: { userId: event.userId } });

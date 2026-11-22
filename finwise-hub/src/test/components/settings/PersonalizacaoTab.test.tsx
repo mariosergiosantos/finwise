@@ -179,6 +179,7 @@ describe("PersonalizacaoTab", () => {
     it.each([
       [undefined, "Categoria removida!"],
       [new Error("Categoria em uso"), "Categoria em uso por transações existentes."],
+      [new Error("Exclua ou mova as subcategorias antes de excluir esta categoria"), "Exclua ou mova as subcategorias antes de excluir esta categoria."],
       [new Error("outro"), "Erro ao remover."],
     ])("excluir (%s) mostra %s", async (failure, message) => {
       const remove = m();

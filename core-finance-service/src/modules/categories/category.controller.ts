@@ -92,7 +92,11 @@ export class CategoryController {
       return reply.status(403).send({ message: 'Categorias do sistema nao podem ser removidas' });
     }
     if ('conflict' in result) {
-      return reply.status(409).send({ message: 'Categoria em uso por transacoes existentes' });
+      return reply.status(409).send({
+        message: result.conflict === 'children'
+          ? 'Exclua ou mova as subcategorias antes de excluir esta categoria'
+          : 'Categoria em uso por transacoes existentes',
+      });
     }
 
     return reply.status(204).send();

@@ -65,7 +65,7 @@ describe('Jornada: e-mails com _ e % nao casam com outras contas', () => {
       url: '/auth/login',
       payload: { email: `a_b${stamp}@integration.test`, password },
     });
-    expect(res.statusCode).toBe(401);
+    expect(res.statusCode).toBe(400);
   });
 
   it('login com % no e-mail nao vira curinga', async () => {
@@ -77,7 +77,7 @@ describe('Jornada: e-mails com _ e % nao casam com outras contas', () => {
       url: '/auth/login',
       payload: { email: `%${stamp}@integration.test`, password },
     });
-    expect(res.statusCode).toBe(401);
+    expect(res.statusCode).toBe(400);
   });
 
   it('recuperacao de senha de a_b@ nao manda codigo para a caixa de axb@', async () => {

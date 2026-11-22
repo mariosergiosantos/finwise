@@ -382,7 +382,7 @@ export default function Transactions() {
   const cardSelected = accounts.find(a => a.id === accountFilter)?.type === 'credit_card';
   const monthView: TransactionMonthView = cardSelected ? monthViewChoice : 'purchase';
   const { data: dbTransactionsResponse, isLoading, isPlaceholderData, isError: listError, refetch: refetchList } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, onlyReview, monthView, selectedEndMonth, selectedEndYear, sort);
-  const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, monthView, selectedEndMonth, selectedEndYear);
+  const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, monthView, selectedEndMonth, selectedEndYear, onlyReview);
 
   const loading = isLoading || summaryLoading;
   const filtersActive = search.trim() !== '' || categoryFilter !== 'all' || subCategoryFilter !== 'all'

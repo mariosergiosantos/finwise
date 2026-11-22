@@ -230,12 +230,14 @@ export function useTransactionsSummary(
   view: TransactionMonthView = 'purchase',
   endMonth?: string,
   endYear?: string,
+  /** Fila "A revisar" ligada: o saldo, os totais e o gráfico passam a somar só o que a lista mostra. */
+  onlyNeedsReview: boolean = false,
 ) {
   const { user } = useAuth();
   const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["transactions-summary", user?.id, scope, month, year, endMonth, endYear, category, type, search, subCategory, accountId, view],
+    queryKey: ["transactions-summary", user?.id, scope, month, year, endMonth, endYear, category, type, search, subCategory, accountId, view, onlyNeedsReview],
     queryFn: async () => {
       const params = new URLSearchParams();
       appendPeriod(params, month, year, endMonth, endYear);
@@ -244,6 +246,7 @@ export function useTransactionsSummary(
       if (search) params.append('search', search);
       if (subCategory && subCategory !== 'all') params.append('sub_category_id', subCategory);
       if (accountId && accountId !== 'all') params.append('account_id', accountId);
+      if (onlyNeedsReview) params.append('needs_review', 'true');
       if (view === 'invoice') params.append('view', 'invoice');
 
       const response = await api.get<{

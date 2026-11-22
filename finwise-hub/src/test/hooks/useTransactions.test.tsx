@@ -270,6 +270,18 @@ describe("useTransactionsSummary", () => {
     expect(vi.mocked(api.get)).toHaveBeenCalledWith("/transactions/summary?month=1&year=2026&end_month=3&end_year=2026");
   });
 
+  it("com a fila A revisar ligada pede needs_review=true e guarda a escolha na query key", async () => {
+    vi.mocked(api.get).mockResolvedValue({ totalExpenses: 0, totalIncome: 0, balance: 0, categoryBreakdown: [] });
+
+    const { result } = renderHook(
+      () => useTransactionsSummary("1", "2026", undefined, undefined, "GRPQA", undefined, undefined, "purchase", undefined, undefined, true),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/transactions/summary?month=1&year=2026&search=GRPQA&needs_review=true");
+  });
+
   it("fetches summary with applied filters", async () => {
     const response = {
       totalExpenses: 250,

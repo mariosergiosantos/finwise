@@ -263,10 +263,13 @@ export class OpenFinanceService {
       select: { accountId: true, type: true, amount: true },
     });
 
-    // O externalId fica de proposito: marca a linha como vinda do banco, e o contador da cota do
-    // plano (lib/plan-usage.ts) ignora essas linhas (IMP-06).
+    // So o espelho do banco (`open_finance`, que o update e o delete tratam como somente leitura)
+    // vira manual. O externalId fica de proposito: marca a linha como vinda do banco, e o contador
+    // da cota do plano (lib/plan-usage.ts) ignora essas linhas (IMP-06). As linhas da conciliacao
+    // (`statement`) ja sao editaveis e apagaveis e nao tem externalId: ficam como estao, e assim
+    // continuam fora da cota, que so conta `manual`.
     await prisma.transaction.updateMany({
-      where: { userId, accountId: { in: accountIds } },
+      where: { userId, accountId: { in: accountIds }, source: 'open_finance' },
       data: { source: 'manual' },
     });
 

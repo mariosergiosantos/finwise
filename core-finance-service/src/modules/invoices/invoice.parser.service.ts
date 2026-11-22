@@ -230,6 +230,8 @@ export class InvoiceParserService {
     } else if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(clean) || /^-?[1-9]\d{0,2}(,\d{3})+$/.test(clean)) {
       // Milhar sem centavos: "1.500" (pt-BR) ou "1,500" (en-US) e 1500, nunca 1,50. Grupo de 3 digitos depois do
       // separador e o que distingue de "1.50"/"10.5" (ponto decimal), que seguem no ramo de baixo.
+      // "1,500" e ambiguo (em pt-BR seria 1,5 com tres casas): resolvido a favor do milhar, porque valor monetario
+      // com tres casas decimais nao aparece em extrato nem fatura, e "1,50"/"1,5" continuam decimais.
       normalized = clean.replace(/[.,]/g, '');
     } else if (/^-?\d+,\d{1,2}$/.test(clean)) {
       normalized = clean.replace(',', '.');
@@ -248,6 +250,9 @@ export class InvoiceParserService {
    * de hoje, volta um ano.
    */
   private shortDate(day: number, month: number, options: ParseOptions): string {
+    // "Hoje" em UTC: so serve para barrar data futura. Perto da meia-noite UTC difere do dia local em no maximo um
+    // dia (Brasil e UTC-3 a UTC-5); o pior caso e aceitar uma compra datada de "amanha" no fuso local por algumas
+    // horas, nunca jogar para o ano anterior uma compra de hoje. As datas geradas sao YYYY-MM-DD sem fuso.
     const today = new Date().toISOString().split('T')[0];
     let year = Number(today.slice(0, 4));
     if (options.referenceYear && options.referenceMonth) {

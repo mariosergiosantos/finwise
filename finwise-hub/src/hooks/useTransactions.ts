@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useDataScope, withScope } from "@/hooks/useDataScope";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
@@ -264,6 +264,18 @@ function invalidateAnalysisViews(queryClient: ReturnType<typeof useQueryClient>)
   queryClient.invalidateQueries({ queryKey: ["budgets"] });
 }
 
+/** O lançamento muda o saldo da conta: o card do Dashboard e a tela de contas leem `accounts*` (TX-07). */
+function invalidateAccountBalances(queryClient: QueryClient) {
+  queryClient.invalidateQueries({ queryKey: ["accounts"] });
+  queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
+}
+
+/** Excluir a ponta de um aporte desfaz o aporte: o progresso da meta muda. */
+function invalidateGoals(queryClient: QueryClient) {
+  queryClient.invalidateQueries({ queryKey: ["goals"] });
+  queryClient.invalidateQueries({ queryKey: ["goals-summary"] });
+}
+
 export function useCreateTransaction() {
   const queryClient = useQueryClient();
 
@@ -277,6 +289,7 @@ export function useCreateTransaction() {
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["plan-usage"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      invalidateAccountBalances(queryClient);
     },
   });
 }
@@ -324,6 +337,8 @@ export function useUpdateTransaction() {
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       // Voltar para os totais recusa a sugestao da transacao (e da parceira) no backend.
       queryClient.invalidateQueries({ queryKey: ["transfer-suggestions"] });
+      // Valor, tipo ou conta editados mudam o saldo das contas.
+      invalidateAccountBalances(queryClient);
     },
   });
 }
@@ -363,6 +378,8 @@ export function useDeleteTransaction() {
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["plan-usage"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      invalidateAccountBalances(queryClient);
+      invalidateGoals(queryClient);
     },
   });
 }
@@ -431,6 +448,7 @@ export function useBatchTransactions() {
       queryClient.invalidateQueries({ queryKey: ["investments-summary"] });
       queryClient.invalidateQueries({ queryKey: ["investment-movements"] });
       queryClient.invalidateQueries({ queryKey: ["transfer-suggestions"] });
+      invalidateGoals(queryClient);
     },
   });
 }
@@ -448,6 +466,7 @@ export function useDeleteImportedFile() {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["transactions-summary"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      invalidateAccountBalances(queryClient);
       toast.success("Importação excluída com sucesso.");
     },
     onError: () => {

@@ -48,6 +48,22 @@ export type CancelSubscriptionResult =
 
 export type ReactivateSubscriptionResult = CancelSubscriptionResult;
 
+/**
+ * Assinatura que o gateway ainda cobra e que vai renovar: ativa ou em atraso, com id no gateway e sem
+ * cancelamento agendado. Trial e FREE não têm id no gateway; uma já agendada para acabar no fim do
+ * período não gera cobrança nova, então o usuário pode assinar de novo (BIL-03).
+ */
+function isRenewingPaidSubscription(
+  subscription: { status: SubscriptionStatus; providerSubscriptionId: string | null; cancelAtPeriodEnd: boolean } | null | undefined,
+): subscription is { status: SubscriptionStatus; providerSubscriptionId: string; cancelAtPeriodEnd: boolean } {
+  return Boolean(
+    subscription
+    && subscription.providerSubscriptionId
+    && !subscription.cancelAtPeriodEnd
+    && (subscription.status === SubscriptionStatus.ACTIVE || subscription.status === SubscriptionStatus.PAST_DUE),
+  );
+}
+
 class CouponExhaustedError extends Error {
   constructor() {
     super('Cupom esgotado');
@@ -79,6 +95,20 @@ export class PaymentService {
     const plan = await prisma.plan.findUnique({ where: { type: planType } });
     if (!plan || !plan.isActive) {
       return { success: false, statusCode: 404, reason: 'Plano não encontrado.' };
+    }
+
+    // Um segundo checkout para quem já paga criaria outra assinatura no gateway e a antiga seguiria cobrando
+    // sem o banco saber dela (BIL-03). Trocar de plano pago é pelo fluxo de mudança de plano, não por checkout.
+    const currentSubscription = await prisma.userSubscription.findUnique({
+      where: { userId },
+      select: { status: true, providerSubscriptionId: true, cancelAtPeriodEnd: true },
+    });
+    if (isRenewingPaidSubscription(currentSubscription)) {
+      return {
+        success: false,
+        statusCode: 409,
+        reason: 'Você já tem uma assinatura paga ativa. Para trocar de plano, use a mudança de plano em Configurações > Plano; para voltar ao Gratuito, cancele a assinatura atual.',
+      };
     }
 
     const user = await getInternalUserById(userId);
@@ -425,8 +455,26 @@ export class PaymentService {
 
     const existingSubscription = await prisma.userSubscription.findUnique({
       where: { userId: event.userId },
-      select: { hadTrial: true, status: true },
+      select: { hadTrial: true, status: true, providerSubscriptionId: true, cancelAtPeriodEnd: true },
     });
+
+    // Duas sessões abertas ao mesmo tempo (ou uma aberta antes de a primeira pagar) podem terminar em duas
+    // assinaturas no gateway. A primeira a confirmar vale; a nova é cancelada na hora, para não cobrar em
+    // duplicidade (o estorno do que já foi cobrado é no gateway). Falha ao cancelar falha o evento e o
+    // provedor reenvia (BIL-03).
+    if (
+      event.providerSubscriptionId
+      && isRenewingPaidSubscription(existingSubscription)
+      && existingSubscription.providerSubscriptionId !== event.providerSubscriptionId
+    ) {
+      await getPaymentProvider().cancelSubscription(event.providerSubscriptionId, false);
+      await prisma.checkoutSession.update({ where: { id: checkoutSession.id }, data: { status: 'FAILED' } });
+      createServiceLogger('PaymentService').warn(
+        { userId: event.userId, duplicateProviderSubscriptionId: event.providerSubscriptionId },
+        'checkout.completed de um usuário que já tem assinatura paga ativa: a assinatura nova foi cancelada no gateway',
+      );
+      return;
+    }
 
     const hadTrial = Boolean(
       existingSubscription?.hadTrial || existingSubscription?.status === SubscriptionStatus.TRIAL,

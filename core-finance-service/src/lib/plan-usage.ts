@@ -45,6 +45,18 @@ export function countTransactionsInMonth(userId: string, { year, month }: YearMo
   });
 }
 
+/**
+ * A mesma regra de `countTransactionsInMonth` para uma linha ja carregada: diz se ela ocupa a cota
+ * do mes dela. Usada ao editar (mudar a data de mes move a linha de uma cota para outra).
+ */
+export function countsTowardMonthlyQuota(tx: {
+  source: string;
+  transferGroupId: string | null;
+  exclusionReason: string | null;
+}): boolean {
+  return tx.source === 'manual' && tx.transferGroupId === null && tx.exclusionReason !== 'balance_adjustment';
+}
+
 /** Transacoes lancadas no mes corrente: o que o medidor de uso mostra. */
 export function countMonthlyTransactions(userId: string): Promise<number> {
   return countTransactionsInMonth(userId, currentYearMonth());

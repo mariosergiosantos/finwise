@@ -1165,6 +1165,85 @@ describe('TransactionService - aprendizado de categoria', () => {
       expect(data.categorySource).toBeUndefined();
       expect(learn).not.toHaveBeenCalled();
     });
+
+    describe('cota mensal ao mudar de mês (BIL-04)', () => {
+      const january = { ...existing, transactionDate: new Date('2027-01-10T00:00:00Z'), excludedFromTotals: false, exclusionReason: null, transferGroupId: null };
+
+      beforeEach(() => {
+        (prisma.transaction.findFirst as jest.Mock).mockResolvedValue(january);
+      });
+
+      it('mover lançamento manual para um mês já na cota devolve limitReached e não grava', async () => {
+        getFeatureLimit.mockResolvedValue(50);
+        (prisma.transaction.count as jest.Mock).mockResolvedValue(50);
+
+        const result = await service.update('t1', 'user-1', { transactionDate: '2026-12-15' } as any);
+
+        expect(result).toEqual({ limitReached: true, current: 50, limit: 50, featureKey: 'transactions_per_month' });
+        expect(getFeatureLimit).toHaveBeenCalledWith('user-1', 'transactions_per_month');
+        const where = (prisma.transaction.count as jest.Mock).mock.calls[0][0].where;
+        expect(where.transactionDate).toEqual({ gte: new Date(Date.UTC(2026, 11, 1)), lt: new Date(Date.UTC(2027, 0, 1)) });
+        expect(prisma.transaction.update).not.toHaveBeenCalled();
+      });
+
+      it('mover para um mês com folga grava normalmente', async () => {
+        getFeatureLimit.mockResolvedValue(50);
+        (prisma.transaction.count as jest.Mock).mockResolvedValue(49);
+
+        await service.update('t1', 'user-1', { transactionDate: '2026-12-15' } as any);
+
+        expect(prisma.transaction.update).toHaveBeenCalled();
+      });
+
+      it('trocar o dia dentro do mesmo mês não reconta', async () => {
+        getFeatureLimit.mockResolvedValue(50);
+
+        await service.update('t1', 'user-1', { transactionDate: '2027-01-25' } as any);
+
+        expect(getFeatureLimit).not.toHaveBeenCalled();
+        expect(prisma.transaction.update).toHaveBeenCalled();
+      });
+
+      it('plano sem limite não reconta', async () => {
+        getFeatureLimit.mockResolvedValue(null);
+
+        await service.update('t1', 'user-1', { transactionDate: '2026-12-15' } as any);
+
+        expect(prisma.transaction.count).not.toHaveBeenCalled();
+        expect(prisma.transaction.update).toHaveBeenCalled();
+      });
+
+      it('linha que não conta na cota (veio do banco) não reconta ao mudar de mês', async () => {
+        (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ ...january, source: 'pdf_import', externalId: 'ext-1' });
+        getFeatureLimit.mockResolvedValue(50);
+
+        await service.update('t1', 'user-1', { transactionDate: '2026-12-15' } as any);
+
+        expect(getFeatureLimit).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('ajuste de saldo (BIL-04)', () => {
+      const adjustment = { ...existing, excludedFromTotals: true, exclusionReason: 'balance_adjustment', transferGroupId: null, transactionDate: new Date('2027-01-10T00:00:00Z') };
+
+      beforeEach(() => {
+        (prisma.transaction.findFirst as jest.Mock).mockResolvedValue(adjustment);
+      });
+
+      it.each([false, true])('recusa mudar excludedFromTotals para %s', async (excludedFromTotals) => {
+        const result = await service.update('t1', 'user-1', { excludedFromTotals } as any);
+
+        expect(result).toEqual({ balanceAdjustmentLocked: true });
+        expect(prisma.transaction.update).not.toHaveBeenCalled();
+        expect(unflagPair).not.toHaveBeenCalled();
+      });
+
+      it('outras edições do ajuste seguem permitidas', async () => {
+        await service.update('t1', 'user-1', { description: 'Saldo inicial' } as any);
+
+        expect(prisma.transaction.update).toHaveBeenCalled();
+      });
+    });
   });
 
   describe('bulk', () => {

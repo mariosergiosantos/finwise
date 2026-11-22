@@ -65,6 +65,11 @@ export class PaymentsController {
       return reply.status(401).send({ message: 'Assinatura do webhook inválida.' });
     }
 
+    // Outra entrega do mesmo evento ainda o processa: não-2xx para o provedor reenviar depois (BIL-02).
+    if (result.statusCode === 409) {
+      return reply.status(409).send({ message: 'Evento em processamento; tente novamente.' });
+    }
+
     return reply.status(200).send({ received: true });
   }
 }

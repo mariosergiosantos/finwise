@@ -104,6 +104,7 @@ export async function paymentsRoutes(app: FastifyInstance) {
         response: {
           200: webhookResponseSchema,
           401: z.object({ message: z.string() }),
+          409: z.object({ message: z.string() }),
         },
       },
     }, PaymentsController.handleWebhook);

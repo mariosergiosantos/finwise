@@ -525,6 +525,17 @@ export class TransactionService {
     };
   }
 
+  /** O id do arquivo vem do cliente: de outro usuario, prenderia os lancamentos ao arquivo dele (cascade) (IMP-08). */
+  private async assertImportedFilesOwnedBy(userId: string, fileIds: Array<string | null | undefined>): Promise<void> {
+    const ids = [...new Set(fileIds.filter((id): id is string => Boolean(id)))];
+    if (ids.length === 0) return;
+
+    const owned = await prisma.importedFile.count({ where: { id: { in: ids }, userId } });
+    if (owned !== ids.length) {
+      throw Object.assign(new Error('Arquivo importado não encontrado.'), { statusCode: 400 });
+    }
+  }
+
   async bulk(
     userId: string,
     transactions: Array<z.infer<typeof import('./transaction.schema').bulkTransactionSchema>['transactions'][number]>,
@@ -570,6 +581,7 @@ export class TransactionService {
     }
 
     await assertAccountsOwnedBy(userId, transactions.map((transaction) => transaction.accountId));
+    await this.assertImportedFilesOwnedBy(userId, [importedFileId, ...transactions.map((transaction) => transaction.importedFileId)]);
 
     const categories = await this.categoryService.findAll(userId);
     type TransactionData = Prisma.TransactionCreateManyInput;

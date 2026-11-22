@@ -14,6 +14,7 @@ jest.mock('../../lib/prisma', () => ({
     importedFile: {
       create: jest.fn(),
       update: jest.fn(),
+      count: jest.fn(),
     },
     account: { findFirst: jest.fn() },
     goalContribution: { deleteMany: jest.fn() },
@@ -124,6 +125,8 @@ beforeEach(() => {
   mockFindAllForCategorization.mockResolvedValue(CATEGORIES);
   unflagPair.mockResolvedValue(undefined);
   detectForUser.mockResolvedValue({});
+  // Por padrao todo importedFileId informado e do usuario; os testes de IMP-08 mudam isto.
+  (prisma.importedFile.count as jest.Mock).mockImplementation(async ({ where }: any) => where.id.in.length);
 });
 
 describe('TransactionService.exportRows', () => {
@@ -680,6 +683,38 @@ describe('TransactionService.bulk', () => {
     const rows = (prisma.transaction.createManyAndReturn as jest.Mock).mock.calls[0][0].data;
     expect(rows[0]).toMatchObject({ importedFileId: 'file-1', categoryId: 'cat-alim', accountId: 'acc-1' });
     expect(result).toEqual({ count: 1 });
+  });
+
+  describe('importedFileId de outro usuario (IMP-08)', () => {
+    beforeEach(() => {
+      getFeatureLimit.mockResolvedValue(null);
+      (prisma.importedFile.count as jest.Mock).mockResolvedValue(0);
+    });
+
+    it('importedFileId do lote que nao e do usuario: 400, sem gravar nada', async () => {
+      await expect(service.bulk('user-1', [tx] as any, 'file-de-outro')).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'Arquivo importado não encontrado.',
+      });
+
+      expect((prisma.importedFile.count as jest.Mock).mock.calls[0][0].where).toEqual({ id: { in: ['file-de-outro'] }, userId: 'user-1' });
+      expect(prisma.transaction.createManyAndReturn).not.toHaveBeenCalled();
+    });
+
+    it('importedFileId dentro de uma linha tambem e conferido', async () => {
+      await expect(
+        service.bulk('user-1', [{ ...tx, importedFileId: 'file-de-outro' }] as any),
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(prisma.transaction.createManyAndReturn).not.toHaveBeenCalled();
+    });
+
+    it('sem importedFileId nao consulta nada', async () => {
+      (prisma.transaction.createManyAndReturn as jest.Mock).mockResolvedValue([{ id: 't-1' }]);
+
+      await service.bulk('user-1', [tx] as any);
+
+      expect(prisma.importedFile.count).not.toHaveBeenCalled();
+    });
   });
 
   describe('com o registro do arquivo (importedFile): tudo ou nada', () => {

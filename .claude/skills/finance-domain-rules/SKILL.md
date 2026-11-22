@@ -79,7 +79,9 @@ core-finance-service; as de patrimônio (`src/modules/investments/` e `financing
   movimentos, que se anulam de propósito (a transferência já contou o dinheiro). Criar a posição não mexe no caixa: para
   usar o caixa, crie a posição e faça o aporte pela conta. Excluir a ponta
   (`TransactionService.delete`) ou o movimento desfaz tudo; recusa (409) se a posição ficaria negativa. Posição
-  `open_finance` nunca recebe movimento nem edição de valor.
+  `open_finance` nunca recebe movimento nem edição de valor. Conta arquivada não serve de origem/destino (400): o resumo
+  a ignora. Excluir a posição inteira solta as pontas (`investmentMovementId` vira nulo, SetNull) em vez de apagá-las:
+  a ponta na corretora fica como transferência (`transferGroupId`) e passa a abater o Futuro do mês.
 - Financiamento: não há "pagar parcela" (o pagamento é uma transação na conta). `POST /financings/:id/balance` só
   corrige o saldo devedor e as parcelas pagas (saldo 0 quita; maior que 0 reabre). O `source` vai na resposta e o
   front esconde as ações dos itens do banco.

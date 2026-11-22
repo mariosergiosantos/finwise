@@ -627,4 +627,96 @@ describe('Jornada: aporte, resgate e rendimento de investimento', () => {
     expect(desfeito.total).toBe(2000);
     expect(await futuro()).toBe(1000);
   });
+
+  /** Corrente R$ 1.000 -> transferida para a corretora; posicao de R$ 1.000. Patrimonio e Futuro como o hub calcula. */
+  async function cenarioCorretora() {
+    const user = await makeProUser();
+    const institutionId = await createInstitution(app, user.token, 'Corretora XP');
+    const corrente = await criarConta(user, 'Corrente');
+    const corretora = await createInvestmentAccount(user.token, institutionId);
+    await prisma.account.update({ where: { id: corrente }, data: { initialBalance: 1000 } });
+    const hoje = new Date().toISOString().slice(0, 10);
+    const id = await criarPosicao(user, { amount: 1000, current_value: 1000, account_id: corretora });
+
+    const patrimonio = async () => {
+      const contas = (await app.inject({ method: 'GET', url: '/accounts/summary', headers: authHeader(user.token) })).json();
+      const resumo = (await app.inject({ method: 'GET', url: '/investments/summary', headers: authHeader(user.token) })).json();
+      const saldos = Object.fromEntries(contas.accounts.map((a: { id: string; balance: number }) => [a.id, a.balance]));
+      return { saldos, total: (contas.totalBalance as number) + (resumo.totalCurrentValue as number) };
+    };
+    const futuro = async () => {
+      const { findFutureContributions } = await import('../../modules/analytics/future-contributions');
+      const { selfScope } = await import('../../lib/data-scope');
+      const inicio = new Date(`${hoje.slice(0, 7)}-01T00:00:00.000Z`);
+      const fim = new Date(Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth() + 1, 0, 23, 59, 59, 999));
+      return (await findFutureContributions(selfScope(user.userId), inicio, fim)).investmentTransfers;
+    };
+
+    const transferencia = await app.inject({
+      method: 'POST',
+      url: '/transactions/transfers',
+      headers: authHeader(user.token),
+      payload: { fromAccountId: corrente, toAccountId: corretora, amount: 1000, date: hoje },
+    });
+    expect(transferencia.statusCode).toBe(201);
+
+    return { user, id, corrente, corretora, hoje, patrimonio, futuro };
+  }
+
+  it('WEA-03: o resgate volta para o caixa da corretora, sem mudar o patrimonio nem o Futuro', async () => {
+    const { user, id, corretora, hoje, patrimonio, futuro } = await cenarioCorretora();
+    await movimentar(user, id, { kind: 'contribution', amount: 1000, account_id: corretora, occurred_at: hoje });
+    const antes = await patrimonio();
+    expect(antes.saldos[corretora]).toBe(0);
+
+    const resgate = await movimentar(user, id, { kind: 'withdrawal', amount: 400, account_id: corretora, occurred_at: hoje });
+    expect(resgate.statusCode).toBe(201);
+
+    const depois = await patrimonio();
+    expect(depois.saldos[corretora]).toBe(400);
+    expect(depois.total).toBe(antes.total);
+    expect(await futuro()).toBe(1000);
+    expect(await prisma.transaction.findFirstOrThrow({ where: { investmentMovementId: resgate.json().movement.id } })).toMatchObject({
+      accountId: corretora,
+      type: 'income',
+      excludedFromTotals: true,
+    });
+  });
+
+  it('WEA-03: desfazer pelo movimento apaga a ponta da corretora e devolve o caixa, sem residuo', async () => {
+    const { user, id, corretora, hoje, patrimonio, futuro } = await cenarioCorretora();
+    const inicial = await patrimonio();
+    const aporte = await movimentar(user, id, { kind: 'contribution', amount: 600, account_id: corretora, occurred_at: hoje });
+    expect(aporte.statusCode).toBe(201);
+    expect((await patrimonio()).saldos[corretora]).toBe(400);
+
+    const desfazer = await app.inject({
+      method: 'DELETE',
+      url: `/investments/${id}/movements/${aporte.json().movement.id}`,
+      headers: authHeader(user.token),
+    });
+
+    expect(desfazer.statusCode).toBe(204);
+    expect(await prisma.transaction.count({ where: { investmentMovementId: aporte.json().movement.id } })).toBe(0);
+    expect(await prisma.investmentMovement.count({ where: { investmentId: id } })).toBe(0);
+    const depois = await patrimonio();
+    expect(depois.saldos[corretora]).toBe(1000);
+    expect(depois.total).toBe(inicial.total);
+    expect(await futuro()).toBe(1000);
+    expect((await app.inject({ method: 'GET', url: `/investments/${id}`, headers: authHeader(user.token) })).json()).toMatchObject({ amount: 1000, currentValue: 1000 });
+  });
+
+  it('recusa aporte e resgate com conta arquivada (400): o resumo ignora a conta e o patrimonio subiria sem a ponta', async () => {
+    const { user, id, corretora, hoje } = await cenarioCorretora();
+    await prisma.account.update({ where: { id: corretora }, data: { archivedAt: new Date() } });
+
+    for (const kind of ['contribution', 'withdrawal'] as const) {
+      const res = await movimentar(user, id, { kind, amount: 100, account_id: corretora, occurred_at: hoje });
+      expect(res.statusCode).toBe(400);
+    }
+
+    expect(await prisma.investmentMovement.count({ where: { investmentId: id } })).toBe(0);
+    expect(await prisma.transaction.count({ where: { investmentMovementId: { not: null } } })).toBe(0);
+    expect((await app.inject({ method: 'GET', url: `/investments/${id}`, headers: authHeader(user.token) })).json()).toMatchObject({ amount: 1000, currentValue: 1000 });
+  });
 });

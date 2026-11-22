@@ -246,11 +246,20 @@ describe('InvestmentMovementService.addMovement', () => {
 
     mockTx.account.findFirst.mockResolvedValueOnce(null);
     expect(await service.addMovement(USER, INV, { kind: 'contribution', amount: 1, accountId: ACC })).toEqual({ invalidAccount: true });
-    expect(mockTx.account.findFirst).toHaveBeenCalledWith({ where: { id: ACC, userId: USER }, select: { id: true, type: true, source: true } });
+    expect(mockTx.account.findFirst).toHaveBeenCalledWith({ where: { id: ACC, userId: USER }, select: { id: true, type: true, source: true, archivedAt: true } });
 
     mockTx.account.findFirst.mockResolvedValueOnce({ id: ACC, type: 'credit_card', source: 'manual' });
     expect(await service.addMovement(USER, INV, { kind: 'contribution', amount: 1, accountId: ACC })).toEqual({ invalidAccount: true });
     expect(mockTx.investmentMovement.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['contribution', 'withdrawal'] as const)('recusa conta arquivada no %s: o resumo ignora a conta e o patrimonio subiria sem a ponta', async (kind) => {
+    mockTx.investment.findFirst.mockResolvedValue(position());
+    mockTx.account.findFirst.mockResolvedValue({ id: ACC, type: 'investment', source: 'manual', archivedAt: new Date('2026-10-01') });
+
+    expect(await service.addMovement(USER, INV, { kind, amount: 1, accountId: ACC })).toEqual({ invalidAccount: true });
+    expect(mockTx.investmentMovement.create).not.toHaveBeenCalled();
+    expect(mockTx.transaction.create).not.toHaveBeenCalled();
   });
 
   it('recusa conta conectada ao banco: o lancamento manual duplicaria na sincronizacao', async () => {

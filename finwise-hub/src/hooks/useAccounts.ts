@@ -35,12 +35,20 @@ export function manualEntryAccountLabel(account: { name?: string | null; type?: 
   return isConnectedAccount(account) ? `${label} (sincronizada com o banco)` : label;
 }
 
+/** `code` do corpo do 409 que o core-finance manda quando a conta escolhida é conectada ao banco. */
+export const CONNECTED_ACCOUNT_MANUAL_ENTRY = "CONNECTED_ACCOUNT_MANUAL_ENTRY";
+
 /**
  * A mensagem do 409 de lançamento manual em conta conectada ("Esta conta é sincronizada com o banco..."),
- * ou `null` para qualquer outro erro. Os formulários mostram essa mensagem em vez do erro genérico.
+ * ou `null` para qualquer outro erro. Confere o `code` do corpo, não só o status: o `PUT /transactions/:id`
+ * também devolve 409 para transferência e ajuste de saldo, que não têm a ver com a conta.
+ * Os formulários mostram essa mensagem em vez do erro genérico.
  */
 export function connectedAccountRefusal(error: unknown): string | null {
-  return error instanceof ApiError && error.status === 409 ? error.message : null;
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+
+  const body = error.body as { code?: unknown } | null | undefined;
+  return body?.code === CONNECTED_ACCOUNT_MANUAL_ENTRY ? error.message : null;
 }
 
 export interface AccountInstitution {

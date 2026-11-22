@@ -77,7 +77,7 @@ function UserSubscriptionPanel({ userId }: { userId: string }) {
       <CardContent className="space-y-3">
         <div className="text-sm grid grid-cols-2 gap-2">
           <span className="text-muted-foreground">Plano:</span>
-          <span className="font-medium">{sub.planName} ({sub.planType})</span>
+          <span className="font-medium">{sub.planName ?? "—"}{sub.planType ? ` (${sub.planType})` : ""}</span>
           {sub.currentPeriodEnd && (
             <>
               <span className="text-muted-foreground">Renova em:</span>
@@ -88,7 +88,7 @@ function UserSubscriptionPanel({ userId }: { userId: string }) {
         <div>
           <p className="text-xs text-muted-foreground mb-1">Features:</p>
           <div className="flex flex-wrap gap-1">
-            {sub.features.map(f => (
+            {(sub.features ?? []).map(f => (
               <Badge key={f.featureKey} variant="neutral" className="font-mono">
                 {f.featureKey}: {f.limit ?? "∞"}
               </Badge>

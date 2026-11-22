@@ -8,8 +8,10 @@ import {
   usePromotions,
   useCreatePromotion,
   useUpdatePromotion,
+  useUpdatePromotionStatus,
   useDeletePromotion,
   type Promotion,
+  type CreatePromotionInput,
 } from "@/hooks/usePromotions";
 import { RoleGate } from "@/components/layout/RoleGate";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -23,7 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FormDialog } from "@/components/ui/form-dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Plus, Pencil, Trash2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Play, Pause } from "lucide-react";
 
 const STATUS_LABELS: Record<Promotion["status"], string> = {
   DRAFT: "Rascunho",
@@ -39,26 +41,71 @@ const STATUS_VARIANT: Record<Promotion["status"], "neutral" | "positive" | "warn
   EXPIRED: "neutral",
 };
 
+// A promoção nasce em rascunho e o resgate só vale com ela ativa; sem essa ação os cupons nunca funcionam (ADM-04).
+const STATUS_ACTIONS: Partial<Record<Promotion["status"], { label: string; next: Promotion["status"]; pauses?: boolean }>> = {
+  DRAFT: { label: "Publicar", next: "ACTIVE" },
+  ACTIVE: { label: "Pausar", next: "PAUSED", pauses: true },
+  PAUSED: { label: "Reativar", next: "ACTIVE" },
+};
+
+function PromoStatusButton({ promo }: { promo: Promotion }) {
+  const statusMutation = useUpdatePromotionStatus(promo.id);
+  const action = STATUS_ACTIONS[promo.status];
+  if (!action) return null;
+
+  const handleClick = async () => {
+    try {
+      await statusMutation.mutateAsync(action.next);
+      toast.success(action.pauses ? "Promoção pausada" : "Promoção ativada");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao alterar o status da promoção");
+    }
+  };
+
+  return (
+    <Button variant="outline" size="sm" onClick={handleClick} disabled={statusMutation.isPending} className="gap-1">
+      {action.pauses ? <Pause size={13} /> : <Play size={13} />} {action.label}
+    </Button>
+  );
+}
+
+// Segue o contrato do admin-service (ADM-05): enum PERCENTAGE | FIXED_AMOUNT, startsAt obrigatório,
+// valor positivo, percentual até 100 e expiração depois do início.
 const promoSchema = z.object({
   name: z.string().min(1, "Nome obrigatório"),
   description: z.string().optional(),
-  discountType: z.enum(["PERCENTAGE", "FIXED"]),
-  discountValue: z.coerce.number().min(0),
+  discountType: z.enum(["PERCENTAGE", "FIXED_AMOUNT"]),
+  discountValue: z.coerce.number().gt(0, "O valor precisa ser maior que zero"),
   isPublic: z.boolean().default(true),
-  startsAt: z.string().optional(),
+  startsAt: z.string().min(1, "Informe a data de início"),
   expiresAt: z.string().optional(),
   maxRedemptions: z.union([z.coerce.number().int().positive(), z.literal("")]).optional(),
+}).superRefine((data, ctx) => {
+  if (data.discountType === "PERCENTAGE" && data.discountValue > 100) {
+    ctx.addIssue({ code: "custom", path: ["discountValue"], message: "O desconto percentual não pode passar de 100%" });
+  }
+  if (data.startsAt && data.expiresAt && new Date(data.expiresAt).getTime() <= new Date(data.startsAt).getTime()) {
+    ctx.addIssue({ code: "custom", path: ["expiresAt"], message: "A expiração precisa ser depois do início" });
+  }
 });
 
 type PromoForm = {
   name: string;
   description?: string;
-  discountType: "PERCENTAGE" | "FIXED";
+  discountType: "PERCENTAGE" | "FIXED_AMOUNT";
   discountValue: number;
   isPublic: boolean;
-  startsAt?: string;
+  startsAt: string;
   expiresAt?: string;
   maxRedemptions?: number | "";
+};
+
+// O input datetime-local trabalha em hora local; o backend devolve ISO em UTC.
+const toLocalInput = (iso?: string | null) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
 function PromoDialog({
@@ -82,8 +129,8 @@ function PromoDialog({
           discountValue: promo.discountValue,
           isPublic: promo.isPublic ?? true,
           maxRedemptions: promo.maxRedemptions ?? "",
-          startsAt: promo.startsAt?.slice(0, 16) ?? "",
-          expiresAt: promo.expiresAt?.slice(0, 16) ?? "",
+          startsAt: toLocalInput(promo.startsAt),
+          expiresAt: toLocalInput(promo.expiresAt),
         }
       : { discountType: "PERCENTAGE", isPublic: true },
   });
@@ -103,10 +150,10 @@ function PromoDialog({
       if (promo) {
         // discountType não é editável após a criação — o backend rejeita campos extras
         const { discountType: _discountType, ...updatePayload } = payload;
-        await updateMutation.mutateAsync(updatePayload as Partial<Promotion>);
+        await updateMutation.mutateAsync(updatePayload);
         toast.success("Promoção atualizada");
       } else {
-        await createMutation.mutateAsync(payload as Omit<Promotion, "id" | "status" | "redemptionsCount" | "createdAt" | "updatedAt">);
+        await createMutation.mutateAsync(payload as CreatePromotionInput);
         toast.success("Promoção criada");
       }
       reset();
@@ -138,27 +185,30 @@ function PromoDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label>Tipo de Desconto</Label>
-              <Select value={discountType} onValueChange={v => setValue("discountType", v as "PERCENTAGE" | "FIXED")}>
+              <Select value={discountType} onValueChange={v => setValue("discountType", v as "PERCENTAGE" | "FIXED_AMOUNT")}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="PERCENTAGE">Percentual (%)</SelectItem>
-                  <SelectItem value="FIXED">Valor Fixo (R$)</SelectItem>
+                  <SelectItem value="FIXED_AMOUNT">Valor Fixo (R$)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-1">
               <Label>Valor</Label>
               <Input type="number" step="0.01" {...register("discountValue")} />
+              {errors.discountValue && <p className="text-xs text-negative">{errors.discountValue.message}</p>}
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label>Início</Label>
               <Input type="datetime-local" {...register("startsAt")} />
+              {errors.startsAt && <p className="text-xs text-negative">{errors.startsAt.message}</p>}
             </div>
             <div className="space-y-1">
               <Label>Expiração</Label>
               <Input type="datetime-local" {...register("expiresAt")} />
+              {errors.expiresAt && <p className="text-xs text-negative">{errors.expiresAt.message}</p>}
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -231,11 +281,12 @@ export default function PromotionsPage() {
                   </strong>
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {promo.redemptionsCount} resgates
+                  {promo.currentRedemptions} resgates
                   {promo.maxRedemptions ? ` / ${promo.maxRedemptions} máx.` : ""}
                 </p>
                 <RoleGate roles={["SUPERADMIN"]}>
-                  <div className="flex gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <PromoStatusButton promo={promo} />
                     <Button variant="outline" size="sm" onClick={() => { setEditPromo(promo); setDialogOpen(true); }} className="gap-1">
                       <Pencil size={13} /> Editar
                     </Button>

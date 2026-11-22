@@ -47,7 +47,16 @@ export async function tryRefresh(): Promise<string | null> {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}, overrideToken?: string): Promise<T> {
+// Nessas rotas o 401 e a resposta da propria operacao (senha errada, codigo invalido), nao sessao expirada:
+// nao passam pelo fluxo de refresh (ADM-07).
+const NO_REFRESH_PATHS = ['/admin/auth/login', '/admin/auth/forgot-password', '/admin/auth/reset-password'];
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  overrideToken?: string,
+  isRetry = false,
+): Promise<T> {
   const token = overrideToken ?? accessToken;
   const headers = {
     'Content-Type': 'application/json',
@@ -65,7 +74,13 @@ async function request<T>(path: string, options: RequestInit = {}, overrideToken
     return {} as T;
   }
 
-  if (response.status === 401) {
+  if (response.status === 401 && !NO_REFRESH_PATHS.includes(path)) {
+    // Ja retentamos com um token recem-renovado e o 401 voltou: nao renova de novo (evita loop).
+    if (isRetry) {
+      window.dispatchEvent(new Event('admin-auth:logout'));
+      throw new Error('Sessão expirada. Faça login novamente.');
+    }
+
     if (isRefreshing) {
       return new Promise<T>((resolve, reject) => {
         refreshQueue.push(async (newToken) => {
@@ -74,7 +89,7 @@ async function request<T>(path: string, options: RequestInit = {}, overrideToken
             return;
           }
           try {
-            resolve(await request<T>(path, options, newToken));
+            resolve(await request<T>(path, options, newToken, true));
           } catch (err) {
             reject(err);
           }
@@ -91,17 +106,28 @@ async function request<T>(path: string, options: RequestInit = {}, overrideToken
     queue.forEach(cb => cb(newToken));
 
     if (newToken) {
-      return request<T>(path, options, newToken);
+      return request<T>(path, options, newToken, true);
     }
 
     window.dispatchEvent(new Event('admin-auth:logout'));
     throw new Error('Sessão expirada. Faça login novamente.');
   }
 
-  const data = await response.json();
+  // Um proxy ou balanceador pode devolver HTML; nao deixa o erro de parse ("Unexpected token <") chegar a tela.
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    data = undefined;
+  }
 
   if (!response.ok) {
-    throw new ApiError(data.message || 'Algo deu errado', response.status, data);
+    const message = (data as { message?: string } | undefined)?.message;
+    throw new ApiError(message || 'Algo deu errado', response.status, data ?? {});
+  }
+
+  if (data === undefined) {
+    throw new Error('Resposta inesperada do servidor');
   }
 
   return data as T;

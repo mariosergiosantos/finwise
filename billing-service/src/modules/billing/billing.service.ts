@@ -590,6 +590,16 @@ export class BillingService {
     | { success: true; couponCode: string; promotionName: string; discountAmount: number }
     | { success: false; reason: string; statusCode: number }
   > {
+    // Com billing real o cupom vale no checkout (desconto na cobranca). Esta rota legada so gastava o
+    // cupom sem dar desconto e deixava contas gratuitas esgotarem cupons publicos (BIL-06).
+    if (env.PAYMENTS_ENABLED) {
+      return {
+        success: false,
+        reason: 'Com pagamentos habilitados, o cupom é aplicado no checkout.',
+        statusCode: 409,
+      };
+    }
+
     const normalizedCode = couponCode.trim().toUpperCase();
 
     await this.ensureSubscription(userId);

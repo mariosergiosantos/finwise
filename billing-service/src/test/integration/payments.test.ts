@@ -164,6 +164,21 @@ describe('Jornada: billing real ligado', () => {
       expect(res.json()).toMatchObject({ checkoutRequired: true });
     });
 
+    it('desliga a rota legada de cupom com 409 e não gasta o cupom (BIL-06)', async () => {
+      await seedPlans(prisma);
+      const user = makeUser(app);
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/subscriptions/coupon/apply',
+        headers: authHeader(user.token),
+        payload: { couponCode: 'QUALQUER' },
+      });
+
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ message: expect.stringContaining('checkout') });
+    });
+
     it('cria a sessão de checkout no gateway e persiste o CheckoutSession pendente', async () => {
       const plans = await seedPlans(prisma);
       const user = makeUser(app);

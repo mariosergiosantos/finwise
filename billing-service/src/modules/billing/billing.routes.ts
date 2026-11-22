@@ -188,6 +188,7 @@ export async function billingRoutes(app: FastifyInstance) {
           201: couponAppliedResponseSchema,
           403: z.object({ message: z.string() }),
           404: z.object({ message: z.string() }),
+          409: z.object({ message: z.string() }),
           422: z.object({ message: z.string() }),
         },
       },

@@ -45,6 +45,12 @@ export type CancelSubscriptionResult =
 
 export type ReactivateSubscriptionResult = CancelSubscriptionResult;
 
+class CouponExhaustedError extends Error {
+  constructor() {
+    super('Cupom esgotado');
+  }
+}
+
 export class PaymentService {
   getConfig(): BillingConfig {
     return {
@@ -101,6 +107,22 @@ export class PaymentService {
 
       if (!eligibility.success) {
         return { success: false, statusCode: eligibility.statusCode, reason: eligibility.reason };
+      }
+
+      // Os usos só são gastos quando o pagamento confirma; sem reservar, N contas abririam checkout com um
+      // cupom de uso único e todas pagariam com desconto (BIL-06). Conta as sessões abertas de outras contas.
+      if (coupon && coupon.maxUses !== null) {
+        const reservedByOthers = await prisma.checkoutSession.count({
+          where: {
+            couponCode: normalized,
+            status: 'PENDING',
+            expiresAt: { gt: new Date() },
+            userId: { not: userId },
+          },
+        });
+        if (coupon.currentUses + reservedByOthers >= coupon.maxUses) {
+          return { success: false, statusCode: 422, reason: 'Cupom sem usos disponíveis.' };
+        }
       }
 
       discountAmount = eligibility.discountAmount;
@@ -425,17 +447,33 @@ export class PaymentService {
     });
     if (alreadyRedeemed) return;
 
-    await prisma.couponRedemption.create({
-      data: { couponId: coupon.id, userId, subscriptionId, discountAmount },
-    });
+    // O pagamento já foi feito com o desconto; se o cupom esgotou nesse meio tempo, o contador não pode
+    // passar do limite. Os dois incrementos são condicionais e, se algum falha, nada é gravado (BIL-06).
+    try {
+      await prisma.$transaction(async (tx) => {
+        const couponClaim = await tx.coupon.updateMany({
+          where: { id: coupon.id, OR: [{ maxUses: null }, { currentUses: { lt: tx.coupon.fields.maxUses } }] },
+          data: { currentUses: { increment: 1 } },
+        });
+        if (couponClaim.count === 0) throw new CouponExhaustedError();
 
-    await Promise.all([
-      prisma.coupon.update({ where: { id: coupon.id }, data: { currentUses: { increment: 1 } } }),
-      prisma.promotion.update({
-        where: { id: coupon.promotionId },
-        data: { currentRedemptions: { increment: 1 } },
-      }),
-    ]);
+        const promotionClaim = await tx.promotion.updateMany({
+          where: {
+            id: coupon.promotionId,
+            OR: [{ maxRedemptions: null }, { currentRedemptions: { lt: tx.promotion.fields.maxRedemptions } }],
+          },
+          data: { currentRedemptions: { increment: 1 } },
+        });
+        if (promotionClaim.count === 0) throw new CouponExhaustedError();
+
+        await tx.couponRedemption.create({
+          data: { couponId: coupon.id, userId, subscriptionId, discountAmount },
+        });
+      });
+    } catch (err) {
+      if (!(err instanceof CouponExhaustedError)) throw err;
+      createServiceLogger('PaymentService').warn({ couponId: coupon.id, userId }, 'Cupom esgotado antes da confirmação do pagamento; resgate não registrado');
+    }
   }
 
   /**

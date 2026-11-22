@@ -530,12 +530,69 @@ describe('InternalAdminUsersService', () => {
       trialEndsAt: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
+      plan: { id: 'plan-1', name: 'Plano', type: PlanType.PRO, features: [] },
     });
 
     const result = await service.getUserSubscription('user-1');
 
     expect(result.userId).toBe('user-1');
     expect(result.status).toBe(SubscriptionStatus.ACTIVE);
+  });
+
+  it('returns plan name, type, period end and features so the admin-hub can render the subscription (ADM-03)', async () => {
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+      id: 'sub-1',
+      userId: 'user-1',
+      planId: 'plan-pro',
+      status: SubscriptionStatus.ACTIVE,
+      hadTrial: false,
+      trialEndsAt: null,
+      currentPeriodEnd: new Date('2025-02-01T00:00:00.000Z'),
+      createdAt: new Date('2024-01-01'),
+      updatedAt: new Date('2024-01-01'),
+      plan: {
+        id: 'plan-pro',
+        name: 'Pro',
+        type: PlanType.PRO,
+        features: [
+          { limit: 500, feature: { key: 'transactions' } },
+          { limit: null, feature: { key: 'ai_chat' } },
+        ],
+      },
+    });
+
+    const result = await service.getUserSubscription('user-1');
+
+    expect(result).toMatchObject({
+      planName: 'Pro',
+      planType: PlanType.PRO,
+      currentPeriodEnd: '2025-02-01T00:00:00.000Z',
+      features: [
+        { featureKey: 'transactions', limit: 500 },
+        { featureKey: 'ai_chat', limit: null },
+      ],
+    });
+  });
+
+  it('returns the same enriched shape after an override (ADM-03)', async () => {
+    (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-pro', type: PlanType.PRO, isActive: true });
+    (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.userSubscription.upsert as jest.Mock).mockResolvedValue({
+      id: 'sub-1',
+      userId: 'user-1',
+      planId: 'plan-pro',
+      status: SubscriptionStatus.ACTIVE,
+      hadTrial: false,
+      trialEndsAt: null,
+      currentPeriodEnd: null,
+      createdAt: new Date('2024-01-01'),
+      updatedAt: new Date('2024-01-01'),
+      plan: { id: 'plan-pro', name: 'Pro', type: PlanType.PRO, features: [] },
+    });
+
+    const result = await service.overrideSubscription('user-1', { planId: 'plan-pro', reason: 'x' });
+
+    expect(result).toMatchObject({ planName: 'Pro', planType: PlanType.PRO, currentPeriodEnd: null, features: [] });
   });
 
   it('throws 404 when user subscription not found', async () => {
@@ -562,6 +619,7 @@ describe('InternalAdminUsersService', () => {
       trialEndsAt: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
+      plan: { id: 'plan-1', name: 'Plano', type: PlanType.PRO, features: [] },
     });
 
     const result = await service.overrideSubscription('user-1', {
@@ -585,6 +643,7 @@ describe('InternalAdminUsersService', () => {
       trialEndsAt: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
+      plan: { id: 'plan-1', name: 'Plano', type: PlanType.PRO, features: [] },
     });
 
     await service.overrideSubscription('user-1', { planId: 'plan-free', reason: 'Downgrade' });
@@ -608,6 +667,7 @@ describe('InternalAdminUsersService', () => {
       trialEndsAt: new Date('2024-12-31T00:00:00.000Z'),
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
+      plan: { id: 'plan-1', name: 'Plano', type: PlanType.PRO, features: [] },
     });
 
     const result = await service.overrideSubscription('user-1', {
@@ -617,6 +677,7 @@ describe('InternalAdminUsersService', () => {
     });
 
     expect(prisma.userSubscription.upsert).toHaveBeenCalledWith({
+      include: expect.anything(),
       where: { userId: 'user-1' },
       create: expect.objectContaining({
         trialEndsAt: new Date('2024-12-31T00:00:00.000Z'),
@@ -923,6 +984,85 @@ describe('InternalAdminUsersService', () => {
     await expect(service.applyCouponByAdmin('user-1', 'USED')).rejects.toMatchObject({
       statusCode: 422,
       message: 'Este cupom já foi utilizado por este usuário.',
+    });
+  });
+
+  // ADM-06: o admin aplica as mesmas regras de elegibilidade do resgate do usuario.
+  describe('elegibilidade do cupom aplicado pelo admin (ADM-06)', () => {
+    function arrange(couponOverrides: Record<string, unknown> = {}, promotionOverrides: Record<string, unknown> = {}) {
+      (prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: typeof prisma) => Promise<unknown>) => cb(prisma as typeof prisma));
+      (prisma.userSubscription.findUnique as jest.Mock).mockResolvedValue({
+        id: 'sub-1',
+        userId: 'user-1',
+        planId: 'plan-pro',
+        plan: { id: 'plan-pro', price: { valueOf: () => 29.9 } },
+      });
+      (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+        id: 'coupon-1',
+        code: 'RULES',
+        isRevoked: false,
+        maxUses: null,
+        currentUses: 0,
+        expiresAt: null,
+        restrictedToUserId: null,
+        promotionId: 'promo-1',
+        ...couponOverrides,
+        promotion: {
+          id: 'promo-1',
+          name: 'Promo',
+          status: PromotionStatus.ACTIVE,
+          discountType: DiscountType.FIXED_AMOUNT,
+          discountValue: { valueOf: () => 10 },
+          startsAt: new Date('2020-01-01'),
+          expiresAt: null,
+          maxRedemptions: null,
+          currentRedemptions: 0,
+          applicablePlanId: null,
+          ...promotionOverrides,
+        },
+      });
+      (prisma.couponRedemption.findUnique as jest.Mock).mockResolvedValue(null);
+    }
+
+    async function expectRejectedWithoutSpending(statusCode: number, message: string) {
+      await expect(service.applyCouponByAdmin('user-1', 'RULES')).rejects.toMatchObject({ statusCode, message });
+      expect(prisma.couponRedemption.create).not.toHaveBeenCalled();
+      expect(prisma.coupon.update).not.toHaveBeenCalled();
+      expect(prisma.promotion.update).not.toHaveBeenCalled();
+    }
+
+    it('recusa cupom nominal de outro usuario sem gastar o uso dele', async () => {
+      arrange({ restrictedToUserId: 'user-A' });
+      await expectRejectedWithoutSpending(403, 'Este cupom é nominal.');
+    });
+
+    it('aceita cupom nominal quando o destinatario e o proprio usuario', async () => {
+      arrange({ restrictedToUserId: 'user-1' });
+      (prisma.couponRedemption.create as jest.Mock).mockResolvedValue({});
+      (prisma.coupon.update as jest.Mock).mockResolvedValue({});
+      (prisma.promotion.update as jest.Mock).mockResolvedValue({});
+
+      await expect(service.applyCouponByAdmin('user-1', 'RULES')).resolves.toMatchObject({ discountAmount: 10 });
+    });
+
+    it('recusa quando a promocao ainda nao comecou', async () => {
+      arrange({}, { startsAt: new Date(Date.now() + 86_400_000) });
+      await expectRejectedWithoutSpending(422, 'A promoção ainda não iniciou.');
+    });
+
+    it('recusa quando a promocao ja expirou', async () => {
+      arrange({}, { expiresAt: new Date('2021-01-01') });
+      await expectRejectedWithoutSpending(422, 'A promoção associada ao cupom expirou.');
+    });
+
+    it('recusa quando a promocao atingiu o limite de resgates', async () => {
+      arrange({}, { maxRedemptions: 5, currentRedemptions: 5 });
+      await expectRejectedWithoutSpending(422, 'A promoção atingiu o limite máximo de resgates.');
+    });
+
+    it('recusa quando o cupom nao se aplica ao plano atual do usuario', async () => {
+      arrange({}, { applicablePlanId: 'plan-family' });
+      await expectRejectedWithoutSpending(422, 'Cupom não aplicável ao plano atual.');
     });
   });
 });

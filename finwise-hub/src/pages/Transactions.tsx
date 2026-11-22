@@ -457,7 +457,8 @@ export default function Transactions() {
         type: tx.type,
         categoryId: tx.categoryId,
         subCategoryId: tx.subCategoryId,
-        transactionDate: tx.date,
+        // A lista traz a data em ISO completo; a API so aceita AAAA-MM-DD.
+        transactionDate: tx.date.slice(0, 10),
         accountId: tx.accountId ?? null,
         status: tx.status,
       } as never);

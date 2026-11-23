@@ -3,6 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    image: localhost/finwise/admin-service:latest
     container_name: admin-service
     environment:
       NODE_ENV: production

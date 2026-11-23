@@ -1,5 +1,6 @@
 services:
   ai-service:
+    image: localhost/finwise/ai-service:latest
     build:
       context: .
       dockerfile: Dockerfile

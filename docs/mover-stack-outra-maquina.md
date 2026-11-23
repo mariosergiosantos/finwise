@@ -5,9 +5,9 @@ com o deploy disparado por SSH pela tailnet. **É um processo local: não passa 
 continua intocado). Visão geral:
 
 ```
-máquina de trabalho ──ssh (Tailscale)──► máquina da stack
-   scripts/deploy-remoto.sh                 scripts/deploy-local.sh
-                                              └─ git pull → migrations → start-stack.sh --build
+máquina de trabalho ──ssh (Tailscale)──► máquina da stack (HOST)
+   scripts/deploy-remoto.sh                 scripts/deploy-local.sh --no-build
+   build das imagens + envio                  └─ git pull → migrations → up --no-build
 ```
 
 Convenção abaixo: **HOST** = a máquina que passa a hospedar a stack; **TRABALHO** = esta máquina.
@@ -19,11 +19,21 @@ Convenção abaixo: **HOST** = a máquina que passa a hospedar a stack; **TRABAL
    domínio do HOST (`<host>.<tailnet>.ts.net`) e publica o hub remoto; não há nada a configurar.
 2. **WSL + Podman** com uma máquina Podman criada e iniciada (`podman machine init` / `start`).
    Veja os tropeços conhecidos em "Podman no Windows (WSL)" de `docs/stack-runtime.md`.
-3. **Git for Windows** (traz o Git Bash, que roda os `.sh`), **Node 22** e o **Tailscale CLI** no PATH.
-4. **Clonar o repositório** (o caminho em formato Git Bash, ex.: `/c/Users/<usuario>/projetos/financas`):
+   O `podman compose` precisa de um **provedor de compose**: `winget install Docker.DockerCompose`
+   (só o cliente, sem Docker Engine nem Desktop; quem roda os containers segue sendo o Podman).
+3. **Git for Windows** (traz o Git Bash, que roda os `.sh`), **Node** (basta uma versão recente: aqui
+   ele só roda o CLI do Prisma nas migrations) e o **Tailscale CLI** no PATH. O `bash` do PATH do
+   Windows costuma ser o do WSL: use sempre o Git Bash por caminho completo (`DEPLOY_BASH`).
+4. **Clonar o repositório** com uma **deploy key somente leitura** (o `git fetch` roda por SSH e o
+   helper de credenciais do HTTPS não funciona sem sessão interativa):
    ```bash
-   git clone https://github.com/mariosergiosantos/finwise.git financas
+   ssh-keygen -t ed25519 -N "" -f ~/.ssh/finwise_github_deploy         # no HOST
+   # cadastre a chave pública em GitHub > repo > Settings > Deploy keys, SEM "Allow write access"
+   git clone git@github.com:<owner>/<repo>.git <pasta>
    ```
+   Em `~/.ssh/config` do HOST: `Host github.com` com `IdentityFile ~/.ssh/finwise_github_deploy` e
+   `IdentitiesOnly yes`. Grave as chaves de host do GitHub (`gh api meta --jq ".ssh_keys[]"`) no
+   `known_hosts` em vez de aceitar na primeira conexão.
 5. **Copiar os `.env`** (estão no `.gitignore` e têm segredos e as chaves internas Ed25519): os 9
    arquivos `*/.env` da máquina de TRABALHO para as mesmas pastas no HOST. Copie por canal seguro
    (pendrive, `scp` pela tailnet); nunca por commit nem chat. `admin-hub` e `e2e` são opcionais.
@@ -75,46 +85,60 @@ descartável e comparando as contagens de linhas das 6 bases.
 
 Depois de confirmar a stack no HOST, derrube a da TRABALHO: `./scripts/start-stack.sh --down`.
 
-## 4. Fazer deploy daqui
+## 4. Fazer deploy daqui: build aqui, run lá
+
+As imagens são **construídas na máquina de trabalho** (rápida) e só **rodam no HOST** (lenta). O HOST
+nunca compila nada: recebe as imagens prontas.
 
 Crie `~/.finwise-deploy.env` na TRABALHO (fora do repo, sem segredos):
 
 ```env
 DEPLOY_HOST=<nome-do-host-na-tailnet>
-DEPLOY_USER=<usuario-windows-no-host>
-DEPLOY_DIR=/c/Users/<usuario>/projetos/financas
-# DEPLOY_BASH="C:/Program Files/Git/bin/bash.exe"   # se o bash não estiver no PATH do SSH
+DEPLOY_USER="<usuario-windows-no-host>"   # com aspas se tiver espaço
+DEPLOY_DIR=/c/Users/<usuario>/projetos/<pasta-do-repo-no-host>
+DEPLOY_BASH="C:/Program Files/Git/bin/bash.exe"   # obrigatório se o `bash` do PATH for o do WSL
 ```
 
-E use o ssh-agent ou `-i`/`~/.ssh/config` para a chave. A partir daí, um deploy é:
+A chave SSH padrão é `~/.ssh/finwise_deploy` (`DEPLOY_KEY` para trocar). Um deploy é:
 
 ```bash
-./scripts/deploy-remoto.sh            # atualiza a main, aplica migrations, reconstrói o que mudou e sobe
-./scripts/deploy-remoto.sh --no-pull  # não mexe no git: implanta o working tree que já está no HOST
-./scripts/deploy-remoto.sh --all      # força o rebuild de todas as imagens
+./scripts/deploy-remoto.sh              # build aqui + envia só o que mudou + implanta lá
+./scripts/deploy-remoto.sh --dry-run    # constrói e mostra o que seria enviado; não envia nem implanta
+./scripts/deploy-remoto.sh --force-send # envia todas as imagens, mesmo as iguais
+./scripts/deploy-remoto.sh --remote-build [--all]   # modo antigo: constrói no HOST (lento)
 ```
 
-O que o `deploy-local.sh` faz, em ordem: confere o Podman (tenta iniciar a máquina), faz
-`git fetch` + fast-forward da `main` (**recusa** se houver alteração local não commitada), sobe a
-infra, roda `prisma migrate deploy` por serviço (`db push` no admin-service), decide o que
-reconstruir e chama `start-stack.sh`. Ele só atualiza a branch indicada em `DEPLOY_BRANCH` (padrão `main`).
+Em ordem, o `deploy-remoto.sh`:
 
-### Rebuild só do que mudou
+1. **Confere o commit.** Recusa se houver alteração não commitada ou se o `HEAD` não for o
+   `origin/main`: o HOST só enxerga o que está no GitHub, então o que for construído precisa ser um
+   commit publicado.
+2. **Constrói** as imagens com `podman compose build` (com cache, então é barato quando nada mudou).
+3. **Compara o ID** de cada imagem com o do HOST. O ID é determinado pelo conteúdo e é preservado no
+   envio, então ID igual = imagem igual.
+4. **Envia só as diferentes** num único arquivo (`podman save --multi-image-archive | gzip | ssh |
+   podman load`; as camadas compartilhadas, como o Node base, vão uma vez só) e confere os IDs lá.
+5. **Implanta** com `deploy-local.sh --no-build` no HOST: `git pull` (fast-forward), `prisma migrate
+   deploy` por serviço (`db push` no admin-service), `start-stack.sh --no-build` e reload do gateway.
 
-Cada serviço builda a partir do próprio diretório (sem código compartilhado), então o deploy compara
-o último commit implantado (arquivo `.deploy-state` no HOST, ignorado pelo git) com o estado atual e
-reconstrói só os serviços cujo diretório mudou. Mudou `docs/` ou `scripts/`: nada é reconstruído.
-Mudou `docker/nginx/`: o gateway é recarregado, sem recriar o container.
+O `--no-build` **falha com erro claro** se faltar uma imagem, em vez de compilar em silêncio. O
+`deploy-local.sh` ainda aborta se o código do HOST não for o commit que originou as imagens
+(`DEPLOY_EXPECT_COMMIT`), para não subir imagens de uma versão com compose de outra.
 
-Reconstrói **tudo** quando: não há `.deploy-state` (primeiro deploy, banco recém-importado), o commit
-anterior não existe mais no repo, ou você usa `--all`. Reconstrói também qualquer serviço que não
-tenha container. O estado só avança quando o deploy termina inteiro, então um build que cai no meio
-é refeito no deploy seguinte. Se o working tree tiver alteração não commitada (`--no-pull`), o
-estado não é atualizado.
+Pontos de atenção:
 
-Quando usar `--all`: depois de mudar um `.env`, a imagem base ou uma dependência do sistema, e sempre
-que desconfiar de imagem velha. O `.env` é lido pelos containers na subida, mas não entra no cálculo
-de "o que mudou".
+- **O hub remoto é construído aqui**, com a URL da API do HOST (`https://<host>.<tailnet>.ts.net:8443`,
+  descoberta pelo Tailscale do HOST). O hub local do HOST (`localhost:8080`) usa a API local dele.
+- **As imagens usam sempre o nome completo** `docker.io/library/<servico>-<servico>:latest` (o que o
+  `compose build` cria e o compose do HOST procura). Aqui podem existir imagens antigas com prefixo
+  `localhost/`; pelo nome curto o envio poderia pegar a velha.
+- **`.env` não entra na imagem** (é lido na subida), então mudar um `.env` não exige envio: copie o
+  arquivo para o HOST e rode o deploy de novo (os containers são recriados com o ambiente novo).
+- **O build aqui atualiza as imagens locais** de mesmo nome. Os containers daqui não são reiniciados.
+- Se a conexão cair no meio do envio, rode de novo: só o que ainda não chegou é reenviado.
+
+O deploy antigo no HOST (`deploy-local.sh` sem `--no-build`) continua existindo, com rebuild seletivo
+por `.deploy-state` e a opção `--all`. É o que o `--remote-build` usa.
 
 ## Cuidados
 

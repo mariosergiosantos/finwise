@@ -182,6 +182,13 @@ fi
 
 # --- 5. implantar la ------------------------------------------------------------------------
 echo "== 5/5 Implantando em ${TARGET} (sem build) =="
+# O deploy-local.sh que roda la e o do PROPRIO clone do destino, e ele so se atualiza (git pull)
+# depois de interpretar os argumentos. Se o script la for mais velho que este (ex.: ainda sem
+# --no-build), ele recusaria os argumentos antes de se atualizar. Por isso o destino e levado ao
+# commit construido aqui ANTES de rodar o script, e o proprio deploy-local.sh recusa continuar se
+# ficar em outro commit (DEPLOY_EXPECT_COMMIT). Recusa alteracao local para nao perder trabalho.
+rsh "cd '${DEPLOY_DIR}' && [ -z \$(git status --porcelain --untracked-files=no | head -1) ] && git fetch -q origin '${DEPLOY_BRANCH}' && git checkout -q '${DEPLOY_BRANCH}' && git merge -q --ff-only 'origin/${DEPLOY_BRANCH}' && echo \"codigo no destino: \$(git rev-parse --short HEAD)\"" \
+  || { echo "erro: nao consegui atualizar o codigo em ${TARGET} (alteracao local ou historico divergente)" >&2; exit 1; }
 rsh "cd '${DEPLOY_DIR}' && DEPLOY_BRANCH='${DEPLOY_BRANCH}' DEPLOY_EXPECT_COMMIT='${COMMIT}' ./scripts/deploy-local.sh --no-build"
 echo
 echo "Concluido: ${COMMIT:0:7} em ${DEPLOY_HOST}"

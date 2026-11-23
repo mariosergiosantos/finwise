@@ -25,7 +25,8 @@ services:
       # gateway, :8080) chama este servico por navegador -- default alinhado
       # ao dos outros servicos, nao mais '*'.
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
-      AUTH_SERVICE_URL: http://host.docker.internal:3001
+      # Pelo nome do container na rede finwise_net, nao por host.docker.internal (ver auth-service).
+      AUTH_SERVICE_URL: http://auth-service:3001
       PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
       # Stack local: roda com NODE_ENV=production, mas a troca direta de plano (modo
       # demonstração, usada pelo hub e pelo E2E com E2E_SEM_PAGAMENTO=1) segue ligada aqui.
@@ -37,8 +38,6 @@ services:
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
       PAYMENT_SUCCESS_URL: ${PAYMENT_SUCCESS_URL:-http://localhost:8080/settings?checkout=success}
       PAYMENT_CANCEL_URL: ${PAYMENT_CANCEL_URL:-http://localhost:8080/settings?checkout=cancel}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     restart: unless-stopped
     networks:
       - finwise_net

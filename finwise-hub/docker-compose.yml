@@ -5,6 +5,7 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_URL: ${VITE_API_URL:-http://localhost:9000}
+    image: localhost/finwise/finwise-hub:latest
     container_name: finwise-hub
     ports:
       - '8080:8080'

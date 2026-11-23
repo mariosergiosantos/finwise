@@ -17,6 +17,7 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_URL: ${REMOTE_API_URL:?defina REMOTE_API_URL (o start-stack.sh faz isso)}
+    image: localhost/finwise/finwise-hub-remoto:latest
     container_name: finwise-hub-remoto
     ports:
       - '8082:8080'

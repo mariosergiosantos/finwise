@@ -3,6 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    image: localhost/finwise/billing-service:latest
     container_name: billing-service
     ports:
       - '3003:3003'

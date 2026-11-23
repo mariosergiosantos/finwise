@@ -5,6 +5,7 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_ADMIN_API_URL: ${VITE_ADMIN_API_URL:-http://localhost:4001}
+    image: localhost/finwise/admin-hub:latest
     container_name: admin-hub
     ports:
       - '8081:8080'

@@ -132,17 +132,29 @@ if [ -n "$PUBLIC_HOST" ]; then
   IMAGES+=("finwise-hub-remoto-finwise-hub-remoto")
 fi
 
-# Sempre pelo nome completo: aqui existem imagens antigas com o prefixo localhost/ e as do
-# `compose build` com docker.io/library/. Pelo nome curto, o save poderia pegar a velha.
+# Nome canonico que o destino usa (o compose de la procura docker.io/library/<nome>:latest).
 full() { echo "docker.io/library/$1:latest"; }
+
+# O prefixo com que o `compose build` grava a imagem aqui varia por imagem e por versao do Podman
+# (localhost/<nome> ou docker.io/library/<nome>). Escolhe a MAIS RECENTE das duas e a marca com o
+# nome canonico, para o envio nunca pegar uma versao velha que sobrou com o outro prefixo.
+canonicalize() {
+  local n="$1" best="" best_t=0 c t
+  for c in "localhost/$n:latest" "$(full "$n")"; do
+    t="$(podman image inspect "$c" --format '{{.Created.Unix}}' 2>/dev/null || true)"
+    if [ -n "$t" ] && [ "$t" -ge "$best_t" ]; then best="$c"; best_t="$t"; fi
+  done
+  [ -n "$best" ] || { echo "erro: nao achei a imagem $n aqui depois do build" >&2; return 1; }
+  [ "$best" = "$(full "$n")" ] || podman tag "$best" "$(full "$n")"
+}
 
 # --- 3. comparar IDs ------------------------------------------------------------------------
 echo "== 3/5 Comparando com o destino =="
 REMOTE_IDS="$(rsh 'for n in '"${IMAGES[*]}"'; do echo $n $(podman image inspect docker.io/library/$n:latest --format {{.Id}} 2>/dev/null); done' | clean)"
 SEND=()
 for n in "${IMAGES[@]}"; do
-  local_id="$(podman image inspect "$(full "$n")" --format '{{.Id}}' 2>/dev/null || true)"
-  [ -n "$local_id" ] || { echo "erro: a imagem $(full "$n") nao existe aqui depois do build" >&2; exit 1; }
+  canonicalize "$n" || exit 1
+  local_id="$(podman image inspect "$(full "$n")" --format '{{.Id}}')"
   remote_id="$(awk -v n="$n" '$1==n {print $2}' <<<"$REMOTE_IDS")"
   if [ -n "$FORCE_SEND" ] || [ "$local_id" != "$remote_id" ]; then
     printf '  enviar   %-44s %s\n' "$n" "${local_id:0:12}"

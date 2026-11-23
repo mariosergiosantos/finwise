@@ -62,7 +62,7 @@ if [ -n "$EXTRA" ] && [ -z "$REMOTE_BUILD" ]; then
 fi
 
 # Servicos com imagem propria. Cada compose esta em <servico>/ e o compose-project e o nome da
-# pasta, entao a imagem se chama <servico>-<servico> (ex.: auth-service-auth-service).
+# pasta e cada compose fixa a imagem em localhost/finwise/<servico>:latest (ex.: localhost/finwise/auth-service).
 SERVICES=(auth-service billing-service notification-service ai-service core-finance-service admin-service finwise-hub admin-hub)
 
 # O shell padrao do OpenSSH no Windows e o cmd.exe: nao entende `VAR=valor comando` nem aspas
@@ -124,33 +124,24 @@ IMAGES=()
 for svc in "${SERVICES[@]}"; do
   echo "-- $svc"
   podman compose -f "$svc/docker-compose.yml" build 2>&1 | tail -3
-  IMAGES+=("${svc}-${svc}")
+  IMAGES+=("${svc}")
 done
 if [ -n "$PUBLIC_HOST" ]; then
   echo "-- finwise-hub-remoto"
   podman compose -f finwise-hub/docker-compose.remote.yml build 2>&1 | tail -3
-  IMAGES+=("finwise-hub-remoto-finwise-hub-remoto")
+  IMAGES+=("finwise-hub-remoto")
 fi
 
-# Nome canonico que o destino usa (o compose de la procura docker.io/library/<nome>:latest).
-full() { echo "docker.io/library/$1:latest"; }
-
-# O prefixo com que o `compose build` grava a imagem aqui varia por imagem e por versao do Podman
-# (localhost/<nome> ou docker.io/library/<nome>). Escolhe a MAIS RECENTE das duas e a marca com o
-# nome canonico, para o envio nunca pegar uma versao velha que sobrou com o outro prefixo.
+# Nome da imagem, o mesmo que cada compose fixa em `image:` (aqui e no destino). Como o nome e
+# explicito, o `compose build` grava sempre com ele, sem variar o prefixo (docker.io/library ou localhost).
+full() { echo "localhost/finwise/$1:latest"; }
 canonicalize() {
-  local n="$1" best="" best_t=0 c t
-  for c in "localhost/$n:latest" "$(full "$n")"; do
-    t="$(podman image inspect "$c" --format '{{.Created.Unix}}' 2>/dev/null || true)"
-    if [ -n "$t" ] && [ "$t" -ge "$best_t" ]; then best="$c"; best_t="$t"; fi
-  done
-  [ -n "$best" ] || { echo "erro: nao achei a imagem $n aqui depois do build" >&2; return 1; }
-  [ "$best" = "$(full "$n")" ] || podman tag "$best" "$(full "$n")"
+  podman image inspect "$(full "$1")" >/dev/null 2>&1 || { echo "erro: nao achei a imagem $(full "$1") aqui depois do build" >&2; return 1; }
 }
 
 # --- 3. comparar IDs ------------------------------------------------------------------------
 echo "== 3/5 Comparando com o destino =="
-REMOTE_IDS="$(rsh 'for n in '"${IMAGES[*]}"'; do echo $n $(podman image inspect docker.io/library/$n:latest --format {{.Id}} 2>/dev/null); done' | clean)"
+REMOTE_IDS="$(rsh 'for n in '"${IMAGES[*]}"'; do echo $n $(podman image inspect localhost/finwise/$n:latest --format {{.Id}} 2>/dev/null); done' | clean)"
 SEND=()
 for n in "${IMAGES[@]}"; do
   canonicalize "$n" || exit 1
@@ -178,7 +169,7 @@ if [ "${#SEND[@]}" -gt 0 ]; then
     | ssh "${SSH_OPTS[@]}" "${DEPLOY_USER}@${DEPLOY_HOST}" "\"${DEPLOY_BASH}\" -lc \"gzip -d | podman load\"" 2>&1 \
     | clean | grep -a -E 'Loaded|rror' || true
   # Confere que chegou igual (o ID e preservado no envio).
-  REMOTE_IDS="$(rsh 'for n in '"${IMAGES[*]}"'; do echo $n $(podman image inspect docker.io/library/$n:latest --format {{.Id}} 2>/dev/null); done' | clean)"
+  REMOTE_IDS="$(rsh 'for n in '"${IMAGES[*]}"'; do echo $n $(podman image inspect localhost/finwise/$n:latest --format {{.Id}} 2>/dev/null); done' | clean)"
   for n in "${IMAGES[@]}"; do
     local_id="$(podman image inspect "$(full "$n")" --format '{{.Id}}')"
     remote_id="$(awk -v n="$n" '$1==n {print $2}' <<<"$REMOTE_IDS")"

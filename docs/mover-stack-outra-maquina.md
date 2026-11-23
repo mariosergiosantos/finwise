@@ -129,9 +129,15 @@ Pontos de atenção:
 
 - **O hub remoto é construído aqui**, com a URL da API do HOST (`https://<host>.<tailnet>.ts.net:8443`,
   descoberta pelo Tailscale do HOST). O hub local do HOST (`localhost:8080`) usa a API local dele.
-- **As imagens usam sempre o nome completo** `docker.io/library/<servico>-<servico>:latest` (o que o
-  `compose build` cria e o compose do HOST procura). Aqui podem existir imagens antigas com prefixo
-  `localhost/`; pelo nome curto o envio poderia pegar a velha.
+- **As imagens têm nome fixo** `localhost/finwise/<servico>:latest`, definido em `image:` no compose
+  de cada serviço (antes o compose gerava `docker.io/library/<servico>-<servico>`, com o nome duplicado).
+  É o mesmo nome aqui e no HOST, qualquer que seja a versão do Podman (que grava `localhost/` ou
+  `docker.io/library/` conforme a versão). Imagens antigas com o nome duplicado ficam órfãs: remova
+  só elas, pelo nome (`podman rmi <servico>-<servico>`). Evite `podman image prune -a`, que apaga
+  também as imagens base e o cache de camadas e deixa o próximo build lento.
+- **Depois de adotar esses nomes, o primeiro `start-stack.sh` sem `--build` precisa que as imagens
+  existam** com o nome novo (um `--build` ou `podman tag <id-antigo> localhost/finwise/<servico>:latest`),
+  senão o compose tenta baixá-las de um registro e falha.
 - **`.env` não entra na imagem** (é lido na subida), então mudar um `.env` não exige envio: copie o
   arquivo para o HOST e rode o deploy de novo (os containers são recriados com o ambiente novo).
 - **O build aqui atualiza as imagens locais** de mesmo nome. Os containers daqui não são reiniciados.

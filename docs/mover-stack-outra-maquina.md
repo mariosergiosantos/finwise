@@ -44,7 +44,11 @@ Chave de acesso. Na TRABALHO: `ssh-keygen -t ed25519 -f ~/.ssh/finwise_deploy` e
 
 - usuário comum: acrescente a linha em `C:\Users\<usuario>\.ssh\authorized_keys` do HOST;
 - usuário administrador: use `C:\ProgramData\ssh\administrators_authorized_keys` e ajuste a permissão
-  (`icacls ... /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F"`).
+  (`icacls C:\ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant "*S-1-5-32-544:F" /grant "*S-1-5-18:F"`).
+  Use os SIDs, não os nomes: num Windows em português o grupo é "Administradores" e
+  `"Administrators:F"` falha, deixando o arquivo sem permissão e o `sshd` recusando a chave.
+  Para saber se o usuário é administrador em qualquer idioma:
+  `net localgroup (Get-LocalGroup -SID S-1-5-32-544).Name`. Grave a chave com `-Encoding ascii`.
 
 Teste: `ssh -i ~/.ssh/finwise_deploy <usuario>@<host> echo ok`.
 

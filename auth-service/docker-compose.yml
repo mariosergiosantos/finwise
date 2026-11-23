@@ -14,10 +14,13 @@ services:
       RATE_LIMIT_DISABLED: ${RATE_LIMIT_DISABLED:-false}
       PORT: 3001
       DATABASE_URL: postgresql://postgres:postgres@financas-postgres:5432/auth_db
-      BILLING_SERVICE_URL: http://host.docker.internal:3003
-      CORE_FINANCE_SERVICE_URL: http://host.docker.internal:3002
-      AI_SERVICE_URL: http://host.docker.internal:3004
-      NOTIFICATION_SERVICE_URL: http://host.docker.internal:3006
+      # Chamadas entre servicos pelo nome do container na rede finwise_net (o mesmo que o gateway
+      # e o admin-service usam). `host.docker.internal` aponta para lugares diferentes conforme
+      # a versao do Podman (rede dos containers no 5.x, o Windows no 6.x) e da timeout no 6.x.
+      BILLING_SERVICE_URL: http://billing-service:3003
+      CORE_FINANCE_SERVICE_URL: http://core-finance-service:3002
+      AI_SERVICE_URL: http://ai-service:3004
+      NOTIFICATION_SERVICE_URL: http://notification-service:3006
       JWT_SECRET: ${JWT_SECRET}
       # Achado I5 (pentest 2026-09-26): chave Ed25519 propria deste servico + mapa de
       # chaves publicas dos emissores confiados. Gere com
@@ -27,8 +30,6 @@ services:
       REDIS_URL: redis://financas-redis:6379
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
       EXPORT_DIR: ${EXPORT_DIR:-}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     restart: unless-stopped
     networks:
       - finwise_net

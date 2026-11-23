@@ -22,9 +22,10 @@ services:
       INTERNAL_JWT_PUBLIC_KEYS: ${INTERNAL_JWT_PUBLIC_KEYS}
       REDIS_URL: redis://financas-redis:6379
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
-      BILLING_SERVICE_URL: http://host.docker.internal:3003
-      AUTH_SERVICE_URL: http://host.docker.internal:3001
-      IA_SERVICE_URL: http://host.docker.internal:3004
+      # Pelo nome do container na rede finwise_net, nao por host.docker.internal (ver auth-service).
+      BILLING_SERVICE_URL: http://billing-service:3003
+      AUTH_SERVICE_URL: http://auth-service:3001
+      IA_SERVICE_URL: http://ai-service:3004
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       # Open Finance (Pluggy): desligado por padrao, como no compose de producao.
       OPEN_FINANCE_ENABLED: ${OPEN_FINANCE_ENABLED:-true}
@@ -34,8 +35,6 @@ services:
       PLUGGY_WEBHOOK_SECRET: ${PLUGGY_WEBHOOK_SECRET:-}
       PLUGGY_WEBHOOK_SECRET_PREVIOUS: ${PLUGGY_WEBHOOK_SECRET_PREVIOUS:-}
       OPEN_FINANCE_EXTRA_CONNECTOR_IDS: ${OPEN_FINANCE_EXTRA_CONNECTOR_IDS:-200}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     restart: unless-stopped
     networks:
       - finwise_net

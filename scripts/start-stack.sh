@@ -9,6 +9,7 @@
 #   ./scripts/start-stack.sh           # sobe tudo em background (sem rebuild)
 #   ./scripts/start-stack.sh --build   # forca rebuild das imagens ao subir
 #   ./scripts/start-stack.sh --build-only=auth-service,finwise-hub   # rebuild so desses
+#   ./scripts/start-stack.sh --no-build   # nunca constroi; falha se faltar imagem (deploy "build aqui, run la")
 #   ./scripts/start-stack.sh --down    # derruba tudo na ordem inversa
 
 set -euo pipefail
@@ -34,10 +35,15 @@ SERVICES=(
 
 BUILD=""
 BUILD_ONLY=""
+NO_BUILD=""
 DOWN=""
 for arg in "$@"; do
   case "$arg" in
     --build) BUILD="--build" ;;
+    # Nunca constroi: sobe so com as imagens que ja existem e FALHA se faltar alguma. E o modo
+    # do deploy "build aqui, run la" (scripts/deploy-remoto.sh), em que as imagens vem prontas
+    # de outra maquina e a de destino, mais lenta, nao deve compilar nada em silencio.
+    --no-build) NO_BUILD="--no-build" ;;
     # Reconstrói só os serviços da lista (ex.: --build-only=auth-service,finwise-hub); os demais
     # sobem com a imagem que já existe. Usado pelo deploy-local.sh. Lista vazia = não reconstrói nenhum.
     --build-only=*) BUILD_ONLY=",${arg#*=}," ;;
@@ -48,8 +54,13 @@ done
 
 # Flag de build de um servico: tudo com --build; ou so os listados em --build-only.
 build_flag_for() {
+  if [ -n "$NO_BUILD" ]; then printf -- '--no-build'; return; fi
   if [ -n "$BUILD" ] || [[ "$BUILD_ONLY" == *",$1,"* ]]; then printf -- '--build'; fi
 }
+
+if [ -n "$NO_BUILD" ] && { [ -n "$BUILD" ] || [ -n "$BUILD_ONLY" ]; }; then
+  echo "erro: --no-build nao combina com --build nem --build-only" >&2; exit 1
+fi
 
 # Le uma variavel do .env de um servico sem usar `source` (o bash removeria as aspas do JSON
 # das chaves Ed25519). Aceita o valor cru ou entre aspas simples/duplas.

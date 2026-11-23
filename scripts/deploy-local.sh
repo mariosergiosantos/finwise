@@ -10,6 +10,12 @@
 #   DEPLOY_BRANCH=feat/x ./scripts/deploy-local.sh
 #   ./scripts/deploy-local.sh --no-pull       # nao mexe no git (deploy do working tree atual)
 #   ./scripts/deploy-local.sh --all           # reconstrói TODAS as imagens (ignora o que mudou)
+#   ./scripts/deploy-local.sh --no-build      # NAO constroi: usa as imagens ja carregadas (ver abaixo)
+#
+# Modo --no-build ("build aqui, run la"): as imagens foram construidas em outra maquina e enviadas
+# por scripts/deploy-remoto.sh. Aqui so atualiza o codigo, aplica as migrations e sobe com
+# `start-stack.sh --no-build`, que falha se faltar alguma imagem. DEPLOY_EXPECT_COMMIT (opcional)
+# aborta se o codigo daqui nao for o commit que originou as imagens.
 #
 # Rebuild seletivo: so reconstroi os servicos cujo diretorio mudou desde o ultimo deploy bem
 # sucedido (guardado em .deploy-state, ignorado pelo git). Reconstroi tudo quando nao ha estado
@@ -29,10 +35,12 @@ cd "$ROOT"
 BRANCH="${DEPLOY_BRANCH:-main}"
 PULL=1
 FORCE_ALL=""
+NO_BUILD=""
 for arg in "$@"; do
   case "$arg" in
     --no-pull) PULL="" ;;
     --all) FORCE_ALL=1 ;;
+    --no-build) NO_BUILD=1 ;;
     *) echo "Argumento desconhecido: $arg" >&2; exit 1 ;;
   esac
 done
@@ -106,6 +114,17 @@ if [ -n "$PULL" ]; then
 fi
 echo "Commit em deploy: $(git rev-parse --short HEAD) - $(git log -1 --format=%s)"
 
+if [ -n "$NO_BUILD" ] && [ -n "$FORCE_ALL" ]; then
+  echo "erro: --no-build nao combina com --all (nao ha o que reconstruir aqui)" >&2; exit 1
+fi
+# As imagens foram construidas a partir de um commit; o compose e as migrations daqui precisam ser
+# desse mesmo commit, senao a stack sobe com codigo de uma versao e configuracao de outra.
+if [ -n "${DEPLOY_EXPECT_COMMIT:-}" ] && [ "$(git rev-parse HEAD)" != "$DEPLOY_EXPECT_COMMIT" ]; then
+  echo "erro: o codigo daqui esta em $(git rev-parse --short HEAD), mas as imagens foram construidas de ${DEPLOY_EXPECT_COMMIT:0:7}." >&2
+  echo "      Publique o commit (git push) e rode o deploy de novo." >&2
+  exit 1
+fi
+
 echo "== Subindo a infra (Postgres e Redis) =="
 podman compose -f docker/docker-compose.yml up -d
 printf '  aguardando o Postgres'
@@ -136,9 +155,16 @@ for svc in "${DB_SERVICES[@]}"; do
   )
 done
 
-echo "== Planejando o rebuild =="
-plan_build
-echo "  reconstruir: $REBUILD_LIST"
+if [ -n "$NO_BUILD" ]; then
+  # Imagens vindas prontas: nada a planejar. O reload do gateway e barato e idempotente, entao
+  # roda sempre (nao ha como saber aqui se docker/nginx mudou entre os dois deploys).
+  BUILD_FLAG="--no-build"; RELOAD_GATEWAY=1
+  echo "== Sem build neste deploy (imagens ja carregadas) =="
+else
+  echo "== Planejando o rebuild =="
+  plan_build
+  echo "  reconstruir: $REBUILD_LIST"
+fi
 
 echo "== Subindo a stack =="
 ./scripts/start-stack.sh "$BUILD_FLAG"

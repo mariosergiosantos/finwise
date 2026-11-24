@@ -56,6 +56,13 @@ Para hospedar a stack em **outra maquina** e fazer deploy de longe (SSH pela tai
 veja `docs/mover-stack-outra-maquina.md` (`scripts/deploy-local.sh`, `deploy-remoto.sh`,
 `db-export.sh`, `db-import.sh`).
 
+Para limpar o banco **local** e deixar só um usuario (os de teste e os dados deles saem; admins,
+planos e categorias de sistema ficam), use `scripts/db-keep-only-user.sh`. Ele roda em dry-run por
+padrao (mostra quantas linhas saem por tabela, sem gravar). Para apagar de verdade:
+`FORCE=1 ./scripts/db-keep-only-user.sh --apply`, que antes faz o backup com `db-export.sh` (volta
+com `db-import.sh`). `KEEP_EMAIL` troca o usuario mantido. Nao cancela assinatura em gateway de
+pagamento: e so para o banco local.
+
 ## Variaveis de ambiente dos composes
 
 Os `docker-compose.yml` de cada servico declaram `environment:` com interpolacao (`${VAR}`) e nao

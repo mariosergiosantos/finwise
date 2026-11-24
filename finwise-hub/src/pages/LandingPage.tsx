@@ -11,6 +11,7 @@ import { PricingSection } from "@/components/landing/PricingSection";
 import { FAQSection } from "@/components/landing/FAQSection";
 import { CTASection } from "@/components/landing/CTASection";
 import { LandingFooter } from "@/components/landing/LandingFooter";
+import { LaunchCouponDialog } from "@/components/landing/LaunchCouponDialog";
 
 export default function LandingPage() {
   const { hash } = useLocation();
@@ -34,6 +35,7 @@ export default function LandingPage() {
         <CTASection />
       </main>
       <LandingFooter />
+      <LaunchCouponDialog />
     </div>
   );
 }

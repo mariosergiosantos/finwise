@@ -219,6 +219,13 @@ export function useExportTransactions() {
   });
 }
 
+export interface CategoryBreakdownItem {
+  name: string;
+  total: number;
+  income?: number;
+  expense?: number;
+}
+
 export function useTransactionsSummary(
   month: string,
   year: string,
@@ -253,7 +260,7 @@ export function useTransactionsSummary(
         totalExpenses: number,
         totalIncome: number,
         balance: number,
-        categoryBreakdown: { name: string, total: number }[],
+        categoryBreakdown: CategoryBreakdownItem[],
         /** Sugestões da IA ainda não confirmadas (só as suas). */
         needsReviewCount?: number,
         /** Só na visão por fatura: despesas menos créditos, o valor da fatura do cartão. */

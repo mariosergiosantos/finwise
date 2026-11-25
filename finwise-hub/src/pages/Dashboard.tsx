@@ -3,6 +3,7 @@ import { AppLayout } from "@/components/AppLayout";
 import { OnboardingChecklist } from "@/components/onboarding/OnboardingChecklist";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
+import { LegendDot } from "@/components/data/LegendDot";
 import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -110,15 +111,6 @@ function InsightItem({ insight }: { insight: Insight }) {
         </div>
       )}
     </li>
-  );
-}
-
-function LegendDot({ color, label }: { color: string; label: string }) {
-  return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-      <span aria-hidden className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
-      {label}
-    </span>
   );
 }
 

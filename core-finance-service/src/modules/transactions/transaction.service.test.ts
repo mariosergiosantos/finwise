@@ -408,18 +408,22 @@ describe('TransactionService.stats', () => {
 });
 
 describe('TransactionService.summary', () => {
-  it('soma por tipo e gera categoryBreakdown ordenado, com fallback Outros', async () => {
+  it('soma por tipo e gera categoryBreakdown com receitas e despesas ordenado, com fallback Outros', async () => {
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
       { amount: '100', type: 'expense', category: { name: 'Alimentação' } },
       { amount: '40', type: 'expense', category: null },
       { amount: '500', type: 'income', category: null },
+      { amount: '1200', type: 'income', category: { name: 'Receitas' } },
     ]);
     const result = await service.summary('user-1', { year: 2026, month: 5 } as any);
     expect(result.totalExpenses).toBe(140);
-    expect(result.totalIncome).toBe(500);
-    expect(result.balance).toBe(360);
-    expect(result.categoryBreakdown[0]).toEqual({ name: 'Alimentação', total: 100 });
-    expect(result.categoryBreakdown[1]).toEqual({ name: 'Outros', total: 40 });
+    expect(result.totalIncome).toBe(1700);
+    expect(result.balance).toBe(1560);
+    expect(result.categoryBreakdown).toEqual([
+      { name: 'Receitas', total: 1200, income: 1200, expense: 0 },
+      { name: 'Outros', total: 540, income: 500, expense: 40 },
+      { name: 'Alimentação', total: 100, income: 0, expense: 100 },
+    ]);
   });
 
   it('na visão por fatura devolve o total da fatura: despesas menos créditos e estornos', async () => {

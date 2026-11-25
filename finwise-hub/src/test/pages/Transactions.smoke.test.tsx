@@ -1423,4 +1423,23 @@ describe("Transactions page — cores dos valores", () => {
     expect(screen.getByText(/^−/).className).toContain("text-negative");
     expect(screen.getByText(/^\+/).className).toContain("text-positive");
   });
+
+  it("gráfico por categoria exibe legenda de Entradas e Saídas e inclui receitas no fallback sem summary", () => {
+    vi.mocked(useTransactionsSummary).mockReturnValue(q(undefined));
+    vi.mocked(useTransactions).mockReturnValue(
+      q({
+        data: [
+          { id: "e1", description: "Mercado", amount: 150, type: "expense", category: "Alimentação", transactionDate: "2026-11-10", status: "confirmed" },
+          { id: "i1", description: "Salário", amount: 5000, type: "income", category: "Receitas", transactionDate: "2026-11-11", status: "confirmed" },
+        ],
+        meta: { page: 1, limit: 20, total: 2 },
+      }),
+    );
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(screen.getByText("Receitas e gastos por categoria")).toBeInTheDocument();
+    expect(screen.getByText("Entradas")).toBeInTheDocument();
+    expect(screen.getByText("Saídas")).toBeInTheDocument();
+    expect(screen.queryByText("Sem movimentações no período")).toBeNull();
+  });
 });

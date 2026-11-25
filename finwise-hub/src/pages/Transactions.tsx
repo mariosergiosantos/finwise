@@ -1,7 +1,7 @@
 import { AppLayout } from "@/components/AppLayout";
 import { OwnerBadge } from "@/components/OwnerBadge";
 import { useDataScope } from "@/hooks/useDataScope";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
 import { QueryErrorState } from "@/components/data/QueryErrorState";
@@ -28,8 +28,6 @@ import { ArrowLeftRight, Download, Plus, Repeat, Search, Sparkles, X } from "luc
 import { toast as sonnerToast } from "sonner";
 import { formatDate, parseCurrencyInput } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-import { chartTheme } from "@/lib/chart-theme";
 import { useState, useMemo, useEffect } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -59,6 +57,7 @@ import { TransactionRowActions } from "@/components/transactions/TransactionRowA
 import { TransactionsLimitHint } from "@/components/settings/PlanUsageMeter";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
 import { TransactionBatchBar } from "@/components/transactions/TransactionBatchBar";
+import { CategoryBreakdownChart } from "@/components/transactions/CategoryBreakdownChart";
 import { statusBadgeLabel, statusBadgeTitle, type DisplayTransaction } from "@/components/transactions/display-transaction";
 import { accountOptionLabel, connectedAccountRefusal, isConnectedAccount, manualEntryAccountLabel, useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
@@ -421,18 +420,26 @@ export default function Transactions() {
     const totalExpenses = expenses.reduce((acc, tx) => acc + tx.amount, 0);
     const totalIncome = income.reduce((acc, tx) => acc + tx.amount, 0);
 
-    const categoryBreakdown = expenses.reduce((acc, tx) => {
-      acc[tx.category] = (acc[tx.category] || 0) + tx.amount;
+    const categoryMap = filtered.reduce((acc, tx) => {
+      const current = acc[tx.category] ?? { income: 0, expense: 0 };
+      if (tx.type === 'income') current.income += tx.amount;
+      else current.expense += tx.amount;
+      acc[tx.category] = current;
       return acc;
-    }, {} as Record<string, number>);
+    }, {} as Record<string, { income: number; expense: number }>);
 
     return {
       totalExpenses,
       totalIncome,
       balance: totalIncome - totalExpenses,
-      categoryBreakdown: Object.entries(categoryBreakdown)
-        .map(([name, total]) => ({ name, total }))
-        .sort((a, b) => b.total - a.total)
+      categoryBreakdown: Object.entries(categoryMap)
+        .map(([name, { income: inc, expense: exp }]) => ({
+          name,
+          total: inc + exp,
+          income: inc,
+          expense: exp,
+        }))
+        .sort((a, b) => b.total - a.total),
     };
   }, [filtered, summaryResponse]);
 
@@ -695,55 +702,7 @@ export default function Transactions() {
           </p>
         )}
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">Gastos por categoria</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-[180px] w-full" />
-            ) : summary.categoryBreakdown.length === 0 ? (
-              <EmptyState title="Sem gastos no período" className="py-6" />
-            ) : (
-              <ResponsiveContainer width="100%" height={Math.max(180, summary.categoryBreakdown.length * 38)}>
-                <BarChart
-                  layout="vertical"
-                  data={summary.categoryBreakdown}
-                  margin={{ top: 0, right: 16, left: 8, bottom: 0 }}
-                >
-                  <CartesianGrid horizontal={false} stroke={chartTheme.grid} />
-                  <XAxis
-                    type="number"
-                    tickFormatter={v => formatCurrency(v)}
-                    tick={chartTheme.tick}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    width={110}
-                    tick={{ ...chartTheme.tick, fill: 'hsl(var(--foreground))' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    cursor={{ fill: chartTheme.cursor }}
-                    formatter={(value: number) => [formatCurrency(value), 'Total']}
-                    contentStyle={{
-                      background: 'hsl(var(--popover))',
-                      border: '1px solid hsl(var(--border))',
-                      borderRadius: '6px',
-                      fontSize: '12px',
-                    }}
-                  />
-                  {/* Categorias são nominais: todas as barras na mesma cor (a da série "Saídas"). */}
-                  <Bar dataKey="total" fill={chartTheme.series[1]} radius={[0, 4, 4, 0]} maxBarSize={22} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </CardContent>
-        </Card>
+        <CategoryBreakdownChart items={summary.categoryBreakdown} loading={loading} />
 
         <TransactionBatchBar ids={selectedIds} onClear={() => setSelectedIds([])} />
 

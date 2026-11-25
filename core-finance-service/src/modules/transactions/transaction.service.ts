@@ -412,16 +412,26 @@ export class TransactionService {
     const totalIncome = data.filter((transaction) => transaction.type === 'income').reduce((sum, transaction) => sum + Number(transaction.amount), 0);
     const balance = totalIncome - totalExpenses;
 
-    const categoryMap = data
-      .filter((transaction) => transaction.type === 'expense')
-      .reduce((accumulator, transaction) => {
-        const category = transaction.category?.name ?? 'Outros';
-        accumulator[category] = (accumulator[category] || 0) + Number(transaction.amount);
-        return accumulator;
-      }, {} as Record<string, number>);
+    const categoryMap = data.reduce((accumulator, transaction) => {
+      const category = transaction.category?.name ?? 'Outros';
+      const current = accumulator[category] ?? { income: 0, expense: 0 };
+      const amount = Number(transaction.amount);
+      if (transaction.type === 'income') {
+        current.income += amount;
+      } else {
+        current.expense += amount;
+      }
+      accumulator[category] = current;
+      return accumulator;
+    }, {} as Record<string, { income: number; expense: number }>);
 
     const categoryBreakdown = Object.entries(categoryMap)
-      .map(([name, total]) => ({ name, total }))
+      .map(([name, { income, expense }]) => ({
+        name,
+        total: income + expense,
+        income,
+        expense,
+      }))
       .sort((a, b) => b.total - a.total);
 
     // Na visao por fatura, despesas menos creditos/estornos e o total da fatura (o pagamento fica fora dos totais).

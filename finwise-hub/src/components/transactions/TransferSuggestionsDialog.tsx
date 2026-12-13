@@ -117,7 +117,7 @@ export function TransferSuggestionsDialog({ open, onClose }: TransferSuggestions
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="flex max-h-[90vh] w-[calc(100%-2rem)] flex-col gap-0 p-0 sm:max-w-lg">
+      <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 p-0 sm:max-w-lg">
         <DialogHeader className="px-6 pb-4 pr-12 pt-6">
           <DialogTitle className="font-heading">Possíveis transferências</DialogTitle>
           <DialogDescription>

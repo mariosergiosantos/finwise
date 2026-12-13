@@ -756,7 +756,7 @@ export default function ImportInbox() {
                     </div>
 
                     {/* Category selectors */}
-                    <div className="flex gap-2 min-w-[330px]">
+                    <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:min-w-[330px]">
                       {/* Main Category */}
                       <Select
                         value={reviewCategories[tx.id] || tx.category}
@@ -766,7 +766,7 @@ export default function ImportInbox() {
                           setReviewSubCategories(prev => ({ ...prev, [tx.id]: "" }));
                         }}
                       >
-                        <SelectTrigger className="w-[160px] h-8 text-xs">
+                        <SelectTrigger className="w-full h-8 text-xs sm:w-[160px]">
                           <SelectValue placeholder="Categoria" />
                         </SelectTrigger>
                         <SelectContent>
@@ -781,7 +781,7 @@ export default function ImportInbox() {
                         value={reviewSubCategories[tx.id] || ((reviewCategories[tx.id] || tx.category) !== tx.category ? "" : tx.subCategory) || ""}
                         onValueChange={v => setReviewSubCategories(prev => ({ ...prev, [tx.id]: v }))}
                       >
-                        <SelectTrigger className="w-[160px] h-8 text-xs">
+                        <SelectTrigger className="w-full h-8 text-xs sm:w-[160px]">
                           <SelectValue placeholder="Subcategoria" />
                         </SelectTrigger>
                         <SelectContent>

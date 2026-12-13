@@ -2,8 +2,45 @@ import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { FormDialog } from "@/components/ui/form-dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 describe("FormDialog", () => {
+  it("mantém DialogContent dentro da viewport móvel", () => {
+    render(<Dialog open><DialogContent><DialogTitle>Título</DialogTitle></DialogContent></Dialog>);
+    expect(screen.getByRole("dialog")).toHaveClass(
+      "w-[calc(100%-2rem)]",
+      "max-h-[90dvh]",
+      "overflow-y-auto",
+      "rounded-lg",
+      "[&>*]:min-w-0",
+    );
+  });
+
+  it("mantém AlertDialogContent dentro da viewport móvel", () => {
+    render(
+      <AlertDialog open>
+        <AlertDialogContent>
+          <AlertDialogTitle>Título</AlertDialogTitle>
+          <AlertDialogDescription>Descrição</AlertDialogDescription>
+        </AlertDialogContent>
+      </AlertDialog>,
+    );
+    expect(screen.getByRole("alertdialog")).toHaveClass(
+      "w-[calc(100%-2rem)]",
+      "max-h-[90dvh]",
+      "overflow-y-auto",
+      "rounded-lg",
+      "[&>*]:min-w-0",
+    );
+  });
+
+  it("mantém o formulário com largura mínima controlada e altura dinâmica", () => {
+    render(<FormDialog open onOpenChange={vi.fn()} title="T" onSubmit={vi.fn()} submitLabel="Salvar"><span /></FormDialog>);
+    expect(screen.getByRole("dialog")).toHaveClass("w-[calc(100%-2rem)]", "max-h-[90dvh]", "overflow-y-auto");
+    expect(screen.getByRole("dialog").querySelector("form")).toHaveClass("min-w-0");
+  });
+
   it("renderiza título, descrição e envia pelo botão de confirmar", () => {
     const onSubmit = vi.fn();
     render(

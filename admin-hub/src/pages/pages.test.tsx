@@ -418,9 +418,28 @@ describe("admin layout", () => {
     expect(screen.getByText("Administradores")).toBeInTheDocument();
     // Sinal de ambiente: o admin precisa ser reconhecível à primeira vista.
     expect(screen.getByTestId("environment-bar")).toHaveClass("bg-environment");
-    const buttons = screen.getAllByRole("button");
-    await user.click(buttons[buttons.length - 1]);
+    await user.click(screen.getByRole("button", { name: "Sair" }));
     expect(logout).toHaveBeenCalled();
+  });
+
+  it("opens the mobile navigation drawer and closes it after choosing a route", async () => {
+    mockedUseAdminAuth.mockReturnValue({
+      admin: superAdmin,
+      loading: false,
+      login: vi.fn(),
+      logout: vi.fn().mockResolvedValue(undefined),
+      refetch: vi.fn(),
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<AdminShell><span>mobile content</span></AdminShell>);
+
+    expect(screen.getByRole("complementary")).toHaveClass("hidden", "md:flex");
+    await user.click(screen.getByRole("button", { name: "Abrir navegação" }));
+    const drawer = screen.getByRole("dialog", { name: "Menu administrativo" });
+    expect(within(drawer).getByRole("link", { name: "Auditoria" })).toBeInTheDocument();
+
+    await user.click(within(drawer).getByRole("link", { name: "Auditoria" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu administrativo" })).not.toBeInTheDocument());
   });
 });
 
@@ -990,7 +1009,20 @@ describe("admin pages", () => {
     expect(useAuditLog).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, limit: 50 }));
 
     await user.click(screen.getByText("plan.created"));
-    expect(screen.getByRole("dialog")).toHaveTextContent('"name": "Free"');
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent('"name": "Free"');
+    expect(dialog).toHaveClass("w-[calc(100%-2rem)]", "max-h-[90dvh]", "overflow-y-auto", "[&>*]:min-w-0");
+  });
+
+  it("wraps audit filters and pagination controls on narrow screens", () => {
+    renderWithProviders(<AuditLogPage />);
+
+    const filters = screen.getByRole("button", { name: "Filtrar" }).parentElement;
+    expect(filters).toHaveClass("flex-wrap", "gap-2");
+
+    const total = screen.getByText("Total: 1 registros");
+    expect(total.parentElement).toHaveClass("flex-wrap", "gap-2");
+    expect(total.parentElement?.querySelector("div")).toHaveClass("flex-wrap", "gap-2");
   });
 
   it("renders audit loading state and paginates forward", async () => {

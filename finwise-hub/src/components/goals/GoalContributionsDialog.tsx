@@ -58,7 +58,7 @@ export function GoalContributionsDialog({ goal, readOnly, onClose }: GoalContrib
   return (
     <>
       <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-heading">Aportes da meta</DialogTitle>
             <DialogDescription>{goal.name}</DialogDescription>

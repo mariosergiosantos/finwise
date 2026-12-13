@@ -64,8 +64,8 @@ export function FormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn("flex max-h-[90vh] w-[calc(100%-2rem)] flex-col gap-0 p-0", SIZE_CLASSES[size])}>
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+      <DialogContent className={cn("flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 p-0", SIZE_CLASSES[size])}>
+        <form onSubmit={handleSubmit} className="flex min-h-0 min-w-0 flex-1 flex-col">
           <DialogHeader className="px-6 pb-4 pr-12 pt-6">
             <DialogTitle className="font-heading">{title}</DialogTitle>
             {description ? (

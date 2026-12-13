@@ -24,7 +24,7 @@ export function OnboardingWizard({ step, onClose, onStepCompleted }: OnboardingW
   // contêiner do FormDialog (centralizado, corpo rolável) sem rodapé padrão.
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="flex max-h-[90vh] w-[calc(100%-2rem)] flex-col gap-0 p-0 sm:max-w-lg">
+      <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 p-0 sm:max-w-lg">
         <DialogHeader className="px-6 pb-4 pr-12 pt-6">
           <DialogTitle className="font-heading">{meta.heading}</DialogTitle>
           <DialogDescription>{meta.description}</DialogDescription>

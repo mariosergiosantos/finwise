@@ -2,8 +2,33 @@ import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { FormDialog } from "@/components/ui/form-dialog";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogContent } from "@/components/ui/alert-dialog";
 
 describe("FormDialog", () => {
+  it("mantém DialogContent dentro da largura e altura da viewport com rolagem", () => {
+    render(<Dialog open><DialogContent>Conteúdo</DialogContent></Dialog>);
+    const content = screen.getByRole("dialog");
+
+    expect(content).toHaveClass("w-[calc(100%-2rem)]", "max-h-[90dvh]", "overflow-y-auto", "rounded-lg");
+    expect(content).toHaveClass("[&>*]:min-w-0");
+  });
+
+  it("aplica limites responsivos ao AlertDialogContent", () => {
+    render(<AlertDialog open><AlertDialogContent>Confirmação</AlertDialogContent></AlertDialog>);
+    const content = screen.getByRole("alertdialog");
+
+    expect(content).toHaveClass("w-[calc(100%-2rem)]", "max-h-[90dvh]", "overflow-y-auto", "rounded-lg");
+    expect(content).toHaveClass("[&>*]:min-w-0");
+  });
+
+  it("mantém o formulário ajustado à viewport e estreita seus filhos", () => {
+    render(<FormDialog open onOpenChange={vi.fn()} title="T" onSubmit={vi.fn()} submitLabel="Salvar"><span /></FormDialog>);
+
+    expect(screen.getByRole("dialog")).toHaveClass("w-[calc(100%-2rem)]", "max-h-[90dvh]", "overflow-y-auto");
+    expect(screen.getByRole("dialog").querySelector("form")).toHaveClass("min-w-0");
+  });
+
   it("renderiza título, descrição e envia pelo botão de confirmar", () => {
     const onSubmit = vi.fn();
     render(

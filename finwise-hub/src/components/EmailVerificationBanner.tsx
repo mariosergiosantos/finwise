@@ -147,7 +147,7 @@ function VerificationPrompt({ email }: { email: string }) {
               >
                 <InputOTPGroup>
                   {Array.from({ length: EMAIL_CODE_LENGTH }, (_, index) => (
-                    <InputOTPSlot key={index} index={index} className="h-12 w-12 text-lg" />
+                    <InputOTPSlot key={index} index={index} className="h-10 w-10 text-lg sm:h-12 sm:w-12" />
                   ))}
                 </InputOTPGroup>
               </InputOTP>

@@ -103,8 +103,8 @@ export function TransferDialog({ open, onClose }: TransferDialogProps) {
         </p>
       )}
 
-      <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
-        <div>
+      <div className="grid min-w-0 grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_auto_1fr]">
+        <div className="min-w-0">
           <Label>De</Label>
           <Select value={fromAccountId} onValueChange={setFromAccountId}>
             <SelectTrigger className="mt-1" aria-label="Conta de origem"><SelectValue placeholder="Origem" /></SelectTrigger>
@@ -116,7 +116,7 @@ export function TransferDialog({ open, onClose }: TransferDialogProps) {
           </Select>
         </div>
         <ArrowRight className="mb-2.5 h-4 w-4 text-muted-foreground" aria-hidden />
-        <div>
+        <div className="min-w-0">
           <Label>Para</Label>
           <Select value={toAccountId} onValueChange={setToAccountId}>
             <SelectTrigger className="mt-1" aria-label="Conta de destino"><SelectValue placeholder="Destino" /></SelectTrigger>

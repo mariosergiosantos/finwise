@@ -77,3 +77,17 @@ describe("TransactionCard — motivo da exclusão", () => {
     expect(screen.queryByText("Pagamento de fatura")).not.toBeInTheDocument();
   });
 });
+
+describe("TransactionCard — mês da fatura", () => {
+  it("mostra a data da compra com a fatura ao lado quando caem em meses diferentes", () => {
+    renderCard({ date: "2026-11-29", invoiceMonth: "Fatura de Dez/2026" });
+
+    expect(screen.getByText(/29\/11.*Fatura de Dez\/2026/)).toBeInTheDocument();
+  });
+
+  it("sem nota mostra só a data", () => {
+    renderCard({ date: "2026-11-05", invoiceMonth: null });
+
+    expect(screen.getByText(/^05\/11\/2026$/)).toBeInTheDocument();
+  });
+});

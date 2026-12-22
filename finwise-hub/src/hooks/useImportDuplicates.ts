@@ -11,8 +11,9 @@ export interface ImportDuplicateItem {
 
 export interface CheckImportDuplicatesInput {
   accountId: string | null;
-  /** Vencimento da fatura (AAAA-MM-DD): parcela de compra antiga é comparada pela data em que será gravada. */
-  billingDate?: string;
+  /** Mês da fatura (1-12) e ano: o servidor calcula o vencimento pelo ciclo do cartão. */
+  referenceMonth?: number;
+  referenceYear?: number;
   items: ImportDuplicateItem[];
 }
 

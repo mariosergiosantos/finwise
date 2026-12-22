@@ -175,15 +175,12 @@ describe("Transactions page — mês por fatura (cartão)", () => {
     expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[10]).toBe("purchase");
   });
 
-  it("com um cartão selecionado oferece 'Mês por fatura' e mostra o total da fatura", async () => {
-    render(<MemoryRouter><Transactions /></MemoryRouter>);
-    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
-
-    await userEvent.click(screen.getByRole("combobox", { name: "Mês por" }));
+  it("com um cartão selecionado já abre por fatura e mostra o total da fatura", async () => {
     vi.mocked(useTransactionsSummary).mockReturnValue(
       q({ totalExpenses: 15747.71, totalIncome: 5454.1, balance: -10293.61, categoryBreakdown: [], invoiceTotal: 10293.61 }),
     );
-    await userEvent.click(await screen.findByRole("option", { name: "Mês por fatura" }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
 
     expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[10]).toBe("invoice");
     expect(lastOf(vi.mocked(useTransactionsSummary).mock.calls)?.[7]).toBe("invoice");
@@ -192,13 +189,11 @@ describe("Transactions page — mês por fatura (cartão)", () => {
   });
 
   it("avisa quando o total do banco para a fatura é maior que o das transações", async () => {
-    render(<MemoryRouter><Transactions /></MemoryRouter>);
-    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
-    await userEvent.click(screen.getByRole("combobox", { name: "Mês por" }));
     vi.mocked(useTransactionsSummary).mockReturnValue(
       q({ totalExpenses: 3968.73, totalIncome: 101, balance: -3867.73, categoryBreakdown: [], invoiceTotal: 3867.73, invoiceBankTotal: 5058.5, invoiceDifference: 1190.77 }),
     );
-    await userEvent.click(await screen.findByRole("option", { name: "Mês por fatura" }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
 
     const note = screen.getByRole("status");
     expect(note).toHaveTextContent(/5\.058,50/);
@@ -207,13 +202,11 @@ describe("Transactions page — mês por fatura (cartão)", () => {
   });
 
   it("avisa quando as transações somam mais que o banco e some o aviso quando a fatura fecha", async () => {
-    render(<MemoryRouter><Transactions /></MemoryRouter>);
-    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
-    await userEvent.click(screen.getByRole("combobox", { name: "Mês por" }));
     vi.mocked(useTransactionsSummary).mockReturnValue(
       q({ totalExpenses: 400, totalIncome: 0, balance: -400, categoryBreakdown: [], invoiceTotal: 400, invoiceBankTotal: 350, invoiceDifference: -50 }),
     );
-    await userEvent.click(await screen.findByRole("option", { name: "Mês por fatura" }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
     expect(screen.getByRole("status")).toHaveTextContent(/50,00 a mais que o total do banco/);
   });
 

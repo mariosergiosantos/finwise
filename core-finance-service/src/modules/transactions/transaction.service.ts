@@ -420,8 +420,8 @@ export class TransactionService {
 
     const where = applyListFilters({ ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS }, filters, invoiceMonth);
 
-    // A fila de revisao e do proprio usuario (itens de outros membros da familia sao so [PERSON_NAME]) e
-    // segue os mesmos filtros da lista, [PERSON_NAME] numero do botao e o que a lista mostra.
+    // A fila de revisao e do proprio usuario (itens de outros membros da familia sao so leitura) e
+    // segue os mesmos filtros da lista, para que o numero do botao e o que a lista mostra.
     const needsReviewCount = await prisma.transaction.count({
       where: applyListFilters({ userId: scope.requesterId }, { ...filters, needs_review: 'true' }, invoiceMonth),
     });

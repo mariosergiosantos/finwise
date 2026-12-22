@@ -130,8 +130,7 @@ export default function ImportInbox() {
   const [includeDuplicates, setIncludeDuplicates] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  // Mês da fatura: o servidor grava parcela de compra antiga nesse mês e confere duplicidade por ele.
-  const billingDate = `${refYear}-${String(parseInt(refMonth) + 1).padStart(2, '0')}-01`;
+  // Mês da fatura: o servidor calcula o vencimento pelo ciclo do cartão (quando a conta tem ciclo).
 
   useEffect(() => {
     if (parsedTransactions.length > 0) {
@@ -148,7 +147,8 @@ export default function ImportInbox() {
       checkDuplicates
         .mutateAsync({
           accountId: selectedAccountId || null,
-          billingDate,
+          referenceMonth: parseInt(refMonth) + 1,
+          referenceYear: parseInt(refYear),
           items: items.map(tx => ({ description: tx.description, amount: tx.amount, type: tx.type as 'income' | 'expense', transactionDate: tx.date })),
         })
         .then(({ duplicates }) => setDuplicateIds(new Set(items.filter((_, i) => duplicates[i]).map(tx => tx.id))))
@@ -251,7 +251,6 @@ export default function ImportInbox() {
           categoryId,
           subCategoryId,
           transactionDate: tx.date,
-          billingDate,
           accountId: selectedAccountId || undefined,
           status: 'confirmed' as const,
           // Devolve a sugestão: igual = mantém a origem; diferente = correção sua, que vira regra.

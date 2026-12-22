@@ -29,6 +29,7 @@ import { MonthRangePicker } from "@/components/data/MonthRangePicker";
 import { MobileSortSelect, SortableHeader } from "@/components/transactions/TransactionSortControls";
 import { usePeriod } from "@/hooks/usePeriod";
 import { currentPeriod, isBeforePeriod, isSamePeriod, lastSelectablePeriod, periodRangeLabel, type MonthPeriod } from "@/lib/period";
+import { invoiceMonthLabel } from "@/lib/invoice-month";
 import {
   buildTransactionParams,
   DEFAULT_TRANSACTION_FILTERS,
@@ -62,6 +63,7 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     id: tx.id,
     userId: tx.userId,
     date: tx.transactionDate,
+    invoiceMonth: invoiceMonthLabel(tx.transactionDate, tx.billingDate),
     description: tx.description,
     category: tx.category,
     categoryId: tx.categoryId,
@@ -331,7 +333,8 @@ export default function Transactions() {
     parsed.endMonth !== undefined && parsed.endYear !== undefined ? { month: parsed.endMonth, year: parsed.endYear } : undefined;
   const selectedEndMonth = endPeriod ? String(endPeriod.month) : undefined;
   const selectedEndYear = endPeriod ? String(endPeriod.year) : undefined;
-  const [monthViewChoice, setMonthViewChoice] = useState<TransactionMonthView>('purchase');
+  // Cartão de crédito selecionado começa por fatura; a visão por data da compra fica no seletor.
+  const [monthViewChoice, setMonthViewChoice] = useState<TransactionMonthView>('invoice');
 
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);

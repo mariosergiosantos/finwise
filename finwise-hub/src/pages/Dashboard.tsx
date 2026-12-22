@@ -34,6 +34,7 @@ import { MonthNavigator } from "@/components/data/MonthNavigator";
 import { usePeriod } from "@/hooks/usePeriod";
 import { transactionsPath } from "@/lib/transaction-filters";
 import { compareWithPrevious, currentPeriod, isSamePeriod, periodLabel, previousPeriod } from "@/lib/period";
+import { invoiceMonthLabel } from "@/lib/invoice-month";
 import { insightSavings, insightTargetLink, sortInsights, type Insight, type InsightType } from "@/lib/insights";
 
 
@@ -494,7 +495,7 @@ export default function Dashboard() {
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium text-foreground">{tx.description}</p>
                           <p className="truncate text-xs text-muted-foreground">
-                            {formatDate(tx.transactionDate)}{tx.category ? ` · ${tx.category}` : ""}
+                            {formatDate(tx.transactionDate)}{invoiceMonthLabel(tx.transactionDate, tx.billingDate) ? ` · ${invoiceMonthLabel(tx.transactionDate, tx.billingDate)}` : ""}{tx.category ? ` · ${tx.category}` : ""}
                           </p>
                         </div>
                         <span className={cn("num shrink-0 text-sm font-medium", tx.type === "income" ? "text-positive" : "text-negative")}>

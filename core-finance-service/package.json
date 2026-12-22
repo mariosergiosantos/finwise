@@ -18,7 +18,8 @@
     "backfill:categories": "tsx --env-file=.env scripts/backfill-categories.ts",
     "learn:category-rules": "tsx --env-file=.env scripts/learn-category-rules.ts",
     "backfill:transfers": "tsx --env-file=.env scripts/backfill-transfers.ts",
-    "backfill:installments": "tsx --env-file=.env scripts/backfill-installments.ts"
+    "backfill:installments": "tsx --env-file=.env scripts/backfill-installments.ts",
+    "backfill:invoice-competence": "tsx --env-file=.env scripts/backfill-invoice-competence.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.1",

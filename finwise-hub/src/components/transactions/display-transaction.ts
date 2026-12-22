@@ -4,6 +4,8 @@ export interface DisplayTransaction {
   id: string;
   userId?: string;
   date: string;
+  /** Mês da fatura quando a compra no cartão cai em outra fatura (ex.: "Fatura de Dez/2026"). */
+  invoiceMonth?: string | null;
   description: string;
   category: string;
   categoryId?: string;

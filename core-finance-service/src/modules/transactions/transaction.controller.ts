@@ -3,6 +3,7 @@ import { resolveDataScope, scopeQuerySchema } from '../../lib/data-scope';
 import { invoiceService } from '../invoices/invoice.service';
 import { bulkTransactionSchema, importDuplicatesSchema, listTransactionsSchema, statsQuerySchema, transferSchema } from './transaction.schema';
 import { findImportDuplicates } from './import-duplicates';
+import { cardInvoiceBillingDate } from '../../lib/card-billing';
 import { assertAccountsOwnedBy } from '../../lib/account-ownership';
 import { buildTransactionsCsv } from './transaction-csv';
 import { transactionService, type LimitReachedResult } from './transaction.service';
@@ -108,11 +109,18 @@ export class TransactionController {
   /** Quais linhas de um arquivo a pessoa ja tem lancadas (por conta, dia, valor, tipo e descricao). */
   static async importDuplicates(request: FastifyRequest, reply: FastifyReply) {
     const { sub: userId } = request.user as { sub: string };
-    const { accountId, billingDate, items } = importDuplicatesSchema.parse(request.body);
+    const { accountId, billingDate, referenceMonth, referenceYear, items } = importDuplicatesSchema.parse(request.body);
 
     if (accountId) await assertAccountsOwnedBy(userId, [accountId]);
 
-    return reply.send({ duplicates: await findImportDuplicates(userId, accountId ?? null, items, billingDate) });
+    // O hub manda so o mes/ano escolhidos para a fatura; o vencimento pelo ciclo e calculado aqui.
+    let invoiceDue = billingDate;
+    if (referenceMonth && referenceYear) {
+      const reference = `${referenceYear}-${String(referenceMonth).padStart(2, '0')}-01`;
+      invoiceDue = (await cardInvoiceBillingDate(userId, { accountId, transactionDate: reference })) ?? reference;
+    }
+
+    return reply.send({ duplicates: await findImportDuplicates(userId, accountId ?? null, items, invoiceDue) });
   }
 
   static async bulk(request: FastifyRequest, reply: FastifyReply) {

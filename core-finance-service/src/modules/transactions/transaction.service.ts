@@ -10,6 +10,7 @@ import { escapeLikePattern } from '../../lib/like-pattern';
 import { merchantKey } from '../../lib/merchant-key';
 import { countsTowardMonthlyQuota, countTransactionsInMonth, yearMonthOfDate } from '../../lib/plan-usage';
 import { invoiceDueDate } from '../accounts/card-cycle';
+import { cardInvoiceBillingDate } from '../../lib/card-billing';
 import { resolveImportedInstallment } from './installment-import';
 import { prisma } from '../../lib/prisma';
 import { BudgetAlertService } from '../budgets/budget-alert.service';
@@ -44,14 +45,18 @@ export const EXPORT_TRANSACTION_LIMIT = 50_000;
 
 type ListFilters = z.infer<typeof listTransactionsSchema>;
 
-/** Filtros da listagem, compartilhados por list, summary e export: o que se exporta e o que se ve. */
-function applyListFilters(where: Prisma.TransactionWhereInput, filters: ListFilters): Prisma.TransactionWhereInput {
+/**
+ * Filtros da listagem, compartilhados por list, summary e export: o que se exporta e o que se ve.
+ * Com `invoiceMonth` (conta de cartao, ver filterByInvoiceMonth) o periodo e o da fatura; so `view=purchase`
+ * volta para o mes da compra.
+ */
+function applyListFilters(where: Prisma.TransactionWhereInput, filters: ListFilters, invoiceMonth = false): Prisma.TransactionWhereInput {
   const { category_id, sub_category_id, account_id, status, search, type, needs_review, view } = filters;
-  // Padrao: mes da compra (ou da parcela). A visao por fatura serve para conferir o total de uma fatura do cartao.
   const range = listRangeFilter(filters);
+  const byInvoice = view === 'invoice' || (view !== 'purchase' && invoiceMonth);
 
   if (range) {
-    if (view === 'invoice') {
+    if (byInvoice) {
       // O escopo familiar ja usa OR no topo do filtro: a condicao da fatura entra por AND.
       where.AND = [...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []), invoiceMonthWhere(range)];
     } else {
@@ -249,11 +254,31 @@ export class TransactionService {
     return Boolean(fields.categoryId && fields.subCategoryId);
   }
 
+  /**
+   * A leitura por mes vira competencia quando a conta filtrada e cartao: a compra de 29/11 com fechamento
+   * dia 10 e da fatura de dezembro. `view=purchase` pede explicitamente o mes da compra.
+   */
+  private async filterByInvoiceMonth(scope: DataScope, filters: ListFilters): Promise<boolean> {
+    if (filters.view === 'purchase' || !filters.account_id) return false;
+    if (filters.view === 'invoice') return true;
+    const account = await prisma.account.findFirst({
+      where: { id: filters.account_id, ...ownedScopeWhere(scope) },
+      select: { type: true },
+    });
+    return account?.type === 'credit_card';
+  }
+
   async list(userIdOrScope: string | DataScope, filters: ListFilters) {
     const { page, limit } = filters;
     const skip = (page - 1) * limit;
 
-    const where = applyListFilters(transactionScopeWhere(asScope(userIdOrScope)), filters);
+    const scope = asScope(userIdOrScope);
+
+    const where = applyListFilters(
+      transactionScopeWhere(scope),
+      filters,
+      await this.filterByInvoiceMonth(scope, filters),
+    );
 
     const [data, count] = await Promise.all([
       prisma.transaction.findMany({
@@ -284,7 +309,8 @@ export class TransactionService {
     userIdOrScope: string | DataScope,
     filters: ListFilters,
   ): Promise<{ rows: ExportableTransaction[]; truncated: boolean }> {
-    const where = applyListFilters(transactionScopeWhere(asScope(userIdOrScope)), filters);
+    const scope = asScope(userIdOrScope);
+    const where = applyListFilters(transactionScopeWhere(scope), filters, await this.filterByInvoiceMonth(scope, filters));
 
     // totals-filter: nao-se-aplica (exportacao: mesmos filtros da listagem, mostra tudo)
     const rows = await prisma.transaction.findMany({
@@ -337,6 +363,7 @@ export class TransactionService {
       category: transaction.category,
       subCategory: transaction.subCategory,
       transactionDate: transaction.transactionDate,
+      billingDate: transaction.billingDate,
       status: transaction.status,
     }));
 
@@ -356,12 +383,12 @@ export class TransactionService {
     const endOfMonth = new Date(Date.UTC(targetYear, targetMonth, 0, 23, 59, 59, 999));
 
     const data = await prisma.transaction.findMany({
-      where: {
-        ...transactionScopeWhere(asScope(userIdOrScope)),
-        ...COUNTED_IN_TOTALS,
-        transactionDate: { gte: startOfMonth, lte: endOfMonth },
-      },
-      select: { amount: true, type: true, status: true },
+      where: { ...transactionScopeWhere(asScope(userIdOrScope)),
+          ...COUNTED_IN_TOTALS,
+          // Competencia: a compra de 29/11 no cartao com fechamento dia 10 e da fatura de dezembro.
+          AND: [invoiceMonthWhere({ gte: startOfMonth, lte: endOfMonth })],
+        },
+        select: { amount: true, type: true, status: true },
     });
 
     const income = data.filter((transaction) => transaction.type === 'income').reduce((sum, transaction) => sum + Number(transaction.amount), 0);
@@ -389,13 +416,14 @@ export class TransactionService {
 
   async summary(userIdOrScope: string | DataScope, filters: ListFilters) {
     const scope = asScope(userIdOrScope);
+    const invoiceMonth = await this.filterByInvoiceMonth(scope, filters);
 
-    const where = applyListFilters({ ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS }, filters);
+    const where = applyListFilters({ ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS }, filters, invoiceMonth);
 
-    // A fila de revisao e do proprio usuario (itens de outros membros da familia sao so leitura) e
-    // segue os mesmos filtros da lista, periodo incluido: o numero do botao e o que a lista mostra.
+    // A fila de revisao e do proprio usuario (itens de outros membros da familia sao so [PERSON_NAME]) e
+    // segue os mesmos filtros da lista, [PERSON_NAME] numero do botao e o que a lista mostra.
     const needsReviewCount = await prisma.transaction.count({
-      where: applyListFilters({ userId: scope.requesterId }, { ...filters, needs_review: 'true' }),
+      where: applyListFilters({ userId: scope.requesterId }, { ...filters, needs_review: 'true' }, invoiceMonth),
     });
 
     // totals-filter: nao-se-aplica (o where ja inclui COUNTED_IN_TOTALS (montado acima))
@@ -476,14 +504,7 @@ export class TransactionService {
    * conectado usa as faturas do banco; sem ciclo, vale a data da compra.
    */
   private async cardBillingDate(userId: string, body: { accountId?: string | null; transactionDate: string }): Promise<string | undefined> {
-    if (!body.accountId) return undefined;
-    const account = await prisma.account.findFirst({
-      where: { id: body.accountId, userId },
-      select: { type: true, source: true, closingDay: true, dueDay: true },
-    });
-    if (!account || account.type !== 'credit_card' || account.source !== 'manual') return undefined;
-    if (account.closingDay === null || account.dueDay === null) return undefined;
-    return invoiceDueDate(body.transactionDate, account.closingDay, account.dueDay);
+    return cardInvoiceBillingDate(userId, body);
   }
 
   /** Cota mensal de transacoes do plano: `LimitReachedResult` se o mes ja esta cheio, senao null. */
@@ -517,6 +538,7 @@ export class TransactionService {
     await this.budgetAlertService.checkCreate(userId, {
       categoryId: categoryFields.categoryId,
       transactionDate: new Date(body.transactionDate),
+      competenceDate: billingDate,
       amount: body.amount,
       type: body.type,
     });
@@ -568,10 +590,39 @@ export class TransactionService {
     importedFile?: z.infer<typeof bulkImportedFileSchema>,
     log: Log = NOOP_LOG,
   ): Promise<BulkResult | LimitReachedResult | ValidationErrorResult> {
+    // Fatura da importacao: sem billingDate do cliente, o servidor calcula pelo ciclo do cartao manual.
+    // O mes de referencia do arquivo da o vencimento da fatura importada; linha solta usa a data da compra.
+    const accountIds = [...new Set(transactions.map((transaction) => transaction.accountId).filter((id): id is string => Boolean(id)))];
+    const accounts = accountIds.length > 0
+      ? (await prisma.account.findMany({
+          where: { id: { in: accountIds }, userId },
+          select: { id: true, type: true, source: true, closingDay: true, dueDay: true },
+        })) ?? []
+      : [];
+    const accountById = new Map(accounts.map((account) => [account.id, account]));
+    const referenceMonthStart = importedFile?.referenceMonth && importedFile?.referenceYear
+      ? `${importedFile.referenceYear}-${String(importedFile.referenceMonth).padStart(2, '0')}-01`
+      : undefined;
+    const cycleDueDate = (accountId: string | null | undefined, date: string): string | undefined => {
+      const account = accountId ? accountById.get(accountId) : undefined;
+      if (!account || account.type !== 'credit_card' || account.source !== 'manual') return undefined;
+      if (account.closingDay === null || account.dueDay === null) return undefined;
+      return invoiceDueDate(date, account.closingDay, account.dueDay);
+    };
+    const billingDates = transactions.map((transaction) => {
+      if (transaction.billingDate) return transaction.billingDate;
+      const fromFile = referenceMonthStart ? cycleDueDate(transaction.accountId, referenceMonthStart) : undefined;
+      return fromFile ?? cycleDueDate(transaction.accountId, transaction.transactionDate) ?? transaction.transactionDate;
+    });
+
     // Parcela de fatura (compra antiga) chega com a data da compra; no app ela fica no mes da fatura. A data
     // resolvida vale ja para a cota do plano, que conta pelo mes em que a linha vai ficar.
-    const installments = transactions.map((transaction) =>
-      resolveImportedInstallment(transaction.description, transaction.transactionDate, transaction.billingDate),
+    const installments = transactions.map((transaction, index) =>
+      resolveImportedInstallment(
+        transaction.description,
+        transaction.transactionDate,
+        transaction.billingDate ?? (referenceMonthStart ? billingDates[index] : undefined),
+      ),
     );
 
     const transactionLimit = await billingFeatureGateClient.getFeatureLimit(userId, FEATURE_KEYS.TRANSACTIONS_PER_MONTH);
@@ -669,7 +720,7 @@ export class TransactionService {
         categoryId: categoryFields.categoryId,
         subCategoryId: categoryFields.subCategoryId,
         transactionDate: new Date(installments[index].transactionDate),
-        billingDate: new Date(transaction.billingDate ?? transaction.transactionDate),
+        billingDate: new Date(billingDates[index]),
         installmentNumber: installments[index].installmentNumber,
         installmentsTotal: installments[index].installmentsTotal,
         status: transaction.status as TransactionStatus,
@@ -688,6 +739,7 @@ export class TransactionService {
       validRows.map((row) => ({
         categoryId: row.categoryId,
         transactionDate: new Date(row.transactionDate as Date | string),
+        competenceDate: new Date(row.billingDate as Date | string),
         amount: Number(row.amount),
         type: row.type as string,
       })),
@@ -777,23 +829,6 @@ export class TransactionService {
       categoryFields = this.resolveCategoryFields(editable, categories);
     }
 
-    await this.budgetAlertService.checkUpdate(
-      userId,
-      {
-        categoryId: categoryFields ? categoryFields.categoryId : existing.categoryId,
-        transactionDate: editable.transactionDate ? new Date(editable.transactionDate) : existing.transactionDate,
-        amount: editable.amount !== undefined ? editable.amount : Number(existing.amount),
-        type: editable.type ?? existing.type,
-      },
-      existing.id,
-    );
-
-    // Desfazer uma exclusao (da deteccao ou do banco) trava a transacao e o par contra nova deteccao.
-    // Vem ANTES da gravacao: se falhar, a edicao nao acontece e nada fica destravado.
-    if (editable.excludedFromTotals === false && existing.excludedFromTotals) {
-      await transferDetectionService.unflagPair(userId, id);
-    }
-
     // Mudar a data (ou a conta) de uma compra manual recalcula a fatura: o cartao com ciclo manda, senao
     // ela acompanha a data da compra. O que o chamador informou (parcelas) vale sempre.
     let billingDateInput: string | undefined = editable.billingDate;
@@ -806,6 +841,29 @@ export class TransactionService {
       const date = editable.transactionDate ?? existingDate();
       const accountId = editable.accountId !== undefined ? editable.accountId : existing.accountId;
       billingDateInput = (await this.cardBillingDate(userId, { accountId, transactionDate: date })) ?? date;
+    }
+
+    // Competencia do alerta: o mes da fatura, igual a Analise. Sem mudanca de fatura, vale a gravada.
+    const competenceDate = billingDateInput !== undefined
+      ? new Date(billingDateInput)
+      : existing.billingDate ?? (editable.transactionDate ? new Date(editable.transactionDate) : existing.transactionDate);
+
+    await this.budgetAlertService.checkUpdate(
+      userId,
+      {
+        categoryId: categoryFields ? categoryFields.categoryId : existing.categoryId,
+        transactionDate: editable.transactionDate ? new Date(editable.transactionDate) : existing.transactionDate,
+        competenceDate,
+        amount: editable.amount !== undefined ? editable.amount : Number(existing.amount),
+        type: editable.type ?? existing.type,
+      },
+      existing.id,
+    );
+
+    // Desfazer uma exclusao (da deteccao ou do banco) trava a transacao e o par contra nova deteccao.
+    // Vem ANTES da gravacao: se falhar, a edicao nao acontece e nada fica destravado.
+    if (editable.excludedFromTotals === false && existing.excludedFromTotals) {
+      await transferDetectionService.unflagPair(userId, id);
     }
 
     const data = await prisma.transaction.update({

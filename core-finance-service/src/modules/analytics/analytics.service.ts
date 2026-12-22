@@ -6,6 +6,7 @@ import { asScope, transactionScopeWhere, type DataScope } from '../../lib/data-s
 import { prisma } from '../../lib/prisma';
 import { findEffectiveBudgets } from '../budgets/effective-budgets';
 import { incomePlanService } from '../income-plan/income-plan.service';
+import { invoiceMonthWhere } from '../transactions/invoice-month';
 import { findFutureContributions } from './future-contributions';
 import { bucketOf, buildIncomeBuckets, percentOf, type BucketKey } from './income-buckets';
 
@@ -65,7 +66,7 @@ export class AnalyticsService {
         where: {
           ...transactionScopeWhere(scope),
           ...COUNTED_IN_TOTALS,
-          transactionDate: { gte: startDate, lte: endDate },
+          AND: [invoiceMonthWhere({ gte: startDate, lte: endDate })],
         },
         select: {
           id: true,
@@ -208,7 +209,7 @@ export class AnalyticsService {
         ...transactionScopeWhere(scope),
         ...COUNTED_IN_TOTALS,
         type: 'expense',
-        transactionDate: { gte: startDate, lte: endDate },
+        AND: [invoiceMonthWhere({ gte: startDate, lte: endDate })],
       },
       select: { amount: true, category: { select: { name: true } } },
     });
@@ -244,7 +245,7 @@ export class AnalyticsService {
         ...transactionScopeWhere(asScope(userIdOrScope)),
         ...COUNTED_IN_TOTALS,
         type: 'expense',
-        transactionDate: { gte: startDate, lte: endDate },
+        AND: [invoiceMonthWhere({ gte: startDate, lte: endDate })],
       },
       select: { amount: true, category: { select: { name: true } } },
     });
@@ -277,7 +278,7 @@ export class AnalyticsService {
         where: {
           ...scopeWhere,
           ...COUNTED_IN_TOTALS,
-          transactionDate: { gte: startDate, lte: endDate },
+          AND: [invoiceMonthWhere({ gte: startDate, lte: endDate })],
         },
         select: { amount: true, type: true },
       });
@@ -317,7 +318,7 @@ export class AnalyticsService {
 
     const [periodTransactions, previousExpenses, rawBudgets, saasAnalysis, plan, contributions] = await Promise.all([
       prisma.transaction.findMany({
-        where: { ...scopeWhere, ...COUNTED_IN_TOTALS, transactionDate: { gte: startDate, lte: endDate } },
+        where: { ...scopeWhere, ...COUNTED_IN_TOTALS, AND: [invoiceMonthWhere({ gte: startDate, lte: endDate })] },
         select: {
           amount: true,
           type: true,
@@ -326,7 +327,7 @@ export class AnalyticsService {
         },
       }),
       prisma.transaction.findMany({
-        where: { ...scopeWhere, ...COUNTED_IN_TOTALS, type: 'expense', transactionDate: { gte: comparisonStart, lt: startDate } },
+        where: { ...scopeWhere, ...COUNTED_IN_TOTALS, type: 'expense', AND: [invoiceMonthWhere({ gte: comparisonStart, lt: startDate })] },
         select: { amount: true, transactionDate: true, category: { select: { name: true } } },
       }),
       findEffectiveBudgets(scope, month, year),

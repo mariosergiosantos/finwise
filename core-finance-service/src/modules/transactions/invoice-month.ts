@@ -37,6 +37,6 @@ export function listRangeFilter(filters: {
  * Mes pela fatura: a fatura que o banco vinculou a transacao (vencimento no mes), que e o que fecha com o total
  * do banco. Sem fatura vinculada (conta manual, lancamento ainda sem fatura), vale o mes de cobranca informado.
  */
-export function invoiceMonthWhere(range: { gte: Date; lte: Date }): Prisma.TransactionWhereInput {
+export function invoiceMonthWhere(range: Prisma.DateTimeFilter): Prisma.TransactionWhereInput {
   return { OR: [{ bill: { dueDate: range } }, { billId: null, billingDate: range }] };
 }

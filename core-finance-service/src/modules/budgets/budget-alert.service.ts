@@ -1,14 +1,22 @@
 import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
 import { prisma } from '../../lib/prisma';
 import { notifyUser } from '../../lib/notify-user';
+import { invoiceMonthWhere } from '../transactions/invoice-month';
 import { findEffectiveBudget } from './effective-budgets';
 
 type ExpenseInput = {
   categoryId: string | null | undefined;
+  /** Competencia: no cartao e o mes da fatura (billingDate); nas demais contas, o dia da compra. */
+  competenceDate?: Date;
   transactionDate: Date;
   amount: number;
   type: string;
 };
+
+/** A compra de 29/11 no cartao com fechamento dia 10 e de dezembro: alerta pela competencia. */
+function competenceOf(input: ExpenseInput): Date {
+  return input.competenceDate ?? input.transactionDate;
+}
 
 function monthYearFromDate(date: Date): { month: number; year: number } {
   return { month: date.getUTCMonth() + 1, year: date.getUTCFullYear() };
@@ -24,7 +32,7 @@ export class BudgetAlertService {
   async checkCreate(userId: string, input: ExpenseInput): Promise<void> {
     if (input.type !== 'expense' || !input.categoryId) return;
 
-    const { month, year } = monthYearFromDate(input.transactionDate);
+    const { month, year } = monthYearFromDate(competenceOf(input));
     const budget = await this.getBudget(userId, input.categoryId, month, year);
     if (!budget) return;
 
@@ -42,7 +50,7 @@ export class BudgetAlertService {
   ): Promise<void> {
     if (input.type !== 'expense' || !input.categoryId) return;
 
-    const { month, year } = monthYearFromDate(input.transactionDate);
+    const { month, year } = monthYearFromDate(competenceOf(input));
     const budget = await this.getBudget(userId, input.categoryId, month, year);
     if (!budget) return;
 
@@ -59,7 +67,7 @@ export class BudgetAlertService {
     for (const row of rows) {
       if (row.type !== 'expense' || !row.categoryId) continue;
 
-      const { month, year } = monthYearFromDate(row.transactionDate);
+      const { month, year } = monthYearFromDate(competenceOf(row));
       const key = `${row.categoryId}|${year}-${month}`;
       const group = groups.get(key);
 
@@ -100,7 +108,8 @@ export class BudgetAlertService {
         categoryId,
         type: 'expense',
         ...COUNTED_IN_TOTALS,
-        transactionDate: { gte: startDate, lte: endDate },
+        // Mesma regra da Analise: o gasto entra no mes da fatura.
+        AND: [invoiceMonthWhere({ gte: startDate, lte: endDate })],
         ...(excludeTransactionId ? { id: { not: excludeTransactionId } } : {}),
       },
       select: { amount: true },

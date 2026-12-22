@@ -380,6 +380,7 @@ describe('RecurringService.generateDue', () => {
     expect(checkCreate).toHaveBeenCalledWith('user-1', {
       categoryId: 'cat-1',
       transactionDate: d('2026-11-10'),
+      competenceDate: d('2026-11-10'),
       amount: 1500,
       type: 'expense',
     });

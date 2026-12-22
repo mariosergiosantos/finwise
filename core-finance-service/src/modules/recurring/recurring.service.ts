@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import { assertAccountsAcceptManualEntries, assertAccountsOwnedBy } from '../../lib/account-ownership';
+import { cardInvoiceBillingDate } from '../../lib/card-billing';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
 import { assertCategoryOwnedBy } from '../../lib/category-ownership';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
@@ -278,11 +279,19 @@ export class RecurringService {
     const finished = rule.totalInstallments !== null && index + 1 >= rule.totalInstallments;
     const nextDueDate = occurrenceDate(rule.startDate, rule.dayOfMonth, index + 1);
 
-    // Mesma ordem da criacao manual: o alerta compara o gasto do mes ANTES desta transacao.
+    // Competencia da compra no cartao com ciclo: a fatura que vence no dia calculado, como na criacao manual.
+    const invoiceDue = await cardInvoiceBillingDate(rule.userId, {
+      accountId: rule.accountId,
+      transactionDate: date.toISOString().slice(0, 10),
+    });
+    const billingDate = invoiceDue ? new Date(invoiceDue) : date;
+
+    // Mesma ordem da criacao manual: o alerta compara o gasto do mes da transacao.
     try {
       await this.budgetAlerts.checkCreate(rule.userId, {
         categoryId: rule.categoryId,
         transactionDate: date,
+        competenceDate: billingDate,
         amount: Number(rule.amount),
         type: rule.type,
       });
@@ -308,7 +317,7 @@ export class RecurringService {
             subCategoryId: rule.subCategoryId,
             accountId: rule.accountId,
             transactionDate: date,
-            billingDate: date,
+            billingDate,
             status: 'confirmed',
             merchantKey: merchantKey(rule.description),
             ...(rule.categoryId ? { categorySource: 'user' as const } : {}),

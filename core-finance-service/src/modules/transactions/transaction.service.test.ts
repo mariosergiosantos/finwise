@@ -16,7 +16,7 @@ jest.mock('../../lib/prisma', () => ({
       update: jest.fn(),
       count: jest.fn(),
     },
-    account: { findFirst: jest.fn() },
+    account: { findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     goalContribution: { deleteMany: jest.fn(), findFirst: jest.fn() },
     creditCardBill: { findMany: jest.fn() },
     $transaction: jest.fn(),
@@ -365,7 +365,10 @@ describe('TransactionService.stats', () => {
 
     await service.stats('user-1');
 
-    const range = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where.transactionDate;
+    const where = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where;
+    const invoice = where.AND[0];
+    expect(invoice.OR[0]).toEqual({ bill: { dueDate: invoice.OR[1].billingDate } });
+    const range = invoice.OR[1].billingDate;
     expect(range.gte).toEqual(new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1)));
     expect(range.lte).toEqual(new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999)));
   });
@@ -379,7 +382,8 @@ describe('TransactionService.stats', () => {
     // Fevereiro de 2026 tem 28 dias: R$ 280 / 28 = R$ 10 por dia, e a projeção é o próprio total.
     const result = await service.stats('user-1', 2, 2026);
 
-    const range = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where.transactionDate;
+    const invoice = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where.AND[0];
+    const range = invoice.OR[1].billingDate;
     expect(range).toEqual({
       gte: new Date('2026-02-01T00:00:00.000Z'),
       lte: new Date('2026-02-28T23:59:59.999Z'),
@@ -734,10 +738,11 @@ describe('TransactionService.create', () => {
     (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 't1', amount: '50', transactionDate: new Date() });
     await service.create('user-1', { ...body, categoryId: 'cat-alim', subCategoryId: 'sub-mercado', billingDate: '2026-06-01' } as any);
 
-    // O orcamento e do mes da compra (10/05), mesmo com a fatura so em junho.
+    // O alerta usa a competencia: a compra de 10/05 nesta fatura conta em junho.
     expect(mockCheckCreate).toHaveBeenCalledWith('user-1', {
       categoryId: 'cat-alim',
       transactionDate: new Date('2026-05-10'),
+      competenceDate: new Date('2026-06-01'),
       amount: 50,
       type: 'expense',
     });
@@ -1227,7 +1232,7 @@ describe('TransactionService.update', () => {
 
     expect(mockCheckUpdate).toHaveBeenCalledWith(
       'user-1',
-      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-01'), amount: 80, type: 'expense' },
+      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-01'), competenceDate: new Date('2026-06-01'), amount: 80, type: 'expense' },
       't1',
     );
   });
@@ -1247,7 +1252,7 @@ describe('TransactionService.update', () => {
 
     expect(mockCheckUpdate).toHaveBeenCalledWith(
       'user-1',
-      { categoryId: 'cat-outros', transactionDate: new Date('2026-05-01'), amount: 30, type: 'expense' },
+      { categoryId: 'cat-outros', transactionDate: new Date('2026-05-01'), competenceDate: new Date('2026-06-01'), amount: 30, type: 'expense' },
       't1',
     );
   });

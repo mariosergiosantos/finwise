@@ -29,7 +29,7 @@ export default function AuditLogPage() {
     <div className="space-y-6">
       <PageHeader title="Auditoria" />
 
-      <div className="flex flex-wrap gap-3 items-end">
+      <div className="flex flex-wrap items-end gap-2">
         <div className="space-y-1 min-w-[160px]">
           <Label className="text-xs">Ação</Label>
           <Input
@@ -111,9 +111,9 @@ export default function AuditLogPage() {
             </TableBody>
           </Table>
 
-          <div className="flex items-center justify-between text-sm text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
             <span>Total: {data?.total ?? 0} registros</span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="ghost" size="sm" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}>
                 <ChevronLeft size={16} />
               </Button>

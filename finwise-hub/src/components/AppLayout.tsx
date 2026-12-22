@@ -41,7 +41,7 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
 
   return (
     <SidebarProvider>
-      <div className="min-h-screen flex w-full">
+      <div className="min-h-screen flex w-full overflow-x-clip">
         <AppSidebar />
         <div className="flex-1 flex flex-col min-w-0">
           <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-background px-4 lg:px-6">
@@ -115,7 +115,7 @@ export function AppLayout({ children, title, subtitle }: AppLayoutProps) {
           <EmailVerificationBanner />
           <TrialEndingBanner />
           <TrialEndedBanner />
-          <main className="flex-1 px-4 py-6 lg:px-8 lg:py-8">
+          <main className="min-w-0 flex-1 px-4 py-6 lg:px-8 lg:py-8">
             <div className="mx-auto w-full max-w-6xl">{children}</div>
           </main>
           <AppFooter />

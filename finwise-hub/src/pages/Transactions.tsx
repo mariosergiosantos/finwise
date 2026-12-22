@@ -4,6 +4,7 @@ import { useDataScope } from "@/hooks/useDataScope";
 import { Card, CardContent } from "@/components/ui/card";
 import { Stat, StatRow } from "@/components/data/Stat";
 import { EmptyState } from "@/components/data/EmptyState";
+import { PaginationBar } from "@/components/data/PaginationBar";
 import { QueryErrorState } from "@/components/data/QueryErrorState";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -15,15 +16,6 @@ import { FormDialog } from "@/components/ui/form-dialog";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Pagination,
-  PaginationContent,
-  PaginationEllipsis,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/components/ui/pagination";
 import { ArrowLeftRight, Download, Plus, Repeat, Search, Sparkles, X } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
 import { formatDate, parseCurrencyInput } from "@/lib/utils";
@@ -828,61 +820,14 @@ export default function Transactions() {
             )}
 
             {meta && meta.total > 0 && (
-              <div className="px-4 py-3 border-t flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <p className="text-sm text-muted-foreground hidden sm:block">
-                    Mostrando {((meta.page - 1) * meta.limit) + 1} a {Math.min(meta.page * meta.limit, meta.total)} de {meta.total}
-                  </p>
-                  <Select value={String(limit)} onValueChange={v => { setLimit(Number(v)); setPage(1); }}>
-                    <SelectTrigger className="w-[110px] h-8 text-xs">
-                      <SelectValue placeholder="Itens" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {[10, 20, 50, 100].map(l => (
-                        <SelectItem key={l} value={String(l)}>{l} / pág</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <Pagination className="w-auto mx-0">
-                  <PaginationContent>
-                    <PaginationItem>
-                      <PaginationPrevious 
-                        onClick={() => setPage(p => Math.max(1, p - 1))} 
-                        className={meta.page <= 1 ? 'pointer-events-none opacity-50' : 'cursor-pointer'}
-                      />
-                    </PaginationItem>
-                    
-                    {Array.from({ length: Math.ceil(meta.total / meta.limit) }).map((_, i) => {
-                      const p = i + 1;
-                      // Display simple pagination logic
-                      if (p === 1 || p === Math.ceil(meta.total / meta.limit) || Math.abs(p - meta.page) <= 1) {
-                        return (
-                          <PaginationItem key={p}>
-                            <PaginationLink 
-                              isActive={p === meta.page} 
-                              onClick={() => setPage(p)}
-                              className="cursor-pointer"
-                            >
-                              {p}
-                            </PaginationLink>
-                          </PaginationItem>
-                        );
-                      }
-                      if (Math.abs(p - meta.page) === 2) {
-                        return <PaginationItem key={p}><PaginationEllipsis /></PaginationItem>;
-                      }
-                      return null;
-                    })}
-
-                    <PaginationItem>
-                      <PaginationNext 
-                        onClick={() => setPage(p => Math.min(Math.ceil(meta.total / meta.limit), p + 1))}
-                        className={meta.page >= Math.ceil(meta.total / meta.limit) ? 'pointer-events-none opacity-50' : 'cursor-pointer'}
-                      />
-                    </PaginationItem>
-                  </PaginationContent>
-                </Pagination>
+              <div className="border-t px-4 py-3">
+                <PaginationBar
+                  page={meta.page}
+                  limit={meta.limit}
+                  total={meta.total}
+                  onPageChange={setPage}
+                  onLimitChange={(value) => { setLimit(value); setPage(1); }}
+                />
               </div>
             )}
           </CardContent>

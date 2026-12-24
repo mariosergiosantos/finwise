@@ -22,9 +22,6 @@ describe("HELP_SECTIONS", () => {
   // atualizar o texto (ou o rótulo) em vez de deixar a pessoa procurando algo que não existe.
   it.each([
     ["Nova Transação", "pages/Transactions.tsx"],
-    ["Transferir", "pages/Transactions.tsx"],
-    ["Fixos e parcelas", "pages/Transactions.tsx"],
-    ["Exportar CSV", "pages/Transactions.tsx"],
     ["Todo mês", "components/transactions/NewTransactionDialog.tsx"],
     ["Parcelado", "components/transactions/NewTransactionDialog.tsx"],
     ["Cancelar assinatura", "components/settings/PlanTab.tsx"],

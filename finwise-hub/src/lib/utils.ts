@@ -61,7 +61,19 @@ export function formatDate(dateStr: string) {
   return date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
-/** O usuário pediu menos movimento nas preferências do sistema (`prefers-reduced-motion`). */
+/**
+ * Devolve "HH:MM" (24h, relogio local) de um timestamp ISO, ex.: `createdAt`.
+ * Retorna vazio quando o texto nao tem componente de tempo ("2026-04-30"), para nao
+ * converter 00:00 UTC em 21:00 do dia anterior em UTC-3.
+ */
+export function formatTime(value?: string | null): string {
+  if (!value || !value.includes("T")) return "";
+  const date = new Date(value);
+  if (isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** O usuário pediu menos movimento [PERSON_NAME] preferências do sistema (`prefers-reduced-motion`). */
 export function prefersReducedMotion(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;

@@ -17,6 +17,8 @@ export interface Transaction {
   category: string;
   subCategory?: string | null;
   transactionDate: string;
+  /** Carimbo ISO de quando o lançamento foi criado; a API guarda só o dia em `transactionDate`. */
+  createdAt?: string;
   /** Data da fatura do cartão (AAAA-MM-DD); quem não informa deixa o servidor calcular. */
   billingDate?: string;
   status: 'pending' | 'confirmed' | 'cancelled' | 'review';
@@ -148,12 +150,14 @@ export function useTransactions(
   endYear?: string,
   /** Ordenação da tabela; sem ela (ou na padrão, data da mais recente) a API usa a ordem de sempre. */
   sort?: TransactionSort,
+  /** Incluir as transacoes marcadas (padrao: true); false = so as que contam. */
+  includeExcluded: boolean = true,
 ) {
   const { user } = useAuth();
   const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["transactions", user?.id, scope, month, year, endMonth, endYear, page, limit, category, type, search, subCategory, accountId, onlyNeedsReview, view, sort?.field, sort?.direction],
+    queryKey: ["transactions", user?.id, scope, month, year, endMonth, endYear, page, limit, category, type, search, subCategory, accountId, onlyNeedsReview, view, sort?.field, sort?.direction, includeExcluded],
     queryFn: async () => {
       const params = new URLSearchParams();
       appendPeriod(params, month, year, endMonth, endYear);
@@ -165,6 +169,7 @@ export function useTransactions(
       if (subCategory && subCategory !== 'all') params.append('sub_category_id', subCategory);
       if (accountId && accountId !== 'all') params.append('account_id', accountId);
       if (onlyNeedsReview) params.append('needs_review', 'true');
+      if (!includeExcluded) params.append('include_excluded', 'false');
       if (view === 'invoice') params.append('view', 'invoice');
       appendSort(params, sort);
 
@@ -189,6 +194,7 @@ export interface TransactionExportFilters {
   subCategory?: string;
   accountId?: string;
   onlyNeedsReview?: boolean;
+  includeExcluded?: boolean;
   view?: TransactionMonthView;
   sort?: TransactionSort;
 }
@@ -210,6 +216,7 @@ export function useExportTransactions() {
       if (filters.subCategory && filters.subCategory !== 'all') params.append('sub_category_id', filters.subCategory);
       if (filters.accountId && filters.accountId !== 'all') params.append('account_id', filters.accountId);
       if (filters.onlyNeedsReview) params.append('needs_review', 'true');
+      if (filters.includeExcluded === false) params.append('include_excluded', 'false');
       if (filters.view === 'invoice') params.append('view', 'invoice');
       appendSort(params, filters.sort);
 
@@ -239,12 +246,14 @@ export function useTransactionsSummary(
   endYear?: string,
   /** Fila "A revisar" ligada: o saldo, os totais e o gráfico passam a somar só o que a lista mostra. */
   onlyNeedsReview: boolean = false,
+  /** Incluir as transacoes marcadas (padrao: true); false = so as que contam. */
+  includeExcluded: boolean = true,
 ) {
   const { user } = useAuth();
   const { scope } = useDataScope();
 
   return useQuery({
-    queryKey: ["transactions-summary", user?.id, scope, month, year, endMonth, endYear, category, type, search, subCategory, accountId, view, onlyNeedsReview],
+    queryKey: ["transactions-summary", user?.id, scope, month, year, endMonth, endYear, category, type, search, subCategory, accountId, view, onlyNeedsReview, includeExcluded],
     queryFn: async () => {
       const params = new URLSearchParams();
       appendPeriod(params, month, year, endMonth, endYear);
@@ -254,6 +263,7 @@ export function useTransactionsSummary(
       if (subCategory && subCategory !== 'all') params.append('sub_category_id', subCategory);
       if (accountId && accountId !== 'all') params.append('account_id', accountId);
       if (onlyNeedsReview) params.append('needs_review', 'true');
+      if (!includeExcluded) params.append('include_excluded', 'false');
       if (view === 'invoice') params.append('view', 'invoice');
 
       const response = await api.get<{

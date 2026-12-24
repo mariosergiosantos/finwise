@@ -16,6 +16,8 @@ export interface TransactionFilters {
   type: TransactionTypeFilter;
   /** Fila "A revisar": sugestões da IA com baixa confiança, do período e dos demais filtros em vigor. */
   onlyReview: boolean;
+  /** Mostrar também as transações fora dos totais; padrão: sim. */
+  showExcluded: boolean;
 }
 
 export const DEFAULT_TRANSACTION_FILTERS: TransactionFilters = {
@@ -25,6 +27,7 @@ export const DEFAULT_TRANSACTION_FILTERS: TransactionFilters = {
   account: "all",
   type: "all",
   onlyReview: false,
+  showExcluded: true,
 };
 
 /** Campos pelos quais a lista pode ser ordenada (mesmos nomes da API). */
@@ -110,6 +113,7 @@ export function parseTransactionFilters(params: URLSearchParams, now: Date = new
     account: params.get("conta") || "all",
     type: TYPE_FROM_URL[params.get("tipo") ?? ""] ?? "all",
     onlyReview: params.get("revisar") === "1",
+    showExcluded: params.get("sem_excluidas") !== "1",
   };
 
   const none = { filters, sort: parseSort(params), month: undefined, year: undefined, wholeYear: false, endMonth: undefined, endYear: undefined };
@@ -157,6 +161,7 @@ export function buildTransactionParams(
   if (filters.account !== "all") params.set("conta", filters.account);
   if (filters.type !== "all") params.set("tipo", TYPE_TO_URL[filters.type]);
   if (filters.onlyReview) params.set("revisar", "1");
+  if (!filters.showExcluded) params.set("sem_excluidas", "1");
   if (!isDefaultSort(sort)) {
     params.set("ordenar", SORT_TO_URL[sort.field]);
     params.set("ordem", sort.direction);

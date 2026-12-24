@@ -145,6 +145,14 @@ describe('InvoiceParserService.parseDate', () => {
     expect(priv.parseDate('1/2/24')).toBe('2024-02-01');
   });
 
+  it('guarda a hora quando o arquivo traz data e hora', () => {
+    expect(priv.parseDate('2024-05-10T21:26')).toBe('2024-05-10T21:26:00');
+    expect(priv.parseDate('2024-05-10 21:26:05')).toBe('2024-05-10T21:26:05');
+    expect(priv.parseDate('10/05/2024 21:26')).toBe('2024-05-10T21:26:00');
+    expect(priv.parseDate('10/05/2024 25:00')).toBeNull();
+    expect(priv.parseDate('31/02/2024 10:00')).toBeNull();
+  });
+
   describe('dd/mm sem ano (IMP-04)', () => {
     beforeEach(() => jest.useFakeTimers({ now: new Date('2026-11-21T12:00:00Z') }));
     afterEach(() => jest.useRealTimers());

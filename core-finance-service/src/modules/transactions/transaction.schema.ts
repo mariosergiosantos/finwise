@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { scopeParamSchema } from '../../lib/data-scope';
-import { MAX_MONEY_AMOUNT, calendarDateSchema, moneyAmountSchema, paginationSchema } from '../../lib/schemas';
+import { MAX_MONEY_AMOUNT, calendarDateSchema, calendarDateTimeSchema, moneyAmountSchema, paginationSchema } from '../../lib/schemas';
 
 /** Teto da descricao: o texto vai para a lista, o CSV e a busca; 20 mil caracteres quebravam a tela. */
 export const MAX_DESCRIPTION_LENGTH = 255;
@@ -20,6 +20,7 @@ export const listTransactionsSchema = paginationSchema.extend({
   status: z.enum(['pending', 'confirmed', 'review']).optional().describe('Filtrar por status da transacao'),
   search: z.string().optional().describe('Busca por descricao'),
   type: z.enum(['income', 'expense']).optional().describe('Filtrar por tipo da transacao'),
+  include_excluded: z.enum(['true', 'false']).optional().describe('Trazer as transacoes marcadas como fora dos totais (padrao: true); false = so as que contam nos totais'),
   needs_review: z.enum(['true']).optional().describe('Somente sugestoes da IA com baixa confianca, ainda nao confirmadas'),
   sort: z.enum(['date', 'amount', 'description', 'category', 'account']).optional().describe('Campo da ordenacao; padrao: data, da mais recente'),
   order: z.enum(['asc', 'desc']).optional().describe('Direcao da ordenacao; padrao: desc para data e valor, asc para os textos'),
@@ -48,7 +49,7 @@ export const transactionSchema = z.object({
   type: z.enum(['income', 'expense']).describe('Tipo da transacao'),
   categoryId: z.string().uuid().describe('UUID da categoria'),
   subCategoryId: z.string().uuid().nullable().optional().describe('UUID da subcategoria'),
-  transactionDate: calendarDateSchema.describe('Data da transacao (YYYY-MM-DD)'),
+  transactionDate: calendarDateTimeSchema.describe('Data da transacao (YYYY-MM-DD ou YYYY-MM-DDTHH:mm)'),
   billingDate: calendarDateSchema.optional().describe('Data de competencia na fatura (YYYY-MM-DD). Em parcelas indica o mes de cobranca; nas demais, igual a transactionDate.'),
   status: z.enum(['pending', 'confirmed', 'review']).default('confirmed').describe('Status da transacao'),
   accountId: z.string().uuid().optional().nullable().describe('UUID da conta vinculada'),
@@ -109,7 +110,7 @@ export const importDuplicatesSchema = z.object({
         description: z.string().min(1),
         amount: importedAmountSchema,
         type: z.enum(['income', 'expense']),
-        transactionDate: calendarDateSchema,
+        transactionDate: calendarDateTimeSchema,
       }),
     )
     .max(2000),

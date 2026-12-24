@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normalizeCalendarDateTime } from './calendar-date-time';
 import { todayInBrazil } from './recurrence';
 
 export const paginationSchema = z.object({
@@ -24,6 +25,21 @@ export function isCalendarDate(value: string): boolean {
 export const calendarDateSchema = z.string()
   .refine(isCalendarDate, { message: 'Data inválida (use AAAA-MM-DD).' })
   .describe('Data no formato YYYY-MM-DD');
+
+/**
+ * Data com hora opcional. O texto sai normalizado no relogio de Brasilia sem fuso
+ * (`YYYY-MM-DD` ou `YYYY-MM-DDTHH:mm:ss`), que e o que `calendarDateTimeToDate` grava.
+ */
+export const calendarDateTimeSchema = z.string()
+  .transform((value, ctx) => {
+    const canonical = normalizeCalendarDateTime(value);
+    if (canonical === null) {
+      ctx.addIssue({ code: 'custom', message: 'Data inválida (use AAAA-MM-DD ou AAAA-MM-DDTHH:mm).' });
+      return z.NEVER;
+    }
+    return canonical;
+  })
+  .describe('Data no formato YYYY-MM-DD ou YYYY-MM-DDTHH:mm (hora de Brasilia)');
 
 /** Teto das colunas de dinheiro Decimal(12,2): acima disso o banco recusa (e a API devolvia 500). */
 export const MAX_MONEY_AMOUNT = 9999999999.99;

@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { AccountType, ExclusionReason, TransactionStatus, TransactionType } from '@prisma/client';
 import type { PluggyAccount, PluggyConnector, PluggyTransaction } from '../../lib/pluggy.client';
+import { calendarDateTimeToDate } from '../../lib/calendar-date-time';
 
-const BRAZIL_OFFSET_MS = 3 * 60 * 60 * 1000;
 const DEFAULT_INSTITUTION_COLOR = '#8B5CF6';
 const SAME_PERSON_TRANSFER_PREFIX = '04';
 const INVESTMENTS_PREFIX = '03';
@@ -57,15 +57,18 @@ export type MappedAccount = {
 
 const HOLDER_NAME_MAX = 120;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Datas sem horario chegam como meia-noite UTC e sao o proprio dia: converter para GMT-3
- * as jogaria para o dia anterior. Com horario, o dia que vale e o do Brasil.
+ * Data e hora do lancamento: o instante da Pluggy convertido para o relogio de Brasilia e guardado
+ * nos componentes UTC (ver calendar-date-time), para o dia nunca mudar por fuso e a hora exibida ser
+ * a local. Data sem horario (texto `YYYY-MM-DD` ou meia-noite UTC) e so o dia, sem deslocar.
  */
 export function toCalendarDate(isoDate: string): Date {
   const parsed = new Date(isoDate);
-  const isDateOnly = parsed.getTime() % (24 * 60 * 60 * 1000) === 0;
-  const local = isDateOnly ? parsed : new Date(parsed.getTime() - BRAZIL_OFFSET_MS);
-  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
+  if (Number.isNaN(parsed.getTime())) return calendarDateTimeToDate(isoDate.slice(0, 10));
+  const isDateOnly = parsed.getTime() % DAY_MS === 0;
+  return calendarDateTimeToDate(isDateOnly ? isoDate.slice(0, 10) : isoDate);
 }
 
 export function buildFingerprint(transaction: PluggyTransaction): string {

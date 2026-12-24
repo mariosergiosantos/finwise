@@ -11,10 +11,17 @@ describe("parseTransactionFilters", () => {
     expect(parse("")).toEqual({ filters: DEFAULT_TRANSACTION_FILTERS, month: undefined, year: undefined, wholeYear: false, sort: DEFAULT_TRANSACTION_SORT });
   });
 
+  it("mostra as fora dos totais por padrão; sem_excluidas=1 esconde", () => {
+    expect(parse("").filters.showExcluded).toBe(true);
+    expect(parse("sem_excluidas=1").filters.showExcluded).toBe(false);
+    expect(parse("sem_excluidas=0").filters.showExcluded).toBe(true);
+  });
+
+
   it("lê busca, categoria, subcategoria, conta, tipo e a fila de revisão", () => {
     const { filters } = parse("busca=uber&categoria=c1&subcategoria=s1&conta=a1&tipo=despesa&revisar=1");
 
-    expect(filters).toEqual({ search: "uber", category: "c1", subCategory: "s1", account: "a1", type: "expense", onlyReview: true });
+    expect(filters).toEqual({ search: "uber", category: "c1", subCategory: "s1", account: "a1", type: "expense", onlyReview: true, showExcluded: true });
   });
 
   it("tipo receita vira income; valor desconhecido vira 'todos'", () => {
@@ -88,6 +95,11 @@ describe("buildTransactionParams", () => {
     expect(params.has("subcategoria")).toBe(false);
   });
 
+  it("grava sem_excluidas=1 so quando as fora dos totais estao escondidas", () => {
+    expect(buildTransactionParams({ ...DEFAULT_TRANSACTION_FILTERS, showExcluded: false }, period, false, NOW).get("sem_excluidas")).toBe("1");
+    expect(buildTransactionParams(DEFAULT_TRANSACTION_FILTERS, period, false, NOW).has("sem_excluidas")).toBe(false);
+  });
+
   it("mês diferente do atual vai como mes=AAAA-MM; ano inteiro vai como ano", () => {
     expect(buildTransactionParams(DEFAULT_TRANSACTION_FILTERS, { month: 3, year: 2026 }, false, NOW).get("mes")).toBe("2026-03");
     const whole = buildTransactionParams(DEFAULT_TRANSACTION_FILTERS, { month: 3, year: 2025 }, true, NOW);
@@ -118,7 +130,7 @@ describe("buildTransactionParams", () => {
   });
 
   it("ida e volta: o que se escreve é o que se lê", () => {
-    const filters = { search: "mercado livre", category: "c1", subCategory: "s1", account: "a1", type: "income" as const, onlyReview: false };
+    const filters = { search: "mercado livre", category: "c1", subCategory: "s1", account: "a1", type: "income" as const, onlyReview: false, showExcluded: false };
     const params = buildTransactionParams(filters, { month: 8, year: 2025 }, false, NOW);
 
     expect(parseTransactionFilters(params, NOW)).toEqual({ filters, month: 8, year: 2025, wholeYear: false, sort: DEFAULT_TRANSACTION_SORT });

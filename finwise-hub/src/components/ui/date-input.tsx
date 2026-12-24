@@ -5,11 +5,14 @@ export interface DateInputProps
   extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onChange"> {
   value?: string
   onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void
+  /** Hora (HH:MM) mostrada junto da data enquanto o campo não está em edição (ex.: hora do lançamento no modal). */
+  time?: string
 }
 
 export const DateInput = React.forwardRef<HTMLInputElement, DateInputProps>(
-  ({ className, value, onChange, ...props }, ref) => {
+  ({ className, value, onChange, time, onFocus, onBlur, ...props }, ref) => {
     const [displayValue, setDisplayValue] = React.useState("")
+    const [focused, setFocused] = React.useState(false)
 
     React.useEffect(() => {
       if (value) {
@@ -67,13 +70,25 @@ export const DateInput = React.forwardRef<HTMLInputElement, DateInputProps>(
       }
     }
 
+    const showTime = !focused && !!time && displayValue.length === 10
+    const shownValue = showTime ? `${displayValue} ${time}` : displayValue
+
     return (
       <Input
         type="text"
         placeholder="DD/MM/AAAA"
-        value={displayValue}
+        value={shownValue}
         onChange={handleChange}
-        maxLength={10}
+        onFocus={(e) => {
+          setFocused(true)
+          onFocus?.(e)
+        }}
+        onBlur={(e) => {
+          setFocused(false)
+          onBlur?.(e)
+        }}
+        maxLength={showTime ? 16 : 10}
+        title={time ? `HH:MM do lançamento: ${time}` : undefined}
         className={className}
         ref={ref}
         {...props}

@@ -77,3 +77,15 @@ describe("TransactionCard — motivo da exclusão", () => {
     expect(screen.queryByText("Pagamento de fatura")).not.toBeInTheDocument();
   });
 });
+
+describe("TransactionCard — fora dos totais", () => {
+  it("marca a transação que não conta nos totais", () => {
+    renderCard({ excludedFromTotals: true });
+    expect(screen.getByText("Fora dos totais")).toBeInTheDocument();
+  });
+
+  it("não marca a transação que conta nos totais", () => {
+    renderCard({ excludedFromTotals: false });
+    expect(screen.queryByText("Fora dos totais")).not.toBeInTheDocument();
+  });
+});

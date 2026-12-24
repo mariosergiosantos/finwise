@@ -360,7 +360,7 @@ model Transaction {
   subCategoryId   String?           @db.Uuid @map("sub_category_id")
   accountId       String?           @db.Uuid @map("account_id")
   status          TransactionStatus @default(confirmed)
-  transactionDate DateTime          @default(dbgenerated("CURRENT_DATE")) @db.Date @map("transaction_date")
+  transactionDate DateTime          @default(dbgenerated("CURRENT_DATE")) @map("transaction_date")
   billingDate     DateTime          @default(dbgenerated("CURRENT_DATE")) @db.Date @map("billing_date")
   createdAt       DateTime          @default(now()) @map("created_at")
   updatedAt       DateTime          @updatedAt @map("updated_at")

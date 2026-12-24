@@ -52,7 +52,8 @@ export function TransactionCard({ tx, onOpen, onConfirm, onDelete }: Transaction
           {tx.isGoalContribution
             ? <Badge variant="neutral">Aporte em meta</Badge>
             : tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
-          {tx.exclusionReason && tx.excludedFromTotals && <Badge variant="neutral" title="Fora dos totais">{EXCLUSION_REASON_LABEL[tx.exclusionReason]}</Badge>}
+          {tx.excludedFromTotals && <Badge variant="warning">Fora dos totais</Badge>}
+          {tx.exclusionReason && tx.excludedFromTotals && <Badge variant="neutral" title="Motivo de não contar nos totais">{EXCLUSION_REASON_LABEL[tx.exclusionReason]}</Badge>}
           {tx.installment && <Badge variant="neutral" aria-label={`Parcela ${tx.installment}`}>{tx.installment}</Badge>}
           {tx.status !== "confirmed" && (
             <Badge variant={tx.status === "pending" ? "neutral" : "warning"} title={statusBadgeTitle(tx)}>

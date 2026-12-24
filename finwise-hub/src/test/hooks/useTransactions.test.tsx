@@ -177,6 +177,22 @@ describe("useTransactions", () => {
   });
 });
 
+describe("useTransactions — fora dos totais", () => {
+  it("pede include_excluded=false quando as fora dos totais ficam escondidas", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
+
+    const { result } = renderHook(
+      () => useTransactions("4", "2026", 1, 20, undefined, undefined, undefined, undefined, undefined, false, "purchase", undefined, undefined, undefined, false),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith(
+      "/transactions?month=4&year=2026&page=1&limit=20&include_excluded=false",
+    );
+  });
+});
+
 describe("useExportTransactions", () => {
   it("baixa /transactions/export com os mesmos filtros da lista e devolve o arquivo", async () => {
     const blob = new Blob(["a;b"]);
@@ -185,11 +201,11 @@ describe("useExportTransactions", () => {
 
     const file = await result.current.mutateAsync({
       month: "5", year: "2026", category: "cat-1", type: "expense", search: "mercado",
-      subCategory: "sub-1", accountId: "acc-1", onlyNeedsReview: true,
+      subCategory: "sub-1", accountId: "acc-1", onlyNeedsReview: true, includeExcluded: false,
     });
 
     expect(api.download).toHaveBeenCalledWith(
-      "/transactions/export?month=5&year=2026&category_id=cat-1&type=expense&search=mercado&sub_category_id=sub-1&account_id=acc-1&needs_review=true",
+      "/transactions/export?month=5&year=2026&category_id=cat-1&type=expense&search=mercado&sub_category_id=sub-1&account_id=acc-1&needs_review=true&include_excluded=false",
     );
     expect(file).toEqual({ blob, filename: "extrato.csv", truncated: false });
   });
@@ -302,7 +318,20 @@ describe("useTransactionsSummary", () => {
       "/transactions/summary?month=4&year=2026&category_id=cat-1&type=expense&search=merc&sub_category_id=sub-1&account_id=acc-1"
     );
   });
-});
+  it("esconde as fora dos totais quando recebe includeExcluded=false", async () => {
+    vi.mocked(api.get).mockResolvedValue({ totalExpenses: 0, totalIncome: 0, balance: 0, categoryBreakdown: [] });
+
+    const { result } = renderHook(
+      () => useTransactionsSummary("1", "2026", undefined, undefined, undefined, undefined, undefined, "purchase", undefined, undefined, false, false),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith(
+      "/transactions/summary?month=1&year=2026&include_excluded=false",
+    );
+  });
+})
 
 describe("useAnalyticsTransactions", () => {
   it("returns analytics transactions data", async () => {

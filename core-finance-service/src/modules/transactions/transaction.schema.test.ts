@@ -162,3 +162,13 @@ describe('listTransactionsSchema: periodo de varios meses', () => {
     expect(list({ month: '1', year: '2026', end_month: '3', end_year: '1999' }).success).toBe(false);
   });
 });
+
+describe('listTransactionsSchema: fora dos totais', () => {
+  const list = (query: Record<string, unknown>) => listTransactionsSchema.safeParse(query);
+
+  it('aceita include_excluded=true ou false e recusa outro valor', () => {
+    expect(list({ include_excluded: 'true' }).success).toBe(true);
+    expect(list({ include_excluded: 'false' }).success).toBe(true);
+    expect(list({ include_excluded: 'sim' }).success).toBe(false);
+  });
+});

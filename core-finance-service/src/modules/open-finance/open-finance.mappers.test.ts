@@ -33,9 +33,9 @@ describe('toCalendarDate', () => {
     expect(toCalendarDate('2026-10-10T00:00:00.000Z').toISOString()).toBe('2026-10-10T00:00:00.000Z');
   });
 
-  it('converte para o fuso do Brasil quando ha horario', () => {
-    expect(toCalendarDate('2026-10-10T02:30:00.000Z').toISOString()).toBe('2026-10-09T00:00:00.000Z');
-    expect(toCalendarDate('2026-10-10T18:00:00.000Z').toISOString()).toBe('2026-10-10T00:00:00.000Z');
+  it('converte para o fuso do Brasil e guarda a hora quando ha horario', () => {
+    expect(toCalendarDate('2026-10-10T02:30:00.000Z').toISOString()).toBe('2026-10-09T23:30:00.000Z');
+    expect(toCalendarDate('2026-10-10T18:00:00.000Z').toISOString()).toBe('2026-10-10T15:00:00.000Z');
   });
 });
 

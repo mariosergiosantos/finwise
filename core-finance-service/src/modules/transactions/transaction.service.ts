@@ -8,6 +8,7 @@ import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { FileParser } from '../../lib/file-parser';
 import { escapeLikePattern } from '../../lib/like-pattern';
 import { merchantKey } from '../../lib/merchant-key';
+import { calendarDateTimeToDate, mergeCalendarDateTime } from '../../lib/calendar-date-time';
 import { countsTowardMonthlyQuota, countTransactionsInMonth, yearMonthOfDate } from '../../lib/plan-usage';
 import { invoiceDueDate } from '../accounts/card-cycle';
 import { resolveImportedInstallment } from './installment-import';
@@ -46,7 +47,7 @@ type ListFilters = z.infer<typeof listTransactionsSchema>;
 
 /** Filtros da listagem, compartilhados por list, summary e export: o que se exporta e o que se ve. */
 function applyListFilters(where: Prisma.TransactionWhereInput, filters: ListFilters): Prisma.TransactionWhereInput {
-  const { category_id, sub_category_id, account_id, status, search, type, needs_review, view } = filters;
+  const { category_id, sub_category_id, account_id, status, search, type, needs_review, include_excluded, view } = filters;
   // Padrao: mes da compra (ou da parcela). A visao por fatura serve para conferir o total de uma fatura do cartao.
   const range = listRangeFilter(filters);
 
@@ -66,6 +67,8 @@ function applyListFilters(where: Prisma.TransactionWhereInput, filters: ListFilt
   if (type) where.type = type;
   if (search) where.description = { contains: escapeLikePattern(search), mode: 'insensitive' };
   if (needs_review) Object.assign(where, NEEDS_REVIEW_WHERE);
+  // Fora dos totais entram por padrao; a pessoa pode pedir so o que conta (include_excluded=false).
+  if (include_excluded === 'false') where.excludedFromTotals = false;
 
   return where;
 }
@@ -512,11 +515,12 @@ export class TransactionService {
     const categories = await this.categoryService.findAll(userId);
     this.assertCategoryIdsKnown(body, categories);
     const categoryFields = this.resolveCategoryFields(body, categories);
-    const billingDate = new Date(body.billingDate ?? (await this.cardBillingDate(userId, body)) ?? body.transactionDate);
+    const billingDateInput = body.billingDate ?? (await this.cardBillingDate(userId, body)) ?? body.transactionDate.slice(0, 10);
+    const billingDate = calendarDateTimeToDate(billingDateInput);
 
     await this.budgetAlertService.checkCreate(userId, {
       categoryId: categoryFields.categoryId,
-      transactionDate: new Date(body.transactionDate),
+      transactionDate: calendarDateTimeToDate(body.transactionDate),
       amount: body.amount,
       type: body.type,
     });
@@ -529,7 +533,7 @@ export class TransactionService {
         type: body.type,
         categoryId: categoryFields.categoryId,
         subCategoryId: categoryFields.subCategoryId,
-        transactionDate: new Date(body.transactionDate),
+        transactionDate: calendarDateTimeToDate(body.transactionDate),
         billingDate,
         status: body.status as TransactionStatus,
         accountId: body.accountId,
@@ -668,8 +672,8 @@ export class TransactionService {
         type: transaction.type as TransactionType,
         categoryId: categoryFields.categoryId,
         subCategoryId: categoryFields.subCategoryId,
-        transactionDate: new Date(installments[index].transactionDate),
-        billingDate: new Date(transaction.billingDate ?? transaction.transactionDate),
+        transactionDate: calendarDateTimeToDate(installments[index].transactionDate),
+        billingDate: calendarDateTimeToDate((transaction.billingDate ?? transaction.transactionDate).slice(0, 10)),
         installmentNumber: installments[index].installmentNumber,
         installmentsTotal: installments[index].installmentsTotal,
         status: transaction.status as TransactionStatus,
@@ -781,7 +785,7 @@ export class TransactionService {
       userId,
       {
         categoryId: categoryFields ? categoryFields.categoryId : existing.categoryId,
-        transactionDate: editable.transactionDate ? new Date(editable.transactionDate) : existing.transactionDate,
+        transactionDate: editable.transactionDate ? mergeCalendarDateTime(editable.transactionDate, existing.transactionDate) : existing.transactionDate,
         amount: editable.amount !== undefined ? editable.amount : Number(existing.amount),
         type: editable.type ?? existing.type,
       },
@@ -800,10 +804,10 @@ export class TransactionService {
     // So quando data ou conta MUDAM de fato: o hub reenvia as duas em toda edicao, e recalcular entao
     // tirava da fatura a linha importada com `billingDate` proprio (TX-05).
     const existingDate = () => existing.transactionDate.toISOString().slice(0, 10);
-    const dateChanged = () => editable.transactionDate !== undefined && editable.transactionDate !== existingDate();
+    const dateChanged = () => editable.transactionDate !== undefined && editable.transactionDate.slice(0, 10) !== existingDate();
     const accountChanged = () => editable.accountId !== undefined && editable.accountId !== existing.accountId;
     if (billingDateInput === undefined && !isConnected && (dateChanged() || accountChanged())) {
-      const date = editable.transactionDate ?? existingDate();
+      const date = (editable.transactionDate ?? existingDate()).slice(0, 10);
       const accountId = editable.accountId !== undefined ? editable.accountId : existing.accountId;
       billingDateInput = (await this.cardBillingDate(userId, { accountId, transactionDate: date })) ?? date;
     }
@@ -816,8 +820,8 @@ export class TransactionService {
         type: editable.type,
         categoryId: categoryFields?.categoryId,
         subCategoryId: categoryFields?.subCategoryId,
-        transactionDate: editable.transactionDate ? new Date(editable.transactionDate) : undefined,
-        billingDate: billingDateInput !== undefined ? new Date(billingDateInput) : undefined,
+        transactionDate: editable.transactionDate ? mergeCalendarDateTime(editable.transactionDate, existing.transactionDate) : undefined,
+        billingDate: billingDateInput !== undefined ? calendarDateTimeToDate(billingDateInput) : undefined,
         status: editable.status as TransactionStatus,
         accountId: editable.accountId,
         excludedFromTotals: editable.excludedFromTotals,
@@ -1022,7 +1026,7 @@ export class TransactionService {
 
     for (const transaction of categorized) {
       try {
-        const transactionDate = new Date(transaction.date || new Date().toISOString().split('T')[0]);
+        const transactionDate = calendarDateTimeToDate(transaction.date || new Date().toISOString().split('T')[0]);
         const categoryFields = this.resolveCategoryFields(
           {
             categoryId: transaction.categoryId,
@@ -1043,7 +1047,7 @@ export class TransactionService {
             amount: Math.abs(transaction.amount) / 100,
             type: transaction.type as TransactionType,
             transactionDate,
-            billingDate: transactionDate,
+            billingDate: calendarDateTimeToDate(transactionDate.toISOString().slice(0, 10)),
             description: transaction.description,
             status: 'confirmed',
             categoryId: categoryFields.categoryId,

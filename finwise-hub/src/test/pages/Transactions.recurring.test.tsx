@@ -271,13 +271,6 @@ describe("Nova transação — repetição", () => {
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 
-  it("o botão 'Fixos e parcelas' abre a lista", async () => {
-    render(<MemoryRouter><Transactions /></MemoryRouter>);
-
-    await userEvent.click(screen.getByRole("button", { name: /Fixos e parcelas/ }));
-
-    expect(screen.getByText(/Nenhum lançamento fixo ou parcelado ainda/)).toBeInTheDocument();
-  });
 });
 
 describe("Lista — parcelas", () => {

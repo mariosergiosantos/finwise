@@ -81,7 +81,8 @@ describe('findImportDuplicates', () => {
     const where = findMany.mock.calls[0][0].where;
     expect(where).toMatchObject({ userId: 'u1', accountId: 'acc-1' });
     expect(where.transactionDate.gte).toEqual(new Date('2026-11-02T00:00:00.000Z'));
-    expect(where.transactionDate.lte).toEqual(new Date('2026-11-10T00:00:00.000Z'));
+    // Ate o fim do ultimo dia: a coluna guarda hora e a duplicata e comparada por dia.
+    expect(where.transactionDate.lte).toEqual(new Date('2026-11-10T23:59:59.999Z'));
   });
 
   it('sem conta, so compara com o que tambem nao tem conta', async () => {
@@ -105,7 +106,7 @@ describe('findImportDuplicates', () => {
       expect(result).toEqual([true]);
       const range = findMany.mock.calls[0][0].where.transactionDate;
       expect(range.gte.toISOString()).toBe('2025-01-02T00:00:00.000Z');
-      expect(range.lte.toISOString()).toBe('2025-04-24T00:00:00.000Z');
+      expect(range.lte.toISOString()).toBe('2025-04-24T23:59:59.999Z');
     });
 
     it('ainda acha a parcela antiga gravada com a data da compra (antes do backfill)', async () => {

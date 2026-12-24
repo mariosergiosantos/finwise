@@ -5,7 +5,7 @@ export interface ImportDuplicateItem {
   description: string;
   amount: number;
   type: 'income' | 'expense';
-  /** YYYY-MM-DD */
+  /** YYYY-MM-DD ou YYYY-MM-DDTHH:mm (a hora e ignorada: duplicata e por dia) */
   transactionDate: string;
 }
 
@@ -39,14 +39,17 @@ export async function findImportDuplicates(
 
   // Parcela de compra antiga e gravada no mes da fatura (ver installment-import): e por essa data que ela
   // existe no banco. A data do arquivo segue valendo como segunda chance, para o que foi gravado antes disso.
-  const storedDates = items.map((item) => resolveImportedInstallment(item.description, item.transactionDate, billingDate).transactionDate);
-  const dates = [...items.map((item) => item.transactionDate), ...storedDates].sort();
+  const storedDates = items.map((item) =>
+    resolveImportedInstallment(item.description, item.transactionDate.slice(0, 10), billingDate).transactionDate.slice(0, 10),
+  );
+  const sourceDates = items.map((item) => item.transactionDate.slice(0, 10));
+  const dates = [...sourceDates, ...storedDates].sort();
   // totals-filter: nao-se-aplica (duplicata: qualquer lancamento existente conta, inclusive os fora dos totais)
   const rows = await prisma.transaction.findMany({
     where: {
       userId,
       accountId,
-      transactionDate: { gte: new Date(`${dates[0]}T00:00:00.000Z`), lte: new Date(`${dates[dates.length - 1]}T00:00:00.000Z`) },
+      transactionDate: { gte: new Date(`${dates[0]}T00:00:00.000Z`), lte: new Date(`${dates[dates.length - 1]}T23:59:59.999Z`) },
     },
     select: { description: true, amount: true, type: true, transactionDate: true },
   });
@@ -59,7 +62,7 @@ export async function findImportDuplicates(
 
   return items.map((item, index) => {
     const cents = toCents(item.amount);
-    const candidates = [storedDates[index], item.transactionDate].map((date) => key(date, cents, item.type, item.description));
+    const candidates = [storedDates[index], sourceDates[index]].map((date) => key(date, cents, item.type, item.description));
     const found = candidates.find((candidate) => (remaining.get(candidate) ?? 0) > 0);
     if (found === undefined) return false;
     remaining.set(found, (remaining.get(found) ?? 0) - 1);

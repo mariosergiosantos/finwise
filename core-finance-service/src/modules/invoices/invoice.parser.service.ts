@@ -4,6 +4,7 @@ const pdfParse = require('pdf-parse') as (buffer: Buffer) => Promise<{ text: str
 import { Logged } from '../../lib/logger.decorator';
 import type { ContextualLogger } from '../../lib/logger';
 import { findHeaderRow, normalizeHeader, SUMMARY_LINE } from '../reconciliation/statement-reader';
+import { normalizeCalendarDateTime } from '../../lib/calendar-date-time';
 
 // Candidatos ja normalizados (sem acento, minusculas), comparados por "contem".
 const DATE_HEADERS = ['data', 'date', 'dt lancamento', 'lancamento'];
@@ -16,6 +17,7 @@ const BALANCE_HEADERS = ['saldo', 'balance'];
 export interface ExtractedTransaction {
   rawDescription: string;
   rawAmount: number;
+  /** `YYYY-MM-DD` (so o dia) ou `YYYY-MM-DDTHH:mm:ss` (hora de Brasilia) */
   date: string;
   type: 'expense' | 'income';
 }
@@ -169,8 +171,8 @@ export class InvoiceParserService {
     let discarded = 0;
     const lines = text.split('\n').map((line) => line.trim()).filter((line) => line.length > 4);
 
-    const pattern1 = /(\d{2}\/\d{2}\/\d{4}|\d{2}\/\d{2})\s+(.+?)\s+([-+]?\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2}))/;
-    const pattern2 = /(.+?)\s+(\d{2}\/\d{2}(?:\/\d{2,4})?)\s+([-+]?\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2}))/;
+    const pattern1 = /((?:\d{2}\/\d{2}\/\d{4}|\d{2}\/\d{2})(?:\s+\d{2}:\d{2}(?::\d{2})?)?)\s+(.+?)\s+([-+]?\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2}))/;
+    const pattern2 = /(.+?)\s+((?:\d{2}\/\d{2}(?:\/\d{2,4})?)(?:\s+\d{2}:\d{2}(?::\d{2})?)?)\s+([-+]?\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2}))/;
 
     for (const line of lines) {
       if (/total|vencimento|pagamento|limite|saldo|fatura|cartao|cartão|nº|numero|agência/i.test(line)) continue;
@@ -306,6 +308,12 @@ export class InvoiceParserService {
       return isCalendarDate(raw) ? raw : null;
     }
 
+    // Data e hora (ISO ou dd/mm/aaaa hh:mm): a hora extraida do arquivo e guardada junto.
+    const time = /^\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?$/.test(raw)
+      ? normalizeCalendarDateTime(raw)
+      : this.parseDateTimeWithTime(raw);
+    if (time !== undefined) return time;
+
     const fullMatch = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
     if (fullMatch) {
       const day = fullMatch[1].padStart(2, '0');
@@ -325,7 +333,9 @@ export class InvoiceParserService {
     try {
       const parsed = new Date(raw);
       if (!isNaN(parsed.getTime())) {
-        return parsed.toISOString().split('T')[0];
+        // Com horario, o instante vira o relogio de Brasilia (sem horario, o dia ja foi tratado acima).
+        const withTime = /\d{1,2}:\d{2}/.test(raw) ? normalizeCalendarDateTime(parsed.toISOString()) : null;
+        return withTime ?? parsed.toISOString().split('T')[0];
       }
     } catch {
       // ignore
@@ -334,5 +344,20 @@ export class InvoiceParserService {
     const fallback = new Date().toISOString().split('T')[0];
     this.logger.warn({ raw, fallback }, 'Could not parse date, using fallback (today)');
     return fallback;
+  }
+
+  /**
+   * `dd/mm/aaaa hh:mm[:ss]` (tambem com `-` e ano de 2 digitos). `undefined` quando o texto nao e
+   * data com hora; `null` quando e data com hora mas nao existe no calendario.
+   */
+  private parseDateTimeWithTime(raw: string): string | null | undefined {
+    const match = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    if (!match) return undefined;
+    const day = match[1].padStart(2, '0');
+    const month = match[2].padStart(2, '0');
+    const year = match[3].length === 2 ? `20${match[3]}` : match[3];
+    const ymd = `${year}-${month}-${day}`;
+    if (!isCalendarDate(ymd)) return null;
+    return normalizeCalendarDateTime(`${ymd}T${match[4].padStart(2, '0')}:${match[5]}:${match[6] ?? '00'}`);
   }
 }

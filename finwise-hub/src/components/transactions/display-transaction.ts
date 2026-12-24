@@ -4,6 +4,8 @@ export interface DisplayTransaction {
   id: string;
   userId?: string;
   date: string;
+  /** Carimbo ISO da criação (data + HH:MM); o dia do lançamento continua em `date`. */
+  createdAt?: string;
   description: string;
   category: string;
   categoryId?: string;

@@ -333,6 +333,16 @@ describe('TransactionService.list', () => {
     expect(call.where.accountId).toBe('acc-1');
     expect(call.include.account).toEqual({ select: { id: true, name: true, type: true } });
   });
+  it('por padrao inclui as fora dos totais; include_excluded=false traz so as que contam', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.transaction.count as jest.Mock).mockResolvedValue(0);
+
+    await service.list('user-1', { page: 1, limit: 20 } as any);
+    expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where.excludedFromTotals).toBeUndefined();
+
+    await service.list('user-1', { page: 1, limit: 20, include_excluded: 'false' } as any);
+    expect((prisma.transaction.findMany as jest.Mock).mock.calls[1][0].where.excludedFromTotals).toBe(false);
+  });
 });
 
 describe('TransactionService.getAnalytics', () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { cn, formatDate, parseCurrencyInput, todayLocal } from "@/lib/utils";
+import { cn, formatDate, parseCurrencyInput, todayLocal, formatTime } from "@/lib/utils";
 
 describe("parseCurrencyInput", () => {
   it("interpreta o formato pt-BR com separador de milhar", () => {
@@ -141,5 +141,19 @@ describe("todayLocal", () => {
 
   it("completa mês e dia com zero à esquerda", () => {
     expect(todayLocal(new Date(2026, 0, 5, 12, 0))).toBe("2026-01-05");
+  });
+});
+
+describe("formatTime", () => {
+  it("devolve HH:MM local de um timestamp ISO", () => {
+    const local = new Date(2026, 3, 30, 21, 26);
+    expect(formatTime(local.toISOString())).toBe("21:26");
+  });
+
+  it("vazio para texto que so tem a data, vazio ou invalido", () => {
+    expect(formatTime("2026-04-30")).toBe("");
+    expect(formatTime("")).toBe("");
+    expect(formatTime(undefined)).toBe("");
+    expect(formatTime("nao-e-data")).toBe("");
   });
 });

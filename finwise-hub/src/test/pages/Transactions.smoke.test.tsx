@@ -82,7 +82,7 @@ const mockTransactions = [
   {
     id: "t1", description: "Supermercado", amount: 250.5,
     type: "expense" as const, category: "Alimentação", subCategory: "Supermercado",
-    transactionDate: "2026-04-01", status: "confirmed" as const,
+    transactionDate: "2026-04-01", createdAt: "2026-04-01T21:26:00.000Z", status: "confirmed" as const,
   },
   {
     id: "t2", description: "Salário", amount: 5000,
@@ -153,6 +153,14 @@ describe("Transactions page — transacoes conectadas", () => {
     expect(screen.getByPlaceholderText("Ex: Supermercado")).not.toBeDisabled();
     expect(screen.queryByRole("switch", { name: /não contar nos totais/i })).toBeNull();
   });
+});
+
+it("campo Data do modal mostra o dia com o HH:MM do lancamento", async () => {
+  vi.mocked(useTransactions).mockReturnValue(q({ data: [mockTransactions[0]], meta: { page: 1, limit: 20, total: 1 } }));
+  render(<MemoryRouter><Transactions /></MemoryRouter>);
+  await userEvent.click(screen.getByRole("button", { name: "Editar transação" }));
+
+  expect(screen.getByDisplayValue(/^01\/04\/2026 \d{2}:\d{2}$/)).toBeDefined();
 });
 
 describe("Transactions page — mês por fatura (cartão)", () => {
@@ -239,57 +247,6 @@ describe("Transactions page — mês por fatura (cartão)", () => {
 
     expect(screen.queryByRole("combobox", { name: "Mês por" })).toBeNull();
     expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[10]).toBe("purchase");
-  });
-});
-
-describe("Transactions page — exportar CSV", () => {
-  it("exporta com os filtros da tela, entrega o arquivo e avisa", async () => {
-    const blob = new Blob(["csv"]);
-    const mutateAsync = vi.fn().mockResolvedValue({ blob, filename: "finwise-transacoes-2026-11-14.csv", truncated: false });
-    vi.mocked(useExportTransactions).mockReturnValue({ ...m(), mutateAsync });
-    render(<MemoryRouter><Transactions /></MemoryRouter>);
-
-    await userEvent.click(screen.getByRole("button", { name: /exportar csv/i }));
-
-    expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
-      month: String(new Date().getMonth() + 1),
-      year: String(new Date().getFullYear()),
-      category: "all", type: "all", search: "", subCategory: "all", accountId: "all", onlyNeedsReview: false,
-    }));
-    expect(saveBlob).toHaveBeenCalledWith(blob, "finwise-transacoes-2026-11-14.csv");
-    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Exportação pronta" }));
-  });
-
-  it("avisa quando o arquivo saiu incompleto (passou do teto) e sugere filtrar por período", async () => {
-    const blob = new Blob(["csv"]);
-    vi.mocked(useExportTransactions).mockReturnValue({
-      ...m(),
-      mutateAsync: vi.fn().mockResolvedValue({ blob, filename: "x.csv", truncated: true }),
-    });
-    render(<MemoryRouter><Transactions /></MemoryRouter>);
-
-    await userEvent.click(screen.getByRole("button", { name: /exportar csv/i }));
-
-    expect(saveBlob).toHaveBeenCalledWith(blob, "x.csv");
-    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Exportação incompleta", variant: "destructive" }));
-    expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Exportação pronta" }));
-  });
-
-  it("avisa quando a exportação falha e não entrega arquivo", async () => {
-    vi.mocked(useExportTransactions).mockReturnValue({ ...m(), mutateAsync: vi.fn().mockRejectedValue(new Error("x")) });
-    render(<MemoryRouter><Transactions /></MemoryRouter>);
-
-    await userEvent.click(screen.getByRole("button", { name: /exportar csv/i }));
-
-    expect(saveBlob).not.toHaveBeenCalled();
-    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Não foi possível exportar", variant: "destructive" }));
-  });
-
-  it("desabilita o botão enquanto exporta", () => {
-    vi.mocked(useExportTransactions).mockReturnValue({ ...m(), isPending: true });
-    render(<MemoryRouter><Transactions /></MemoryRouter>);
-
-    expect(screen.getByRole("button", { name: /exportando/i })).toBeDisabled();
   });
 });
 
@@ -649,13 +606,6 @@ describe("Transactions page — transferências", () => {
     expect(screen.queryByText("Excluir transferência")).toBeNull();
   });
 
-  it("o botão Transferir abre o diálogo de nova transferência", async () => {
-    render(<MemoryRouter><Transactions /></MemoryRouter>);
-
-    await userEvent.click(screen.getByRole("button", { name: /Transferir/ }));
-
-    expect(screen.getByText("Nova transferência")).toBeInTheDocument();
-  });
 });
 
 describe("Transactions page — conta na lista", () => {
@@ -1193,15 +1143,6 @@ describe("Transactions page — período de vários meses", () => {
       });
   });
 
-  it("exporta o CSV do período inteiro", async () => {
-    const mutateAsync = vi.fn().mockResolvedValue({ blob: new Blob(["csv"]), filename: "f.csv", truncated: false });
-    vi.mocked(useExportTransactions).mockReturnValue({ ...m(), mutateAsync });
-    renderAt("/transactions?mes=2026-01&ate=2026-03");
-
-    await userEvent.click(screen.getByRole("button", { name: /exportar csv/i }));
-
-    expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ month: "1", year: "2026", endMonth: "3", endYear: "2026" }));
-  });
 });
 
 describe("Transactions page — ordenação da tabela", () => {
@@ -1313,16 +1254,6 @@ describe("Transactions page — ordenação da tabela", () => {
 
     expect(screen.getByTestId("url")).toHaveTextContent("mes=2026-03");
     expect(screen.getByTestId("url")).toHaveTextContent("ordenar=valor&ordem=asc");
-  });
-
-  it("exporta na ordem escolhida", async () => {
-    const mutateAsync = vi.fn().mockResolvedValue({ blob: new Blob(["csv"]), filename: "f.csv", truncated: false });
-    vi.mocked(useExportTransactions).mockReturnValue({ ...m(), mutateAsync });
-    renderAt("/transactions?ordenar=descricao&ordem=desc");
-
-    await userEvent.click(screen.getByRole("button", { name: /exportar csv/i }));
-
-    expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ sort: { field: "description", direction: "desc" } }));
   });
 
   describe("no celular (sem cabeçalho de tabela)", () => {
@@ -1441,5 +1372,30 @@ describe("Transactions page — cores dos valores", () => {
     expect(screen.getByText("Entradas")).toBeInTheDocument();
     expect(screen.getByText("Saídas")).toBeInTheDocument();
     expect(screen.queryByText("Sem movimentações no período")).toBeNull();
+  });
+});
+
+describe("Transactions page — fora dos totais", () => {
+  const lastList = (index: number) => lastOf(vi.mocked(useTransactions).mock.calls)?.[index];
+  const lastSummary = (index: number) => lastOf(vi.mocked(useTransactionsSummary).mock.calls)?.[index];
+
+  it("mostra as fora dos totais por padrão e alterna o filtro nas consultas", async () => {
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(lastList(14)).toBe(true);
+    expect(lastSummary(11)).toBe(true);
+    const toggle = screen.getByRole("button", { name: "Fora dos totais" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+    await userEvent.click(toggle);
+
+    expect(lastList(14)).toBe(false);
+    expect(lastSummary(11)).toBe(false);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(toggle);
+
+    expect(lastList(14)).toBe(true);
+    expect(lastSummary(11)).toBe(true);
   });
 });

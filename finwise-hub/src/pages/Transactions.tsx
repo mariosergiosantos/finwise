@@ -16,14 +16,13 @@ import { FormDialog } from "@/components/ui/form-dialog";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ArrowLeftRight, Download, Plus, Repeat, Search, Sparkles, X } from "lucide-react";
+import { Eye, Plus, Search, Sparkles, X } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
-import { formatDate, parseCurrencyInput } from "@/lib/utils";
+import { formatDate, formatTime, parseCurrencyInput } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { useState, useMemo, useEffect } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { saveBlob } from "@/lib/download";
 import { MonthNavigator } from "@/components/data/MonthNavigator";
 import { MonthRangePicker } from "@/components/data/MonthRangePicker";
 import { MobileSortSelect, SortableHeader } from "@/components/transactions/TransactionSortControls";
@@ -38,13 +37,11 @@ import {
   type TransactionTypeFilter,
 } from "@/lib/transaction-filters";
 import { useSearchParams } from "react-router-dom";
-import { useExportTransactions, useCreateTransaction, useTransactions, useTransactionsSummary, type TransactionMonthView, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview, EXCLUSION_REASON_LABEL } from "@/hooks/useTransactions";
+import { useCreateTransaction, useTransactions, useTransactionsSummary, type TransactionMonthView, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview, EXCLUSION_REASON_LABEL } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { TransferSuggestionsDialog } from "@/components/transactions/TransferSuggestionsDialog";
 import { useTransferSuggestions } from "@/hooks/useTransferSuggestions";
-import { TransferDialog } from "@/components/transactions/TransferDialog";
 import { NewTransactionDialog } from "@/components/transactions/NewTransactionDialog";
-import { RecurringDialog } from "@/components/transactions/RecurringDialog";
 import { TransactionRowActions } from "@/components/transactions/TransactionRowActions";
 import { TransactionsLimitHint } from "@/components/settings/PlanUsageMeter";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
@@ -62,6 +59,7 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     id: tx.id,
     userId: tx.userId,
     date: tx.transactionDate,
+    createdAt: tx.createdAt,
     description: tx.description,
     category: tx.category,
     categoryId: tx.categoryId,
@@ -244,7 +242,10 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
           </div>
           <div>
             <Label>Data</Label>
-            <DateInput className="mt-1" value={date} disabled={connected} onChange={e => setDate(e.target.value)} />
+            <DateInput
+                    className="mt-1"
+                    value={date}
+                    time={formatTime(transaction?.createdAt)} disabled={connected} onChange={e => setDate(e.target.value)} />
           </div>
           <div>
             <Label>Conta</Label>
@@ -310,12 +311,11 @@ export default function Transactions() {
   const accountFilter = filters.account;
   const typeFilter = filters.type;
   const onlyReview = filters.onlyReview;
+  const showExcluded = filters.showExcluded;
   const debouncedSearch = useDebouncedValue(search.trim());
   const activeSearch = search.trim() === '' ? '' : debouncedSearch;
   const [selectedTx, setSelectedTx] = useState<DisplayTransaction | null>(null);
   const [showNew, setShowNew] = useState(false);
-  const [showTransfer, setShowTransfer] = useState(false);
-  const [showRecurring, setShowRecurring] = useState(false);
   // Período compartilhado com as outras telas; a URL, quando traz um, manda. "Ano todo" é só desta.
   // Só esta tela olha meses futuros (parcelas do cartão a vencer): as outras não navegam até lá, então
   // um mês futuro fica na URL e nunca entra no período compartilhado.
@@ -359,7 +359,6 @@ export default function Transactions() {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const updateTx = useUpdateTransaction();
-  const exportTransactions = useExportTransactions();
   const isMobile = useIsMobile();
 
   const { data: backendCategories = [] } = useFlatCategories();
@@ -376,12 +375,12 @@ export default function Transactions() {
   // A escolha "por fatura" só vale com um cartão de crédito selecionado; sem ele o mês é o da compra.
   const cardSelected = accounts.find(a => a.id === accountFilter)?.type === 'credit_card';
   const monthView: TransactionMonthView = cardSelected ? monthViewChoice : 'purchase';
-  const { data: dbTransactionsResponse, isLoading, isPlaceholderData, isError: listError, refetch: refetchList } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, onlyReview, monthView, selectedEndMonth, selectedEndYear, sort);
-  const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, monthView, selectedEndMonth, selectedEndYear, onlyReview);
+  const { data: dbTransactionsResponse, isLoading, isPlaceholderData, isError: listError, refetch: refetchList } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, onlyReview, monthView, selectedEndMonth, selectedEndYear, sort, showExcluded);
+  const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, monthView, selectedEndMonth, selectedEndYear, onlyReview, showExcluded);
 
   const loading = isLoading || summaryLoading;
   const filtersActive = search.trim() !== '' || categoryFilter !== 'all' || subCategoryFilter !== 'all'
-    || accountFilter !== 'all' || typeFilter !== 'all' || onlyReview;
+    || accountFilter !== 'all' || typeFilter !== 'all' || onlyReview || !showExcluded;
   // O período (mês, ano ou vários meses) não é filtro: fica como está.
   const clearFilters = () => commit({ filters: DEFAULT_TRANSACTION_FILTERS });
   const reviewCount = summaryResponse?.needsReviewCount ?? 0;
@@ -446,38 +445,6 @@ export default function Transactions() {
     }
   };
 
-  // Exporta o que a lista mostra: mesmos filtros (inclusive a fila "A revisar", que segue o período).
-  const handleExport = async () => {
-    try {
-      const file = await exportTransactions.mutateAsync({
-        month: selectedMonth,
-        year: selectedYear,
-        endMonth: selectedEndMonth,
-        endYear: selectedEndYear,
-        category: categoryFilter,
-        type: typeFilter,
-        search: activeSearch,
-        subCategory: subCategoryFilter,
-        accountId: accountFilter,
-        onlyNeedsReview: onlyReview,
-        view: monthView,
-        sort,
-      });
-      saveBlob(file.blob, file.filename);
-      if (file.truncated) {
-        toast({
-          title: "Exportação incompleta",
-          description: "Há mais transações do que cabem em um arquivo (50.000). Filtre por período e exporte de novo para pegar o resto.",
-          variant: "destructive",
-        });
-      } else {
-        toast({ title: "Exportação pronta", description: "O arquivo CSV foi baixado e abre direto no Excel." });
-      }
-    } catch {
-      toast({ title: "Não foi possível exportar", description: "Tente novamente em instantes.", variant: "destructive" });
-    }
-  };
-
   // Lança de novo uma transação excluída (com outro id): descrição, valor, tipo, categoria, data, conta e status.
   const restore = async (tx: DisplayTransaction) => {
     try {
@@ -533,15 +500,6 @@ export default function Transactions() {
               <Input placeholder="Buscar transações..." value={search} onChange={e => commit({ filters: { ...filters, search: e.target.value } })} className="pl-9" />
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" onClick={handleExport} disabled={exportTransactions.isPending} className="gap-2">
-                <Download className="h-4 w-4" /> {exportTransactions.isPending ? 'Exportando...' : 'Exportar CSV'}
-              </Button>
-              <Button variant="outline" onClick={() => setShowRecurring(true)} className="gap-2">
-                <Repeat className="h-4 w-4" /> Fixos e parcelas
-              </Button>
-              <Button variant="outline" onClick={() => setShowTransfer(true)} className="gap-2">
-                <ArrowLeftRight className="h-4 w-4" /> Transferir
-              </Button>
               <Button onClick={() => setShowNew(true)} className="gap-2">
                 <Plus className="h-4 w-4" /> Nova Transação
               </Button>
@@ -648,6 +606,17 @@ export default function Transactions() {
                 <SelectItem value="expense">Despesas</SelectItem>
               </SelectContent>
             </Select>
+            <Button
+              variant={showExcluded ? 'default' : 'outline'}
+              size="sm"
+              className="h-8 gap-1.5 text-[13px]"
+              aria-pressed={showExcluded}
+              title="Mostrar as transações que não contam nos totais"
+              onClick={() => commit({ filters: { ...filters, showExcluded: !showExcluded } })}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              Fora dos totais
+            </Button>
             {(reviewCount > 0 || onlyReview) && (
               <Button
                 variant={onlyReview ? 'default' : 'outline'}
@@ -781,7 +750,8 @@ export default function Transactions() {
                               {tx.isGoalContribution
                                 ? <Badge variant="neutral">Aporte em meta</Badge>
                                 : tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
-                              {tx.exclusionReason && tx.excludedFromTotals && <Badge variant="neutral" title="Fora dos totais">{EXCLUSION_REASON_LABEL[tx.exclusionReason]}</Badge>}
+                              {tx.excludedFromTotals && <Badge variant="warning">Fora dos totais</Badge>}
+                              {tx.exclusionReason && tx.excludedFromTotals && <Badge variant="neutral" title="Motivo de não contar nos totais">{EXCLUSION_REASON_LABEL[tx.exclusionReason]}</Badge>}
                               {tx.installment && <Badge variant="neutral" aria-label={`Parcela ${tx.installment}`}>{tx.installment}</Badge>}
                               {tx.status !== 'confirmed' && (
                                 <Badge variant={tx.status === 'pending' ? 'neutral' : 'warning'} title={statusBadgeTitle(tx)}>
@@ -837,8 +807,6 @@ export default function Transactions() {
       <EditTransactionDrawer transaction={selectedTx} open={!!selectedTx} onClose={() => setSelectedTx(null)} />
       <NewTransactionDialog open={showNew} onClose={() => setShowNew(false)} />
       <TransferSuggestionsDialog open={showSuggestions} onClose={() => setShowSuggestions(false)} />
-      <TransferDialog open={showTransfer} onClose={() => setShowTransfer(false)} />
-      <RecurringDialog open={showRecurring} onClose={() => setShowRecurring(false)} />
     </AppLayout>
   );
 }

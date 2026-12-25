@@ -35,6 +35,8 @@ export type MappedTransaction = {
   status: TransactionStatus;
   transactionDate: Date;
   billingDate: Date;
+  /** Dia da compra original; ausente quando o banco não informa. */
+  purchaseDate?: Date;
   installmentNumber: number | null;
   installmentsTotal: number | null;
   excludedFromTotals: boolean;
@@ -114,6 +116,7 @@ function resolveBillingDate(transaction: PluggyTransaction, transactionDate: Dat
 
 export function mapTransaction(transaction: PluggyTransaction): MappedTransaction {
   const transactionDate = toCalendarDate(transaction.date);
+  const purchase = transaction.creditCardMetadata?.purchaseDate;
 
   return {
     source: 'open_finance',
@@ -127,6 +130,8 @@ export function mapTransaction(transaction: PluggyTransaction): MappedTransactio
     status: transaction.status === 'PENDING' ? 'pending' : 'confirmed',
     transactionDate,
     billingDate: resolveBillingDate(transaction, transactionDate),
+    // Ausente, e não nulo: a releitura sem o campo não apaga a data já gravada.
+    ...(purchase ? { purchaseDate: toCalendarDate(purchase) } : {}),
     installmentNumber: transaction.creditCardMetadata?.installmentNumber ?? null,
     installmentsTotal: transaction.creditCardMetadata?.totalInstallments ?? null,
     excludedFromTotals: isExcludedFromTotals(transaction),

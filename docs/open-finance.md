@@ -51,6 +51,12 @@ worker: item ainda UPDATING/LOGIN_IN_PROGRESS? falha e o backoff reagenda : rel�
 
 - **Reconectar reutiliza o item.** Criar outro consome a cota mensal do Open Finance por CPF e
   instituição, e reconexões repetidas deixam o usuário sem atualização até o mês seguinte.
+- **A janela de releitura por data não basta.** No sync incremental o core busca os últimos 7 dias
+  (`dateFrom`), o que a Pluggy criou desde então mesmo com data antiga (`createdAtFrom`) e, pelo id,
+  as pendentes que ficaram para trás. Sem isso elas dependeriam do webhook `transactions/updated`.
+- **Fatura fechada não fica pendente.** Linha com fatura do banco (`billId`) ou com `billingMonth`
+  anterior ao da fatura aberta vira `confirmed`, mesmo que o banco ainda diga `PENDING` (a Pluggy só
+  vira `POSTED` no vencimento). Lançamento manual ou importado não é alterado.
 - **O `id` da transação não é estável.** O casamento usa `externalId`, `externalProviderId` e
   `fingerprint`, nessa ordem. O tombstone preserva a categoria quando a linha volta com outro id.
 - **Sinal do valor não diz nada.** Receita e despesa vêm de `type`.

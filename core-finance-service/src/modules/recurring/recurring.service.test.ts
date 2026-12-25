@@ -199,6 +199,8 @@ describe('RecurringService.create', () => {
       [2, 6, '2026-10-14'],
       [3, 6, '2026-11-14'],
     ]);
+    // Toda parcela lembra o dia da compra, que é o da primeira.
+    expect(created.map((data) => data.purchaseDate.toISOString().slice(0, 10))).toEqual(['2026-09-14', '2026-09-14', '2026-09-14']);
   });
 
   it.each([

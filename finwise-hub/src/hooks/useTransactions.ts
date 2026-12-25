@@ -25,6 +25,8 @@ export interface Transaction {
   billingMonth?: string | null;
   /** Vencimento dessa fatura (AAAA-MM-DD). */
   invoiceDueDate?: string | null;
+  /** Dia da compra original, quando difere de `transactionDate` (parcela cobrada depois). */
+  purchaseDate?: string | null;
   status: 'pending' | 'confirmed' | 'cancelled' | 'review';
   accountId?: string | null;
   /** Nome da conta vinculada (derivado da relação com Account; somente leitura). */

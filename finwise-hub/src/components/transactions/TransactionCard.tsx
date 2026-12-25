@@ -6,7 +6,6 @@ import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { useDataScope } from "@/hooks/useDataScope";
 import { accountOptionLabel } from "@/hooks/useAccounts";
 import { TransactionRowActions } from "./TransactionRowActions";
-import { InvoiceInfo } from "./InvoiceInfo";
 import { statusBadgeLabel, statusBadgeTitle, type DisplayTransaction } from "./display-transaction";
 
 interface TransactionCardProps {
@@ -41,8 +40,7 @@ export function TransactionCard({ tx, onOpen, onConfirm, onDelete }: Transaction
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="truncate text-sm font-medium text-foreground">{tx.description}</p>
-            <p className="num text-xs text-muted-foreground">{formatDate(tx.date)}</p>
-            <InvoiceInfo tx={tx} />
+            <p className="num text-xs text-muted-foreground">{formatDate(tx.purchaseDate ?? tx.date)}</p>
           </div>
           <span className={`num shrink-0 text-sm font-medium ${tx.isTransfer ? "text-foreground" : tx.type === "income" ? "text-positive" : "text-negative"}`}>
             {tx.type === "income" ? "+" : "−"}{formatCurrency(tx.amount)}

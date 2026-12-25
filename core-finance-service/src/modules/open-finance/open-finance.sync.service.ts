@@ -5,7 +5,7 @@ import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { merchantKey } from '../../lib/merchant-key';
 import { prisma } from '../../lib/prisma';
 import { loadCardCycles } from '../accounts/card-billing';
-import { resolveBillingMonth } from '../accounts/card-cycle';
+import { billingMonthForPurchase, resolveBillingMonth } from '../accounts/card-cycle';
 import type { CategorizeOutput, TransactionCategorizer } from '../categorization/transaction-categorizer';
 import type { NotifyUserEvent } from '../../lib/notify-user';
 import type {
@@ -403,16 +403,72 @@ export class OpenFinanceSyncService {
     });
 
     const billIds = mapped.type === 'credit_card' ? await this.syncBills(connection.userId, local.id, account.id) : undefined;
-    const transactions = await this.deps.pluggy.listTransactions(account.id, this.transactionFilters(connection));
+    const transactions = await this.fetchTransactions(connection, local.id, account.id);
+    const target = { id: local.id, userId: connection.userId };
 
-    await this.upsertTransactions({ id: local.id, userId: connection.userId }, transactions, { firstSync, billIds });
+    await this.upsertTransactions(target, transactions, { firstSync, billIds });
+    await this.confirmClosedInvoices(target);
   }
 
-  private transactionFilters(connection: OpenFinanceConnection): { dateFrom?: string } {
-    if (!connection.lastSyncedAt) return {};
+  /**
+   * A primeira carga traz o historico inteiro. Depois, a janela por data nao basta: a Pluggy lanca linhas com data
+   * antiga (parcela que so aparece no fechamento) e a pendente vira `POSTED` semanas depois. As novas vem por
+   * `createdAtFrom` e as pendentes antigas sao relidas pelo id.
+   */
+  private async fetchTransactions(
+    connection: OpenFinanceConnection,
+    accountId: string,
+    pluggyAccountId: string,
+  ): Promise<PluggyTransaction[]> {
+    const { pluggy } = this.deps;
+    if (!connection.lastSyncedAt) return pluggy.listTransactions(pluggyAccountId, {});
 
-    const from = new Date(connection.lastSyncedAt.getTime() - RESYNC_OVERLAP_DAYS * DAY_MS);
-    return { dateFrom: from.toISOString().slice(0, 10) };
+    const from = new Date(connection.lastSyncedAt.getTime() - RESYNC_OVERLAP_DAYS * DAY_MS).toISOString();
+    const recent = await pluggy.listTransactions(pluggyAccountId, { dateFrom: from.slice(0, 10) });
+    const created = await pluggy.listTransactions(pluggyAccountId, { createdAtFrom: from });
+    const byId = new Map([...recent, ...created].map((row) => [row.id, row]));
+
+    const stale = (await this.findPendingExternalIds(accountId)).filter((id) => !byId.has(id));
+    const reread = stale.length > 0 ? await pluggy.listTransactionsByIds(pluggyAccountId, stale) : [];
+
+    return [...byId.values(), ...reread];
+  }
+
+  /** Pendentes ate hoje: parcela futura ainda nao tem como ter sido cobrada. */
+  private async findPendingExternalIds(accountId: string): Promise<string[]> {
+    const rows = await prisma.transaction.findMany({
+      where: {
+        accountId,
+        source: 'open_finance',
+        status: 'pending',
+        externalId: { not: null },
+        transactionDate: { lte: toCalendarDate(this.now().toISOString()) },
+      },
+      select: { externalId: true },
+    });
+
+    return rows.flatMap((row) => (row.externalId ? [row.externalId] : []));
+  }
+
+  /**
+   * Fatura fechada nao fica pendente, mesmo que o banco ainda diga `PENDING` (a Pluggy so vira `POSTED` no
+   * vencimento). Fechada: ja ligada a uma fatura do banco, ou de um mes anterior ao da fatura aberta hoje.
+   */
+  private async confirmClosedInvoices(account: LocalAccount): Promise<void> {
+    const cycle = (await loadCardCycles(account.userId, [account.id])).get(account.id);
+    const today = toCalendarDate(this.now().toISOString()).toISOString().slice(0, 10);
+    const openMonth = cycle ? calendarDateTimeToDate(billingMonthForPurchase(today, cycle)) : null;
+
+    await prisma.transaction.updateMany({
+      where: {
+        userId: account.userId,
+        accountId: account.id,
+        source: 'open_finance',
+        status: 'pending',
+        OR: [{ billId: { not: null } }, ...(openMonth ? [{ billingMonth: { lt: openMonth } }] : [])],
+      },
+      data: { status: 'confirmed' },
+    });
   }
 
   private async syncBills(userId: string, accountId: string, pluggyAccountId: string): Promise<Map<string, string>> {
@@ -647,6 +703,7 @@ export class OpenFinanceSyncService {
     }
 
     await this.upsertTransactions(local, await fetchTransactions(), { firstSync: false });
+    await this.confirmClosedInvoices(local);
     await this.detectTransfers(local.userId);
   }
 

@@ -291,6 +291,7 @@ describe('ReconciliationService.apply', () => {
     ]);
     // Data da parcela = a das outras parcelas da fatura (24/10), nao a da compra original (17/08/2025).
     expect(data[0].transactionDate).toEqual(new Date('2026-10-24T00:00:00Z'));
+    expect(data[0].purchaseDate).toEqual(new Date('2025-08-17T00:00:00Z'));
     expect(data[0].billingDate).toEqual(new Date(Date.UTC(2026, 10, 1)));
   });
 

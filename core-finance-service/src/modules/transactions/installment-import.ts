@@ -11,6 +11,8 @@ export interface ImportedInstallment {
   transactionDate: string;
   installmentNumber: number | null;
   installmentsTotal: number | null;
+  /** Data da compra original, só quando a parcela foi movida para o mês da fatura. */
+  purchaseDate?: string;
 }
 
 function pad(value: number): string {
@@ -52,5 +54,6 @@ export function resolveImportedInstallment(
 
   const before = monthBefore(billingDate);
   const alreadyInClosingMonth = transactionDate.slice(0, 7) === `${before.year}-${pad(before.month)}`;
-  return { transactionDate: alreadyInClosingMonth ? transactionDate : installmentDateForBilling(billingDate), ...numbers };
+  if (alreadyInClosingMonth) return { transactionDate, ...numbers };
+  return { transactionDate: installmentDateForBilling(billingDate), ...numbers, purchaseDate: transactionDate };
 }

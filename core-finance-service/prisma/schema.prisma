@@ -365,6 +365,8 @@ model Transaction {
   // Mes de competencia da fatura do cartao: dia 1 do mes em que a fatura fecha.
   // Nulo = vale transactionDate (conta comum ou cartao sem ciclo).
   billingMonth    DateTime?         @db.Date @map("billing_month")
+  // Dia da compra original, quando difere de transactionDate (parcela cobrada meses depois). Nulo = transactionDate.
+  purchaseDate    DateTime?         @db.Date @map("purchase_date")
   createdAt       DateTime          @default(now()) @map("created_at")
   updatedAt       DateTime          @updatedAt @map("updated_at")
   importedFileId  String?           @db.Uuid @map("imported_file_id")

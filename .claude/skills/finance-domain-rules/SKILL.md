@@ -33,10 +33,16 @@ core-finance-service; as de patrimônio (`src/modules/investments/` e `financing
   vencimento 2027-01-05). Decisao do usuario em 2026-12-25: e o mes que bate com a fatura do cartao. Compra antes do dia de fechamento fica no mes; no dia ou depois,
   no seguinte; dia que o mes nao tem vale o ultimo. Parcela N = mes da primeira + (N - 1). Estorno segue a mesma regra
   pela data dele.
+- `purchaseDate` = dia da compra original quando difere de `transactionDate` (parcela cobrada meses depois); nulo = vale
+  `transactionDate`. So exibicao: a lista mostra `purchaseDate ?? transactionDate`; filtros, totais e ordenacao nao o usam.
+  Gravam: sync do Open Finance, importacao de fatura, conciliacao e parcelado manual. Historico: `npm run backfill:purchase-date`.
 - Regra pura em `src/modules/accounts/card-cycle.ts`, gravacao em `card-billing.ts` (espelho para rotulo e previa em
   `finwise-hub/src/lib/billing-month.ts`: mantenha iguais). Prioridade das fontes: sem ciclo -> nulo; fatura
   vinculada; `billingDate` informado (fora do Open Finance, diferente do dia da compra e nao anterior ao mes dela);
   data da compra. `billForecastDate` do banco nao e confiavel e nao define `billingMonth`.
+- Status no Open Finance: linha `pending` com `billId` ou de fatura já fechada (`billingMonth` anterior ao da fatura
+  aberta) vira `confirmed` (`confirmClosedInvoices`, no sync e no webhook), mesmo que o banco diga `PENDING`. O sync
+  incremental relê as pendentes antigas pelo id. Lançamento manual ou importado não muda.
 - Ciclo = `closingDay`/`dueDay` da conta `credit_card`, inclusive conectada (o informado vale sobre `closeDate`/
   `dueDate` do banco, campo a campo; o sync nunca escreve esses campos). Salvar o ciclo recalcula o historico do
   cartao no mesmo `$transaction`; o historico tambem tem `npm run backfill:billing-month` (simulacao, `--apply`,

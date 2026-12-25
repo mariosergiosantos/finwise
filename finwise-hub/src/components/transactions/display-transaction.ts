@@ -1,10 +1,11 @@
 import type { ExclusionReason } from "@/hooks/useTransactions";
-import { billingMonthShortLabel } from "@/lib/billing-month";
 
 export interface DisplayTransaction {
   id: string;
   userId?: string;
   date: string;
+  /** Dia da compra original; ausente quando é o mesmo de `date`. */
+  purchaseDate?: string | null;
   /** Mês em que a fatura do cartão vence; ausente ou `null` quando vale a data da compra. */
   billingMonth?: string | null;
   /** Vencimento dessa fatura. */
@@ -58,14 +59,4 @@ export function statusBadgeLabel(tx: Pick<DisplayTransaction, 'status' | 'date'>
 /** Dica do selo "Prevista"; os demais não têm. */
 export function statusBadgeTitle(tx: Pick<DisplayTransaction, 'status' | 'date'>): string | undefined {
   return isForecast(tx) ? 'Ainda não cobrada: o banco já informou esta parcela.' : undefined;
-}
-
-/** O que mostrar sobre a fatura de uma compra no cartão; `null` fora dela. */
-export function invoiceInfo(tx: Pick<DisplayTransaction, 'date' | 'billingMonth' | 'invoiceDueDate'>) {
-  if (!tx.billingMonth) return null;
-  return {
-    label: `Fatura ${billingMonthShortLabel(tx.billingMonth)}`,
-    otherMonth: tx.billingMonth.slice(0, 7) !== tx.date.slice(0, 7),
-    dueDate: tx.invoiceDueDate ?? null,
-  };
 }

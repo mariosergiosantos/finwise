@@ -1259,3 +1259,140 @@ describe('mês da fatura na sincronização', () => {
     expect(month(created())).toBe('2027-01-01');
   });
 });
+
+describe('transações pendentes de faturas fechadas', () => {
+  const card = (over: Record<string, unknown> = {}) => ({
+    id: 'acc-1', type: 'credit_card', closingDay: 26, dueDay: 3, closeDate: null, dueDate: null, ...over,
+  });
+  const cardAccount = { id: 'p-acc', type: 'CREDIT', subtype: 'CREDIT_CARD', name: 'Visa', balance: 1 };
+  const checkingAccount = { id: 'p-acc', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta', balance: 1 };
+  const oldTx = (over: Partial<PluggyTransaction> = {}) =>
+    pluggyTx({ id: 'tx-old', providerId: 'prov-old', date: '2026-08-10T00:00:00.000Z', ...over });
+  const localRow = { id: 'local-old', externalId: 'tx-old', externalProviderId: 'prov-old', categoryId: 'x', billId: null };
+
+  /** O banco local tem uma linha antiga pendente: a consulta de pendentes e a de pares a devolvem. */
+  const withStalePending = () =>
+    db.transaction.findMany.mockImplementation(async ({ where }) => (where.source === 'statement' ? [] : [localRow]));
+
+  const confirmation = () =>
+    db.transaction.updateMany.mock.calls.map(([args]) => args).filter((args) => args.data.status === 'confirmed');
+
+  function syncing(account: Record<string, unknown> = checkingAccount) {
+    const built = buildService();
+    built.deps.pluggy.listAccounts.mockResolvedValue([account]);
+    return built;
+  }
+
+  it('relê pelo id a pendente antiga, fora da janela, e grava o status novo', async () => {
+    withStalePending();
+    const { service, deps } = syncing();
+    deps.pluggy.listTransactionsByIds.mockResolvedValue([oldTx({ status: 'POSTED' })]);
+
+    await service.syncItem('item-1');
+
+    expect(db.transaction.findMany).toHaveBeenCalledWith({
+      where: {
+        accountId: 'acc-1',
+        source: 'open_finance',
+        status: 'pending',
+        externalId: { not: null },
+        transactionDate: { lte: new Date('2026-11-06T09:00:00.000Z') },
+      },
+      select: { externalId: true },
+    });
+    expect(deps.pluggy.listTransactionsByIds).toHaveBeenCalledWith('p-acc', ['tx-old']);
+    expect(db.transaction.update).toHaveBeenCalledWith({
+      where: { id: 'local-old' },
+      data: expect.objectContaining({ status: 'confirmed' }),
+    });
+  });
+
+  it('não pede pelo id a pendente que a janela já trouxe', async () => {
+    withStalePending();
+    const { service, deps } = syncing();
+    deps.pluggy.listTransactions.mockResolvedValue([oldTx()]);
+
+    await service.syncItem('item-1');
+
+    expect(deps.pluggy.listTransactionsByIds).not.toHaveBeenCalled();
+  });
+
+  it('busca também o que a Pluggy criou desde o último sync, mesmo com data antiga, sem repetir a linha', async () => {
+    const { service, deps } = syncing();
+    const recent = pluggyTx({ date: '2026-11-02T00:00:00.000Z' });
+    const backdated = oldTx();
+    deps.pluggy.listTransactions.mockImplementation(async (_id: string, filters: { createdAtFrom?: string }) =>
+      filters.createdAtFrom ? [recent, backdated] : [recent]);
+
+    await service.syncItem('item-1');
+
+    expect(deps.pluggy.listTransactions).toHaveBeenCalledWith('p-acc', { createdAtFrom: '2026-10-25T00:00:00.000Z' });
+    expect(db.transaction.create.mock.calls.map(([args]) => args.data.externalId)).toEqual(['tx-1', 'tx-old']);
+  });
+
+  it('a primeira sincronização já traz tudo: sem buscas extras, mas confirma as faturas fechadas', async () => {
+    db.openFinanceConnection.findUnique.mockResolvedValue({ ...connection, lastSyncedAt: null });
+    const { service, deps } = syncing();
+
+    await service.syncItem('item-1');
+
+    expect(deps.pluggy.listTransactions).toHaveBeenCalledTimes(1);
+    expect(deps.pluggy.listTransactionsByIds).not.toHaveBeenCalled();
+    expect(confirmation()).toHaveLength(1);
+  });
+
+  it('confirma o que tem fatura do banco ou pertence a fatura já fechada, depois de gravar o que o banco mandou', async () => {
+    db.account.findMany.mockResolvedValue([card()]);
+    withStalePending();
+    const { service, deps } = syncing(cardAccount);
+    deps.pluggy.listTransactions.mockResolvedValue([oldTx({ status: 'PENDING' })]);
+
+    await service.syncItem('item-1');
+
+    // Hoje é 06/11 e o fechamento é dia 26: a fatura aberta vence em dezembro. Dezembro em diante segue pendente.
+    expect(confirmation()).toEqual([{
+      where: {
+        userId: USER_ID,
+        accountId: 'acc-1',
+        source: 'open_finance',
+        status: 'pending',
+        OR: [{ billId: { not: null } }, { billingMonth: { lt: new Date('2026-12-01T00:00:00.000Z') } }],
+      },
+      data: { status: 'confirmed' },
+    }]);
+    expect(db.transaction.updateMany.mock.invocationCallOrder[0])
+      .toBeGreaterThan(db.transaction.update.mock.invocationCallOrder[0]);
+  });
+
+  it('no dia do fechamento a fatura do mês já está fechada', async () => {
+    db.account.findMany.mockResolvedValue([card()]);
+    const { service, deps } = buildService({ now: () => new Date('2026-11-26T12:00:00.000Z') });
+    deps.pluggy.listAccounts.mockResolvedValue([cardAccount]);
+
+    await service.syncItem('item-1');
+
+    expect(confirmation()[0].where.OR[1]).toEqual({ billingMonth: { lt: new Date('2027-01-01T00:00:00.000Z') } });
+  });
+
+  it('sem ciclo, só confirma o que o banco já ligou a uma fatura', async () => {
+    db.account.findMany.mockResolvedValue([card({ closingDay: null, dueDay: null })]);
+    const { service } = syncing(cardAccount);
+
+    await service.syncItem('item-1');
+
+    expect(confirmation()[0].where.OR).toEqual([{ billId: { not: null } }]);
+  });
+
+  it('o webhook de atualização também não devolve a pendente a linha de fatura fechada', async () => {
+    db.account.findMany.mockResolvedValue([card()]);
+    withStalePending();
+    const { service, deps } = buildService();
+    deps.pluggy.listTransactionsByIds.mockResolvedValue([oldTx({ status: 'PENDING' })]);
+
+    await service.handleEvent({ event: 'transactions/updated', itemId: 'item-1', payload: { accountId: 'p-acc', transactionIds: ['tx-old'] } });
+
+    expect(confirmation()).toHaveLength(1);
+    expect(db.transaction.updateMany.mock.invocationCallOrder[0])
+      .toBeGreaterThan(db.transaction.update.mock.invocationCallOrder[0]);
+  });
+});

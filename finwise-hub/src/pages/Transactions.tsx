@@ -45,7 +45,6 @@ import { NewTransactionDialog } from "@/components/transactions/NewTransactionDi
 import { TransactionRowActions } from "@/components/transactions/TransactionRowActions";
 import { TransactionsLimitHint } from "@/components/settings/PlanUsageMeter";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
-import { InvoiceInfo } from "@/components/transactions/InvoiceInfo";
 import { TransactionBatchBar } from "@/components/transactions/TransactionBatchBar";
 import { CategoryBreakdownChart } from "@/components/transactions/CategoryBreakdownChart";
 import { statusBadgeLabel, statusBadgeTitle, type DisplayTransaction } from "@/components/transactions/display-transaction";
@@ -60,6 +59,7 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     id: tx.id,
     userId: tx.userId,
     date: tx.transactionDate,
+    purchaseDate: tx.purchaseDate ?? null,
     billingMonth: tx.billingMonth ?? null,
     invoiceDueDate: tx.invoiceDueDate ?? null,
     createdAt: tx.createdAt,
@@ -191,6 +191,13 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
 
   if (!transaction) return null;
 
+  // No cartão são duas datas: a da compra e a de efetivação (vencimento da fatura).
+  const isCard = transaction.accountType === 'credit_card';
+  const purchaseDay = transaction.purchaseDate?.slice(0, 10);
+  // Parcela cobrada depois da compra: a data da compra é só leitura e a da parcela segue editável.
+  const boughtBefore = isCard && !!purchaseDay && purchaseDay !== transaction.date.slice(0, 10);
+  const dateLabel = !isCard ? 'Data' : boughtBefore ? 'Data da parcela' : 'Data da transação';
+
   return (
     <FormDialog
       open={open}
@@ -243,13 +250,30 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
               </SelectContent>
             </Select>
           </div>
-          <div>
-            <Label>Data</Label>
-            <DateInput
-                    className="mt-1"
-                    value={date}
-                    time={formatTime(transaction?.createdAt)} disabled={connected} onChange={e => setDate(e.target.value)} />
-          </div>
+          {boughtBefore && (
+            <div>
+              <Label htmlFor="tx-purchase-date">Data da transação</Label>
+              <DateInput id="tx-purchase-date" className="mt-1" value={purchaseDay} disabled />
+            </div>
+          )}
+          {/* Parcela do banco não precisa do dia da cobrança: a transação e a efetivação já dizem tudo. */}
+          {!(boughtBefore && connected) && (
+            <div>
+              <Label htmlFor="tx-date">{dateLabel}</Label>
+              <DateInput
+                id="tx-date"
+                className="mt-1"
+                value={date}
+                time={formatTime(transaction.createdAt)} disabled={connected} onChange={e => setDate(e.target.value)} />
+            </div>
+          )}
+          {isCard && transaction.invoiceDueDate && (
+            <div>
+              <Label htmlFor="tx-due-date">Data de efetivação</Label>
+              <DateInput id="tx-due-date" className="mt-1" value={transaction.invoiceDueDate} disabled />
+              <p className="mt-1 text-xs text-muted-foreground">Vencimento da fatura em que a compra entra.</p>
+            </div>
+          )}
           <div>
             <Label>Conta</Label>
             <Select value={accountId} disabled={connected} onValueChange={setAccountId}>
@@ -476,7 +500,7 @@ export default function Transactions() {
   // fora dos totais (ex.: ajuste de saldo) voltaria contando neles. Em conta conectada ao banco (linha da
   // conciliação, ou lançamento manual antigo de antes da conexão) o servidor recusaria lançar de novo (TX-06).
   const canRestore = (tx: DisplayTransaction) =>
-    !tx.connected && !tx.isTransfer && !tx.isGoalContribution && !tx.isInvestmentMovement && !tx.excludedFromTotals &&
+    !tx.connected && !tx.purchaseDate && !tx.isTransfer && !tx.isGoalContribution && !tx.isInvestmentMovement && !tx.excludedFromTotals &&
     !ownAccounts.some(a => a.id === tx.accountId && isConnectedAccount(a));
 
   const handleDelete = async (id: string) => {
@@ -596,7 +620,7 @@ export default function Transactions() {
                 <SelectTrigger className="h-8 w-auto min-w-[150px] text-[13px]" aria-label="Mês por"><SelectValue placeholder="Mês por" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="reference">Vencimento da fatura</SelectItem>
-                  <SelectItem value="purchase">Data da compra</SelectItem>
+                  <SelectItem value="purchase">Data do lançamento</SelectItem>
                 </SelectContent>
               </Select>
             )}
@@ -746,8 +770,7 @@ export default function Transactions() {
                             )}
                           </td>
                           <td className="num whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">
-                            {formatDate(tx.date)}
-                            <InvoiceInfo tx={tx} />
+                            {formatDate(tx.purchaseDate ?? tx.date)}
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">

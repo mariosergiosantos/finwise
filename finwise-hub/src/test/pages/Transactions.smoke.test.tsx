@@ -188,7 +188,7 @@ describe("Transactions page — mês por fatura (cartão)", () => {
     const view = screen.getByRole("combobox", { name: "Mês por" });
     expect(view).toHaveTextContent("Vencimento da fatura");
 
-    for (const [name, value] of [["Data da compra", "purchase"], ["Vencimento da fatura", "reference"]]) {
+    for (const [name, value] of [["Data do lançamento", "purchase"], ["Vencimento da fatura", "reference"]]) {
       await userEvent.click(view);
       await userEvent.click(await screen.findByRole("option", { name }));
       expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[10]).toBe(value);
@@ -1407,10 +1407,11 @@ describe("Transactions page — fora dos totais", () => {
   });
 });
 
-describe("Transactions page — data da compra e mês da fatura", () => {
-  const card = {
-    ...mockTransactions[0], id: "c1", description: "Compra no cartão",
-    transactionDate: "2026-11-29", billingMonth: "2026-12-01", invoiceDueDate: "2027-01-05",
+describe("Transactions page — data da compra no cartão", () => {
+  // Parcela cobrada em novembro de uma compra feita em fevereiro.
+  const parcel = {
+    ...mockTransactions[0], id: "c1", description: "Compra no cartão", accountType: "credit_card",
+    transactionDate: "2026-11-23", purchaseDate: "2026-02-27", billingMonth: "2026-12-01", invoiceDueDate: "2026-12-03",
   };
   const list = (...data: unknown[]) =>
     vi.mocked(useTransactions).mockReturnValue(q({ data, meta: { page: 1, limit: 20, total: data.length } }));
@@ -1418,31 +1419,38 @@ describe("Transactions page — data da compra e mês da fatura", () => {
   afterEach(() => vi.mocked(useIsMobile).mockReturnValue(false));
 
   it.each([["na tabela", false], ["no cartão do celular", true]])(
-    "%s, a compra de 29/11 mostra a data, o mês da fatura e o vencimento",
+    "%s, a linha mostra só o dia em que a compra foi feita",
     (_where, mobile) => {
       vi.mocked(useIsMobile).mockReturnValue(mobile);
-      list(card);
+      list(parcel);
       render(<MemoryRouter><Transactions /></MemoryRouter>);
 
-      expect(screen.getByText("29/11/2026")).toBeInTheDocument();
-      expect(screen.getByText("Fatura dez/2026")).toHaveAttribute("title", "Conta no mês da fatura, não no da compra");
-      expect(screen.getByText("vence em 05/01/2027")).toBeInTheDocument();
+      expect(screen.getByText("27/02/2026")).toBeInTheDocument();
+      expect(screen.queryByText("23/11/2026")).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Fatura /)).not.toBeInTheDocument();
+      expect(screen.queryByText(/vence em/)).not.toBeInTheDocument();
     },
   );
 
-  it.each([["na tabela", false], ["no cartão do celular", true]])("%s, linha sem billingMonth não mostra selo", (_where, mobile) => {
-    vi.mocked(useIsMobile).mockReturnValue(mobile);
-    list({ ...card, billingMonth: null, invoiceDueDate: null });
+  it("os detalhes mostram a data da transação e a de efetivação", async () => {
+    list(parcel);
     render(<MemoryRouter><Transactions /></MemoryRouter>);
 
-    expect(screen.queryByText(/^Fatura /)).not.toBeInTheDocument();
-    expect(screen.queryByText(/vence em/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByText("Compra no cartão"));
+
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByLabelText("Data da transação")).toHaveValue("27/02/2026");
+    expect(dialog.getByLabelText("Data de efetivação")).toHaveValue("03/12/2026");
+    expect(dialog.getByLabelText("Data de efetivação")).toBeDisabled();
   });
 
-  it("fatura no mesmo mês da compra não é destacada", () => {
-    list({ ...card, transactionDate: "2026-11-10", billingMonth: "2026-11-01", invoiceDueDate: "2026-12-05" });
+  it("fora do cartão os detalhes seguem com um campo de data só", async () => {
+    list({ ...parcel, accountType: "checking", purchaseDate: null, billingMonth: null, invoiceDueDate: null });
     render(<MemoryRouter><Transactions /></MemoryRouter>);
 
-    expect(screen.getByText("Fatura nov/2026")).not.toHaveAttribute("title");
+    expect(screen.getByText("23/11/2026")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Compra no cartão"));
+
+    expect(screen.queryByText("Data de efetivação")).not.toBeInTheDocument();
   });
 });

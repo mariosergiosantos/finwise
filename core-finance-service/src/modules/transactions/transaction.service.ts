@@ -692,6 +692,9 @@ export class TransactionService {
           purchaseDate: installments[index].transactionDate,
           billingDate: transaction.billingDate,
         }),
+        ...(installments[index].purchaseDate
+          ? { purchaseDate: calendarDateTimeToDate(installments[index].purchaseDate as string) }
+          : {}),
         installmentNumber: installments[index].installmentNumber,
         installmentsTotal: installments[index].installmentsTotal,
         status: transaction.status as TransactionStatus,

@@ -380,6 +380,7 @@ export class ReconciliationService {
           source: 'statement' as const,
           // Parcela vem com a data da compra original; no app ela fica no mes da fatura.
           transactionDate: line.installmentNumber !== null ? parcelDate : new Date(`${line.date}T00:00:00Z`),
+          ...(line.installmentNumber !== null ? { purchaseDate: new Date(`${line.date}T00:00:00Z`) } : {}),
           billingDate,
           billingMonth,
           billId: analysis.billId,

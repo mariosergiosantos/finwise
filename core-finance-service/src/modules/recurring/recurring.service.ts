@@ -323,7 +323,7 @@ export class RecurringService {
             merchantKey: merchantKey(rule.description),
             ...(rule.categoryId ? { categorySource: 'user' as const } : {}),
             ...(rule.totalInstallments !== null
-              ? { installmentNumber: index + 1, installmentsTotal: rule.totalInstallments }
+              ? { installmentNumber: index + 1, installmentsTotal: rule.totalInstallments, purchaseDate: rule.startDate }
               : {}),
             recurringTransactionId: rule.id,
           },

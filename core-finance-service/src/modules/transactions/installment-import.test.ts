@@ -24,6 +24,7 @@ describe('resolveImportedInstallment', () => {
       transactionDate: '2025-04-24',
       installmentNumber: 3,
       installmentsTotal: 9,
+      purchaseDate: '2025-01-02',
     });
   });
 
@@ -32,6 +33,7 @@ describe('resolveImportedInstallment', () => {
       transactionDate: '2025-04-24',
       installmentNumber: 3,
       installmentsTotal: 3,
+      purchaseDate: '2025-01-06',
     });
   });
 

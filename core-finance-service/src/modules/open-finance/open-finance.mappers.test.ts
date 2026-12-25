@@ -82,6 +82,19 @@ describe('mapTransaction', () => {
     expect(mapTransaction(baseTransaction).billingDate.toISOString()).toBe('2026-10-10T00:00:00.000Z');
   });
 
+  it('guarda o dia da compra original da parcela, no relogio de Brasilia', () => {
+    const mapped = mapTransaction({
+      ...baseTransaction,
+      creditCardMetadata: { installmentNumber: 3, totalInstallments: 6, purchaseDate: '2026-02-11T02:00:00.000Z' },
+    });
+
+    expect(mapped.purchaseDate?.toISOString().slice(0, 10)).toBe('2026-02-10');
+  });
+
+  it('sem data de compra do banco nao envia o campo (a releitura nao apaga o que ja havia)', () => {
+    expect(mapTransaction(baseTransaction)).not.toHaveProperty('purchaseDate');
+  });
+
   it('marca a origem e guarda os identificadores', () => {
     expect(mapTransaction({ ...baseTransaction, providerId: 'prov-1' })).toMatchObject({
       source: 'open_finance',

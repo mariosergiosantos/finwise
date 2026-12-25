@@ -61,6 +61,7 @@ async function apply(changes: InstallmentChange[]): Promise<InstallmentChange[]>
       where: { id: change.id, transactionDate: utcDate(change.from.transactionDate), installmentNumber: null },
       data: {
         transactionDate: utcDate(change.to.transactionDate),
+        ...(change.to.purchaseDate ? { purchaseDate: utcDate(change.to.purchaseDate) } : {}),
         installmentNumber: change.to.installmentNumber,
         installmentsTotal: change.to.installmentsTotal,
       },
@@ -78,6 +79,7 @@ async function undo(file: string): Promise<void> {
       where: { id: change.id, transactionDate: utcDate(change.to.transactionDate), installmentNumber: change.to.installmentNumber },
       data: {
         transactionDate: utcDate(change.from.transactionDate),
+        ...(change.to.purchaseDate ? { purchaseDate: null } : {}),
         installmentNumber: change.from.installmentNumber,
         installmentsTotal: change.from.installmentsTotal,
       },

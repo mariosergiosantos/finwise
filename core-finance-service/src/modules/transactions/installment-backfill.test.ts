@@ -24,7 +24,7 @@ describe('planInstallmentBackfill', () => {
         id: 'tx-1',
         description: 'ALIANCA AMERICA ID03/09',
         from: { transactionDate: '2025-01-02', installmentNumber: null, installmentsTotal: null },
-        to: { transactionDate: '2025-04-24', installmentNumber: 3, installmentsTotal: 9 },
+        to: { transactionDate: '2025-04-24', purchaseDate: '2025-01-02', installmentNumber: 3, installmentsTotal: 9 },
       },
     ]);
     expect(plan.moved).toBe(1);

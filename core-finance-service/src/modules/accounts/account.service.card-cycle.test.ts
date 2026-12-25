@@ -1,7 +1,9 @@
 jest.mock('../../lib/prisma', () => ({
   prisma: {
     account: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
-    transaction: { findMany: jest.fn(), create: jest.fn() },
+    transaction: { findMany: jest.fn(), create: jest.fn(), updateMany: jest.fn() },
+    $executeRaw: jest.fn(),
+    $transaction: jest.fn(),
   },
 }));
 jest.mock('../../lib/billing-service.client', () => ({
@@ -28,6 +30,8 @@ const record = (overrides: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   jest.resetAllMocks();
+  (prisma.$transaction as jest.Mock).mockImplementation((run: (tx: unknown) => unknown) => run(prisma));
+  (prisma.transaction.findMany as jest.Mock).mockResolvedValue([]);
 });
 
 describe('AccountService — ciclo do cartão manual', () => {
@@ -66,17 +70,78 @@ describe('AccountService — ciclo do cartão manual', () => {
     expect(db.account.update.mock.calls[0][0].data).toMatchObject({ closingDay: null, dueDay: null, creditLimit: null });
   });
 
-  // No cartao conectado, limite e vencimento vem do banco: o usuario nao os sobrescreve.
-  it('cartão conectado ao banco não aceita editar ciclo nem limite', async () => {
+  it('cartão conectado aceita o ciclo da pessoa, mas o limite segue vindo do banco', async () => {
     db.account.findUnique.mockResolvedValue({ source: 'open_finance', type: 'credit_card' });
     db.account.update.mockResolvedValue(record({ source: 'open_finance' }));
 
     await service.update('user-1', 'acc-1', { name: 'Novo', closingDay: 5, dueDay: 12, creditLimit: 1 } as never);
 
     const data = db.account.update.mock.calls[0][0].data;
-    expect(data.name).toBe('Novo');
-    expect(data.closingDay).toBeUndefined();
-    expect(data.dueDay).toBeUndefined();
+    expect(data).toMatchObject({ name: 'Novo', closingDay: 5, dueDay: 12 });
     expect(data.creditLimit).toBeUndefined();
+  });
+
+  describe('recálculo do histórico', () => {
+    const transaction = () => prisma.transaction as unknown as { findMany: jest.Mock; updateMany: jest.Mock };
+    const stored = { source: 'manual', type: 'credit_card', closingDay: 25, dueDay: 5, closeDate: null, dueDate: null };
+    const purchase = {
+      id: 'tx-1', source: 'manual', externalId: null, installmentNumber: null, bill: null, recurring: null,
+      transactionDate: new Date('2026-11-29'), billingDate: new Date('2026-11-29'), billingMonth: null,
+    };
+
+    beforeEach(() => {
+      db.account.update.mockResolvedValue(record());
+      transaction().findMany.mockResolvedValue([purchase]);
+    });
+
+    it('preencher o ciclo grava o mês das compras do cartão na mesma transação', async () => {
+      db.account.findUnique.mockResolvedValue({ ...stored, closingDay: null, dueDay: null });
+      db.account.update.mockResolvedValue(record({ closingDay: 25, dueDay: 5 }));
+
+      await service.update('user-1', 'acc-1', { closingDay: 25, dueDay: 5 } as never);
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(transaction().findMany.mock.calls[0][0].where).toEqual({ userId: 'user-1', accountId: 'acc-1' });
+      expect(transaction().updateMany.mock.calls[0][0]).toEqual({
+        where: { id: { in: ['tx-1'] }, userId: 'user-1', accountId: 'acc-1' },
+        data: { billingDate: new Date('2027-01-05'), billingMonth: new Date('2027-01-01') },
+      });
+    });
+
+    it.each([
+      ['o mesmo ciclo reenviado', { closingDay: 25, dueDay: 5 }],
+      ['só o nome', { name: 'Novo' }],
+    ])('%s não lê nem grava transações', async (_name, data) => {
+      db.account.findUnique.mockResolvedValue(stored);
+
+      await service.update('user-1', 'acc-1', data as never);
+
+      expect(transaction().findMany).not.toHaveBeenCalled();
+      expect(transaction().updateMany).not.toHaveBeenCalled();
+    });
+
+    it('limpar o ciclo volta ao das datas do banco', async () => {
+      const bank = { closeDate: new Date('2026-11-10'), dueDate: new Date('2026-11-17') };
+      db.account.findUnique.mockResolvedValue({ ...stored, ...bank, source: 'open_finance' });
+      db.account.update.mockResolvedValue(record({ ...bank, source: 'open_finance' }));
+      transaction().findMany.mockResolvedValue([{ ...purchase, billingDate: new Date('2027-01-05'), billingMonth: new Date('2026-12-01') }]);
+
+      await service.update('user-1', 'acc-1', { closingDay: null, dueDay: null } as never);
+
+      expect(transaction().updateMany.mock.calls[0][0].data).toEqual({
+        billingDate: new Date('2026-12-17'),
+        billingMonth: new Date('2026-12-01'),
+      });
+    });
+
+    it('cartão que deixa de ser cartão perde o mês da fatura', async () => {
+      db.account.findUnique.mockResolvedValue(stored);
+      db.account.update.mockResolvedValue(record({ type: 'checking', closingDay: 25, dueDay: 5 }));
+      transaction().findMany.mockResolvedValue([{ ...purchase, billingDate: new Date('2027-01-05'), billingMonth: new Date('2026-12-01') }]);
+
+      await service.update('user-1', 'acc-1', { type: 'checking' } as never);
+
+      expect(transaction().updateMany.mock.calls[0][0].data).toEqual({ billingDate: new Date('2026-11-29'), billingMonth: null });
+    });
   });
 });

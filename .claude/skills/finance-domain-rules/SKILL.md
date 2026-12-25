@@ -25,8 +25,31 @@ core-finance-service; as de patrimônio (`src/modules/investments/` e `financing
 - Futuro = despesas em categorias `FINANCIAL_GOALS` + aportes em metas (`goal_contributions.contributed_at` no mes) + liquido das transferencias para contas `investment` sem `goalContributionId` (ver `src/modules/analytics/future-contributions.ts`, o unico lugar que le de proposito pontas fora dos totais). Posicoes de patrimonio nao entram (nao tem historico de aportes).
 - Despesa cuja categoria e subcategoria nao tem `ruleType` fica "sem tipo" (`unclassified`), nunca cai calada em Estilo de vida.
 - Orcamento mensal: uma linha por (userId, categoryId, month, year), tratada como versao que vale do mes dela em diante ate existir outra mais nova; `active = false` encerra a partir daquele mes. Escolha a versao antes de aplicar a visibilidade familiar.
-- Mes de um lancamento = `transactionDate` (data da compra ou da parcela), em lista, resumo, exportacao, analytics, orcamentos, alertas e chat. `billingDate` (mes da fatura do cartao) so entra nas telas de Cartoes (fatura em aberto, parcelas futuras). O Open Finance traz uma transacao por parcela, cada uma com a data da propria parcela.
-- Visao "por fatura" (`view=invoice` na lista, resumo e exportacao de transacoes): o mes e o da fatura que o banco vinculou (`bill.dueDate`; sem fatura, `billingDate`). O resumo devolve `invoiceTotal` (despesas menos creditos) e, com cartao e mes escolhidos, `invoiceBankTotal`/`invoiceDifference` (o banco nem sempre manda todas as linhas, como parcelas de compras antigas; a tela mostra um aviso temporario). Pagamento da fatura (inclusive "Pagamento via conta"/"PAGAMENTO COM SALDO") fica fora dos totais (`isExcludedFromTotals`).
+- Mes de um lancamento (competencia) = `billingMonth`; quando nulo, `transactionDate`. Vale para lista, resumo,
+  exportacao, estatisticas, analytics, orcamentos, alertas, chat e insights. Filtre e agrupe so por
+  `src/lib/competence-month.ts` (`competenceWhere`, `andCompetence`, `competenceMonthOf`): meses inteiros e combinados
+  por AND, sem sobrescrever o `OR` do escopo familiar. `transactionDate` continua sendo a data da compra ou da parcela.
+- `billingMonth` = dia 1 do mes em que a fatura VENCE (ciclo 25/5: compra em 29/11 -> `billingMonth` 2027-01-01,
+  vencimento 2027-01-05). Decisao do usuario em 2026-12-25: e o mes que bate com a fatura do cartao. Compra antes do dia de fechamento fica no mes; no dia ou depois,
+  no seguinte; dia que o mes nao tem vale o ultimo. Parcela N = mes da primeira + (N - 1). Estorno segue a mesma regra
+  pela data dele.
+- Regra pura em `src/modules/accounts/card-cycle.ts`, gravacao em `card-billing.ts` (espelho para rotulo e previa em
+  `finwise-hub/src/lib/billing-month.ts`: mantenha iguais). Prioridade das fontes: sem ciclo -> nulo; fatura
+  vinculada; `billingDate` informado (fora do Open Finance, diferente do dia da compra e nao anterior ao mes dela);
+  data da compra. `billForecastDate` do banco nao e confiavel e nao define `billingMonth`.
+- Ciclo = `closingDay`/`dueDay` da conta `credit_card`, inclusive conectada (o informado vale sobre `closeDate`/
+  `dueDate` do banco, campo a campo; o sync nunca escreve esses campos). Salvar o ciclo recalcula o historico do
+  cartao no mesmo `$transaction`; o historico tambem tem `npm run backfill:billing-month` (simulacao, `--apply`,
+  `--undo`). Sem ciclo nada muda: vale a data da compra.
+- Caminho novo que grave ou mova transacao de cartao resolve `billingDate` e `billingMonth` por `cardBilling` /
+  `installmentBilling`.
+- Chat: o criterio de mes e decidido uma vez por consulta, pelo periodo pedido. Meses inteiros (inclui "mes atual") ->
+  competencia; intervalo parcial -> `transactionDate`. O periodo anterior da comparacao segue o criterio do atual.
+- Seguem de proposito por `transactionDate`: cota de transacoes do plano (`plan-usage.ts`), assinaturas
+  (`analytics.service.ts`), Futuro (`future-contributions.ts`), valor derivado de metas, duplicidade na importacao,
+  deteccao de transferencias, `GET /transactions/analytics` (sem filtro de mes) e `view=purchase`.
+- Lista, resumo e exportacao de transacoes tem `view`: `reference` (padrao, competencia), `purchase` (data da compra) e
+  `invoice` (fatura vinculada; o hub nao oferece mais, a padrao ja e por vencimento). Total e aviso do banco valem tambem na visao padrao com um cartao e um mes, sem outros filtros, e o banco fecha com o liquido ou so com as compras. Na visao "por fatura" (`view=invoice`) o mes e o da fatura que o banco vinculou (`bill.dueDate`; sem fatura, `billingDate`). O resumo devolve `invoiceTotal` (despesas menos creditos) e, com cartao e mes escolhidos, `invoiceBankTotal`/`invoiceDifference` (o banco nem sempre manda todas as linhas, como parcelas de compras antigas; a tela mostra um aviso temporario). Pagamento da fatura (inclusive "Pagamento via conta"/"PAGAMENTO COM SALDO") fica fora dos totais (`isExcludedFromTotals`).
 - Transferencia entre contas: duas transacoes com o mesmo `transferGroupId`, fora dos totais (`COUNTED_IN_TOTALS`); excluir uma exclui a outra.
 - Deteccao de transferencias apos importacao (`POST /transactions/bulk`): roda depois de gravar, fora do `$transaction`, so para pares com uma ponta nas linhas recem-gravadas (`DetectOptions.transactionIds`); a janela vai ate a data mais antiga do lote (minimo 40, teto 400 dias). Sync e webhook do Open Finance seguem com os ultimos 40 dias sem filtro de ids.
 - Lancamentos fixos/parcelados: gerados por `RecurringService` (nunca no futuro); cada ocorrencia reivindica a regra por indice esperado. Ao criar a regra, as ocorrencias que saem na hora contam na cota mensal do plano (`occurrenceMonthsOnCreate` + `countTransactionsInMonth`, 402 se algum mes estourar, nada e gravado); as geradas depois pelo job nao sao barradas (compromissos ja assumidos).

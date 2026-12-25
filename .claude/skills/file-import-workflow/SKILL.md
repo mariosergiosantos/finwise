@@ -27,5 +27,6 @@ Upload e parsing precisam ser seguros e resistentes a arquivo malformado.
   falha não deixa registro no histórico. `importedFileId` de um arquivo já criado continua aceito (hub antigo).
 - Data de cada lançamento importado = data da compra; parcela 2 em diante de fatura (descrição "03/09", mês da fatura escolhido na importação) vai para o dia 24 do mês anterior ao vencimento, como o Open Finance e a conciliação (`transactions/installment-import.ts`, aplicado no `/transactions/bulk` e na checagem `/transactions/duplicates`; histórico: `npm run backfill:installments`, dry-run por padrão).
 - Conciliação de fatura (`src/modules/reconciliation/`) compara o arquivo do banco (xlsx/csv) com a
-  fatura e usa o mesmo gate `invoice_parsing`.
+  fatura e usa o mesmo gate `invoice_parsing`. A leitura só libera a correção se o total fechar com o líquido ou com a
+  soma só das compras (o Itaú não desconta o cashback do total); pagamento da fatura é ignorado pelo leitor.
 - Nunca registre em log o conteúdo do arquivo.

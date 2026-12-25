@@ -24,7 +24,7 @@ export const listTransactionsSchema = paginationSchema.extend({
   needs_review: z.enum(['true']).optional().describe('Somente sugestoes da IA com baixa confianca, ainda nao confirmadas'),
   sort: z.enum(['date', 'amount', 'description', 'category', 'account']).optional().describe('Campo da ordenacao; padrao: data, da mais recente'),
   order: z.enum(['asc', 'desc']).optional().describe('Direcao da ordenacao; padrao: desc para data e valor, asc para os textos'),
-  view: z.enum(['purchase', 'invoice']).optional().describe('Como o mes e contado: purchase = data da compra/parcela; invoice = mes da fatura do cartao'),
+  view: z.enum(['reference', 'purchase', 'invoice']).optional().describe('Como o mes e contado: reference (padrao) = mes em que a fatura do cartao vence (billingMonth), ou o da compra quando nao ha; purchase = data da compra/parcela; invoice = vencimento da fatura, para conferir com o total do banco'),
 }).superRefine((query, ctx) => {
   const { month, year, end_month: endMonth, end_year: endYear } = query;
   if (endMonth === undefined && endYear === undefined) return;
@@ -50,7 +50,7 @@ export const transactionSchema = z.object({
   categoryId: z.string().uuid().describe('UUID da categoria'),
   subCategoryId: z.string().uuid().nullable().optional().describe('UUID da subcategoria'),
   transactionDate: calendarDateTimeSchema.describe('Data da transacao (YYYY-MM-DD ou YYYY-MM-DDTHH:mm)'),
-  billingDate: calendarDateSchema.optional().describe('Data de competencia na fatura (YYYY-MM-DD). Em parcelas indica o mes de cobranca; nas demais, igual a transactionDate.'),
+  billingDate: calendarDateSchema.optional().describe('Vencimento da fatura (YYYY-MM-DD), quando conhecido (ex.: fatura importada). Omitido, ou igual a transactionDate num cartao com ciclo, e calculado pelo fechamento do cartao.'),
   status: z.enum(['pending', 'confirmed', 'review']).default('confirmed').describe('Status da transacao'),
   accountId: z.string().uuid().optional().nullable().describe('UUID da conta vinculada'),
   importedFileId: z.string().uuid().optional().nullable().describe('ID do arquivo importado vinculado'),
@@ -141,6 +141,6 @@ export const transferSchema = z
 
 export const statsQuerySchema = z.object({
   scope: scopeParamSchema,
-  month: z.coerce.number().int().min(1).max(12).optional().describe('Mes (1-12); padrao: o atual'),
+  month: z.coerce.number().int().min(1).max(12).optional().describe('Mes de competencia (1-12): o da fatura do cartao ou, sem ela, o da compra; padrao: o atual'),
   year: z.coerce.number().int().min(2000).optional().describe('Ano; padrao: o atual'),
 });

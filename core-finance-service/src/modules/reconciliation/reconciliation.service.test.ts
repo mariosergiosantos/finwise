@@ -137,7 +137,7 @@ describe('ReconciliationService.preview', () => {
     expect(result.counts).toEqual({ matched: 1, probable: 0, missing: 1, extra: 1 });
     expect(result.missing[0]).toMatchObject({ description: 'Parcela que falta', amount: 70, installmentNumber: 2, installmentsTotal: 3 });
     expect(result.extra[0]).toMatchObject({ id: 'tx-sobra', amount: 9.99 });
-    expect(result.totals).toEqual({ file: 120, app: 59.99, bank: 120, expected: 120, expectedSource: 'arquivo', difference: 60.01 });
+    expect(result.totals).toEqual({ file: 120, purchases: 120, credits: 0, app: 59.99, bank: 120, expected: 120, expectedSource: 'arquivo', difference: 60.01 });
     expect(result.integrity).toEqual({ checked: true, ok: true, message: null });
     expect(result.file).toMatchObject({ dueDate: '2026-11-03', lineCount: 2 });
   });
@@ -179,6 +179,44 @@ describe('ReconciliationService.preview', () => {
 
     expect(result.integrity.ok).toBe(false);
     expect(result.integrity.message).toContain('Nada será alterado');
+  });
+
+  describe('crédito que o banco não desconta do total (cashback)', () => {
+    const file = (total: number, sign = 1) =>
+      sheet(
+        [
+          row('2026-10-25', 'Padaria Central', 50 * sign),
+          row('2026-10-20', 'Mercado', 70 * sign),
+          row('2026-10-31', 'Credito Programa Cashback', -12.8 * sign),
+          row('2026-10-03', 'Pagamento Com Saldo', -500 * sign),
+        ],
+        { total, due: '2026-11-03' },
+      );
+
+    it('confirma a leitura quando o total é a soma das compras e mantém o crédito como lançamento', async () => {
+      const result = await reconciliationService.preview(input(file(120)));
+
+      expect(result.integrity).toEqual({ checked: true, ok: true, message: null });
+      expect(result.totals).toMatchObject({ file: 107.2, purchases: 120, credits: 12.8, expected: 120 });
+      expect(result.file.lineCount).toBe(3);
+      expect(result.missing).toEqual(
+        expect.arrayContaining([expect.objectContaining({ description: 'Credito Programa Cashback', type: 'income', amount: 12.8 })]),
+      );
+    });
+
+    it('vale também para o arquivo com os sinais invertidos', async () => {
+      const result = await reconciliationService.preview(input(file(120, -1)));
+
+      expect(result.integrity.ok).toBe(true);
+      expect(result.totals).toMatchObject({ file: 107.2, purchases: 120, credits: 12.8 });
+    });
+
+    it('continua bloqueando quando nem as compras nem o líquido fecham', async () => {
+      const result = await reconciliationService.preview(input(file(190)));
+
+      expect(result.integrity.ok).toBe(false);
+      expect(result.integrity.message).toContain('Nada será alterado');
+    });
   });
 
   it('sem nenhum total para conferir, avisa e não libera a correção', async () => {
@@ -390,5 +428,34 @@ describe('ReconciliationService.apply', () => {
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
     expect(result.preview.counts).toBeDefined();
     expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { timeout: 30_000 });
+  });
+});
+
+describe('ReconciliationService.apply — mês da fatura', () => {
+  const january = () => sheet([row('2025-08-17', 'Samsung No Itau', 100, 'Parcela 15 de 21'), row('2026-12-20', 'Loja Nova', 50)], { total: 150, due: '2027-01-03' });
+  const applyJanuary = () =>
+    reconciliationService.apply({ ...input(january(), { month: 1, year: 2027 }), addLines: [4, 5], excludeIds: [] } as never);
+  const card = (cycle: Record<string, unknown>) =>
+    account.mockResolvedValue({ id: 'card-1', name: 'Cartão Itaú', type: 'credit_card', ...cycle });
+
+  it.each([
+    ['vencimento no mês seguinte ao fechamento', { closingDay: 26, dueDay: 3 }, '2027-01-01'],
+    ['vencimento no mês do fechamento', { closingDay: 1, dueDay: 10 }, '2027-01-01'],
+    ['ciclo só das datas do banco', { closeDate: new Date('2026-12-26'), dueDate: new Date('2027-01-03') }, '2027-01-01'],
+  ])('grava o mês do vencimento da fatura (%s)', async (_name, cycle, expected) => {
+    card(cycle);
+
+    await applyJanuary();
+
+    const data = createMany.mock.calls[0][0].data;
+    expect(data.map((line: any) => line.billingMonth.toISOString().slice(0, 10))).toEqual([expected, expected]);
+  });
+
+  it('cartão sem ciclo: billingMonth nulo', async () => {
+    card({ closingDay: null, dueDay: null });
+
+    await applyJanuary();
+
+    expect(createMany.mock.calls[0][0].data.map((line: any) => line.billingMonth)).toEqual([null, null]);
   });
 });

@@ -197,6 +197,7 @@ export default function Budgets() {
             </p>
           )}
         </div>
+        <p className="text-xs text-muted-foreground">Compras no cartão contam no mês da fatura, não no da compra.</p>
         <section aria-label="Resumo do mês" className="space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <Stat

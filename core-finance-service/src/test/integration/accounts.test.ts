@@ -543,3 +543,103 @@ describe('Jornada: ajuste de saldo', () => {
     expect(await prisma.transaction.count({ where: { accountId: account.id } })).toBe(0);
   });
 });
+
+describe('Jornada: informar o ciclo do cartão recalcula o mês da fatura do histórico', () => {
+  const day = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
+
+  async function seed(source: 'manual' | 'open_finance') {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const card = await prisma.account.create({ data: { userId: user.userId, name: 'Cartão', type: 'credit_card', source } });
+    const other = await prisma.account.create({ data: { userId: user.userId, name: 'Outro', type: 'credit_card' } });
+    const stranger = makeUser(app);
+    const theirs = await prisma.account.create({ data: { userId: stranger.userId, name: 'Alheio', type: 'credit_card' } });
+
+    const add = (description: string, over: Record<string, unknown> = {}) =>
+      prisma.transaction.create({
+        data: {
+          userId: user.userId, accountId: card.id, description, amount: 10, type: 'expense',
+          transactionDate: new Date('2026-11-29'), billingDate: new Date('2026-11-29'), ...over,
+        },
+      });
+    await add('compra');
+    await add('importada', { billingDate: new Date('2027-03-01'), source: 'manual' });
+    await add('do banco', { billingDate: new Date('2027-01-01'), source: 'open_finance', externalId: `ext-${card.id}` });
+    await add('outro cartão', { accountId: other.id });
+    await add('outra pessoa', { accountId: theirs.id, userId: stranger.userId });
+
+    const save = async (payload: Record<string, unknown>) => {
+      const res = await app.inject({ method: 'PUT', url: `/accounts/${card.id}`, headers: authHeader(user.token), payload });
+      expect(res.statusCode).toBe(200);
+    };
+    return { user, card, save };
+  }
+
+  const snapshot = async () => {
+    const rows = await prisma.transaction.findMany({ orderBy: { description: 'asc' } });
+    return Object.fromEntries(rows.map((row) => [row.description, [day(row.billingMonth), day(row.billingDate)]]));
+  };
+  const untouchable = async () => {
+    const rows = await prisma.transaction.findMany({ orderBy: { id: 'asc' } });
+    return rows.map((row) => [row.id, Number(row.amount), row.transactionDate.toISOString()]);
+  };
+  const others = {
+    'outro cartão': [null, '2026-11-29'],
+    'outra pessoa': [null, '2026-11-29'],
+  };
+
+  it.each(['manual', 'open_finance'] as const)('cartão %s: preencher, trocar e limpar', async (source) => {
+    const { save } = await seed(source);
+    const before = await untouchable();
+    const initial = await snapshot();
+
+    await save({ closingDay: 25, dueDay: 5 });
+    expect(await snapshot()).toEqual({
+      compra: ['2026-12-01', '2027-01-05'],
+      importada: ['2027-02-01', '2027-03-01'],
+      'do banco': ['2026-12-01', '2027-01-01'],
+      ...others,
+    });
+
+    // Reenviar o mesmo ciclo não regrava nenhuma linha.
+    const stamps = async () => (await prisma.transaction.findMany({ orderBy: { id: 'asc' } })).map((row) => row.updatedAt.getTime());
+    const written = await stamps();
+    await save({ closingDay: 25, dueDay: 5 });
+    expect(await stamps()).toEqual(written);
+
+    // Fecha dia 30, vence dia 7: a compra de 29/11 volta para novembro.
+    await save({ closingDay: 30, dueDay: 7 });
+    expect(await snapshot()).toEqual({
+      compra: ['2026-11-01', '2026-12-07'],
+      importada: ['2027-02-01', '2027-03-01'],
+      'do banco': ['2026-11-01', '2027-01-01'],
+      ...others,
+    });
+
+    await save({ closingDay: null, dueDay: null });
+    expect(await snapshot()).toEqual(initial);
+    expect(await untouchable()).toEqual(before);
+  });
+
+  it('o backfill simula sem gravar, aplica uma vez só e desfaz', async () => {
+    const { user, card } = await seed('open_finance');
+    // Ciclo que já existia antes do mês da fatura ser gravado.
+    await prisma.account.update({ where: { id: card.id }, data: { closingDay: 25, dueDay: 5 } });
+    const { planBillingBackfill, applyBillingBackfill, undoBillingBackfill } = await import('../../modules/accounts/billing-backfill');
+    const before = await untouchable();
+    const initial = await snapshot();
+
+    const plan = await planBillingBackfill(user.userId);
+    expect(plan).toHaveLength(3);
+    expect(await snapshot()).toEqual(initial);
+
+    expect(await applyBillingBackfill(plan)).toHaveLength(3);
+    expect(await snapshot()).toMatchObject({ compra: ['2026-12-01', '2027-01-05'], ...others });
+    expect(await planBillingBackfill(user.userId)).toEqual([]);
+    expect(await applyBillingBackfill(plan)).toEqual([]);
+
+    expect(await undoBillingBackfill(plan)).toHaveLength(3);
+    expect(await snapshot()).toEqual(initial);
+    expect(await untouchable()).toEqual(before);
+  });
+});

@@ -33,6 +33,7 @@ describe('BudgetAlertService.checkCreate', () => {
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
       transactionDate: new Date('2026-05-10'),
+      billingMonth: null,
       amount: 600,
       type: 'expense',
     });
@@ -47,6 +48,7 @@ describe('BudgetAlertService.checkCreate', () => {
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
       transactionDate: new Date('2026-05-10'),
+      billingMonth: null,
       amount: 50,
       type: 'expense',
     });
@@ -61,6 +63,7 @@ describe('BudgetAlertService.checkCreate', () => {
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
       transactionDate: new Date('2026-05-10'),
+      billingMonth: null,
       amount: 100,
       type: 'expense',
     });
@@ -88,6 +91,7 @@ describe('BudgetAlertService.checkCreate', () => {
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
       transactionDate: new Date('2026-05-10'),
+      billingMonth: null,
       amount: 50,
       type: 'expense',
     });
@@ -99,6 +103,7 @@ describe('BudgetAlertService.checkCreate', () => {
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
       transactionDate: new Date('2026-05-10'),
+      billingMonth: null,
       amount: 1000,
       type: 'income',
     });
@@ -110,6 +115,7 @@ describe('BudgetAlertService.checkCreate', () => {
     await service.checkCreate('user-1', {
       categoryId: null,
       transactionDate: new Date('2026-05-10'),
+      billingMonth: null,
       amount: 1000,
       type: 'expense',
     });
@@ -125,7 +131,7 @@ describe('BudgetAlertService.checkUpdate', () => {
 
     await service.checkUpdate(
       'user-1',
-      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-10'), amount: 150, type: 'expense' },
+      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-10'), billingMonth: null, amount: 150, type: 'expense' },
       'tx-1',
     );
 
@@ -146,7 +152,7 @@ describe('BudgetAlertService.checkUpdate', () => {
 
     await service.checkUpdate(
       'user-1',
-      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-10'), amount: 50, type: 'expense' },
+      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-10'), billingMonth: null, amount: 50, type: 'expense' },
       'tx-1',
     );
 
@@ -160,8 +166,8 @@ describe('BudgetAlertService.checkBulk', () => {
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '400' }]);
 
     await service.checkBulk('user-1', [
-      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-05'), amount: 60, type: 'expense' },
-      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-20'), amount: 60, type: 'expense' },
+      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-05'), billingMonth: null, amount: 60, type: 'expense' },
+      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-20'), billingMonth: null, amount: 60, type: 'expense' },
     ]);
 
     expect(notifyUser).toHaveBeenCalledTimes(1);
@@ -178,7 +184,7 @@ describe('BudgetAlertService.checkBulk', () => {
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '100' }]);
 
     await service.checkBulk('user-1', [
-      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-05'), amount: 60, type: 'expense' },
+      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-05'), billingMonth: null, amount: 60, type: 'expense' },
     ]);
 
     expect(notifyUser).not.toHaveBeenCalled();
@@ -186,8 +192,8 @@ describe('BudgetAlertService.checkBulk', () => {
 
   it('ignora linhas de receita e sem categoria ao agrupar', async () => {
     await service.checkBulk('user-1', [
-      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-05'), amount: 60, type: 'income' },
-      { categoryId: null, transactionDate: new Date('2026-05-05'), amount: 60, type: 'expense' },
+      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-05'), billingMonth: null, amount: 60, type: 'income' },
+      { categoryId: null, transactionDate: new Date('2026-05-05'), billingMonth: null, amount: 60, type: 'expense' },
     ]);
 
     expect(prisma.budget.findFirst).not.toHaveBeenCalled();
@@ -202,6 +208,7 @@ describe('BudgetAlertService — orçamento definido em mês anterior', () => {
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
       transactionDate: new Date('2026-11-10'),
+      billingMonth: null,
       amount: 100,
       type: 'expense',
     });
@@ -227,10 +234,43 @@ describe('BudgetAlertService — orçamento definido em mês anterior', () => {
     await service.checkCreate('user-1', {
       categoryId: 'cat-alim',
       transactionDate: new Date('2026-11-10'),
+      billingMonth: null,
       amount: 9999,
       type: 'expense',
     });
 
     expect(notifyUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('BudgetAlertService: orçamento pelo mês da fatura', () => {
+  const december = { gte: new Date(Date.UTC(2026, 11, 1)), lte: new Date(Date.UTC(2026, 11, 31, 23, 59, 59, 999)) };
+  const purchase = {
+    categoryId: 'cat-alim', transactionDate: new Date('2026-11-29'), billingMonth: new Date('2026-12-01'), amount: 100, type: 'expense',
+  };
+
+  beforeEach(() => {
+    (prisma.budget.findFirst as jest.Mock).mockResolvedValue(BUDGET);
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '450' }]);
+  });
+
+  const spentQuery = () => (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where;
+
+  it.each([
+    ['checkCreate', () => service.checkCreate('user-1', purchase)],
+    ['checkUpdate', () => service.checkUpdate('user-1', purchase, 't1')],
+    ['checkBulk', () => service.checkBulk('user-1', [purchase])],
+  ])('%s: a compra de 29/11 na fatura de dezembro consome dezembro e o alerta usa o mês 12', async (_name, run) => {
+    await run();
+
+    expect(spentQuery().AND).toEqual([{ OR: [{ billingMonth: december }, { billingMonth: null, transactionDate: december }] }]);
+    expect(spentQuery().transactionDate).toBeUndefined();
+    expect(notifyUser).toHaveBeenCalledWith('user-1', expect.objectContaining({
+      templateData: expect.objectContaining({ month: 12, year: 2026 }),
+      idempotencyKey: 'budget-exceeded:user-1:cat-alim:2026-12',
+    }));
+    // O orçamento procurado é o que vale em dezembro.
+    const [{ where }] = (prisma.budget.findFirst as jest.Mock).mock.calls[0];
+    expect(JSON.stringify(where)).toContain('12');
   });
 });

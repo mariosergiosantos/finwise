@@ -362,6 +362,9 @@ model Transaction {
   status          TransactionStatus @default(confirmed)
   transactionDate DateTime          @default(dbgenerated("CURRENT_DATE")) @map("transaction_date")
   billingDate     DateTime          @default(dbgenerated("CURRENT_DATE")) @db.Date @map("billing_date")
+  // Mes de competencia da fatura do cartao: dia 1 do mes em que a fatura fecha.
+  // Nulo = vale transactionDate (conta comum ou cartao sem ciclo).
+  billingMonth    DateTime?         @db.Date @map("billing_month")
   createdAt       DateTime          @default(now()) @map("created_at")
   updatedAt       DateTime          @updatedAt @map("updated_at")
   importedFileId  String?           @db.Uuid @map("imported_file_id")
@@ -414,6 +417,7 @@ model Transaction {
 
   @@index([userId, transactionDate(sort: Desc)])
   @@index([userId, billingDate(sort: Desc)])
+  @@index([userId, billingMonth])
   @@index([userId, categoryId])
   @@index([userId, subCategoryId])
   @@index([userId, merchantKey])

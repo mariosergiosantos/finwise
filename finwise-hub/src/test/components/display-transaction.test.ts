@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isForecast, statusBadgeLabel, statusBadgeTitle } from "@/components/transactions/display-transaction";
+import { isForecast, statusBadgeLabel, statusBadgeTitle, invoiceInfo } from "@/components/transactions/display-transaction";
 
 const NOW = new Date(2026, 10, 22, 15, 30); // 22/11/2026
 
@@ -36,5 +36,19 @@ describe("statusBadgeLabel / statusBadgeTitle", () => {
     expect(statusBadgeLabel({ status: "pending", date: "2000-01-01" })).toBe("Pendente");
     expect(statusBadgeLabel({ status: "review", date: "2999-01-01" })).toBe("Em revisão");
     expect(statusBadgeTitle({ status: "pending", date: "2000-01-01" })).toBeUndefined();
+  });
+});
+
+describe("invoiceInfo", () => {
+  it("rotula o mês da fatura e destaca quando difere do mês da compra", () => {
+    expect(invoiceInfo({ date: "2026-11-29", billingMonth: "2026-12-01", invoiceDueDate: "2027-01-05" }))
+      .toEqual({ label: "Fatura dez/2026", otherMonth: true, dueDate: "2027-01-05" });
+    expect(invoiceInfo({ date: "2026-11-10T00:00:00.000Z", billingMonth: "2026-11-01T00:00:00.000Z" }))
+      .toEqual({ label: "Fatura nov/2026", otherMonth: false, dueDate: null });
+  });
+
+  it("sem billingMonth não há o que mostrar", () => {
+    expect(invoiceInfo({ date: "2026-11-29", billingMonth: null })).toBeNull();
+    expect(invoiceInfo({ date: "2026-11-29" })).toBeNull();
   });
 });

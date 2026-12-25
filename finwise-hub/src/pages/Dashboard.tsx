@@ -276,6 +276,7 @@ export default function Dashboard() {
           />
         )}
 
+        <p className="text-xs text-muted-foreground">Compras no cartão contam no mês da fatura, não no da compra.</p>
         <section aria-label="Resumo financeiro" className="space-y-6">
           {wealthLocked ? (
             <>

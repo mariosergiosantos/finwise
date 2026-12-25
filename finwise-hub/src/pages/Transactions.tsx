@@ -45,6 +45,7 @@ import { NewTransactionDialog } from "@/components/transactions/NewTransactionDi
 import { TransactionRowActions } from "@/components/transactions/TransactionRowActions";
 import { TransactionsLimitHint } from "@/components/settings/PlanUsageMeter";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
+import { InvoiceInfo } from "@/components/transactions/InvoiceInfo";
 import { TransactionBatchBar } from "@/components/transactions/TransactionBatchBar";
 import { CategoryBreakdownChart } from "@/components/transactions/CategoryBreakdownChart";
 import { statusBadgeLabel, statusBadgeTitle, type DisplayTransaction } from "@/components/transactions/display-transaction";
@@ -59,6 +60,8 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     id: tx.id,
     userId: tx.userId,
     date: tx.transactionDate,
+    billingMonth: tx.billingMonth ?? null,
+    invoiceDueDate: tx.invoiceDueDate ?? null,
     createdAt: tx.createdAt,
     description: tx.description,
     category: tx.category,
@@ -331,7 +334,7 @@ export default function Transactions() {
     parsed.endMonth !== undefined && parsed.endYear !== undefined ? { month: parsed.endMonth, year: parsed.endYear } : undefined;
   const selectedEndMonth = endPeriod ? String(endPeriod.month) : undefined;
   const selectedEndYear = endPeriod ? String(endPeriod.year) : undefined;
-  const [monthViewChoice, setMonthViewChoice] = useState<TransactionMonthView>('purchase');
+  const [monthViewChoice, setMonthViewChoice] = useState<TransactionMonthView>('reference');
 
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
@@ -372,9 +375,9 @@ export default function Transactions() {
     scope === 'self' && !suggestionsLoading
       ? new Set((transferSuggestions ?? []).map((suggestion) => suggestion.expense.id)).size
       : 0;
-  // A escolha "por fatura" só vale com um cartão de crédito selecionado; sem ele o mês é o da compra.
+  // A escolha da visão só vale com um cartão de crédito selecionado; sem ele vale o padrão (mês da fatura).
   const cardSelected = accounts.find(a => a.id === accountFilter)?.type === 'credit_card';
-  const monthView: TransactionMonthView = cardSelected ? monthViewChoice : 'purchase';
+  const monthView: TransactionMonthView = cardSelected ? monthViewChoice : 'reference';
   const { data: dbTransactionsResponse, isLoading, isPlaceholderData, isError: listError, refetch: refetchList } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, onlyReview, monthView, selectedEndMonth, selectedEndYear, sort, showExcluded);
   const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, monthView, selectedEndMonth, selectedEndYear, onlyReview, showExcluded);
 
@@ -592,8 +595,8 @@ export default function Transactions() {
               <Select value={monthViewChoice} onValueChange={v => { setMonthViewChoice(v as TransactionMonthView); setPage(1); }}>
                 <SelectTrigger className="h-8 w-auto min-w-[150px] text-[13px]" aria-label="Mês por"><SelectValue placeholder="Mês por" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="purchase">Mês por data da compra</SelectItem>
-                  <SelectItem value="invoice">Mês por fatura</SelectItem>
+                  <SelectItem value="reference">Vencimento da fatura</SelectItem>
+                  <SelectItem value="purchase">Data da compra</SelectItem>
                 </SelectContent>
               </Select>
             )}
@@ -638,7 +641,7 @@ export default function Transactions() {
         </div>
 
         <StatRow>
-          {monthView === 'invoice' && summaryResponse?.invoiceTotal !== undefined ? (
+          {cardSelected && monthView === 'reference' && summaryResponse?.invoiceTotal !== undefined ? (
             <Stat label={endPeriod ? "Total das faturas" : "Total da fatura"} value={formatCurrency(summaryResponse.invoiceTotal)} loading={loading} />
           ) : (
             <Stat
@@ -653,7 +656,7 @@ export default function Transactions() {
         </StatRow>
 
         {/* Temporário: o banco nem sempre manda todas as linhas da fatura (ex.: parcelas de compras antigas). */}
-        {monthView === 'invoice' && summaryResponse?.invoiceDifference !== undefined && summaryResponse.invoiceBankTotal !== undefined && (
+        {cardSelected && monthView === 'reference' && summaryResponse?.invoiceDifference !== undefined && summaryResponse.invoiceBankTotal !== undefined && (
           <p role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px] text-foreground">
             O banco informa <strong>{formatCurrency(summaryResponse.invoiceBankTotal)}</strong> para {endPeriod ? 'estas faturas' : 'esta fatura'}, mas as transações listadas somam{' '}
             <strong>{formatCurrency(summaryResponse.invoiceTotal ?? 0)}</strong>.{' '}
@@ -742,7 +745,10 @@ export default function Transactions() {
                               />
                             )}
                           </td>
-                          <td className="num whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{formatDate(tx.date)}</td>
+                          <td className="num whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">
+                            {formatDate(tx.date)}
+                            <InvoiceInfo tx={tx} />
+                          </td>
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">
                               <span className="text-sm font-medium text-foreground">{tx.description}</span>

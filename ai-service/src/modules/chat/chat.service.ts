@@ -23,11 +23,12 @@ const MAX_CALLS_PER_STEP = 4;
 const MAX_CALLS_PER_TURN = 10;
 /** Tempo reservado no fim do prazo para a resposta final (sem ferramentas). */
 const FINAL_RESERVE_MS = 15_000;
-const MAX_OUTPUT_TOKENS = 1024;
+/** Saida e resposta comportam a listagem de 100 transações, uma por linha. */
+const MAX_OUTPUT_TOKENS = 8192;
 const TEMPERATURE = 0.2;
 /** Modelo local pequeno: menos passos e saida deterministica. */
 const WEAK_MODEL_MAX_STEPS = 3;
-const MAX_REPLY_CHARS = 4000;
+const MAX_REPLY_CHARS = 16_000;
 const MAX_HISTORY_MESSAGE_CHARS = 2000;
 const MAX_TITLE_CHARS = 60;
 const FALLBACK_REPLY = 'Não consegui montar uma resposta com os dados disponíveis. Tente reformular a pergunta ou delimitar o período.';

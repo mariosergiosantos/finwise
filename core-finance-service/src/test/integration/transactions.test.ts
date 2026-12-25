@@ -296,7 +296,7 @@ describe('Jornada: listar, filtrar e resumir transacoes', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ totalExpenses: 100, totalIncome: 5000, balance: 4900 });
-    expect(res.json().categoryBreakdown[0]).toMatchObject({ name: 'Alimentacao', total: 100 });
+    expect(res.json().categoryBreakdown[0]).toMatchObject({ name: 'Alimentacao', total: 5100, income: 5000, expense: 100 });
   });
 
   it('stats retorna receitas/despesas/burn rate', async () => {
@@ -1068,11 +1068,11 @@ describe('Jornada: exportar transacoes em CSV', () => {
     expect(res.body.startsWith('﻿')).toBe(true);
     const lines = res.body.slice(1).split('\r\n').filter(Boolean);
     expect(lines).toHaveLength(4); // cabecalho + 3
-    expect(lines[0]).toBe('Data;Competência;Descrição;Categoria;Subcategoria;Conta;Tipo;Valor;Status;Parcela');
+    expect(lines[0]).toBe('Data;Competência;Descrição;Categoria;Subcategoria;Conta;Tipo;Valor;Status;Parcela;Mês da fatura');
     // Mais recente primeiro; despesa negativa; receita positiva; decimal com virgula.
-    expect(lines[1]).toBe('02/06/2026;02/06/2026;Aluguel junho;Alimentacao;;;Despesa;-900,00;Pendente;');
-    expect(lines[2]).toBe('05/05/2026;05/05/2026;Mercado;Alimentacao;;;Despesa;-100,00;Confirmada;');
-    expect(lines[3]).toBe('01/05/2026;01/05/2026;Salario;Alimentacao;;;Receita;5000,50;Confirmada;');
+    expect(lines[1]).toBe('02/06/2026;02/06/2026;Aluguel junho;Alimentacao;;;Despesa;-900,00;Pendente;;');
+    expect(lines[2]).toBe('05/05/2026;05/05/2026;Mercado;Alimentacao;;;Despesa;-100,00;Confirmada;;');
+    expect(lines[3]).toBe('01/05/2026;01/05/2026;Salario;Alimentacao;;;Receita;5000,50;Confirmada;;');
   });
 
   it('respeita os filtros da listagem e ignora a paginacao', async () => {
@@ -1229,5 +1229,142 @@ describe('Jornada: validacao de lancamentos e categorias (TX-03, TX-05, TX-08, I
 
     expect(res.statusCode).toBe(400);
     expect(await prisma.transaction.count({ where: { userId: user.userId } })).toBe(0);
+  });
+});
+
+describe('Jornada: mes da fatura gravado no cartao com ciclo', () => {
+  async function setup() {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const institutionId = await createInstitution(app, user.token);
+    const account = async (payload: Record<string, unknown>) => {
+      const res = await app.inject({ method: 'POST', url: '/accounts', headers: authHeader(user.token), payload: { institutionId, ...payload } });
+      expect(res.statusCode).toBe(201);
+      return res.json().id as string;
+    };
+    const send = async (method: 'POST' | 'PUT', url: string, payload: Record<string, unknown>) => {
+      const res = await app.inject({ method, url, headers: authHeader(user.token), payload });
+      expect([200, 201]).toContain(res.statusCode);
+      return res.json();
+    };
+    return { cats, user, account, send };
+  }
+
+  const card = { name: 'Roxinho', type: 'credit_card', creditLimit: 5000 };
+  const day = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
+  const stored = async (id: string) => {
+    const row = await prisma.transaction.findUniqueOrThrow({ where: { id } });
+    return [day(row.transactionDate), day(row.billingMonth), day(row.billingDate)];
+  };
+
+  it('grava o mesmo mes com ou sem billingDate repetido, e recalcula ao mudar data ou conta', async () => {
+    const { cats, account, send } = await setup();
+    const accountId = await account({ ...card, closingDay: 25, dueDay: 5 });
+    const semCiclo = await account({ ...card, name: 'Sem ciclo' });
+    const corrente = await account({ name: 'Corrente', type: 'checking' });
+    const create = (overrides: Record<string, unknown>) =>
+      send('POST', '/transactions', txPayload(cats.parentId, { transactionDate: '2026-11-29', accountId, ...overrides }));
+
+    const semData = await create({});
+    const comData = await create({ billingDate: '2026-11-29' });
+    const estorno = await create({ type: 'income', transactionDate: '2026-12-02' });
+    const antigo = await create({ accountId: semCiclo });
+
+    expect(semData.billingMonth).toBe('2026-12-01T00:00:00.000Z');
+    expect(await stored(semData.id)).toEqual(['2026-11-29', '2026-12-01', '2027-01-05']);
+    expect(await stored(comData.id)).toEqual(['2026-11-29', '2026-12-01', '2027-01-05']);
+    expect(await stored(estorno.id)).toEqual(['2026-12-02', '2026-12-01', '2027-01-05']);
+    expect(await stored(antigo.id)).toEqual(['2026-11-29', null, '2026-11-29']);
+
+    await send('PUT', `/transactions/${semData.id}`, { transactionDate: '2026-11-24' });
+    expect(await stored(semData.id)).toEqual(['2026-11-24', '2026-11-01', '2026-12-05']);
+
+    await send('PUT', `/transactions/${semData.id}`, { accountId: corrente });
+    expect(await stored(semData.id)).toEqual(['2026-11-24', null, '2026-11-24']);
+
+    await send('PUT', `/transactions/${semData.id}`, { accountId });
+    expect(await stored(semData.id)).toEqual(['2026-11-24', '2026-11-01', '2026-12-05']);
+  });
+
+  it('em lote, o vencimento informado vale como mes e o repetido e calculado', async () => {
+    const { cats, account, send } = await setup();
+    const accountId = await account({ ...card, closingDay: 25, dueDay: 5 });
+    const line = (description: string, overrides: Record<string, unknown>) => ({
+      description, amount: 10, type: 'expense', categoryId: cats.parentId, subCategoryId: cats.subId, accountId, transactionDate: '2026-11-29', ...overrides,
+    });
+
+    await send('POST', '/transactions/bulk', {
+      transactions: [
+        line('informado', { billingDate: '2027-02-01' }),
+        line('repetido', { billingDate: '2026-11-29' }),
+        line('ausente', { transactionDate: '2026-12-28' }),
+      ],
+    });
+
+    const rows = await prisma.transaction.findMany({ where: { accountId } });
+    expect(Object.fromEntries(rows.map((row) => [row.description, [day(row.billingMonth), day(row.billingDate)]]))).toEqual({
+      informado: ['2027-01-01', '2027-02-01'],
+      repetido: ['2026-12-01', '2027-01-05'],
+      ausente: ['2027-01-01', '2027-02-05'],
+    });
+  });
+});
+
+describe('Jornada: lista, resumo, CSV e estatisticas pelo mes da fatura', () => {
+  it('a compra de 29/11 sai de novembro e entra em dezembro; view=purchase e view=invoice seguem as suas datas', async () => {
+    const cats = await seedSystemCategories(prisma);
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const institutionId = await createInstitution(app, user.token);
+    const headers = authHeader(user.token);
+    const post = async (url: string, payload: Record<string, unknown>) => {
+      const res = await app.inject({ method: 'POST', url, headers, payload });
+      expect(res.statusCode).toBe(201);
+      return res.json();
+    };
+    const get = async (url: string) => {
+      const res = await app.inject({ method: 'GET', url, headers });
+      expect(res.statusCode).toBe(200);
+      return res;
+    };
+    const card = { institutionId, type: 'credit_card', creditLimit: 5000 };
+    const comCiclo = await post('/accounts', { ...card, name: 'Roxinho', closingDay: 25, dueDay: 5 });
+    const semCiclo = await post('/accounts', { ...card, name: 'Sem ciclo' });
+    const create = (description: string, accountId: string, amount: number) =>
+      post('/transactions', txPayload(cats.parentId, { description, accountId, amount, transactionDate: '2026-11-29' }));
+    await create('Fone de ouvido', comCiclo.id, 300);
+    await create('Padaria', semCiclo.id, 20);
+
+    const look = async (query: string) => {
+      const list = (await get(`/transactions?${query}`)).json();
+      const summary = (await get(`/transactions/summary?${query}`)).json();
+      const csv = (await get(`/transactions/export?${query}`)).body;
+      return {
+        list: list.data.map((row: { description: string }) => row.description).sort(),
+        total: summary.totalExpenses,
+        csv: ['Fone de ouvido', 'Padaria'].filter((description) => csv.includes(description)),
+        rows: list.data as Array<{ description: string; invoiceDueDate: string | null }>,
+        csvText: csv,
+      };
+    };
+
+    const november = await look('month=11&year=2026');
+    expect([november.list, november.total, november.csv]).toEqual([['Padaria'], 20, ['Padaria']]);
+    expect(november.rows[0].invoiceDueDate).toBeNull();
+
+    const december = await look('month=12&year=2026');
+    expect([december.list, december.total, december.csv]).toEqual([['Fone de ouvido'], 300, ['Fone de ouvido']]);
+    expect(december.rows[0].invoiceDueDate).toBe('2027-01-05T00:00:00.000Z');
+    expect(december.csvText).toContain(';12/2026');
+
+    const purchase = await look('month=11&year=2026&view=purchase');
+    expect([purchase.list, purchase.total]).toEqual([['Fone de ouvido', 'Padaria'], 320]);
+
+    const invoice = await look('month=1&year=2027&view=invoice');
+    expect([invoice.list, invoice.total]).toEqual([['Fone de ouvido'], 300]);
+
+    const stats = async (month: number) => (await get(`/transactions/stats?month=${month}&year=2026`)).json().expenses_cents;
+    expect([await stats(11), await stats(12)]).toEqual([2000, 30000]);
   });
 });

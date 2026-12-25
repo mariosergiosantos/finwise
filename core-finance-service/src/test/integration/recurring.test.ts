@@ -341,3 +341,37 @@ describe('Jornada: cota mensal do plano gratuito', () => {
     expect((await runDue(nextMonth)).generated).toBe(1);
   });
 });
+
+describe('Jornada: mes da fatura das parcelas no cartao com ciclo', () => {
+  it('projeta as parcelas pelo indice, atravessando a virada do ano', async () => {
+    const { cats, user } = await setup();
+    const account = await prisma.account.create({
+      data: { userId: user.userId, name: 'Cartao', type: 'credit_card', closingDay: 25, dueDay: 5 },
+    });
+    // Regra gravada direto, com datas fixas: a criacao pela rota depende do dia de hoje.
+    await prisma.recurringTransaction.create({
+      data: {
+        userId: user.userId,
+        description: 'Notebook',
+        amount: 300,
+        type: 'expense',
+        categoryId: cats.parentId,
+        accountId: account.id,
+        startDate: new Date('2026-11-29'),
+        dayOfMonth: 29,
+        totalInstallments: 3,
+        nextOccurrence: 0,
+        nextDueDate: new Date('2026-11-29'),
+      },
+    });
+
+    await runDue(new Date('2027-02-10T15:00:00.000Z'));
+
+    const rows = await prisma.transaction.findMany({ where: { userId: user.userId }, orderBy: { transactionDate: 'asc' } });
+    expect(rows.map((row) => [iso(row.transactionDate), row.billingMonth && iso(row.billingMonth), iso(row.billingDate)])).toEqual([
+      ['2026-11-29', '2026-12-01', '2027-01-05'],
+      ['2026-12-29', '2027-01-01', '2027-02-05'],
+      ['2027-01-29', '2027-02-01', '2027-03-05'],
+    ]);
+  });
+});

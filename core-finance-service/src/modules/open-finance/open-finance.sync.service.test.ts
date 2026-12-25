@@ -15,8 +15,8 @@ jest.mock('../../lib/prisma', () => ({
     },
     openFinanceWebhookEvent: { deleteMany: jest.fn() },
     institution: { upsert: jest.fn() },
-    account: { upsert: jest.fn(), findUnique: jest.fn() },
-    creditCardBill: { upsert: jest.fn() },
+    account: { upsert: jest.fn(), findUnique: jest.fn(), findMany: jest.fn() },
+    creditCardBill: { upsert: jest.fn(), findMany: jest.fn() },
     transaction: {
       findMany: jest.fn(),
       create: jest.fn(),
@@ -121,6 +121,8 @@ beforeEach(() => {
   jest.resetAllMocks();
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   db.transaction.findMany.mockResolvedValue([]);
+  db.account.findMany.mockResolvedValue([]);
+  db.creditCardBill.findMany.mockResolvedValue([]);
   db.transaction.create.mockImplementation(async ({ data }) => ({ id: `local-${data.externalId}`, ...data }));
   db.openFinanceTombstone.findMany.mockResolvedValue([]);
   db.openFinanceConnection.findUnique.mockResolvedValue(connection);
@@ -1143,5 +1145,117 @@ describe('reconcile', () => {
 
     expect(db.openFinanceTombstone.deleteMany.mock.calls[0][0].where.deletedAt.lt.toISOString()).toBe('2026-10-07T12:00:00.000Z');
     expect(db.openFinanceWebhookEvent.deleteMany).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('mês da fatura na sincronização', () => {
+  const account = { id: 'acc-1', userId: USER_ID };
+  const cardRow = (over: Record<string, unknown> = {}) => ({
+    id: 'acc-1', type: 'credit_card', closingDay: 26, dueDay: 3, closeDate: null, dueDate: null, ...over,
+  });
+  const purchase = (metadata: Record<string, unknown> = {}) =>
+    pluggyTx({ date: '2026-11-29T12:00:00.000Z', creditCardMetadata: metadata });
+  const created = () => db.transaction.create.mock.calls[0][0].data;
+  const updated = () => db.transaction.update.mock.calls[0][0].data;
+  const month = (data: { billingMonth?: Date | null }) => data.billingMonth?.toISOString().slice(0, 10) ?? data.billingMonth;
+  const existing = (over: Record<string, unknown> = {}) => ({
+    id: 'local-1', externalId: 'tx-1', externalProviderId: 'prov-1', categoryId: 'x', categoryLockedAt: null, billId: null, ...over,
+  });
+
+  beforeEach(() => db.account.findMany.mockResolvedValue([cardRow()]));
+
+  it('cartão sem closeDate do banco usa o ciclo informado pela pessoa: 29/11 vai para dezembro', async () => {
+    const { service } = buildService();
+
+    await service.upsertTransactions(account, [purchase()], { firstSync: true });
+
+    expect(month(created())).toBe('2027-01-01');
+    expect(created().transactionDate.toISOString().slice(0, 10)).toBe('2026-11-29');
+  });
+
+  it('o alerta de orçamento recebe o mês da fatura: 29/11 consome dezembro', async () => {
+    const { service, deps } = buildService();
+
+    await service.upsertTransactions(account, [purchase()], { firstSync: false });
+
+    expect(month(deps.budgetAlerts.checkBulk.mock.calls[0][1][0])).toBe('2027-01-01');
+  });
+
+  it.each(['2027-01', '2026-12'])('a previsão do banco (%s) segue no billingDate e não muda o billingMonth', async (billForecastDate) => {
+    const { service } = buildService();
+
+    await service.upsertTransactions(account, [purchase({ billForecastDate })], { firstSync: true });
+
+    expect(created().billingDate.toISOString().slice(0, 7)).toBe(billForecastDate);
+    expect(month(created())).toBe('2027-01-01');
+  });
+
+  it('a fatura vinculada vale mais que a data da compra', async () => {
+    db.creditCardBill.findMany.mockResolvedValue([{ id: 'bill-local', dueDate: new Date('2026-12-03') }]);
+    const { service } = buildService();
+
+    await service.upsertTransactions(account, [purchase({ billId: 'p-bill' })], {
+      firstSync: true,
+      billIds: new Map([['p-bill', 'bill-local']]),
+    });
+
+    expect(month(created())).toBe('2026-12-01');
+    expect(db.creditCardBill.findMany.mock.calls[0][0].where).toEqual({ accountId: 'acc-1' });
+  });
+
+  it('fatura vinculada depois recalcula o mês da linha que já existia', async () => {
+    db.transaction.findMany.mockResolvedValue([existing()]);
+    db.creditCardBill.findMany.mockResolvedValue([{ id: 'bill-local', dueDate: new Date('2026-12-03') }]);
+    const { service } = buildService();
+
+    await service.upsertTransactions(account, [purchase({ billId: 'p-bill' })], {
+      firstSync: false,
+      billIds: new Map([['p-bill', 'bill-local']]),
+    });
+
+    expect(month(updated())).toBe('2026-12-01');
+    expect(db.transaction.create).not.toHaveBeenCalled();
+  });
+
+  it('sem o billId no reenvio, vale a fatura que a linha já tinha', async () => {
+    db.transaction.findMany.mockResolvedValue([existing({ billId: 'bill-local' })]);
+    db.creditCardBill.findMany.mockResolvedValue([{ id: 'bill-local', dueDate: new Date('2026-12-03') }]);
+    const { service } = buildService();
+
+    await service.upsertTransactions(account, [purchase()], { firstSync: false });
+
+    expect(month(updated())).toBe('2026-12-01');
+    expect(updated()).not.toHaveProperty('billId');
+  });
+
+  it.each([
+    ['cartão sem ciclo', [cardRow({ closingDay: null, dueDay: null })]],
+    ['conta comum', [cardRow({ type: 'checking' })]],
+  ])('%s: billingMonth nulo, sem consultar faturas', async (_name, rows) => {
+    db.account.findMany.mockResolvedValue(rows);
+    const { service } = buildService();
+
+    await service.upsertTransactions(account, [purchase()], { firstSync: true });
+
+    expect(created().billingMonth).toBeNull();
+    expect(db.creditCardBill.findMany).not.toHaveBeenCalled();
+  });
+
+  it('a sincronização da conta nunca escreve o fechamento e o vencimento informados pela pessoa', async () => {
+    db.account.upsert.mockResolvedValue({ id: 'acc-1', type: 'credit_card' });
+    const { service, deps } = buildService();
+    deps.pluggy.listAccounts.mockResolvedValue([
+      { id: 'p-acc', itemId: 'item-1', type: 'CREDIT', subtype: 'CREDIT_CARD', name: 'Cartão', balance: 10, creditData: null },
+    ]);
+    deps.pluggy.listTransactions.mockResolvedValue([purchase()]);
+
+    await service.syncItem('item-1');
+
+    const [{ create, update }] = db.account.upsert.mock.calls[0];
+    for (const written of [create, update]) {
+      expect(written).not.toHaveProperty('closingDay');
+      expect(written).not.toHaveProperty('dueDay');
+    }
+    expect(month(created())).toBe('2027-01-01');
   });
 });

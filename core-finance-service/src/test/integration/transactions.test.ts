@@ -1271,20 +1271,46 @@ describe('Jornada: mes da fatura gravado no cartao com ciclo', () => {
     const estorno = await create({ type: 'income', transactionDate: '2026-12-02' });
     const antigo = await create({ accountId: semCiclo });
 
-    expect(semData.billingMonth).toBe('2026-12-01T00:00:00.000Z');
-    expect(await stored(semData.id)).toEqual(['2026-11-29', '2026-12-01', '2027-01-05']);
-    expect(await stored(comData.id)).toEqual(['2026-11-29', '2026-12-01', '2027-01-05']);
-    expect(await stored(estorno.id)).toEqual(['2026-12-02', '2026-12-01', '2027-01-05']);
+    expect(semData.billingMonth).toBe('2027-01-01T00:00:00.000Z');
+    expect(await stored(semData.id)).toEqual(['2026-11-29', '2027-01-01', '2027-01-05']);
+    expect(await stored(comData.id)).toEqual(['2026-11-29', '2027-01-01', '2027-01-05']);
+    expect(await stored(estorno.id)).toEqual(['2026-12-02', '2027-01-01', '2027-01-05']);
     expect(await stored(antigo.id)).toEqual(['2026-11-29', null, '2026-11-29']);
 
     await send('PUT', `/transactions/${semData.id}`, { transactionDate: '2026-11-24' });
-    expect(await stored(semData.id)).toEqual(['2026-11-24', '2026-11-01', '2026-12-05']);
+    expect(await stored(semData.id)).toEqual(['2026-11-24', '2026-12-01', '2026-12-05']);
 
     await send('PUT', `/transactions/${semData.id}`, { accountId: corrente });
     expect(await stored(semData.id)).toEqual(['2026-11-24', null, '2026-11-24']);
 
     await send('PUT', `/transactions/${semData.id}`, { accountId });
-    expect(await stored(semData.id)).toEqual(['2026-11-24', '2026-11-01', '2026-12-05']);
+    expect(await stored(semData.id)).toEqual(['2026-11-24', '2026-12-01', '2026-12-05']);
+  });
+
+  it('o mes ajustado a mao resiste a edicao e ao ciclo novo, aparece no mes escolhido e volta ao automatico', async () => {
+    const { cats, user, account, send } = await setup();
+    const accountId = await account({ ...card, closingDay: 25, dueDay: 5 });
+    const tx = await send('POST', '/transactions', txPayload(cats.parentId, { transactionDate: '2026-11-29', accountId }));
+    const automatic = await stored(tx.id);
+    const idsOf = async (month: number, year = 2026) => {
+      const res = await app.inject({ method: 'GET', url: `/transactions?month=${month}&year=${year}`, headers: authHeader(user.token) });
+      return res.json().data.map((row: { id: string }) => row.id);
+    };
+
+    await send('PUT', `/transactions/${tx.id}`, { billingMonth: '2026-10' });
+    await send('PUT', `/transactions/${tx.id}`, { transactionDate: '2026-11-28', description: 'Editada' });
+    await send('PUT', `/accounts/${accountId}`, { closingDay: 10, dueDay: 17 });
+
+    expect((await stored(tx.id))[1]).toBe('2026-10-01');
+    expect(await idsOf(10)).toEqual([tx.id]);
+    expect(await idsOf(1, 2027)).toEqual([]);
+
+    await send('PUT', `/accounts/${accountId}`, { closingDay: 25, dueDay: 5 });
+    await send('PUT', `/transactions/${tx.id}`, { transactionDate: '2026-11-29' });
+    await send('PUT', `/transactions/${tx.id}`, { billingMonth: null });
+
+    expect(await stored(tx.id)).toEqual(automatic);
+    expect((await prisma.transaction.findUniqueOrThrow({ where: { id: tx.id } })).billingMonthLockedAt).toBeNull();
   });
 
   it('em lote, o vencimento informado vale como mes e o repetido e calculado', async () => {
@@ -1304,15 +1330,15 @@ describe('Jornada: mes da fatura gravado no cartao com ciclo', () => {
 
     const rows = await prisma.transaction.findMany({ where: { accountId } });
     expect(Object.fromEntries(rows.map((row) => [row.description, [day(row.billingMonth), day(row.billingDate)]]))).toEqual({
-      informado: ['2027-01-01', '2027-02-01'],
-      repetido: ['2026-12-01', '2027-01-05'],
-      ausente: ['2027-01-01', '2027-02-05'],
+      informado: ['2027-02-01', '2027-02-01'],
+      repetido: ['2027-01-01', '2027-01-05'],
+      ausente: ['2027-02-01', '2027-02-05'],
     });
   });
 });
 
 describe('Jornada: lista, resumo, CSV e estatisticas pelo mes da fatura', () => {
-  it('a compra de 29/11 sai de novembro e entra em dezembro; view=purchase e view=invoice seguem as suas datas', async () => {
+  it('a compra de 29/11 sai de novembro e entra em janeiro; view=purchase e view=invoice seguem as suas datas', async () => {
     const cats = await seedSystemCategories(prisma);
     const user = makeUser(app);
     await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
@@ -1353,10 +1379,10 @@ describe('Jornada: lista, resumo, CSV e estatisticas pelo mes da fatura', () => 
     expect([november.list, november.total, november.csv]).toEqual([['Padaria'], 20, ['Padaria']]);
     expect(november.rows[0].invoiceDueDate).toBeNull();
 
-    const december = await look('month=12&year=2026');
-    expect([december.list, december.total, december.csv]).toEqual([['Fone de ouvido'], 300, ['Fone de ouvido']]);
-    expect(december.rows[0].invoiceDueDate).toBe('2027-01-05T00:00:00.000Z');
-    expect(december.csvText).toContain(';12/2026');
+    const january = await look('month=1&year=2027');
+    expect([january.list, january.total, january.csv]).toEqual([['Fone de ouvido'], 300, ['Fone de ouvido']]);
+    expect(january.rows[0].invoiceDueDate).toBe('2027-01-05T00:00:00.000Z');
+    expect(january.csvText).toContain(';01/2027');
 
     const purchase = await look('month=11&year=2026&view=purchase');
     expect([purchase.list, purchase.total]).toEqual([['Fone de ouvido', 'Padaria'], 320]);
@@ -1364,7 +1390,7 @@ describe('Jornada: lista, resumo, CSV e estatisticas pelo mes da fatura', () => 
     const invoice = await look('month=1&year=2027&view=invoice');
     expect([invoice.list, invoice.total]).toEqual([['Fone de ouvido'], 300]);
 
-    const stats = async (month: number) => (await get(`/transactions/stats?month=${month}&year=2026`)).json().expenses_cents;
-    expect([await stats(11), await stats(12)]).toEqual([2000, 30000]);
+    const stats = async (month: number, year: number) => (await get(`/transactions/stats?month=${month}&year=${year}`)).json().expenses_cents;
+    expect([await stats(11, 2026), await stats(1, 2027)]).toEqual([2000, 30000]);
   });
 });

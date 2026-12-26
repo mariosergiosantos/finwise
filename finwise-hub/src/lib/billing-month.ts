@@ -70,6 +70,16 @@ export function billingMonthShortLabel(billingMonth: string): string {
   return `${MONTH_NAMES[month - 1].slice(0, 3)}/${year}`;
 }
 
+/** Meses oferecidos no ajuste manual: o atual e dois para cada lado (`value` = `AAAA-MM`). */
+export function billingMonthOptions(current: string): Array<{ value: string; label: string }> {
+  const [year, month] = current.split("-").map(Number);
+  return [-2, -1, 0, 1, 2].map((offset) => {
+    const target = shiftMonth(year, month, offset);
+    const value = `${target.year}-${pad(target.month)}`;
+    return { value, label: billingMonthLabel(value) };
+  });
+}
+
 /** Prévia para uma compra ainda não salva; `null` sem ciclo ou com a data incompleta. */
 export function previewBilling(cycle: CardCycle | null, purchaseDate: string) {
   if (!cycle || !/^\d{4}-\d{2}-\d{2}/.test(purchaseDate)) return null;

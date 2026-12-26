@@ -8,6 +8,8 @@ export interface DisplayTransaction {
   purchaseDate?: string | null;
   /** Mês em que a fatura do cartão vence; ausente ou `null` quando vale a data da compra. */
   billingMonth?: string | null;
+  /** Preenchido quando o mês da fatura foi ajustado à mão. */
+  billingMonthLockedAt?: string | null;
   /** Vencimento dessa fatura. */
   invoiceDueDate?: string | null;
   /** Carimbo ISO da criação (data + HH:MM); o dia do lançamento continua em `date`. */

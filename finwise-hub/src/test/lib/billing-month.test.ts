@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   billingMonthForPurchase,
   billingMonthLabel,
+  billingMonthOptions,
   dueDateForBillingMonth,
   effectiveCycle,
   previewBilling,
@@ -79,5 +80,17 @@ describe("rótulo e prévia", () => {
       .toEqual({ billingMonth: "2027-01-01", dueDate: "2027-01-05" });
     expect(previewBilling({ closingDay: 25, dueDay: 5 }, "")).toBeNull();
     expect(previewBilling(null, "2026-11-29")).toBeNull();
+  });
+});
+
+describe("billingMonthOptions", () => {
+  it("oferece dois meses para cada lado, virando o ano", () => {
+    expect(billingMonthOptions("2026-12-01T00:00:00.000Z")).toEqual([
+      { value: "2026-10", label: "outubro/2026" },
+      { value: "2026-11", label: "novembro/2026" },
+      { value: "2026-12", label: "dezembro/2026" },
+      { value: "2027-01", label: "janeiro/2027" },
+      { value: "2027-02", label: "fevereiro/2027" },
+    ]);
   });
 });

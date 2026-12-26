@@ -19,7 +19,7 @@ import {
   useExportTransactions,
   needsReview,
 } from "@/hooks/useTransactions";
-import { useAccounts } from "@/hooks/useAccounts";
+import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import Transactions from "@/pages/Transactions";
 import { useTransferSuggestions, useResolveTransferSuggestion, useDismissTransferSuggestions } from "@/hooks/useTransferSuggestions";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -1452,5 +1452,86 @@ describe("Transactions page — data da compra no cartão", () => {
     await userEvent.click(screen.getByText("Compra no cartão"));
 
     expect(screen.queryByText("Data de efetivação")).not.toBeInTheDocument();
+  });
+});
+
+describe("Transactions page — mês da fatura ajustado à mão", () => {
+  const purchase = {
+    ...mockTransactions[0], id: "c1", description: "Compra no cartão", accountType: "credit_card", accountId: "card-1",
+    categoryId: "cat-a", subCategoryId: "sub-a",
+    transactionDate: "2026-11-28", billingMonth: "2026-12-01T00:00:00.000Z", invoiceDueDate: "2026-12-05",
+  };
+
+  async function open(tx: Record<string, unknown>) {
+    const update = m();
+    update.mutateAsync.mockResolvedValue({});
+    vi.mocked(useUpdateTransaction).mockReturnValue(update);
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [tx], meta: { page: 1, limit: 20, total: 1 } }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await userEvent.click(screen.getByText("Compra no cartão"));
+    const dialog = within(screen.getByRole("dialog"));
+    const save = async () => {
+      await userEvent.click(dialog.getByRole("button", { name: /salvar/i }));
+      await vi.waitFor(() => expect(update.mutateAsync).toHaveBeenCalled());
+      return update.mutateAsync.mock.calls[0][0];
+    };
+    const choose = async (name: string | RegExp) => {
+      await userEvent.click(dialog.getByRole("combobox", { name: "Mês da fatura" }));
+      await userEvent.click(await screen.findByRole("option", { name }));
+    };
+    return { dialog, save, choose };
+  }
+
+  it("mostra o mês automático e, sem mexer, não envia o mês", async () => {
+    const { dialog, save } = await open(purchase);
+
+    expect(dialog.getByRole("combobox", { name: "Mês da fatura" })).toHaveTextContent("Automático (dezembro/2026)");
+    const sent = await save();
+    expect(sent).not.toHaveProperty("billingMonth");
+    // As contas ainda não carregaram: a conta da transação não pode ser apagada ao salvar.
+    expect(sent).toMatchObject({ accountId: "card-1" });
+  });
+
+  it("escolher outro mês envia o mês", async () => {
+    const { save, choose } = await open(purchase);
+
+    await choose("novembro/2026");
+
+    expect(await save()).toMatchObject({ billingMonth: "2026-11" });
+  });
+
+  it("a data de efetivação acompanha o mês escolhido", async () => {
+    vi.mocked(useOwnAccounts).mockReturnValue(q([{ id: "card-1", name: "Cartão", type: "credit_card", closingDay: 25, dueDay: 5 }]));
+    const { dialog, choose } = await open(purchase);
+
+    await choose("novembro/2026");
+
+    expect(dialog.getByLabelText("Data de efetivação")).toHaveValue("05/11/2026");
+    vi.mocked(useOwnAccounts).mockReturnValue(q([]));
+  });
+
+  it("em conta conectada o campo segue editável", async () => {
+    const { dialog, save, choose } = await open({ ...purchase, source: "open_finance" });
+
+    expect(dialog.getByRole("combobox", { name: "Mês da fatura" })).toBeEnabled();
+    await choose("janeiro/2027");
+
+    expect(await save()).toMatchObject({ billingMonth: "2027-01" });
+  });
+
+  it("com o mês ajustado, mostra o mês escolhido e permite voltar ao automático", async () => {
+    const { dialog, save, choose } = await open({ ...purchase, billingMonthLockedAt: "2026-12-10T00:00:00.000Z" });
+
+    expect(dialog.getByRole("combobox", { name: "Mês da fatura" })).toHaveTextContent("dezembro/2026");
+    expect(dialog.getByRole("combobox", { name: "Mês da fatura" })).not.toHaveTextContent("Automático");
+    await choose("Automático");
+
+    expect(await save()).toMatchObject({ billingMonth: null });
+  });
+
+  it("fora do cartão não há o campo", async () => {
+    const { dialog } = await open({ ...purchase, accountType: "checking", billingMonth: null, invoiceDueDate: null });
+
+    expect(dialog.queryByRole("combobox", { name: "Mês da fatura" })).not.toBeInTheDocument();
   });
 });

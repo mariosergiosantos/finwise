@@ -23,6 +23,8 @@ export interface Transaction {
   billingDate?: string;
   /** Mês em que a fatura do cartão vence (AAAA-MM-01); `null`: vale a data da compra. */
   billingMonth?: string | null;
+  /** Preenchido quando o mês da fatura foi escolhido pela pessoa. */
+  billingMonthLockedAt?: string | null;
   /** Vencimento dessa fatura (AAAA-MM-DD). */
   invoiceDueDate?: string | null;
   /** Dia da compra original, quando difere de `transactionDate` (parcela cobrada depois). */
@@ -396,6 +398,8 @@ export function useUpdateTransaction() {
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       // Voltar para os totais recusa a sugestao da transacao (e da parceira) no backend.
       queryClient.invalidateQueries({ queryKey: ["transfer-suggestions"] });
+      // Mudar o mês da fatura muda as parcelas a vencer.
+      queryClient.invalidateQueries({ queryKey: ["open-finance", "commitments"] });
       // Valor, tipo ou conta editados mudam o saldo das contas.
       invalidateAccountBalances(queryClient);
     },

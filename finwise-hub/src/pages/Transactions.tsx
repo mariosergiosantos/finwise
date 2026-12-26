@@ -37,6 +37,7 @@ import {
   type TransactionTypeFilter,
 } from "@/lib/transaction-filters";
 import { useSearchParams } from "react-router-dom";
+import { billingMonthLabel, billingMonthOptions, dueDateForBillingMonth, effectiveCycle } from "@/lib/billing-month";
 import { useCreateTransaction, useTransactions, useTransactionsSummary, type TransactionMonthView, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview, EXCLUSION_REASON_LABEL } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { TransferSuggestionsDialog } from "@/components/transactions/TransferSuggestionsDialog";
@@ -61,6 +62,7 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     date: tx.transactionDate,
     purchaseDate: tx.purchaseDate ?? null,
     billingMonth: tx.billingMonth ?? null,
+    billingMonthLockedAt: tx.billingMonthLockedAt ?? null,
     invoiceDueDate: tx.invoiceDueDate ?? null,
     createdAt: tx.createdAt,
     description: tx.description,
@@ -85,6 +87,14 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
   };
 }
 
+/** Valor do campo "Mês da fatura" quando vale o mês calculado. */
+const AUTOMATIC_MONTH = 'auto';
+
+/** Mês ajustado à mão (`AAAA-MM`) ou o automático. */
+function savedBillingChoice(transaction: DisplayTransaction | null): string {
+  return transaction?.billingMonthLockedAt && transaction.billingMonth ? transaction.billingMonth.slice(0, 7) : AUTOMATIC_MONTH;
+}
+
 function EditTransactionDrawer({ transaction, open, onClose }: {
   transaction: DisplayTransaction | null; open: boolean; onClose: () => void;
 }) {
@@ -103,7 +113,14 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
   const [accountId, setAccountId] = useState('');
   const [status, setStatus] = useState<'confirmed' | 'pending' | 'review'>('confirmed');
   const [excludedFromTotals, setExcludedFromTotals] = useState(false);
+  const [billingChoice, setBillingChoice] = useState(AUTOMATIC_MONTH);
   const connected = transaction?.connected ?? false;
+  const isCard = transaction?.accountType === 'credit_card';
+  // Mês da fatura: o ajuste é da fatura de um cartão, então trocar a conta volta para o automático.
+  const accountChanged = accountId !== (transaction?.accountId || '');
+  const selectedAccount = accounts.find((a) => a.id === accountId);
+  const selectedCard = accountChanged ? selectedAccount?.type === 'credit_card' : isCard;
+  const initialChoice = accountChanged ? AUTOMATIC_MONTH : savedBillingChoice(transaction);
 
   useEffect(() => {
     if (transaction) {
@@ -116,6 +133,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
       setDate(transaction.date.slice(0, 10));
       setAccountId(transaction.accountId || '');
       setStatus(transaction.status === 'review' ? 'review' : transaction.status === 'pending' ? 'pending' : 'confirmed');
+      setBillingChoice(savedBillingChoice(transaction));
     }
   }, [transaction]);
 
@@ -152,6 +170,9 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
         transactionDate: date,
         accountId: accountId || null,
         status,
+        ...(selectedCard && billingChoice !== initialChoice
+          ? { billingMonth: billingChoice === AUTOMATIC_MONTH ? null : billingChoice }
+          : {}),
       });
       toast({ title: "Transação atualizada com sucesso!" });
       offerApplyToSimilar(transactionId, desc, result?.similarCount ?? 0);
@@ -192,11 +213,21 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
   if (!transaction) return null;
 
   // No cartão são duas datas: a da compra e a de efetivação (vencimento da fatura).
-  const isCard = transaction.accountType === 'credit_card';
   const purchaseDay = transaction.purchaseDate?.slice(0, 10);
   // Parcela cobrada depois da compra: a data da compra é só leitura e a da parcela segue editável.
   const boughtBefore = isCard && !!purchaseDay && purchaseDay !== transaction.date.slice(0, 10);
   const dateLabel = !isCard ? 'Data' : boughtBefore ? 'Data da parcela' : 'Data da transação';
+  // O mês calculado só é conhecido para o que está salvo: mudando data ou conta, quem calcula é o servidor.
+  const automaticKnown = !transaction.billingMonthLockedAt && !accountChanged && date === transaction.date.slice(0, 10);
+  const automaticLabel = automaticKnown && transaction.billingMonth
+    ? `Automático (${billingMonthLabel(transaction.billingMonth)})`
+    : 'Automático';
+  const monthOptions = billingMonthOptions(transaction.billingMonth ?? transaction.date);
+  const cycle = selectedAccount ? effectiveCycle(selectedAccount) : null;
+  const chosenDueDate = billingChoice !== AUTOMATIC_MONTH && cycle
+    ? dueDateForBillingMonth(`${billingChoice}-01`, cycle)
+    : null;
+  const dueDate = billingChoice === initialChoice ? transaction.invoiceDueDate : chosenDueDate;
 
   return (
     <FormDialog
@@ -267,16 +298,42 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
                 time={formatTime(transaction.createdAt)} disabled={connected} onChange={e => setDate(e.target.value)} />
             </div>
           )}
-          {isCard && transaction.invoiceDueDate && (
+          {selectedCard && (
+            <div>
+              <Label htmlFor="tx-billing-month">Mês da fatura</Label>
+              <Select value={billingChoice} onValueChange={v => { if (v) setBillingChoice(v); }}>
+                <SelectTrigger id="tx-billing-month" className="mt-1"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={AUTOMATIC_MONTH}>{automaticLabel}</SelectItem>
+                  {monthOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Ajuste quando o fechamento da fatura variar (feriado, por exemplo). A data da compra não muda.
+              </p>
+            </div>
+          )}
+          {selectedCard && dueDate && (
             <div>
               <Label htmlFor="tx-due-date">Data de efetivação</Label>
-              <DateInput id="tx-due-date" className="mt-1" value={transaction.invoiceDueDate} disabled />
+              <DateInput id="tx-due-date" className="mt-1" value={dueDate.slice(0, 10)} disabled />
               <p className="mt-1 text-xs text-muted-foreground">Vencimento da fatura em que a compra entra.</p>
             </div>
           )}
           <div>
             <Label>Conta</Label>
-            <Select value={accountId} disabled={connected} onValueChange={setAccountId}>
+            <Select
+              value={accountId}
+              disabled={connected}
+              onValueChange={v => {
+                // Com as contas ainda carregando, o Radix devolve vazio: nao apaga a conta da transacao.
+                if (!v) return;
+                setAccountId(v);
+                setBillingChoice(v === (transaction.accountId || '') ? savedBillingChoice(transaction) : AUTOMATIC_MONTH);
+              }}
+            >
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
                 {accounts.map(a => (

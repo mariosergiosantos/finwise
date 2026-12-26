@@ -437,6 +437,17 @@ describe("useUpdateTransaction e useDeleteTransaction atualizam as sugestões de
     return { wrapper, keys };
   }
 
+  it("update invalida as parcelas a vencer (o mês da fatura pode ter mudado)", async () => {
+    vi.mocked(api.put).mockResolvedValue({ id: "1" });
+    const { wrapper, keys } = await clientWithSpy();
+
+    const { result } = renderHook(() => useUpdateTransaction(), { wrapper });
+    result.current.mutate({ id: "1", billingMonth: "2026-11" });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(keys()).toContain("open-finance");
+  });
+
   it("update invalida transfer-suggestions", async () => {
     vi.mocked(api.put).mockResolvedValue({ id: "1" });
     const { wrapper, keys } = await clientWithSpy();

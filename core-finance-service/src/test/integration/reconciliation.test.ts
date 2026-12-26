@@ -404,7 +404,7 @@ describe('Jornada: a Pluggy entrega depois a linha que a conciliação inseriu',
     await apply(user.token, { accountId: card.id, month: '11', year: '2026', addLines: '[5]' }, file);
 
     const month = (row: { billingMonth: Date | null }) => row.billingMonth?.toISOString().slice(0, 10) ?? null;
-    expect(month(await prisma.transaction.findFirstOrThrow({ where: { source: 'statement' } }))).toBe('2026-10-01');
+    expect(month(await prisma.transaction.findFirstOrThrow({ where: { source: 'statement' } }))).toBe('2026-11-01');
 
     const purchase = {
       id: 'pluggy-29', accountId: 'p-acc', description: 'LOJA DE NOVEMBRO', amount: 80, date: '2026-11-29T12:00:00.000Z',
@@ -415,15 +415,15 @@ describe('Jornada: a Pluggy entrega depois a linha que a conciliação inseriu',
     const stored = () => prisma.transaction.findFirstOrThrow({ where: { externalId: 'pluggy-29' } });
 
     await sync();
-    expect(month(await stored())).toBe('2026-12-01');
+    expect(month(await stored())).toBe('2027-01-01');
     expect((await stored()).billingDate.toISOString().slice(0, 10)).toBe('2026-12-01');
     const count = await prisma.transaction.count();
 
-    // A fatura aparece depois (vence 03/11, fecha em outubro) e o mês acompanha; o reenvio sem ela mantém.
+    // A fatura aparece depois (vence 03/11) e o mês acompanha; o reenvio sem ela mantém.
     await sync(new Map([['p-bill', bill.id]]));
-    expect(month(await stored())).toBe('2026-10-01');
+    expect(month(await stored())).toBe('2026-11-01');
     await sync();
-    expect(month(await stored())).toBe('2026-10-01');
+    expect(month(await stored())).toBe('2026-11-01');
     expect(await prisma.transaction.count()).toBe(count);
     expect(await prisma.account.findUniqueOrThrow({ where: { id: card.id } })).toMatchObject({ closingDay: 26, dueDay: 3 });
   });

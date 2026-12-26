@@ -369,9 +369,9 @@ describe('Jornada: mes da fatura das parcelas no cartao com ciclo', () => {
 
     const rows = await prisma.transaction.findMany({ where: { userId: user.userId }, orderBy: { transactionDate: 'asc' } });
     expect(rows.map((row) => [iso(row.transactionDate), row.billingMonth && iso(row.billingMonth), iso(row.billingDate)])).toEqual([
-      ['2026-11-29', '2026-12-01', '2027-01-05'],
-      ['2026-12-29', '2027-01-01', '2027-02-05'],
-      ['2027-01-29', '2027-02-01', '2027-03-05'],
+      ['2026-11-29', '2027-01-01', '2027-01-05'],
+      ['2026-12-29', '2027-02-01', '2027-02-05'],
+      ['2027-01-29', '2027-03-01', '2027-03-05'],
     ]);
   });
 });

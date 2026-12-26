@@ -595,9 +595,9 @@ describe('Jornada: informar o ciclo do cartão recalcula o mês da fatura do his
 
     await save({ closingDay: 25, dueDay: 5 });
     expect(await snapshot()).toEqual({
-      compra: ['2026-12-01', '2027-01-05'],
-      importada: ['2027-02-01', '2027-03-01'],
-      'do banco': ['2026-12-01', '2027-01-01'],
+      compra: ['2027-01-01', '2027-01-05'],
+      importada: ['2027-03-01', '2027-03-01'],
+      'do banco': ['2027-01-01', '2027-01-01'],
       ...others,
     });
 
@@ -607,12 +607,12 @@ describe('Jornada: informar o ciclo do cartão recalcula o mês da fatura do his
     await save({ closingDay: 25, dueDay: 5 });
     expect(await stamps()).toEqual(written);
 
-    // Fecha dia 30, vence dia 7: a compra de 29/11 volta para novembro.
+    // Fecha dia 30, vence dia 7: a compra de 29/11 fica na fatura que vence em dezembro.
     await save({ closingDay: 30, dueDay: 7 });
     expect(await snapshot()).toEqual({
-      compra: ['2026-11-01', '2026-12-07'],
-      importada: ['2027-02-01', '2027-03-01'],
-      'do banco': ['2026-11-01', '2027-01-01'],
+      compra: ['2026-12-01', '2026-12-07'],
+      importada: ['2027-03-01', '2027-03-01'],
+      'do banco': ['2026-12-01', '2027-01-01'],
       ...others,
     });
 
@@ -634,7 +634,7 @@ describe('Jornada: informar o ciclo do cartão recalcula o mês da fatura do his
     expect(await snapshot()).toEqual(initial);
 
     expect(await applyBillingBackfill(plan)).toHaveLength(3);
-    expect(await snapshot()).toMatchObject({ compra: ['2026-12-01', '2027-01-05'], ...others });
+    expect(await snapshot()).toMatchObject({ compra: ['2027-01-01', '2027-01-05'], ...others });
     expect(await planBillingBackfill(user.userId)).toEqual([]);
     expect(await applyBillingBackfill(plan)).toEqual([]);
 

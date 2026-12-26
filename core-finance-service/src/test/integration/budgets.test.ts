@@ -528,7 +528,7 @@ describe('Jornada: orcamento vale ate mudar (versoes por mes)', () => {
 });
 
 describe('Jornada: orcamento pelo mes da fatura do cartao', () => {
-  it('a compra de 29/11 consome o orcamento de dezembro, nao o de novembro, e o alerta sai com o mes 12', async () => {
+  it('a compra de 29/11 consome o orcamento de janeiro, nao o de dezembro, e o alerta sai com o mes 1', async () => {
     const cats = await seedSystemCategories(prisma);
     const user = makeUser(app);
     const email = `user-${user.userId.slice(0, 8)}@integration.test`;
@@ -549,7 +549,7 @@ describe('Jornada: orcamento pelo mes da fatura do cartao', () => {
     };
     const institutionId = await createInstitution(app, user.token);
     const card = await post('/accounts', { institutionId, name: 'Roxinho', type: 'credit_card', creditLimit: 5000, closingDay: 25, dueDay: 5 });
-    for (const month of [11, 12]) await post('/budgets/upsert', { categoryId: cats.parentId, monthlyLimit: 100, month, year: 2026 });
+    for (const [month, year] of [[12, 2026], [1, 2027]]) await post('/budgets/upsert', { categoryId: cats.parentId, monthlyLimit: 100, month, year });
 
     await post('/transactions', {
       description: 'Fone de ouvido', amount: 300, type: 'expense', categoryId: cats.parentId, subCategoryId: cats.subId,
@@ -558,16 +558,16 @@ describe('Jornada: orcamento pelo mes da fatura do cartao', () => {
 
     const alerts = (await findNotificationRequests()).filter((call) => call.recipient === email && call.templateKey === 'budget-exceeded');
     expect(alerts).toHaveLength(1);
-    expect(alerts[0].templateData).toMatchObject({ month: 12, year: 2026 });
+    expect(alerts[0].templateData).toMatchObject({ month: 1, year: 2027 });
 
     const get = async (url: string) => (await app.inject({ method: 'GET', url, headers })).json();
-    expect(await get('/analytics/budget-spending?month=11&year=2026')).toEqual({});
-    expect(Object.values(await get('/analytics/budget-spending?month=12&year=2026'))).toEqual([300]);
-    const variance = async (month: number) => (await get(`/analytics/budget-variance?month=${month}&year=2026`))[0];
-    expect(await variance(11)).toMatchObject({ actualSpent: 0, isOverBudget: false });
-    expect(await variance(12)).toMatchObject({ actualSpent: 300, isOverBudget: true });
-    expect((await get('/analytics/overview?month=12&year=2026')).totalSpent).toBe(300);
-    const series = await get('/analytics/summary?month=12&year=2026');
+    expect(await get('/analytics/budget-spending?month=12&year=2026')).toEqual({});
+    expect(Object.values(await get('/analytics/budget-spending?month=1&year=2027'))).toEqual([300]);
+    const variance = async (month: number, year: number) => (await get(`/analytics/budget-variance?month=${month}&year=${year}`))[0];
+    expect(await variance(12, 2026)).toMatchObject({ actualSpent: 0, isOverBudget: false });
+    expect(await variance(1, 2027)).toMatchObject({ actualSpent: 300, isOverBudget: true });
+    expect((await get('/analytics/overview?month=1&year=2027')).totalSpent).toBe(300);
+    const series = await get('/analytics/summary?month=1&year=2027');
     expect(series.slice(-2).map((item: { expenses: number }) => item.expenses)).toEqual([0, 300]);
   });
 });

@@ -152,6 +152,15 @@ const competence = (gte: Date, lte: Date) => ({ OR: [{ billingMonth: { gte, lte 
 const months = (year: number, month: number, endYear = year, endMonth = month) =>
   competence(new Date(Date.UTC(year, month - 1, 1)), new Date(Date.UTC(endYear, endMonth, 0, 23, 59, 59, 999)));
 
+/** Visão por fatura: a do banco (ou o vencimento) e, na linha ajustada à mão, o mês escolhido. */
+const invoiceMonth = (range: unknown) => ({
+  OR: [
+    { billingMonthLockedAt: null, bill: { dueDate: range } },
+    { billingMonthLockedAt: null, billId: null, billingDate: range },
+    { billingMonthLockedAt: { not: null }, billingMonth: range },
+  ],
+});
+
 describe('TransactionService.exportRows', () => {
   it('usa os mesmos filtros da listagem, sem paginacao, e converte o valor para numero', async () => {
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
@@ -279,7 +288,7 @@ describe('TransactionService.list', () => {
     const where = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where;
     const range = { gte: new Date(Date.UTC(2026, 9, 1)), lte: new Date(Date.UTC(2026, 9, 31, 23, 59, 59, 999)) };
     // Com fatura vinculada vale o vencimento dela; sem fatura, o mes de cobranca informado.
-    expect(where.AND).toEqual([{ OR: [{ bill: { dueDate: range } }, { billId: null, billingDate: range }] }]);
+    expect(where.AND).toEqual([invoiceMonth(range)]);
     expect(where.transactionDate).toBeUndefined();
   });
 
@@ -301,7 +310,7 @@ describe('TransactionService.list', () => {
 
     const where = (prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where;
     const range = { gte: new Date(Date.UTC(2025, 10, 1)), lte: new Date(Date.UTC(2026, 1, 28, 23, 59, 59, 999)) };
-    expect(where.AND).toEqual([{ OR: [{ bill: { dueDate: range } }, { billId: null, billingDate: range }] }]);
+    expect(where.AND).toEqual([invoiceMonth(range)]);
     expect(where.transactionDate).toBeUndefined();
   });
 
@@ -642,6 +651,23 @@ describe('TransactionService: mês de competência nas consultas', () => {
 
     it('sem fatura, calcula pelo mês da fatura e pelo ciclo, nunca pelo billingDate do banco', async () => {
       expect((await first({})).invoiceDueDate).toEqual(new Date('2027-01-05'));
+    });
+
+    it('mês ajustado à mão vale mais que a fatura vinculada', async () => {
+      const item = await first({ bill: { dueDate: new Date('2027-01-07') }, billingMonth: new Date('2027-02-01'), billingMonthLockedAt: new Date() });
+
+      expect(item.invoiceDueDate).toEqual(new Date('2027-02-05'));
+    });
+
+    it('na exportação, o vencimento da linha ajustada é o do mês escolhido', async () => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+        row({ billingMonth: new Date('2027-02-01'), billingMonthLockedAt: new Date() }),
+        row({}),
+      ]);
+
+      const { rows } = await service.exportRows('user-1', november as any);
+
+      expect(rows.map((exported) => exported.billingDate)).toEqual([new Date('2027-02-05'), new Date('2026-11-29')]);
     });
 
     it('sem mês da fatura ou sem ciclo, não há vencimento', async () => {

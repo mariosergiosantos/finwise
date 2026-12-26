@@ -11,7 +11,8 @@ export function matchesWhere(row: unknown, where: unknown): boolean {
     if (condition === null) return value === null;
     if (typeof condition !== 'object' || condition instanceof Date) return value === condition;
 
-    const { in: list, gte, lte, lt, ...nested } = condition as { in?: unknown[]; gte?: Date; lte?: Date; lt?: Date };
+    const { in: list, gte, lte, lt, not, ...nested } = condition as { in?: unknown[]; gte?: Date; lte?: Date; lt?: Date; not?: null };
+    if (not === null) return value !== null && value !== undefined;
     if (list) return list.includes(value);
     if (gte || lte || lt) {
       return value instanceof Date && (!gte || value >= gte) && (!lte || value <= lte) && (!lt || value < lt);

@@ -79,13 +79,17 @@ function applyListFilters(where: Prisma.TransactionWhereInput, filters: ListFilt
   return where;
 }
 
-/** Vencimento da fatura do banco; sem ela, o calculado pelo mes da fatura e pelo ciclo. Nunca o `billingDate`. */
+/**
+ * Vencimento da fatura do banco; sem ela, ou com o mes ajustado a mao, o calculado pelo mes da fatura e pelo ciclo.
+ * Nunca o `billingDate`.
+ */
 function invoiceDueDateOf(row: {
   billingMonth?: Date | null;
+  billingMonthLockedAt?: Date | null;
   bill?: { dueDate: Date } | null;
   account?: CardCycleSource | null;
 }): Date | null {
-  if (row.bill) return row.bill.dueDate;
+  if (row.bill && !row.billingMonthLockedAt) return row.bill.dueDate;
   const cycle = row.account ? effectiveCycle(row.account) : null;
   if (!cycle || !row.billingMonth) return null;
   return new Date(dueDateForBillingMonth(row.billingMonth.toISOString().slice(0, 10), cycle));
@@ -303,7 +307,12 @@ export class TransactionService {
       account: account && { id: account.id, name: account.name, type: account.type },
       date: transaction.transactionDate,
       amount: Number(transaction.amount),
-      invoiceDueDate: invoiceDueDateOf({ billingMonth: transaction.billingMonth, bill, account }),
+      invoiceDueDate: invoiceDueDateOf({
+        billingMonth: transaction.billingMonth,
+        billingMonthLockedAt: transaction.billingMonthLockedAt,
+        bill,
+        account,
+      }),
     }));
 
     return { data: result, meta: { page, limit, total: count } };
@@ -330,6 +339,7 @@ export class TransactionService {
         transactionDate: true,
         billingDate: true,
         billingMonth: true,
+        billingMonthLockedAt: true,
         installmentNumber: true,
         installmentsTotal: true,
         transferGroupId: true,
@@ -337,13 +347,18 @@ export class TransactionService {
         investmentMovementId: true,
         category: { select: { name: true } },
         subCategory: { select: { name: true } },
-        account: { select: { name: true } },
+        account: { select: { name: true, closingDay: true, dueDay: true, closeDate: true, dueDate: true } },
       },
     });
 
     const truncated = rows.length > EXPORT_TRANSACTION_LIMIT;
     return {
-      rows: rows.slice(0, EXPORT_TRANSACTION_LIMIT).map((row) => ({ ...row, amount: Number(row.amount) })),
+      rows: rows.slice(0, EXPORT_TRANSACTION_LIMIT).map((row) => ({
+        ...row,
+        amount: Number(row.amount),
+        // Mes ajustado a mao: o vencimento gravado e o de antes do ajuste.
+        ...(row.billingMonthLockedAt ? { billingDate: invoiceDueDateOf(row) ?? row.billingDate } : {}),
+      })),
       truncated,
     };
   }

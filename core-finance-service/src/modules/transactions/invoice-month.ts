@@ -36,7 +36,19 @@ export function listRangeFilter(filters: {
 /**
  * Mes pela fatura: a fatura que o banco vinculou a transacao (vencimento no mes), que e o que fecha com o total
  * do banco. Sem fatura vinculada (conta manual, lancamento ainda sem fatura), vale o mes de cobranca informado.
+ * Linha com o mes ajustado a mao vale pelo mes escolhido.
  */
 export function invoiceMonthWhere(range: { gte: Date; lte: Date }): Prisma.TransactionWhereInput {
-  return { OR: [{ bill: { dueDate: range } }, { billId: null, billingDate: range }] };
+  return {
+    OR: [
+      { billingMonthLockedAt: null, bill: { dueDate: range } },
+      { billingMonthLockedAt: null, billId: null, billingDate: range },
+      { billingMonthLockedAt: { not: null }, billingMonth: range },
+    ],
+  };
+}
+
+/** Data que diz em que fatura a linha esta: o vencimento gravado ou, com ajuste manual, o mes escolhido. */
+export function statementDate(row: { billingDate: Date; billingMonth?: Date | null; billingMonthLockedAt?: Date | null }): Date {
+  return row.billingMonthLockedAt && row.billingMonth ? row.billingMonth : row.billingDate;
 }

@@ -148,7 +148,13 @@ describe('ReconciliationService.preview', () => {
     const where = stored.mock.calls[0][0].where;
     expect(where).toMatchObject({ userId: 'user-1', accountId: 'card-1' });
     expect(where.AND).toEqual([
-      { OR: [{ bill: { dueDate: expect.any(Object) } }, { billId: null, billingDate: expect.any(Object) }] },
+      {
+        OR: [
+          { billingMonthLockedAt: null, bill: { dueDate: expect.any(Object) } },
+          { billingMonthLockedAt: null, billId: null, billingDate: expect.any(Object) },
+          { billingMonthLockedAt: { not: null }, billingMonth: expect.any(Object) },
+        ],
+      },
     ]);
     expect(where.excludedFromTotals).toBe(false);
   });

@@ -9,6 +9,7 @@ import { prisma } from '../../lib/prisma';
 import { localPositionsGateway } from '../open-finance/open-finance.positions.service';
 import { recalculateCardBilling } from './billing-recalculation';
 import { effectiveCycle, type CardCycleSource } from './card-cycle';
+import { statementDate } from '../transactions/invoice-month';
 import {
   buildCreditCardOverview,
   monthsRange,
@@ -506,12 +507,19 @@ export class AccountService {
 
     const openMonths = connectedIds.map((id) => openBillMonth(billsByCard.get(id)?.[0]?.dueDate ?? null, now));
     const range = monthsRange(openMonths);
-    const openTransactions: CardTransactionRow[] = range
+    const openTransactions: Array<CardTransactionRow & { billingMonth?: Date | null; billingMonthLockedAt?: Date | null }> = range
       // totals-filter: nao-se-aplica (fatura em aberto: le excludedFromTotals no select e o filtro e feito em credit-card-overview.ts)
       ? await prisma.transaction.findMany({
           // Sem filtro de status: a fatura em aberto e feita justamente das compras pendentes.
-          where: { userId: { in: userIds }, accountId: { in: connectedIds }, billingDate: range },
-          select: { accountId: true, type: true, amount: true, description: true, excludedFromTotals: true, billingDate: true },
+          where: {
+            userId: { in: userIds },
+            accountId: { in: connectedIds },
+            OR: [{ billingMonthLockedAt: null, billingDate: range }, { billingMonthLockedAt: { not: null }, billingMonth: range }],
+          },
+          select: {
+            accountId: true, type: true, amount: true, description: true, excludedFromTotals: true,
+            billingDate: true, billingMonth: true, billingMonthLockedAt: true,
+          },
         })
       : [];
 
@@ -520,7 +528,9 @@ export class AccountService {
         card,
         card.balance,
         billsByCard.get(card.id) ?? [],
-        openTransactions.filter((transaction) => transaction.accountId === card.id),
+        openTransactions
+          .filter((transaction) => transaction.accountId === card.id)
+          .map((transaction) => ({ ...transaction, billingDate: statementDate(transaction) })),
         now,
       ),
     );

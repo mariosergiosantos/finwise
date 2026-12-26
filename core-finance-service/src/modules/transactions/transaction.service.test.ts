@@ -789,7 +789,7 @@ describe('TransactionService.create', () => {
       const update = () => prisma.transaction.update as jest.Mock;
       const edited = () => update().mock.calls[0][0].data;
       const existing = {
-        id: 't1', source: 'manual', accountId: 'card-1', transactionDate: new Date('2026-11-10'),
+        id: 't1', source: 'manual', externalId: null, accountId: 'card-1', transactionDate: new Date('2026-11-10'),
         billingDate: new Date('2026-12-05'), billingMonth: new Date('2026-11-01'),
       };
 
@@ -858,6 +858,77 @@ describe('TransactionService.create', () => {
 
         expect(edited().billingMonth).toBeUndefined();
         expect(edited().billingDate).toBeUndefined();
+      });
+
+      describe('mês da fatura ajustado à mão', () => {
+        const locked = { ...existing, billingMonth: new Date('2027-01-01'), billingMonthLockedAt: new Date('2026-12-01') };
+        const current = (row: Record<string, unknown>) => (prisma.transaction.findFirst as jest.Mock).mockResolvedValue(row);
+
+        beforeEach(() => {
+          cardAccounts({ closingDay: 25, dueDay: 5 });
+          (prisma.account.findFirst as jest.Mock).mockResolvedValue({ type: 'credit_card' });
+        });
+
+        it('fixa o mês escolhido e não toca no vencimento', async () => {
+          await service.update('t1', 'user-1', { billingMonth: '2026-11' } as any);
+
+          expect(edited()).toMatchObject({ billingMonth: new Date('2026-11-01'), billingMonthLockedAt: expect.any(Date) });
+          expect(edited().billingDate).toBeUndefined();
+          expect(mockCheckUpdate.mock.calls[0][1].billingMonth).toEqual(new Date('2026-11-01'));
+        });
+
+        it('vale em transação de conta conectada', async () => {
+          current({ ...existing, source: 'open_finance' });
+
+          await service.update('t1', 'user-1', { billingMonth: '2027-02', amount: 999 } as any);
+
+          expect(edited()).toMatchObject({ billingMonth: new Date('2027-02-01'), billingMonthLockedAt: expect.any(Date) });
+          expect(edited().amount).toBeUndefined();
+        });
+
+        it.each([
+          ['conta que não é cartão', { type: 'checking' }],
+          ['sem conta', null],
+        ])('recusa com 400: %s', async (_name, account) => {
+          (prisma.account.findFirst as jest.Mock).mockResolvedValue(account);
+
+          await expect(service.update('t1', 'user-1', { billingMonth: '2027-02' } as any))
+            .rejects.toMatchObject({ statusCode: 400 });
+          expect(update()).not.toHaveBeenCalled();
+        });
+
+        it('mudar a data recalcula o vencimento e mantém o mês ajustado', async () => {
+          current(locked);
+
+          await service.update('t1', 'user-1', { transactionDate: '2026-11-12' } as any);
+
+          expect(edited().billingDate).toEqual(new Date('2026-12-05'));
+          expect(edited().billingMonth).toBeUndefined();
+          expect(edited().billingMonthLockedAt).toBeUndefined();
+          expect(mockCheckUpdate.mock.calls[0][1].billingMonth).toEqual(new Date('2027-01-01'));
+        });
+
+        it('trocar a conta apaga o ajuste e calcula pelo cartão novo', async () => {
+          current(locked);
+          cardAccounts({ id: 'card-2', closingDay: 5, dueDay: 12 });
+
+          await service.update('t1', 'user-1', { accountId: 'card-2' } as any);
+
+          expect(edited()).toMatchObject({ billingMonth: new Date('2026-12-01'), billingMonthLockedAt: null });
+        });
+
+        it.each([
+          ['pelo fechamento do cartão', {}, '2026-12-01'],
+          ['pela fatura do banco', { bill: { dueDate: new Date('2027-02-05') } }, '2027-02-01'],
+          ['pelo vencimento importado', { billingDate: new Date('2027-03-05') }, '2027-03-01'],
+          ['pela parcela', { installmentNumber: 3, billingDate: new Date('2026-11-10'), recurring: { startDate: new Date('2026-09-10'), totalInstallments: 6 } }, '2026-12-01'],
+        ])('null volta ao automático %s', async (_name, extra, month) => {
+          current({ ...locked, ...extra });
+
+          await service.update('t1', 'user-1', { billingMonth: null } as any);
+
+          expect(edited()).toMatchObject({ billingMonth: new Date(month), billingMonthLockedAt: null });
+        });
       });
     });
 

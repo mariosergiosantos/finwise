@@ -124,6 +124,8 @@ export const updateTransactionSchema = transactionSchema.partial().extend({
   description: z.string().trim().min(1, 'Informe uma descricao.').optional().describe('Descricao da transacao'),
   status: z.enum(['pending', 'confirmed', 'review']).optional().describe('Status da transacao'),
   excludedFromTotals: z.boolean().optional().describe('Fora dos totais: movimento entre contas proprias'),
+  billingMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mes da fatura no formato AAAA-MM.').nullable().optional()
+    .describe('Mes da fatura escolhido pela pessoa (AAAA-MM), so em cartao de credito. null volta ao calculado; omitido nao mexe.'),
 });
 
 export const transferSchema = z

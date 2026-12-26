@@ -72,6 +72,11 @@ function recalculate(row: RecalculationRow, previous: CardCycle | null, cycle: C
     : cardBilling(current, { purchaseDate, billDueDate });
 }
 
+/** Vencimento e mês que o app calcularia para a linha, sem o ajuste da pessoa. */
+export function automaticBilling(row: RecalculationRow, cycle: CardCycle | null): CardBilling {
+  return recalculate(row, cycle, cycle);
+}
+
 /** O que muda ao trocar o ciclo do cartão de `previous` para `cycle`. Só devolve as linhas que mudam. */
 export function planCardRecalculation(input: {
   previous: CardCycle | null;

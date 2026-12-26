@@ -10,7 +10,8 @@ import { escapeLikePattern } from '../../lib/like-pattern';
 import { merchantKey } from '../../lib/merchant-key';
 import { calendarDateTimeToDate, mergeCalendarDateTime } from '../../lib/calendar-date-time';
 import { countsTowardMonthlyQuota, countTransactionsInMonth, yearMonthOfDate } from '../../lib/plan-usage';
-import { cardBilling, loadCardCycles } from '../accounts/card-billing';
+import { cardBilling, loadCardCycles, type CardBilling } from '../accounts/card-billing';
+import { automaticBilling } from '../accounts/billing-recalculation';
 import { dueDateForBillingMonth, effectiveCycle, type CardCycleSource } from '../accounts/card-cycle';
 import { andCompetence } from '../../lib/competence-month';
 import { resolveImportedInstallment } from './installment-import';
@@ -89,6 +90,11 @@ function invoiceDueDateOf(row: {
   if (!cycle || !row.billingMonth) return null;
   return new Date(dueDateForBillingMonth(row.billingMonth.toISOString().slice(0, 10), cycle));
 }
+
+/** A transação gravada, com o que o recálculo da fatura precisa saber dela. */
+type ExistingForBilling = Prisma.TransactionGetPayload<{
+  include: { bill: { select: { dueDate: true } }; recurring: { select: { startDate: true; totalInstallments: true } } };
+}>;
 
 type CategoryInput = {
   categoryId?: string | null;
@@ -749,7 +755,10 @@ export class TransactionService {
     userId: string,
     body: z.infer<typeof updateTransactionSchema>,
   ): Promise<any | { notFound: true } | { transferLocked: true } | { balanceAdjustmentLocked: true } | LimitReachedResult> {
-    const existing = await prisma.transaction.findFirst({ where: { id, userId }, include: { bill: { select: { dueDate: true } } } });
+    const existing = await prisma.transaction.findFirst({
+      where: { id, userId },
+      include: { bill: { select: { dueDate: true } }, recurring: { select: { startDate: true, totalInstallments: true } } },
+    });
     if (!existing) return { notFound: true };
 
     // As duas pontas da transferencia andam juntas: editar uma deixaria o saldo das contas torto.
@@ -765,7 +774,12 @@ export class TransactionService {
     // Conectada e espelho do banco: so o que e opiniao do usuario pode mudar.
     const isConnected = existing.source === 'open_finance';
     const editable = isConnected
-      ? { categoryId: body.categoryId, subCategoryId: body.subCategoryId, excludedFromTotals: body.excludedFromTotals }
+      ? {
+        categoryId: body.categoryId,
+        subCategoryId: body.subCategoryId,
+        excludedFromTotals: body.excludedFromTotals,
+        billingMonth: body.billingMonth,
+      }
       : body;
 
     // O schema do update nao tem o teto da descricao (lancamento antigo maior que 255 seria barrado em
@@ -803,32 +817,14 @@ export class TransactionService {
       categoryFields = this.resolveCategoryFields(editable, categories);
     }
 
-    // Mudar a data, a conta ou o vencimento de uma compra manual recalcula a fatura. So quando MUDAM de fato: o
-    // hub reenvia data e conta em toda edicao, e recalcular entao tirava da fatura a linha importada (TX-05).
-    const existingDate = () => existing.transactionDate.toISOString().slice(0, 10);
-    const dateChanged = () => editable.transactionDate !== undefined && editable.transactionDate.slice(0, 10) !== existingDate();
-    const accountChanged = () => editable.accountId !== undefined && editable.accountId !== existing.accountId;
-    const billingChanged = () =>
-      editable.billingDate !== undefined && editable.billingDate.slice(0, 10) !== existing.billingDate?.toISOString().slice(0, 10);
-    let billing: ReturnType<typeof cardBilling> | undefined;
-    if (!isConnected && (dateChanged() || accountChanged() || billingChanged())) {
-      const accountId = editable.accountId !== undefined ? editable.accountId : existing.accountId;
-      const cycles = await loadCardCycles(userId, [accountId]);
-      billing = cardBilling(cycles.get(accountId ?? ''), {
-        purchaseDate: editable.transactionDate ?? existingDate(),
-        // Vencimento reenviado sem mudanca e o antigo: nao segura a compra na fatura de antes.
-        billingDate: billingChanged() ? editable.billingDate : undefined,
-        // A fatura do banco era do cartao anterior.
-        billDueDate: accountChanged() ? undefined : existing.bill?.dueDate.toISOString().slice(0, 10),
-      });
-    }
+    const billing = await this.billingOnUpdate(userId, existing, editable);
 
     await this.budgetAlertService.checkUpdate(
       userId,
       {
         categoryId: categoryFields ? categoryFields.categoryId : existing.categoryId,
         transactionDate: editable.transactionDate ? mergeCalendarDateTime(editable.transactionDate, existing.transactionDate) : existing.transactionDate,
-        billingMonth: billing ? billing.billingMonth : existing.billingMonth ?? null,
+        billingMonth: billing?.billingMonth !== undefined ? billing.billingMonth : existing.billingMonth ?? null,
         amount: editable.amount !== undefined ? editable.amount : Number(existing.amount),
         type: editable.type ?? existing.type,
       },
@@ -879,6 +875,70 @@ export class TransactionService {
       date: data.transactionDate,
       similarCount,
     };
+  }
+
+  /**
+   * O que a edição grava de vencimento e mês da fatura, ou undefined se nada muda. O mês escolhido pela pessoa
+   * (`billingMonthLockedAt`) só sai por ela: pedindo o automático (`null`) ou trocando a conta.
+   */
+  private async billingOnUpdate(
+    userId: string,
+    existing: ExistingForBilling,
+    editable: Partial<z.infer<typeof updateTransactionSchema>>,
+  ): Promise<Partial<CardBilling & { billingMonthLockedAt: Date | null }> | undefined> {
+    const existingDate = () => existing.transactionDate.toISOString().slice(0, 10);
+    const accountId = editable.accountId !== undefined ? editable.accountId : existing.accountId;
+    // So quando MUDAM de fato: o hub reenvia data e conta em toda edicao, e recalcular entao tirava da fatura a
+    // linha importada (TX-05).
+    const accountChanged = accountId !== existing.accountId;
+    const dateChanged = editable.transactionDate !== undefined && editable.transactionDate.slice(0, 10) !== existingDate();
+    const billingChanged = editable.billingDate !== undefined
+      && editable.billingDate.slice(0, 10) !== existing.billingDate?.toISOString().slice(0, 10);
+    // Conta conectada e espelho do banco: data, conta e vencimento nem chegam aqui.
+    const moved = accountChanged || dateChanged || billingChanged;
+
+    let computed: CardBilling | undefined;
+    if (moved) {
+      const cycles = await loadCardCycles(userId, [accountId]);
+      computed = cardBilling(cycles.get(accountId ?? ''), {
+        purchaseDate: editable.transactionDate ?? existingDate(),
+        // Vencimento reenviado sem mudanca e o antigo: nao segura a compra na fatura de antes.
+        billingDate: billingChanged ? editable.billingDate : undefined,
+        // A fatura do banco era do cartao anterior.
+        billDueDate: accountChanged ? undefined : existing.bill?.dueDate.toISOString().slice(0, 10),
+      });
+    }
+
+    if (typeof editable.billingMonth === 'string') {
+      const account = accountId
+        ? await prisma.account.findFirst({ where: { id: accountId, userId }, select: { type: true } })
+        : null;
+      if (account?.type !== 'credit_card') {
+        throw Object.assign(new Error('O mês da fatura só pode ser ajustado em cartão de crédito.'), { statusCode: 400 });
+      }
+      return {
+        ...(computed ? { billingDate: computed.billingDate } : {}),
+        billingMonth: calendarDateTimeToDate(`${editable.billingMonth}-01`),
+        billingMonthLockedAt: new Date(),
+      };
+    }
+
+    if (editable.billingMonth === null) {
+      const cycle = (await loadCardCycles(userId, [accountId])).get(accountId ?? '') ?? null;
+      const automatic = automaticBilling({
+        ...existing,
+        transactionDate: calendarDateTimeToDate(editable.transactionDate?.slice(0, 10) ?? existingDate()),
+        billingDate: computed?.billingDate ?? existing.billingDate,
+        billDueDate: accountChanged ? null : existing.bill?.dueDate ?? null,
+        installmentStartDate: existing.recurring?.totalInstallments ? existing.recurring.startDate : null,
+      }, cycle);
+      return { ...automatic, billingMonthLockedAt: null };
+    }
+
+    if (!computed) return undefined;
+    if (!existing.billingMonthLockedAt) return computed;
+    // O ajuste era da fatura do cartao anterior; na mesma conta ele continua valendo.
+    return accountChanged ? { ...computed, billingMonthLockedAt: null } : { billingDate: computed.billingDate };
   }
 
   /**

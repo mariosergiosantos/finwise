@@ -1,5 +1,5 @@
 import type { CardCycle } from './card-cycle';
-import { planCardRecalculation, type RecalculationRow } from './billing-recalculation';
+import { planCardRecalculation, recalculateCardBilling, type RecalculationRow } from './billing-recalculation';
 
 const C25_5: CardCycle = { closingDay: 25, dueDay: 5 };
 const C10_17: CardCycle = { closingDay: 10, dueDay: 17 };
@@ -86,5 +86,21 @@ describe('planCardRecalculation', () => {
     const input = row('2026-11-29', '2027-01-05', { billingMonth: date('2027-01-01') });
 
     expect(planCardRecalculation({ previous: C25_5, cycle: C25_5, rows: [input] })).toEqual([]);
+  });
+});
+
+describe('mês ajustado à mão', () => {
+  it('o recálculo não lê nem grava linha com o mês escolhido pela pessoa', async () => {
+    const db = {
+      transaction: {
+        findMany: jest.fn().mockResolvedValue([{ ...row('2026-11-29', '2026-11-29'), bill: null, recurring: null }]),
+        updateMany: jest.fn(),
+      },
+    };
+
+    await recalculateCardBilling(db as any, { userId: 'user-1', accountId: 'acc-1', previous: null, cycle: C25_5 });
+
+    expect(db.transaction.findMany.mock.calls[0][0].where).toMatchObject({ billingMonthLockedAt: null });
+    expect(db.transaction.updateMany.mock.calls[0][0].where).toMatchObject({ billingMonthLockedAt: null });
   });
 });

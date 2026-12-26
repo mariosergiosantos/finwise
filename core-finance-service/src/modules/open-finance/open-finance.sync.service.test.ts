@@ -1396,3 +1396,60 @@ describe('transações pendentes de faturas fechadas', () => {
       .toBeGreaterThan(db.transaction.update.mock.invocationCallOrder[0]);
   });
 });
+
+describe('mês da fatura ajustado à mão', () => {
+  const account = { id: 'acc-1', userId: USER_ID };
+  const lockedAt = new Date('2026-12-01');
+  const chosen = new Date('2026-11-01');
+  const purchase = () => pluggyTx({ date: '2026-11-29T12:00:00.000Z', creditCardMetadata: {} });
+
+  beforeEach(() => db.account.findMany.mockResolvedValue([
+    { id: 'acc-1', type: 'credit_card', closingDay: 26, dueDay: 3, closeDate: null, dueDate: null },
+  ]));
+
+  it('a sincronização atualiza a linha sem mexer no mês escolhido', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockResolvedValue([
+      { id: 'local-1', externalId: 'tx-1', categoryId: 'x', categoryLockedAt: null, billId: null, billingMonth: chosen, billingMonthLockedAt: lockedAt },
+    ]);
+
+    await service.upsertTransactions(account, [purchase()], { firstSync: false });
+
+    expect(db.transaction.update.mock.calls[0][0].data).not.toHaveProperty('billingMonth');
+    expect(db.transaction.update.mock.calls[0][0].data).toHaveProperty('billingDate');
+  });
+
+  it('a remoção pelo banco guarda o mês escolhido no tombstone', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockResolvedValue([
+      { id: 'local-1', accountId: 'acc-1', externalProviderId: 'p', fingerprint: 'f', categoryId: 'c', billingMonth: chosen, billingMonthLockedAt: lockedAt },
+    ]);
+
+    await service.removeTransactions(USER_ID, ['tx-1']);
+
+    expect(db.openFinanceTombstone.create.mock.calls[0][0].data).toMatchObject({ billingMonth: chosen, billingMonthLockedAt: lockedAt });
+  });
+
+  it('mês calculado não vai para o tombstone', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockResolvedValue([
+      { id: 'local-1', accountId: 'acc-1', externalProviderId: 'p', fingerprint: 'f', billingMonth: chosen, billingMonthLockedAt: null },
+    ]);
+
+    await service.removeTransactions(USER_ID, ['tx-1']);
+
+    expect(db.openFinanceTombstone.create.mock.calls[0][0].data.billingMonth).toBeNull();
+  });
+
+  it('a linha recriada pelo banco volta no mês escolhido, inclusive no alerta de orçamento', async () => {
+    const { service, deps } = buildService();
+    db.openFinanceTombstone.findMany.mockResolvedValue([
+      { id: 'tomb-1', categoryId: null, subCategoryId: null, categoryLockedAt: null, billingMonth: chosen, billingMonthLockedAt: lockedAt },
+    ]);
+
+    await service.upsertTransactions(account, [purchase()], { firstSync: false });
+
+    expect(db.transaction.create.mock.calls[0][0].data).toMatchObject({ billingMonth: chosen, billingMonthLockedAt: lockedAt });
+    expect(deps.budgetAlerts.checkBulk.mock.calls[0][1][0].billingMonth).toEqual(chosen);
+  });
+});

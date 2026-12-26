@@ -338,6 +338,9 @@ export class OpenFinanceSyncService {
           categoryId: row.categoryId,
           subCategoryId: row.subCategoryId,
           categoryLockedAt: row.categoryLockedAt,
+          // So o mes escolhido pela pessoa: o calculado sai de novo quando a linha voltar.
+          billingMonth: row.billingMonthLockedAt ? row.billingMonth : null,
+          billingMonthLockedAt: row.billingMonthLockedAt,
         },
       });
     }
@@ -587,10 +590,13 @@ export class OpenFinanceSyncService {
     // excludedFromTotals e exclusionReason so sao definidos na criacao: depois disso a palavra e do usuario.
     const { excludedFromTotals: _excluded, exclusionReason: _reason, ...fields } = row;
     const category = !match.categoryId && !match.categoryLockedAt ? known : null;
+    // Mes da fatura escolhido pela pessoa: a sincronizacao nao o recalcula.
+    const { billingMonth, ...rest } = extra;
+    const writable = match.billingMonthLockedAt ? rest : { ...rest, billingMonth };
 
     await prisma.transaction.update({
       where: { id: match.id },
-      data: { ...fields, merchantKey: merchantKey(row.description), ...(billId ? { billId } : {}), ...(category ?? {}), ...extra },
+      data: { ...fields, merchantKey: merchantKey(row.description), ...(billId ? { billId } : {}), ...(category ?? {}), ...writable },
     });
   }
 
@@ -614,15 +620,21 @@ export class OpenFinanceSyncService {
       }
       : known;
 
+    // A linha voltou com outro id: o mes da fatura escolhido pela pessoa e restaurado.
+    const restored = tombstone?.billingMonthLockedAt
+      ? { billingMonth: tombstone.billingMonth, billingMonthLockedAt: tombstone.billingMonthLockedAt }
+      : {};
+    const stored = { ...row, ...restored };
+
     const created = await prisma.transaction.create({
-      data: { ...row, merchantKey: merchantKey(row.description), ...(category ?? {}), userId: account.userId, accountId: account.id, billId: billId ?? null },
+      data: { ...stored, merchantKey: merchantKey(row.description), ...(category ?? {}), userId: account.userId, accountId: account.id, billId: billId ?? null },
     });
 
     if (tombstone) {
       await prisma.openFinanceTombstone.delete({ where: { id: tombstone.id } });
     }
 
-    return { id: created.id, source: _source, mapped: row, categoryId: category?.categoryId ?? null };
+    return { id: created.id, source: _source, mapped: stored, categoryId: category?.categoryId ?? null };
   }
 
   private async findTombstone(accountId: string, row: MappedTransaction) {

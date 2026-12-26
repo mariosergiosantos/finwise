@@ -97,7 +97,8 @@ export async function loadRecalculationRows(
   accountId: string,
 ): Promise<RecalculationRow[]> {
   const rows = await db.transaction.findMany({
-    where: { userId, accountId },
+    // O mes escolhido pela pessoa nao entra no recalculo.
+    where: { userId, accountId, billingMonthLockedAt: null },
     select: {
       id: true,
       source: true,
@@ -129,7 +130,7 @@ async function writeChanges(db: Prisma.TransactionClient, userId: string, accoun
   }
 
   for (const { data, ids } of groups.values()) {
-    await db.transaction.updateMany({ where: { id: { in: ids }, userId, accountId }, data });
+    await db.transaction.updateMany({ where: { id: { in: ids }, userId, accountId, billingMonthLockedAt: null }, data });
   }
 }
 

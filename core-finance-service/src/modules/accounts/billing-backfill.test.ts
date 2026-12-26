@@ -51,8 +51,9 @@ describe('applyBillingBackfill e undoBillingBackfill', () => {
     const before = { billingDate: new Date('2026-11-29'), billingMonth: null };
     const after = { billingDate: new Date('2027-01-05'), billingMonth: new Date('2027-01-01') };
     expect(db.transaction.updateMany.mock.calls.map(([args]) => args)).toEqual([
-      { where: { id: 'tx-1', ...before }, data: after },
-      { where: { id: 'tx-1', ...after }, data: before },
+      // O ajuste manual feito depois do plano (ou do apply) fica como está.
+      { where: { id: 'tx-1', billingMonthLockedAt: null, ...before }, data: after },
+      { where: { id: 'tx-1', billingMonthLockedAt: null, ...after }, data: before },
     ]);
   });
 

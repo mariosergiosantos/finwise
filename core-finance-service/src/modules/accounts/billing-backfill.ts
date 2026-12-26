@@ -101,7 +101,7 @@ async function write(changes: BillingBackfillChange[], direction: 'apply' | 'und
   for (const change of changes) {
     const [expected, next] = direction === 'apply' ? [change.from, change.to] : [change.to, change.from];
     const { count } = await prisma.transaction.updateMany({
-      where: { id: change.id, ...columns(expected) },
+      where: { id: change.id, billingMonthLockedAt: null, ...columns(expected) },
       data: columns(next),
     });
     if (count > 0) written.push(change);

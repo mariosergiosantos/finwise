@@ -15,6 +15,8 @@ export interface RecalculationRow {
   transactionDate: Date;
   billingDate: Date;
   billingMonth: Date | null;
+  /** Mês escolhido pela pessoa: o recálculo acompanha o vencimento, mas não muda o mês. */
+  billingMonthLockedAt?: Date | null;
   /** Vencimento da fatura do banco vinculada. */
   billDueDate: Date | null;
   installmentNumber: number | null;
@@ -26,6 +28,7 @@ export interface BillingChange {
   id: string;
   from: { billingDate: Date; billingMonth: Date | null };
   to: CardBilling;
+  locked: boolean;
 }
 
 const day = (date: Date): string => date.toISOString().slice(0, 10);
@@ -84,10 +87,13 @@ export function planCardRecalculation(input: {
   rows: RecalculationRow[];
 }): BillingChange[] {
   return input.rows.flatMap((row) => {
-    const to = recalculate(row, input.previous, input.cycle);
+    const computed = recalculate(row, input.previous, input.cycle);
+    const locked = Boolean(row.billingMonthLockedAt);
+    // O vencimento segue o ciclo mesmo na linha marcada: e dele que o "Automatico" parte depois.
+    const to = locked ? { billingDate: computed.billingDate, billingMonth: row.billingMonth } : computed;
     const unchanged = day(to.billingDate) === day(row.billingDate)
       && (to.billingMonth ? day(to.billingMonth) : null) === (row.billingMonth ? day(row.billingMonth) : null);
-    return unchanged ? [] : [{ id: row.id, from: { billingDate: row.billingDate, billingMonth: row.billingMonth }, to }];
+    return unchanged ? [] : [{ id: row.id, from: { billingDate: row.billingDate, billingMonth: row.billingMonth }, to, locked }];
   });
 }
 
@@ -97,8 +103,7 @@ export async function loadRecalculationRows(
   accountId: string,
 ): Promise<RecalculationRow[]> {
   const rows = await db.transaction.findMany({
-    // O mes escolhido pela pessoa nao entra no recalculo.
-    where: { userId, accountId, billingMonthLockedAt: null },
+    where: { userId, accountId },
     select: {
       id: true,
       source: true,
@@ -106,6 +111,7 @@ export async function loadRecalculationRows(
       transactionDate: true,
       billingDate: true,
       billingMonth: true,
+      billingMonthLockedAt: true,
       installmentNumber: true,
       bill: { select: { dueDate: true } },
       recurring: { select: { startDate: true, totalInstallments: true } },
@@ -119,19 +125,31 @@ export async function loadRecalculationRows(
   }));
 }
 
-/** Grava o plano. Linhas com o mesmo destino vao numa escrita so; nada alem das duas colunas e tocado. */
+/** Grava o plano. Linhas com o mesmo destino vao numa escrita so; na marcada, so o vencimento. */
 async function writeChanges(db: Prisma.TransactionClient, userId: string, accountId: string, changes: BillingChange[]): Promise<void> {
-  const groups = new Map<string, { data: CardBilling; ids: string[] }>();
-  for (const { id, to } of changes) {
-    const key = `${day(to.billingDate)}|${to.billingMonth ? day(to.billingMonth) : ''}`;
-    const group = groups.get(key) ?? { data: to, ids: [] };
+  const groups = new Map<string, { data: CardBilling; locked: boolean; ids: string[] }>();
+  for (const { id, to, locked } of changes) {
+    const key = `${locked}|${day(to.billingDate)}|${!locked && to.billingMonth ? day(to.billingMonth) : ''}`;
+    const group = groups.get(key) ?? { data: to, locked, ids: [] };
     group.ids.push(id);
     groups.set(key, group);
   }
 
-  for (const { data, ids } of groups.values()) {
-    await db.transaction.updateMany({ where: { id: { in: ids }, userId, accountId, billingMonthLockedAt: null }, data });
+  for (const { data, locked, ids } of groups.values()) {
+    await db.transaction.updateMany({
+      // A condicao vale na hora de gravar: a pessoa pode ter ajustado a linha depois da leitura.
+      where: { id: { in: ids }, userId, accountId, billingMonthLockedAt: locked ? { not: null } : null },
+      data: locked ? { billingDate: data.billingDate } : data,
+    });
   }
+}
+
+/** A conta deixou de ser cartao: o ajuste era da fatura, e sem o campo na tela nao haveria como desfaze-lo. */
+export async function releaseBillingLocks(db: Prisma.TransactionClient, userId: string, accountId: string): Promise<void> {
+  await db.transaction.updateMany({
+    where: { userId, accountId, billingMonthLockedAt: { not: null } },
+    data: { billingMonthLockedAt: null },
+  });
 }
 
 /** Atualiza o historico de um cartao depois de o ciclo mudar. Chame dentro da mesma transacao da mudanca. */

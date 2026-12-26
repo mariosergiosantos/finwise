@@ -590,14 +590,18 @@ export class OpenFinanceSyncService {
     // excludedFromTotals e exclusionReason so sao definidos na criacao: depois disso a palavra e do usuario.
     const { excludedFromTotals: _excluded, exclusionReason: _reason, ...fields } = row;
     const category = !match.categoryId && !match.categoryLockedAt ? known : null;
-    // Mes da fatura escolhido pela pessoa: a sincronizacao nao o recalcula.
     const { billingMonth, ...rest } = extra;
-    const writable = match.billingMonthLockedAt ? rest : { ...rest, billingMonth };
 
     await prisma.transaction.update({
       where: { id: match.id },
-      data: { ...fields, merchantKey: merchantKey(row.description), ...(billId ? { billId } : {}), ...(category ?? {}), ...writable },
+      data: { ...fields, merchantKey: merchantKey(row.description), ...(billId ? { billId } : {}), ...(category ?? {}), ...rest },
     });
+
+    // Mes da fatura escolhido pela pessoa: a sincronizacao nao o recalcula. A escrita e condicional porque a
+    // linha foi lida no inicio do lote e a pessoa pode te-la ajustado nesse meio tempo.
+    if (!match.billingMonthLockedAt && billingMonth?.getTime() !== match.billingMonth?.getTime()) {
+      await prisma.transaction.updateMany({ where: { id: match.id, billingMonthLockedAt: null }, data: { billingMonth } });
+    }
   }
 
   private async createNew(

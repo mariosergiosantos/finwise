@@ -1305,10 +1305,12 @@ describe('Jornada: mes da fatura gravado no cartao com ciclo', () => {
     expect(await idsOf(10)).toEqual([tx.id]);
     expect(await idsOf(1, 2027)).toEqual([]);
 
+    // Com o ciclo novo (10/17) o automatico e o de uma compra igual lancada agora, nao o do ciclo antigo.
+    await send('PUT', `/transactions/${tx.id}`, { billingMonth: null });
+    expect(await stored(tx.id)).toEqual(['2026-11-28', '2026-12-01', '2026-12-17']);
+
     await send('PUT', `/accounts/${accountId}`, { closingDay: 25, dueDay: 5 });
     await send('PUT', `/transactions/${tx.id}`, { transactionDate: '2026-11-29' });
-    await send('PUT', `/transactions/${tx.id}`, { billingMonth: null });
-
     expect(await stored(tx.id)).toEqual(automatic);
     expect((await prisma.transaction.findUniqueOrThrow({ where: { id: tx.id } })).billingMonthLockedAt).toBeNull();
   });

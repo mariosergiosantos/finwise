@@ -7,7 +7,7 @@ import { assertInstitutionOwnedBy } from '../../lib/account-ownership';
 import { countActiveAccounts } from '../../lib/plan-usage';
 import { prisma } from '../../lib/prisma';
 import { localPositionsGateway } from '../open-finance/open-finance.positions.service';
-import { recalculateCardBilling } from './billing-recalculation';
+import { recalculateCardBilling, releaseBillingLocks } from './billing-recalculation';
 import { effectiveCycle, type CardCycleSource } from './card-cycle';
 import { statementDate } from '../transactions/invoice-month';
 import {
@@ -326,6 +326,9 @@ export class AccountService {
       const account = recalculates
         ? await prisma.$transaction(async (tx) => {
           const saved = await tx.account.update(update);
+          if (existing?.type === 'credit_card' && update.data.type !== undefined && update.data.type !== 'credit_card') {
+            await releaseBillingLocks(tx, userId, id);
+          }
           await recalculateCardBilling(tx, { userId, accountId: id, previous: cardCycleOf(existing), cycle: cardCycleOf(saved) });
           return saved;
         }, { timeout: RECALCULATION_TIMEOUT_MS })

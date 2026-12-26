@@ -101,7 +101,7 @@ describe('AccountService — ciclo do cartão manual', () => {
       await service.update('user-1', 'acc-1', { closingDay: 25, dueDay: 5 } as never);
 
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-      expect(transaction().findMany.mock.calls[0][0].where).toEqual({ userId: 'user-1', accountId: 'acc-1', billingMonthLockedAt: null });
+      expect(transaction().findMany.mock.calls[0][0].where).toEqual({ userId: 'user-1', accountId: 'acc-1' });
       expect(transaction().updateMany.mock.calls[0][0]).toEqual({
         where: { id: { in: ['tx-1'] }, userId: 'user-1', accountId: 'acc-1', billingMonthLockedAt: null },
         data: { billingDate: new Date('2027-01-05'), billingMonth: new Date('2027-01-01') },
@@ -141,7 +141,12 @@ describe('AccountService — ciclo do cartão manual', () => {
 
       await service.update('user-1', 'acc-1', { type: 'checking' } as never);
 
-      expect(transaction().updateMany.mock.calls[0][0].data).toEqual({ billingDate: new Date('2026-11-29'), billingMonth: null });
+      // O ajuste manual era da fatura: sem cartão não há como desfazê-lo na tela, então sai junto.
+      expect(transaction().updateMany.mock.calls[0][0]).toEqual({
+        where: { userId: 'user-1', accountId: 'acc-1', billingMonthLockedAt: { not: null } },
+        data: { billingMonthLockedAt: null },
+      });
+      expect(transaction().updateMany.mock.calls[1][0].data).toEqual({ billingDate: new Date('2026-11-29'), billingMonth: null });
     });
   });
 });

@@ -90,17 +90,29 @@ describe('planCardRecalculation', () => {
 });
 
 describe('mês ajustado à mão', () => {
-  it('o recálculo não lê nem grava linha com o mês escolhido pela pessoa', async () => {
-    const db = {
-      transaction: {
-        findMany: jest.fn().mockResolvedValue([{ ...row('2026-11-29', '2026-11-29'), bill: null, recurring: null }]),
-        updateMany: jest.fn(),
-      },
-    };
+  const locked = { billingMonth: date('2026-10-01'), billingMonthLockedAt: date('2026-12-01') };
+
+  it('ao trocar o ciclo, o vencimento acompanha e o mês escolhido fica', () => {
+    const [change] = planCardRecalculation({ previous: C25_5, cycle: C10_17, rows: [row('2026-11-28', '2027-01-05', locked)] });
+
+    expect(change.to).toEqual({ billingDate: date('2026-12-17'), billingMonth: locked.billingMonth });
+  });
+
+  it('grava só o vencimento da linha marcada, e o mês só nas demais', async () => {
+    const stored = (id: string, over = {}) => ({ ...row('2026-11-29', '2026-11-29', { id }), ...over, bill: null, recurring: null });
+    const db = { transaction: { findMany: jest.fn().mockResolvedValue([stored('livre'), stored('marcada', locked)]), updateMany: jest.fn() } };
 
     await recalculateCardBilling(db as any, { userId: 'user-1', accountId: 'acc-1', previous: null, cycle: C25_5 });
 
-    expect(db.transaction.findMany.mock.calls[0][0].where).toMatchObject({ billingMonthLockedAt: null });
-    expect(db.transaction.updateMany.mock.calls[0][0].where).toMatchObject({ billingMonthLockedAt: null });
+    expect(db.transaction.updateMany.mock.calls.map(([args]) => args)).toEqual([
+      {
+        where: { id: { in: ['livre'] }, userId: 'user-1', accountId: 'acc-1', billingMonthLockedAt: null },
+        data: { billingDate: date('2027-01-05'), billingMonth: date('2027-01-01') },
+      },
+      {
+        where: { id: { in: ['marcada'] }, userId: 'user-1', accountId: 'acc-1', billingMonthLockedAt: { not: null } },
+        data: { billingDate: date('2027-01-05') },
+      },
+    ]);
   });
 });

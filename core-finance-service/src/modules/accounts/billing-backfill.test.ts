@@ -41,6 +41,13 @@ describe('planBillingBackfill', () => {
     expect(db.transaction.findMany).toHaveBeenCalledTimes(1);
     expect(db.transaction.updateMany).not.toHaveBeenCalled();
   });
+
+  it('linha com o mês ajustado à mão fica fora do plano', async () => {
+    db.account.findMany.mockResolvedValue([{ id: 'card-1', userId: 'user-1', closingDay: 25, dueDay: 5, closeDate: null, dueDate: null }]);
+    db.transaction.findMany.mockResolvedValue([{ ...row, billingMonthLockedAt: new Date('2026-12-01') }]);
+
+    expect(await planBillingBackfill('user-1')).toEqual([]);
+  });
 });
 
 describe('applyBillingBackfill e undoBillingBackfill', () => {

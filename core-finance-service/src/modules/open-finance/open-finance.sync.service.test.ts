@@ -1158,6 +1158,8 @@ describe('mês da fatura na sincronização', () => {
   const created = () => db.transaction.create.mock.calls[0][0].data;
   const updated = () => db.transaction.update.mock.calls[0][0].data;
   const month = (data: { billingMonth?: Date | null }) => data.billingMonth?.toISOString().slice(0, 10) ?? data.billingMonth;
+  /** O mês de linha existente vai numa escrita própria, que não alcança linha ajustada à mão. */
+  const monthWrite = () => db.transaction.updateMany.mock.calls[0][0];
   const existing = (over: Record<string, unknown> = {}) => ({
     id: 'local-1', externalId: 'tx-1', externalProviderId: 'prov-1', categoryId: 'x', categoryLockedAt: null, billId: null, ...over,
   });
@@ -1213,8 +1215,21 @@ describe('mês da fatura na sincronização', () => {
       billIds: new Map([['p-bill', 'bill-local']]),
     });
 
-    expect(month(updated())).toBe('2026-12-01');
+    expect(month(monthWrite().data)).toBe('2026-12-01');
     expect(db.transaction.create).not.toHaveBeenCalled();
+  });
+
+  it('o mês de linha existente só é gravado se ela não foi ajustada durante a sincronização', async () => {
+    db.transaction.findMany.mockResolvedValue([existing()]);
+    const { service } = buildService();
+
+    await service.upsertTransactions(account, [purchase()], { firstSync: false });
+
+    expect(updated()).not.toHaveProperty('billingMonth');
+    expect(monthWrite()).toEqual({
+      where: { id: 'local-1', billingMonthLockedAt: null },
+      data: { billingMonth: new Date('2027-01-01') },
+    });
   });
 
   it('sem o billId no reenvio, vale a fatura que a linha já tinha', async () => {
@@ -1224,7 +1239,7 @@ describe('mês da fatura na sincronização', () => {
 
     await service.upsertTransactions(account, [purchase()], { firstSync: false });
 
-    expect(month(updated())).toBe('2026-12-01');
+    expect(month(monthWrite().data)).toBe('2026-12-01');
     expect(updated()).not.toHaveProperty('billId');
   });
 

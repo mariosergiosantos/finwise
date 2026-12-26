@@ -89,7 +89,8 @@ export async function planBillingBackfill(userId?: string): Promise<BillingBackf
   for (const card of cards) {
     const cycle = effectiveCycle(card);
     if (!cycle) continue;
-    const rows = await loadRecalculationRows(prisma, card.userId, card.id);
+    // O backfill preenche historico: linha com o mes escolhido pela pessoa fica de fora.
+    const rows = (await loadRecalculationRows(prisma, card.userId, card.id)).filter((row) => !row.billingMonthLockedAt);
     changes.push(...planCardRecalculation({ previous: cycle, cycle, rows }).map(serialize));
   }
   return changes;

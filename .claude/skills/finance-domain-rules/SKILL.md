@@ -49,6 +49,11 @@ core-finance-service; as de patrimônio (`src/modules/investments/` e `financing
   `--undo`). Sem ciclo nada muda: vale a data da compra.
 - Caminho novo que grave ou mova transacao de cartao resolve `billingDate` e `billingMonth` por `cardBilling` /
   `installmentBilling`.
+- Mes ajustado a mao (`billingMonthLockedAt`): `PUT /transactions/:id` com `billingMonth: "AAAA-MM"` (so cartao,
+  inclusive conectado; `null` volta ao automatico; trocar a conta apaga). Escritor automatico de `billingMonth` (sync,
+  tombstone, recalculo, backfill, caminho novo) PRECISA preservar a linha marcada. Leitor que usa a fatura do banco ou
+  o `billingDate` como mes da fatura usa `invoiceMonthWhere` / `statementDate` (`transactions/invoice-month.ts`). O
+  ajuste nao sobrescreve o `billingDate`: e o que permite voltar ao automatico.
 - Chat: o criterio de mes e decidido uma vez por consulta, pelo periodo pedido. Meses inteiros (inclui "mes atual") ->
   competencia; intervalo parcial -> `transactionDate`. O periodo anterior da comparacao segue o criterio do atual.
 - Seguem de proposito por `transactionDate`: cota de transacoes do plano (`plan-usage.ts`), assinaturas

@@ -62,3 +62,8 @@ export function statusBadgeLabel(tx: Pick<DisplayTransaction, 'status' | 'date'>
 export function statusBadgeTitle(tx: Pick<DisplayTransaction, 'status' | 'date'>): string | undefined {
   return isForecast(tx) ? 'Ainda não cobrada: o banco já informou esta parcela.' : undefined;
 }
+
+/** Só muda o dinheiro de lugar. Aporte e resgate que contam nos totais aparecem como saída ou receita. */
+export function movesBetweenAccounts(tx: Pick<DisplayTransaction, 'isTransfer' | 'isInvestmentMovement' | 'excludedFromTotals'>): boolean {
+  return tx.isTransfer && !(tx.isInvestmentMovement && !tx.excludedFromTotals);
+}

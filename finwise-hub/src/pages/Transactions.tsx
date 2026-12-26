@@ -48,7 +48,7 @@ import { TransactionsLimitHint } from "@/components/settings/PlanUsageMeter";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
 import { TransactionBatchBar } from "@/components/transactions/TransactionBatchBar";
 import { CategoryBreakdownChart } from "@/components/transactions/CategoryBreakdownChart";
-import { statusBadgeLabel, statusBadgeTitle, type DisplayTransaction } from "@/components/transactions/display-transaction";
+import { movesBetweenAccounts, statusBadgeLabel, statusBadgeTitle, type DisplayTransaction } from "@/components/transactions/display-transaction";
 import { accountOptionLabel, connectedAccountRefusal, isConnectedAccount, manualEntryAccountLabel, useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
 import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
@@ -835,7 +835,7 @@ export default function Transactions() {
                               <OwnerBadge userId={tx.userId} />
                               {tx.isGoalContribution
                                 ? <Badge variant="neutral">Aporte em meta</Badge>
-                                : tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
+                                : tx.isTransfer && <Badge variant="neutral">{movesBetweenAccounts(tx) ? "Transferência" : "Investimento"}</Badge>}
                               {tx.excludedFromTotals && <Badge variant="warning">Fora dos totais</Badge>}
                               {tx.exclusionReason && tx.excludedFromTotals && <Badge variant="neutral" title="Motivo de não contar nos totais">{EXCLUSION_REASON_LABEL[tx.exclusionReason]}</Badge>}
                               {tx.installment && <Badge variant="neutral" aria-label={`Parcela ${tx.installment}`}>{tx.installment}</Badge>}
@@ -853,7 +853,7 @@ export default function Transactions() {
                           </td>
                           <td className="px-4 py-3 text-sm text-muted-foreground">{accountOptionLabel({ name: tx.account, type: tx.accountType }) || '-'}</td>
                           <td className="num whitespace-nowrap px-4 py-3 text-right">
-                            <span className={`text-sm font-medium ${tx.isTransfer ? 'text-foreground' : tx.type === 'income' ? 'text-positive' : 'text-negative'}`}>
+                            <span className={`text-sm font-medium ${movesBetweenAccounts(tx) ? 'text-foreground' : tx.type === 'income' ? 'text-positive' : 'text-negative'}`}>
                               {tx.type === 'income' ? '+' : '−'}{formatCurrency(tx.amount)}
                             </span>
                           </td>

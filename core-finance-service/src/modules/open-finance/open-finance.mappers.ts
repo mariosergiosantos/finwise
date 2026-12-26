@@ -5,14 +5,10 @@ import { calendarDateTimeToDate } from '../../lib/calendar-date-time';
 
 const DEFAULT_INSTITUTION_COLOR = '#8B5CF6';
 const SAME_PERSON_TRANSFER_PREFIX = '04';
-const INVESTMENTS_PREFIX = '03';
 const INVESTMENT_YIELD_OPERATION = 'RENDIMENTO_APLIC_FINANCEIRA';
-// Operacoes do banco fora dos totais, com o motivo de cada uma: pagamento de fatura e
-// `bill_payment`; resgate de aplicacao e `investment` (o dinheiro so volta do investimento).
-const EXCLUDED_OPERATIONS = new Map<string, ExclusionReason>([
-  ['PAGAMENTO_FATURA', 'bill_payment'],
-  ['RESGATE_APLIC_FINANCEIRA', 'investment'],
-]);
+// Operacoes do banco fora dos totais, com o motivo de cada uma. Investimento nao entra aqui: aplicacao e
+// saida, resgate e rendimento sao receita.
+const EXCLUDED_OPERATIONS = new Map<string, ExclusionReason>([['PAGAMENTO_FATURA', 'bill_payment']]);
 const CARD_PAYMENT_CATEGORY = /credit card payment|pagamento com cart[aã]o de cr[eé]dito/i;
 // Pagamento da fatura debitado da conta do banco: chega no cartao como credito "OUTROS" ("PAGAMENTO COM SALDO").
 const CARD_PAYMENT_FROM_ACCOUNT = /pagamento via conta/i;
@@ -83,16 +79,24 @@ export function buildFingerprint(transaction: PluggyTransaction): string {
   return createHash('sha256').update(parts.join('|')).digest('hex');
 }
 
+// Aplicacao automatica do saldo parado (Invest Facil do Bradesco): a pessoa nao decidiu investir e o dinheiro
+// continua disponivel. So a ida e a volta; o rendimento e receita.
+const AUTOMATIC_SWEEP = /^(aplic(a[cç][aã]o|\.)?|resgate)\s*invest\s*f[aá]cil/i;
+
+export function isAutomaticSweep(description: string): boolean {
+  return AUTOMATIC_SWEEP.test(description.trim());
+}
+
 /**
  * Por que o banco manda o movimento para fora dos totais (null = conta nos totais):
  * pagamento de fatura (operacao, categoria, "pagamento via conta", descricao) -> bill_payment;
- * categoria 04 (mesma pessoa) -> own_transfer; categoria 03 e resgate -> investment;
- * rendimento de aplicacao e receita de verdade, entao nao tem motivo.
+ * categoria 04 (mesma pessoa) -> own_transfer; aplicacao automatica do saldo -> investment.
  */
 export function exclusionReasonFor(transaction: PluggyTransaction): ExclusionReason | null {
   const { operationType, operationTypeAdditionalInfo, category, categoryId, description } = transaction;
 
   if (operationType === INVESTMENT_YIELD_OPERATION) return null;
+  if (isAutomaticSweep(description)) return 'investment';
   const byOperation = operationType ? EXCLUDED_OPERATIONS.get(operationType) : undefined;
   if (byOperation) return byOperation;
   if (category && CARD_PAYMENT_CATEGORY.test(category)) return 'bill_payment';
@@ -101,7 +105,6 @@ export function exclusionReasonFor(transaction: PluggyTransaction): ExclusionRea
     if (CARD_PAYMENT_DESCRIPTION.test(description.trim())) return 'bill_payment';
   }
   if (categoryId?.startsWith(SAME_PERSON_TRANSFER_PREFIX)) return 'own_transfer';
-  if (categoryId?.startsWith(INVESTMENTS_PREFIX)) return 'investment';
   return null;
 }
 

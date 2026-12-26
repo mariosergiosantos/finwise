@@ -576,7 +576,7 @@ export class OpenFinanceSyncService {
       return { categoryId: rule.categoryId, subCategoryId: rule.subCategoryId ?? null, categorySource: 'rule', categoryConfidence: 1 };
     }
 
-    const provider = resolvePluggyCategory(source.categoryId, categories);
+    const provider = resolvePluggyCategory(source.categoryId, categories, source);
     return provider ? { ...provider, categorySource: 'provider', categoryConfidence: null } : null;
   }
 

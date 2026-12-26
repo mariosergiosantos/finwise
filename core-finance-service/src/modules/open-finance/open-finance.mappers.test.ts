@@ -165,9 +165,9 @@ describe('isExcludedFromTotals', () => {
     expect(isExcludedFromTotals({ ...baseTransaction, categoryId: '04010000' })).toBe(true);
   });
 
-  it('exclui aplicacao e resgate, mas nao o rendimento', () => {
-    expect(isExcludedFromTotals({ ...baseTransaction, categoryId: '03020000' })).toBe(true);
-    expect(isExcludedFromTotals({ ...baseTransaction, operationType: 'RESGATE_APLIC_FINANCEIRA' })).toBe(true);
+  it('conta aplicacao, resgate e rendimento nos totais', () => {
+    expect(isExcludedFromTotals({ ...baseTransaction, categoryId: '03020000' })).toBe(false);
+    expect(isExcludedFromTotals({ ...baseTransaction, operationType: 'RESGATE_APLIC_FINANCEIRA' })).toBe(false);
     expect(
       isExcludedFromTotals({ ...baseTransaction, categoryId: '03060000', operationType: 'RENDIMENTO_APLIC_FINANCEIRA' }),
     ).toBe(false);
@@ -192,13 +192,27 @@ describe('exclusionReasonFor', () => {
     expect(exclusionReasonFor({ ...baseTransaction, categoryId: '04010000' })).toBe('own_transfer');
   });
 
-  it('aplicacao e resgate viram investment; rendimento e movimento comum ficam sem motivo', () => {
-    expect(exclusionReasonFor({ ...baseTransaction, categoryId: '03020000' })).toBe('investment');
-    expect(exclusionReasonFor({ ...baseTransaction, operationType: 'RESGATE_APLIC_FINANCEIRA' })).toBe('investment');
+  it('investimento (aplicacao, resgate, rendimento) e movimento comum ficam sem motivo', () => {
+    expect(exclusionReasonFor({ ...baseTransaction, categoryId: '03020000' })).toBeNull();
+    expect(exclusionReasonFor({ ...baseTransaction, operationType: 'RESGATE_APLIC_FINANCEIRA' })).toBeNull();
     expect(
       exclusionReasonFor({ ...baseTransaction, categoryId: '03060000', operationType: 'RENDIMENTO_APLIC_FINANCEIRA' }),
     ).toBeNull();
     expect(exclusionReasonFor({ ...baseTransaction, categoryId: '10000000' })).toBeNull();
+  });
+});
+
+describe('exclusionReasonFor: aplicação automática do saldo (Invest Fácil)', () => {
+  it.each(['APLIC.INVEST FACIL - DOCTO: 5372168', 'RESGATE INVEST FACIL - DOCTO: 5372168', 'Aplicação Invest Fácil'])(
+    '"%s" fica fora dos totais: o dinheiro continua na conta',
+    (description) => {
+      expect(exclusionReasonFor({ ...baseTransaction, description, categoryId: '03010000' })).toBe('investment');
+    },
+  );
+
+  it('o rendimento dela e outros investimentos automaticos continuam contando', () => {
+    expect(exclusionReasonFor({ ...baseTransaction, description: 'RENTAB.INVEST FACILCRED* - DOCTO: 1', categoryId: '03060000' })).toBeNull();
+    expect(exclusionReasonFor({ ...baseTransaction, description: 'TITULO DE CAPITALIZACAO', categoryId: '03010000' })).toBeNull();
   });
 });
 

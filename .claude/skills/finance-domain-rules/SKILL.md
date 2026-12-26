@@ -22,7 +22,13 @@ core-finance-service; as de patrimônio (`src/modules/investments/` e `financing
 
 - Valores monetarios em centavos (integer) ou decimal(15,2) para evitar floating-point.
 - Plano de divisao da renda (antiga regra 50-30-20): tres fatias, Essencial (`ESSENTIAL`, teto), Estilo de vida (`LIFESTYLE`, teto) e Futuro (`FINANCIAL_GOALS`, piso), com os percentuais do usuario em `user_income_plans` (sem linha = 50-30-20; soma sempre 100). Na visao familiar vale o plano de quem olha.
-- Futuro = despesas em categorias `FINANCIAL_GOALS` + aportes em metas (`goal_contributions.contributed_at` no mes) + liquido das transferencias para contas `investment` sem `goalContributionId` (ver `src/modules/analytics/future-contributions.ts`, o unico lugar que le de proposito pontas fora dos totais). Posicoes de patrimonio nao entram (nao tem historico de aportes).
+- Futuro = despesas em categorias `FINANCIAL_GOALS` + aportes em metas (`goal_contributions.contributed_at` no mes) + liquido das transferencias para contas `investment` sem `goalContributionId` nem `investmentMovementId` (ver `src/modules/analytics/future-contributions.ts`, o unico lugar que le de proposito pontas fora dos totais). Posicoes de patrimonio nao entram (nao tem historico de aportes).
+- Investimento CONTA nos totais: aplicacao e saida (`Financeiro > Investimentos`, fatia Futuro), resgate e receita
+  (`Receitas > Resgate de investimento`), dividendo e rendimento sao receita (`Receitas > Dividendos/Rendimentos`).
+  Vale para o banco (categoria `03` da Pluggy) e para a ponta de aporte/resgate numa conta comum. Fora continuam
+  transferencia propria, pagamento de fatura, ajuste de saldo, aporte em meta, exclusao manual e a ponta na conta
+  `investment` (a transferencia ja contou). Excecao: a aplicacao automatica do saldo (Invest Facil: a ida e a volta,
+  nao o rendimento) fica fora, porque o dinheiro continua disponivel. Historico: `npm run backfill:investments` (simulacao, `--apply`, `--undo`).
 - Despesa cuja categoria e subcategoria nao tem `ruleType` fica "sem tipo" (`unclassified`), nunca cai calada em Estilo de vida.
 - Orcamento mensal: uma linha por (userId, categoryId, month, year), tratada como versao que vale do mes dela em diante ate existir outra mais nova; `active = false` encerra a partir daquele mes. Escolha a versao antes de aplicar a visibilidade familiar.
 - Mes de um lancamento (competencia) = `billingMonth`; quando nulo, `transactionDate`. Vale para lista, resumo,
@@ -108,14 +114,13 @@ core-finance-service; as de patrimônio (`src/modules/investments/` e `financing
 - Movimentos de investimento (`investment_movements`, `InvestmentMovementService`): aporte, resgate, rendimento e perda
   mexem em `amount` (aplicado) e `currentValue` da posição no mesmo `$transaction`; `costDelta`/`valueDelta` com sinal
   guardam o efeito para desfazer exato. Resgate tira o aplicado na proporção do valor atual (preço médio). Aporte e
-  resgate com conta informada criam UMA ponta na conta escolhida (saída = aporte, entrada = resgate; `excludedFromTotals`,
-  `exclusionReason: investment`, `investmentMovementId`, `transferGroupId`): a outra metade é a própria posição, então
+  resgate com conta informada criam UMA ponta na conta escolhida (saída = aporte, entrada = resgate; `exclusionReason: investment`,
+  conta nos totais com categoria (`excludedFromTotals` so na conta `investment`), `investmentMovementId`, `transferGroupId`): a outra metade é a própria posição, então
   nunca há uma segunda ponta. A conta pode ser comum ou `investment` (o caixa da corretora, WEA-03): transferir para a
   corretora e depois aportar a partir dela move o caixa para a posição, sem contar o dinheiro duas vezes no patrimônio
   (saldo das contas + valor das posições). Sem checagem de saldo, como nas contas comuns: o caixa pode ficar negativo (o
-  hub avisa). Cartão e conta conectada não servem de origem/destino. O Futuro da Análise lê essas pontas
-  (`future-contributions.ts`): a ponta numa conta `investment` é vista pela consulta das transferências e pela dos
-  movimentos, que se anulam de propósito (a transferência já contou o dinheiro). Criar a posição não mexe no caixa: para
+  hub avisa). Cartão e conta conectada não servem de origem/destino. O Futuro da Análise não lê essas pontas à parte: na conta comum elas entram pela categoria, e na conta
+  `investment` o dinheiro já contou pela transferência. Criar a posição não mexe no caixa: para
   usar o caixa, crie a posição e faça o aporte pela conta. Excluir a ponta
   (`TransactionService.delete`) ou o movimento desfaz tudo; recusa (409) se a posição ficaria negativa. Posição
   `open_finance` nunca recebe movimento nem edição de valor. Conta arquivada não serve de origem/destino (400): o resumo

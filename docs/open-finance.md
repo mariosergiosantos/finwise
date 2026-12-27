@@ -22,8 +22,11 @@ Pluggy ── webhook ──> gateway ──> core: valida segredo, grava inbox,
 - O inbox (`open_finance_webhook_events`) é consumido por `src/workers/open-finance-sync.worker.ts`
   com `FOR UPDATE SKIP LOCKED`. Falha reagenda com espera crescente e desiste após 10 tentativas,
   mantendo o registro com status `failed`.
-- A cada 6 horas a reconciliação relê itens sem sincronização há mais de 26 horas e reavalia o
-  direito ao plano, porque o fim do trial não gera evento.
+- Ao subir e depois a cada hora, a reconciliação relê itens sem sincronização há mais de 50
+  minutos e reavalia o direito ao plano, porque o fim do trial não gera evento. Ela só lê o que a
+  Pluggy já coletou, sem consultar o banco.
+- Conexões pelo conector MeuPluggy (200) são itens proxy: a origem atualiza no Meu Pluggy a cada
+  24h e a Pluggy não aceita `PATCH /items/{id}` nelas. O botão "Atualizar" só relê.
 
 ### Atualizar agora (botão por conexão)
 

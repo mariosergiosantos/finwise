@@ -2,7 +2,7 @@ import { getOpenFinance } from '../modules/open-finance/open-finance.container';
 import { processPendingEvents } from '../modules/open-finance/open-finance.inbox';
 
 const POLL_INTERVAL_MS = 5_000;
-const RECONCILE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const RECONCILE_INTERVAL_MS = 60 * 60 * 1000;
 
 let running = false;
 
@@ -15,7 +15,8 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function startOpenFinanceSyncWorker(): Promise<void> {
   running = true;
   const { sync } = getOpenFinance();
-  let nextReconcileAt = Date.now() + RECONCILE_INTERVAL_MS;
+  // Ja na subida: reinicios frequentes nao podem adiar a leitura indefinidamente.
+  let nextReconcileAt = Date.now();
 
   while (running) {
     try {

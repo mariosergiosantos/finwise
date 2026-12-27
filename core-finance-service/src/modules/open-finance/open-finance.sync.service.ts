@@ -26,7 +26,8 @@ import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detec
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RESYNC_OVERLAP_DAYS = 7;
-const STALE_AFTER_MS = 26 * 60 * 60 * 1000;
+/** Menor que o intervalo da reconciliacao (1h): igual ou maior pularia uma rodada sim, outra nao. */
+const STALE_AFTER_MS = 50 * 60 * 1000;
 const RETENTION_MS = 30 * DAY_MS;
 const RECONCILE_BATCH = 100;
 // O ai-service categoriza em blocos de 40 e ja cobre cache e regras; este teto so limita uma rodada.
@@ -359,6 +360,7 @@ export class OpenFinanceSyncService {
         OR: [{ lastSyncedAt: { lt: new Date(now - STALE_AFTER_MS) } }, { lastSyncedAt: null }],
       },
       select: { itemId: true },
+      orderBy: { lastSyncedAt: { sort: 'asc', nulls: 'first' } },
       take: RECONCILE_BATCH,
     });
 

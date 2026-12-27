@@ -1125,7 +1125,7 @@ describe('handleEvent', () => {
 });
 
 describe('reconcile', () => {
-  it('rele conexoes paradas ha mais de 26 horas e isola falhas', async () => {
+  it('rele conexoes paradas ha mais de 50 minutos, as mais antigas primeiro, e isola falhas', async () => {
     const { service, deps } = buildService();
     db.openFinanceConnection.findMany.mockResolvedValue([{ itemId: 'falha' }, { itemId: 'item-1' }]);
     deps.pluggy.getItem.mockRejectedValueOnce(new Error('falhou')).mockResolvedValue(item);
@@ -1133,7 +1133,8 @@ describe('reconcile', () => {
     await service.reconcile();
 
     const where = db.openFinanceConnection.findMany.mock.calls[0][0].where;
-    expect(where.OR[0].lastSyncedAt.lt.toISOString()).toBe('2026-11-05T10:00:00.000Z');
+    expect(where.OR[0].lastSyncedAt.lt.toISOString()).toBe('2026-11-06T11:10:00.000Z');
+    expect(db.openFinanceConnection.findMany.mock.calls[0][0].orderBy).toEqual({ lastSyncedAt: { sort: 'asc', nulls: 'first' } });
     expect(deps.pluggy.getItem).toHaveBeenCalledTimes(2);
   });
 

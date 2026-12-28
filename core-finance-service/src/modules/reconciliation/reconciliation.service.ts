@@ -151,6 +151,7 @@ export class ReconciliationService {
       return { ...line, type: signed >= 0 ? 'expense' : 'income', amountCents: Math.abs(signed) };
     });
 
+    // totals-filter: nao-se-aplica (confere com o papel do banco, que traz a compra e o estorno no valor cheio)
     const stored = await db.transaction.findMany({
       where: { userId, accountId, ...COUNTED_IN_TOTALS, AND: [invoiceMonthWhere(range!)] },
       select: {

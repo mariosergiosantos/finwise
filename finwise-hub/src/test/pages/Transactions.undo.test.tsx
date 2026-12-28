@@ -91,6 +91,17 @@ const deleteRow = async (name: string) => {
 };
 
 describe("Transactions — desfazer exclusão", () => {
+  it("com estorno vinculado não oferece 'Desfazer' (o vínculo não voltaria) e mostra o selo", async () => {
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [{ ...rows[0], offsetAmount: 250.5, accountType: "credit_card" }], meta: { page: 1, limit: 20, total: 1 } }));
+    renderPage();
+    expect(screen.getByText(/^Estornado/)).toBeInTheDocument();
+
+    await deleteRow("Supermercado");
+
+    await waitFor(() => expect(toastMock).toHaveBeenCalled());
+    expect(toastMock.mock.calls[0][0]).not.toHaveProperty("action");
+  });
+
   it("excluir uma transação comum oferece 'Desfazer' no aviso", async () => {
     renderPage();
 

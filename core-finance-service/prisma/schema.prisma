@@ -394,6 +394,11 @@ model Transaction {
   pairedTransactionId String?       @db.Uuid @map("paired_transaction_id")
   // Quando o usuario desfaz ou recusa uma deteccao: a transacao nunca mais e candidata (a palavra dele vale por transacao).
   detectionLockedAt   DateTime?     @map("detection_locked_at")
+  // Quanto desta linha foi anulado por estorno ou devolucao (dos dois lados do vinculo). O que conta nos totais e
+  // amount - offsetAmount (lib/net-amount.ts). Derivado de TransactionRefund por trigger: o codigo nunca escreve aqui.
+  offsetAmount        Decimal       @default(0) @db.Decimal(12, 2) @map("offset_amount")
+  // O usuario desfez um vinculo de estorno: o app nao vincula esta linha sozinho de novo.
+  refundLockedAt      DateTime?     @map("refund_locked_at")
 
   // Ocorrencia gerada por um lancamento fixo ou parcelado. A regra apagada nao leva as
   // transacoes ja geradas (SetNull); o par (regra, data) e unico: gerar duas vezes e impossivel.
@@ -412,6 +417,8 @@ model Transaction {
   account      Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
   goalContribution GoalContribution? @relation(fields: [goalContributionId], references: [id], onDelete: SetNull)
   investmentMovement InvestmentMovement? @relation(fields: [investmentMovementId], references: [id], onDelete: SetNull)
+  refundOf     TransactionRefund[] @relation("RefundSide")
+  refundedBy   TransactionRefund[] @relation("OriginalSide")
 
   @@index([userId, transactionDate(sort: Desc)])
   @@index([userId, billingDate(sort: Desc)])
@@ -428,6 +435,26 @@ model Transaction {
   @@index([accountId, fingerprint])
   @@index([billId])
   @@map("transactions")
+}
+
+// Estorno de compra ou devolucao de Pix ligado ao lancamento que ele desfaz (sentidos opostos). Um estorno pode
+// cobrir varias parcelas e um original pode ter varias devolucoes. Triggers da migration 20261229120000 mantem
+// Transaction.offsetAmount e apagam o vinculo quando um dos lados deixa de valer. Cascade: sem um lado nao ha vinculo.
+model TransactionRefund {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid @map("user_id")
+  refundId   String   @db.Uuid @map("refund_id")
+  originalId String   @db.Uuid @map("original_id")
+  amount     Decimal  @db.Decimal(12, 2)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  refund   Transaction @relation("RefundSide", fields: [refundId], references: [id], onDelete: Cascade)
+  original Transaction @relation("OriginalSide", fields: [originalId], references: [id], onDelete: Cascade)
+
+  @@unique([refundId, originalId])
+  @@index([originalId])
+  @@index([userId])
+  @@map("transaction_refunds")
 }
 
 // Conexao do usuario com uma instituicao (Item da Pluggy). Reconectar reutiliza o mesmo
@@ -489,6 +516,8 @@ model OpenFinanceTombstone {
   categoryId       String?   @db.Uuid @map("category_id")
   subCategoryId    String?   @db.Uuid @map("sub_category_id")
   categoryLockedAt DateTime? @map("category_locked_at")
+  // O usuario desfez o estorno desta linha: a linha recriada pelo banco herda a trava.
+  refundLockedAt   DateTime? @map("refund_locked_at")
   deletedAt        DateTime  @default(now()) @map("deleted_at")
 
   @@index([accountId, providerId])

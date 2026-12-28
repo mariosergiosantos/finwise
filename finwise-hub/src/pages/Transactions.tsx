@@ -44,6 +44,8 @@ import { useTransferSuggestions } from "@/hooks/useTransferSuggestions";
 import { NewTransactionDialog } from "@/components/transactions/NewTransactionDialog";
 import { TransactionRowActions } from "@/components/transactions/TransactionRowActions";
 import { TransactionsLimitHint } from "@/components/settings/PlanUsageMeter";
+import { RefundBadge } from "@/components/transactions/RefundBadge";
+import { RefundDialog } from "@/components/transactions/RefundDialog";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
 import { TransactionBatchBar } from "@/components/transactions/TransactionBatchBar";
 import { CategoryBreakdownChart } from "@/components/transactions/CategoryBreakdownChart";
@@ -79,6 +81,10 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     isInvestmentMovement: tx.exclusionReason === 'investment',
     installment: tx.installmentNumber && tx.installmentsTotal ? `${tx.installmentNumber}/${tx.installmentsTotal}` : null,
     needsReview: needsReview(tx),
+    offsetAmount: tx.offsetAmount ?? 0,
+    refundRole: tx.refundRole,
+    refundOf: tx.refundOf,
+    refundedBy: tx.refundedBy,
   };
 }
 
@@ -315,6 +321,7 @@ export default function Transactions() {
   const debouncedSearch = useDebouncedValue(search.trim());
   const activeSearch = search.trim() === '' ? '' : debouncedSearch;
   const [selectedTx, setSelectedTx] = useState<DisplayTransaction | null>(null);
+  const [refundTx, setRefundTx] = useState<DisplayTransaction | null>(null);
   const [showNew, setShowNew] = useState(false);
   // Período compartilhado com as outras telas; a URL, quando traz um, manda. "Ano todo" é só desta.
   // Só esta tela olha meses futuros (parcelas do cartão a vencer): as outras não navegam até lá, então
@@ -405,16 +412,19 @@ export default function Transactions() {
   const summary = useMemo(() => {
     if (summaryResponse) return summaryResponse;
 
+    // Mesma regra do servidor: na fatura vale o valor cheio; no resto, o que sobrou depois do estorno.
+    const countedAmount = (tx: DisplayTransaction) => (monthView === 'invoice' ? tx.amount : tx.amount - (tx.offsetAmount ?? 0));
+
     const expenses = filtered.filter(tx => tx.type === 'expense');
     const income = filtered.filter(tx => tx.type === 'income');
 
-    const totalExpenses = expenses.reduce((acc, tx) => acc + tx.amount, 0);
-    const totalIncome = income.reduce((acc, tx) => acc + tx.amount, 0);
+    const totalExpenses = expenses.reduce((acc, tx) => acc + countedAmount(tx), 0);
+    const totalIncome = income.reduce((acc, tx) => acc + countedAmount(tx), 0);
 
     const categoryMap = filtered.reduce((acc, tx) => {
       const current = acc[tx.category] ?? { income: 0, expense: 0 };
-      if (tx.type === 'income') current.income += tx.amount;
-      else current.expense += tx.amount;
+      if (tx.type === 'income') current.income += countedAmount(tx);
+      else current.expense += countedAmount(tx);
       acc[tx.category] = current;
       return acc;
     }, {} as Record<string, { income: number; expense: number }>);
@@ -432,7 +442,7 @@ export default function Transactions() {
         }))
         .sort((a, b) => b.total - a.total),
     };
-  }, [filtered, summaryResponse]);
+  }, [filtered, summaryResponse, monthView]);
 
 
   // Confirmar = reenviar a mesma categoria: vira escolha sua e a IA aprende com ela.
@@ -470,10 +480,10 @@ export default function Transactions() {
 
   // Só um lançamento simples volta só com os campos: transferência, aporte em meta ou em investimento e
   // lançamento do banco têm vínculos (outra ponta, meta, posição) que o "Desfazer" não recria, e o que está
-  // fora dos totais (ex.: ajuste de saldo) voltaria contando neles. Em conta conectada ao banco (linha da
+  // fora dos totais (ex.: ajuste de saldo) voltaria contando neles; com estorno vinculado, voltaria sem o vínculo. Em conta conectada ao banco (linha da
   // conciliação, ou lançamento manual antigo de antes da conexão) o servidor recusaria lançar de novo (TX-06).
   const canRestore = (tx: DisplayTransaction) =>
-    !tx.connected && !tx.isTransfer && !tx.isGoalContribution && !tx.isInvestmentMovement && !tx.excludedFromTotals &&
+    !tx.connected && !tx.isTransfer && !tx.isGoalContribution && !tx.isInvestmentMovement && !tx.excludedFromTotals && !tx.offsetAmount &&
     !ownAccounts.some(a => a.id === tx.accountId && isConnectedAccount(a));
 
   const handleDelete = async (id: string) => {
@@ -687,6 +697,7 @@ export default function Transactions() {
                       onOpen={setSelectedTx}
                       onConfirm={handleConfirmCategory}
                       onDelete={handleDelete}
+                      onRefund={setRefundTx}
                     />
                   ))
                 )}
@@ -752,6 +763,7 @@ export default function Transactions() {
                                 : tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
                               {tx.excludedFromTotals && <Badge variant="warning">Fora dos totais</Badge>}
                               {tx.exclusionReason && tx.excludedFromTotals && <Badge variant="neutral" title="Motivo de não contar nos totais">{EXCLUSION_REASON_LABEL[tx.exclusionReason]}</Badge>}
+                              <RefundBadge tx={tx} />
                               {tx.installment && <Badge variant="neutral" aria-label={`Parcela ${tx.installment}`}>{tx.installment}</Badge>}
                               {tx.status !== 'confirmed' && (
                                 <Badge variant={tx.status === 'pending' ? 'neutral' : 'warning'} title={statusBadgeTitle(tx)}>
@@ -778,6 +790,7 @@ export default function Transactions() {
                                 onConfirm={handleConfirmCategory}
                                 onEdit={setSelectedTx}
                                 onDelete={handleDelete}
+                                onRefund={setRefundTx}
                               />
                             )}
                           </td>
@@ -806,6 +819,7 @@ export default function Transactions() {
 
       <EditTransactionDrawer transaction={selectedTx} open={!!selectedTx} onClose={() => setSelectedTx(null)} />
       <NewTransactionDialog open={showNew} onClose={() => setShowNew(false)} />
+      <RefundDialog transaction={refundTx} onClose={() => setRefundTx(null)} />
       <TransferSuggestionsDialog open={showSuggestions} onClose={() => setShowSuggestions(false)} />
     </AppLayout>
   );

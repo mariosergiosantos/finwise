@@ -2,6 +2,7 @@ import { COUNTED_IN_TOTALS } from '../../../lib/account-balance';
 import { asScope, transactionScopeWhere, type DataScope } from '../../../lib/data-scope';
 import type { ContextualLogger } from '../../../lib/logger';
 import { createServiceLogger } from '../../../lib/logger-instance';
+import { netAmount } from '../../../lib/net-amount';
 import { prisma } from '../../../lib/prisma';
 import { resolvePeriod, type ResolvedPeriod } from '../../ai-tools/ai-tools.period';
 import { portfolioAiToolsService, type PortfolioAiToolsService } from '../../ai-tools/ai-tools.portfolio.service';
@@ -213,9 +214,18 @@ export class InsightsContextService {
             ...monthPeriod,
             type: 'expense',
             sortBy: 'amount_desc',
-            limit: LARGE_EXPENSES_CONSIDERED,
+            // A busca ordena pelo valor cheio: a folga cobre as compras que foram estornadas.
+            limit: LARGE_EXPENSES_CONSIDERED * 2,
           });
-          return result.transactions.map((row) => ({ description: row.description, amount: row.amount, date: row.date }));
+          return result.transactions
+            .map((row) => ({
+              description: row.description,
+              amount: netAmount({ amount: row.amount, offsetAmount: row.refunded ?? 0 }),
+              date: row.date,
+            }))
+            .filter((row) => row.amount > 0)
+            .sort((a, b) => b.amount - a.amount)
+            .slice(0, LARGE_EXPENSES_CONSIDERED);
         }),
         this.optional('goals', userId, async (): Promise<GoalInput[]> => {
           const result = await aiTools.goals(scope, { ...identity, status: 'active' });

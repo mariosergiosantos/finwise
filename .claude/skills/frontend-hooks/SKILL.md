@@ -25,8 +25,9 @@ Cada arquivo de hook pertence a um domínio e só chama os endpoints dele.
 | Domínio | Arquivo | Endpoints |
 |---|---|---|
 | Autenticação | `useAuth.tsx` | `/auth/*` |
-| Transações | `useTransactions.ts` | `/transactions/*`, `/imported-files/*` (exceto `/transactions/recurring*`) |
+| Transações | `useTransactions.ts` | `/transactions/*`, `/imported-files/*` (exceto `/transactions/recurring*` e estornos) |
 | Fixos e parcelados | `useRecurring.ts` | `/transactions/recurring*` |
+| Estorno e devolução | `useRefunds.ts` | `/transactions/:id/refund-candidates`, `/transactions/:id/refund-links` |
 | Orçamentos | `useBudgets.ts` | `/budgets/*` |
 | Categorias | `useUserCategories.ts` | `/categories/*` |
 | Investimentos | `useInvestments.ts` | `/investments/*` |

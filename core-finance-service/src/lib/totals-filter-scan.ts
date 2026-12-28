@@ -3,7 +3,8 @@
  * (`amount`, `_sum`, `_avg`) sem o filtro de totais e sem anotacao. Usada por `totals-filter-guard.test.ts`.
  *
  * Filtro aceito: `COUNTED_IN_TOTALS` ou `excludedFromTotals: false` escrito DENTRO da chamada, fora de
- * comentario. Mencionar `excludedFromTotals` no select, `excludedFromTotals: true` ou num comentario nao conta.
+ * comentario. Quem soma tambem precisa ler `offsetAmount` na chamada (valor liquido de estorno, `netAmount`).
+ * Mencionar `excludedFromTotals` no select, `excludedFromTotals: true` ou num comentario nao conta.
  *
  * Limites conhecidos (nesses casos ANOTE com `// totals-filter: nao-se-aplica (<motivo>)`, nao presuma):
  * - so ve `.transaction.(aggregate|groupBy|findMany|findFirst|count)(`: SQL cru (`$queryRaw`), `findUnique`,
@@ -27,6 +28,7 @@ export interface TotalsFilterScan {
 const CALL = /\.transaction\.(aggregate|groupBy|findMany|findFirst|count)\(/g;
 const MONEY = /\bamount\b|_sum|_avg/;
 const FILTER = /COUNTED_IN_TOTALS|excludedFromTotals\s*:\s*false/;
+const NET = /\boffsetAmount\b/;
 const ANNOTATION = /\/\/\s*totals-filter:\s*nao-se-aplica\s*\(.+\)/;
 const COMMENTS = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
 const MAX_WINDOW_LINES = 25;
@@ -59,7 +61,7 @@ export function scanTotalsQueries(source: string): TotalsFilterScan {
     const index = match.index ?? 0;
     const openParen = index + match[0].length - 1;
     const window = callWindow(source, openParen).replace(COMMENTS, '');
-    if (!MONEY.test(window) || FILTER.test(window)) continue;
+    if (!MONEY.test(window) || (FILTER.test(window) && NET.test(window))) continue;
     const line = source.slice(0, index).split('\n').length; // 1-based
     const before = lines.slice(Math.max(0, line - 4), line - 1).join('\n');
     if (ANNOTATION.test(before)) continue;

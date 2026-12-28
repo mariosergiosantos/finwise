@@ -1,4 +1,5 @@
 import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
+import { netAmount } from '../../lib/net-amount';
 import { prisma } from '../../lib/prisma';
 import { notifyUser } from '../../lib/notify-user';
 import { findEffectiveBudget } from './effective-budgets';
@@ -53,21 +54,25 @@ export class BudgetAlertService {
     await this.notifyIfJustExceeded(userId, budget, month, year, spentExcludingSelf, spentAfter);
   }
 
-  async checkBulk(userId: string, rows: ExpenseInput[]): Promise<void> {
+  /**
+   * Lancamentos que acabaram de ser gravados em lote (importacao, sync). Le do banco, depois dos vinculos de estorno
+   * e de transferencia: compra ja estornada ou transferencia nao dispara alerta.
+   */
+  async checkInserted(userId: string, transactionIds: string[]): Promise<void> {
+    if (transactionIds.length === 0) return;
+    const rows = await prisma.transaction.findMany({
+      where: { userId, id: { in: transactionIds }, type: 'expense', categoryId: { not: null }, ...COUNTED_IN_TOTALS },
+      select: { amount: true, offsetAmount: true, categoryId: true, transactionDate: true },
+    });
+
     const groups = new Map<string, { categoryId: string; month: number; year: number; total: number }>();
-
     for (const row of rows) {
-      if (row.type !== 'expense' || !row.categoryId) continue;
-
       const { month, year } = monthYearFromDate(row.transactionDate);
-      const key = `${row.categoryId}|${year}-${month}`;
-      const group = groups.get(key);
-
-      if (group) {
-        group.total += row.amount;
-      } else {
-        groups.set(key, { categoryId: row.categoryId, month, year, total: row.amount });
-      }
+      const categoryId = row.categoryId as string;
+      const key = `${categoryId}|${year}-${month}`;
+      const group = groups.get(key) ?? { categoryId, month, year, total: 0 };
+      group.total += netAmount(row);
+      groups.set(key, group);
     }
 
     for (const group of groups.values()) {
@@ -75,9 +80,10 @@ export class BudgetAlertService {
       if (!budget) continue;
 
       const { startDate, endDate } = monthRange(group.year, group.month);
-      const spentBefore = await this.sumExpenses(userId, group.categoryId, startDate, endDate);
-      const spentAfter = spentBefore + group.total;
-
+      // As linhas do lote ja estao na soma: o "antes" e ela menos o lote.
+      const spentAfter = await this.sumExpenses(userId, group.categoryId, startDate, endDate);
+      // Em centavos: o residuo da subtracao faria um mes exatamente no limite parecer ja estourado.
+      const spentBefore = Math.round((spentAfter - group.total) * 100) / 100;
       await this.notifyIfJustExceeded(userId, budget, group.month, group.year, spentBefore, spentAfter);
     }
   }
@@ -103,10 +109,10 @@ export class BudgetAlertService {
         transactionDate: { gte: startDate, lte: endDate },
         ...(excludeTransactionId ? { id: { not: excludeTransactionId } } : {}),
       },
-      select: { amount: true },
+      select: { amount: true, offsetAmount: true },
     });
 
-    return rows.reduce((sum, row) => sum + Number(row.amount), 0);
+    return rows.reduce((sum, row) => sum + netAmount(row), 0);
   }
 
   private async notifyIfJustExceeded(

@@ -5,6 +5,7 @@ import { formatDate } from "@/lib/utils";
 import { useFormatCurrency } from "@/hooks/useValuesVisibility";
 import { useDataScope } from "@/hooks/useDataScope";
 import { accountOptionLabel } from "@/hooks/useAccounts";
+import { RefundBadge } from "./RefundBadge";
 import { TransactionRowActions } from "./TransactionRowActions";
 import { statusBadgeLabel, statusBadgeTitle, type DisplayTransaction } from "./display-transaction";
 
@@ -13,6 +14,7 @@ interface TransactionCardProps {
   onOpen: (tx: DisplayTransaction) => void;
   onConfirm: (tx: DisplayTransaction) => void;
   onDelete: (id: string) => void;
+  onRefund: (tx: DisplayTransaction) => void;
 }
 
 /**
@@ -20,7 +22,7 @@ interface TransactionCardProps {
  * lado; aqui o essencial (descrição, valor, data, categoria e conta) cabe em duas linhas e tocar
  * no cartão abre a edição, como o clique na linha da tabela.
  */
-export function TransactionCard({ tx, onOpen, onConfirm, onDelete }: TransactionCardProps) {
+export function TransactionCard({ tx, onOpen, onConfirm, onDelete, onRefund }: TransactionCardProps) {
   const formatCurrency = useFormatCurrency();
   const { isReadOnly } = useDataScope();
   const readOnly = isReadOnly(tx.userId);
@@ -54,6 +56,7 @@ export function TransactionCard({ tx, onOpen, onConfirm, onDelete }: Transaction
             : tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
           {tx.excludedFromTotals && <Badge variant="warning">Fora dos totais</Badge>}
           {tx.exclusionReason && tx.excludedFromTotals && <Badge variant="neutral" title="Motivo de não contar nos totais">{EXCLUSION_REASON_LABEL[tx.exclusionReason]}</Badge>}
+          <RefundBadge tx={tx} />
           {tx.installment && <Badge variant="neutral" aria-label={`Parcela ${tx.installment}`}>{tx.installment}</Badge>}
           {tx.status !== "confirmed" && (
             <Badge variant={tx.status === "pending" ? "neutral" : "warning"} title={statusBadgeTitle(tx)}>
@@ -65,7 +68,7 @@ export function TransactionCard({ tx, onOpen, onConfirm, onDelete }: Transaction
       </div>
       {!readOnly && (
         <div className="mt-1">
-          <TransactionRowActions tx={tx} onConfirm={onConfirm} onEdit={onOpen} onDelete={onDelete} alwaysVisible />
+          <TransactionRowActions tx={tx} onConfirm={onConfirm} onEdit={onOpen} onDelete={onDelete} onRefund={onRefund} alwaysVisible />
         </div>
       )}
     </li>

@@ -12,6 +12,7 @@ import { calendarDateTimeToDate, mergeCalendarDateTime } from '../../lib/calenda
 import { countsTowardMonthlyQuota, countTransactionsInMonth, yearMonthOfDate } from '../../lib/plan-usage';
 import { invoiceDueDate } from '../accounts/card-cycle';
 import { resolveImportedInstallment } from './installment-import';
+import { netAmount } from '../../lib/net-amount';
 import { prisma } from '../../lib/prisma';
 import { BudgetAlertService } from '../budgets/budget-alert.service';
 import { CategoryService } from '../categories/category.service';
@@ -22,6 +23,7 @@ import { categorizationRuleService } from '../categorization/categorization-rule
 import { transactionCategorizer } from '../categorization/transaction-categorizer';
 import { goalService } from '../goals/goal.service';
 import { investmentMovementService } from '../investments/investment-movement.service';
+import { refundService } from '../refunds/refund.service';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import { invoiceMonthWhere, listRangeFilter } from './invoice-month';
@@ -133,6 +135,30 @@ function detectionWindowDays(rows: Prisma.TransactionCreateManyInput[], now: Dat
 
 /** Confianca minima (0-1) para uma sugestao da IA aceita pelo usuario virar regra de categorizacao. */
 export const AI_LEARN_MIN_CONFIDENCE = 0.8;
+
+const LINKED_ROW = { id: true, description: true, transactionDate: true } as const;
+type LinkedRow = { id: string; description: string; transactionDate: Date };
+
+/** Estornos da linha para a tela: `refundOf` = o que ela desfaz; `refundedBy` = o que a desfez. */
+function linkedRows(
+  row: { refundOf?: Array<{ amount: unknown; original: LinkedRow }>; refundedBy?: Array<{ amount: unknown; refund: LinkedRow }> },
+  isOwner: boolean,
+) {
+  // O papel da linha nao identifica nada: quem ve o item de outra pessoa da familia precisa dele para ler o selo.
+  const refundRole = row.refundOf?.length ? ('refund' as const) : row.refundedBy?.length ? ('original' as const) : null;
+  if (!isOwner) return { refundRole, refundOf: [], refundedBy: [] };
+  const toDto = (amount: unknown, linked: LinkedRow) => ({
+    id: linked.id,
+    description: linked.description,
+    date: linked.transactionDate,
+    amount: Number(amount),
+  });
+  return {
+    refundRole,
+    refundOf: (row.refundOf ?? []).map((link) => toDto(link.amount, link.original)),
+    refundedBy: (row.refundedBy ?? []).map((link) => toDto(link.amount, link.refund)),
+  };
+}
 
 export class TransactionService {
   private readonly parserService = new InvoiceParserService();
@@ -256,8 +282,10 @@ export class TransactionService {
     const { page, limit } = filters;
     const skip = (page - 1) * limit;
 
-    const where = applyListFilters(transactionScopeWhere(asScope(userIdOrScope)), filters);
+    const scope = asScope(userIdOrScope);
+    const where = applyListFilters(transactionScopeWhere(scope), filters);
 
+    // totals-filter: nao-se-aplica (listagem: mostra tudo, com o valor cheio e o abatido)
     const [data, count] = await Promise.all([
       prisma.transaction.findMany({
         where,
@@ -268,6 +296,8 @@ export class TransactionService {
           category: { select: { id: true, name: true } },
           subCategory: { select: { id: true, name: true } },
           account: { select: { id: true, name: true, type: true } },
+          refundOf: { select: { amount: true, original: { select: LINKED_ROW } } },
+          refundedBy: { select: { amount: true, refund: { select: LINKED_ROW } } },
         },
       }),
       prisma.transaction.count({ where }),
@@ -277,6 +307,9 @@ export class TransactionService {
       ...transaction,
       date: transaction.transactionDate,
       amount: Number(transaction.amount),
+      offsetAmount: Number(transaction.offsetAmount ?? 0),
+      // O outro lado pode estar numa conta que o familiar nao compartilhou: so o dono ve qual e.
+      ...linkedRows(transaction, transaction.userId === scope.requesterId),
     }));
 
     return { data: result, meta: { page, limit, total: count } };
@@ -335,7 +368,7 @@ export class TransactionService {
       id: transaction.id,
       userId: transaction.userId,
       description: transaction.description,
-      amount: Number(transaction.amount),
+      amount: netAmount(transaction),
       type: transaction.type,
       category: transaction.category,
       subCategory: transaction.subCategory,
@@ -364,11 +397,11 @@ export class TransactionService {
         ...COUNTED_IN_TOTALS,
         transactionDate: { gte: startOfMonth, lte: endOfMonth },
       },
-      select: { amount: true, type: true, status: true },
+      select: { amount: true, offsetAmount: true, type: true, status: true },
     });
 
-    const income = data.filter((transaction) => transaction.type === 'income').reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-    const expenses = data.filter((transaction) => transaction.type === 'expense').reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+    const income = data.filter((transaction) => transaction.type === 'income').reduce((sum, transaction) => sum + netAmount(transaction), 0);
+    const expenses = data.filter((transaction) => transaction.type === 'expense').reduce((sum, transaction) => sum + netAmount(transaction), 0);
 
     // Mes corrente: o ritmo de gasto e a projecao usam os dias que ja passaram. Mes fechado: o
     // mes inteiro (a projecao e o proprio total).
@@ -406,19 +439,22 @@ export class TransactionService {
       where,
       select: {
         amount: true,
+        offsetAmount: true,
         type: true,
         category: { select: { name: true } },
       },
     });
+    // Na fatura vale o valor cheio: a compra e o credito do estorno aparecem os dois no papel do banco.
+    const valueOf = (row: (typeof data)[number]) => (filters.view === 'invoice' ? Number(row.amount) : netAmount(row));
 
-    const totalExpenses = data.filter((transaction) => transaction.type === 'expense').reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-    const totalIncome = data.filter((transaction) => transaction.type === 'income').reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+    const totalExpenses = data.filter((transaction) => transaction.type === 'expense').reduce((sum, transaction) => sum + valueOf(transaction), 0);
+    const totalIncome = data.filter((transaction) => transaction.type === 'income').reduce((sum, transaction) => sum + valueOf(transaction), 0);
     const balance = totalIncome - totalExpenses;
 
     const categoryMap = data.reduce((accumulator, transaction) => {
       const category = transaction.category?.name ?? 'Outros';
       const current = accumulator[category] ?? { income: 0, expense: 0 };
-      const amount = Number(transaction.amount);
+      const amount = valueOf(transaction);
       if (transaction.type === 'income') {
         current.income += amount;
       } else {
@@ -550,6 +586,7 @@ export class TransactionService {
     return {
       ...data,
       amount: Number(data.amount),
+      offsetAmount: Number(data.offsetAmount ?? 0),
       date: data.transactionDate,
     };
   }
@@ -687,16 +724,6 @@ export class TransactionService {
 
     if (validationError) return validationError;
 
-    await this.budgetAlertService.checkBulk(
-      userId,
-      validRows.map((row) => ({
-        categoryId: row.categoryId,
-        transactionDate: new Date(row.transactionDate as Date | string),
-        amount: Number(row.amount),
-        type: row.type as string,
-      })),
-    );
-
     if (importedFile) {
       // Arquivo e transacoes no mesmo $transaction: se as transacoes falharem, o historico nao
       // fica com um "Concluido" sem nada salvo (antes o front criava o arquivo e depois desfazia).
@@ -781,13 +808,17 @@ export class TransactionService {
       categoryFields = this.resolveCategoryFields(editable, categories);
     }
 
+    const amount = Number(editable.amount ?? existing.amount);
+    const type = editable.type ?? existing.type;
+    // Trocar o tipo ou reduzir o valor abaixo do abatido desfaz o estorno (trigger): passa a contar o valor cheio.
+    const keepsOffset = type === existing.type && amount >= Number(existing.offsetAmount);
     await this.budgetAlertService.checkUpdate(
       userId,
       {
         categoryId: categoryFields ? categoryFields.categoryId : existing.categoryId,
         transactionDate: editable.transactionDate ? mergeCalendarDateTime(editable.transactionDate, existing.transactionDate) : existing.transactionDate,
-        amount: editable.amount !== undefined ? editable.amount : Number(existing.amount),
-        type: editable.type ?? existing.type,
+        amount: netAmount({ amount, offsetAmount: keepsOffset ? existing.offsetAmount : 0 }),
+        type,
       },
       existing.id,
     );
@@ -847,6 +878,7 @@ export class TransactionService {
     return {
       ...data,
       amount: Number(data.amount),
+      offsetAmount: Number(data.offsetAmount ?? 0),
       date: data.transactionDate,
       similarCount,
     };
@@ -1091,17 +1123,32 @@ export class TransactionService {
     return { uploaded: results };
   }
 
-  /** Melhor esforco: a deteccao de transferencias nunca faz a importacao falhar. */
+  /**
+   * Melhor esforco: nada aqui faz a importacao falhar. Estorno primeiro (uma devolucao de Pix nao pode virar
+   * transferencia entre contas proprias) e o alerta de orcamento por ultimo, ja com o valor liquido.
+   */
   private async runDetection(
     userId: string,
     log: Log,
     sinceDays: number = AUTO_DETECTION_WINDOW_DAYS,
     transactionIds?: string[],
   ): Promise<void> {
+    const options = { sinceDays, apply: true, ...(transactionIds ? { transactionIds } : {}) };
     try {
-      await transferDetectionService.detectForUser(userId, { sinceDays, apply: true, ...(transactionIds ? { transactionIds } : {}) });
+      await refundService.detectForUser(userId, options);
+    } catch {
+      log.warn({ userId }, 'Vinculo de estornos falhou apos a importacao');
+    }
+    try {
+      await transferDetectionService.detectForUser(userId, options);
     } catch {
       log.warn({ userId }, 'Deteccao de transferencias falhou apos a importacao');
+    }
+    if (!transactionIds) return;
+    try {
+      await this.budgetAlertService.checkInserted(userId, transactionIds);
+    } catch {
+      log.warn({ userId }, 'Alerta de orcamento falhou apos a importacao');
     }
   }
 }

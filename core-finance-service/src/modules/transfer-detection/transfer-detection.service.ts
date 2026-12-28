@@ -56,11 +56,12 @@ export interface DetectOptions {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UNFLAGGED = { excludedFromTotals: false, exclusionReason: null, pairedTransactionId: null } as const;
 const DETECTION_REASONS: ExclusionReason[] = ['own_transfer', 'bill_payment'];
-// Perna elegivel para ser marcada: ainda conta nos totais, sem par, fora de transferencia e sem a palavra do usuario.
+// Perna elegivel para ser marcada: ainda conta nos totais, sem par, sem estorno vinculado, fora de transferencia e sem a palavra do usuario.
 const ELIGIBLE_LEG = {
   ...COUNTED_IN_TOTALS,
   pairedTransactionId: null,
   transferGroupId: null,
+  offsetAmount: 0,
   detectionLockedAt: null,
 } as const;
 
@@ -257,7 +258,7 @@ export class TransferDetectionService {
     const ids = [...new Set(suggestions.flatMap((s) => (s.incomeId ? [s.expenseId, s.incomeId] : [s.expenseId])))];
     // Sem FK nas pontas: a perna pode ter sumido ou ja ter saido dos totais; nesses casos a sugestao esta velha.
     const rows = await prisma.transaction.findMany({
-      where: { userId, id: { in: ids }, excludedFromTotals: false },
+      where: { userId, id: { in: ids }, excludedFromTotals: false, offsetAmount: 0 },
       select: { id: true, accountId: true, amount: true, transactionDate: true, description: true },
     });
     const accounts = await prisma.account.findMany({ where: { userId }, select: { id: true, name: true } });

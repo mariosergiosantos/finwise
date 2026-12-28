@@ -18,6 +18,7 @@ import { institutionStyleFrom, mapAccount, mapTransaction, toCalendarDate, type 
 import { isConfidentMatch } from '../reconciliation/statement-matcher';
 import { resolvePluggyCategory } from './pluggy-category-map';
 import type { PositionsGateway } from './positions-gateway';
+import { refundService } from '../refunds/refund.service';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 
@@ -75,10 +76,7 @@ export type SyncDeps = {
   };
   categorizer: Pick<TransactionCategorizer, 'resolveRules' | 'categorize'>;
   budgetAlerts: {
-    checkBulk(
-      userId: string,
-      rows: Array<{ categoryId: string | null; transactionDate: Date; amount: number; type: string }>,
-    ): Promise<void>;
+    checkInserted(userId: string, transactionIds: string[]): Promise<void>;
   };
   notify(userId: string, event: NotifyUserEvent): Promise<void>;
   now?: () => Date;
@@ -188,54 +186,74 @@ export class OpenFinanceSyncService {
     const institutionName = bank?.name ?? item.connector.name;
     const institution = await this.upsertInstitution(connection.userId, item, institutionName, bank);
 
-    for (const account of accounts) {
-      await this.syncAccount(connection, institution.id, account, firstSync);
+    const createdIds: string[] = [];
+    try {
+      for (const account of accounts) {
+        createdIds.push(...(await this.syncAccount(connection, institution.id, account, firstSync)));
+      }
+
+      const [investments, loans] = await Promise.all([
+        this.deps.pluggy.listInvestments(itemId),
+        this.deps.pluggy.listLoans(itemId),
+      ]);
+      // Os investimentos chegam por conexao, nao por conta: ficam atrelados a uma conta de investimentos da
+      // instituicao (criada aqui quando ainda nao existe).
+      const investmentAccountId = investments.length > 0 ? (await this.upsertInvestmentAccount(connection, institution.id)).id : undefined;
+      await this.deps.positions.syncPositions(
+        connection.userId,
+        connection.id,
+        institutionName,
+        investments,
+        loans,
+        institution.id,
+        investmentAccountId,
+      );
+
+      await prisma.openFinanceConnection.update({
+        where: { id: connection.id },
+        data: {
+          status: 'active',
+          institutionId: institution.id,
+          connectorName: institutionName,
+          lastErrorCode: null,
+          pausedAt: null,
+          consentExpiresAt: item.consentExpiresAt ? new Date(item.consentExpiresAt) : null,
+          lastSyncedAt: this.now(),
+        },
+      });
+    } finally {
+      // Tambem na falha: na repeticao estas linhas ja existem e o alerta delas nunca mais sairia.
+      // Primeira sincronizacao traz ate 12 meses de historico: nada disso e gasto novo para alertar.
+      await this.linkAndAlert(connection.userId, firstSync ? [] : createdIds);
     }
-
-    const [investments, loans] = await Promise.all([
-      this.deps.pluggy.listInvestments(itemId),
-      this.deps.pluggy.listLoans(itemId),
-    ]);
-    // Os investimentos chegam por conexao, nao por conta: ficam atrelados a uma conta de investimentos da
-    // instituicao (criada aqui quando ainda nao existe).
-    const investmentAccountId = investments.length > 0 ? (await this.upsertInvestmentAccount(connection, institution.id)).id : undefined;
-    await this.deps.positions.syncPositions(
-      connection.userId,
-      connection.id,
-      institutionName,
-      investments,
-      loans,
-      institution.id,
-      investmentAccountId,
-    );
-
-    await prisma.openFinanceConnection.update({
-      where: { id: connection.id },
-      data: {
-        status: 'active',
-        institutionId: institution.id,
-        connectorName: institutionName,
-        lastErrorCode: null,
-        pausedAt: null,
-        consentExpiresAt: item.consentExpiresAt ? new Date(item.consentExpiresAt) : null,
-        lastSyncedAt: this.now(),
-      },
-    });
-
-    await this.detectTransfers(connection.userId);
   }
 
-  /** Melhor esforco: a deteccao de transferencias nunca derruba o sync. */
-  private async detectTransfers(userId: string): Promise<void> {
+  /**
+   * Melhor esforco: nada aqui derruba o sync. A ordem importa: estorno antes de transferencia (uma devolucao de Pix
+   * nao pode virar transferencia entre contas proprias) e o alerta de orcamento por ultimo, com o valor liquido.
+   */
+  private async linkAndAlert(userId: string, createdIds: string[]): Promise<void> {
+    const options = { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true };
     try {
-      await transferDetectionService.detectForUser(userId, { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true });
+      await refundService.detectForUser(userId, options);
+    } catch {
+      console.warn('[OpenFinance] vinculo de estornos falhou para o usuario', userId);
+    }
+    try {
+      await transferDetectionService.detectForUser(userId, options);
     } catch {
       console.warn('[OpenFinance] deteccao de transferencias falhou para o usuario', userId);
     }
+    try {
+      await this.deps.budgetAlerts.checkInserted(userId, createdIds);
+    } catch {
+      console.warn('[OpenFinance] alerta de orcamento falhou para o usuario', userId);
+    }
   }
 
-  async upsertTransactions(account: LocalAccount, transactions: PluggyTransaction[], options: UpsertOptions): Promise<void> {
-    if (transactions.length === 0) return;
+  /** Devolve os ids das linhas criadas (as que ja existiam so foram atualizadas). */
+  async upsertTransactions(account: LocalAccount, transactions: PluggyTransaction[], options: UpsertOptions): Promise<string[]> {
+    if (transactions.length === 0) return [];
 
     const mapped = transactions.map((source) => ({ source, mapped: mapTransaction(source) }));
     const existing = await this.findExisting(account.id, mapped.map((row) => row.mapped));
@@ -274,9 +292,7 @@ export class OpenFinanceSyncService {
 
     await this.categorizeWithAi(account.userId, created, aiCategories);
 
-    if (!options.firstSync) {
-      await this.alertBudgets(account.userId, created);
-    }
+    return created.map((row) => row.id);
   }
 
   async removeTransactions(userId: string, pluggyIds: string[]): Promise<void> {
@@ -302,6 +318,7 @@ export class OpenFinanceSyncService {
           categoryId: row.categoryId,
           subCategoryId: row.subCategoryId,
           categoryLockedAt: row.categoryLockedAt,
+          refundLockedAt: row.refundLockedAt,
         },
       });
     }
@@ -339,7 +356,7 @@ export class OpenFinanceSyncService {
     institutionId: string,
     account: PluggyAccount,
     firstSync: boolean,
-  ): Promise<void> {
+  ): Promise<string[]> {
     const mapped = mapAccount(account);
     const balanceFields = {
       providerBalance: mapped.providerBalance,
@@ -369,7 +386,7 @@ export class OpenFinanceSyncService {
     const billIds = mapped.type === 'credit_card' ? await this.syncBills(connection.userId, local.id, account.id) : undefined;
     const transactions = await this.deps.pluggy.listTransactions(account.id, this.transactionFilters(connection));
 
-    await this.upsertTransactions({ id: local.id, userId: connection.userId }, transactions, { firstSync, billIds });
+    return this.upsertTransactions({ id: local.id, userId: connection.userId }, transactions, { firstSync, billIds });
   }
 
   private transactionFilters(connection: OpenFinanceConnection): { dateFrom?: string } {
@@ -517,6 +534,7 @@ export class OpenFinanceSyncService {
         categoryId: tombstone.categoryId,
         subCategoryId: tombstone.subCategoryId,
         categoryLockedAt: tombstone.categoryLockedAt,
+        refundLockedAt: tombstone.refundLockedAt,
         // A linha voltou com outro id: a categoria escolhida pelo usuario e restaurada como dele.
         ...(tombstone.categoryLockedAt ? { categorySource: 'user' as const } : {}),
       }
@@ -579,21 +597,6 @@ export class OpenFinanceSyncService {
     }
   }
 
-  private async alertBudgets(userId: string, created: CreatedRow[]): Promise<void> {
-    const rows = created
-      .filter(({ mapped }) => !mapped.excludedFromTotals)
-      .map(({ mapped, categoryId }) => ({
-        categoryId,
-        transactionDate: mapped.transactionDate,
-        amount: mapped.amount,
-        type: mapped.type,
-      }));
-
-    if (rows.length > 0) {
-      await this.deps.budgetAlerts.checkBulk(userId, rows);
-    }
-  }
-
   private async refreshTransactions(
     itemId: string,
     data: EventPayload,
@@ -609,8 +612,8 @@ export class OpenFinanceSyncService {
       return;
     }
 
-    await this.upsertTransactions(local, await fetchTransactions(), { firstSync: false });
-    await this.detectTransfers(local.userId);
+    const createdIds = await this.upsertTransactions(local, await fetchTransactions(), { firstSync: false });
+    await this.linkAndAlert(local.userId, createdIds);
   }
 
   private async handleDeleted(itemId: string, transactionIds: string[]): Promise<void> {

@@ -41,6 +41,8 @@ export const normalizeName = (value: string): string =>
     .trim();
 
 const toCents = (value: unknown): number => Math.round(Number(value) * 100);
+/** Valor que conta: ja sem o que voltou por estorno ou devolucao. */
+const netCents = (row: { amount?: unknown; offsetAmount?: unknown }): number => toCents(row.amount ?? 0) - toCents(row.offsetAmount ?? 0);
 const fromCents = (cents: number): number => cents / 100;
 export const round1 = (value: number): number => Math.round(value * 10) / 10;
 export const dayOf = (date: Date | null | undefined): string | null => (date ? date.toISOString().slice(0, 10) : null);
@@ -94,6 +96,7 @@ interface AggregateRow {
   userId: string;
   type: 'income' | 'expense';
   amount: unknown;
+  offsetAmount: unknown;
   transactionDate: Date;
   merchantKey: string | null;
   description: string;
@@ -217,6 +220,7 @@ export class AiToolsService {
           userId: true,
           description: true,
           amount: true,
+          offsetAmount: true,
           type: true,
           transactionDate: true,
           installmentNumber: true,
@@ -227,7 +231,7 @@ export class AiToolsService {
         },
       }),
       // totals-filter: nao-se-aplica (o where vem de buildWhere, que ja aplica COUNTED_IN_TOTALS)
-      prisma.transaction.groupBy({ by: ['type'], where, _sum: { amount: true }, _count: { _all: true } }),
+      prisma.transaction.groupBy({ by: ['type'], where, _sum: { amount: true, offsetAmount: true }, _count: { _all: true } }),
     ]);
 
     let expenseCents = 0;
@@ -235,8 +239,8 @@ export class AiToolsService {
     let totalCount = 0;
     for (const group of grouped) {
       totalCount += group._count._all;
-      if (group.type === 'expense') expenseCents += toCents(group._sum.amount ?? 0);
-      else incomeCents += toCents(group._sum.amount ?? 0);
+      if (group.type === 'expense') expenseCents += netCents(group._sum);
+      else incomeCents += netCents(group._sum);
     }
 
     return {
@@ -251,6 +255,8 @@ export class AiToolsService {
         date: dayOf(row.transactionDate),
         description: aiText(row.description),
         amount: Number(row.amount),
+        // Quanto dela voltou por estorno ou devolucao: os totais ja descontam.
+        ...(Number(row.offsetAmount ?? 0) > 0 ? { refunded: Number(row.offsetAmount) } : {}),
         type: row.type,
         category: row.category?.name ?? null,
         subcategory: row.subCategory?.name ?? null,
@@ -287,6 +293,7 @@ export class AiToolsService {
         userId: true,
         type: true,
         amount: true,
+        offsetAmount: true,
         transactionDate: true,
         merchantKey: true,
         description: true,
@@ -305,7 +312,7 @@ export class AiToolsService {
     for (const row of rows) {
       const key = this.keyOf(row, groupBy, owner);
       const acc = groups.get(key) ?? emptyAccumulator();
-      const cents = toCents(row.amount);
+      const cents = netCents(row);
 
       if (row.type === 'income') acc.incomeCents += cents;
       else acc.expenseCents += cents;
@@ -609,10 +616,10 @@ export class AiToolsService {
               { transactionDate: { gte: monthPeriod.from, lte: monthPeriod.to } },
             ],
           },
-          _sum: { amount: true },
+          _sum: { amount: true, offsetAmount: true },
         })
       : [];
-    const purchasesByCard = new Map(purchases.map((row) => [row.accountId, Number(row._sum.amount ?? 0)]));
+    const purchasesByCard = new Map(purchases.map((row) => [row.accountId, fromCents(netCents(row._sum))]));
 
     return {
       ...this.envelope(scope, monthPeriod),

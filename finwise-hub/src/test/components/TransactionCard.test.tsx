@@ -35,7 +35,7 @@ const renderCard = (overrides: Partial<DisplayTransaction> = {}) =>
   render(
     <MemoryRouter>
       <ul>
-        <TransactionCard tx={{ ...tx, ...overrides }} onOpen={vi.fn()} onConfirm={vi.fn()} onDelete={vi.fn()} />
+        <TransactionCard tx={{ ...tx, ...overrides }} onOpen={vi.fn()} onConfirm={vi.fn()} onDelete={vi.fn()} onRefund={vi.fn()} />
       </ul>
     </MemoryRouter>,
   );

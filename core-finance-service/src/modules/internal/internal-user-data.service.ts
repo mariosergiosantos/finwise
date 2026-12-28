@@ -28,6 +28,7 @@ export class InternalUserDataService {
       financings,
       transferSuggestions,
       netWorthSnapshots,
+      transactionRefunds,
     ] = await Promise.all([
       prisma.account.findMany({ where: { userId } }),
       prisma.institution.findMany({ where: { userId } }),
@@ -47,6 +48,7 @@ export class InternalUserDataService {
       prisma.financing.findMany({ where: { userId } }),
       prisma.transferSuggestion.findMany({ where: { userId } }),
       prisma.netWorthSnapshot.findMany({ where: { userId }, orderBy: { month: 'asc' } }),
+      prisma.transactionRefund.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } }),
     ]);
 
     return {
@@ -67,6 +69,7 @@ export class InternalUserDataService {
       financings,
       transferSuggestions,
       netWorthSnapshots,
+      transactionRefunds,
     };
   }
 
@@ -96,6 +99,7 @@ export class InternalUserDataService {
       categories,
       incomePlans,
       netWorthSnapshots,
+      transactionRefunds,
     ] = await prisma.$transaction([
       // Sugestoes apontam para transacoes (expenseId/incomeId): saem antes delas.
       prisma.transferSuggestion.deleteMany({ where: { userId } }),
@@ -119,6 +123,7 @@ export class InternalUserDataService {
       prisma.userIncomePlan.deleteMany({ where: { userId } }),
       // O que era de item do usuario ja saiu em cascata; isto garante que nada sobre.
       prisma.netWorthSnapshot.deleteMany({ where: { userId } }),
+      prisma.transactionRefund.deleteMany({ where: { userId } }),
     ]);
 
     return {
@@ -141,6 +146,7 @@ export class InternalUserDataService {
       categories: categories.count,
       incomePlans: incomePlans.count,
       netWorthSnapshots: netWorthSnapshots.count,
+      transactionRefunds: transactionRefunds.count,
     };
   }
 }

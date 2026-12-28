@@ -165,7 +165,7 @@ describe('GoalService', () => {
       ]);
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
         { amount: '200' },
-        { amount: '150' },
+        { amount: '190', offsetAmount: '40' },
       ]);
 
       const [result] = await service.list('user-1', undefined, false);
@@ -179,7 +179,7 @@ describe('GoalService', () => {
           transactionDate: { gte: expect.any(Date), lte: expect.any(Date) },
           categoryId: 'cat-1',
         },
-        select: { amount: true },
+        select: { amount: true, offsetAmount: true },
       });
       expect(result.currentAmount).toBe(350);
     });
@@ -202,7 +202,7 @@ describe('GoalService', () => {
           transactionDate: { gte: expect.any(Date), lte: expect.any(Date) },
           accountId: 'acc-1',
         },
-        select: { amount: true },
+        select: { amount: true, offsetAmount: true },
       });
       expect(result.currentAmount).toBe(300);
     });

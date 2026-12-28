@@ -154,43 +154,57 @@ describe('BudgetAlertService.checkUpdate', () => {
   });
 });
 
-describe('BudgetAlertService.checkBulk', () => {
-  it('agrupa linhas da mesma categoria/mês e notifica só uma vez', async () => {
+describe('BudgetAlertService.checkInserted', () => {
+  const inserted = (amount: string, day: string, offsetAmount = '0') => ({
+    amount, offsetAmount, categoryId: 'cat-alim', transactionDate: new Date(`2026-05-${day}`),
+  });
+  /** Primeira leitura: as linhas do lote. Segunda: a categoria no mês, que já inclui o lote. */
+  const arrange = (batch: unknown[], month: unknown[]) => {
     (prisma.budget.findFirst as jest.Mock).mockResolvedValue(BUDGET);
-    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '400' }]);
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValueOnce(batch).mockResolvedValueOnce(month);
+  };
 
-    await service.checkBulk('user-1', [
-      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-05'), amount: 60, type: 'expense' },
-      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-20'), amount: 60, type: 'expense' },
-    ]);
+  it('agrupa por categoria/mês, notifica uma vez e não soma o lote em dobro', async () => {
+    const batch = [inserted('60', '05'), inserted('60', '20')];
+    arrange(batch, [{ amount: '400', offsetAmount: '0' }, ...batch]);
+
+    await service.checkInserted('user-1', ['t1', 't2']);
 
     expect(notifyUser).toHaveBeenCalledTimes(1);
-    expect(notifyUser).toHaveBeenCalledWith(
-      'user-1',
-      expect.objectContaining({
-        templateData: expect.objectContaining({ actualSpent: 520 }),
-      }),
-    );
+    expect(notifyUser).toHaveBeenCalledWith('user-1', expect.objectContaining({
+      templateData: expect.objectContaining({ actualSpent: 520 }),
+    }));
+    expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].where).toMatchObject({
+      userId: 'user-1', id: { in: ['t1', 't2'] }, type: 'expense', excludedFromTotals: false,
+    });
   });
 
-  it('não notifica quando o total do lote permanece dentro do limite', async () => {
-    (prisma.budget.findFirst as jest.Mock).mockResolvedValue(BUDGET);
-    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([{ amount: '100' }]);
+  it('dentro do limite não notifica, mesmo que o lote contado duas vezes passasse dele', async () => {
+    const batch = [inserted('260', '05')];
+    arrange(batch, batch);
 
-    await service.checkBulk('user-1', [
-      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-05'), amount: 60, type: 'expense' },
-    ]);
+    await service.checkInserted('user-1', ['t1']);
 
     expect(notifyUser).not.toHaveBeenCalled();
   });
 
-  it('ignora linhas de receita e sem categoria ao agrupar', async () => {
-    await service.checkBulk('user-1', [
-      { categoryId: 'cat-alim', transactionDate: new Date('2026-05-05'), amount: 60, type: 'income' },
-      { categoryId: null, transactionDate: new Date('2026-05-05'), amount: 60, type: 'expense' },
-    ]);
+  it('compra já estornada não estoura o orçamento', async () => {
+    const batch = [inserted('600', '05', '600')];
+    arrange(batch, [{ amount: '100', offsetAmount: '0' }, ...batch]);
 
-    expect(prisma.budget.findFirst).not.toHaveBeenCalled();
+    await service.checkInserted('user-1', ['t1']);
+
+    expect(notifyUser).not.toHaveBeenCalled();
+  });
+
+  it('sem linhas novas não consulta nada; sem orçamento não notifica', async () => {
+    await service.checkInserted('user-1', []);
+    expect(prisma.transaction.findMany).not.toHaveBeenCalled();
+
+    (prisma.budget.findFirst as jest.Mock).mockResolvedValue(null);
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([inserted('900', '05')]);
+    await service.checkInserted('user-1', ['t1']);
+    expect(notifyUser).not.toHaveBeenCalled();
   });
 });
 

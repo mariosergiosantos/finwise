@@ -2,6 +2,7 @@ import { differenceInDays } from 'date-fns';
 import { Logged } from '../../lib/logger.decorator';
 import type { ContextualLogger } from '../../lib/logger';
 import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
+import { netAmount } from '../../lib/net-amount';
 import { asScope, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
 import { prisma } from '../../lib/prisma';
 import { findEffectiveBudgets } from '../budgets/effective-budgets';
@@ -70,6 +71,7 @@ export class AnalyticsService {
         select: {
           id: true,
           amount: true,
+          offsetAmount: true,
           type: true,
           transactionDate: true,
           category: { select: { ruleType: true } },
@@ -85,7 +87,7 @@ export class AnalyticsService {
     const expenseByBucket: Record<BucketKey, number> = { essential: 0, lifestyle: 0, future: 0 };
 
     for (const transaction of transactions ?? []) {
-      const amount = Number(transaction.amount);
+      const amount = netAmount(transaction);
       if (transaction.type === 'income') {
         totalIncome += amount;
         continue;
@@ -114,6 +116,7 @@ export class AnalyticsService {
 
     // Parcela nao e assinatura: as parcelas de uma compra tem o mesmo valor todo mes e, sem os
     // digitos da descricao, viravam uma "assinatura". Fora tambem as parcelas futuras ja lancadas.
+    // totals-filter: nao-se-aplica (assinatura se reconhece pelo valor cobrado, sem abater estorno)
     const transactions = await prisma.transaction.findMany({
       where: {
         ...transactionScopeWhere(asScope(userIdOrScope)),
@@ -210,13 +213,13 @@ export class AnalyticsService {
         type: 'expense',
         transactionDate: { gte: startDate, lte: endDate },
       },
-      select: { amount: true, category: { select: { name: true } } },
+      select: { amount: true, offsetAmount: true, category: { select: { name: true } } },
     });
 
     const actualSpent: Record<string, number> = {};
     for (const expense of expenses ?? []) {
       const categoryName = expense.category?.name ?? 'Outros';
-      actualSpent[categoryName] = (actualSpent[categoryName] || 0) + Number(expense.amount);
+      actualSpent[categoryName] = (actualSpent[categoryName] || 0) + netAmount(expense);
     }
 
     return (budgets ?? []).map((budget) => {
@@ -246,13 +249,13 @@ export class AnalyticsService {
         type: 'expense',
         transactionDate: { gte: startDate, lte: endDate },
       },
-      select: { amount: true, category: { select: { name: true } } },
+      select: { amount: true, offsetAmount: true, category: { select: { name: true } } },
     });
 
     const spending: Record<string, number> = {};
     for (const expense of expenses ?? []) {
       const categoryName = expense.category?.name ?? 'Outros';
-      spending[categoryName] = (spending[categoryName] || 0) + Number(expense.amount);
+      spending[categoryName] = (spending[categoryName] || 0) + netAmount(expense);
     }
     return spending;
   }
@@ -279,15 +282,15 @@ export class AnalyticsService {
           ...COUNTED_IN_TOTALS,
           transactionDate: { gte: startDate, lte: endDate },
         },
-        select: { amount: true, type: true },
+        select: { amount: true, offsetAmount: true, type: true },
       });
 
       let income = 0;
       let expenses = 0;
 
       for (const transaction of transactions ?? []) {
-        if (transaction.type === 'income') income += Number(transaction.amount);
-        else expenses += Number(transaction.amount);
+        if (transaction.type === 'income') income += netAmount(transaction);
+        else expenses += netAmount(transaction);
       }
 
       results.push({
@@ -320,6 +323,7 @@ export class AnalyticsService {
         where: { ...scopeWhere, ...COUNTED_IN_TOTALS, transactionDate: { gte: startDate, lte: endDate } },
         select: {
           amount: true,
+          offsetAmount: true,
           type: true,
           category: { select: { id: true, name: true, ruleType: true, isSystem: true } },
           subCategory: { select: { id: true, name: true, ruleType: true } },
@@ -327,7 +331,7 @@ export class AnalyticsService {
       }),
       prisma.transaction.findMany({
         where: { ...scopeWhere, ...COUNTED_IN_TOTALS, type: 'expense', transactionDate: { gte: comparisonStart, lt: startDate } },
-        select: { amount: true, transactionDate: true, category: { select: { name: true } } },
+        select: { amount: true, offsetAmount: true, transactionDate: true, category: { select: { name: true } } },
       }),
       findEffectiveBudgets(scope, month, year),
       this.getSaaSHunter(scope),
@@ -346,7 +350,7 @@ export class AnalyticsService {
     const subcategoryMap: Record<string, { amount: number; category: string }> = {};
 
     for (const transaction of periodTransactions) {
-      const amount = Number(transaction.amount);
+      const amount = netAmount(transaction);
 
       if (transaction.type === 'income') {
         totalIncome += amount;
@@ -481,14 +485,14 @@ export class AnalyticsService {
   private compareWithPreviousMonths(
     totalSpent: number,
     currentByCategory: Record<string, number>,
-    previousExpenses: Array<{ amount: unknown; transactionDate: Date; category: { name: string } | null }>,
+    previousExpenses: Array<Parameters<typeof netAmount>[0] & { transactionDate: Date; category: { name: string } | null }>,
   ) {
     const months = new Set<string>();
     const previousByCategory: Record<string, number> = {};
     let previousTotal = 0;
 
     for (const expense of previousExpenses) {
-      const amount = Number(expense.amount);
+      const amount = netAmount(expense);
       const date = new Date(expense.transactionDate);
       months.add(`${date.getUTCFullYear()}-${date.getUTCMonth()}`);
       previousTotal += amount;

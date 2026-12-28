@@ -1,4 +1,4 @@
-import { Check, Pencil, Trash2 } from "lucide-react";
+import { Check, Pencil, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -19,6 +19,8 @@ interface TransactionRowActionsProps {
   onConfirm: (tx: DisplayTransaction) => void;
   onEdit: (tx: DisplayTransaction) => void;
   onDelete: (id: string) => void;
+  /** Abre o vínculo com o lançamento original (estorno de compra, devolução de Pix). */
+  onRefund: (tx: DisplayTransaction) => void;
   /**
    * Na tabela os botões só aparecem ao passar o mouse; no celular não existe hover, então a lista
    * em cartões os mantém sempre visíveis.
@@ -27,7 +29,7 @@ interface TransactionRowActionsProps {
 }
 
 /** Confirmar categoria, editar e excluir uma transação (tabela no desktop, cartão no celular). */
-export function TransactionRowActions({ tx, onConfirm, onEdit, onDelete, alwaysVisible = false }: TransactionRowActionsProps) {
+export function TransactionRowActions({ tx, onConfirm, onEdit, onDelete, onRefund, alwaysVisible = false }: TransactionRowActionsProps) {
   return (
     <div
       className={cn(
@@ -55,6 +57,18 @@ export function TransactionRowActions({ tx, onConfirm, onEdit, onDelete, alwaysV
           onClick={e => { e.stopPropagation(); onEdit(tx); }}
         >
           <Pencil className="h-4 w-4" />
+        </Button>
+      )}
+      {!tx.isTransfer && !tx.excludedFromTotals && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 text-muted-foreground hover:text-foreground"
+          aria-label="Estorno ou devolução"
+          title="Estorno ou devolução"
+          onClick={e => { e.stopPropagation(); onRefund(tx); }}
+        >
+          <Undo2 className="h-4 w-4" />
         </Button>
       )}
       {!tx.connected && (

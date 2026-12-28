@@ -1,4 +1,4 @@
-import type { ExclusionReason } from "@/hooks/useTransactions";
+import type { ExclusionReason, RefundLink } from "@/hooks/useTransactions";
 
 export interface DisplayTransaction {
   id: string;
@@ -32,6 +32,11 @@ export interface DisplayTransaction {
   installment: string | null;
   /** Sugestão da IA com baixa confiança, ainda não confirmada por você. */
   needsReview: boolean;
+  /** Quanto foi anulado por estorno ou devolução (já descontado dos totais). */
+  offsetAmount?: number;
+  refundRole?: 'refund' | 'original' | null;
+  refundOf?: RefundLink[];
+  refundedBy?: RefundLink[];
 }
 
 /**

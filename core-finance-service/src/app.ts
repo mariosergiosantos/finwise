@@ -36,6 +36,7 @@ import { invoiceRoutes } from './modules/invoices/invoice.routes';
 import { internalOpenFinanceRoutes, openFinanceRoutes } from './modules/open-finance/open-finance.routes';
 import { recurringRoutes } from './modules/recurring/recurring.routes';
 import { reconciliationRoutes } from './modules/reconciliation/reconciliation.routes';
+import { refundRoutes } from './modules/refunds/refund.routes';
 import { transactionRoutes } from './modules/transactions/transaction.routes';
 import { transferSuggestionRoutes } from './modules/transfer-detection/transfer-suggestions.routes';
 
@@ -178,6 +179,7 @@ app.register(investmentRoutes, { prefix: '/investments' });
 app.register(financingRoutes, { prefix: '/financings' });
 app.register(importedFileRoutes, { prefix: '/imported-files' });
 app.register(transactionRoutes, { prefix: '/transactions' });
+app.register(refundRoutes, { prefix: '/transactions' });
 app.register(transferSuggestionRoutes, { prefix: '/transactions/transfer-suggestions' });
 app.register(recurringRoutes, { prefix: '/transactions/recurring' });
 app.register(reconciliationRoutes, { prefix: '/transactions/reconciliation' });

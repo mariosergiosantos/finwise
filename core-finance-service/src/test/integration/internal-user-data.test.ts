@@ -58,7 +58,7 @@ async function seedUser(userId: string, tag: string, systemCategoryId: string) {
   await prisma.goalContribution.create({ data: { userId, goalId: goal.id, amount: 100 } });
   await prisma.categorizationRule.create({ data: { userId, merchantKey: `loja ${tag}`, type: 'expense', categoryId: systemCategoryId } });
   await prisma.userCategoryVisibility.create({ data: { userId, categoryId: systemCategoryId, hidden: true } });
-  await prisma.investment.create({
+  const investment = await prisma.investment.create({
     data: { userId, name: `CDB ${tag}`, amount: 1000, institution: `Banco ${tag}`, institutionId: institution.id, accountId: account.id },
   });
   await prisma.financing.create({
@@ -67,6 +67,7 @@ async function seedUser(userId: string, tag: string, systemCategoryId: string) {
       institutionId: institution.id,
     },
   });
+  await prisma.netWorthSnapshot.create({ data: { userId, month: new Date('2026-11-01'), amount: 1000, investmentId: investment.id } });
   await prisma.openFinanceWebhookEvent.create({ data: { eventId: `evt-${tag}`, event: 'item/updated', itemId: `item-${tag}`, payload: {} } });
 }
 
@@ -88,6 +89,7 @@ async function countsFor(userId: string) {
     connections: await prisma.openFinanceConnection.count({ where }),
     investments: await prisma.investment.count({ where }),
     financings: await prisma.financing.count({ where }),
+    netWorthSnapshots: await prisma.netWorthSnapshot.count({ where }),
   };
 }
 
@@ -116,6 +118,7 @@ describe('Jornada LGPD: exportar e eliminar os dados de um usuario', () => {
     expect(data.categorizationRules).toHaveLength(1);
     expect(data.investments.map((x: { name: string }) => x.name)).toEqual(['CDB a']);
     expect(data.financings.map((x: { name: string }) => x.name)).toEqual(['Carro a']);
+    expect(data.netWorthSnapshots).toHaveLength(1);
     expect(JSON.stringify(data)).not.toContain('Compra b');
   });
 

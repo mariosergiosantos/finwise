@@ -341,6 +341,7 @@ model Account {
   bills        CreditCardBill[]
   tombstones   OpenFinanceTombstone[]
   investments  Investment[]
+  netWorthSnapshots NetWorthSnapshot[]
 
   @@index([userId])
   @@index([userId, archivedAt])
@@ -651,6 +652,7 @@ model Investment {
   createdAt        DateTime         @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")
   movements        InvestmentMovement[]
+  netWorthSnapshots NetWorthSnapshot[]
 
   @@index([userId, startDate(sort: Desc)])
   @@index([userId, status])
@@ -722,6 +724,8 @@ model Financing {
   createdAt         DateTime        @default(now()) @map("created_at")
   updatedAt         DateTime        @updatedAt @map("updated_at")
 
+  netWorthSnapshots NetWorthSnapshot[]
+
   @@index([userId, startDate(sort: Desc)])
   @@index([userId, status])
   @@index([connectionId])
@@ -749,4 +753,31 @@ model TransferSuggestion {
   @@unique([expenseId, incomeId])
   @@index([userId, status])
   @@map("transfer_suggestions")
+}
+
+/// Valor de um item do patrimonio no fim do mes (o mes corrente e regravado de hora em hora). Uma linha
+/// por item, e nao por total, para a visao familiar respeitar o compartilhamento atual de cada item.
+/// Exatamente uma das tres chaves e preenchida (CHECK na migration).
+model NetWorthSnapshot {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid @map("user_id")
+  // Primeiro dia do mes.
+  month        DateTime @db.Date
+  // Conta de cartao com divida e negativa; financiamento e o saldo devedor, positivo.
+  amount       Decimal  @db.Decimal(14, 2)
+  accountId    String?  @db.Uuid @map("account_id")
+  investmentId String?  @db.Uuid @map("investment_id")
+  financingId  String?  @db.Uuid @map("financing_id")
+  capturedAt   DateTime @default(now()) @map("captured_at")
+
+  // Cascade: item excluido foi engano ou pedido de apagar os dados; o historico dele sai junto.
+  account    Account?    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  investment Investment? @relation(fields: [investmentId], references: [id], onDelete: Cascade)
+  financing  Financing?  @relation(fields: [financingId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, month])
+  @@unique([investmentId, month])
+  @@unique([financingId, month])
+  @@index([userId, month])
+  @@map("net_worth_snapshots")
 }

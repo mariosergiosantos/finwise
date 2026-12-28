@@ -66,6 +66,9 @@ core-finance-service; as de patrimônio (`src/modules/investments/` e `financing
 
 - Dinheiro em `Decimal(15,2)`.
 - Patrimônio líquido = soma dos investimentos ativos − soma do saldo devedor dos financiamentos ativos.
+  No Dashboard e no histórico mensal (`src/modules/net-worth/`) entram também o saldo das contas e a dívida dos cartões.
+- Histórico mensal: o mês corrente usa a mesma conta do Dashboard; mudou uma fórmula, mude a outra. O valor passado de
+  investimento e financiamento só existe se foi gravado em `net_worth_snapshots`; sem gravação é `null`, nunca estimado.
 - Status terminais (`redeemed`, `matured`, `paid_off`, `cancelled`) ficam fora do patrimônio ativo.
 - Investimento manual fica atrelado a uma conta `investment` do core (`Investment.accountId`, com FK).
   A conta guarda só o caixa; o investido vem das posições (`byAccount`), então não há dupla contagem.

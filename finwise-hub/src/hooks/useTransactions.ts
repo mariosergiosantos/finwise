@@ -63,7 +63,7 @@ export interface RefundLink {
   amount: number;
 }
 
-export type ExclusionReason = 'bill_payment' | 'own_transfer' | 'investment' | 'goal_contribution' | 'manual';
+export type ExclusionReason = 'bill_payment' | 'own_transfer' | 'investment' | 'goal_contribution' | 'manual' | 'balance_adjustment';
 
 export const EXCLUSION_REASON_LABEL: Record<ExclusionReason, string> = {
   bill_payment: 'Pagamento de fatura',
@@ -71,6 +71,7 @@ export const EXCLUSION_REASON_LABEL: Record<ExclusionReason, string> = {
   investment: 'Aplicação',
   goal_contribution: 'Aporte em meta',
   manual: 'Marcada por você',
+  balance_adjustment: 'Ajuste de saldo',
 };
 
 export type CategorySource = 'user' | 'rule' | 'provider' | 'ai';

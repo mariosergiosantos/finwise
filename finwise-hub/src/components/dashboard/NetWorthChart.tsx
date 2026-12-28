@@ -138,25 +138,28 @@ export function NetWorthChart() {
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
-            <table className="sr-only">
-              <caption>Patrimônio por mês</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Mês</th>
-                  {PARTS.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}
-                  <th scope="col">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.source.month}>
-                    <th scope="row">{row.label}</th>
-                    {PARTS.map(({ key }) => <td key={key}>{row[key] === null ? "Sem registro" : formatCurrency(row[key])}</td>)}
-                    <td>{row.total === null ? "Sem registro" : formatCurrency(row.total)}</td>
+            {/* O sr-only vai na div: numa tabela ele nao corta a largura, e a pagina transborda no celular. */}
+            <div className="sr-only">
+              <table>
+                <caption>Patrimônio por mês</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Mês</th>
+                    {PARTS.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}
+                    <th scope="col">Total</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.source.month}>
+                      <th scope="row">{row.label}</th>
+                      {PARTS.map(({ key }) => <td key={key}>{row[key] === null ? "Sem registro" : formatCurrency(row[key])}</td>)}
+                      <td>{row.total === null ? "Sem registro" : formatCurrency(row.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             {lastPartial && (
               <p className="mt-3 text-xs text-muted-foreground">
                 Até {monthLabel(lastPartial.month)} há meses sem total: o valor de investimentos ou dívidas não estava registrado.

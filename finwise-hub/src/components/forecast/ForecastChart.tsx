@@ -56,28 +56,31 @@ export function ForecastChart({ days }: { days: Day[] }) {
             <Tooltip content={<ForecastTooltip />} cursor={{ stroke: chartTheme.axis }} />
             <ReferenceLine y={0} stroke={chartTheme.axis} />
             {lines.map(({ key, label, color }) => (
-              <Line key={key} dataKey={key} name={label} stroke={color} strokeWidth={2} dot={false} activeDot={{ r: 4 }} type={key === "certain" ? "stepAfter" : "linear"} isAnimationActive={false} />
+              <Line key={key} dataKey={key} name={label} stroke={color} strokeWidth={2} dot={false} activeDot={{ r: 4 }} type="stepAfter" isAnimationActive={false} />
             ))}
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <table className="sr-only">
-        <caption>Saldo previsto por dia</caption>
-        <thead>
-          <tr>
-            <th scope="col">Dia</th>
-            {lines.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {days.map((day) => (
-            <tr key={day.date}>
-              <th scope="row">{formatDate(day.date)}</th>
-              {lines.map(({ key }) => <td key={key}>{formatCurrency(day[key] ?? 0)}</td>)}
+      {/* O sr-only vai na div: numa tabela ele nao corta a largura, e a pagina transborda no celular. */}
+      <div className="sr-only">
+        <table>
+          <caption>Saldo previsto por dia</caption>
+          <thead>
+            <tr>
+              <th scope="col">Dia</th>
+              {lines.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {days.map((day) => (
+              <tr key={day.date}>
+                <th scope="row">{formatDate(day.date)}</th>
+                {lines.map(({ key }) => <td key={key}>{formatCurrency(day[key] ?? 0)}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }

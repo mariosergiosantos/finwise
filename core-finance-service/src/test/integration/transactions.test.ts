@@ -296,7 +296,7 @@ describe('Jornada: listar, filtrar e resumir transacoes', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ totalExpenses: 100, totalIncome: 5000, balance: 4900 });
-    expect(res.json().categoryBreakdown[0]).toMatchObject({ name: 'Alimentacao', total: 100 });
+    expect(res.json().categoryBreakdown[0]).toMatchObject({ name: 'Alimentacao', income: 5000, expense: 100, total: 5100 });
   });
 
   it('stats retorna receitas/despesas/burn rate', async () => {

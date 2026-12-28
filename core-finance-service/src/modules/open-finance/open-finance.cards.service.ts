@@ -1,27 +1,13 @@
 import { addMonths, format } from 'date-fns';
 import { prisma } from '../../lib/prisma';
 import { openBillMonth } from '../accounts/credit-card-overview';
+import { projectInstallments } from '../accounts/installment-projection';
 
 const BILLS_LIMIT = 12;
 const INSTALLMENT_LOOKBACK_MONTHS = 24;
 
-type InstallmentRow = {
-  description: string;
-  amount: unknown;
-  installmentNumber: number | null;
-  installmentsTotal: number | null;
-  billingDate: Date;
-  accountId: string | null;
-};
-
 function monthKey(date: Date): string {
   return date.toISOString().slice(0, 7);
-}
-
-/** O banco costuma embutir "03/10" na descricao; sem id de compra, isso separaria as parcelas. */
-function purchaseKey(row: InstallmentRow): string {
-  const description = row.description.replace(/\s*\d{1,2}\/\d{1,2}\s*$/, '').trim().toLowerCase();
-  return [row.accountId, description, row.installmentsTotal, Number(row.amount).toFixed(2)].join('|');
 }
 
 function addToMonth(months: Map<string, number>, month: string, amount: number): void {
@@ -76,19 +62,12 @@ export class OpenFinanceCardsService {
       },
     });
 
-    const purchases = new Map<string, InstallmentRow[]>();
-    for (const row of rows) {
-      const key = purchaseKey(row);
-      purchases.set(key, [...(purchases.get(key) ?? []), row]);
-    }
-
     const currentMonth = format(now, 'yyyy-MM');
     const cutoffs = await this.openBillCutoffs(userId, now, currentMonth);
 
     const months = new Map<string, number>();
-    for (const installments of purchases.values()) {
-      const cutoff = cutoffs.get(installments[0].accountId ?? '') ?? currentMonth;
-      this.collectFutureInstallments(installments, months, cutoff);
+    for (const { accountId, month, amount } of projectInstallments(rows.map((row) => ({ ...row, month: monthKey(row.billingDate) })))) {
+      if (month > (cutoffs.get(accountId ?? '') ?? currentMonth)) addToMonth(months, month, amount);
     }
 
     const sorted = [...months.entries()]
@@ -112,26 +91,5 @@ export class OpenFinanceCardsService {
       cutoffs.set(row.accountId, openMonth > currentMonth ? openMonth : currentMonth);
     }
     return cutoffs;
-  }
-
-  /** So entram meses depois de `cutoff`; sem o numero da parcela nao ha como saber quantas faltam. */
-  private collectFutureInstallments(installments: InstallmentRow[], months: Map<string, number>, cutoff: string): void {
-    const latest = installments.reduce((a, b) => ((b.installmentNumber ?? 0) > (a.installmentNumber ?? 0) ? b : a));
-    const amount = Number(latest.amount);
-
-    for (const row of installments) {
-      const month = monthKey(row.billingDate);
-      if (month > cutoff) addToMonth(months, month, amount);
-    }
-
-    if (latest.installmentNumber === null) return;
-
-    const remaining = (latest.installmentsTotal ?? 0) - latest.installmentNumber;
-    for (let offset = 1; offset <= remaining; offset += 1) {
-      const projected = monthKey(
-        new Date(Date.UTC(latest.billingDate.getUTCFullYear(), latest.billingDate.getUTCMonth() + offset, 1)),
-      );
-      if (projected > cutoff) addToMonth(months, projected, amount);
-    }
   }
 }

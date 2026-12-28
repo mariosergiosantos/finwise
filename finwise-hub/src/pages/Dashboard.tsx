@@ -19,6 +19,7 @@ import { useAIInsights, useGenerateAIInsights } from "@/hooks/useAnalytics";
 import { useInvestmentsSummary } from "@/hooks/useInvestments";
 import { useFinancingsSummary } from "@/hooks/useFinancings";
 import { useAccountsSummary } from "@/hooks/useAccounts";
+import { ForecastCard } from "@/components/dashboard/ForecastCard";
 import { NetWorthChart } from "@/components/dashboard/NetWorthChart";
 import { CommitmentsCard } from "@/components/open-finance/CommitmentsCard";
 import { TrialOrPlansLink } from "@/components/StartTrialButton";
@@ -512,6 +513,7 @@ export default function Dashboard() {
           </div>
 
           <div className="space-y-6">
+            <ForecastCard />
             <CommitmentsCard />
 
             {insightsLocked ? (

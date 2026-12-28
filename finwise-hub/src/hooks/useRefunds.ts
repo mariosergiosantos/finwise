@@ -32,8 +32,10 @@ export function useRefundCandidates(transactionId: string | null, search: string
   });
 }
 
-// O abatimento muda gasto, receita e orçamento do mês do original. O saldo das contas não muda.
+// O abatimento muda gasto, receita e orçamento do mês do original. O saldo das contas não muda, mas a previsão de
+// caixa (na família "accounts-summary") usa o gasto médio líquido.
 const AFFECTED_FAMILIES = [
+  "accounts-summary",
   "transactions",
   "transactions-summary",
   "transfer-suggestions",

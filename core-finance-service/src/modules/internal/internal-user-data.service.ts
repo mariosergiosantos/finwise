@@ -29,6 +29,7 @@ export class InternalUserDataService {
       transferSuggestions,
       netWorthSnapshots,
       transactionRefunds,
+      forecastIgnoredItems,
     ] = await Promise.all([
       prisma.account.findMany({ where: { userId } }),
       prisma.institution.findMany({ where: { userId } }),
@@ -49,6 +50,7 @@ export class InternalUserDataService {
       prisma.transferSuggestion.findMany({ where: { userId } }),
       prisma.netWorthSnapshot.findMany({ where: { userId }, orderBy: { month: 'asc' } }),
       prisma.transactionRefund.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } }),
+      prisma.forecastIgnoredItem.findMany({ where: { userId } }),
     ]);
 
     return {
@@ -70,6 +72,7 @@ export class InternalUserDataService {
       transferSuggestions,
       netWorthSnapshots,
       transactionRefunds,
+      forecastIgnoredItems,
     };
   }
 
@@ -100,6 +103,7 @@ export class InternalUserDataService {
       incomePlans,
       netWorthSnapshots,
       transactionRefunds,
+      forecastIgnoredItems,
     ] = await prisma.$transaction([
       // Sugestoes apontam para transacoes (expenseId/incomeId): saem antes delas.
       prisma.transferSuggestion.deleteMany({ where: { userId } }),
@@ -124,6 +128,7 @@ export class InternalUserDataService {
       // O que era de item do usuario ja saiu em cascata; isto garante que nada sobre.
       prisma.netWorthSnapshot.deleteMany({ where: { userId } }),
       prisma.transactionRefund.deleteMany({ where: { userId } }),
+      prisma.forecastIgnoredItem.deleteMany({ where: { userId } }),
     ]);
 
     return {
@@ -147,6 +152,7 @@ export class InternalUserDataService {
       incomePlans: incomePlans.count,
       netWorthSnapshots: netWorthSnapshots.count,
       transactionRefunds: transactionRefunds.count,
+      forecastIgnoredItems: forecastIgnoredItems.count,
     };
   }
 }

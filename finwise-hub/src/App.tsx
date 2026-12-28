@@ -23,6 +23,7 @@ import {
   FeaturePage,
   FeaturesIndex,
   Financings,
+  Forecast,
   ForgotPassword,
   Goals,
   ImportInbox,
@@ -108,6 +109,14 @@ const App = () => (
               element={
                 <ProtectedRoute>
                   <Analysis />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/forecast"
+              element={
+                <ProtectedRoute>
+                  <Forecast />
                 </ProtectedRoute>
               }
             />

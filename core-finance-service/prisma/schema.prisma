@@ -437,6 +437,17 @@ model Transaction {
   @@map("transactions")
 }
 
+// Item que a pessoa tirou da previsao de caixa (`itemKey` = `key` devolvida pela previsao, que e calculada na hora).
+model ForecastIgnoredItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid @map("user_id")
+  itemKey   String   @db.VarChar(300) @map("item_key")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, itemKey])
+  @@map("forecast_ignored_items")
+}
+
 // Estorno de compra ou devolucao de Pix ligado ao lancamento que ele desfaz (sentidos opostos). Um estorno pode
 // cobrir varias parcelas e um original pode ter varias devolucoes. Triggers da migration 20261229120000 mantem
 // Transaction.offsetAmount e apagam o vinculo quando um dos lados deixa de valer. Cascade: sem um lado nao ha vinculo.

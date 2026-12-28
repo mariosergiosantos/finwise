@@ -33,6 +33,9 @@ vi.mock("recharts", () => ({
 vi.mock("@/components/open-finance/CommitmentsCard", () => ({
   CommitmentsCard: () => <div data-testid="commitments" />,
 }));
+vi.mock("@/components/dashboard/ForecastCard", () => ({
+  ForecastCard: () => <div data-testid="forecast-card" />,
+}));
 vi.mock("@/components/dashboard/NetWorthChart", () => ({
   NetWorthChart: () => <div data-testid="net-worth-chart" />,
 }));

@@ -33,7 +33,8 @@ Cada arquivo de hook pertence a um domínio e só chama os endpoints dele.
 | Investimentos | `useInvestments.ts` | `/investments/*` |
 | Financiamentos | `useFinancings.ts` | `/financings/*` |
 | Dashboard | `useDashboard.ts` | `/dashboard/*` |
-| Analytics | `useAnalytics.ts` | `/analytics/*` |
+| Analytics | `useAnalytics.ts` | `/analytics/*` (exceto a previsão) |
+| Previsão de caixa | `useCashForecast.ts` | `/analytics/cash-forecast*` |
 | Privacidade | `usePrivacy.ts`, `useConsent.ts` | `/auth/export`, `/auth/account`, `/auth/consent*` |
 | Perfil | `useProfile.ts` | `/auth/me`, `/auth/password`, `/auth/avatar` |
 | Recuperação de senha | `usePasswordRecovery.ts` | `/auth/forgot-password`, `/auth/reset-password` |

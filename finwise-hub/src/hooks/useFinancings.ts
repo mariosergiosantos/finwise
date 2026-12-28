@@ -53,6 +53,8 @@ export function useCreateFinancing() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["financings"] });
       queryClient.invalidateQueries({ queryKey: ["financings-summary"] });
+      // Patrimônio e previsão de caixa.
+      queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
     },
   });
 }
@@ -67,6 +69,8 @@ export function useUpdateFinancing() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["financings"] });
       queryClient.invalidateQueries({ queryKey: ["financings-summary"] });
+      // Patrimônio e previsão de caixa.
+      queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
     },
   });
 }
@@ -81,6 +85,8 @@ export function useDeleteFinancing() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["financings"] });
       queryClient.invalidateQueries({ queryKey: ["financings-summary"] });
+      // Patrimônio e previsão de caixa.
+      queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
     },
   });
 }
@@ -96,6 +102,8 @@ export function useUpdateFinancingBalance() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["financings"] });
       queryClient.invalidateQueries({ queryKey: ["financings-summary"] });
+      // Patrimônio e previsão de caixa.
+      queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
     },
   });
 }

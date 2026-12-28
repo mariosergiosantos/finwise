@@ -7,6 +7,7 @@ export const Dashboard = lazyWithPreload(() => import("./pages/Dashboard"));
 export const Transactions = lazyWithPreload(() => import("./pages/Transactions"));
 export const ImportInbox = lazyWithPreload(() => import("./pages/ImportInbox"));
 export const Analysis = lazyWithPreload(() => import("./pages/Analysis"));
+export const Forecast = lazyWithPreload(() => import("./pages/Forecast"));
 export const Chat = lazyWithPreload(() => import("./pages/Chat"));
 export const Budgets = lazyWithPreload(() => import("./pages/Budgets"));
 export const Accounts = lazyWithPreload(() => import("./pages/Accounts"));

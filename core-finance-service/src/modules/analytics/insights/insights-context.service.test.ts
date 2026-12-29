@@ -58,7 +58,8 @@ const makeDeps = (day: Date) => ({
     }),
     searchTransactions: jest.fn().mockResolvedValue({
       transactions: [
-        { date: '2026-11-03', description: 'Notebook', amount: 2500, type: 'expense' },
+        { date: '2026-11-02', description: 'Geladeira estornada', amount: 9000, refunded: 9000, type: 'expense' },
+        { date: '2026-11-03', description: 'Notebook', amount: 3000, refunded: 500, type: 'expense' },
         { date: '2026-11-04', description: 'PADARIA DO ZE', amount: 12.5, type: 'expense' },
       ],
     }),
@@ -146,7 +147,7 @@ describe('InsightsContextService', () => {
         period: 'custom', from: '2026-11-01', to: '2026-11-30', groupBy: 'merchant', topN: 8, compareWithPreviousPeriod: true, type: 'expense',
       }));
       expect(deps.aiTools.searchTransactions).toHaveBeenCalledWith(scope, expect.objectContaining({
-        period: 'custom', from: '2026-11-01', to: '2026-11-30', type: 'expense', sortBy: 'amount_desc', limit: 5,
+        period: 'custom', from: '2026-11-01', to: '2026-11-30', type: 'expense', sortBy: 'amount_desc', limit: 10,
       }));
       expect(deps.aiTools.goals).toHaveBeenCalledWith(scope, expect.objectContaining({ status: 'active' }));
       expect(deps.portfolio.financings).toHaveBeenCalledWith(scope, expect.objectContaining({ status: 'active' }));

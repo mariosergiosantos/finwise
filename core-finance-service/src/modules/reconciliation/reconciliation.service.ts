@@ -164,6 +164,7 @@ export class ReconciliationService {
     const creditsCents = sumOf('income');
     const netCents = purchasesCents - creditsCents;
 
+    // totals-filter: nao-se-aplica (confere com o papel do banco, que traz a compra e o estorno no valor cheio)
     const stored = await db.transaction.findMany({
       where: { userId, accountId, ...COUNTED_IN_TOTALS, AND: [invoiceMonthWhere(range!)] },
       select: {

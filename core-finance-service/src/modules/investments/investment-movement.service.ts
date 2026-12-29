@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { todayInBrazil } from '../../lib/recurrence';
 import { transferLeg } from '../transactions/transfer-legs';
+import { INVESTMENT_CATEGORY } from './investment-categories';
 
 export type MovementKind = 'contribution' | 'withdrawal' | 'yield' | 'loss';
 
@@ -97,19 +98,9 @@ const LEG_DESCRIPTION: Record<'contribution' | 'withdrawal', (name: string) => s
   withdrawal: (name) => `Resgate de ${name}`,
 };
 
-/**
- * Aportes, resgates, rendimentos e perdas de uma posicao. Cada movimento muda `amount` (aplicado) e
- * `currentValue` da posicao no mesmo `$transaction`; aporte e resgate com conta informada tambem
- * criam uma ponta fora dos totais (a outra metade e a propria posicao).
- */
-const LEG_CATEGORY = {
-  contribution: { name: 'Investimentos', parent: 'Financeiro' },
-  withdrawal: { name: 'Resgate de investimento', parent: 'Receitas' },
-};
-
 /** Categoria de sistema da ponta; sem ela a ponta conta do mesmo jeito, so que sem categoria. */
 async function legCategory(tx: Prisma.TransactionClient, kind: 'contribution' | 'withdrawal') {
-  const { name, parent } = LEG_CATEGORY[kind];
+  const { name, parent } = INVESTMENT_CATEGORY[kind];
   const category = await tx.category.findFirst({
     where: { isSystem: true, name, parent: { name: parent } },
     select: { id: true, parentId: true },
@@ -117,6 +108,11 @@ async function legCategory(tx: Prisma.TransactionClient, kind: 'contribution' | 
   return { categoryId: category?.parentId ?? null, subCategoryId: category?.id ?? null };
 }
 
+/**
+ * Aportes, resgates, rendimentos e perdas de uma posicao. Cada movimento muda `amount` (aplicado) e
+ * `currentValue` da posicao no mesmo `$transaction`; aporte e resgate com conta informada tambem
+ * criam uma ponta (a outra metade e a propria posicao): conta nos totais, menos no caixa da corretora.
+ */
 export class InvestmentMovementService {
   async listMovements(userId: string, investmentId: string): Promise<{ data: MappedInvestmentMovement[] } | { notFound: true }> {
     const investment = await prisma.investment.findFirst({ where: { id: investmentId, userId }, select: { id: true } });

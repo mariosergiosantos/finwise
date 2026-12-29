@@ -33,6 +33,12 @@ vi.mock("recharts", () => ({
 vi.mock("@/components/open-finance/CommitmentsCard", () => ({
   CommitmentsCard: () => <div data-testid="commitments" />,
 }));
+vi.mock("@/components/dashboard/ForecastCard", () => ({
+  ForecastCard: () => <div data-testid="forecast-card" />,
+}));
+vi.mock("@/components/dashboard/NetWorthChart", () => ({
+  NetWorthChart: () => <div data-testid="net-worth-chart" />,
+}));
 vi.mock("@/hooks/useAuth");
 vi.mock("@/hooks/use-toast");
 const toast = vi.fn();
@@ -132,6 +138,11 @@ describe("Dashboard page — smoke tests", () => {
     vi.mocked(useAuth).mockReturnValue({ user: null, loading: false, signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn() });
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     expect(document.body.innerHTML).not.toBe("");
+  });
+
+  it("mostra a evolução do patrimônio abaixo do resumo", () => {
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(screen.getByTestId("net-worth-chart")).toBeInTheDocument();
   });
 
   it("mostra um único convite de upgrade no lugar do patrimônio quando o plano não inclui (402)", () => {

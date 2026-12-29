@@ -13,6 +13,7 @@ import {
   useAnalyticsOverview,
   useIncomePlan,
   useUpdateIncomePlan,
+  useNetWorthHistory,
 } from "@/hooks/useAnalytics";
 import { createWrapper } from "@/test/test-utils";
 
@@ -241,5 +242,35 @@ describe("useAIInsights — erro não vira lista vazia", () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.data).toBeUndefined();
+  });
+});
+
+describe("useNetWorthHistory", () => {
+  it("busca o histórico na família do resumo de contas, que as mudanças de saldo já invalidam", async () => {
+    const history = { months: [] };
+    vi.mocked(api.get).mockResolvedValue(history);
+    const queryClient = new QueryClient();
+    const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+
+    const { result } = renderHook(() => useNetWorthHistory(), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(result.current.data).toEqual(history);
+    expect(api.get).toHaveBeenCalledWith("/analytics/net-worth/history");
+    await queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("não consulta sem usuário", () => {
+    vi.mocked(useAuth).mockReturnValue({ user: null, loading: false, signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn() });
+    renderHook(() => useNetWorthHistory(), { wrapper: createWrapper() });
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it("402 não é repetido", async () => {
+    vi.mocked(api.get).mockRejectedValue(new ApiError("plano", 402, {}));
+    const { result } = renderHook(() => useNetWorthHistory(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(api.get).toHaveBeenCalledTimes(1);
   });
 });

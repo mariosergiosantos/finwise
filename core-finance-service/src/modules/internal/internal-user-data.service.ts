@@ -27,6 +27,9 @@ export class InternalUserDataService {
       investments,
       financings,
       transferSuggestions,
+      netWorthSnapshots,
+      transactionRefunds,
+      forecastIgnoredItems,
     ] = await Promise.all([
       prisma.account.findMany({ where: { userId } }),
       prisma.institution.findMany({ where: { userId } }),
@@ -45,6 +48,9 @@ export class InternalUserDataService {
       prisma.investment.findMany({ where: { userId }, include: { movements: true } }),
       prisma.financing.findMany({ where: { userId } }),
       prisma.transferSuggestion.findMany({ where: { userId } }),
+      prisma.netWorthSnapshot.findMany({ where: { userId }, orderBy: { month: 'asc' } }),
+      prisma.transactionRefund.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } }),
+      prisma.forecastIgnoredItem.findMany({ where: { userId } }),
     ]);
 
     return {
@@ -64,6 +70,9 @@ export class InternalUserDataService {
       investments,
       financings,
       transferSuggestions,
+      netWorthSnapshots,
+      transactionRefunds,
+      forecastIgnoredItems,
     };
   }
 
@@ -92,6 +101,9 @@ export class InternalUserDataService {
       institutions,
       categories,
       incomePlans,
+      netWorthSnapshots,
+      transactionRefunds,
+      forecastIgnoredItems,
     ] = await prisma.$transaction([
       // Sugestoes apontam para transacoes (expenseId/incomeId): saem antes delas.
       prisma.transferSuggestion.deleteMany({ where: { userId } }),
@@ -113,6 +125,10 @@ export class InternalUserDataService {
       prisma.institution.deleteMany({ where: { userId } }),
       prisma.category.deleteMany({ where: { userId } }),
       prisma.userIncomePlan.deleteMany({ where: { userId } }),
+      // O que era de item do usuario ja saiu em cascata; isto garante que nada sobre.
+      prisma.netWorthSnapshot.deleteMany({ where: { userId } }),
+      prisma.transactionRefund.deleteMany({ where: { userId } }),
+      prisma.forecastIgnoredItem.deleteMany({ where: { userId } }),
     ]);
 
     return {
@@ -134,6 +150,9 @@ export class InternalUserDataService {
       institutions: institutions.count,
       categories: categories.count,
       incomePlans: incomePlans.count,
+      netWorthSnapshots: netWorthSnapshots.count,
+      transactionRefunds: transactionRefunds.count,
+      forecastIgnoredItems: forecastIgnoredItems.count,
     };
   }
 }

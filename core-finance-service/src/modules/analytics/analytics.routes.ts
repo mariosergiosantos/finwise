@@ -6,6 +6,10 @@ import { checkFeature } from '../../middlewares/check-feature';
 import { verifyJWT } from '../../middlewares/verify-jwt';
 import { AnalyticsController } from './analytics.controller';
 import { analyticsQuerySchema, summaryQuerySchema } from './analytics.schema';
+import { CashForecastController } from '../cash-forecast/cash-forecast.controller';
+import { cashForecastQuerySchema, forecastItemKeySchema } from '../cash-forecast/cash-forecast.schema';
+import { NetWorthController } from '../net-worth/net-worth.controller';
+import { netWorthHistoryQuerySchema } from '../net-worth/net-worth.schema';
 import { updateIncomePlanSchema } from '../income-plan/income-plan.schema';
 
 export async function analyticsRoutes(app: FastifyInstance) {
@@ -38,10 +42,54 @@ export async function analyticsRoutes(app: FastifyInstance) {
     },
   }, AnalyticsController.getSummary);
 
+  // Investimentos e financiamentos sao do plano pago, e o historico soma os dois.
+  typedApp.register(async (wealthApp) => {
+    const typedWealthApp = wealthApp.withTypeProvider<ZodTypeProvider>();
+    typedWealthApp.addHook('preHandler', checkFeature(FEATURE_KEYS.WEALTH_MANAGEMENT));
+
+    typedWealthApp.get('/net-worth/history', {
+      schema: {
+        tags: ['Analytics'],
+        summary: 'Evolucao do patrimonio',
+        description: 'Um ponto por mes ate o atual. `total` nulo = nao ha registro de investimentos ou financiamentos naquele mes.',
+        security: [{ bearerAuth: [] }],
+        querystring: netWorthHistoryQuerySchema,
+      },
+    }, NetWorthController.getHistory);
+  });
+
   // Tela de Analise: essas sim sao a feature paga (Analises Avancadas).
   typedApp.register(async (advancedApp) => {
     const typedAdvancedApp = advancedApp.withTypeProvider<ZodTypeProvider>();
     typedAdvancedApp.addHook('preHandler', checkFeature(FEATURE_KEYS.ADVANCED_ANALYTICS));
+
+    typedAdvancedApp.get('/cash-forecast', {
+      schema: {
+        tags: ['Analytics'],
+        summary: 'Previsao de caixa',
+        description: 'Saldo dia a dia: so com os compromissos conhecidos (`certain`) e tambem com o gasto medio (`realistic`).',
+        security: [{ bearerAuth: [] }],
+        querystring: cashForecastQuerySchema,
+      },
+    }, CashForecastController.get);
+
+    typedAdvancedApp.post('/cash-forecast/ignored', {
+      schema: {
+        tags: ['Analytics'],
+        summary: 'Tira um item da previsao',
+        security: [{ bearerAuth: [] }],
+        body: forecastItemKeySchema,
+      },
+    }, CashForecastController.ignore);
+
+    typedAdvancedApp.delete('/cash-forecast/ignored', {
+      schema: {
+        tags: ['Analytics'],
+        summary: 'Volta a contar um item ignorado',
+        security: [{ bearerAuth: [] }],
+        querystring: forecastItemKeySchema,
+      },
+    }, CashForecastController.restore);
 
     typedAdvancedApp.get('/financial-rule', {
       schema: {

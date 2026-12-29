@@ -68,6 +68,8 @@ core-finance-service; as de patrimônio (`src/modules/investments/` e `financing
 - Lista, resumo e exportacao de transacoes tem `view`: `reference` (padrao, competencia), `purchase` (data da compra) e
   `invoice` (fatura vinculada; o hub nao oferece mais, a padrao ja e por vencimento). Total e aviso do banco valem tambem na visao padrao com um cartao e um mes, sem outros filtros, e o banco fecha com o liquido ou so com as compras. Na visao "por fatura" (`view=invoice`) o mes e o da fatura que o banco vinculou (`bill.dueDate`; sem fatura, `billingDate`). O resumo devolve `invoiceTotal` (despesas menos creditos) e, com cartao e mes escolhidos, `invoiceBankTotal`/`invoiceDifference` (o banco nem sempre manda todas as linhas, como parcelas de compras antigas; a tela mostra um aviso temporario). Pagamento da fatura (inclusive "Pagamento via conta"/"PAGAMENTO COM SALDO") fica fora dos totais (`isExcludedFromTotals`).
 - Transferencia entre contas: duas transacoes com o mesmo `transferGroupId`, fora dos totais (`COUNTED_IN_TOTALS`); excluir uma exclui a outra.
+- Estorno e devolucao de Pix: abatem o lancamento original, no mes e na categoria dele. Toda soma de receita ou despesa usa `netAmount` (le `offsetAmount` junto de `amount`; a guarda `totals-filter-guard.test.ts` cobra). `offset_amount` e escrito so por trigger, a partir de `transaction_refunds`. Ponta de aporte ou resgate de posicao conta nos totais, mas nao aceita vinculo. Saldo, fatura e conciliacao ficam no valor cheio. Ver `src/modules/refunds/`.
+- Previsao de caixa: cada compromisso entra uma vez (fixo vence detectado, que vence financiamento) e o que esta na lista sai do gasto medio. Fatura usa o valor cheio e o `billingMonth`; a media usa o liquido e deixa de fora aplicacao e resgate de investimento. Ver `src/modules/cash-forecast/`.
 - Deteccao de transferencias apos importacao (`POST /transactions/bulk`): roda depois de gravar, fora do `$transaction`, so para pares com uma ponta nas linhas recem-gravadas (`DetectOptions.transactionIds`); a janela vai ate a data mais antiga do lote (minimo 40, teto 400 dias). Sync e webhook do Open Finance seguem com os ultimos 40 dias sem filtro de ids.
 - Lancamentos fixos/parcelados: gerados por `RecurringService` (nunca no futuro); cada ocorrencia reivindica a regra por indice esperado. Ao criar a regra, as ocorrencias que saem na hora contam na cota mensal do plano (`occurrenceMonthsOnCreate` + `countTransactionsInMonth`, 402 se algum mes estourar, nada e gravado); as geradas depois pelo job nao sao barradas (compromissos ja assumidos).
 - Analytics escopado por userId e periodo (month/year ou startDate/endDate).
@@ -106,6 +108,9 @@ core-finance-service; as de patrimônio (`src/modules/investments/` e `financing
 
 - Dinheiro em `Decimal(15,2)`.
 - Patrimônio líquido = soma dos investimentos ativos − soma do saldo devedor dos financiamentos ativos.
+  No Dashboard e no histórico mensal (`src/modules/net-worth/`) entram também o saldo das contas e a dívida dos cartões.
+- Histórico mensal: o mês corrente usa a mesma conta do Dashboard; mudou uma fórmula, mude a outra. O valor passado de
+  investimento e financiamento só existe se foi gravado em `net_worth_snapshots`; sem gravação é `null`, nunca estimado.
 - Status terminais (`redeemed`, `matured`, `paid_off`, `cancelled`) ficam fora do patrimônio ativo.
 - Investimento manual fica atrelado a uma conta `investment` do core (`Investment.accountId`, com FK).
   A conta guarda só o caixa; o investido vem das posições (`byAccount`), então não há dupla contagem.

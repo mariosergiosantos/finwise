@@ -52,9 +52,26 @@ export interface Transaction {
   categorySource?: CategorySource | null;
   /** Confiança (0–1) da sugestão da IA; ausente quando não foi a IA. */
   categoryConfidence?: number | null;
+  /** Quanto foi anulado por estorno ou devolução; nos totais conta `amount - offsetAmount`. */
+  offsetAmount?: number;
+  /** De que lado do estorno está; vem também em item de outra pessoa da família. */
+  refundRole?: 'refund' | 'original' | null;
+  /** Lançamentos que este estorno desfaz. Vazio em item de outra pessoa da família. */
+  refundOf?: RefundLink[];
+  /** Estornos ou devoluções que desfizeram este lançamento. */
+  refundedBy?: RefundLink[];
 }
 
-export type ExclusionReason = 'bill_payment' | 'own_transfer' | 'investment' | 'goal_contribution' | 'manual';
+export interface RefundLink {
+  /** O lançamento do outro lado. */
+  id: string;
+  description: string;
+  date: string;
+  /** Quanto dele foi abatido por este vínculo. */
+  amount: number;
+}
+
+export type ExclusionReason = 'bill_payment' | 'own_transfer' | 'investment' | 'goal_contribution' | 'manual' | 'balance_adjustment';
 
 export const EXCLUSION_REASON_LABEL: Record<ExclusionReason, string> = {
   bill_payment: 'Pagamento de fatura',
@@ -62,6 +79,7 @@ export const EXCLUSION_REASON_LABEL: Record<ExclusionReason, string> = {
   investment: 'Aplicação',
   goal_contribution: 'Aporte em meta',
   manual: 'Marcada por você',
+  balance_adjustment: 'Ajuste de saldo',
 };
 
 export type CategorySource = 'user' | 'rule' | 'provider' | 'ai';

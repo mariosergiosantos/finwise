@@ -7,6 +7,7 @@ import { assertCategoryOwnedBy } from '../../lib/category-ownership';
 import { asScope, ownedScopeWhere, type DataScope } from '../../lib/data-scope';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { countActiveGoals } from '../../lib/plan-usage';
+import { netAmount } from '../../lib/net-amount';
 import { prisma } from '../../lib/prisma';
 import { todayInBrazil } from '../../lib/recurrence';
 import { transferLeg } from '../transactions/transfer-legs';
@@ -682,10 +683,10 @@ export class GoalService {
         ...(goal.categoryId ? { categoryId: goal.categoryId } : {}),
         ...(goal.accountId ? { accountId: goal.accountId } : {}),
       },
-      select: { amount: true },
+      select: { amount: true, offsetAmount: true },
     });
 
-    return rows.reduce((sum, row) => sum + Number(row.amount), 0);
+    return rows.reduce((sum, row) => sum + netAmount(row), 0);
   }
 }
 

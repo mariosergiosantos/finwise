@@ -41,6 +41,35 @@ export function useGenerateAIInsights() {
     },
   });
 }
+
+/** Patrimônio no fim de um mês (o mês corrente é a situação de agora). */
+export interface NetWorthMonth {
+  /** YYYY-MM */
+  month: string;
+  accounts: number;
+  /** Nulo = ainda não havia registro do valor naquele mês. */
+  investments: number | null;
+  financings: number | null;
+  /** Dívida nos cartões, sempre positiva. */
+  creditCards: number;
+  total: number | null;
+  estimated: boolean;
+  current: boolean;
+}
+
+export function useNetWorthHistory(enabled = true) {
+  const { user } = useAuth();
+  const { scope } = useDataScope();
+
+  return useQuery({
+    // Na família "accounts-summary" de propósito: tudo que muda saldo já a invalida.
+    queryKey: ["accounts-summary", user?.id, scope, "net-worth-history"],
+    queryFn: () => api.get<{ months: NetWorthMonth[] }>(withScope("/analytics/net-worth/history", scope)),
+    enabled: !!user && enabled,
+    retry: retryUnlessUpgradeRequired,
+  });
+}
+
 export type IncomePlanPreset = '50-30-20' | '60-20-20' | '70-20-10' | 'custom';
 
 /** Divisão da renda escolhida pelo usuário (sem escolha, o padrão 50-30-20). */

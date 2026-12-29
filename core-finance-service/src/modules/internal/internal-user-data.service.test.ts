@@ -5,7 +5,7 @@ jest.mock('../../lib/prisma', () => {
       account: model(), institution: model(), category: model(), transaction: model(), recurringTransaction: model(),
       budget: model(), goal: model(), goalContribution: model(), importedFile: model(), categorizationRule: model(),
       userCategoryVisibility: model(), creditCardBill: model(), openFinanceConnection: model(), openFinanceWebhookEvent: model(),
-      investment: model(), financing: model(), transferSuggestion: model(),
+      investment: model(), financing: model(), transferSuggestion: model(), netWorthSnapshot: model(), transactionRefund: model(), forecastIgnoredItem: model(),
       userIncomePlan: { ...model(), findUnique: jest.fn().mockResolvedValue(null) },
       $transaction: jest.fn((operations: Promise<unknown>[]) => Promise.all(operations)),
     },
@@ -37,8 +37,8 @@ describe('InternalUserDataService.export', () => {
 
     expect(Object.keys(data).sort()).toEqual([
       'accounts', 'budgets', 'categories', 'categorizationRules', 'categoryVisibility', 'creditCardBills',
-      'financings', 'goals', 'importedFiles', 'incomePlan', 'institutions', 'investments', 'openFinanceConnections',
-      'recurringTransactions', 'transactions', 'transferSuggestions',
+      'financings', 'forecastIgnoredItems', 'goals', 'importedFiles', 'incomePlan', 'institutions', 'investments', 'netWorthSnapshots', 'openFinanceConnections',
+      'recurringTransactions', 'transactionRefunds', 'transactions', 'transferSuggestions',
     ]);
     expect(data.investments).toEqual([{ id: 'inv1' }]);
     expect(data.financings).toEqual([{ id: 'fin1' }]);
@@ -47,7 +47,7 @@ describe('InternalUserDataService.export', () => {
     // Os movimentos (aportes, resgates, rendimentos) saem dentro de cada investimento.
     expect(p.investment.findMany).toHaveBeenCalledWith({ where: { userId: 'user-1' }, include: { movements: true } });
     expect((prisma as any).userIncomePlan.findUnique).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
-    for (const table of ['account', 'institution', 'category', 'transaction', 'recurringTransaction', 'budget', 'goal', 'importedFile', 'categorizationRule', 'userCategoryVisibility', 'creditCardBill', 'openFinanceConnection', 'investment', 'financing', 'transferSuggestion']) {
+    for (const table of ['account', 'institution', 'category', 'transaction', 'recurringTransaction', 'budget', 'goal', 'importedFile', 'categorizationRule', 'userCategoryVisibility', 'creditCardBill', 'openFinanceConnection', 'investment', 'financing', 'transferSuggestion', 'netWorthSnapshot', 'transactionRefund', 'forecastIgnoredItem']) {
       expect(p[table].findMany.mock.calls[0][0].where).toEqual({ userId: 'user-1' });
     }
   });
@@ -110,6 +110,9 @@ describe('InternalUserDataService.purge', () => {
     expect(p.financing.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
     expect(p.account.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
     expect(p.userIncomePlan.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
+    expect(p.netWorthSnapshot.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
+    expect(p.transactionRefund.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
+    expect(p.forecastIgnoredItem.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
     expect(p.openFinanceWebhookEvent.deleteMany).toHaveBeenCalledWith({ where: { itemId: { in: ['item-1', 'item-2'] } } });
   });
 

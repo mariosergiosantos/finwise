@@ -27,11 +27,13 @@ jest.mock('../../lib/prisma', () => ({
   },
 }));
 
+jest.mock('../refunds/refund.service', () => ({ refundService: { detectForUser: jest.fn() } }));
 jest.mock('../transfer-detection/transfer-detection.service', () => ({
   transferDetectionService: { detectForUser: jest.fn(), unflagPair: jest.fn(), releasePartners: jest.fn() },
 }));
 
 import { prisma } from '../../lib/prisma';
+import { refundService } from '../refunds/refund.service';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import type { PluggyItem, PluggyTransaction } from '../../lib/pluggy.client';
@@ -39,6 +41,7 @@ import { OpenFinanceSyncService, SyncPendingError } from './open-finance.sync.se
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const detectRefunds = refundService.detectForUser as jest.Mock;
 const detectForUser = transferDetectionService.detectForUser as jest.Mock;
 const unflagPair = transferDetectionService.unflagPair as jest.Mock;
 const releasePartners = transferDetectionService.releasePartners as jest.Mock;
@@ -109,7 +112,7 @@ function buildService(overrides: Record<string, unknown> = {}) {
       resolveRules: jest.fn().mockResolvedValue(new Map()),
       categorize: jest.fn().mockResolvedValue([]),
     },
-    budgetAlerts: { checkBulk: jest.fn().mockResolvedValue(undefined) },
+    budgetAlerts: { checkInserted: jest.fn().mockResolvedValue(undefined) },
     notify: jest.fn().mockResolvedValue(undefined),
     now: () => new Date('2026-11-06T12:00:00.000Z'),
     ...overrides,
@@ -298,13 +301,13 @@ describe('upsertTransactions', () => {
     const { service } = buildService();
     const lockedAt = new Date('2026-10-01');
     db.openFinanceTombstone.findMany.mockResolvedValue([
-      { id: 'tomb-1', providerId: 'prov-1', fingerprint: 'x', categoryId: 'escolhida', subCategoryId: 'sub', categoryLockedAt: lockedAt },
+      { id: 'tomb-1', providerId: 'prov-1', fingerprint: 'x', categoryId: 'escolhida', subCategoryId: 'sub', categoryLockedAt: lockedAt, refundLockedAt: lockedAt },
     ]);
 
     await service.upsertTransactions(account, [pluggyTx({ id: 'tx-novo' })], { firstSync: false });
 
     expect(db.transaction.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ categoryId: 'escolhida', subCategoryId: 'sub', categoryLockedAt: lockedAt, categorySource: 'user' }),
+      data: expect.objectContaining({ categoryId: 'escolhida', subCategoryId: 'sub', categoryLockedAt: lockedAt, categorySource: 'user', refundLockedAt: lockedAt }),
     });
     expect(db.openFinanceTombstone.delete).toHaveBeenCalledWith({ where: { id: 'tomb-1' } });
   });
@@ -363,27 +366,16 @@ describe('upsertTransactions', () => {
 
     await expect(
       service.upsertTransactions(account, [pluggyTx({ categoryId: null })], { firstSync: false }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual(['local-tx-1']);
   });
 
-  it('nao dispara alerta de orcamento no historico da primeira sincronizacao', async () => {
-    const { service, deps } = buildService();
+  it('devolve so os ids das linhas criadas', async () => {
+    const { service } = buildService();
+    db.transaction.findMany.mockResolvedValue([{ id: 'antiga', externalId: 'tx-1', categoryId: 'x' }]);
 
-    await service.upsertTransactions(account, [pluggyTx()], { firstSync: true });
-
-    expect(deps.budgetAlerts.checkBulk).not.toHaveBeenCalled();
-  });
-
-  it('dispara alerta so para despesa nova que conta nos totais', async () => {
-    const { service, deps } = buildService();
-
-    await service.upsertTransactions(
-      account,
-      [pluggyTx(), pluggyTx({ id: 'fatura', providerId: 'p9', operationType: 'PAGAMENTO_FATURA' })],
-      { firstSync: false },
-    );
-
-    expect(deps.budgetAlerts.checkBulk.mock.calls[0][1]).toHaveLength(1);
+    await expect(
+      service.upsertTransactions(account, [pluggyTx(), pluggyTx({ id: 'tx-2', providerId: 'prov-2' })], { firstSync: false }),
+    ).resolves.toEqual(['local-tx-2']);
   });
 });
 
@@ -506,13 +498,11 @@ describe('upsertTransactions — adota linhas inseridas pela conciliação da fa
     expect(lookups).toHaveLength(1);
   });
 
-  it('linha adotada não dispara alerta de orçamento (não é despesa nova)', async () => {
-    const { service, deps } = buildService();
+  it('linha adotada não conta como criada (não dispara alerta de orçamento)', async () => {
+    const { service } = buildService();
     db.transaction.findMany.mockImplementation(async ({ where }) => (where.source === 'statement' ? [statementRow()] : []));
 
-    await service.upsertTransactions(account, [incoming()], { firstSync: false });
-
-    expect(deps.budgetAlerts.checkBulk).not.toHaveBeenCalled();
+    await expect(service.upsertTransactions(account, [incoming()], { firstSync: false })).resolves.toEqual([]);
   });
 });
 
@@ -577,6 +567,54 @@ describe('syncItem', () => {
     expect(detectForUser).toHaveBeenCalledWith(USER_ID, { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true });
     expect(detectForUser.mock.invocationCallOrder[0]).toBeGreaterThan(db.account.upsert.mock.invocationCallOrder[0]);
     expect(detectForUser.mock.invocationCallOrder[0]).toBeGreaterThan(deps.positions.syncPositions.mock.invocationCallOrder[0]);
+  });
+
+  it('liga estorno, depois transferência, e só então confere o orçamento das linhas novas', async () => {
+    const { service, deps } = buildService();
+    db.openFinanceConnection.findUnique.mockResolvedValue({ ...connection, lastSyncedAt: new Date('2026-11-05T00:00:00.000Z') });
+    deps.pluggy.listAccounts.mockResolvedValue([{ id: 'p-acc', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta', balance: 10 }]);
+    deps.pluggy.listTransactions.mockResolvedValue([pluggyTx()]);
+
+    await service.syncItem('item-1');
+
+    expect(detectRefunds).toHaveBeenCalledWith(USER_ID, { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true });
+    expect(deps.budgetAlerts.checkInserted).toHaveBeenCalledWith(USER_ID, ['local-tx-1']);
+    const order = [detectRefunds, detectForUser, deps.budgetAlerts.checkInserted].map((fn) => fn.mock.invocationCallOrder[0]);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it('falha depois de gravar as linhas: o alerta delas sai mesmo assim (na repetição já não seriam novas)', async () => {
+    const { service, deps } = buildService();
+    db.openFinanceConnection.findUnique.mockResolvedValue({ ...connection, lastSyncedAt: new Date('2026-11-05T00:00:00.000Z') });
+    deps.pluggy.listAccounts.mockResolvedValue([{ id: 'p-acc', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta', balance: 10 }]);
+    deps.pluggy.listTransactions.mockResolvedValue([pluggyTx()]);
+    deps.pluggy.listInvestments.mockRejectedValue(new Error('502'));
+
+    await expect(service.syncItem('item-1')).rejects.toThrow('502');
+
+    expect(deps.budgetAlerts.checkInserted).toHaveBeenCalledWith(USER_ID, ['local-tx-1']);
+  });
+
+  it('historico da primeira sincronizacao nao dispara alerta de orcamento', async () => {
+    const { service, deps } = buildService();
+    db.openFinanceConnection.findUnique.mockResolvedValue({ ...connection, lastSyncedAt: null });
+    deps.pluggy.listAccounts.mockResolvedValue([{ id: 'p-acc', type: 'BANK', subtype: 'CHECKING_ACCOUNT', name: 'Conta', balance: 10 }]);
+    deps.pluggy.listTransactions.mockResolvedValue([pluggyTx()]);
+
+    await service.syncItem('item-1');
+
+    expect(deps.budgetAlerts.checkInserted).toHaveBeenCalledWith(USER_ID, []);
+  });
+
+  it('falha no estorno ou no alerta nao derruba o sync nem impede o resto', async () => {
+    const { service, deps } = buildService();
+    detectRefunds.mockRejectedValue(new Error('boom com Maria'));
+    deps.budgetAlerts.checkInserted.mockRejectedValue(new Error('boom com Maria'));
+
+    await expect(service.syncItem('item-1')).resolves.toBeUndefined();
+
+    expect(detectForUser).toHaveBeenCalled();
+    expect(JSON.stringify((console.warn as jest.Mock).mock.calls)).not.toContain('Maria');
   });
 
   it('falha da detecção não derruba o sync (loga e segue)', async () => {
@@ -1176,14 +1214,6 @@ describe('mês da fatura na sincronização', () => {
     expect(created().transactionDate.toISOString().slice(0, 10)).toBe('2026-11-29');
   });
 
-  it('o alerta de orçamento recebe o mês da fatura: 29/11 consome dezembro', async () => {
-    const { service, deps } = buildService();
-
-    await service.upsertTransactions(account, [purchase()], { firstSync: false });
-
-    expect(month(deps.budgetAlerts.checkBulk.mock.calls[0][1][0])).toBe('2027-01-01');
-  });
-
   it.each(['2027-01', '2026-12'])('a previsão do banco (%s) segue no billingDate e não muda o billingMonth', async (billForecastDate) => {
     const { service } = buildService();
 
@@ -1457,8 +1487,8 @@ describe('mês da fatura ajustado à mão', () => {
     expect(db.openFinanceTombstone.create.mock.calls[0][0].data.billingMonth).toBeNull();
   });
 
-  it('a linha recriada pelo banco volta no mês escolhido, inclusive no alerta de orçamento', async () => {
-    const { service, deps } = buildService();
+  it('a linha recriada pelo banco volta no mês escolhido', async () => {
+    const { service } = buildService();
     db.openFinanceTombstone.findMany.mockResolvedValue([
       { id: 'tomb-1', categoryId: null, subCategoryId: null, categoryLockedAt: null, billingMonth: chosen, billingMonthLockedAt: lockedAt },
     ]);
@@ -1466,6 +1496,5 @@ describe('mês da fatura ajustado à mão', () => {
     await service.upsertTransactions(account, [purchase()], { firstSync: false });
 
     expect(db.transaction.create.mock.calls[0][0].data).toMatchObject({ billingMonth: chosen, billingMonthLockedAt: lockedAt });
-    expect(deps.budgetAlerts.checkBulk.mock.calls[0][1][0].billingMonth).toEqual(chosen);
   });
 });

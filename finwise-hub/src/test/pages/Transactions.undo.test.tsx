@@ -58,7 +58,7 @@ const create = vi.fn();
 const rows = [
   { id: "t1", description: "Supermercado", amount: 250.5, type: "expense" as const, categoryId: "cat-a", subCategoryId: "sub-a", category: "Alimentação", subCategory: "Mercado", accountId: "acc-1", transactionDate: "2026-11-01T00:00:00.000Z", status: "confirmed" as const },
   { id: "tr1", description: "Entre minhas contas", amount: 400, type: "expense" as const, category: undefined, transactionDate: "2026-11-02", status: "confirmed" as const, excludedFromTotals: true, transferGroupId: "g1" },
-  { id: "aj1", description: "Ajuste de saldo", amount: 5000, type: "income" as const, category: undefined, transactionDate: "2026-11-04", status: "confirmed" as const, excludedFromTotals: true, exclusionReason: "balance_adjustment" as const },
+  { id: "aj1", description: "Saldo informado", amount: 5000, type: "income" as const, category: undefined, transactionDate: "2026-11-04", status: "confirmed" as const, excludedFromTotals: true, exclusionReason: "balance_adjustment" as const },
   { id: "bk1", description: "Do banco", amount: 9, type: "expense" as const, category: "Alimentação", subCategory: null, transactionDate: "2026-11-03", status: "confirmed" as const, source: "open_finance" as const },
 ];
 
@@ -91,6 +91,17 @@ const deleteRow = async (name: string) => {
 };
 
 describe("Transactions — desfazer exclusão", () => {
+  it("com estorno vinculado não oferece 'Desfazer' (o vínculo não voltaria) e mostra o selo", async () => {
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [{ ...rows[0], offsetAmount: 250.5, accountType: "credit_card" }], meta: { page: 1, limit: 20, total: 1 } }));
+    renderPage();
+    expect(screen.getByText(/^Estornado/)).toBeInTheDocument();
+
+    await deleteRow("Supermercado");
+
+    await waitFor(() => expect(toastMock).toHaveBeenCalled());
+    expect(toastMock.mock.calls[0][0]).not.toHaveProperty("action");
+  });
+
   it("excluir uma transação comum oferece 'Desfazer' no aviso", async () => {
     renderPage();
 
@@ -178,7 +189,7 @@ describe("Transactions — desfazer exclusão", () => {
   it("lançamento fora dos totais não oferece 'Desfazer'", async () => {
     renderPage();
 
-    await deleteRow("Ajuste de saldo");
+    await deleteRow("Saldo informado");
 
     await waitFor(() => expect(del).toHaveBeenCalledWith("aj1"));
     const call = toastMock.mock.calls.find(([arg]) => arg.title === "Transação excluída com sucesso!");

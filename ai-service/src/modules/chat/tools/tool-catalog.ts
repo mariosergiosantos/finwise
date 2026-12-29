@@ -54,7 +54,7 @@ export const TOOL_CATALOG: ToolSpec[] = [
   {
     name: 'search_transactions',
     description:
-      'Lista transações individuais (as mais recentes ou as maiores) com filtros. Devolve também o total e a contagem do filtro completo. Use para "quais foram", "maior gasto", "últimas compras no mercado". Para somas agrupadas use aggregate_transactions.',
+      'Lista transações individuais (as mais recentes ou as maiores) com filtros. Devolve também o total e a contagem do filtro completo (os totais já descontam estornos). `refunded` num item é quanto dele voltou: o gasto real é `amount` menos `refunded`. Use para "quais foram", "maior gasto", "últimas compras no mercado". Para somas agrupadas use aggregate_transactions.',
     schema: strict({
       ...periodFields,
       ...transactionFilters,

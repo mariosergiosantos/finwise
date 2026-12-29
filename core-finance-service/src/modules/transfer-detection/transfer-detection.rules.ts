@@ -1,4 +1,5 @@
 import type { AccountType } from '@prisma/client';
+import { normalizeText, REFUND_TEXT } from '../../lib/refund-text';
 import { CARD_PAYMENT_DESCRIPTION } from '../open-finance/open-finance.mappers';
 
 export interface TransferCandidate {
@@ -53,21 +54,9 @@ const GENERIC_ISSUER_WORDS = new Set([
   'conta', 'pagamento', 'pagamentos', 'pagto', 'pago', 'pagar', 'boleto', 'cobranca', 'fatura',
 ]);
 const SHORT_ISSUER_ALLOW_LIST = new Set(['xp', 'nu', 'bb', 'c6']);
-// Sobre o texto normalizado: pega estorno/estornado, reembolso/reembolsado, devolucao/devolvido.
-const REFUND_TEXT = /estorn|reembols|devol/;
 const TRANSFER_TEXT = /transferencia (enviada|recebida)/;
 const PIX_SENT_DES = /^pix enviado\s*-\s*des\s+(.+)$/i;
 const PIX_SENT_TO = /^pix enviado para\s+(.+)$/i;
-
-// Minusculas, sem acento, espacos colapsados: base de toda regra de texto.
-function normalizeText(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 function normalize(text: string): string[] {
   return normalizeText(text).split(/[^a-z]+/).filter(Boolean);

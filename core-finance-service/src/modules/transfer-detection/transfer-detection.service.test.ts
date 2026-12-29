@@ -171,6 +171,7 @@ describe('TransferDetectionService', () => {
       transferGroupId: null,
       excludedFromTotals: false,
       pairedTransactionId: null,
+      offsetAmount: 0,
       detectionLockedAt: null,
     });
   });
@@ -630,6 +631,7 @@ describe('TransferDetectionService', () => {
       pairedTransactionId: null,
       exclusionReason: null,
       detectionLockedAt: null,
+      offsetAmount: 0,
       ...base,
       ...extra,
     });

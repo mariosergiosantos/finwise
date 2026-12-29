@@ -59,12 +59,12 @@ jest.mock('../invoices/invoice.parser.service', () => ({
 
 const mockCheckCreate = jest.fn();
 const mockCheckUpdate = jest.fn();
-const mockCheckBulk = jest.fn();
+const mockCheckInserted = jest.fn();
 jest.mock('../budgets/budget-alert.service', () => ({
   BudgetAlertService: jest.fn().mockImplementation(() => ({
     checkCreate: (...args: unknown[]) => mockCheckCreate(...args),
     checkUpdate: (...args: unknown[]) => mockCheckUpdate(...args),
-    checkBulk: (...args: unknown[]) => mockCheckBulk(...args),
+    checkInserted: (...args: unknown[]) => mockCheckInserted(...args),
   })),
 }));
 
@@ -84,6 +84,7 @@ jest.mock('../categorization/categorization-rule.service', () => ({
   categorizationRuleService: { countSimilar: jest.fn(), applyToSimilar: jest.fn() },
 }));
 
+jest.mock('../refunds/refund.service', () => ({ refundService: { detectForUser: jest.fn() } }));
 jest.mock('../transfer-detection/transfer-detection.service', () => ({
   transferDetectionService: { unflagPair: jest.fn(), detectForUser: jest.fn() },
 }));
@@ -92,6 +93,7 @@ import { prisma } from '../../lib/prisma';
 import { assertAccountsAcceptManualEntries, CONNECTED_ACCOUNT_MANUAL_ENTRY_MESSAGE } from '../../lib/account-ownership';
 import { goalService } from '../goals/goal.service';
 import { investmentMovementService } from '../investments/investment-movement.service';
+import { refundService } from '../refunds/refund.service';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import { billingFeatureGateClient } from '../../lib/billing-service.client';
@@ -248,6 +250,35 @@ describe('TransactionService.list', () => {
     expect((prisma.transaction.findMany as jest.Mock).mock.calls[0][0].skip).toBe(10);
     expect(result.data[0]).toMatchObject({ amount: 50.5 });
     expect(result.meta).toEqual({ page: 2, limit: 10, total: 1 });
+  });
+
+  describe('estorno vinculado', () => {
+    const linked = {
+      id: 't1', userId: 'user-1', amount: '100', offsetAmount: '30', transactionDate: new Date('2026-05-10'),
+      refundOf: [],
+      refundedBy: [{ amount: '30', refund: { id: 't2', description: 'ESTORNO LOJA', transactionDate: new Date('2026-05-12') } }],
+    };
+
+    beforeEach(() => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([linked]);
+      (prisma.transaction.count as jest.Mock).mockResolvedValue(1);
+    });
+
+    it('devolve o valor cheio, o abatido e o outro lado', async () => {
+      const { data } = await service.list('user-1', { page: 1, limit: 20 } as any);
+
+      expect(data[0]).toMatchObject({
+        amount: 100, offsetAmount: 30, refundRole: 'original', refundOf: [],
+        refundedBy: [{ id: 't2', description: 'ESTORNO LOJA', date: new Date('2026-05-12'), amount: 30 }],
+      });
+    });
+
+    it('não mostra o outro lado de um lançamento de outra pessoa da família', async () => {
+      const scope = { requesterId: 'user-2', mode: 'family', sharedOwnerIds: ['user-1'], includeOwn: true };
+      const { data } = await service.list(scope as any, { page: 1, limit: 20 } as any);
+
+      expect(data[0]).toMatchObject({ offsetAmount: 30, refundRole: 'original', refundOf: [], refundedBy: [] });
+    });
   });
 
   it('ordena pelo campo e direcao escolhidos', async () => {
@@ -456,6 +487,18 @@ describe('TransactionService.summary', () => {
     ]);
   });
 
+  it('compra estornada conta só o que sobrou; na visão por fatura vale o valor cheio', async () => {
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+      { amount: '100', offsetAmount: '30', type: 'expense', category: { name: 'Compras' } },
+      { amount: '30', offsetAmount: '30', type: 'income', category: { name: 'Compras' } },
+    ]);
+
+    expect(await service.summary('user-1', { year: 2026, month: 5 } as any))
+      .toMatchObject({ totalExpenses: 70, totalIncome: 0, categoryBreakdown: [{ name: 'Compras', total: 70, income: 0, expense: 70 }] });
+    expect(await service.summary('user-1', { year: 2026, month: 5, view: 'invoice' } as any))
+      .toMatchObject({ totalExpenses: 100, totalIncome: 30, invoiceTotal: 70 });
+  });
+
   it('na visão por fatura devolve o total da fatura: despesas menos créditos e estornos', async () => {
     (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
       { amount: '15747.71', type: 'expense', category: null },
@@ -485,6 +528,21 @@ describe('TransactionService.summary', () => {
       const result = await service.summary('user-1', { year: 2026, month: 9, account_id: 'card-1' } as any);
 
       expect(result).toMatchObject({ invoiceTotal: 3867.73, invoiceBankTotal: 5058.5, invoiceDifference: 1190.77 });
+    });
+
+    it.each([
+      ['compra estornada só na fatura seguinte', [{ amount: '1000', offsetAmount: '200', type: 'expense', category: null }], '1000', { totalExpenses: 800, invoiceTotal: 1000 }],
+      ['fatura que recebeu o crédito', [
+        { amount: '500', offsetAmount: '0', type: 'expense', category: null }, { amount: '200', offsetAmount: '200', type: 'income', category: null },
+      ], '300', { totalExpenses: 500, totalIncome: 0, invoiceTotal: 300 }],
+    ])('estorno abatido na visão padrão, %s: os totais ficam líquidos e a fatura fecha pelo valor cheio', async (_name, data, bank, expected) => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue(data);
+      (prisma.creditCardBill.findMany as jest.Mock).mockResolvedValue([{ totalAmount: bank }]);
+
+      const result = await service.summary('user-1', { year: 2026, month: 9, account_id: 'card-1' } as any);
+
+      expect(result).toMatchObject({ ...expected, invoiceBankTotal: Number(bank) });
+      expect(result).not.toHaveProperty('invoiceDifference');
     });
 
     it('não acusa diferença quando o banco não desconta o crédito (cashback): o total é o das compras', async () => {
@@ -971,7 +1029,7 @@ describe('TransactionService.create', () => {
           { ...line, transactionDate: '2026-11-24' },
         ] as any);
 
-        expect(mockCheckBulk.mock.calls[0][1].map((row: any) => row.billingMonth)).toEqual(rows().map((row: any) => row.billingMonth));
+        expect(mockCheckInserted).toHaveBeenCalledWith('user-1', ['a', 'b', 'c']);
         expect(rows().map((row: any) => [row.billingMonth.toISOString().slice(0, 10), row.billingDate.toISOString().slice(0, 10)])).toEqual([
           ['2027-02-01', '2027-02-01'],
           ['2027-01-01', '2027-01-05'],
@@ -1376,14 +1434,25 @@ describe('TransactionService.bulk', () => {
     });
   });
 
-  it('checa orçamento estourado do lote antes de persistir', async () => {
+  it('liga estornos, depois transferências, e confere o orçamento das linhas gravadas por último', async () => {
     getFeatureLimit.mockResolvedValue(null);
     (prisma.transaction.createManyAndReturn as jest.Mock).mockResolvedValue([{ id: 't-1' }]);
+    const detectRefunds = refundService.detectForUser as jest.Mock;
     await service.bulk('user-1', [tx] as any);
 
-    expect(mockCheckBulk).toHaveBeenCalledWith('user-1', [
-      expect.objectContaining({ categoryId: 'cat-alim', amount: 10, type: 'expense' }),
-    ]);
+    expect(detectRefunds).toHaveBeenCalledWith('user-1', expect.objectContaining({ apply: true, transactionIds: ['t-1'] }));
+    expect(mockCheckInserted).toHaveBeenCalledWith('user-1', ['t-1']);
+    const order = [detectRefunds, detectForUser, mockCheckInserted].map((fn) => fn.mock.invocationCallOrder.at(-1) as number);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it('falha ao ligar estornos ou ao alertar não derruba a importação', async () => {
+    getFeatureLimit.mockResolvedValue(null);
+    (prisma.transaction.createManyAndReturn as jest.Mock).mockResolvedValue([{ id: 't-1' }]);
+    (refundService.detectForUser as jest.Mock).mockRejectedValueOnce(new Error('boom'));
+    mockCheckInserted.mockRejectedValueOnce(new Error('boom'));
+
+    await expect(service.bulk('user-1', [tx] as any)).resolves.toEqual({ count: 1 });
   });
 });
 
@@ -1595,6 +1664,22 @@ describe('TransactionService.update', () => {
       { categoryId: 'cat-alim', transactionDate: new Date('2026-05-01'), billingMonth: null, amount: 80, type: 'expense' },
       't1',
     );
+  });
+
+  it.each([
+    ['mantém o abatimento', { amount: 700 }, 100],
+    ['valor abaixo do abatido desfaz o estorno', { amount: 550 }, 550],
+    ['trocar o tipo desfaz o estorno', { type: 'income' }, 600],
+  ])('orçamento de linha estornada: %s', async (_name, patch, amount) => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({
+      id: 't1', categoryId: 'cat-outros', transactionDate: new Date('2026-05-01'), billingDate: new Date('2026-05-01'),
+      amount: '600', offsetAmount: '600', type: 'expense',
+    });
+    (prisma.transaction.update as jest.Mock).mockResolvedValue({ id: 't1', amount: '1', transactionDate: new Date() });
+
+    await service.update('t1', 'user-1', patch as any);
+
+    expect(mockCheckUpdate).toHaveBeenCalledWith('user-1', expect.objectContaining({ amount }), 't1');
   });
 
   it('herda categoria/valor/data existentes quando não enviados na atualização', async () => {

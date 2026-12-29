@@ -25,14 +25,16 @@ Cada arquivo de hook pertence a um domínio e só chama os endpoints dele.
 | Domínio | Arquivo | Endpoints |
 |---|---|---|
 | Autenticação | `useAuth.tsx` | `/auth/*` |
-| Transações | `useTransactions.ts` | `/transactions/*`, `/imported-files/*` (exceto `/transactions/recurring*`) |
+| Transações | `useTransactions.ts` | `/transactions/*`, `/imported-files/*` (exceto `/transactions/recurring*` e estornos) |
 | Fixos e parcelados | `useRecurring.ts` | `/transactions/recurring*` |
+| Estorno e devolução | `useRefunds.ts` | `/transactions/:id/refund-candidates`, `/transactions/:id/refund-links` |
 | Orçamentos | `useBudgets.ts` | `/budgets/*` |
 | Categorias | `useUserCategories.ts` | `/categories/*` |
 | Investimentos | `useInvestments.ts` | `/investments/*` |
 | Financiamentos | `useFinancings.ts` | `/financings/*` |
 | Dashboard | `useDashboard.ts` | `/dashboard/*` |
-| Analytics | `useAnalytics.ts` | `/analytics/*` |
+| Analytics | `useAnalytics.ts` | `/analytics/*` (exceto a previsão) |
+| Previsão de caixa | `useCashForecast.ts` | `/analytics/cash-forecast*` |
 | Privacidade | `usePrivacy.ts`, `useConsent.ts` | `/auth/export`, `/auth/account`, `/auth/consent*` |
 | Perfil | `useProfile.ts` | `/auth/me`, `/auth/password`, `/auth/avatar` |
 | Recuperação de senha | `usePasswordRecovery.ts` | `/auth/forgot-password`, `/auth/reset-password` |

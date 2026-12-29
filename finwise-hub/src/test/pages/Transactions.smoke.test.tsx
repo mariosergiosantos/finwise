@@ -677,10 +677,10 @@ describe("Transactions: sugestões de transferência", () => {
     expect(screen.queryByText(/possíve(l|is) transferência/)).not.toBeInTheDocument();
   });
 
-  it("mostra o motivo da exclusão ao lado da transação", () => {
-    vi.mocked(useTransactions).mockReturnValue(q({ data: [{ ...mockTransactions[0], excludedFromTotals: true, exclusionReason: "bill_payment" }], meta: { page: 1, limit: 20, total: 1 } }));
+  it.each([["bill_payment", "Pagamento de fatura"], ["balance_adjustment", "Ajuste de saldo"]] as const)("mostra o motivo da exclusão ao lado da transação: %s", (exclusionReason, label) => {
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [{ ...mockTransactions[0], excludedFromTotals: true, exclusionReason }], meta: { page: 1, limit: 20, total: 1 } }));
     render(<MemoryRouter><Transactions /></MemoryRouter>);
-    expect(screen.getAllByText("Pagamento de fatura").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(label).length).toBeGreaterThan(0);
   });
 });
 

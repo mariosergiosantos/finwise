@@ -340,7 +340,7 @@ describe('Jornada: a Pluggy entrega depois a linha que a conciliação inseriu',
     return new OpenFinanceSyncService({
       categories: { findAll: async () => [], findAllForCategorization: async () => [] },
       categorizer: { resolveRules: async () => new Map(), categorize: async () => [] },
-      budgetAlerts: { checkBulk: async () => undefined },
+      budgetAlerts: { checkInserted: async () => undefined },
       now: () => new Date('2026-11-06T12:00:00.000Z'),
     } as never);
   };

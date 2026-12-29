@@ -100,7 +100,7 @@ const LEG_DESCRIPTION: Record<'contribution' | 'withdrawal', (name: string) => s
 /**
  * Aportes, resgates, rendimentos e perdas de uma posicao. Cada movimento muda `amount` (aplicado) e
  * `currentValue` da posicao no mesmo `$transaction`; aporte e resgate com conta informada tambem
- * criam uma ponta fora dos totais (a outra metade e a propria posicao).
+ * criam uma ponta (a outra metade e a propria posicao): conta nos totais, menos no caixa da corretora.
  */
 const LEG_CATEGORY = {
   contribution: { name: 'Investimentos', parent: 'Financeiro' },

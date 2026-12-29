@@ -487,10 +487,13 @@ export class TransactionService {
       },
     });
     // Na fatura vale o valor cheio: a compra e o credito do estorno aparecem os dois no papel do banco.
-    const valueOf = (row: (typeof data)[number]) => (filters.view === 'invoice' ? Number(row.amount) : netAmount(row));
+    const fullAmount = (row: (typeof data)[number]) => Number(row.amount);
+    const valueOf = filters.view === 'invoice' ? fullAmount : netAmount;
+    const sumOf = (type: 'income' | 'expense', value: typeof fullAmount) =>
+      data.filter((transaction) => transaction.type === type).reduce((sum, transaction) => sum + value(transaction), 0);
 
-    const totalExpenses = data.filter((transaction) => transaction.type === 'expense').reduce((sum, transaction) => sum + valueOf(transaction), 0);
-    const totalIncome = data.filter((transaction) => transaction.type === 'income').reduce((sum, transaction) => sum + valueOf(transaction), 0);
+    const totalExpenses = sumOf('expense', valueOf);
+    const totalIncome = sumOf('income', valueOf);
     const balance = totalIncome - totalExpenses;
 
     const categoryMap = data.reduce((accumulator, transaction) => {
@@ -521,7 +524,7 @@ export class TransactionService {
       && filters.view !== 'purchase'
       && !(filters.category_id || filters.sub_category_id || filters.type || filters.search || filters.status || filters.needs_review);
     const invoice = filters.view === 'invoice' || wholeInvoice
-      ? await this.invoiceFigures(scope, filters, totalExpenses, totalIncome)
+      ? await this.invoiceFigures(scope, filters, sumOf('expense', fullAmount), sumOf('income', fullAmount))
       : undefined;
 
     return { totalExpenses, totalIncome, balance, categoryBreakdown, needsReviewCount, ...invoice };

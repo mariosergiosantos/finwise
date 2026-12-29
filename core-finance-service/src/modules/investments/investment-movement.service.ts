@@ -111,7 +111,7 @@ async function legCategory(tx: Prisma.TransactionClient, kind: 'contribution' | 
 /**
  * Aportes, resgates, rendimentos e perdas de uma posicao. Cada movimento muda `amount` (aplicado) e
  * `currentValue` da posicao no mesmo `$transaction`; aporte e resgate com conta informada tambem
- * criam uma ponta fora dos totais (a outra metade e a propria posicao).
+ * criam uma ponta (a outra metade e a propria posicao): conta nos totais, menos no caixa da corretora.
  */
 export class InvestmentMovementService {
   async listMovements(userId: string, investmentId: string): Promise<{ data: MappedInvestmentMovement[] } | { notFound: true }> {

@@ -530,6 +530,21 @@ describe('TransactionService.summary', () => {
       expect(result).toMatchObject({ invoiceTotal: 3867.73, invoiceBankTotal: 5058.5, invoiceDifference: 1190.77 });
     });
 
+    it.each([
+      ['compra estornada só na fatura seguinte', [{ amount: '1000', offsetAmount: '200', type: 'expense', category: null }], '1000', { totalExpenses: 800, invoiceTotal: 1000 }],
+      ['fatura que recebeu o crédito', [
+        { amount: '500', offsetAmount: '0', type: 'expense', category: null }, { amount: '200', offsetAmount: '200', type: 'income', category: null },
+      ], '300', { totalExpenses: 500, totalIncome: 0, invoiceTotal: 300 }],
+    ])('estorno abatido na visão padrão, %s: os totais ficam líquidos e a fatura fecha pelo valor cheio', async (_name, data, bank, expected) => {
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue(data);
+      (prisma.creditCardBill.findMany as jest.Mock).mockResolvedValue([{ totalAmount: bank }]);
+
+      const result = await service.summary('user-1', { year: 2026, month: 9, account_id: 'card-1' } as any);
+
+      expect(result).toMatchObject({ ...expected, invoiceBankTotal: Number(bank) });
+      expect(result).not.toHaveProperty('invoiceDifference');
+    });
+
     it('não acusa diferença quando o banco não desconta o crédito (cashback): o total é o das compras', async () => {
       (prisma.creditCardBill.findMany as jest.Mock).mockResolvedValue([{ totalAmount: '3968.73' }]);
 

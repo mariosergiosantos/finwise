@@ -387,4 +387,44 @@ describe('Jornada: a Pluggy entrega depois a linha que a conciliação inseriu',
     const after = await preview(user.token, { accountId: card.id, month: '11', year: '2026' }, file);
     expect(after.json().counts).toMatchObject({ missing: 0, extra: 0 });
   });
+  it('grava o mês da fatura nas linhas da conciliação e nas da sincronização, sem duplicar', async () => {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const { card, bill, tx } = await seedCard(user.userId);
+    // Ciclo informado pela pessoa num cartão sem datas do banco: fecha dia 26, vence dia 3.
+    await prisma.account.update({ where: { id: card.id }, data: { closingDay: 26, dueDay: 3 } });
+    await prisma.transaction.createMany({ data: [tx('OUTRA PARCELA', 50, '2026-10-24', { installmentNumber: 2, installmentsTotal: 3 })] });
+    const file = {
+      name: 'fatura.xlsx',
+      content: sheet([
+        [null, excelSerial('2026-10-24'), 'Outra Parcela', 'Parcela 2 de 3', 50],
+        [null, excelSerial('2025-08-17'), 'Samsung No Itau Sao Paulo Bra', 'Parcela 15 de 21', 100],
+      ]),
+    };
+    await apply(user.token, { accountId: card.id, month: '11', year: '2026', addLines: '[5]' }, file);
+
+    const month = (row: { billingMonth: Date | null }) => row.billingMonth?.toISOString().slice(0, 10) ?? null;
+    expect(month(await prisma.transaction.findFirstOrThrow({ where: { source: 'statement' } }))).toBe('2026-11-01');
+
+    const purchase = {
+      id: 'pluggy-29', accountId: 'p-acc', description: 'LOJA DE NOVEMBRO', amount: 80, date: '2026-11-29T12:00:00.000Z',
+      type: 'DEBIT', status: 'POSTED', providerId: 'prov-29', creditCardMetadata: { billId: 'p-bill', billForecastDate: '2026-12' },
+    };
+    const sync = async (billIds?: Map<string, string>) =>
+      (await syncService()).upsertTransactions({ id: card.id, userId: user.userId }, [purchase] as never, { firstSync: false, billIds });
+    const stored = () => prisma.transaction.findFirstOrThrow({ where: { externalId: 'pluggy-29' } });
+
+    await sync();
+    expect(month(await stored())).toBe('2027-01-01');
+    expect((await stored()).billingDate.toISOString().slice(0, 10)).toBe('2026-12-01');
+    const count = await prisma.transaction.count();
+
+    // A fatura aparece depois (vence 03/11) e o mês acompanha; o reenvio sem ela mantém.
+    await sync(new Map([['p-bill', bill.id]]));
+    expect(month(await stored())).toBe('2026-11-01');
+    await sync();
+    expect(month(await stored())).toBe('2026-11-01');
+    expect(await prisma.transaction.count()).toBe(count);
+    expect(await prisma.account.findUniqueOrThrow({ where: { id: card.id } })).toMatchObject({ closingDay: 26, dueDay: 3 });
+  });
 });

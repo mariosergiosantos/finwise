@@ -158,7 +158,12 @@ function Totals({ preview }: { preview: ReconciliationPreview }) {
 
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-      {cell("Arquivo do banco", totals.file, `${preview.file.lineCount} lançamentos`)}
+      {cell(
+        "Arquivo do banco",
+        totals.file,
+        `${preview.file.lineCount} lançamentos` +
+          (totals.credits ? ` · compras ${formatCurrency(totals.purchases ?? 0)} − créditos ${formatCurrency(totals.credits)}` : ""),
+      )}
       {cell("No app", totals.app)}
       {cell("Total do banco", totals.bank, totals.bank === null ? "Sem fatura conectada" : undefined)}
       {cell(totals.difference >= 0 ? "Falta no app" : "Sobra no app", Math.abs(totals.difference))}

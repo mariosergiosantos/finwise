@@ -1,5 +1,6 @@
 jest.mock('../../../lib/internal-jwt', () => ({ signInternalToken: jest.fn(() => 'token') }));
 
+import { env } from '../../../config/env';
 import { ToolHttpError, type ToolsHttpClient } from '../../../lib/tools-http.client';
 import { ChatScopeForbiddenError } from '../chat.errors';
 import { limitToolResult } from './limit-result';
@@ -52,6 +53,25 @@ describe('limitToolResult', () => {
   });
 });
 
+describe('teto padrão do resultado de ferramenta', () => {
+  it('comporta a listagem completa de 100 transações, sem cortar', () => {
+    const transactions = Array.from({ length: 100 }, () => ({
+      date: '2026-12-05',
+      billingMonth: '2026-12',
+      description: 'ç'.repeat(60),
+      amount: 12345.67,
+      type: 'expense',
+      category: 'Alimentação',
+      subcategory: 'Restaurantes e Lanches',
+      account: 'PERSONNALITE MC BLACK',
+      installment: '10/12',
+      owner: 'membro 1',
+    }));
+
+    expect(limitToolResult({ totalCount: 100, transactions }, env.AI_CHAT_MAX_TOOL_RESULT_BYTES).truncated).toBe(false);
+  });
+});
+
 describe('catálogo de ferramentas', () => {
   const byName = (name: string) => TOOL_CATALOG.find((tool) => tool.name === name)!;
 
@@ -79,7 +99,8 @@ describe('catálogo de ferramentas', () => {
     // O período não ganha padrão aqui: from/to sem period precisa chegar ao core como intervalo exato.
     expect(byName('search_transactions').schema.parse({ from: '2026-07-01', to: '2026-10-31' })).not.toHaveProperty('period');
     expect(byName('aggregate_transactions').schema.parse({ groupBy: 'month', from: '2026-07-01', to: '2026-10-31' })).not.toHaveProperty('period');
-    expect(byName('search_transactions').schema.safeParse({ limit: 26 }).success).toBe(false);
+    expect(byName('search_transactions').schema.safeParse({ limit: 100 }).success).toBe(true);
+    expect(byName('search_transactions').schema.safeParse({ limit: 101 }).success).toBe(false);
     expect(byName('aggregate_transactions').schema.safeParse({}).success).toBe(false);
     expect(byName('aggregate_transactions').schema.parse({ groupBy: 'category' })).toMatchObject({ topN: 10, compareWithPreviousPeriod: false });
     expect(byName('get_financial_overview').schema.safeParse({ from: '01/02/2026' }).success).toBe(false);

@@ -34,7 +34,10 @@ export interface ReconciliationPreview {
     ignored: { line: number; description: string; reason: string }[];
   };
   totals: {
+    /** Líquido do arquivo: compras menos créditos. */
     file: number;
+    purchases?: number;
+    credits?: number;
     app: number;
     bank: number | null;
     expected: number | null;

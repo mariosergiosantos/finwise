@@ -8,7 +8,7 @@ jest.mock('../../lib/prisma', () => ({
       update: jest.fn(),
       deleteMany: jest.fn(),
     },
-    account: { findFirst: jest.fn() },
+    account: { findFirst: jest.fn(), findMany: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
@@ -85,6 +85,7 @@ beforeEach(() => {
   checkCreate.mockResolvedValue(undefined);
   rt.count.mockResolvedValue(0);
   accountFindFirst.mockResolvedValue(null);
+  (prisma.account.findMany as jest.Mock).mockResolvedValue([]);
   rt.update.mockResolvedValue({});
   txClient.recurringTransaction.updateMany.mockResolvedValue({ count: 1 });
   txClient.transaction.create.mockResolvedValue({});
@@ -198,6 +199,8 @@ describe('RecurringService.create', () => {
       [2, 6, '2026-10-14'],
       [3, 6, '2026-11-14'],
     ]);
+    // Toda parcela lembra o dia da compra, que é o da primeira.
+    expect(created.map((data) => data.purchaseDate.toISOString().slice(0, 10))).toEqual(['2026-09-14', '2026-09-14', '2026-09-14']);
   });
 
   it.each([
@@ -380,6 +383,7 @@ describe('RecurringService.generateDue', () => {
     expect(checkCreate).toHaveBeenCalledWith('user-1', {
       categoryId: 'cat-1',
       transactionDate: d('2026-11-10'),
+      billingMonth: null,
       amount: 1500,
       type: 'expense',
     });
@@ -524,5 +528,72 @@ describe('RecurringService.list / delete', () => {
     expect(await service.delete('user-1', 'r1')).toEqual({ ok: true });
     expect(await service.delete('user-1', 'r1')).toEqual({ notFound: true });
     expect(rt.deleteMany).toHaveBeenCalledWith({ where: { id: 'r1', userId: 'user-1' } });
+  });
+});
+
+describe('mês da fatura das ocorrências', () => {
+  const accounts = () => (prisma.account.findMany as jest.Mock);
+  const cardRow = { id: 'acc-1', type: 'credit_card', closingDay: 25, dueDay: 5, closeDate: null, dueDate: null };
+  const generated = () =>
+    txClient.transaction.create.mock.calls.map(([args]) => [
+      args.data.transactionDate.toISOString().slice(0, 10),
+      args.data.billingMonth?.toISOString().slice(0, 10) ?? null,
+      args.data.billingDate.toISOString().slice(0, 10),
+    ]);
+
+  beforeEach(() => accounts().mockResolvedValue([cardRow]));
+
+  it('parcelas projetam pelo índice, atravessando a virada do ano', async () => {
+    await service.generateDue(
+      rule({ startDate: d('2026-11-29'), nextDueDate: d('2026-11-29'), dayOfMonth: 29, totalInstallments: 3 }) as never,
+      d('2027-02-01'),
+    );
+
+    expect(generated()).toEqual([
+      ['2026-11-29', '2027-01-01', '2027-01-05'],
+      ['2026-12-29', '2027-02-01', '2027-02-05'],
+      ['2027-01-29', '2027-03-01', '2027-03-05'],
+    ]);
+    expect(accounts()).toHaveBeenCalledTimes(1);
+  });
+
+  it('parcela iniciada em 29/01 com fechamento 30 não pula fevereiro', async () => {
+    accounts().mockResolvedValue([{ ...cardRow, closingDay: 30, dueDay: 7 }]);
+
+    await service.generateDue(
+      rule({ startDate: d('2027-01-29'), nextDueDate: d('2027-01-29'), dayOfMonth: 29, totalInstallments: 3 }) as never,
+      d('2027-04-01'),
+    );
+
+    expect(generated().map(([, month]) => month)).toEqual(['2027-02-01', '2027-03-01', '2027-04-01']);
+  });
+
+  it('o alerta de orçamento recebe o mês da fatura de cada ocorrência', async () => {
+    await service.generateDue(rule({ startDate: d('2026-11-29'), nextDueDate: d('2026-11-29'), dayOfMonth: 29 }) as never, d('2026-12-01'));
+
+    expect(checkCreate.mock.calls[0][1]).toMatchObject({ transactionDate: d('2026-11-29'), billingMonth: d('2027-01-01') });
+  });
+
+  it('lançamento fixo usa a data de cada ocorrência', async () => {
+    accounts().mockResolvedValue([{ ...cardRow, closingDay: 30, dueDay: 7 }]);
+
+    await service.generateDue(
+      rule({ startDate: d('2027-01-29'), nextDueDate: d('2027-01-29'), dayOfMonth: 29 }) as never,
+      d('2027-04-01'),
+    );
+
+    // Em fevereiro o fechamento 30 vale o dia 28: a ocorrência do dia 28 já é da fatura de março.
+    expect(generated().map(([, month]) => month)).toEqual(['2027-02-01', '2027-04-01', '2027-04-01']);
+  });
+
+  it.each([
+    ['cartão sem ciclo', [{ ...cardRow, closingDay: null, dueDay: null }]],
+    ['conta comum', [{ ...cardRow, type: 'checking' }]],
+  ])('%s: sem mês da fatura e vencimento na própria data', async (_name, rows) => {
+    accounts().mockResolvedValue(rows);
+
+    await service.generateDue(rule() as never, d('2026-11-10'));
+
+    expect(generated()).toEqual([['2026-11-10', null, '2026-11-10']]);
   });
 });

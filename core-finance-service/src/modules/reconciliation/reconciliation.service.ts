@@ -3,6 +3,7 @@ import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
 import { getInternalUserConsent } from '../../lib/auth-service.client';
 import { merchantKey } from '../../lib/merchant-key';
 import { prisma } from '../../lib/prisma';
+import { effectiveCycle } from '../accounts/card-cycle';
 import { CategoryService } from '../categories/category.service';
 import { transactionCategorizer, type CategorizeOutput } from '../categorization/transaction-categorizer';
 import { PARCEL_DAY } from '../transactions/installment-import';
@@ -73,13 +74,21 @@ function describeApp(row: AppRow) {
   };
 }
 
-/** Compra positiva / credito negativo e a convencao dos bancos; o total informado decide quando o arquivo vem invertido. */
-function pickOrientation(lines: StatementLine[], expectedCents: number | null): { invert: boolean; netCents: number; ok: boolean } {
-  const net = lines.reduce((sum, line) => sum + line.signedCents, 0);
-  if (expectedCents === null) return { invert: false, netCents: net, ok: false };
-  if (net === expectedCents) return { invert: false, netCents: net, ok: true };
-  if (-net === expectedCents) return { invert: true, netCents: -net, ok: true };
-  return { invert: false, netCents: net, ok: false };
+/**
+ * Compra positiva / credito negativo e a convencao dos bancos; o total informado decide quando o arquivo vem invertido.
+ * O total fecha pelo liquido ou pela soma so das compras: o Itau nao desconta o cashback do total da fatura.
+ * Compra que falte no arquivo continua impedindo o fechamento pelas duas contas.
+ */
+function pickOrientation(lines: StatementLine[], expectedCents: number | null): { invert: boolean; ok: boolean } {
+  if (expectedCents === null) return { invert: false, ok: false };
+  const positive = lines.reduce((sum, line) => sum + Math.max(line.signedCents, 0), 0);
+  const negative = lines.reduce((sum, line) => sum + Math.max(-line.signedCents, 0), 0);
+  // O liquido vem primeiro: e a conta mais exigente.
+  if (positive - negative === expectedCents) return { invert: false, ok: true };
+  if (negative - positive === expectedCents) return { invert: true, ok: true };
+  if (positive === expectedCents) return { invert: false, ok: true };
+  if (negative === expectedCents) return { invert: true, ok: true };
+  return { invert: false, ok: false };
 }
 
 function mostFrequent(values: string[]): string | null {
@@ -113,7 +122,7 @@ export class ReconciliationService {
 
     const account = await db.account.findFirst({
       where: { id: accountId, userId },
-      select: { id: true, name: true, type: true },
+      select: { id: true, name: true, type: true, closingDay: true, dueDay: true, closeDate: true, dueDate: true },
     });
     if (!account) throw new ReconciliationError('Conta não encontrada.', 404);
     if (account.type !== 'credit_card') {
@@ -150,6 +159,10 @@ export class ReconciliationService {
       const signed = orientation.invert ? -line.signedCents : line.signedCents;
       return { ...line, type: signed >= 0 ? 'expense' : 'income', amountCents: Math.abs(signed) };
     });
+    const sumOf = (type: StatementEntry['type']) => entries.reduce((sum, entry) => sum + (entry.type === type ? entry.amountCents : 0), 0);
+    const purchasesCents = sumOf('expense');
+    const creditsCents = sumOf('income');
+    const netCents = purchasesCents - creditsCents;
 
     // totals-filter: nao-se-aplica (confere com o papel do banco, que traz a compra e o estorno no valor cheio)
     const stored = await db.transaction.findMany({
@@ -188,13 +201,15 @@ export class ReconciliationService {
         ignored: statement.ignored,
       },
       totals: {
-        file: reais(orientation.netCents),
+        file: reais(netCents),
+        purchases: reais(purchasesCents),
+        credits: reais(creditsCents),
         app: reais(appNetCents),
         bank: bankTotalCents === null ? null : reais(bankTotalCents),
         expected: expected === null ? null : reais(expected.cents),
         expectedSource: expected?.source ?? null,
         // Quanto da fatura ainda nao esta no app (positivo) ou sobra nele (negativo).
-        difference: reais(orientation.netCents - appNetCents),
+        difference: reais(netCents - appNetCents),
       },
       integrity: {
         checked: expected !== null,
@@ -349,6 +364,9 @@ export class ReconciliationService {
 
     const parcelDate = installmentDate(analysis.rows, month, year);
     const billingDate = new Date(Date.UTC(year, month - 1, 1));
+    // A fatura escolhida e a do vencimento, que e o mes de competencia. Sem ciclo no cartao, fica nulo.
+    const cycle = effectiveCycle(analysis.account);
+    const billingMonth = cycle ? billingDate : null;
 
     await tx.transaction.createMany({
       data: lines.map((line) => {
@@ -363,7 +381,9 @@ export class ReconciliationService {
           source: 'statement' as const,
           // Parcela vem com a data da compra original; no app ela fica no mes da fatura.
           transactionDate: line.installmentNumber !== null ? parcelDate : new Date(`${line.date}T00:00:00Z`),
+          ...(line.installmentNumber !== null ? { purchaseDate: new Date(`${line.date}T00:00:00Z`) } : {}),
           billingDate,
+          billingMonth,
           billId: analysis.billId,
           installmentNumber: line.installmentNumber,
           installmentsTotal: line.installmentsTotal,

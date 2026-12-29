@@ -172,3 +172,13 @@ describe('listTransactionsSchema: fora dos totais', () => {
     expect(list({ include_excluded: 'sim' }).success).toBe(false);
   });
 });
+
+describe('updateTransactionSchema: mês da fatura', () => {
+  it.each(['2026-11', null])('aceita %s', (billingMonth) => {
+    expect(updateTransactionSchema.parse({ billingMonth }).billingMonth).toBe(billingMonth);
+  });
+
+  it.each(['2026-13', '2026-1', '2026-11-01', ''])('recusa "%s"', (billingMonth) => {
+    expect(updateTransactionSchema.safeParse({ billingMonth }).success).toBe(false);
+  });
+});

@@ -34,6 +34,11 @@ beforeEach(() => {
 });
 
 describe("Budgets page — smoke tests", () => {
+  it("diz que a compra no cartão conta no mês da fatura", () => {
+    render(<MemoryRouter><Budgets /></MemoryRouter>);
+    expect(screen.getByText(/Compras no cartão contam no mês da fatura/)).toBeInTheDocument();
+  });
+
   it("renders without crashing", () => {
     render(<MemoryRouter><Budgets /></MemoryRouter>);
     expect(screen.getByTestId("layout")).toBeDefined();

@@ -90,6 +90,20 @@ describe("useTransactions", () => {
     );
   });
 
+  it.each([
+    ["reference", ""],
+    ["purchase", "&view=purchase"],
+    ["invoice", "&view=invoice"],
+  ] as const)("a visão %s vai para a lista e o resumo como '%s'", async (view, param) => {
+    vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
+    renderHook(() => useTransactions("11", "2026", 1, 20, undefined, undefined, undefined, undefined, "card-1", false, view), { wrapper: createWrapper() });
+    renderHook(() => useTransactionsSummary("11", "2026", undefined, undefined, undefined, undefined, "card-1", view), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+    expect(api.get).toHaveBeenCalledWith(`/transactions?month=11&year=2026&page=1&limit=20&account_id=card-1${param}`);
+    expect(api.get).toHaveBeenCalledWith(`/transactions/summary?month=11&year=2026&account_id=card-1${param}`);
+  });
+
   it("pede o mês pela fatura (view=invoice) só quando a visão por fatura é escolhida", async () => {
     vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
 
@@ -108,7 +122,7 @@ describe("useTransactions", () => {
     vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
 
     const { result } = renderHook(
-      () => useTransactions("1", "2026", 1, 20, undefined, undefined, undefined, undefined, undefined, false, "purchase", "3", "2026"),
+      () => useTransactions("1", "2026", 1, 20, undefined, undefined, undefined, undefined, undefined, false, "reference", "3", "2026"),
       { wrapper: createWrapper() },
     );
 
@@ -120,7 +134,7 @@ describe("useTransactions", () => {
     vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
     const pass = (sort?: { field: string; direction: string }) =>
       renderHook(
-        () => useTransactions("4", "2026", 1, 20, undefined, undefined, undefined, undefined, undefined, false, "purchase", undefined, undefined, sort as never),
+        () => useTransactions("4", "2026", 1, 20, undefined, undefined, undefined, undefined, undefined, false, "reference", undefined, undefined, sort as never),
         { wrapper: createWrapper() },
       );
 
@@ -138,7 +152,7 @@ describe("useTransactions", () => {
     vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
     const wrapper = createWrapper();
     const withSort = (direction: string) => () =>
-      useTransactions("4", "2026", 1, 20, undefined, undefined, undefined, undefined, undefined, false, "purchase", undefined, undefined, { field: "amount", direction } as never);
+      useTransactions("4", "2026", 1, 20, undefined, undefined, undefined, undefined, undefined, false, "reference", undefined, undefined, { field: "amount", direction } as never);
 
     const first = renderHook(withSort("asc"), { wrapper });
     await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
@@ -152,7 +166,7 @@ describe("useTransactions", () => {
     vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
     const wrapper = createWrapper();
     const args = (endMonth: string) =>
-      () => useTransactions("1", "2026", 1, 20, undefined, undefined, undefined, undefined, undefined, false, "purchase", endMonth, "2026");
+      () => useTransactions("1", "2026", 1, 20, undefined, undefined, undefined, undefined, undefined, false, "reference", endMonth, "2026");
 
     const first = renderHook(args("3"), { wrapper });
     await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
@@ -182,7 +196,7 @@ describe("useTransactions — fora dos totais", () => {
     vi.mocked(api.get).mockResolvedValue({ data: [], meta: { page: 1, limit: 20, total: 0 } });
 
     const { result } = renderHook(
-      () => useTransactions("4", "2026", 1, 20, undefined, undefined, undefined, undefined, undefined, false, "purchase", undefined, undefined, undefined, false),
+      () => useTransactions("4", "2026", 1, 20, undefined, undefined, undefined, undefined, undefined, false, "reference", undefined, undefined, undefined, false),
       { wrapper: createWrapper() },
     );
 
@@ -278,7 +292,7 @@ describe("useTransactionsSummary", () => {
     vi.mocked(api.get).mockResolvedValue({ totalExpenses: 0, totalIncome: 0, balance: 0, categoryBreakdown: [] });
 
     const { result } = renderHook(
-      () => useTransactionsSummary("1", "2026", undefined, undefined, undefined, undefined, undefined, "purchase", "3", "2026"),
+      () => useTransactionsSummary("1", "2026", undefined, undefined, undefined, undefined, undefined, "reference", "3", "2026"),
       { wrapper: createWrapper() },
     );
 
@@ -290,7 +304,7 @@ describe("useTransactionsSummary", () => {
     vi.mocked(api.get).mockResolvedValue({ totalExpenses: 0, totalIncome: 0, balance: 0, categoryBreakdown: [] });
 
     const { result } = renderHook(
-      () => useTransactionsSummary("1", "2026", undefined, undefined, "GRPQA", undefined, undefined, "purchase", undefined, undefined, true),
+      () => useTransactionsSummary("1", "2026", undefined, undefined, "GRPQA", undefined, undefined, "reference", undefined, undefined, true),
       { wrapper: createWrapper() },
     );
 
@@ -322,7 +336,7 @@ describe("useTransactionsSummary", () => {
     vi.mocked(api.get).mockResolvedValue({ totalExpenses: 0, totalIncome: 0, balance: 0, categoryBreakdown: [] });
 
     const { result } = renderHook(
-      () => useTransactionsSummary("1", "2026", undefined, undefined, undefined, undefined, undefined, "purchase", undefined, undefined, false, false),
+      () => useTransactionsSummary("1", "2026", undefined, undefined, undefined, undefined, undefined, "reference", undefined, undefined, false, false),
       { wrapper: createWrapper() },
     );
 
@@ -422,6 +436,17 @@ describe("useUpdateTransaction e useDeleteTransaction atualizam as sugestões de
     const keys = () => invalidate.mock.calls.map(([filters]) => (filters as { queryKey: string[] }).queryKey[0]);
     return { wrapper, keys };
   }
+
+  it("update invalida as parcelas a vencer (o mês da fatura pode ter mudado)", async () => {
+    vi.mocked(api.put).mockResolvedValue({ id: "1" });
+    const { wrapper, keys } = await clientWithSpy();
+
+    const { result } = renderHook(() => useUpdateTransaction(), { wrapper });
+    result.current.mutate({ id: "1", billingMonth: "2026-11" });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(keys()).toContain("open-finance");
+  });
 
   it("update invalida transfer-suggestions", async () => {
     vi.mocked(api.put).mockResolvedValue({ id: "1" });

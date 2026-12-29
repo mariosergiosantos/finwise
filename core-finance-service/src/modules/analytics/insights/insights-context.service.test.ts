@@ -11,6 +11,7 @@ jest.mock('../../financings/financing.service', () => ({ financingService: {} })
 import { prisma } from '../../../lib/prisma';
 import { selfScope } from '../../../lib/data-scope';
 import { InsightsContextService, insightsContextService } from './insights-context.service';
+import { matchesWhere } from '../../../test/where-matcher';
 
 const db = prisma as unknown as { transaction: { groupBy: jest.Mock } };
 
@@ -84,6 +85,10 @@ const historyRows = [
   { transactionDate: new Date('2026-11-15T00:00:00Z'), _count: { _all: 5 } },
 ];
 
+/** Os 12 meses do histórico, pelo mês de competência. */
+const range = { gte: new Date('2025-12-01T00:00:00.000Z'), lte: new Date('2026-11-30T23:59:59.999Z') };
+const historyRange = { OR: [{ billingMonth: range }, { billingMonth: null, transactionDate: range }] };
+
 beforeEach(() => {
   jest.resetAllMocks();
   db.transaction.groupBy.mockResolvedValue(historyRows);
@@ -92,6 +97,23 @@ beforeEach(() => {
 describe('InsightsContextService', () => {
   it('exporta uma instancia padrao', () => {
     expect(insightsContextService).toBeInstanceOf(InsightsContextService);
+  });
+
+  describe('mês de competência', () => {
+    const december = { billingMonth: new Date('2026-12-01'), transactionDate: new Date('2026-11-29'), _count: { _all: 2 } };
+    const november = { billingMonth: null, transactionDate: new Date('2026-11-02'), _count: { _all: 1 } };
+
+    it.each([
+      ['novembro', '2026-11-18T15:00:00Z', 1, 1],
+      ['dezembro', '2026-12-18T15:00:00Z', 2, 2],
+    ])('em %s, a compra de 29/11 da fatura de dezembro conta só em dezembro', async (_name, today, transactionCount, monthsOfHistory) => {
+      db.transaction.groupBy.mockImplementation(async ({ where }) =>
+        [december, november].filter((row) => matchesWhere(row, { AND: where.AND })));
+
+      const context = await new InsightsContextService(makeDeps(new Date(today))).build(USER);
+
+      expect(context.summary).toMatchObject({ transactionCount, monthsOfHistory });
+    });
   });
 
   describe('mes corrente (dia 8 em diante)', () => {
@@ -132,11 +154,11 @@ describe('InsightsContextService', () => {
 
       // historico: 12 meses ate o fim do mes atual, so o que entra nos totais
       expect(db.transaction.groupBy).toHaveBeenCalledWith(expect.objectContaining({
-        by: ['transactionDate'],
+        by: ['billingMonth', 'transactionDate'],
         where: expect.objectContaining({
           userId: USER,
           excludedFromTotals: false,
-          transactionDate: { gte: new Date('2025-12-01T00:00:00.000Z'), lte: new Date('2026-11-30T23:59:59.999Z') },
+          AND: [historyRange],
         }),
       }));
     });
@@ -194,7 +216,7 @@ describe('InsightsContextService', () => {
       // os intervalos continuam em UTC, como as datas das transacoes
       expect(db.transaction.groupBy).toHaveBeenCalledWith(expect.objectContaining({
         where: expect.objectContaining({
-          transactionDate: { gte: new Date('2025-12-01T00:00:00.000Z'), lte: new Date('2026-11-30T23:59:59.999Z') },
+          AND: [historyRange],
         }),
       }));
     });

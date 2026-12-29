@@ -7,7 +7,7 @@ import { useDataScope } from "@/hooks/useDataScope";
 import { accountOptionLabel } from "@/hooks/useAccounts";
 import { RefundBadge } from "./RefundBadge";
 import { TransactionRowActions } from "./TransactionRowActions";
-import { statusBadgeLabel, statusBadgeTitle, type DisplayTransaction } from "./display-transaction";
+import { movesBetweenAccounts, statusBadgeLabel, statusBadgeTitle, type DisplayTransaction } from "./display-transaction";
 
 interface TransactionCardProps {
   tx: DisplayTransaction;
@@ -42,9 +42,9 @@ export function TransactionCard({ tx, onOpen, onConfirm, onDelete, onRefund }: T
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="truncate text-sm font-medium text-foreground">{tx.description}</p>
-            <p className="num text-xs text-muted-foreground">{formatDate(tx.date)}</p>
+            <p className="num text-xs text-muted-foreground">{formatDate(tx.purchaseDate ?? tx.date)}</p>
           </div>
-          <span className={`num shrink-0 text-sm font-medium ${tx.isTransfer ? "text-foreground" : tx.type === "income" ? "text-positive" : "text-negative"}`}>
+          <span className={`num shrink-0 text-sm font-medium ${movesBetweenAccounts(tx) ? "text-foreground" : tx.type === "income" ? "text-positive" : "text-negative"}`}>
             {tx.type === "income" ? "+" : "−"}{formatCurrency(tx.amount)}
           </span>
         </div>
@@ -53,7 +53,7 @@ export function TransactionCard({ tx, onOpen, onConfirm, onDelete, onRefund }: T
           <OwnerBadge userId={tx.userId} />
           {tx.isGoalContribution
             ? <Badge variant="neutral">Aporte em meta</Badge>
-            : tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
+            : tx.isTransfer && <Badge variant="neutral">{movesBetweenAccounts(tx) ? "Transferência" : "Investimento"}</Badge>}
           {tx.excludedFromTotals && <Badge variant="warning">Fora dos totais</Badge>}
           {tx.exclusionReason && tx.excludedFromTotals && <Badge variant="neutral" title="Motivo de não contar nos totais">{EXCLUSION_REASON_LABEL[tx.exclusionReason]}</Badge>}
           <RefundBadge tx={tx} />

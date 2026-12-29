@@ -202,7 +202,10 @@ describe("BankConnectionsPanel: atualizar agora", () => {
 
     await clickSync();
 
-    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Atualizando com o que já foi recebido" }));
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Atualizando com o que já foi recebido",
+      description: "Não é possível pedir uma nova coleta ao banco agora. Ela costuma acontecer uma vez por dia.",
+    }));
   });
 
   it("informa quanto falta no cooldown", async () => {

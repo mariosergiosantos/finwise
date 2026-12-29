@@ -37,6 +37,7 @@ import {
   type TransactionTypeFilter,
 } from "@/lib/transaction-filters";
 import { useSearchParams } from "react-router-dom";
+import { billingMonthLabel, billingMonthOptions, dueDateForBillingMonth, effectiveCycle } from "@/lib/billing-month";
 import { useCreateTransaction, useTransactions, useTransactionsSummary, type TransactionMonthView, useUpdateTransaction, useDeleteTransaction, useApplyCategoryToSimilar, needsReview, EXCLUSION_REASON_LABEL } from "@/hooks/useTransactions";
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { TransferSuggestionsDialog } from "@/components/transactions/TransferSuggestionsDialog";
@@ -49,7 +50,7 @@ import { RefundDialog } from "@/components/transactions/RefundDialog";
 import { TransactionCard } from "@/components/transactions/TransactionCard";
 import { TransactionBatchBar } from "@/components/transactions/TransactionBatchBar";
 import { CategoryBreakdownChart } from "@/components/transactions/CategoryBreakdownChart";
-import { statusBadgeLabel, statusBadgeTitle, type DisplayTransaction } from "@/components/transactions/display-transaction";
+import { movesBetweenAccounts, statusBadgeLabel, statusBadgeTitle, type DisplayTransaction } from "@/components/transactions/display-transaction";
 import { accountOptionLabel, connectedAccountRefusal, isConnectedAccount, manualEntryAccountLabel, useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import { useToast } from "@/hooks/use-toast";
 import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
@@ -61,6 +62,10 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
     id: tx.id,
     userId: tx.userId,
     date: tx.transactionDate,
+    purchaseDate: tx.purchaseDate ?? null,
+    billingMonth: tx.billingMonth ?? null,
+    billingMonthLockedAt: tx.billingMonthLockedAt ?? null,
+    invoiceDueDate: tx.invoiceDueDate ?? null,
     createdAt: tx.createdAt,
     description: tx.description,
     category: tx.category,
@@ -88,6 +93,14 @@ function toDisplay(tx: DbTransaction): DisplayTransaction {
   };
 }
 
+/** Valor do campo "Mês da fatura" quando vale o mês calculado. */
+const AUTOMATIC_MONTH = 'auto';
+
+/** Mês ajustado à mão (`AAAA-MM`) ou o automático. */
+function savedBillingChoice(transaction: DisplayTransaction | null): string {
+  return transaction?.billingMonthLockedAt && transaction.billingMonth ? transaction.billingMonth.slice(0, 7) : AUTOMATIC_MONTH;
+}
+
 function EditTransactionDrawer({ transaction, open, onClose }: {
   transaction: DisplayTransaction | null; open: boolean; onClose: () => void;
 }) {
@@ -106,7 +119,14 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
   const [accountId, setAccountId] = useState('');
   const [status, setStatus] = useState<'confirmed' | 'pending' | 'review'>('confirmed');
   const [excludedFromTotals, setExcludedFromTotals] = useState(false);
+  const [billingChoice, setBillingChoice] = useState(AUTOMATIC_MONTH);
   const connected = transaction?.connected ?? false;
+  const isCard = transaction?.accountType === 'credit_card';
+  // Mês da fatura: o ajuste é da fatura de um cartão, então trocar a conta volta para o automático.
+  const accountChanged = accountId !== (transaction?.accountId || '');
+  const selectedAccount = accounts.find((a) => a.id === accountId);
+  const selectedCard = accountChanged ? selectedAccount?.type === 'credit_card' : isCard;
+  const initialChoice = accountChanged ? AUTOMATIC_MONTH : savedBillingChoice(transaction);
 
   useEffect(() => {
     if (transaction) {
@@ -119,6 +139,7 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
       setDate(transaction.date.slice(0, 10));
       setAccountId(transaction.accountId || '');
       setStatus(transaction.status === 'review' ? 'review' : transaction.status === 'pending' ? 'pending' : 'confirmed');
+      setBillingChoice(savedBillingChoice(transaction));
     }
   }, [transaction]);
 
@@ -155,6 +176,9 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
         transactionDate: date,
         accountId: accountId || null,
         status,
+        ...(selectedCard && billingChoice !== initialChoice
+          ? { billingMonth: billingChoice === AUTOMATIC_MONTH ? null : billingChoice }
+          : {}),
       });
       toast({ title: "Transação atualizada com sucesso!" });
       offerApplyToSimilar(transactionId, desc, result?.similarCount ?? 0);
@@ -193,6 +217,23 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
   };
 
   if (!transaction) return null;
+
+  // No cartão são duas datas: a da compra e a de efetivação (vencimento da fatura).
+  const purchaseDay = transaction.purchaseDate?.slice(0, 10);
+  // Parcela cobrada depois da compra: a data da compra é só leitura e a da parcela segue editável.
+  const boughtBefore = isCard && !!purchaseDay && purchaseDay !== transaction.date.slice(0, 10);
+  const dateLabel = !isCard ? 'Data' : boughtBefore ? 'Data da parcela' : 'Data da transação';
+  // O mês calculado só é conhecido para o que está salvo: mudando data ou conta, quem calcula é o servidor.
+  const automaticKnown = !transaction.billingMonthLockedAt && !accountChanged && date === transaction.date.slice(0, 10);
+  const automaticLabel = automaticKnown && transaction.billingMonth
+    ? `Automático (${billingMonthLabel(transaction.billingMonth)})`
+    : 'Automático';
+  const monthOptions = billingMonthOptions(transaction.billingMonth ?? transaction.date);
+  const cycle = selectedAccount ? effectiveCycle(selectedAccount) : null;
+  const chosenDueDate = billingChoice !== AUTOMATIC_MONTH && cycle
+    ? dueDateForBillingMonth(`${billingChoice}-01`, cycle)
+    : null;
+  const dueDate = billingChoice === initialChoice ? transaction.invoiceDueDate : chosenDueDate;
 
   return (
     <FormDialog
@@ -246,16 +287,59 @@ function EditTransactionDrawer({ transaction, open, onClose }: {
               </SelectContent>
             </Select>
           </div>
-          <div>
-            <Label>Data</Label>
-            <DateInput
-                    className="mt-1"
-                    value={date}
-                    time={formatTime(transaction?.createdAt)} disabled={connected} onChange={e => setDate(e.target.value)} />
-          </div>
+          {boughtBefore && (
+            <div>
+              <Label htmlFor="tx-purchase-date">Data da transação</Label>
+              <DateInput id="tx-purchase-date" className="mt-1" value={purchaseDay} disabled />
+            </div>
+          )}
+          {/* Parcela do banco não precisa do dia da cobrança: a transação e a efetivação já dizem tudo. */}
+          {!(boughtBefore && connected) && (
+            <div>
+              <Label htmlFor="tx-date">{dateLabel}</Label>
+              <DateInput
+                id="tx-date"
+                className="mt-1"
+                value={date}
+                time={formatTime(transaction.createdAt)} disabled={connected} onChange={e => setDate(e.target.value)} />
+            </div>
+          )}
+          {selectedCard && (
+            <div>
+              <Label htmlFor="tx-billing-month">Mês da fatura</Label>
+              <Select value={billingChoice} onValueChange={v => { if (v) setBillingChoice(v); }}>
+                <SelectTrigger id="tx-billing-month" className="mt-1"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={AUTOMATIC_MONTH}>{automaticLabel}</SelectItem>
+                  {monthOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Ajuste quando o fechamento da fatura variar (feriado, por exemplo). A data da compra não muda.
+              </p>
+            </div>
+          )}
+          {selectedCard && dueDate && (
+            <div>
+              <Label htmlFor="tx-due-date">Data de efetivação</Label>
+              <DateInput id="tx-due-date" className="mt-1" value={dueDate.slice(0, 10)} disabled />
+              <p className="mt-1 text-xs text-muted-foreground">Vencimento da fatura em que a compra entra.</p>
+            </div>
+          )}
           <div>
             <Label>Conta</Label>
-            <Select value={accountId} disabled={connected} onValueChange={setAccountId}>
+            <Select
+              value={accountId}
+              disabled={connected}
+              onValueChange={v => {
+                // Com as contas ainda carregando, o Radix devolve vazio: nao apaga a conta da transacao.
+                if (!v) return;
+                setAccountId(v);
+                setBillingChoice(v === (transaction.accountId || '') ? savedBillingChoice(transaction) : AUTOMATIC_MONTH);
+              }}
+            >
               <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
                 {accounts.map(a => (
@@ -338,7 +422,7 @@ export default function Transactions() {
     parsed.endMonth !== undefined && parsed.endYear !== undefined ? { month: parsed.endMonth, year: parsed.endYear } : undefined;
   const selectedEndMonth = endPeriod ? String(endPeriod.month) : undefined;
   const selectedEndYear = endPeriod ? String(endPeriod.year) : undefined;
-  const [monthViewChoice, setMonthViewChoice] = useState<TransactionMonthView>('purchase');
+  const [monthViewChoice, setMonthViewChoice] = useState<TransactionMonthView>('reference');
 
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
@@ -379,9 +463,9 @@ export default function Transactions() {
     scope === 'self' && !suggestionsLoading
       ? new Set((transferSuggestions ?? []).map((suggestion) => suggestion.expense.id)).size
       : 0;
-  // A escolha "por fatura" só vale com um cartão de crédito selecionado; sem ele o mês é o da compra.
+  // A escolha da visão só vale com um cartão de crédito selecionado; sem ele vale o padrão (mês da fatura).
   const cardSelected = accounts.find(a => a.id === accountFilter)?.type === 'credit_card';
-  const monthView: TransactionMonthView = cardSelected ? monthViewChoice : 'purchase';
+  const monthView: TransactionMonthView = cardSelected ? monthViewChoice : 'reference';
   const { data: dbTransactionsResponse, isLoading, isPlaceholderData, isError: listError, refetch: refetchList } = useTransactions(selectedMonth, selectedYear, page, limit, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, onlyReview, monthView, selectedEndMonth, selectedEndYear, sort, showExcluded);
   const { data: summaryResponse, isLoading: summaryLoading } = useTransactionsSummary(selectedMonth, selectedYear, categoryFilter, typeFilter, activeSearch, subCategoryFilter, accountFilter, monthView, selectedEndMonth, selectedEndYear, onlyReview, showExcluded);
 
@@ -483,7 +567,7 @@ export default function Transactions() {
   // fora dos totais (ex.: ajuste de saldo) voltaria contando neles; com estorno vinculado, voltaria sem o vínculo. Em conta conectada ao banco (linha da
   // conciliação, ou lançamento manual antigo de antes da conexão) o servidor recusaria lançar de novo (TX-06).
   const canRestore = (tx: DisplayTransaction) =>
-    !tx.connected && !tx.isTransfer && !tx.isGoalContribution && !tx.isInvestmentMovement && !tx.excludedFromTotals && !tx.offsetAmount &&
+    !tx.connected && !tx.purchaseDate && !tx.isTransfer && !tx.isGoalContribution && !tx.isInvestmentMovement && !tx.excludedFromTotals && !tx.offsetAmount &&
     !ownAccounts.some(a => a.id === tx.accountId && isConnectedAccount(a));
 
   const handleDelete = async (id: string) => {
@@ -602,8 +686,8 @@ export default function Transactions() {
               <Select value={monthViewChoice} onValueChange={v => { setMonthViewChoice(v as TransactionMonthView); setPage(1); }}>
                 <SelectTrigger className="h-8 w-auto min-w-[150px] text-[13px]" aria-label="Mês por"><SelectValue placeholder="Mês por" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="purchase">Mês por data da compra</SelectItem>
-                  <SelectItem value="invoice">Mês por fatura</SelectItem>
+                  <SelectItem value="reference">Vencimento da fatura</SelectItem>
+                  <SelectItem value="purchase">Data do lançamento</SelectItem>
                 </SelectContent>
               </Select>
             )}
@@ -648,7 +732,7 @@ export default function Transactions() {
         </div>
 
         <StatRow>
-          {monthView === 'invoice' && summaryResponse?.invoiceTotal !== undefined ? (
+          {cardSelected && monthView === 'reference' && summaryResponse?.invoiceTotal !== undefined ? (
             <Stat label={endPeriod ? "Total das faturas" : "Total da fatura"} value={formatCurrency(summaryResponse.invoiceTotal)} loading={loading} />
           ) : (
             <Stat
@@ -663,7 +747,7 @@ export default function Transactions() {
         </StatRow>
 
         {/* Temporário: o banco nem sempre manda todas as linhas da fatura (ex.: parcelas de compras antigas). */}
-        {monthView === 'invoice' && summaryResponse?.invoiceDifference !== undefined && summaryResponse.invoiceBankTotal !== undefined && (
+        {cardSelected && monthView === 'reference' && summaryResponse?.invoiceDifference !== undefined && summaryResponse.invoiceBankTotal !== undefined && (
           <p role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px] text-foreground">
             O banco informa <strong>{formatCurrency(summaryResponse.invoiceBankTotal)}</strong> para {endPeriod ? 'estas faturas' : 'esta fatura'}, mas as transações listadas somam{' '}
             <strong>{formatCurrency(summaryResponse.invoiceTotal ?? 0)}</strong>.{' '}
@@ -753,14 +837,16 @@ export default function Transactions() {
                               />
                             )}
                           </td>
-                          <td className="num whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{formatDate(tx.date)}</td>
+                          <td className="num whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">
+                            {formatDate(tx.purchaseDate ?? tx.date)}
+                          </td>
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">
                               <span className="text-sm font-medium text-foreground">{tx.description}</span>
                               <OwnerBadge userId={tx.userId} />
                               {tx.isGoalContribution
                                 ? <Badge variant="neutral">Aporte em meta</Badge>
-                                : tx.isTransfer && <Badge variant="neutral">Transferência</Badge>}
+                                : tx.isTransfer && <Badge variant="neutral">{movesBetweenAccounts(tx) ? "Transferência" : "Investimento"}</Badge>}
                               {tx.excludedFromTotals && <Badge variant="warning">Fora dos totais</Badge>}
                               {tx.exclusionReason && tx.excludedFromTotals && <Badge variant="neutral" title="Motivo de não contar nos totais">{EXCLUSION_REASON_LABEL[tx.exclusionReason]}</Badge>}
                               <RefundBadge tx={tx} />
@@ -779,7 +865,7 @@ export default function Transactions() {
                           </td>
                           <td className="px-4 py-3 text-sm text-muted-foreground">{accountOptionLabel({ name: tx.account, type: tx.accountType }) || '-'}</td>
                           <td className="num whitespace-nowrap px-4 py-3 text-right">
-                            <span className={`text-sm font-medium ${tx.isTransfer ? 'text-foreground' : tx.type === 'income' ? 'text-positive' : 'text-negative'}`}>
+                            <span className={`text-sm font-medium ${movesBetweenAccounts(tx) ? 'text-foreground' : tx.type === 'income' ? 'text-positive' : 'text-negative'}`}>
                               {tx.type === 'income' ? '+' : '−'}{formatCurrency(tx.amount)}
                             </span>
                           </td>

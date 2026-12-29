@@ -81,6 +81,22 @@ describe('OpenFinanceCardsService', () => {
       });
     });
 
+    it('parcela movida à mão conta no mês escolhido, sem deslocar a projeção das que faltam', async () => {
+      db.transaction.findMany.mockResolvedValue([
+        installment({
+          installmentNumber: 3,
+          billingDate: new Date('2026-12-01T00:00:00.000Z'),
+          billingMonth: new Date('2027-03-01T00:00:00.000Z'),
+          billingMonthLockedAt: new Date(),
+        }),
+      ]);
+
+      await expect(service.getCommitments('user-1')).resolves.toEqual({
+        total: 200,
+        months: [{ month: '2027-01', amount: 100 }, { month: '2027-03', amount: 100 }],
+      });
+    });
+
     it('usa o corte de cada cartao, nao o de outro', async () => {
       db.creditCardBill.groupBy.mockResolvedValue([
         { accountId: 'acc-1', _max: { dueDate: new Date('2026-11-03T00:00:00.000Z') } },

@@ -111,6 +111,23 @@ describe("useUpdateAccount", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(vi.mocked(api.put)).toHaveBeenCalledWith("/accounts/a-1", { name: "Nubank Pro" });
   });
+
+  it("invalida o que muda quando o ciclo do cartão reorganiza as compras", async () => {
+    vi.mocked(api.put).mockResolvedValue(mockAccount);
+    const queryClient = new QueryClient();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const { result } = renderHook(() => useUpdateAccount(), {
+      wrapper: ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, children),
+    });
+    result.current.mutate({ id: "a-1", closingDay: 26, dueDay: 3 });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey?.[0]);
+    expect(keys).toEqual(expect.arrayContaining([
+      "accounts", "accounts-summary", "transactions", "transactions-summary", "budgets", "budget-variance",
+      "budget-spending", "analytics-overview", "financial-rule", "dashboard", "monthly-stats",
+    ]));
+  });
 });
 
 describe("useArchiveAccount", () => {

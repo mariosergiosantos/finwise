@@ -7,6 +7,7 @@ export type ExportableTransaction = {
   status: 'pending' | 'confirmed' | 'review';
   transactionDate: Date;
   billingDate: Date;
+  billingMonth?: Date | null;
   installmentNumber: number | null;
   installmentsTotal: number | null;
   transferGroupId: string | null;
@@ -28,6 +29,7 @@ export const TRANSACTIONS_CSV_HEADER = [
   'Valor',
   'Status',
   'Parcela',
+  'Mês da fatura',
 ] as const;
 
 const STATUS_LABEL: Record<ExportableTransaction['status'], string> = {
@@ -41,6 +43,10 @@ function formatDate(value: Date): string {
   const day = String(value.getUTCDate()).padStart(2, '0');
   const month = String(value.getUTCMonth() + 1).padStart(2, '0');
   return `${day}/${month}/${value.getUTCFullYear()}`;
+}
+
+function formatMonth(value: Date | null | undefined): string {
+  return value ? formatDate(value).slice(3) : '';
 }
 
 function typeLabel(transaction: ExportableTransaction): string {
@@ -69,6 +75,7 @@ export function buildTransactionsCsv(transactions: readonly ExportableTransactio
     transaction.installmentNumber && transaction.installmentsTotal
       ? `${transaction.installmentNumber}/${transaction.installmentsTotal}`
       : '',
+    formatMonth(transaction.billingMonth),
   ]);
 
   return buildCsv(TRANSACTIONS_CSV_HEADER, rows);

@@ -21,6 +21,14 @@ export interface Transaction {
   createdAt?: string;
   /** Data da fatura do cartão (AAAA-MM-DD); quem não informa deixa o servidor calcular. */
   billingDate?: string;
+  /** Mês em que a fatura do cartão vence (AAAA-MM-01); `null`: vale a data da compra. */
+  billingMonth?: string | null;
+  /** Preenchido quando o mês da fatura foi escolhido pela pessoa. */
+  billingMonthLockedAt?: string | null;
+  /** Vencimento dessa fatura (AAAA-MM-DD). */
+  invoiceDueDate?: string | null;
+  /** Dia da compra original, quando difere de `transactionDate` (parcela cobrada depois). */
+  purchaseDate?: string | null;
   status: 'pending' | 'confirmed' | 'cancelled' | 'review';
   accountId?: string | null;
   /** Nome da conta vinculada (derivado da relação com Account; somente leitura). */
@@ -130,8 +138,11 @@ function normalizeTransaction(raw: RawTransaction): Transaction {
   } as Transaction;
 }
 
-/** Como o mês é contado: pela data da compra (ou parcela) ou pelo mês da fatura do cartão. */
-export type TransactionMonthView = 'purchase' | 'invoice';
+/**
+ * Como o mês é contado: `reference` (padrão da API) = mês em que a fatura do cartão vence, ou o da
+ * compra quando não há fatura; `purchase` = data da compra/parcela; `invoice` = vencimento da fatura.
+ */
+export type TransactionMonthView = 'reference' | 'purchase' | 'invoice';
 
 /** Período da consulta: mês e ano ('all' = sem filtro) e, num período de vários meses, o mês e o ano do fim. */
 function appendPeriod(params: URLSearchParams, month: string, year: string, endMonth?: string, endYear?: string) {
@@ -161,7 +172,7 @@ export function useTransactions(
   subCategory?: string,
   accountId?: string,
   onlyNeedsReview: boolean = false,
-  view: TransactionMonthView = 'purchase',
+  view: TransactionMonthView = 'reference',
   /** Fim de um período de vários meses (o início é `month`/`year`). */
   endMonth?: string,
   endYear?: string,
@@ -187,7 +198,7 @@ export function useTransactions(
       if (accountId && accountId !== 'all') params.append('account_id', accountId);
       if (onlyNeedsReview) params.append('needs_review', 'true');
       if (!includeExcluded) params.append('include_excluded', 'false');
-      if (view === 'invoice') params.append('view', 'invoice');
+      if (view !== 'reference') params.append('view', view);
       appendSort(params, sort);
 
       const response = await api.get<{ data: RawTransaction[], meta: { page: number, limit: number, total: number } }>(withScope(`/transactions?${params.toString()}`, scope));
@@ -234,7 +245,7 @@ export function useExportTransactions() {
       if (filters.accountId && filters.accountId !== 'all') params.append('account_id', filters.accountId);
       if (filters.onlyNeedsReview) params.append('needs_review', 'true');
       if (filters.includeExcluded === false) params.append('include_excluded', 'false');
-      if (filters.view === 'invoice') params.append('view', 'invoice');
+      if (filters.view && filters.view !== 'reference') params.append('view', filters.view);
       appendSort(params, filters.sort);
 
       const file = await api.download(withScope(`/transactions/export?${params.toString()}`, scope));
@@ -258,7 +269,7 @@ export function useTransactionsSummary(
   search?: string,
   subCategory?: string,
   accountId?: string,
-  view: TransactionMonthView = 'purchase',
+  view: TransactionMonthView = 'reference',
   endMonth?: string,
   endYear?: string,
   /** Fila "A revisar" ligada: o saldo, os totais e o gráfico passam a somar só o que a lista mostra. */
@@ -281,7 +292,7 @@ export function useTransactionsSummary(
       if (accountId && accountId !== 'all') params.append('account_id', accountId);
       if (onlyNeedsReview) params.append('needs_review', 'true');
       if (!includeExcluded) params.append('include_excluded', 'false');
-      if (view === 'invoice') params.append('view', 'invoice');
+      if (view !== 'reference') params.append('view', view);
 
       const response = await api.get<{
         totalExpenses: number,
@@ -404,6 +415,8 @@ export function useUpdateTransaction() {
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       // Voltar para os totais recusa a sugestao da transacao (e da parceira) no backend.
       queryClient.invalidateQueries({ queryKey: ["transfer-suggestions"] });
+      // Mudar o mês da fatura muda as parcelas a vencer.
+      queryClient.invalidateQueries({ queryKey: ["open-finance", "commitments"] });
       // Valor, tipo ou conta editados mudam o saldo das contas.
       invalidateAccountBalances(queryClient);
     },

@@ -82,6 +82,19 @@ describe('mapTransaction', () => {
     expect(mapTransaction(baseTransaction).billingDate.toISOString()).toBe('2026-10-10T00:00:00.000Z');
   });
 
+  it('guarda o dia da compra original da parcela, no relogio de Brasilia', () => {
+    const mapped = mapTransaction({
+      ...baseTransaction,
+      creditCardMetadata: { installmentNumber: 3, totalInstallments: 6, purchaseDate: '2026-02-11T02:00:00.000Z' },
+    });
+
+    expect(mapped.purchaseDate?.toISOString().slice(0, 10)).toBe('2026-02-10');
+  });
+
+  it('sem data de compra do banco nao envia o campo (a releitura nao apaga o que ja havia)', () => {
+    expect(mapTransaction(baseTransaction)).not.toHaveProperty('purchaseDate');
+  });
+
   it('marca a origem e guarda os identificadores', () => {
     expect(mapTransaction({ ...baseTransaction, providerId: 'prov-1' })).toMatchObject({
       source: 'open_finance',
@@ -152,9 +165,9 @@ describe('isExcludedFromTotals', () => {
     expect(isExcludedFromTotals({ ...baseTransaction, categoryId: '04010000' })).toBe(true);
   });
 
-  it('exclui aplicacao e resgate, mas nao o rendimento', () => {
-    expect(isExcludedFromTotals({ ...baseTransaction, categoryId: '03020000' })).toBe(true);
-    expect(isExcludedFromTotals({ ...baseTransaction, operationType: 'RESGATE_APLIC_FINANCEIRA' })).toBe(true);
+  it('conta aplicacao, resgate e rendimento nos totais', () => {
+    expect(isExcludedFromTotals({ ...baseTransaction, categoryId: '03020000' })).toBe(false);
+    expect(isExcludedFromTotals({ ...baseTransaction, operationType: 'RESGATE_APLIC_FINANCEIRA' })).toBe(false);
     expect(
       isExcludedFromTotals({ ...baseTransaction, categoryId: '03060000', operationType: 'RENDIMENTO_APLIC_FINANCEIRA' }),
     ).toBe(false);
@@ -179,13 +192,27 @@ describe('exclusionReasonFor', () => {
     expect(exclusionReasonFor({ ...baseTransaction, categoryId: '04010000' })).toBe('own_transfer');
   });
 
-  it('aplicacao e resgate viram investment; rendimento e movimento comum ficam sem motivo', () => {
-    expect(exclusionReasonFor({ ...baseTransaction, categoryId: '03020000' })).toBe('investment');
-    expect(exclusionReasonFor({ ...baseTransaction, operationType: 'RESGATE_APLIC_FINANCEIRA' })).toBe('investment');
+  it('investimento (aplicacao, resgate, rendimento) e movimento comum ficam sem motivo', () => {
+    expect(exclusionReasonFor({ ...baseTransaction, categoryId: '03020000' })).toBeNull();
+    expect(exclusionReasonFor({ ...baseTransaction, operationType: 'RESGATE_APLIC_FINANCEIRA' })).toBeNull();
     expect(
       exclusionReasonFor({ ...baseTransaction, categoryId: '03060000', operationType: 'RENDIMENTO_APLIC_FINANCEIRA' }),
     ).toBeNull();
     expect(exclusionReasonFor({ ...baseTransaction, categoryId: '10000000' })).toBeNull();
+  });
+});
+
+describe('exclusionReasonFor: aplicação automática do saldo (Invest Fácil)', () => {
+  it.each(['APLIC.INVEST FACIL - DOCTO: 5372168', 'RESGATE INVEST FACIL - DOCTO: 5372168', 'Aplicação Invest Fácil'])(
+    '"%s" fica fora dos totais: o dinheiro continua na conta',
+    (description) => {
+      expect(exclusionReasonFor({ ...baseTransaction, description, categoryId: '03010000' })).toBe('investment');
+    },
+  );
+
+  it('o rendimento dela e outros investimentos automaticos continuam contando', () => {
+    expect(exclusionReasonFor({ ...baseTransaction, description: 'RENTAB.INVEST FACILCRED* - DOCTO: 1', categoryId: '03060000' })).toBeNull();
+    expect(exclusionReasonFor({ ...baseTransaction, description: 'TITULO DE CAPITALIZACAO', categoryId: '03010000' })).toBeNull();
   });
 });
 

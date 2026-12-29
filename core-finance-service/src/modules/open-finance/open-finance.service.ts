@@ -4,6 +4,7 @@ import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { prisma } from '../../lib/prisma';
 import { PluggyApiError, type PluggyClient } from '../../lib/pluggy.client';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
+import { MEUPLUGGY_CONNECTOR_ID } from './open-finance.banks';
 import type { PositionsGateway } from './positions-gateway';
 import {
   countConnections,
@@ -155,7 +156,11 @@ export class OpenFinanceService {
       return { tooSoon: true, retryAfterSeconds };
     }
 
-    const bankRefresh = await this.triggerBankRefresh(connection.id, connection.itemId, connection.syncRequestedAt);
+    // Item do Meu Pluggy nao aceita PATCH: so da para reler o que a origem ja coletou.
+    const bankRefresh =
+      connection.connectorId === MEUPLUGGY_CONNECTOR_ID
+        ? 'unavailable'
+        : await this.triggerBankRefresh(connection.id, connection.itemId, connection.syncRequestedAt);
 
     await prisma.openFinanceWebhookEvent.create({
       data: {

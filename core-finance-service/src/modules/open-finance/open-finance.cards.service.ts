@@ -1,6 +1,7 @@
 import { addMonths, format } from 'date-fns';
 import { prisma } from '../../lib/prisma';
 import { openBillMonth } from '../accounts/credit-card-overview';
+import { statementDate } from '../transactions/invoice-month';
 
 const BILLS_LIMIT = 12;
 const INSTALLMENT_LOOKBACK_MONTHS = 24;
@@ -11,6 +12,8 @@ type InstallmentRow = {
   installmentNumber: number | null;
   installmentsTotal: number | null;
   billingDate: Date;
+  billingMonth?: Date | null;
+  billingMonthLockedAt?: Date | null;
   accountId: string | null;
 };
 
@@ -72,6 +75,8 @@ export class OpenFinanceCardsService {
         installmentNumber: true,
         installmentsTotal: true,
         billingDate: true,
+        billingMonth: true,
+        billingMonthLockedAt: true,
         accountId: true,
       },
     });
@@ -120,7 +125,8 @@ export class OpenFinanceCardsService {
     const amount = Number(latest.amount);
 
     for (const row of installments) {
-      const month = monthKey(row.billingDate);
+      // Parcela movida a mao conta no mes escolhido; a projecao das que faltam segue o calendario do banco.
+      const month = monthKey(statementDate(row));
       if (month > cutoff) addToMonth(months, month, amount);
     }
 

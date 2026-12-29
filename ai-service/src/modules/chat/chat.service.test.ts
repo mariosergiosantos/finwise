@@ -137,8 +137,14 @@ describe('resposta direta', () => {
     expect(empty.meta.partial).toBe(true);
     expect(repo.addMessage.mock.calls[1][0].status).toBe('partial');
 
-    script(final('x'.repeat(9000)));
-    expect((await make().runTurn(input())).message.content).toHaveLength(4000);
+    script(final('x'.repeat(30_000)));
+    expect((await make().runTurn(input())).message.content).toHaveLength(16_000);
+  });
+
+  it('dá espaço de saída para listar até 100 transações', async () => {
+    script(final('ok'));
+    await make().runTurn(input());
+    expect(ai.chat.mock.calls[0][0].maxOutputTokens).toBe(8192);
   });
 
   it('o escopo escolhido vai para o prompt e para a mensagem gravada', async () => {

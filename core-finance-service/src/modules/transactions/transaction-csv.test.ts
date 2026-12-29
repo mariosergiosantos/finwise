@@ -26,13 +26,19 @@ describe('buildTransactionsCsv', () => {
     const csv = buildTransactionsCsv([]);
 
     expect(csv.startsWith(CSV_BOM)).toBe(true);
-    expect(lines(csv)[0]).toBe('Data;Competência;Descrição;Categoria;Subcategoria;Conta;Tipo;Valor;Status;Parcela');
+    expect(lines(csv)[0]).toBe('Data;Competência;Descrição;Categoria;Subcategoria;Conta;Tipo;Valor;Status;Parcela;Mês da fatura');
   });
 
   it('despesa sai negativa, com data dd/MM/yyyy e decimal com virgula', () => {
     const [, row] = lines(buildTransactionsCsv([tx()]));
 
-    expect(row).toBe('10/05/2026;05/06/2026;Mercado;Alimentação;Mercado;Nubank;Despesa;-42,50;Confirmada;');
+    expect(row).toBe('10/05/2026;05/06/2026;Mercado;Alimentação;Mercado;Nubank;Despesa;-42,50;Confirmada;;');
+  });
+
+  it('mostra o mês da fatura como MM/aaaa na última coluna', () => {
+    const [, row] = lines(buildTransactionsCsv([tx({ billingMonth: new Date('2026-12-01T00:00:00.000Z') })]));
+
+    expect(row.endsWith(';Confirmada;;12/2026')).toBe(true);
   });
 
   it('receita sai positiva', () => {
@@ -74,14 +80,14 @@ describe('buildTransactionsCsv', () => {
       tx({ status: 'review' }),
     ]));
 
-    expect(out[1]).toMatch(/;Pendente;2\/10$/);
-    expect(out[2]).toMatch(/;Em revisão;$/);
+    expect(out[1]).toMatch(/;Pendente;2\/10;$/);
+    expect(out[2]).toMatch(/;Em revisão;;$/);
   });
 
   it('campos vazios (sem categoria, subcategoria ou conta) ficam em branco', () => {
     const [, row] = lines(buildTransactionsCsv([tx({ category: null, subCategory: null, account: null })]));
 
-    expect(row).toBe('10/05/2026;05/06/2026;Mercado;;;;Despesa;-42,50;Confirmada;');
+    expect(row).toBe('10/05/2026;05/06/2026;Mercado;;;;Despesa;-42,50;Confirmada;;');
   });
 
   it('protege descricao contra formula e escapa separador e aspas', () => {

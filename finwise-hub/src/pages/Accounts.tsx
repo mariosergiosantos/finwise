@@ -30,6 +30,7 @@ import { CardBillsDialog } from "@/components/open-finance/CardBillsDialog";
 import { CreditCardDetails } from "@/components/accounts/CreditCardDetails";
 import { AdjustBalanceDialog } from "@/components/accounts/AdjustBalanceDialog";
 import { parseCurrencyInput } from "@/lib/utils";
+import { dayOfDate, effectiveCycle } from "@/lib/billing-month";
 import { InvestmentAccountDetails } from "@/components/accounts/InvestmentAccountDetails";
 import { InstitutionAvatar } from "@/components/institutions/InstitutionAvatar";
 import { InstitutionDialog } from "@/components/institutions/InstitutionDialog";
@@ -70,7 +71,7 @@ const emptyForm = {
   sharedWithFamily: false,
   /** Saldo atual informado no cadastro (texto): vira um ajuste, não saldo inicial. */
   openingBalance: "",
-  /** Cartão manual: dia do mês (texto) em que a fatura fecha e vence, e o limite. */
+  /** Cartão: dia do mês (texto) em que a fatura fecha e vence. O limite é só do cartão manual. */
   closingDay: "",
   dueDay: "",
   creditLimit: "",
@@ -82,6 +83,12 @@ function parseDayOfMonth(text: string): number | null {
   if (trimmed === "") return null;
   const value = Number(trimmed);
   return Number.isInteger(value) && value >= 1 && value <= 31 ? value : Number.NaN;
+}
+
+/** Vencimento do banco oferecido no cartão conectado que ainda não tem um dia salvo. */
+function suggestedDueDay(account: Account | null): string {
+  if (account?.source !== "open_finance" || account.dueDay != null) return "";
+  return String(dayOfDate(account.dueDate) ?? "");
 }
 
 export default function Accounts() {
@@ -171,7 +178,7 @@ export default function Accounts() {
       sharedWithFamily: account.sharedWithFamily ?? false,
       openingBalance: "",
       closingDay: account.closingDay != null ? String(account.closingDay) : "",
-      dueDay: account.dueDay != null ? String(account.dueDay) : "",
+      dueDay: account.dueDay != null ? String(account.dueDay) : suggestedDueDay(account),
       creditLimit: account.creditLimit != null && account.source !== "open_finance" ? String(account.creditLimit).replace(".", ",") : "",
     });
     setShowForm(true);
@@ -199,10 +206,13 @@ export default function Accounts() {
       return;
     }
 
-    // Ciclo do cartão (só manual; no conectado o banco informa): fechamento e vencimento vêm juntos.
-    const hasCycleFields = formData.type === "credit_card" && !connected;
+    // Ciclo do cartão: fechamento e vencimento vêm juntos. No conectado o banco pode não informar.
+    const hasCycleFields = formData.type === "credit_card";
+    const hasLimitField = hasCycleFields && !connected;
+    // Só a sugestão do banco, sem mexer: a pessoa não informou ciclo nenhum.
+    const untouchedSuggestion = formData.closingDay.trim() === "" && formData.dueDay === suggestedDueDay(editingAccount);
     const closingDay = hasCycleFields ? parseDayOfMonth(formData.closingDay) : null;
-    const dueDay = hasCycleFields ? parseDayOfMonth(formData.dueDay) : null;
+    const dueDay = hasCycleFields && !untouchedSuggestion ? parseDayOfMonth(formData.dueDay) : null;
     if (Number.isNaN(closingDay) || Number.isNaN(dueDay)) {
       toast({ title: "O dia deve ser um número de 1 a 31", variant: "destructive" });
       return;
@@ -211,14 +221,16 @@ export default function Accounts() {
       toast({ title: "Informe o dia de fechamento e o de vencimento juntos", variant: "destructive" });
       return;
     }
-    const wantsLimit = hasCycleFields && formData.creditLimit.trim() !== "";
+    const wantsLimit = hasLimitField && formData.creditLimit.trim() !== "";
     const creditLimit = wantsLimit ? parseCurrencyInput(formData.creditLimit) : null;
     if (wantsLimit && (creditLimit === null || !Number.isFinite(creditLimit) || creditLimit < 0)) {
       toast({ title: "Informe um limite válido, como 5.000,00", variant: "destructive" });
       return;
     }
     // Ao editar, campo em branco limpa (null); ao criar, em branco simplesmente não envia.
-    const updateCycle = hasCycleFields ? { closingDay, dueDay, creditLimit: wantsLimit ? creditLimit : null } : {};
+    const updateCycle = hasCycleFields
+      ? { closingDay, dueDay, ...(hasLimitField ? { creditLimit: wantsLimit ? creditLimit : null } : {}) }
+      : {};
     const createCycle = {
       ...(closingDay !== null && dueDay !== null ? { closingDay, dueDay } : {}),
       ...(wantsLimit && creditLimit !== null ? { creditLimit } : {}),
@@ -480,6 +492,12 @@ export default function Accounts() {
                   <CardContent className="p-5">
                     {renderAccountHeader(account, { showInstitution: true })}
                     <CreditCardDetails overview={cardOverview(account)} onShowBills={() => setBillsAccount(account)} />
+                    {!account.archivedAt && !effectiveCycle(account) && (
+                      <p className="mt-3 border-t pt-3 text-xs text-warning" role="note">
+                        Sem fechamento e vencimento, as compras contam pela data da compra.
+                        {!isReadOnly(account.userId) && " Edite o cartão para informar o ciclo."}
+                      </p>
+                    )}
                   </CardContent>
                 </Card>
               ))}
@@ -537,12 +555,18 @@ export default function Accounts() {
                 </div>
               </>
             )}
-            {formData.type === "credit_card" && editingAccount?.source !== "open_finance" && (
+            {formData.type === "credit_card" && (
               <div className="space-y-3 rounded-lg border p-3">
                 <p className="text-sm font-medium">Ciclo da fatura (opcional)</p>
                 <p className="text-xs text-muted-foreground">
-                  Com o fechamento e o vencimento, cada compra vai para a fatura certa e "Mês por fatura" fecha com o seu cartão.
+                  Compra no dia do fechamento ou depois vai para a próxima fatura. Sem os dois dias, vale a data da compra.
+                  Salvar reorganiza o histórico deste cartão.
                 </p>
+                {editingAccount?.source === "open_finance" && (
+                  <p className="text-xs text-muted-foreground">
+                    O vencimento vem sugerido pelo banco. Em branco, valem as datas que o banco informar.
+                  </p>
+                )}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <Label htmlFor="account-closing-day">Dia de fechamento</Label>
@@ -569,18 +593,20 @@ export default function Accounts() {
                     />
                   </div>
                 </div>
-                <div>
-                  <Label htmlFor="account-credit-limit">Limite (opcional)</Label>
-                  <Input
-                    id="account-credit-limit"
-                    className="mt-1"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="0,00"
-                    value={formData.creditLimit}
-                    onChange={(e) => setFormData({ ...formData, creditLimit: e.target.value })}
-                  />
-                </div>
+                {editingAccount?.source !== "open_finance" && (
+                  <div>
+                    <Label htmlFor="account-credit-limit">Limite (opcional)</Label>
+                    <Input
+                      id="account-credit-limit"
+                      className="mt-1"
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0,00"
+                      value={formData.creditLimit}
+                      onChange={(e) => setFormData({ ...formData, creditLimit: e.target.value })}
+                    />
+                  </div>
+                )}
               </div>
             )}
             {!editingAccount && formData.type !== "credit_card" && (

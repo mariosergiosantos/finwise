@@ -53,7 +53,10 @@ function SyncButton({ connection }: { connection: OpenFinanceConnection }) {
       toast(
         bankRefresh === "requested"
           ? { title: "Atualização iniciada", description: "Buscando os dados mais recentes no banco. Pode levar alguns minutos." }
-          : { title: "Atualizando com o que já foi recebido", description: "O banco não aceita nova coleta agora." },
+          : {
+              title: "Atualizando com o que já foi recebido",
+              description: "Não é possível pedir uma nova coleta ao banco agora. Ela costuma acontecer uma vez por dia.",
+            },
       );
     } catch (error) {
       const reason = describeSyncError(error);

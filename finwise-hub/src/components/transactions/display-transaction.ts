@@ -4,6 +4,14 @@ export interface DisplayTransaction {
   id: string;
   userId?: string;
   date: string;
+  /** Dia da compra original; ausente quando é o mesmo de `date`. */
+  purchaseDate?: string | null;
+  /** Mês em que a fatura do cartão vence; ausente ou `null` quando vale a data da compra. */
+  billingMonth?: string | null;
+  /** Preenchido quando o mês da fatura foi ajustado à mão. */
+  billingMonthLockedAt?: string | null;
+  /** Vencimento dessa fatura. */
+  invoiceDueDate?: string | null;
   /** Carimbo ISO da criação (data + HH:MM); o dia do lançamento continua em `date`. */
   createdAt?: string;
   description: string;
@@ -53,4 +61,9 @@ export function statusBadgeLabel(tx: Pick<DisplayTransaction, 'status' | 'date'>
 /** Dica do selo "Prevista"; os demais não têm. */
 export function statusBadgeTitle(tx: Pick<DisplayTransaction, 'status' | 'date'>): string | undefined {
   return isForecast(tx) ? 'Ainda não cobrada: o banco já informou esta parcela.' : undefined;
+}
+
+/** Só muda o dinheiro de lugar. Aporte e resgate que contam nos totais aparecem como saída ou receita. */
+export function movesBetweenAccounts(tx: Pick<DisplayTransaction, 'isTransfer' | 'isInvestmentMovement' | 'excludedFromTotals'>): boolean {
+  return tx.isTransfer && !(tx.isInvestmentMovement && !tx.excludedFromTotals);
 }

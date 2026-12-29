@@ -16,6 +16,8 @@ import {
   parseDateOnly,
   todayInBrazil,
 } from '../../lib/recurrence';
+import { cardBilling, installmentBilling, loadCardCycles } from '../accounts/card-billing';
+import type { CardCycle } from '../accounts/card-cycle';
 import { BudgetAlertService } from '../budgets/budget-alert.service';
 import type { createRecurringSchema } from './recurring.schema';
 
@@ -242,8 +244,11 @@ export class RecurringService {
       return 0;
     }
 
+    if (!current.active || current.nextDueDate.getTime() > today.getTime()) return 0;
+    const cycle = (await loadCardCycles(current.userId, [current.accountId])).get(current.accountId ?? '');
+
     while (current.active && current.nextDueDate.getTime() <= today.getTime() && created < MAX_PER_RUN) {
-      const next = await this.generateNext(current);
+      const next = await this.generateNext(current, cycle);
       if (!next) break;
 
       current = next;
@@ -272,17 +277,22 @@ export class RecurringService {
     return true;
   }
 
-  private async generateNext(rule: RecurringRule): Promise<RecurringRule | null> {
+  private async generateNext(rule: RecurringRule, cycle: CardCycle | undefined): Promise<RecurringRule | null> {
     const index = rule.nextOccurrence;
     const date = occurrenceDate(rule.startDate, rule.dayOfMonth, index);
     const finished = rule.totalInstallments !== null && index + 1 >= rule.totalInstallments;
     const nextDueDate = occurrenceDate(rule.startDate, rule.dayOfMonth, index + 1);
+
+    const billing = rule.totalInstallments !== null
+      ? installmentBilling(cycle, rule.startDate, date, index + 1)
+      : cardBilling(cycle, { purchaseDate: date.toISOString().slice(0, 10) });
 
     // Mesma ordem da criacao manual: o alerta compara o gasto do mes ANTES desta transacao.
     try {
       await this.budgetAlerts.checkCreate(rule.userId, {
         categoryId: rule.categoryId,
         transactionDate: date,
+        billingMonth: billing.billingMonth,
         amount: Number(rule.amount),
         type: rule.type,
       });
@@ -308,12 +318,12 @@ export class RecurringService {
             subCategoryId: rule.subCategoryId,
             accountId: rule.accountId,
             transactionDate: date,
-            billingDate: date,
+            ...billing,
             status: 'confirmed',
             merchantKey: merchantKey(rule.description),
             ...(rule.categoryId ? { categorySource: 'user' as const } : {}),
             ...(rule.totalInstallments !== null
-              ? { installmentNumber: index + 1, installmentsTotal: rule.totalInstallments }
+              ? { installmentNumber: index + 1, installmentsTotal: rule.totalInstallments, purchaseDate: rule.startDate }
               : {}),
             recurringTransactionId: rule.id,
           },

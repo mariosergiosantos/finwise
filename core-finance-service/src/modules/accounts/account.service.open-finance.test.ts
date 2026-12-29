@@ -118,14 +118,35 @@ describe('AccountService com contas conectadas', () => {
         select: { accountId: true, dueDate: true, totalAmount: true },
       });
       // a fatura em aberto inclui compras pendentes: nao filtra por status
+      const range = { gte: new Date('2026-12-01T00:00:00.000Z'), lt: new Date('2027-01-01T00:00:00.000Z') };
       expect(db.transaction.findMany).toHaveBeenLastCalledWith({
         where: {
           userId: { in: ['user-1'] },
           accountId: { in: ['card-1'] },
-          billingDate: { gte: new Date('2026-12-01T00:00:00.000Z'), lt: new Date('2027-01-01T00:00:00.000Z') },
+          OR: [{ billingMonthLockedAt: null, billingDate: range }, { billingMonthLockedAt: { not: null }, billingMonth: range }],
         },
-        select: { accountId: true, type: true, amount: true, description: true, excludedFromTotals: true, billingDate: true },
+        select: {
+          accountId: true, type: true, amount: true, description: true, excludedFromTotals: true,
+          billingDate: true, billingMonth: true, billingMonthLockedAt: true,
+        },
       });
+    });
+
+    it('a compra movida à mão entra na estimativa do mês escolhido', async () => {
+      db.account.findMany.mockResolvedValue([card]);
+      db.transaction.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          accountId: 'card-1', type: 'expense', amount: '50', description: 'Compra', excludedFromTotals: false,
+          billingDate: new Date('2027-01-01T00:00:00.000Z'), billingMonth: new Date('2026-12-01T00:00:00.000Z'), billingMonthLockedAt: new Date(),
+        },
+      ]);
+      db.creditCardBill.findMany.mockResolvedValue([
+        { accountId: 'card-1', dueDate: new Date('2026-11-03T00:00:00.000Z'), totalAmount: '100' },
+      ]);
+
+      const summary = await service.getSummary('user-1');
+
+      expect(summary.creditCards[0].openBill).toMatchObject({ month: '2026-12', estimatedAmount: 50 });
     });
 
     it('cartao manual sai do saldo e nao dispara consulta de faturas', async () => {

@@ -39,7 +39,7 @@ export const searchTransactionsBodySchema = z.object({
   minAmount: z.number().nonnegative().optional(),
   maxAmount: z.number().nonnegative().optional(),
   sortBy: z.enum(['date_desc', 'amount_desc', 'amount_asc']).default('date_desc'),
-  limit: z.number().int().min(1).max(25).default(10),
+  limit: z.number().int().min(1).max(100).default(10),
 });
 
 export const AGGREGATE_GROUP_BY = ['category', 'subcategory', 'account', 'month', 'merchant', 'owner'] as const;

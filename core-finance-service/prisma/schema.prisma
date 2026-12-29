@@ -363,6 +363,13 @@ model Transaction {
   status          TransactionStatus @default(confirmed)
   transactionDate DateTime          @default(dbgenerated("CURRENT_DATE")) @map("transaction_date")
   billingDate     DateTime          @default(dbgenerated("CURRENT_DATE")) @db.Date @map("billing_date")
+  // Mes de competencia da fatura do cartao: dia 1 do mes em que a fatura vence.
+  // Nulo = vale transactionDate (conta comum ou cartao sem ciclo).
+  billingMonth    DateTime?         @db.Date @map("billing_month")
+  // Preenchido quando a pessoa escolhe o mes da fatura: nada automatico muda o billingMonth.
+  billingMonthLockedAt DateTime?    @map("billing_month_locked_at")
+  // Dia da compra original, quando difere de transactionDate (parcela cobrada meses depois). Nulo = transactionDate.
+  purchaseDate    DateTime?         @db.Date @map("purchase_date")
   createdAt       DateTime          @default(now()) @map("created_at")
   updatedAt       DateTime          @updatedAt @map("updated_at")
   importedFileId  String?           @db.Uuid @map("imported_file_id")
@@ -415,6 +422,7 @@ model Transaction {
 
   @@index([userId, transactionDate(sort: Desc)])
   @@index([userId, billingDate(sort: Desc)])
+  @@index([userId, billingMonth])
   @@index([userId, categoryId])
   @@index([userId, subCategoryId])
   @@index([userId, merchantKey])
@@ -489,6 +497,8 @@ model OpenFinanceTombstone {
   categoryId       String?   @db.Uuid @map("category_id")
   subCategoryId    String?   @db.Uuid @map("sub_category_id")
   categoryLockedAt DateTime? @map("category_locked_at")
+  billingMonth     DateTime? @db.Date @map("billing_month")
+  billingMonthLockedAt DateTime? @map("billing_month_locked_at")
   deletedAt        DateTime  @default(now()) @map("deleted_at")
 
   @@index([accountId, providerId])

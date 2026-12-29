@@ -7,6 +7,9 @@ import { assertInstitutionOwnedBy } from '../../lib/account-ownership';
 import { countActiveAccounts } from '../../lib/plan-usage';
 import { prisma } from '../../lib/prisma';
 import { localPositionsGateway } from '../open-finance/open-finance.positions.service';
+import { recalculateCardBilling, releaseBillingLocks } from './billing-recalculation';
+import { effectiveCycle, type CardCycleSource } from './card-cycle';
+import { statementDate } from '../transactions/invoice-month';
 import {
   buildCreditCardOverview,
   monthsRange,
@@ -106,6 +109,14 @@ export type AdjustBalanceResult =
   | { notAdjustable: 'connected' | 'credit_card' | 'archived' };
 
 const BALANCE_ADJUSTMENT_DESCRIPTION = 'Ajuste de saldo';
+
+// Muitas linhas num cartao antigo: o padrao de 5s da transacao interativa e curto.
+const RECALCULATION_TIMEOUT_MS = 30_000;
+
+type StoredCard = CardCycleSource & { type?: string };
+
+/** O ciclo que vale para a conta, ou null quando ela nao e cartao. */
+const cardCycleOf = (account: StoredCard) => (account.type === 'credit_card' ? effectiveCycle(account) : null);
 
 /**
  * A transacao que acerta o saldo: confirmada e fora dos totais (nao e receita nem gasto), mas move
@@ -262,7 +273,10 @@ export class AccountService {
   ): Promise<MappedAccount | { notFound: true } | { hasInvestments: true } | { investmentsUnavailable: true }> {
     await assertInstitutionOwnedBy(userId, data.institutionId);
 
-    const existing = await prisma.account.findUnique({ where: { id, userId }, select: { source: true, type: true } });
+    const existing = await prisma.account.findUnique({
+      where: { id, userId },
+      select: { source: true, type: true, closingDay: true, dueDay: true, closeDate: true, dueDate: true },
+    });
 
     // Conta `investment` com posicoes nao deixa de ser `investment`: o `delete` so confere as posicoes
     // quando o tipo atual e esse, entao trocar o tipo contornava a trava e soltava as posicoes (WEA-02).
@@ -275,29 +289,50 @@ export class AccountService {
         return { investmentsUnavailable: true };
       }
     }
-    // Conectada: tipo, instituicao, saldo, limite e datas da fatura vem do banco. Nome, cor e compartilhamento sao do usuario.
+    // Conectada: tipo, instituicao, saldo, limite e datas da fatura vem do banco. Nome, cor, compartilhamento e o
+    // ciclo (dias de fechamento e vencimento, que o banco nem sempre manda) sao do usuario.
     const fromBank = existing?.source === 'open_finance'
-      ? { type: undefined, institutionId: undefined, initialBalance: undefined, closingDay: undefined, dueDay: undefined, creditLimit: undefined }
+      ? { type: undefined, institutionId: undefined, initialBalance: undefined, creditLimit: undefined }
       : {};
     // Ciclo e limite so existem em cartao: em outra conta o campo e ignorado.
     const isCard = (editable_type: string | undefined) => (editable_type ?? existing?.type) === 'credit_card';
     const editable = { ...data, ...fromBank };
 
+    const update = {
+      where: { id, userId },
+      include: institutionInclude,
+      data: {
+        ...(editable.name !== undefined ? { name: editable.name } : {}),
+        ...(editable.type !== undefined ? { type: editable.type as Prisma.AccountUpdateInput['type'] } : {}),
+        ...(editable.institutionId !== undefined ? { institutionId: editable.institutionId } : {}),
+        ...(editable.color !== undefined ? { color: editable.color } : {}),
+        ...(editable.initialBalance !== undefined ? { initialBalance: editable.initialBalance } : {}),
+        ...(editable.sharedWithFamily !== undefined ? { sharedWithFamily: editable.sharedWithFamily } : {}),
+        ...(isCard(editable.type) && editable.closingDay !== undefined ? { closingDay: editable.closingDay, dueDay: editable.dueDay } : {}),
+        ...(isCard(editable.type) && editable.creditLimit !== undefined ? { creditLimit: editable.creditLimit } : {}),
+      },
+    } satisfies Prisma.AccountUpdateArgs;
+
+    // O historico so e recalculado quando o que a pessoa informou (ou o tipo da conta) muda de fato: o hub
+    // reenvia o ciclo em toda edicao.
+    const changed = (key: 'type' | 'closingDay' | 'dueDay') =>
+      update.data[key] !== undefined && update.data[key] !== existing?.[key];
+    const recalculates = existing !== null
+      && existing !== undefined
+      && (changed('closingDay') || changed('dueDay') || changed('type'))
+      && (existing.type === 'credit_card' || update.data.type === 'credit_card');
+
     try {
-      const account = await prisma.account.update({
-        where: { id, userId },
-        include: institutionInclude,
-        data: {
-          ...(editable.name !== undefined ? { name: editable.name } : {}),
-          ...(editable.type !== undefined ? { type: editable.type as Prisma.AccountUpdateInput['type'] } : {}),
-          ...(editable.institutionId !== undefined ? { institutionId: editable.institutionId } : {}),
-          ...(editable.color !== undefined ? { color: editable.color } : {}),
-          ...(editable.initialBalance !== undefined ? { initialBalance: editable.initialBalance } : {}),
-          ...(editable.sharedWithFamily !== undefined ? { sharedWithFamily: editable.sharedWithFamily } : {}),
-          ...(isCard(editable.type) && editable.closingDay !== undefined ? { closingDay: editable.closingDay, dueDay: editable.dueDay } : {}),
-          ...(isCard(editable.type) && editable.creditLimit !== undefined ? { creditLimit: editable.creditLimit } : {}),
-        },
-      });
+      const account = recalculates
+        ? await prisma.$transaction(async (tx) => {
+          const saved = await tx.account.update(update);
+          if (existing?.type === 'credit_card' && update.data.type !== undefined && update.data.type !== 'credit_card') {
+            await releaseBillingLocks(tx, userId, id);
+          }
+          await recalculateCardBilling(tx, { userId, accountId: id, previous: cardCycleOf(existing), cycle: cardCycleOf(saved) });
+          return saved;
+        }, { timeout: RECALCULATION_TIMEOUT_MS })
+        : await prisma.account.update(update);
 
       return mapAccount(account);
     } catch (error) {
@@ -475,12 +510,19 @@ export class AccountService {
 
     const openMonths = connectedIds.map((id) => openBillMonth(billsByCard.get(id)?.[0]?.dueDate ?? null, now));
     const range = monthsRange(openMonths);
-    const openTransactions: CardTransactionRow[] = range
+    const openTransactions: Array<CardTransactionRow & { billingMonth?: Date | null; billingMonthLockedAt?: Date | null }> = range
       // totals-filter: nao-se-aplica (fatura em aberto: le excludedFromTotals no select e o filtro e feito em credit-card-overview.ts)
       ? await prisma.transaction.findMany({
           // Sem filtro de status: a fatura em aberto e feita justamente das compras pendentes.
-          where: { userId: { in: userIds }, accountId: { in: connectedIds }, billingDate: range },
-          select: { accountId: true, type: true, amount: true, description: true, excludedFromTotals: true, billingDate: true },
+          where: {
+            userId: { in: userIds },
+            accountId: { in: connectedIds },
+            OR: [{ billingMonthLockedAt: null, billingDate: range }, { billingMonthLockedAt: { not: null }, billingMonth: range }],
+          },
+          select: {
+            accountId: true, type: true, amount: true, description: true, excludedFromTotals: true,
+            billingDate: true, billingMonth: true, billingMonthLockedAt: true,
+          },
         })
       : [];
 
@@ -489,7 +531,9 @@ export class AccountService {
         card,
         card.balance,
         billsByCard.get(card.id) ?? [],
-        openTransactions.filter((transaction) => transaction.accountId === card.id),
+        openTransactions
+          .filter((transaction) => transaction.accountId === card.id)
+          .map((transaction) => ({ ...transaction, billingDate: statementDate(transaction) })),
         now,
       ),
     );

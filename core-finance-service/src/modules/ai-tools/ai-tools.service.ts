@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
+import { competenceMonthOf, competenceWhere } from '../../lib/competence-month';
 import { ownedScopeWhere, scopeUserIds, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
 import { escapeLikePattern } from '../../lib/like-pattern';
 import { sanitizeForAi } from '../../lib/merchant-key';
@@ -87,6 +88,20 @@ interface Accumulator {
 
 type Measure = 'income' | 'expense';
 
+/**
+ * Como o mês é contado numa consulta: pela fatura do cartão (competência) ou pela data da compra. É decidido uma
+ * vez, pelo período pedido, e vale para tudo o que a consulta faz, período anterior incluído.
+ */
+type MonthCriterion = 'competence' | 'purchase';
+
+/** Só meses inteiros têm competência: `billingMonth` é o mês, sem dia. */
+const criterionOf = (period: ResolvedPeriod): MonthCriterion => (period.monthAligned ? 'competence' : 'purchase');
+
+function periodWhere(period: ResolvedPeriod, criterion: MonthCriterion): Prisma.TransactionWhereInput {
+  const range = { gte: period.from, lte: period.to };
+  return criterion === 'competence' ? competenceWhere(range) : { transactionDate: range };
+}
+
 const emptyAccumulator = (): Accumulator => ({ incomeCents: 0, expenseCents: 0, count: 0, previousMeasureCents: 0 });
 const measureOf = (acc: Accumulator, measure: Measure): number => (measure === 'income' ? acc.incomeCents : acc.expenseCents);
 
@@ -95,6 +110,7 @@ interface AggregateRow {
   type: 'income' | 'expense';
   amount: unknown;
   transactionDate: Date;
+  billingMonth: Date | null;
   merchantKey: string | null;
   description: string;
   category: { name: string } | null;
@@ -157,17 +173,18 @@ export class AiToolsService {
     return resolved;
   }
 
-  /** Mesmo criterio dos totais do app: fora transferencias e pagamentos de fatura; data da compra (ou da parcela). */
+  /** Mesmo criterio dos totais do app: fora transferencias e pagamentos de fatura; o mes segue `criterion`. */
   private buildWhere(
     scope: DataScope,
     period: ResolvedPeriod,
     args: { type?: 'income' | 'expense'; text?: string; minAmount?: number; maxAmount?: number },
     filters: ResolvedFilters,
+    criterion: MonthCriterion,
   ): Prisma.TransactionWhereInput {
     const and: Prisma.TransactionWhereInput[] = [
       transactionScopeWhere(scope),
       COUNTED_IN_TOTALS,
-      { transactionDate: { gte: period.from, lte: period.to } },
+      periodWhere(period, criterion),
     ];
 
     if (args.type) and.push({ type: args.type });
@@ -197,7 +214,7 @@ export class AiToolsService {
   async searchTransactions(scope: DataScope, args: SearchTransactionsArgs) {
     const period = resolvePeriod(args, this.deps.now());
     const filters = await this.resolveFilters(scope, args);
-    const where = this.buildWhere(scope, period, args, filters);
+    const where = this.buildWhere(scope, period, args, filters, criterionOf(period));
     const owner = ownerLabeler(scope);
 
     const orderBy: Prisma.TransactionOrderByWithRelationInput[] =
@@ -219,6 +236,7 @@ export class AiToolsService {
           amount: true,
           type: true,
           transactionDate: true,
+          billingMonth: true,
           installmentNumber: true,
           installmentsTotal: true,
           category: { select: { name: true } },
@@ -249,6 +267,7 @@ export class AiToolsService {
       truncated: totalCount > rows.length,
       transactions: rows.map((row) => ({
         date: dayOf(row.transactionDate),
+        ...(row.billingMonth ? { billingMonth: competenceMonthOf(row) } : {}),
         description: aiText(row.description),
         amount: Number(row.amount),
         type: row.type,
@@ -261,7 +280,12 @@ export class AiToolsService {
     };
   }
 
-  private keyOf(row: AggregateRow, groupBy: AggregateTransactionsArgs['groupBy'], owner: (userId: string) => string | undefined): string {
+  private keyOf(
+    row: AggregateRow,
+    groupBy: AggregateTransactionsArgs['groupBy'],
+    owner: (userId: string) => string | undefined,
+    criterion: MonthCriterion,
+  ): string {
     switch (groupBy) {
       case 'category':
         return row.category?.name ?? 'Sem categoria';
@@ -270,7 +294,7 @@ export class AiToolsService {
       case 'account':
         return row.account?.name ?? 'Sem conta';
       case 'month':
-        return row.transactionDate.toISOString().slice(0, 7);
+        return criterion === 'competence' ? competenceMonthOf(row) : row.transactionDate.toISOString().slice(0, 7);
       case 'merchant':
         return aiText(row.merchantKey ?? row.description, 40) || 'Sem descrição';
       case 'owner':
@@ -288,6 +312,7 @@ export class AiToolsService {
         type: true,
         amount: true,
         transactionDate: true,
+        billingMonth: true,
         merchantKey: true,
         description: true,
         category: { select: { name: true } },
@@ -299,11 +324,16 @@ export class AiToolsService {
     return { rows: rows.slice(0, MAX_AGGREGATE_ROWS), truncated: rows.length > MAX_AGGREGATE_ROWS };
   }
 
-  private accumulate(rows: AggregateRow[], groupBy: AggregateTransactionsArgs['groupBy'], owner: (userId: string) => string | undefined) {
+  private accumulate(
+    rows: AggregateRow[],
+    groupBy: AggregateTransactionsArgs['groupBy'],
+    owner: (userId: string) => string | undefined,
+    criterion: MonthCriterion,
+  ) {
     const groups = new Map<string, Accumulator>();
 
     for (const row of rows) {
-      const key = this.keyOf(row, groupBy, owner);
+      const key = this.keyOf(row, groupBy, owner, criterion);
       const acc = groups.get(key) ?? emptyAccumulator();
       const cents = toCents(row.amount);
 
@@ -322,15 +352,18 @@ export class AiToolsService {
     const owner = ownerLabeler(scope);
     const measure: Measure = args.type === 'income' ? 'income' : 'expense';
 
-    const current = await this.fetchAggregateRows(this.buildWhere(scope, period, args, filters));
-    const groups = this.accumulate(current.rows, args.groupBy, owner);
+    const criterion = criterionOf(period);
+    const current = await this.fetchAggregateRows(this.buildWhere(scope, period, args, filters, criterion));
+    const groups = this.accumulate(current.rows, args.groupBy, owner, criterion);
 
     // O fluxo mensal nao compara grupo a grupo: cada mes ja e um periodo.
     let previous: ReturnType<AiToolsService['previousSummary']> | undefined;
     if (args.compareWithPreviousPeriod) {
       const prevPeriod = previousPeriod(period);
-      const prevFetched = await this.fetchAggregateRows(this.buildWhere(scope, prevPeriod, args, filters));
-      const prevGroups = this.accumulate(prevFetched.rows, args.groupBy, owner);
+      // O anterior de um intervalo parcial pode cair em meses inteiros (01 a 30/12 -> novembro): segue o criterio
+      // do atual, senao a compra da virada contaria nos dois ou em nenhum.
+      const prevFetched = await this.fetchAggregateRows(this.buildWhere(scope, prevPeriod, args, filters, criterion));
+      const prevGroups = this.accumulate(prevFetched.rows, args.groupBy, owner, criterion);
 
       for (const [key, acc] of groups) acc.previousMeasureCents = measureOf(prevGroups.get(key) ?? emptyAccumulator(), measure);
       previous = this.previousSummary(prevPeriod, prevGroups, groups, prevFetched.truncated);
@@ -588,7 +621,7 @@ export class AiToolsService {
 
   /**
    * Fatura: a do banco quando conectado (ultima fechada + estimativa da aberta); em qualquer
-   * cartao, as compras do mes corrente, calculadas das transacoes (aproximacao, nao a fatura).
+   * cartao, as compras da fatura do mes corrente, calculadas das transacoes (aproximacao, nao a fatura).
    */
   async creditCards(scope: DataScope, args: CreditCardsArgs) {
     const summary = await this.deps.accounts.getSummary(scope);
@@ -606,7 +639,7 @@ export class AiToolsService {
               COUNTED_IN_TOTALS,
               { type: 'expense' },
               { accountId: { in: selected.map((card) => card.id) } },
-              { transactionDate: { gte: monthPeriod.from, lte: monthPeriod.to } },
+              periodWhere(monthPeriod, criterionOf(monthPeriod)),
             ],
           },
           _sum: { amount: true },

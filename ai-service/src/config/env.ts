@@ -92,7 +92,8 @@ const envSchema = z
     AI_CHAT_DAILY_LIMIT: z.coerce.number().int().min(1).default(100),
     AI_CHAT_RETENTION_DAYS: z.coerce.number().int().min(1).default(90),
     AI_CHAT_HISTORY_MESSAGES: z.coerce.number().int().min(0).max(40).default(10),
-    AI_CHAT_MAX_TOOL_RESULT_BYTES: z.coerce.number().int().min(1000).default(6000),
+    // Precisa comportar a listagem de 100 transações (teto de search_transactions).
+    AI_CHAT_MAX_TOOL_RESULT_BYTES: z.coerce.number().int().min(1000).default(40000),
     // Achado 13 (pentest 2026-09-26): o bypass do rate limit em src/app.ts checava
     // NODE_ENV === 'integration-test' diretamente — um residuo desse valor em
     // staging/producao desligava o rate limit inteiro, sem nenhum aviso. Agora o

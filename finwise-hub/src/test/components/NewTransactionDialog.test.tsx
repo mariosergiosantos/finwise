@@ -141,3 +141,35 @@ describe("NewTransactionDialog: conta conectada ao banco (TX-06)", () => {
     }));
   });
 });
+
+describe("NewTransactionDialog: fatura do cartão", () => {
+  const card = { id: "c1", name: "Cartão", type: "credit_card", source: "manual", closingDay: 25, dueDay: 5 };
+  const CARD_OPTION = "Cartão | Cartão de crédito";
+
+  async function chooseCard(extra: Record<string, unknown> = {}) {
+    vi.mocked(useOwnAccounts).mockReturnValue({ data: [accounts[0], { ...card, ...extra }] } as never);
+    renderDialog();
+    const date = screen.getByPlaceholderText("DD/MM/AAAA");
+    await userEvent.clear(date);
+    await userEvent.type(date, "29112026");
+    await userEvent.click(screen.getByRole("button", { name: CARD_OPTION }));
+  }
+
+  it("diz em qual fatura a compra entra e quando vence", async () => {
+    await chooseCard();
+    expect(screen.getByText("Entra na fatura de janeiro/2027, vence em 05/01/2027")).toBeInTheDocument();
+  });
+
+  it("em lançamento repetido, fala da primeira", async () => {
+    await chooseCard();
+    await userEvent.click(screen.getByRole("button", { name: "Todo mês (fixo)" }));
+    expect(screen.getByText("A primeira entra na fatura de janeiro/2027, vence em 05/01/2027")).toBeInTheDocument();
+  });
+
+  it("não diz nada no cartão sem ciclo nem fora de cartão", async () => {
+    await chooseCard({ closingDay: null, dueDay: null });
+    expect(screen.queryByText(/na fatura de/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Conta Corrente | Conta corrente" }));
+    expect(screen.queryByText(/na fatura de/)).not.toBeInTheDocument();
+  });
+});

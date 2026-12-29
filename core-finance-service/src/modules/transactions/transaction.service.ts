@@ -10,7 +10,10 @@ import { escapeLikePattern } from '../../lib/like-pattern';
 import { merchantKey } from '../../lib/merchant-key';
 import { calendarDateTimeToDate, mergeCalendarDateTime } from '../../lib/calendar-date-time';
 import { countsTowardMonthlyQuota, countTransactionsInMonth, yearMonthOfDate } from '../../lib/plan-usage';
-import { invoiceDueDate } from '../accounts/card-cycle';
+import { cardBilling, loadCardCycles, type CardBilling } from '../accounts/card-billing';
+import { automaticBilling } from '../accounts/billing-recalculation';
+import { dueDateForBillingMonth, effectiveCycle, type CardCycleSource } from '../accounts/card-cycle';
+import { andCompetence } from '../../lib/competence-month';
 import { resolveImportedInstallment } from './installment-import';
 import { prisma } from '../../lib/prisma';
 import { BudgetAlertService } from '../budgets/budget-alert.service';
@@ -48,15 +51,18 @@ type ListFilters = z.infer<typeof listTransactionsSchema>;
 /** Filtros da listagem, compartilhados por list, summary e export: o que se exporta e o que se ve. */
 function applyListFilters(where: Prisma.TransactionWhereInput, filters: ListFilters): Prisma.TransactionWhereInput {
   const { category_id, sub_category_id, account_id, status, search, type, needs_review, include_excluded, view } = filters;
-  // Padrao: mes da compra (ou da parcela). A visao por fatura serve para conferir o total de uma fatura do cartao.
+  // Padrao (reference): mes da fatura; sem ele, o da compra. `purchase` conta pela data da compra e `invoice`
+  // pelo vencimento, para conferir o total de uma fatura do cartao com o do banco.
   const range = listRangeFilter(filters);
 
   if (range) {
     if (view === 'invoice') {
       // O escopo familiar ja usa OR no topo do filtro: a condicao da fatura entra por AND.
       where.AND = [...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []), invoiceMonthWhere(range)];
-    } else {
+    } else if (view === 'purchase') {
       where.transactionDate = range;
+    } else {
+      Object.assign(where, andCompetence(where, range));
     }
   }
 
@@ -72,6 +78,27 @@ function applyListFilters(where: Prisma.TransactionWhereInput, filters: ListFilt
 
   return where;
 }
+
+/**
+ * Vencimento da fatura do banco; sem ela, ou com o mes ajustado a mao, o calculado pelo mes da fatura e pelo ciclo.
+ * Nunca o `billingDate`.
+ */
+function invoiceDueDateOf(row: {
+  billingMonth?: Date | null;
+  billingMonthLockedAt?: Date | null;
+  bill?: { dueDate: Date } | null;
+  account?: CardCycleSource | null;
+}): Date | null {
+  if (row.bill && !row.billingMonthLockedAt) return row.bill.dueDate;
+  const cycle = row.account ? effectiveCycle(row.account) : null;
+  if (!cycle || !row.billingMonth) return null;
+  return new Date(dueDateForBillingMonth(row.billingMonth.toISOString().slice(0, 10), cycle));
+}
+
+/** A transação gravada, com o que o recálculo da fatura precisa saber dela. */
+type ExistingForBilling = Prisma.TransactionGetPayload<{
+  include: { bill: { select: { dueDate: true } }; recurring: { select: { startDate: true; totalInstallments: true } } };
+}>;
 
 type CategoryInput = {
   categoryId?: string | null;
@@ -267,16 +294,25 @@ export class TransactionService {
         include: {
           category: { select: { id: true, name: true } },
           subCategory: { select: { id: true, name: true } },
-          account: { select: { id: true, name: true, type: true } },
+          account: { select: { id: true, name: true, type: true, closingDay: true, dueDay: true, closeDate: true, dueDate: true } },
+          bill: { select: { dueDate: true } },
         },
       }),
       prisma.transaction.count({ where }),
     ]);
 
-    const result = data.map((transaction) => ({
+    const result = data.map(({ bill, account, ...transaction }) => ({
       ...transaction,
+      // Os dados do ciclo e a fatura so servem para o vencimento: a resposta mantem o formato da conta.
+      account: account && { id: account.id, name: account.name, type: account.type },
       date: transaction.transactionDate,
       amount: Number(transaction.amount),
+      invoiceDueDate: invoiceDueDateOf({
+        billingMonth: transaction.billingMonth,
+        billingMonthLockedAt: transaction.billingMonthLockedAt,
+        bill,
+        account,
+      }),
     }));
 
     return { data: result, meta: { page, limit, total: count } };
@@ -302,6 +338,8 @@ export class TransactionService {
         status: true,
         transactionDate: true,
         billingDate: true,
+        billingMonth: true,
+        billingMonthLockedAt: true,
         installmentNumber: true,
         installmentsTotal: true,
         transferGroupId: true,
@@ -309,13 +347,18 @@ export class TransactionService {
         investmentMovementId: true,
         category: { select: { name: true } },
         subCategory: { select: { name: true } },
-        account: { select: { name: true } },
+        account: { select: { name: true, closingDay: true, dueDay: true, closeDate: true, dueDate: true } },
       },
     });
 
     const truncated = rows.length > EXPORT_TRANSACTION_LIMIT;
     return {
-      rows: rows.slice(0, EXPORT_TRANSACTION_LIMIT).map((row) => ({ ...row, amount: Number(row.amount) })),
+      rows: rows.slice(0, EXPORT_TRANSACTION_LIMIT).map((row) => ({
+        ...row,
+        amount: Number(row.amount),
+        // Mes ajustado a mao: o vencimento gravado e o de antes do ajuste.
+        ...(row.billingMonthLockedAt ? { billingDate: invoiceDueDateOf(row) ?? row.billingDate } : {}),
+      })),
       truncated,
     };
   }
@@ -359,11 +402,10 @@ export class TransactionService {
     const endOfMonth = new Date(Date.UTC(targetYear, targetMonth, 0, 23, 59, 59, 999));
 
     const data = await prisma.transaction.findMany({
-      where: {
-        ...transactionScopeWhere(asScope(userIdOrScope)),
-        ...COUNTED_IN_TOTALS,
-        transactionDate: { gte: startOfMonth, lte: endOfMonth },
-      },
+      where: andCompetence(
+        { ...transactionScopeWhere(asScope(userIdOrScope)), ...COUNTED_IN_TOTALS },
+        { gte: startOfMonth, lte: endOfMonth },
+      ),
       select: { amount: true, type: true, status: true },
     });
 
@@ -437,8 +479,14 @@ export class TransactionService {
       }))
       .sort((a, b) => b.total - a.total);
 
-    // Na visao por fatura, despesas menos creditos/estornos e o total da fatura (o pagamento fica fora dos totais).
-    const invoice = filters.view === 'invoice' ? await this.invoiceFigures(scope, filters, totalExpenses - totalIncome) : undefined;
+    // Despesas menos creditos/estornos e o total da fatura (o pagamento fica fora dos totais). Fora da visao
+    // `invoice`, so com um cartao e um mes e sem filtro que recorte a lista, senao a comparacao seria falsa.
+    const wholeInvoice = Boolean(filters.account_id && filters.month && filters.year)
+      && filters.view !== 'purchase'
+      && !(filters.category_id || filters.sub_category_id || filters.type || filters.search || filters.status || filters.needs_review);
+    const invoice = filters.view === 'invoice' || wholeInvoice
+      ? await this.invoiceFigures(scope, filters, totalExpenses, totalIncome)
+      : undefined;
 
     return { totalExpenses, totalIncome, balance, categoryBreakdown, needsReviewCount, ...invoice };
   }
@@ -448,8 +496,8 @@ export class TransactionService {
    * para a fatura. A diferenca aparece quando o banco nao manda todas as linhas (ex.: parcelas de compras antigas);
    * o app mostra o aviso em vez de deixar o total parecer errado.
    */
-  private async invoiceFigures(scope: DataScope, filters: ListFilters, net: number) {
-    const invoiceTotal = Math.round(net * 100) / 100;
+  private async invoiceFigures(scope: DataScope, filters: ListFilters, expenses: number, income: number) {
+    const invoiceTotal = Math.round((expenses - income) * 100) / 100;
     const { account_id: accountId, month, year } = filters;
     if (!accountId || !month || !year) return { invoiceTotal };
     const dueDate = listRangeFilter(filters);
@@ -470,23 +518,9 @@ export class TransactionService {
 
     const invoiceBankTotal = Math.round(bills.reduce((sum, bill) => sum + Number(bill.totalAmount), 0) * 100) / 100;
     const invoiceDifference = Math.round((invoiceBankTotal - invoiceTotal) * 100) / 100;
-    return { invoiceTotal, invoiceBankTotal, ...(Math.abs(invoiceDifference) >= 0.01 ? { invoiceDifference } : {}) };
-  }
-
-  /**
-   * Cartao MANUAL com ciclo (fechamento e vencimento): a compra cai na fatura que vence no dia calculado, em
-   * vez do dia da compra. So quando o chamador nao informou a data (parcelas ja trazem a delas). Cartao
-   * conectado usa as faturas do banco; sem ciclo, vale a data da compra.
-   */
-  private async cardBillingDate(userId: string, body: { accountId?: string | null; transactionDate: string }): Promise<string | undefined> {
-    if (!body.accountId) return undefined;
-    const account = await prisma.account.findFirst({
-      where: { id: body.accountId, userId },
-      select: { type: true, source: true, closingDay: true, dueDay: true },
-    });
-    if (!account || account.type !== 'credit_card' || account.source !== 'manual') return undefined;
-    if (account.closingDay === null || account.dueDay === null) return undefined;
-    return invoiceDueDate(body.transactionDate, account.closingDay, account.dueDay);
+    // O Itau nao desconta o cashback do total: o banco tambem fecha quando bate com as compras.
+    const closes = Math.abs(invoiceDifference) < 0.01 || Math.abs(invoiceBankTotal - expenses) < 0.01;
+    return { invoiceTotal, invoiceBankTotal, ...(closes ? {} : { invoiceDifference }) };
   }
 
   /** Cota mensal de transacoes do plano: `LimitReachedResult` se o mes ja esta cheio, senao null. */
@@ -515,12 +549,13 @@ export class TransactionService {
     const categories = await this.categoryService.findAll(userId);
     this.assertCategoryIdsKnown(body, categories);
     const categoryFields = this.resolveCategoryFields(body, categories);
-    const billingDateInput = body.billingDate ?? (await this.cardBillingDate(userId, body)) ?? body.transactionDate.slice(0, 10);
-    const billingDate = calendarDateTimeToDate(billingDateInput);
+    const cycles = await loadCardCycles(userId, [body.accountId]);
+    const billing = cardBilling(cycles.get(body.accountId ?? ''), { purchaseDate: body.transactionDate, billingDate: body.billingDate });
 
     await this.budgetAlertService.checkCreate(userId, {
       categoryId: categoryFields.categoryId,
       transactionDate: calendarDateTimeToDate(body.transactionDate),
+      billingMonth: billing.billingMonth,
       amount: body.amount,
       type: body.type,
     });
@@ -534,7 +569,7 @@ export class TransactionService {
         categoryId: categoryFields.categoryId,
         subCategoryId: categoryFields.subCategoryId,
         transactionDate: calendarDateTimeToDate(body.transactionDate),
-        billingDate,
+        ...billing,
         status: body.status as TransactionStatus,
         accountId: body.accountId,
         merchantKey: merchantKey(body.description),
@@ -623,6 +658,7 @@ export class TransactionService {
     type TransactionData = Prisma.TransactionCreateManyInput;
 
     const validRows: TransactionData[] = [];
+    const cycles = await loadCardCycles(userId, transactions.map((transaction) => transaction.accountId));
     const corrections: Array<{ description: string; type: TransactionType; categoryId: string; subCategoryId: string | null }> = [];
     let validationError: ValidationErrorResult | undefined;
 
@@ -673,7 +709,13 @@ export class TransactionService {
         categoryId: categoryFields.categoryId,
         subCategoryId: categoryFields.subCategoryId,
         transactionDate: calendarDateTimeToDate(installments[index].transactionDate),
-        billingDate: calendarDateTimeToDate((transaction.billingDate ?? transaction.transactionDate).slice(0, 10)),
+        ...cardBilling(cycles.get(transaction.accountId ?? ''), {
+          purchaseDate: installments[index].transactionDate,
+          billingDate: transaction.billingDate,
+        }),
+        ...(installments[index].purchaseDate
+          ? { purchaseDate: calendarDateTimeToDate(installments[index].purchaseDate as string) }
+          : {}),
         installmentNumber: installments[index].installmentNumber,
         installmentsTotal: installments[index].installmentsTotal,
         status: transaction.status as TransactionStatus,
@@ -692,6 +734,7 @@ export class TransactionService {
       validRows.map((row) => ({
         categoryId: row.categoryId,
         transactionDate: new Date(row.transactionDate as Date | string),
+        billingMonth: (row.billingMonth ?? null) as Date | null,
         amount: Number(row.amount),
         type: row.type as string,
       })),
@@ -727,7 +770,10 @@ export class TransactionService {
     userId: string,
     body: z.infer<typeof updateTransactionSchema>,
   ): Promise<any | { notFound: true } | { transferLocked: true } | { balanceAdjustmentLocked: true } | LimitReachedResult> {
-    const existing = await prisma.transaction.findFirst({ where: { id, userId } });
+    const existing = await prisma.transaction.findFirst({
+      where: { id, userId },
+      include: { bill: { select: { dueDate: true } }, recurring: { select: { startDate: true, totalInstallments: true } } },
+    });
     if (!existing) return { notFound: true };
 
     // As duas pontas da transferencia andam juntas: editar uma deixaria o saldo das contas torto.
@@ -743,7 +789,12 @@ export class TransactionService {
     // Conectada e espelho do banco: so o que e opiniao do usuario pode mudar.
     const isConnected = existing.source === 'open_finance';
     const editable = isConnected
-      ? { categoryId: body.categoryId, subCategoryId: body.subCategoryId, excludedFromTotals: body.excludedFromTotals }
+      ? {
+        categoryId: body.categoryId,
+        subCategoryId: body.subCategoryId,
+        excludedFromTotals: body.excludedFromTotals,
+        billingMonth: body.billingMonth,
+      }
       : body;
 
     // O schema do update nao tem o teto da descricao (lancamento antigo maior que 255 seria barrado em
@@ -781,11 +832,14 @@ export class TransactionService {
       categoryFields = this.resolveCategoryFields(editable, categories);
     }
 
+    const billing = await this.billingOnUpdate(userId, existing, editable);
+
     await this.budgetAlertService.checkUpdate(
       userId,
       {
         categoryId: categoryFields ? categoryFields.categoryId : existing.categoryId,
         transactionDate: editable.transactionDate ? mergeCalendarDateTime(editable.transactionDate, existing.transactionDate) : existing.transactionDate,
+        billingMonth: billing?.billingMonth !== undefined ? billing.billingMonth : existing.billingMonth ?? null,
         amount: editable.amount !== undefined ? editable.amount : Number(existing.amount),
         type: editable.type ?? existing.type,
       },
@@ -798,20 +852,6 @@ export class TransactionService {
       await transferDetectionService.unflagPair(userId, id);
     }
 
-    // Mudar a data (ou a conta) de uma compra manual recalcula a fatura: o cartao com ciclo manda, senao
-    // ela acompanha a data da compra. O que o chamador informou (parcelas) vale sempre.
-    let billingDateInput: string | undefined = editable.billingDate;
-    // So quando data ou conta MUDAM de fato: o hub reenvia as duas em toda edicao, e recalcular entao
-    // tirava da fatura a linha importada com `billingDate` proprio (TX-05).
-    const existingDate = () => existing.transactionDate.toISOString().slice(0, 10);
-    const dateChanged = () => editable.transactionDate !== undefined && editable.transactionDate.slice(0, 10) !== existingDate();
-    const accountChanged = () => editable.accountId !== undefined && editable.accountId !== existing.accountId;
-    if (billingDateInput === undefined && !isConnected && (dateChanged() || accountChanged())) {
-      const date = (editable.transactionDate ?? existingDate()).slice(0, 10);
-      const accountId = editable.accountId !== undefined ? editable.accountId : existing.accountId;
-      billingDateInput = (await this.cardBillingDate(userId, { accountId, transactionDate: date })) ?? date;
-    }
-
     const data = await prisma.transaction.update({
       where: { id },
       data: {
@@ -821,7 +861,7 @@ export class TransactionService {
         categoryId: categoryFields?.categoryId,
         subCategoryId: categoryFields?.subCategoryId,
         transactionDate: editable.transactionDate ? mergeCalendarDateTime(editable.transactionDate, existing.transactionDate) : undefined,
-        billingDate: billingDateInput !== undefined ? calendarDateTimeToDate(billingDateInput) : undefined,
+        ...billing,
         status: editable.status as TransactionStatus,
         accountId: editable.accountId,
         excludedFromTotals: editable.excludedFromTotals,
@@ -850,6 +890,70 @@ export class TransactionService {
       date: data.transactionDate,
       similarCount,
     };
+  }
+
+  /**
+   * O que a edição grava de vencimento e mês da fatura, ou undefined se nada muda. O mês escolhido pela pessoa
+   * (`billingMonthLockedAt`) só sai por ela: pedindo o automático (`null`) ou trocando a conta.
+   */
+  private async billingOnUpdate(
+    userId: string,
+    existing: ExistingForBilling,
+    editable: Partial<z.infer<typeof updateTransactionSchema>>,
+  ): Promise<Partial<CardBilling & { billingMonthLockedAt: Date | null }> | undefined> {
+    const existingDate = () => existing.transactionDate.toISOString().slice(0, 10);
+    const accountId = editable.accountId !== undefined ? editable.accountId : existing.accountId;
+    // So quando MUDAM de fato: o hub reenvia data e conta em toda edicao, e recalcular entao tirava da fatura a
+    // linha importada (TX-05).
+    const accountChanged = accountId !== existing.accountId;
+    const dateChanged = editable.transactionDate !== undefined && editable.transactionDate.slice(0, 10) !== existingDate();
+    const billingChanged = editable.billingDate !== undefined
+      && editable.billingDate.slice(0, 10) !== existing.billingDate?.toISOString().slice(0, 10);
+    // Conta conectada e espelho do banco: data, conta e vencimento nem chegam aqui.
+    const moved = accountChanged || dateChanged || billingChanged;
+
+    let computed: CardBilling | undefined;
+    if (moved) {
+      const cycles = await loadCardCycles(userId, [accountId]);
+      computed = cardBilling(cycles.get(accountId ?? ''), {
+        purchaseDate: editable.transactionDate ?? existingDate(),
+        // Vencimento reenviado sem mudanca e o antigo: nao segura a compra na fatura de antes.
+        billingDate: billingChanged ? editable.billingDate : undefined,
+        // A fatura do banco era do cartao anterior.
+        billDueDate: accountChanged ? undefined : existing.bill?.dueDate.toISOString().slice(0, 10),
+      });
+    }
+
+    if (typeof editable.billingMonth === 'string') {
+      const account = accountId
+        ? await prisma.account.findFirst({ where: { id: accountId, userId }, select: { type: true } })
+        : null;
+      if (account?.type !== 'credit_card') {
+        throw Object.assign(new Error('O mês da fatura só pode ser ajustado em cartão de crédito.'), { statusCode: 400 });
+      }
+      return {
+        ...(computed ? { billingDate: computed.billingDate } : {}),
+        billingMonth: calendarDateTimeToDate(`${editable.billingMonth}-01`),
+        billingMonthLockedAt: new Date(),
+      };
+    }
+
+    if (editable.billingMonth === null) {
+      const cycle = (await loadCardCycles(userId, [accountId])).get(accountId ?? '') ?? null;
+      const automatic = automaticBilling({
+        ...existing,
+        transactionDate: calendarDateTimeToDate(editable.transactionDate?.slice(0, 10) ?? existingDate()),
+        billingDate: computed?.billingDate ?? existing.billingDate,
+        billDueDate: accountChanged ? null : existing.bill?.dueDate ?? null,
+        installmentStartDate: existing.recurring?.totalInstallments ? existing.recurring.startDate : null,
+      }, cycle);
+      return { ...automatic, billingMonthLockedAt: null };
+    }
+
+    if (!computed) return undefined;
+    if (!existing.billingMonthLockedAt) return computed;
+    // O ajuste era da fatura do cartao anterior; na mesma conta ele continua valendo.
+    return accountChanged ? { ...computed, billingMonthLockedAt: null } : { billingDate: computed.billingDate };
   }
 
   /**

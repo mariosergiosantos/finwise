@@ -418,6 +418,13 @@ describe("ImportInbox page — smoke tests", () => {
     expect(screen.queryByRole("note", { name: /importação no plano gratuito/i })).toBeNull();
   });
 
+  it("pede o mês como o do vencimento da fatura", () => {
+    renderImportInbox();
+
+    expect(screen.getAllByText("Mês de vencimento")).toHaveLength(2); // seletor e histórico
+    expect(screen.queryByText(/Mês (de )?Referência/)).not.toBeInTheDocument();
+  });
+
   it("oferece o ano corrente e os dois anteriores como ano de referência", async () => {
     renderImportInbox();
     const year = new Date().getFullYear();

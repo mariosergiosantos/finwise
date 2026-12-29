@@ -42,7 +42,6 @@ export function TransactionStep({ onDone }: { onDone: () => void }) {
         categoryId,
         category: category?.name ?? "",
         transactionDate,
-        billingDate: transactionDate,
         accountId: accountId || null,
         status: "confirmed",
       });

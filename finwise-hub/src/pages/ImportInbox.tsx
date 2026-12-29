@@ -397,7 +397,7 @@ export default function ImportInbox() {
 
               <div className="space-y-2">
                 <Label className="text-xs text-muted-foreground flex items-center gap-1.5">
-                  <Calendar className="h-3 w-3" /> Mês de Referência
+                  <Calendar className="h-3 w-3" /> Mês de vencimento
                 </Label>
                 <Select value={refMonth} onValueChange={setRefMonth}>
                   <SelectTrigger className="h-9">
@@ -490,7 +490,7 @@ export default function ImportInbox() {
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
                           <TableHead>Arquivo</TableHead>
-                          <TableHead>Mês Referência</TableHead>
+                          <TableHead>Mês de vencimento</TableHead>
                           <TableHead>Instituição</TableHead>
                           <TableHead>Transações</TableHead>
                           <TableHead>Valor Total</TableHead>

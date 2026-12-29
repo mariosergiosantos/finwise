@@ -99,6 +99,11 @@ beforeEach(() => {
 });
 
 describe("Dashboard page — smoke tests", () => {
+  it("diz que a compra no cartão conta no mês da fatura", () => {
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(screen.getByText(/Compras no cartão contam no mês da fatura/)).toBeInTheDocument();
+  });
+
   it("renders without crashing", () => {
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     expect(screen.getByTestId("layout")).toBeDefined();

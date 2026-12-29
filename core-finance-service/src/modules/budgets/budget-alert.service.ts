@@ -1,4 +1,5 @@
 import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
+import { andCompetence, competenceMonthOf } from '../../lib/competence-month';
 import { prisma } from '../../lib/prisma';
 import { notifyUser } from '../../lib/notify-user';
 import { findEffectiveBudget } from './effective-budgets';
@@ -6,12 +7,16 @@ import { findEffectiveBudget } from './effective-budgets';
 type ExpenseInput = {
   categoryId: string | null | undefined;
   transactionDate: Date;
+  /** Mês da fatura do cartão; null = o orçamento consumido é o do mês da compra. */
+  billingMonth: Date | null;
   amount: number;
   type: string;
 };
 
-function monthYearFromDate(date: Date): { month: number; year: number } {
-  return { month: date.getUTCMonth() + 1, year: date.getUTCFullYear() };
+/** Mês do orçamento que a despesa consome: o de competência. */
+function budgetMonth(row: ExpenseInput): { month: number; year: number } {
+  const [year, month] = competenceMonthOf(row).split('-').map(Number);
+  return { month, year };
 }
 
 function monthRange(year: number, month: number): { startDate: Date; endDate: Date } {
@@ -24,7 +29,7 @@ export class BudgetAlertService {
   async checkCreate(userId: string, input: ExpenseInput): Promise<void> {
     if (input.type !== 'expense' || !input.categoryId) return;
 
-    const { month, year } = monthYearFromDate(input.transactionDate);
+    const { month, year } = budgetMonth(input);
     const budget = await this.getBudget(userId, input.categoryId, month, year);
     if (!budget) return;
 
@@ -42,7 +47,7 @@ export class BudgetAlertService {
   ): Promise<void> {
     if (input.type !== 'expense' || !input.categoryId) return;
 
-    const { month, year } = monthYearFromDate(input.transactionDate);
+    const { month, year } = budgetMonth(input);
     const budget = await this.getBudget(userId, input.categoryId, month, year);
     if (!budget) return;
 
@@ -59,7 +64,7 @@ export class BudgetAlertService {
     for (const row of rows) {
       if (row.type !== 'expense' || !row.categoryId) continue;
 
-      const { month, year } = monthYearFromDate(row.transactionDate);
+      const { month, year } = budgetMonth(row);
       const key = `${row.categoryId}|${year}-${month}`;
       const group = groups.get(key);
 
@@ -95,14 +100,16 @@ export class BudgetAlertService {
     excludeTransactionId?: string,
   ): Promise<number> {
     const rows = await prisma.transaction.findMany({
-      where: {
-        userId,
-        categoryId,
-        type: 'expense',
-        ...COUNTED_IN_TOTALS,
-        transactionDate: { gte: startDate, lte: endDate },
-        ...(excludeTransactionId ? { id: { not: excludeTransactionId } } : {}),
-      },
+      where: andCompetence(
+        {
+          userId,
+          categoryId,
+          type: 'expense',
+          ...COUNTED_IN_TOTALS,
+          ...(excludeTransactionId ? { id: { not: excludeTransactionId } } : {}),
+        },
+        { gte: startDate, lte: endDate },
+      ),
       select: { amount: true },
     });
 

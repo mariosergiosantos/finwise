@@ -139,6 +139,13 @@ describe("ReconciliationPanel — resultado", () => {
     expect(screen.getByText(/linha 15 \(Pagamento Efetuado\)/)).toBeInTheDocument();
   });
 
+  it("com créditos no arquivo, mostra compras e créditos para o líquido não parecer divergência", () => {
+    mockHook({ data: preview({ totals: { file: 9289.7, purchases: 9417.7, credits: 128, app: 8497.65, bank: 9417.7, expected: 9417.7, expectedSource: "arquivo", difference: 792.05 } }) });
+    render(<ReconciliationPanel />);
+
+    expect(screen.getByText(/compras .*9\.417,70 − créditos .*128,00/)).toBeInTheDocument();
+  });
+
   it("quando tudo confere, diz isso e some com as listas", () => {
     mockHook({ data: preview({ counts: { matched: 91, probable: 0, missing: 0, extra: 0 }, missing: [], extra: [], probable: [], totals: { file: 1, app: 1, bank: null, expected: 1, expectedSource: "arquivo", difference: 0 } }) });
     render(<ReconciliationPanel />);

@@ -222,15 +222,71 @@ describe("Accounts — formulário de conta", () => {
       expect(update.mock.calls[0][0]).toMatchObject({ id: "c1", closingDay: null, dueDay: null });
     });
 
-    it("cartão conectado ao banco não mostra ciclo nem limite: vêm do banco", async () => {
+    const connectedCard = (extra: Record<string, unknown> = {}) => {
       vi.mocked(useAccounts).mockReturnValue(q([
-        { ...base, id: "c2", name: "Itaú", type: "credit_card", institutionId: "i-1", institution: null, source: "open_finance" },
+        { ...base, id: "c2", name: "Banco", type: "credit_card", source: "open_finance", institutionId: null, institution: null, closingDay: null, dueDay: null, creditLimit: 9000, closeDate: null, dueDate: "2027-01-03T00:00:00.000Z", ...extra },
       ]));
+    };
+    const openConnected = async () => {
       render(<MemoryRouter><Accounts /></MemoryRouter>);
       await userEvent.click(screen.getByRole("button", { name: "Editar conta" }));
-      const dialog = await screen.findByRole("dialog");
+      return screen.findByRole("dialog");
+    };
 
-      expect(within(dialog).queryByLabelText(/dia de fechamento/i)).toBeNull();
+    it("cartão conectado sem closeDate salva o ciclo, com o vencimento sugerido pelo banco e sem limite", async () => {
+      connectedCard();
+      const dialog = await openConnected();
+      expect(within(dialog).getByLabelText("Dia de vencimento")).toHaveValue("3");
+      expect(within(dialog).queryByLabelText("Limite (opcional)")).not.toBeInTheDocument();
+
+      await userEvent.type(within(dialog).getByLabelText("Dia de fechamento"), "26");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Salvar Alterações" }));
+
+      await waitFor(() => expect(update).toHaveBeenCalledWith(expect.objectContaining({ id: "c2", closingDay: 26, dueDay: 3 })));
+      expect(update.mock.calls[0][0]).not.toHaveProperty("creditLimit");
+      expect(update.mock.calls[0][0]).not.toHaveProperty("institutionId");
+    });
+
+    it("a sugestão de vencimento intocada não obriga a informar o fechamento", async () => {
+      connectedCard();
+      const dialog = await openConnected();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Salvar Alterações" }));
+
+      await waitFor(() => expect(update).toHaveBeenCalledWith(expect.objectContaining({ closingDay: null, dueDay: null })));
+    });
+
+    it("vencimento alterado sem fechamento continua pedindo os dois", async () => {
+      connectedCard();
+      const dialog = await openConnected();
+      const due = within(dialog).getByLabelText("Dia de vencimento");
+      await userEvent.clear(due);
+      await userEvent.type(due, "10");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Salvar Alterações" }));
+
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Informe o dia de fechamento e o de vencimento juntos" }));
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("explica a regra do fechamento e que salvar reorganiza o histórico", async () => {
+      connectedCard();
+      const dialog = await openConnected();
+      expect(within(dialog).getByText(/no dia do fechamento ou depois vai para a próxima fatura/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/Salvar reorganiza o histórico deste cartão/)).toBeInTheDocument();
+    });
+
+    it("avisa no cartão sem ciclo que vale a data da compra", () => {
+      connectedCard();
+      render(<MemoryRouter><Accounts /></MemoryRouter>);
+      expect(screen.getByText(/as compras contam pela data da compra/)).toBeInTheDocument();
+    });
+
+    it.each([
+      ["informado pela pessoa", { closingDay: 26, dueDay: 3 }],
+      ["vindo do banco", { closeDate: "2026-12-26T00:00:00.000Z" }],
+    ])("sem aviso com o ciclo %s", (_origin, cycle) => {
+      connectedCard(cycle);
+      render(<MemoryRouter><Accounts /></MemoryRouter>);
+      expect(screen.queryByText(/as compras contam pela data da compra/)).not.toBeInTheDocument();
     });
   });
 

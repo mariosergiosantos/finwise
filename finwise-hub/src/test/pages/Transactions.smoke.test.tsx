@@ -19,11 +19,10 @@ import {
   useExportTransactions,
   needsReview,
 } from "@/hooks/useTransactions";
-import { useAccounts } from "@/hooks/useAccounts";
+import { useAccounts, useOwnAccounts } from "@/hooks/useAccounts";
 import Transactions from "@/pages/Transactions";
 import { useTransferSuggestions, useResolveTransferSuggestion, useDismissTransferSuggestions } from "@/hooks/useTransferSuggestions";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { saveBlob } from "@/lib/download";
 import { toast as sonnerToast } from "sonner";
 
 /** Última chamada registrada de um mock (o `Array.prototype.at` não está na lib do tsconfig do hub). */
@@ -176,37 +175,47 @@ describe("Transactions page — mês por fatura (cartão)", () => {
     await userEvent.click(await screen.findByRole("option", { name }));
   };
 
-  it("sem cartão selecionado não oferece a escolha e pede o mês pela compra", () => {
+  it("sem cartão selecionado não oferece a escolha e usa o mês da fatura", () => {
     render(<MemoryRouter><Transactions /></MemoryRouter>);
 
     expect(screen.queryByRole("combobox", { name: "Mês por" })).toBeNull();
-    expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[10]).toBe("purchase");
+    expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[10]).toBe("reference");
   });
 
-  it("com um cartão selecionado oferece 'Mês por fatura' e mostra o total da fatura", async () => {
+  it("com um cartão o padrão é o mês da fatura, e cada visão vai explícita para a lista e o resumo", async () => {
     render(<MemoryRouter><Transactions /></MemoryRouter>);
     await chooseAccount(/Todas contas/, /Itaú Personnalité/);
+    const view = screen.getByRole("combobox", { name: "Mês por" });
+    expect(view).toHaveTextContent("Vencimento da fatura");
 
-    await userEvent.click(screen.getByRole("combobox", { name: "Mês por" }));
+    for (const [name, value] of [["Data do lançamento", "purchase"], ["Vencimento da fatura", "reference"]]) {
+      await userEvent.click(view);
+      await userEvent.click(await screen.findByRole("option", { name }));
+      expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[10]).toBe(value);
+      expect(lastOf(vi.mocked(useTransactionsSummary).mock.calls)?.[7]).toBe(value);
+    }
+  });
+
+  it("com um cartão selecionado oferece 'Vencimento da fatura' e mostra o total da fatura", async () => {
     vi.mocked(useTransactionsSummary).mockReturnValue(
       q({ totalExpenses: 15747.71, totalIncome: 5454.1, balance: -10293.61, categoryBreakdown: [], invoiceTotal: 10293.61 }),
     );
-    await userEvent.click(await screen.findByRole("option", { name: "Mês por fatura" }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
 
-    expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[10]).toBe("invoice");
-    expect(lastOf(vi.mocked(useTransactionsSummary).mock.calls)?.[7]).toBe("invoice");
+
+    expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[10]).toBe("reference");
+    expect(lastOf(vi.mocked(useTransactionsSummary).mock.calls)?.[7]).toBe("reference");
     expect(screen.getByText("Total da fatura")).toBeInTheDocument();
     expect(screen.getByText(/10\.293,61/)).toBeInTheDocument();
   });
 
   it("avisa quando o total do banco para a fatura é maior que o das transações", async () => {
-    render(<MemoryRouter><Transactions /></MemoryRouter>);
-    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
-    await userEvent.click(screen.getByRole("combobox", { name: "Mês por" }));
     vi.mocked(useTransactionsSummary).mockReturnValue(
       q({ totalExpenses: 3968.73, totalIncome: 101, balance: -3867.73, categoryBreakdown: [], invoiceTotal: 3867.73, invoiceBankTotal: 5058.5, invoiceDifference: 1190.77 }),
     );
-    await userEvent.click(await screen.findByRole("option", { name: "Mês por fatura" }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
 
     const note = screen.getByRole("status");
     expect(note).toHaveTextContent(/5\.058,50/);
@@ -215,13 +224,11 @@ describe("Transactions page — mês por fatura (cartão)", () => {
   });
 
   it("avisa quando as transações somam mais que o banco e some o aviso quando a fatura fecha", async () => {
-    render(<MemoryRouter><Transactions /></MemoryRouter>);
-    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
-    await userEvent.click(screen.getByRole("combobox", { name: "Mês por" }));
     vi.mocked(useTransactionsSummary).mockReturnValue(
       q({ totalExpenses: 400, totalIncome: 0, balance: -400, categoryBreakdown: [], invoiceTotal: 400, invoiceBankTotal: 350, invoiceDifference: -50 }),
     );
-    await userEvent.click(await screen.findByRole("option", { name: "Mês por fatura" }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await chooseAccount(/Todas contas/, /Itaú Personnalité/);
     expect(screen.getByRole("status")).toHaveTextContent(/50,00 a mais que o total do banco/);
   });
 
@@ -232,7 +239,7 @@ describe("Transactions page — mês por fatura (cartão)", () => {
     render(<MemoryRouter><Transactions /></MemoryRouter>);
     await chooseAccount(/Todas contas/, /Itaú Personnalité/);
     await userEvent.click(screen.getByRole("combobox", { name: "Mês por" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Mês por fatura" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Vencimento da fatura" }));
 
     expect(screen.queryByRole("status")).toBeNull();
   });
@@ -241,12 +248,12 @@ describe("Transactions page — mês por fatura (cartão)", () => {
     render(<MemoryRouter><Transactions /></MemoryRouter>);
     await chooseAccount(/Todas contas/, /Itaú Personnalité/);
     await userEvent.click(screen.getByRole("combobox", { name: "Mês por" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Mês por fatura" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Vencimento da fatura" }));
 
     await chooseAccount(/Itaú Personnalité/, /Conta Itaú/);
 
     expect(screen.queryByRole("combobox", { name: "Mês por" })).toBeNull();
-    expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[10]).toBe("purchase");
+    expect(lastOf(vi.mocked(useTransactions).mock.calls)?.[10]).toBe("reference");
   });
 });
 
@@ -1136,7 +1143,7 @@ describe("Transactions page — período de vários meses", () => {
     renderAt("/transactions?mes=2026-01&ate=2026-03&conta=card-1");
 
     return userEvent.click(screen.getByRole("combobox", { name: "Mês por" }))
-      .then(() => userEvent.click(screen.getByRole("option", { name: "Mês por fatura" })))
+      .then(() => userEvent.click(screen.getByRole("option", { name: "Vencimento da fatura" })))
       .then(() => {
         expect(screen.getByText("Total das faturas")).toBeInTheDocument();
         expect(screen.getByText(/para estas faturas/)).toBeInTheDocument();
@@ -1397,5 +1404,134 @@ describe("Transactions page — fora dos totais", () => {
 
     expect(lastList(14)).toBe(true);
     expect(lastSummary(11)).toBe(true);
+  });
+});
+
+describe("Transactions page — data da compra no cartão", () => {
+  // Parcela cobrada em novembro de uma compra feita em fevereiro.
+  const parcel = {
+    ...mockTransactions[0], id: "c1", description: "Compra no cartão", accountType: "credit_card",
+    transactionDate: "2026-11-23", purchaseDate: "2026-02-27", billingMonth: "2026-12-01", invoiceDueDate: "2026-12-03",
+  };
+  const list = (...data: unknown[]) =>
+    vi.mocked(useTransactions).mockReturnValue(q({ data, meta: { page: 1, limit: 20, total: data.length } }));
+
+  afterEach(() => vi.mocked(useIsMobile).mockReturnValue(false));
+
+  it.each([["na tabela", false], ["no cartão do celular", true]])(
+    "%s, a linha mostra só o dia em que a compra foi feita",
+    (_where, mobile) => {
+      vi.mocked(useIsMobile).mockReturnValue(mobile);
+      list(parcel);
+      render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+      expect(screen.getByText("27/02/2026")).toBeInTheDocument();
+      expect(screen.queryByText("23/11/2026")).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Fatura /)).not.toBeInTheDocument();
+      expect(screen.queryByText(/vence em/)).not.toBeInTheDocument();
+    },
+  );
+
+  it("os detalhes mostram a data da transação e a de efetivação", async () => {
+    list(parcel);
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    await userEvent.click(screen.getByText("Compra no cartão"));
+
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByLabelText("Data da transação")).toHaveValue("27/02/2026");
+    expect(dialog.getByLabelText("Data de efetivação")).toHaveValue("03/12/2026");
+    expect(dialog.getByLabelText("Data de efetivação")).toBeDisabled();
+  });
+
+  it("fora do cartão os detalhes seguem com um campo de data só", async () => {
+    list({ ...parcel, accountType: "checking", purchaseDate: null, billingMonth: null, invoiceDueDate: null });
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+
+    expect(screen.getByText("23/11/2026")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Compra no cartão"));
+
+    expect(screen.queryByText("Data de efetivação")).not.toBeInTheDocument();
+  });
+});
+
+describe("Transactions page — mês da fatura ajustado à mão", () => {
+  const purchase = {
+    ...mockTransactions[0], id: "c1", description: "Compra no cartão", accountType: "credit_card", accountId: "card-1",
+    categoryId: "cat-a", subCategoryId: "sub-a",
+    transactionDate: "2026-11-28", billingMonth: "2026-12-01T00:00:00.000Z", invoiceDueDate: "2026-12-05",
+  };
+
+  async function open(tx: Record<string, unknown>) {
+    const update = m();
+    update.mutateAsync.mockResolvedValue({});
+    vi.mocked(useUpdateTransaction).mockReturnValue(update);
+    vi.mocked(useTransactions).mockReturnValue(q({ data: [tx], meta: { page: 1, limit: 20, total: 1 } }));
+    render(<MemoryRouter><Transactions /></MemoryRouter>);
+    await userEvent.click(screen.getByText("Compra no cartão"));
+    const dialog = within(screen.getByRole("dialog"));
+    const save = async () => {
+      await userEvent.click(dialog.getByRole("button", { name: /salvar/i }));
+      await vi.waitFor(() => expect(update.mutateAsync).toHaveBeenCalled());
+      return update.mutateAsync.mock.calls[0][0];
+    };
+    const choose = async (name: string | RegExp) => {
+      await userEvent.click(dialog.getByRole("combobox", { name: "Mês da fatura" }));
+      await userEvent.click(await screen.findByRole("option", { name }));
+    };
+    return { dialog, save, choose };
+  }
+
+  it("mostra o mês automático e, sem mexer, não envia o mês", async () => {
+    const { dialog, save } = await open(purchase);
+
+    expect(dialog.getByRole("combobox", { name: "Mês da fatura" })).toHaveTextContent("Automático (dezembro/2026)");
+    const sent = await save();
+    expect(sent).not.toHaveProperty("billingMonth");
+    // As contas ainda não carregaram: a conta da transação não pode ser apagada ao salvar.
+    expect(sent).toMatchObject({ accountId: "card-1" });
+  });
+
+  it("escolher outro mês envia o mês", async () => {
+    const { save, choose } = await open(purchase);
+
+    await choose("novembro/2026");
+
+    expect(await save()).toMatchObject({ billingMonth: "2026-11" });
+  });
+
+  it("a data de efetivação acompanha o mês escolhido", async () => {
+    vi.mocked(useOwnAccounts).mockReturnValue(q([{ id: "card-1", name: "Cartão", type: "credit_card", closingDay: 25, dueDay: 5 }]));
+    const { dialog, choose } = await open(purchase);
+
+    await choose("novembro/2026");
+
+    expect(dialog.getByLabelText("Data de efetivação")).toHaveValue("05/11/2026");
+    vi.mocked(useOwnAccounts).mockReturnValue(q([]));
+  });
+
+  it("em conta conectada o campo segue editável", async () => {
+    const { dialog, save, choose } = await open({ ...purchase, source: "open_finance" });
+
+    expect(dialog.getByRole("combobox", { name: "Mês da fatura" })).toBeEnabled();
+    await choose("janeiro/2027");
+
+    expect(await save()).toMatchObject({ billingMonth: "2027-01" });
+  });
+
+  it("com o mês ajustado, mostra o mês escolhido e permite voltar ao automático", async () => {
+    const { dialog, save, choose } = await open({ ...purchase, billingMonthLockedAt: "2026-12-10T00:00:00.000Z" });
+
+    expect(dialog.getByRole("combobox", { name: "Mês da fatura" })).toHaveTextContent("dezembro/2026");
+    expect(dialog.getByRole("combobox", { name: "Mês da fatura" })).not.toHaveTextContent("Automático");
+    await choose("Automático");
+
+    expect(await save()).toMatchObject({ billingMonth: null });
+  });
+
+  it("fora do cartão não há o campo", async () => {
+    const { dialog } = await open({ ...purchase, accountType: "checking", billingMonth: null, invoiceDueDate: null });
+
+    expect(dialog.queryByRole("combobox", { name: "Mês da fatura" })).not.toBeInTheDocument();
   });
 });

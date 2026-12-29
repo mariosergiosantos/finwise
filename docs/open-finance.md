@@ -22,8 +22,11 @@ Pluggy ── webhook ──> gateway ──> core: valida segredo, grava inbox,
 - O inbox (`open_finance_webhook_events`) é consumido por `src/workers/open-finance-sync.worker.ts`
   com `FOR UPDATE SKIP LOCKED`. Falha reagenda com espera crescente e desiste após 10 tentativas,
   mantendo o registro com status `failed`.
-- A cada 6 horas a reconciliação relê itens sem sincronização há mais de 26 horas e reavalia o
-  direito ao plano, porque o fim do trial não gera evento.
+- Ao subir e depois a cada hora, a reconciliação relê itens sem sincronização há mais de 50
+  minutos e reavalia o direito ao plano, porque o fim do trial não gera evento. Ela só lê o que a
+  Pluggy já coletou, sem consultar o banco.
+- Conexões pelo conector MeuPluggy (200) são itens proxy: a origem atualiza no Meu Pluggy a cada
+  24h e a Pluggy não aceita `PATCH /items/{id}` nelas. O botão "Atualizar" só relê.
 
 ### Atualizar agora (botão por conexão)
 
@@ -51,6 +54,12 @@ worker: item ainda UPDATING/LOGIN_IN_PROGRESS? falha e o backoff reagenda : rel�
 
 - **Reconectar reutiliza o item.** Criar outro consome a cota mensal do Open Finance por CPF e
   instituição, e reconexões repetidas deixam o usuário sem atualização até o mês seguinte.
+- **A janela de releitura por data não basta.** No sync incremental o core busca os últimos 7 dias
+  (`dateFrom`), o que a Pluggy criou desde então mesmo com data antiga (`createdAtFrom`) e, pelo id,
+  as pendentes que ficaram para trás. Sem isso elas dependeriam do webhook `transactions/updated`.
+- **Fatura fechada não fica pendente.** Linha com fatura do banco (`billId`) ou com `billingMonth`
+  anterior ao da fatura aberta vira `confirmed`, mesmo que o banco ainda diga `PENDING` (a Pluggy só
+  vira `POSTED` no vencimento). Lançamento manual ou importado não é alterado.
 - **O `id` da transação não é estável.** O casamento usa `externalId`, `externalProviderId` e
   `fingerprint`, nessa ordem. O tombstone preserva a categoria quando a linha volta com outro id.
 - **Sinal do valor não diz nada.** Receita e despesa vêm de `type`.

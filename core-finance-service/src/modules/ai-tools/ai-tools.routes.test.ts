@@ -142,7 +142,7 @@ describe('POST /internal/ai-tools/scope (validação prévia do escopo, antes de
 
 describe('validação dos argumentos das ferramentas', () => {
   it('limita o tamanho dos filtros e das listas', async () => {
-    expect((await post('/transactions/search', { userId, limit: 26 })).statusCode).toBe(400);
+    expect((await post('/transactions/search', { userId, limit: 101 })).statusCode).toBe(400);
     expect((await post('/transactions/search', { userId, text: 'x'.repeat(41) })).statusCode).toBe(400);
     expect((await post('/transactions/search', { userId, minAmount: -1 })).statusCode).toBe(400);
     expect((await post('/transactions/aggregate', { userId, groupBy: 'banana' })).statusCode).toBe(400);
@@ -151,6 +151,11 @@ describe('validação dos argumentos das ferramentas', () => {
     expect((await post('/budgets', { userId, month: 13 })).statusCode).toBe(400);
     expect((await post('/overview', { userId, from: '10/03/2026' })).statusCode).toBe(400);
     expect(serviceMocks.searchTransactions).not.toHaveBeenCalled();
+  });
+
+  it('aceita listar até 100 transações', async () => {
+    expect((await post('/transactions/search', { userId, limit: 100 })).statusCode).toBe(200);
+    expect(serviceMocks.searchTransactions.mock.calls[0][1]).toMatchObject({ limit: 100 });
   });
 
   it('aplica os padrões (ordenação e limite) e deixa o período para o resolvePeriod', async () => {

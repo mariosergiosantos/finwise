@@ -133,6 +133,39 @@ describe('Jornada: visão familiar de dados (somente leitura)', () => {
     expect(forbidden.statusCode).toBe(403);
   });
 
+  it('o filtro pelo mês da fatura não vaza transação não compartilhada nem de estranhos', async () => {
+    const { owner, partner, stranger } = await seedFamily();
+    const shared = await prisma.account.findFirstOrThrow({ where: { userId: partner.userId, name: 'Casa' } });
+    const hidden = await prisma.account.findFirstOrThrow({ where: { userId: partner.userId, name: 'Pessoal' } });
+    const purchase = (userId: string, accountId: string | null, description: string) => ({
+      userId,
+      accountId,
+      description,
+      amount: 50,
+      type: 'expense' as const,
+      status: 'confirmed' as const,
+      transactionDate: new Date('2025-11-29'),
+      billingDate: new Date('2026-01-05'),
+      billingMonth: new Date('2025-12-01'),
+    });
+    await prisma.transaction.createMany({
+      data: [
+        purchase(partner.userId, shared.id, 'Fatura compartilhada'),
+        purchase(partner.userId, hidden.id, 'Fatura privada'),
+        purchase(stranger.userId, null, 'Fatura de estranho'),
+      ],
+    });
+    const list = async (query: string) =>
+      descriptions((await app.inject({ method: 'GET', url: `/transactions?${query}`, headers: authHeader(owner.token) })).json());
+
+    expect(await list('scope=family&month=12&year=2025')).toEqual(['Fatura compartilhada']);
+    expect(await list('scope=family&month=11&year=2025')).toEqual([]);
+    expect(await list('month=12&year=2025')).toEqual([]);
+
+    const stats = await app.inject({ method: 'GET', url: '/transactions/stats?scope=family&month=12&year=2025', headers: authHeader(owner.token) });
+    expect(stats.json().expenses_cents).toBe(5000);
+  });
+
   it('contas, orçamentos, metas e análises respeitam o escopo familiar', async () => {
     const { owner } = await seedFamily();
     const headers = authHeader(owner.token);

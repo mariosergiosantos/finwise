@@ -79,6 +79,9 @@ export interface Account {
   /** Ciclo do cartão manual: dia do mês (1-31) em que a fatura fecha e vence. */
   closingDay?: number | null;
   dueDay?: number | null;
+  /** Cartão conectado: datas da fatura informadas pelo banco (podem faltar). */
+  closeDate?: string | null;
+  dueDate?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -217,6 +220,11 @@ export function useAdjustAccountBalance() {
   });
 }
 
+const CARD_CYCLE_AFFECTED_QUERIES = [
+  "transactions", "transactions-summary", "budgets", "budget-variance", "budget-spending",
+  "analytics-overview", "financial-rule", "dashboard", "monthly-stats",
+];
+
 export function useUpdateAccount() {
   const queryClient = useQueryClient();
 
@@ -225,6 +233,8 @@ export function useUpdateAccount() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["accounts-summary"] });
+      // O ciclo do cartão muda o mês das compras: tudo o que soma por mês precisa recarregar.
+      for (const key of CARD_CYCLE_AFFECTED_QUERIES) queryClient.invalidateQueries({ queryKey: [key] });
     },
   });
 }

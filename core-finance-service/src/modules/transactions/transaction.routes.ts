@@ -17,7 +17,8 @@ export async function transactionRoutes(app: FastifyInstance) {
     schema: {
       tags: ['Transactions'],
       summary: 'Listar transacoes',
-      description: 'Retorna transacoes do usuario com filtros e paginacao.',
+      description: 'Retorna transacoes do usuario com filtros e paginacao. O mes segue o parametro view (padrao: o da fatura do cartao '
+        + '(billingMonth) ou, sem ela, o da compra). Cada linha traz billingMonth e invoiceDueDate (vencimento da fatura, ou null).',
       security: [{ bearerAuth: [] }],
       querystring: listTransactionsSchema,
     },
@@ -29,7 +30,7 @@ export async function transactionRoutes(app: FastifyInstance) {
       tags: ['Transactions'],
       summary: 'Exportar transacoes em CSV',
       description: 'Baixa as transacoes em CSV para Excel (UTF-8 com BOM, separador ;, decimal com virgula), com os mesmos '
-        + 'filtros da listagem e sem paginacao (ate 50.000 linhas). Disponivel em todos os planos. Rate limit: 10 req/min.',
+        + 'filtros da listagem (view incluido) e sem paginacao (ate 50.000 linhas), com a coluna Mês da fatura. Disponivel em todos os planos. Rate limit: 10 req/min.',
       security: [{ bearerAuth: [] }],
       querystring: listTransactionsSchema,
     },
@@ -55,7 +56,7 @@ export async function transactionRoutes(app: FastifyInstance) {
     schema: {
       tags: ['Transactions'],
       summary: 'Resumo para listagem de transacoes',
-      description: 'Retorna totais consolidados e categorias de acordo com os filtros informados.',
+      description: 'Retorna totais consolidados e categorias de acordo com os filtros informados, com o mes contado como na listagem (view).',
       security: [{ bearerAuth: [] }],
       querystring: listTransactionsSchema,
     },
@@ -65,7 +66,8 @@ export async function transactionRoutes(app: FastifyInstance) {
     schema: {
       tags: ['Transactions'],
       summary: 'Estatisticas do dashboard',
-      description: 'Retorna totais de receitas, despesas e burn rate do mes (padrao: o atual; aceita month e year).',
+      description: 'Retorna totais de receitas, despesas e burn rate do mes de competencia (o da fatura do cartao ou, sem ela, o da compra; '
+        + 'padrao: o atual; aceita month e year).',
       security: [{ bearerAuth: [] }],
       querystring: statsQuerySchema,
     },

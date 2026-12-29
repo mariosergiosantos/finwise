@@ -4,6 +4,7 @@ const mockTx = {
   investmentMovement: { create: jest.fn(), findFirst: jest.fn(), delete: jest.fn() },
   account: { findFirst: jest.fn() },
   transaction: { create: jest.fn(), deleteMany: jest.fn() },
+  category: { findFirst: jest.fn() },
 };
 
 jest.mock('../../lib/prisma', () => ({
@@ -55,6 +56,9 @@ beforeEach(() => {
   mockTx.investment.update.mockResolvedValue(position());
   mockTx.investmentMovement.create.mockImplementation(({ data }: any) => Promise.resolve({ ...movementRow(), ...data }));
   mockTx.account.findFirst.mockResolvedValue({ id: ACC, type: 'checking', source: 'manual' });
+  mockTx.category.findFirst.mockImplementation(({ where }: any) =>
+    Promise.resolve({ id: `sub:${where.name}`, parentId: `cat:${where.parent.name}` }),
+  );
 });
 
 describe('computeMovementEffect', () => {
@@ -106,7 +110,7 @@ describe('InvestmentMovementService.addMovement', () => {
     expect(result).toMatchObject({ movement: { kind: 'contribution', amount: 200 } });
   });
 
-  it('aporte com conta de origem cria uma ponta de saida fora dos totais ligada ao movimento', async () => {
+  it('aporte com conta de origem cria uma ponta de saida que conta nos totais, em Investimentos', async () => {
     mockTx.investment.findFirst.mockResolvedValue(position());
 
     await service.addMovement(USER, INV, { kind: 'contribution', amount: 200, accountId: ACC, occurredAt: new Date('2026-11-05') });
@@ -120,8 +124,10 @@ describe('InvestmentMovementService.addMovement', () => {
         type: 'expense',
         amount: 200,
         description: 'Aporte em CDB Banco X',
-        excludedFromTotals: true,
+        excludedFromTotals: false,
         exclusionReason: 'investment',
+        categoryId: 'cat:Financeiro',
+        subCategoryId: 'sub:Investimentos',
         investmentMovementId: movementId,
         transactionDate: new Date('2026-11-05'),
       }),
@@ -385,5 +391,28 @@ describe('InvestmentMovementService.listMovements', () => {
   it('devolve notFound quando a posicao nao e do usuario', async () => {
     prismaMock.investment.findFirst.mockResolvedValue(null);
     expect(await service.listMovements(USER, INV)).toEqual({ notFound: true });
+  });
+});
+
+describe('InvestmentMovementService: ponta nos totais', () => {
+  it('resgate numa conta comum conta como receita em Resgate de investimento', async () => {
+    mockTx.investment.findFirst.mockResolvedValue(position());
+
+    await service.addMovement(USER, INV, { kind: 'withdrawal', amount: 300, accountId: ACC });
+
+    expect(mockTx.transaction.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ type: 'income', excludedFromTotals: false, subCategoryId: 'sub:Resgate de investimento' }),
+    });
+  });
+
+  it('caixa da corretora: a transferencia ja contou, entao a ponta fica fora dos totais e sem categoria', async () => {
+    mockTx.investment.findFirst.mockResolvedValue(position());
+    mockTx.account.findFirst.mockResolvedValue({ id: ACC, type: 'investment', source: 'manual' });
+
+    await service.addMovement(USER, INV, { kind: 'contribution', amount: 200, accountId: ACC });
+
+    const data = mockTx.transaction.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ excludedFromTotals: true, exclusionReason: 'investment' });
+    expect(data).not.toHaveProperty('categoryId');
   });
 });

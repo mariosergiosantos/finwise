@@ -28,7 +28,7 @@ const periodFields = {
     .enum(PERIODS)
     .optional()
     .describe(
-      'Período em meses fechados que INCLUEM o mês atual: last_3_months = mês atual + 2 anteriores. Padrão: mês atual. Para meses específicos (ex.: "julho a outubro") ou "últimos N dias", use "custom" com from/to (máx. 24 meses).',
+      'Período em meses fechados que INCLUEM o mês atual: last_3_months = mês atual + 2 anteriores. Padrão: mês atual. Para meses específicos (ex.: "julho a outubro") ou "últimos N dias", use "custom" com from/to (máx. 24 meses). Em meses inteiros, compra no cartão conta no mês em que a fatura vence; em intervalo parcial, na data da compra.',
     ),
   from: day.optional().describe('Início (YYYY-MM-DD). Só com period=custom; não combine com outro período.'),
   to: day.optional().describe('Fim inclusivo (YYYY-MM-DD). Só com period=custom; não combine com outro período.'),
@@ -61,14 +61,14 @@ export const TOOL_CATALOG: ToolSpec[] = [
       minAmount: z.number().nonnegative().optional().describe('Valor mínimo em reais.'),
       maxAmount: z.number().nonnegative().optional().describe('Valor máximo em reais.'),
       sortBy: z.enum(['date_desc', 'amount_desc', 'amount_asc']).default('date_desc').describe('Ordenação: mais recentes, maiores ou menores valores.'),
-      limit: z.number().int().min(1).max(25).default(10).describe('Quantidade de itens (máx. 25).'),
+      limit: z.number().int().min(1).max(100).default(10).describe('Quantidade de itens (máx. 100). Se a pessoa pedir a lista completa, use 100.'),
     }),
     path: '/internal/ai-tools/transactions/search',
   },
   {
     name: 'aggregate_transactions',
     description:
-      'Soma e agrupa transações por categoria, subcategoria, conta, mês, estabelecimento ou dono. Use para "quanto gastei em X", "para onde vai meu dinheiro", evolução mensal e comparação com o período anterior. Os valores (totais, percentuais, variações) já vêm calculados: não refaça contas.',
+      'Soma e agrupa transações por categoria, subcategoria, conta, mês, estabelecimento ou dono. O mês de uma compra no cartão é aquele em que a fatura vence (em intervalo parcial, o da data da compra). Use para "quanto gastei em X", "para onde vai meu dinheiro", evolução mensal e comparação com o período anterior. Os valores (totais, percentuais, variações) já vêm calculados: não refaça contas.',
     schema: strict({
       ...periodFields,
       ...transactionFilters,
@@ -86,7 +86,7 @@ export const TOOL_CATALOG: ToolSpec[] = [
   },
   {
     name: 'get_budgets_status',
-    description: 'Orçamentos por categoria em um mês: limite, gasto, saldo restante, percentual usado e se estourou. Padrão: mês atual.',
+    description: 'Orçamentos por categoria em um mês (compra no cartão conta no mês em que a fatura vence): limite, gasto, saldo restante, percentual usado e se estourou. Padrão: mês atual.',
     schema: strict({
       month: z.number().int().min(1).max(12).optional().describe('Mês (1-12). Padrão: atual.'),
       year: z.number().int().min(2000).max(2100).optional().describe('Ano. Padrão: atual.'),
@@ -109,7 +109,7 @@ export const TOOL_CATALOG: ToolSpec[] = [
   {
     name: 'get_credit_card_statement',
     description:
-      'Cartões de crédito: limite, limite usado, última fatura fechada, estimativa da fatura aberta (cartões conectados ao banco) e total de compras do mês corrente. Use para "qual minha fatura", "quanto já gastei no cartão".',
+      'Cartões de crédito: limite, limite usado, última fatura fechada, estimativa da fatura aberta (cartões conectados ao banco) e total de compras da fatura que vence no mês corrente. Use para "qual minha fatura", "quanto já gastei no cartão".',
     schema: strict({ account: z.string().trim().min(1).max(60).optional().describe('Nome do cartão. Omita para todos.') }),
     path: '/internal/ai-tools/credit-cards',
   },

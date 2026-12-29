@@ -16,11 +16,8 @@ const end = new Date(Date.UTC(2026, 10, 30, 23, 59, 59, 999));
 
 beforeEach(() => jest.resetAllMocks());
 
-/** A consulta das pontas de aporte/resgate de investimento (investmentMovementId) e outra: cada uma recebe as suas linhas. */
-function mockTransactions(transfers: unknown[], movementLegs: unknown[] = []) {
-  findMany.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
-    where.investmentMovementId ? movementLegs : transfers,
-  );
+function mockTransactions(transfers: unknown[]) {
+  findMany.mockResolvedValue(transfers);
 }
 
 describe('findFutureContributions', () => {
@@ -45,6 +42,7 @@ describe('findFutureContributions', () => {
       userId: 'me',
       transferGroupId: { not: null },
       goalContributionId: null,
+      investmentMovementId: null,
       account: { type: 'investment' },
       transactionDate: { gte: start, lte: end },
     });
@@ -74,41 +72,14 @@ describe('findFutureContributions', () => {
       OR: [{ userId: 'me' }, { userId: { in: ['partner'] }, account: { sharedWithFamily: true } }],
       account: { type: 'investment' },
     });
-    expect(findMany.mock.calls[1][0].where).toMatchObject({
-      OR: [{ userId: 'me' }, { userId: { in: ['partner'] }, account: { sharedWithFamily: true } }],
-      investmentMovementId: { not: null },
-    });
   });
 
-  it('aportes e resgates de investimento (pontas na conta de origem) entram no Futuro, com o resgate abatendo', async () => {
+  it('aporte e resgate de posição não são somados à parte: a ponta conta como saída ou receita', async () => {
     aggregate.mockResolvedValue({ _sum: { amount: null } });
-    mockTransactions(
-      [{ amount: '1000', type: 'income' }],
-      [
-        { amount: '300', type: 'expense' }, // aporte
-        { amount: '100', type: 'income' }, // resgate
-      ],
-    );
+    mockTransactions([{ amount: '1000', type: 'income' }]);
 
-    await expect(findFutureContributions(selfScope('me'), start, end)).resolves.toEqual({
-      goalContributions: 0,
-      investmentTransfers: 1200,
-    });
-    expect(findMany.mock.calls[1][0].where).toEqual({
-      userId: 'me',
-      investmentMovementId: { not: null },
-      transactionDate: { gte: start, lte: end },
-    });
-  });
-
-  it('resgates maiores que os aportes do mes nao deixam o Futuro negativo', async () => {
-    aggregate.mockResolvedValue({ _sum: { amount: null } });
-    mockTransactions([], [{ amount: '800', type: 'income' }]);
-
-    await expect(findFutureContributions(selfScope('me'), start, end)).resolves.toEqual({
-      goalContributions: 0,
-      investmentTransfers: 0,
-    });
+    await expect(findFutureContributions(selfScope('me'), start, end)).resolves.toMatchObject({ investmentTransfers: 1000 });
+    expect(findMany).toHaveBeenCalledTimes(1);
   });
 
   describe('WEA-03: aporte que sai do caixa da corretora', () => {
@@ -119,7 +90,7 @@ describe('findFutureContributions', () => {
       findMany.mockImplementation(async ({ where }: { where: Record<string, any> }) =>
         rows
           .filter((row) => {
-            if (where.investmentMovementId) return row.investmentMovementId !== null;
+            if (where.investmentMovementId === null && row.investmentMovementId !== null) return false;
             return row.transferGroupId !== null && row.goalContributionId === null && row.accountType === where.account.type;
           })
           .map(({ amount, type }) => ({ amount, type })),

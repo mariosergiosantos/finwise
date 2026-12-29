@@ -1,8 +1,11 @@
 import type { OpenFinanceConnection, Prisma } from '@prisma/client';
 import type { ExistingCategory } from '../../lib/ai-service.client';
+import { calendarDateTimeToDate } from '../../lib/calendar-date-time';
 import { FEATURE_KEYS } from '../../lib/feature-keys';
 import { merchantKey } from '../../lib/merchant-key';
 import { prisma } from '../../lib/prisma';
+import { loadCardCycles } from '../accounts/card-billing';
+import { billingMonthForPurchase, resolveBillingMonth } from '../accounts/card-cycle';
 import type { CategorizeOutput, TransactionCategorizer } from '../categorization/transaction-categorizer';
 import type { NotifyUserEvent } from '../../lib/notify-user';
 import type {
@@ -23,7 +26,8 @@ import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detec
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RESYNC_OVERLAP_DAYS = 7;
-const STALE_AFTER_MS = 26 * 60 * 60 * 1000;
+/** Menor que o intervalo da reconciliacao (1h): igual ou maior pularia uma rodada sim, outra nao. */
+const STALE_AFTER_MS = 50 * 60 * 1000;
 const RETENTION_MS = 30 * DAY_MS;
 const RECONCILE_BATCH = 100;
 // O ai-service categoriza em blocos de 40 e ja cobre cache e regras; este teto so limita uma rodada.
@@ -77,7 +81,7 @@ export type SyncDeps = {
   budgetAlerts: {
     checkBulk(
       userId: string,
-      rows: Array<{ categoryId: string | null; transactionDate: Date; amount: number; type: string }>,
+      rows: Array<{ categoryId: string | null; transactionDate: Date; billingMonth: Date | null; amount: number; type: string }>,
     ): Promise<void>;
   };
   notify(userId: string, event: NotifyUserEvent): Promise<void>;
@@ -96,7 +100,12 @@ export class SyncPendingError extends Error {
 type LocalAccount = { id: string; userId: string };
 type ExistingRow = Prisma.TransactionGetPayload<object>;
 type UpsertOptions = { firstSync: boolean; billIds?: Map<string, string> };
-type CreatedRow = { id: string; source: PluggyTransaction; mapped: MappedTransaction; categoryId: string | null };
+type CreatedRow = {
+  id: string;
+  source: PluggyTransaction;
+  mapped: MappedTransaction & { billingMonth: Date | null };
+  categoryId: string | null;
+};
 /** Categoria decidida sem IA: regra do usuario ou categoria do banco (Pluggy). */
 type KnownCategory = {
   categoryId: string | null;
@@ -248,6 +257,7 @@ export class OpenFinanceSyncService {
       mapped.map(({ mapped: row }) => this.toCategorizeInput(row)),
       aiCategories,
     );
+    const billingMonthOf = await this.billingMonthResolver(account);
     const created: CreatedRow[] = [];
     // Linhas inseridas pela conciliacao com a fatura: carregadas so se alguma linha do banco ficar sem par.
     let statementRows: ExistingRow[] | undefined;
@@ -266,9 +276,14 @@ export class OpenFinanceSyncService {
       if (match) {
         claimed.add(match.id);
         // A linha adotada passa a ser do banco: sai do import da conciliacao (excluir o import nao pode apagar dado do banco).
-        await this.updateExisting(match, row.mapped, billId, known, adopted ? { importedFileId: null } : {});
+        // O banco nem sempre reenvia a fatura: vale a que a linha ja tinha.
+        await this.updateExisting(match, row.mapped, billId, known, {
+          billingMonth: billingMonthOf(row.mapped, billId ?? match.billId),
+          ...(adopted ? { importedFileId: null } : {}),
+        });
       } else {
-        created.push(await this.createNew(account, row.mapped, billId, known, row.source, options.firstSync));
+        const billingMonth = billingMonthOf(row.mapped, billId);
+        created.push(await this.createNew(account, { ...row.mapped, billingMonth }, billId, known, row.source, options.firstSync));
       }
     }
 
@@ -277,6 +292,28 @@ export class OpenFinanceSyncService {
     if (!options.firstSync) {
       await this.alertBudgets(account.userId, created);
     }
+  }
+
+  /**
+   * Mes da fatura de cada linha do banco: o da fatura vinculada ou, sem ela, o calculado pela data da compra. A
+   * previsao do banco (`billForecastDate`, no `billingDate`) nao entra: ora traz o mes do vencimento, ora o anterior.
+   */
+  private async billingMonthResolver(account: LocalAccount) {
+    const cycle = (await loadCardCycles(account.userId, [account.id])).get(account.id);
+    const bills = cycle
+      ? await prisma.creditCardBill.findMany({ where: { accountId: account.id }, select: { id: true, dueDate: true } })
+      : [];
+    const dueDates = new Map(bills.map((bill) => [bill.id, bill.dueDate.toISOString().slice(0, 10)]));
+
+    return (row: MappedTransaction, billId: string | null | undefined): Date | null => {
+      if (!cycle) return null;
+      const month = resolveBillingMonth({
+        purchaseDate: row.transactionDate.toISOString().slice(0, 10),
+        cycle,
+        billDueDate: billId ? dueDates.get(billId) : undefined,
+      });
+      return month ? calendarDateTimeToDate(month) : null;
+    };
   }
 
   async removeTransactions(userId: string, pluggyIds: string[]): Promise<void> {
@@ -302,6 +339,9 @@ export class OpenFinanceSyncService {
           categoryId: row.categoryId,
           subCategoryId: row.subCategoryId,
           categoryLockedAt: row.categoryLockedAt,
+          // So o mes escolhido pela pessoa: o calculado sai de novo quando a linha voltar.
+          billingMonth: row.billingMonthLockedAt ? row.billingMonth : null,
+          billingMonthLockedAt: row.billingMonthLockedAt,
         },
       });
     }
@@ -320,6 +360,7 @@ export class OpenFinanceSyncService {
         OR: [{ lastSyncedAt: { lt: new Date(now - STALE_AFTER_MS) } }, { lastSyncedAt: null }],
       },
       select: { itemId: true },
+      orderBy: { lastSyncedAt: { sort: 'asc', nulls: 'first' } },
       take: RECONCILE_BATCH,
     });
 
@@ -367,16 +408,72 @@ export class OpenFinanceSyncService {
     });
 
     const billIds = mapped.type === 'credit_card' ? await this.syncBills(connection.userId, local.id, account.id) : undefined;
-    const transactions = await this.deps.pluggy.listTransactions(account.id, this.transactionFilters(connection));
+    const transactions = await this.fetchTransactions(connection, local.id, account.id);
+    const target = { id: local.id, userId: connection.userId };
 
-    await this.upsertTransactions({ id: local.id, userId: connection.userId }, transactions, { firstSync, billIds });
+    await this.upsertTransactions(target, transactions, { firstSync, billIds });
+    await this.confirmClosedInvoices(target);
   }
 
-  private transactionFilters(connection: OpenFinanceConnection): { dateFrom?: string } {
-    if (!connection.lastSyncedAt) return {};
+  /**
+   * A primeira carga traz o historico inteiro. Depois, a janela por data nao basta: a Pluggy lanca linhas com data
+   * antiga (parcela que so aparece no fechamento) e a pendente vira `POSTED` semanas depois. As novas vem por
+   * `createdAtFrom` e as pendentes antigas sao relidas pelo id.
+   */
+  private async fetchTransactions(
+    connection: OpenFinanceConnection,
+    accountId: string,
+    pluggyAccountId: string,
+  ): Promise<PluggyTransaction[]> {
+    const { pluggy } = this.deps;
+    if (!connection.lastSyncedAt) return pluggy.listTransactions(pluggyAccountId, {});
 
-    const from = new Date(connection.lastSyncedAt.getTime() - RESYNC_OVERLAP_DAYS * DAY_MS);
-    return { dateFrom: from.toISOString().slice(0, 10) };
+    const from = new Date(connection.lastSyncedAt.getTime() - RESYNC_OVERLAP_DAYS * DAY_MS).toISOString();
+    const recent = await pluggy.listTransactions(pluggyAccountId, { dateFrom: from.slice(0, 10) });
+    const created = await pluggy.listTransactions(pluggyAccountId, { createdAtFrom: from });
+    const byId = new Map([...recent, ...created].map((row) => [row.id, row]));
+
+    const stale = (await this.findPendingExternalIds(accountId)).filter((id) => !byId.has(id));
+    const reread = stale.length > 0 ? await pluggy.listTransactionsByIds(pluggyAccountId, stale) : [];
+
+    return [...byId.values(), ...reread];
+  }
+
+  /** Pendentes ate hoje: parcela futura ainda nao tem como ter sido cobrada. */
+  private async findPendingExternalIds(accountId: string): Promise<string[]> {
+    const rows = await prisma.transaction.findMany({
+      where: {
+        accountId,
+        source: 'open_finance',
+        status: 'pending',
+        externalId: { not: null },
+        transactionDate: { lte: toCalendarDate(this.now().toISOString()) },
+      },
+      select: { externalId: true },
+    });
+
+    return rows.flatMap((row) => (row.externalId ? [row.externalId] : []));
+  }
+
+  /**
+   * Fatura fechada nao fica pendente, mesmo que o banco ainda diga `PENDING` (a Pluggy so vira `POSTED` no
+   * vencimento). Fechada: ja ligada a uma fatura do banco, ou de um mes anterior ao da fatura aberta hoje.
+   */
+  private async confirmClosedInvoices(account: LocalAccount): Promise<void> {
+    const cycle = (await loadCardCycles(account.userId, [account.id])).get(account.id);
+    const today = toCalendarDate(this.now().toISOString()).toISOString().slice(0, 10);
+    const openMonth = cycle ? calendarDateTimeToDate(billingMonthForPurchase(today, cycle)) : null;
+
+    await prisma.transaction.updateMany({
+      where: {
+        userId: account.userId,
+        accountId: account.id,
+        source: 'open_finance',
+        status: 'pending',
+        OR: [{ billId: { not: null } }, ...(openMonth ? [{ billingMonth: { lt: openMonth } }] : [])],
+      },
+      data: { status: 'confirmed' },
+    });
   }
 
   private async syncBills(userId: string, accountId: string, pluggyAccountId: string): Promise<Map<string, string>> {
@@ -481,7 +578,7 @@ export class OpenFinanceSyncService {
       return { categoryId: rule.categoryId, subCategoryId: rule.subCategoryId ?? null, categorySource: 'rule', categoryConfidence: 1 };
     }
 
-    const provider = resolvePluggyCategory(source.categoryId, categories);
+    const provider = resolvePluggyCategory(source.categoryId, categories, source);
     return provider ? { ...provider, categorySource: 'provider', categoryConfidence: null } : null;
   }
 
@@ -490,21 +587,28 @@ export class OpenFinanceSyncService {
     row: MappedTransaction,
     billId: string | undefined,
     known: KnownCategory | null,
-    extra: { importedFileId?: null } = {},
+    extra: { billingMonth: Date | null; importedFileId?: null },
   ): Promise<void> {
     // excludedFromTotals e exclusionReason so sao definidos na criacao: depois disso a palavra e do usuario.
     const { excludedFromTotals: _excluded, exclusionReason: _reason, ...fields } = row;
     const category = !match.categoryId && !match.categoryLockedAt ? known : null;
+    const { billingMonth, ...rest } = extra;
 
     await prisma.transaction.update({
       where: { id: match.id },
-      data: { ...fields, merchantKey: merchantKey(row.description), ...(billId ? { billId } : {}), ...(category ?? {}), ...extra },
+      data: { ...fields, merchantKey: merchantKey(row.description), ...(billId ? { billId } : {}), ...(category ?? {}), ...rest },
     });
+
+    // Mes da fatura escolhido pela pessoa: a sincronizacao nao o recalcula. A escrita e condicional porque a
+    // linha foi lida no inicio do lote e a pessoa pode te-la ajustado nesse meio tempo.
+    if (!match.billingMonthLockedAt && billingMonth?.getTime() !== match.billingMonth?.getTime()) {
+      await prisma.transaction.updateMany({ where: { id: match.id, billingMonthLockedAt: null }, data: { billingMonth } });
+    }
   }
 
   private async createNew(
     account: LocalAccount,
-    row: MappedTransaction,
+    row: MappedTransaction & { billingMonth: Date | null },
     billId: string | undefined,
     known: KnownCategory | null,
     _source: PluggyTransaction,
@@ -522,15 +626,21 @@ export class OpenFinanceSyncService {
       }
       : known;
 
+    // A linha voltou com outro id: o mes da fatura escolhido pela pessoa e restaurado.
+    const restored = tombstone?.billingMonthLockedAt
+      ? { billingMonth: tombstone.billingMonth, billingMonthLockedAt: tombstone.billingMonthLockedAt }
+      : {};
+    const stored = { ...row, ...restored };
+
     const created = await prisma.transaction.create({
-      data: { ...row, merchantKey: merchantKey(row.description), ...(category ?? {}), userId: account.userId, accountId: account.id, billId: billId ?? null },
+      data: { ...stored, merchantKey: merchantKey(row.description), ...(category ?? {}), userId: account.userId, accountId: account.id, billId: billId ?? null },
     });
 
     if (tombstone) {
       await prisma.openFinanceTombstone.delete({ where: { id: tombstone.id } });
     }
 
-    return { id: created.id, source: _source, mapped: row, categoryId: category?.categoryId ?? null };
+    return { id: created.id, source: _source, mapped: stored, categoryId: category?.categoryId ?? null };
   }
 
   private async findTombstone(accountId: string, row: MappedTransaction) {
@@ -585,6 +695,7 @@ export class OpenFinanceSyncService {
       .map(({ mapped, categoryId }) => ({
         categoryId,
         transactionDate: mapped.transactionDate,
+        billingMonth: mapped.billingMonth,
         amount: mapped.amount,
         type: mapped.type,
       }));
@@ -610,6 +721,7 @@ export class OpenFinanceSyncService {
     }
 
     await this.upsertTransactions(local, await fetchTransactions(), { firstSync: false });
+    await this.confirmClosedInvoices(local);
     await this.detectTransfers(local.userId);
   }
 

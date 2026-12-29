@@ -115,6 +115,19 @@ describe('cartão conectado', () => {
     expect(run({ ...connected, rows }, payments, '2027-01-07')).toEqual([]);
   });
 
+  it('fatura do banco ainda incompleta: soma as compras do mês que vieram depois, até ser paga', () => {
+    const input = {
+      cycle: { dueDay: 3, closingDay: 27 }, bills: [{ id: 'jan', dueDate: day('2027-01-04'), totalAmount: 7150.07 }],
+      rows: [
+        row({ on: '2026-12-20', billId: 'jan' }), row({ on: '2026-12-24', amount: 965.4 }), row({ on: '2026-12-22', type: 'income', amount: 73, description: 'ESTORNO LOJA' }),
+        // Anterior à última da fatura: não se sabe por que ficou de fora, e o total do banco manda.
+        row({ on: '2026-12-10', amount: 40 }),
+      ],
+    };
+    expect(run(input)).toEqual([{ month: '2027-01', date: '2027-01-04', cents: 804247, status: 'closed' }]);
+    expect(run(input, [debit('2026-12-28', 715007)])).toEqual([]);
+  });
+
   it('o pagamento da fatura anterior não quita a atual', () => {
     const rows = [row({ on: '2026-12-10', type: 'income', amount: 300, description: 'Pagamento recebido' })];
     expect(run({ ...connected, rows }, [debit('2026-12-10', 30000)], '2027-01-05')).toHaveLength(1);

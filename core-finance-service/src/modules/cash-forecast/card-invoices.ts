@@ -183,6 +183,20 @@ function paidSince(card: CardInput, billPayments: BillPayment[], since: string, 
   return debited ? Math.max(credited, total) : credited;
 }
 
+/**
+ * O banco as vezes manda a fatura antes de fechar, sem as ultimas compras. As que sao do mes dela, vieram depois de
+ * todas as que ela ja traz e nao estao nela ainda vao entrar no total.
+ */
+function missingFromBill(card: CardInput, billId: string, month: string): number {
+  const listed = card.rows.filter((row) => row.billId === billId).map((row) => dayKey(row.transactionDate)).sort();
+  if (listed.length === 0) return 0;
+  const last = listed[listed.length - 1];
+  return card.rows
+    .filter((row) => row.billId === null && !row.excludedFromTotals && !isPayment(card, row))
+    .filter((row) => dayKey(row.transactionDate) > last && monthOfRow(card, row) === month)
+    .reduce((sum, row) => sum + (row.type === 'expense' ? toCents(row.amount) : -toCents(row.amount)), 0);
+}
+
 /** Faturas do cartao que ainda saem do saldo, de `today` a `end`, ja sem o que foi pago. */
 export function cardInvoices(card: CardInput, billPayments: BillPayment[], today: string, end: string): CardInvoice[] {
   const known = knownByMonth(card);
@@ -202,7 +216,10 @@ export function cardInvoices(card: CardInput, billPayments: BillPayment[], today
     const advance = bill || status === 'future' ? 0 : paidInAdvance(card, month, known);
     const paid = status === 'closed' ? paidSince(card, billPayments, closing, total) : 0;
     const cents = total - advance - paid;
-    if (cents > 0) invoices.push({ month, date, cents, status });
+    if (cents <= 0) continue;
+    // Ja quitada nao soma: o que ficou de fora vem na proxima.
+    const missing = bill ? missingFromBill(card, bill.id, month) : 0;
+    if (cents + missing > 0) invoices.push({ month, date, cents: cents + missing, status });
   }
   return invoices;
 }

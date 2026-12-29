@@ -53,3 +53,34 @@ describe('resolvePluggyCategory', () => {
     expect(resolvePluggyCategory('21000000', categories)).toBeNull();
   });
 });
+
+describe('resolvePluggyCategory: investimentos (03)', () => {
+  const tree = [
+    { id: 'receitas', name: 'Receitas', parent_id: null },
+    { id: 'dividendos', name: 'Dividendos/Rendimentos', parent_id: 'receitas' },
+    { id: 'resgate', name: 'Resgate de investimento', parent_id: 'receitas' },
+    { id: 'financeiro', name: 'Financeiro', parent_id: null },
+    { id: 'investimentos', name: 'Investimentos', parent_id: 'financeiro' },
+    { id: 'outros', name: 'Outros', parent_id: null },
+    { id: 'encargos', name: 'Encargos/Impostos', parent_id: 'outros' },
+  ];
+  const resolve = (id: string, type: 'CREDIT' | 'DEBIT', description: string) =>
+    resolvePluggyCategory(id, tree, { type, description })?.subCategoryId;
+
+  it.each([
+    ['03000000', 'DEBIT', 'Saida APLICACAO COFRINHOS', 'investimentos'],
+    ['03070000', 'DEBIT', 'PLANO PREV PRIVADA', 'investimentos'],
+    ['03000000', 'CREDIT', 'Entrada RESGATE COFRINHOS', 'resgate'],
+    ['03060000', 'CREDIT', 'Vencimento CDB420 | CDB BANCO', 'resgate'],
+    ['03060000', 'CREDIT', 'Rendimentos REND PAGO APLIC AUT', 'dividendos'],
+    ['03060000', 'CREDIT', 'Credito Ref. Taxa de Remuneracao BTC', 'dividendos'],
+    ['03060000', 'DEBIT', 'IR - Vencimento CDB420', 'encargos'],
+    ['03030000', 'DEBIT', 'IRRF S/RESGATE FUNDOS', 'encargos'],
+  ] as const)('%s %s "%s" vira %s', (id, type, description, expected) => {
+    expect(resolve(id, type, description)).toBe(expected);
+  });
+
+  it('sem os dados do lancamento nao adivinha', () => {
+    expect(resolvePluggyCategory('03000000', tree)).toBeNull();
+  });
+});

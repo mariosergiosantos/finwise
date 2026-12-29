@@ -278,6 +278,7 @@ export default function Dashboard() {
           />
         )}
 
+        <p className="text-xs text-muted-foreground">Compras no cartão contam no mês da fatura, não no da compra.</p>
         <section aria-label="Resumo financeiro" className="space-y-6">
           {wealthLocked ? (
             <>
@@ -498,7 +499,7 @@ export default function Dashboard() {
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium text-foreground">{tx.description}</p>
                           <p className="truncate text-xs text-muted-foreground">
-                            {formatDate(tx.transactionDate)}{tx.category ? ` · ${tx.category}` : ""}
+                            {formatDate(tx.purchaseDate ?? tx.transactionDate)}{tx.category ? ` · ${tx.category}` : ""}
                           </p>
                         </div>
                         <span className={cn("num shrink-0 text-sm font-medium", tx.type === "income" ? "text-positive" : "text-negative")}>

@@ -26,7 +26,8 @@ const card = account('cartao', { type: 'credit_card', closingDay: 3, dueDay: 10 
 let seq = 0;
 const tx = (accountId: string, date: string, amount: number, description: string, over: Record<string, unknown> = {}) => ({
   id: `t${(seq += 1)}`, accountId, type: 'expense', description, amount: String(amount), offsetAmount: '0', transactionDate: day(date), billingDate: day(date),
-  recurringTransactionId: null, excludedFromTotals: false, installmentNumber: null, installmentsTotal: null, billId: null, transferGroupId: null, pairedTransactionId: null, ...over,
+  recurringTransactionId: null, excludedFromTotals: false, installmentNumber: null, installmentsTotal: null, billId: null, transferGroupId: null, pairedTransactionId: null,
+  billingMonth: null, billingMonthLockedAt: null, investmentMovementId: null, subCategory: null, ...over,
 });
 const rule = (over: Record<string, unknown> = {}) => ({
   id: 'fixo', accountId: 'banco', description: 'Aluguel', amount: '200', type: 'expense', startDate: day('2026-01-05'), dayOfMonth: 5,
@@ -156,8 +157,8 @@ describe('forecast', () => {
       const result = await service.forecast('u1', 14);
       expect(result.averageMonthlySpending).toEqual({ accounts: 0, cards: 300 });
       const at = (date: string) => result.days.find((entry) => entry.date === date)?.realistic;
-      // 29/12 a 03/01 são seis dias de compras na fatura que vence em 10/01.
-      expect([at('2027-01-09'), at('2027-01-10')]).toEqual([1000, 940]);
+      // 29/12 a 02/01 são cinco dias de compras na fatura que vence em 10/01: a do dia 03, do fechamento, vai para a próxima.
+      expect([at('2027-01-09'), at('2027-01-10')]).toEqual([1000, 950]);
     });
 
     it('ignorar um detectado tira da linha certa e devolve o gasto à média', async () => {
@@ -225,6 +226,26 @@ describe('casos da revisão', () => {
     // Sem série no extrato, o pagamento parecido do mesmo dia também sai da média.
     arrange({ rules: [rule({ accountId: null, description: 'Luz', amount: '180' })], history: [tx('banco', '2026-06-01', 1, 'ANTIGO'), tx('banco', '2026-12-06', 190, 'ENEL')] });
     expect((await service.forecast('u1', 30)).averageMonthlySpending?.accounts).toBe(0);
+  });
+
+  it('aplicação e resgate não são gasto médio nem recorrência; rendimento e aporte fixo continuam', async () => {
+    const investment = { subCategory: { name: 'Investimentos', isSystem: true } };
+    const withdrawal = { type: 'income', subCategory: { name: 'Resgate de investimento', isSystem: true } };
+    const history = [
+      tx('banco', '2026-09-01', 0, 'INICIO'),
+      ...monthly(900, 'APLICACAO CDB', '10', investment), ...monthly(700, 'RESGATE CDB', '12', withdrawal),
+      ...monthly(500, 'APORTE FUNDO', '15', { investmentMovementId: 'm1' }),
+      ...monthly(15, 'RENDIMENTO', '20', { type: 'income', subCategory: { name: 'Dividendos/Rendimentos', isSystem: true } }),
+    ];
+    arrange({ history, rules: [rule({ description: 'Aporte mensal', ...investment })] });
+    const result = await service.forecast('u1', 30);
+    expect(brief(result)).toEqual([['2027-01-05', 'recurring', 'expense', 200], ['2027-01-20', 'detected', 'income', 15]]);
+    expect(result.averageMonthlySpending).toEqual({ accounts: 0, cards: 0 });
+  });
+
+  it('categoria da pessoa com o mesmo nome não é investimento do sistema', async () => {
+    arrange({ history: monthly(900, 'CLUBE', '10', { subCategory: { name: 'Investimentos', isSystem: false } }) });
+    expect(brief(await service.forecast('u1', 30))).toEqual([['2027-01-10', 'detected', 'expense', 900]]);
   });
 
   it('ignorar um fixo devolve à média o que ele já lançou', async () => {

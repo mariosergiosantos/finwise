@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { todayInBrazil } from '../../lib/recurrence';
 import { transferLeg } from '../transactions/transfer-legs';
+import { INVESTMENT_CATEGORY } from './investment-categories';
 
 export type MovementKind = 'contribution' | 'withdrawal' | 'yield' | 'loss';
 
@@ -97,6 +98,16 @@ const LEG_DESCRIPTION: Record<'contribution' | 'withdrawal', (name: string) => s
   withdrawal: (name) => `Resgate de ${name}`,
 };
 
+/** Categoria de sistema da ponta; sem ela a ponta conta do mesmo jeito, so que sem categoria. */
+async function legCategory(tx: Prisma.TransactionClient, kind: 'contribution' | 'withdrawal') {
+  const { name, parent } = INVESTMENT_CATEGORY[kind];
+  const category = await tx.category.findFirst({
+    where: { isSystem: true, name, parent: { name: parent } },
+    select: { id: true, parentId: true },
+  });
+  return { categoryId: category?.parentId ?? null, subCategoryId: category?.id ?? null };
+}
+
 /**
  * Aportes, resgates, rendimentos e perdas de uma posicao. Cada movimento muda `amount` (aplicado) e
  * `currentValue` da posicao no mesmo `$transaction`; aporte e resgate com conta informada tambem
@@ -131,6 +142,7 @@ export class InvestmentMovementService {
       const effect = computeMovementEffect(input.kind, cents(input.amount), cost, value);
       if (!effect) return { insufficient: true } as const;
 
+      let cashAccount = false;
       if (input.accountId) {
         const account = await tx.account.findFirst({
           where: { id: input.accountId, userId },
@@ -142,6 +154,7 @@ export class InvestmentMovementService {
         // Conta arquivada fica fora do resumo (`getSummary`): a ponta sumiria e o patrimonio subiria sem ela.
         if (!account || account.type === 'credit_card' || account.archivedAt) return { invalidAccount: true } as const;
         if (account.source === 'open_finance') return { connectedAccount: true } as const;
+        cashAccount = account.type === 'investment';
       }
 
       const movementId = randomUUID();
@@ -171,6 +184,8 @@ export class InvestmentMovementService {
       });
 
       if (input.accountId && (input.kind === 'contribution' || input.kind === 'withdrawal')) {
+        // No caixa da corretora o dinheiro ja contou quando foi transferido para la.
+        const counted = cashAccount ? undefined : await legCategory(tx, input.kind);
         await tx.transaction.create({
           data: transferLeg(
             { userId, amount: input.amount, date, transferGroupId: randomUUID(), investmentMovementId: movementId },
@@ -178,6 +193,7 @@ export class InvestmentMovementService {
               type: input.kind === 'contribution' ? 'expense' : 'income',
               accountId: input.accountId,
               description: LEG_DESCRIPTION[input.kind](investment.name),
+              ...(counted ? { counted } : {}),
             },
           ),
         });

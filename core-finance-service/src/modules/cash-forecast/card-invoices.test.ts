@@ -10,7 +10,7 @@ const row = (over: Partial<Omit<CardRow, 'transactionDate' | 'billingDate'>> & {
   const { on, bill, ...rest } = over;
   return {
     id: `r${(seq += 1)}`, billId: null, type: 'expense', amount: 100, description: 'LOJA', excludedFromTotals: false, installmentNumber: null, installmentsTotal: null,
-    recurringTransactionId: null, transactionDate: day(on), billingDate: day(bill ?? on), ...rest,
+    recurringTransactionId: null, transactionDate: day(on), billingDate: day(bill ?? on), billingMonth: null, billingMonthLockedAt: null, ...rest,
   };
 };
 // Fecha dia 3, vence dia 10.
@@ -38,7 +38,7 @@ describe('cartão manual', () => {
   it('soma as compras de cada fatura, abate estorno e ignora pagamento', () => {
     expect(run({
       rows: [
-        row({ on: '2026-12-20', amount: 100.1 }), row({ on: '2027-01-03', amount: 50 }), row({ on: '2027-01-04', amount: 7 }),
+        row({ on: '2026-12-20', amount: 100.1 }), row({ on: '2027-01-02', amount: 50 }), row({ on: '2027-01-03', amount: 7 }),
         row({ on: '2026-12-21', type: 'income', amount: 30, description: 'ESTORNO LOJA' }),
         row({ on: '2026-12-10', type: 'income', amount: 900, description: 'Pagamento recebido' }),
         row({ on: '2026-12-22', amount: 500, excludedFromTotals: true }),
@@ -53,6 +53,26 @@ describe('cartão manual', () => {
     const rows = [row({ on: '2026-12-01', amount: 200 }), row({ on: '2026-12-06', type: 'income', amount: 50, description: 'Pagamento parcial' })];
     expect(run({ rows }, [], '2026-12-07')).toEqual([{ month: '2026-12', date: '2026-12-10', cents: 15000, status: 'closed' }]);
     expect(run({ rows })).toEqual([]);
+  });
+
+  it('compra no dia do fechamento já é da próxima fatura', () => {
+    expect(run({ rows: [row({ on: '2027-01-02', amount: 10 }), row({ on: '2027-01-03', amount: 20 })] }).map(({ month, cents }) => [month, cents]))
+      .toEqual([['2027-01', 1000], ['2027-02', 2000]]);
+  });
+
+  it('vale o mês de competência gravado, e o da fatura vinculada antes dele', () => {
+    const billingMonth = day('2027-02-01');
+    expect(run({ rows: [row({ on: '2026-12-20', bill: '2027-01-10', billingMonth })] })[0]).toMatchObject({ month: '2027-02', cents: 10000 });
+    const bills = [{ id: 'b1', dueDate: day('2027-01-10'), totalAmount: 100 }];
+    expect(run({ bills, rows: [row({ on: '2026-12-20', billId: 'b1', billingMonth })] }).map(({ month }) => month)).toEqual(['2027-01']);
+  });
+
+  it('parcela movida à mão muda só a dela: as que faltam seguem o calendário', () => {
+    const moved = row({
+      on: '2026-12-20', amount: 50, installmentNumber: 1, installmentsTotal: 3, description: 'TV 01/03',
+      billingMonth: day('2027-03-01'), billingMonthLockedAt: day('2026-12-21'),
+    });
+    expect(run({ rows: [moved] }).map(({ month, cents }) => [month, cents])).toEqual([['2027-02', 5000], ['2027-03', 10000]]);
   });
 
   it('projeta as parcelas que faltam e soma os lançamentos cadastrados no cartão', () => {

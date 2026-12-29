@@ -1,3 +1,4 @@
+import { movesBetweenAccounts } from '@/components/transactions/display-transaction';
 import { describe, expect, it } from "vitest";
 import { isForecast, statusBadgeLabel, statusBadgeTitle } from "@/components/transactions/display-transaction";
 
@@ -36,5 +37,19 @@ describe("statusBadgeLabel / statusBadgeTitle", () => {
     expect(statusBadgeLabel({ status: "pending", date: "2000-01-01" })).toBe("Pendente");
     expect(statusBadgeLabel({ status: "review", date: "2999-01-01" })).toBe("Em revisão");
     expect(statusBadgeTitle({ status: "pending", date: "2000-01-01" })).toBeUndefined();
+  });
+});
+
+describe('movesBetweenAccounts', () => {
+  const base = { isTransfer: true, isInvestmentMovement: false, excludedFromTotals: true };
+
+  it('é neutro em transferência e em aporte que fica fora dos totais', () => {
+    expect(movesBetweenAccounts(base)).toBe(true);
+    expect(movesBetweenAccounts({ ...base, isInvestmentMovement: true })).toBe(true);
+  });
+
+  it('não é neutro quando o aporte ou resgate conta nos totais, nem em lançamento comum', () => {
+    expect(movesBetweenAccounts({ ...base, isInvestmentMovement: true, excludedFromTotals: false })).toBe(false);
+    expect(movesBetweenAccounts({ ...base, isTransfer: false })).toBe(false);
   });
 });

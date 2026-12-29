@@ -2,6 +2,7 @@ import { differenceInDays } from 'date-fns';
 import { Logged } from '../../lib/logger.decorator';
 import type { ContextualLogger } from '../../lib/logger';
 import { COUNTED_IN_TOTALS } from '../../lib/account-balance';
+import { andCompetence, competenceMonthOf } from '../../lib/competence-month';
 import { netAmount } from '../../lib/net-amount';
 import { asScope, transactionScopeWhere, type DataScope } from '../../lib/data-scope';
 import { prisma } from '../../lib/prisma';
@@ -63,11 +64,7 @@ export class AnalyticsService {
 
     const [transactions, plan, contributions] = await Promise.all([
       prisma.transaction.findMany({
-        where: {
-          ...transactionScopeWhere(scope),
-          ...COUNTED_IN_TOTALS,
-          transactionDate: { gte: startDate, lte: endDate },
-        },
+        where: andCompetence({ ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS }, { gte: startDate, lte: endDate }),
         select: {
           id: true,
           amount: true,
@@ -207,12 +204,10 @@ export class AnalyticsService {
     const budgets = this.mergeBudgetsByCategory(await findEffectiveBudgets(scope, month, year));
 
     const expenses = await prisma.transaction.findMany({
-      where: {
-        ...transactionScopeWhere(scope),
-        ...COUNTED_IN_TOTALS,
-        type: 'expense',
-        transactionDate: { gte: startDate, lte: endDate },
-      },
+      where: andCompetence(
+        { ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS, type: 'expense' },
+        { gte: startDate, lte: endDate },
+      ),
       select: { amount: true, offsetAmount: true, category: { select: { name: true } } },
     });
 
@@ -243,12 +238,10 @@ export class AnalyticsService {
     const { startDate, endDate } = this.monthRange(year, month);
 
     const expenses = await prisma.transaction.findMany({
-      where: {
-        ...transactionScopeWhere(asScope(userIdOrScope)),
-        ...COUNTED_IN_TOTALS,
-        type: 'expense',
-        transactionDate: { gte: startDate, lte: endDate },
-      },
+      where: andCompetence(
+        { ...transactionScopeWhere(asScope(userIdOrScope)), ...COUNTED_IN_TOTALS, type: 'expense' },
+        { gte: startDate, lte: endDate },
+      ),
       select: { amount: true, offsetAmount: true, category: { select: { name: true } } },
     });
 
@@ -277,11 +270,7 @@ export class AnalyticsService {
       const { startDate, endDate } = this.monthRange(year, month);
 
       const transactions = await prisma.transaction.findMany({
-        where: {
-          ...scopeWhere,
-          ...COUNTED_IN_TOTALS,
-          transactionDate: { gte: startDate, lte: endDate },
-        },
+        where: andCompetence({ ...scopeWhere, ...COUNTED_IN_TOTALS }, { gte: startDate, lte: endDate }),
         select: { amount: true, offsetAmount: true, type: true },
       });
 
@@ -320,7 +309,7 @@ export class AnalyticsService {
 
     const [periodTransactions, previousExpenses, rawBudgets, saasAnalysis, plan, contributions] = await Promise.all([
       prisma.transaction.findMany({
-        where: { ...scopeWhere, ...COUNTED_IN_TOTALS, transactionDate: { gte: startDate, lte: endDate } },
+        where: andCompetence({ ...scopeWhere, ...COUNTED_IN_TOTALS }, { gte: startDate, lte: endDate }),
         select: {
           amount: true,
           offsetAmount: true,
@@ -330,8 +319,8 @@ export class AnalyticsService {
         },
       }),
       prisma.transaction.findMany({
-        where: { ...scopeWhere, ...COUNTED_IN_TOTALS, type: 'expense', transactionDate: { gte: comparisonStart, lt: startDate } },
-        select: { amount: true, offsetAmount: true, transactionDate: true, category: { select: { name: true } } },
+        where: andCompetence({ ...scopeWhere, ...COUNTED_IN_TOTALS, type: 'expense' }, { gte: comparisonStart, lt: startDate }),
+        select: { amount: true, offsetAmount: true, transactionDate: true, billingMonth: true, category: { select: { name: true } } },
       }),
       findEffectiveBudgets(scope, month, year),
       this.getSaaSHunter(scope),
@@ -485,7 +474,7 @@ export class AnalyticsService {
   private compareWithPreviousMonths(
     totalSpent: number,
     currentByCategory: Record<string, number>,
-    previousExpenses: Array<Parameters<typeof netAmount>[0] & { transactionDate: Date; category: { name: string } | null }>,
+    previousExpenses: Array<Parameters<typeof netAmount>[0] & { transactionDate: Date; billingMonth: Date | null; category: { name: string } | null }>,
   ) {
     const months = new Set<string>();
     const previousByCategory: Record<string, number> = {};
@@ -493,8 +482,7 @@ export class AnalyticsService {
 
     for (const expense of previousExpenses) {
       const amount = netAmount(expense);
-      const date = new Date(expense.transactionDate);
-      months.add(`${date.getUTCFullYear()}-${date.getUTCMonth()}`);
+      months.add(competenceMonthOf(expense));
       previousTotal += amount;
       const category = expense.category?.name ?? 'Outros';
       previousByCategory[category] = (previousByCategory[category] || 0) + amount;

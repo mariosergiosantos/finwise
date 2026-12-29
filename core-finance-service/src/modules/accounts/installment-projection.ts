@@ -10,6 +10,8 @@ export interface InstallmentInput {
   installmentsTotal: number | null;
   /** Mes da fatura (AAAA-MM). */
   month: string;
+  /** Mes que ela teria sem o ajuste da pessoa: e dele que se contam as que faltam. */
+  calendarMonth?: string;
 }
 
 export interface ProjectedInstallment {
@@ -48,7 +50,7 @@ export function projectInstallments(rows: InstallmentInput[]): ProjectedInstallm
     if (latest.installmentNumber === null) continue;
     const remaining = (latest.installmentsTotal ?? 0) - latest.installmentNumber;
     for (let offset = 1; offset <= remaining; offset += 1) {
-      projected.push({ ...base, month: shiftMonth(latest.month, offset), projected: true });
+      projected.push({ ...base, month: shiftMonth(latest.calendarMonth ?? latest.month, offset), projected: true });
     }
   }
   return projected;

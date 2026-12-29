@@ -2,6 +2,7 @@ import { addMonths, format } from 'date-fns';
 import { prisma } from '../../lib/prisma';
 import { openBillMonth } from '../accounts/credit-card-overview';
 import { projectInstallments } from '../accounts/installment-projection';
+import { statementDate } from '../transactions/invoice-month';
 
 const BILLS_LIMIT = 12;
 const INSTALLMENT_LOOKBACK_MONTHS = 24;
@@ -58,6 +59,8 @@ export class OpenFinanceCardsService {
         installmentNumber: true,
         installmentsTotal: true,
         billingDate: true,
+        billingMonth: true,
+        billingMonthLockedAt: true,
         accountId: true,
       },
     });
@@ -66,7 +69,9 @@ export class OpenFinanceCardsService {
     const cutoffs = await this.openBillCutoffs(userId, now, currentMonth);
 
     const months = new Map<string, number>();
-    for (const { accountId, month, amount } of projectInstallments(rows.map((row) => ({ ...row, month: monthKey(row.billingDate) })))) {
+    // Parcela movida a mao conta no mes escolhido; a projecao das que faltam segue o calendario do banco.
+    const installments = rows.map((row) => ({ ...row, month: monthKey(statementDate(row)), calendarMonth: monthKey(row.billingDate) }));
+    for (const { accountId, month, amount } of projectInstallments(installments)) {
       if (month > (cutoffs.get(accountId ?? '') ?? currentMonth)) addToMonth(months, month, amount);
     }
 

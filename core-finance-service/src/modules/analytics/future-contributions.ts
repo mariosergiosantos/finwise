@@ -16,17 +16,15 @@ const round = (value: number) => Math.round(value * 100) / 100;
  * dos totais (`excludedFromTotals`) e precisam ser lidos aqui, separados das demais analises.
  *
  * As pontas de transferencia geradas por um aporte em meta (`goalContributionId`) nao entram na
- * segunda soma: o aporte ja foi contado na primeira. Aportes e resgates de investimento
- * (`investmentMovementId`) entram pela terceira consulta, pela ponta na conta comum. Resgates (saida da conta de investimento)
- * abatem os aportes do mesmo periodo, ate zero.
+ * segunda soma: o aporte ja foi contado na primeira. Resgates (saida da conta de investimento)
+ * abatem as transferencias do mesmo periodo, ate zero.
  *
- * Quando a ponta do aporte/resgate fica numa conta `investment` (caixa da corretora, WEA-03), as duas
- * consultas a veem e se anulam: a segunda a le com o sinal da ponta e a terceira com o sinal oposto.
- * Isso e proposital: transferir para a corretora ja contou o dinheiro (segunda consulta); levar o caixa
- * para a posicao nao guarda dinheiro novo.
+ * Aporte e resgate de posicao (`investmentMovementId`) tambem ficam de fora: na conta comum a ponta
+ * conta como saida ou receita (entra pela categoria), e na conta `investment` (caixa da corretora,
+ * WEA-03) o dinheiro ja foi contado pela transferencia que o levou para la.
  */
 export async function findFutureContributions(scope: DataScope, startDate: Date, endDate: Date): Promise<FutureContributions> {
-  const [goalSum, transfers, movementLegs] = await Promise.all([
+  const [goalSum, transfers] = await Promise.all([
     prisma.goalContribution.aggregate({
       _sum: { amount: true },
       where: {
@@ -40,16 +38,8 @@ export async function findFutureContributions(scope: DataScope, startDate: Date,
         ...transactionScopeWhere(scope),
         transferGroupId: { not: null },
         goalContributionId: null,
+        investmentMovementId: null,
         account: { type: 'investment' },
-        transactionDate: { gte: startDate, lte: endDate },
-      },
-      select: { amount: true, type: true },
-    }),
-    // totals-filter: nao-se-aplica (le so as pontas de aporte/resgate de investimento, que por definicao ficam fora dos totais)
-    prisma.transaction.findMany({
-      where: {
-        ...transactionScopeWhere(scope),
-        investmentMovementId: { not: null },
         transactionDate: { gte: startDate, lte: endDate },
       },
       select: { amount: true, type: true },
@@ -60,11 +50,6 @@ export async function findFutureContributions(scope: DataScope, startDate: Date,
   for (const transfer of transfers) {
     const amount = Number(transfer.amount);
     net += transfer.type === 'income' ? amount : -amount;
-  }
-  // A ponta do aporte/resgate fica na conta de origem/destino (nao na de investimento): saida = aporte, entrada = resgate.
-  for (const leg of movementLegs) {
-    const amount = Number(leg.amount);
-    net += leg.type === 'expense' ? amount : -amount;
   }
 
   return {

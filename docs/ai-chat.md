@@ -37,8 +37,13 @@ finwise-hub  POST /ai-chat/messages {conversationId?, content, scope}
 - Períodos nomeados são meses fechados **incluindo o mês atual** (`last_3_months` = atual + 2
   anteriores); `custom` usa `from`/`to` (máx. 24 meses). Sem `period`, `from`/`to` valem como `custom` e,
   sem nada, vale o mês atual; período nomeado junto de datas é recusado (400), para o modelo corrigir em vez de
-  receber outro período com o rótulo do pedido (`resolvePeriod` em `core-finance-service/src/modules/ai-tools/ai-tools.period.ts`). A data usada é a da compra, ou a da parcela (`transactionDate`),
-  a mesma do analytics, da lista de transações e dos orçamentos. Transferências e pagamentos de fatura ficam de fora.
+  receber outro período com o rótulo do pedido (`resolvePeriod` em `core-finance-service/src/modules/ai-tools/ai-tools.period.ts`). Em períodos de meses inteiros o mês é o de
+  competência (compra no cartão conta no mês em que a fatura vence, `billingMonth`; sem ele, na data da compra),
+  o mesmo do analytics, da lista de transações e dos orçamentos. Em intervalo parcial vale a data da compra, ou a
+  da parcela (`transactionDate`), também no período anterior da comparação. Transferências e pagamentos de fatura
+  ficam de fora.
+- `search_transactions` devolve até 100 lançamentos por consulta (padrão 10); a resposta vai até 16.000
+  caracteres.
 - Resultados são limitados a `AI_CHAT_MAX_TOOL_RESULT_BYTES` (a maior lista é cortada e marcada
   `truncated`). Descrições passam por `sanitizeForAi` e são truncadas.
 - **Ferramenta nova:** entrada no catálogo + endpoint de consulta nos serviços de dados + teste de escopo
@@ -69,7 +74,7 @@ finwise-hub  POST /ai-chat/messages {conversationId?, content, scope}
 | `AI_CHAT_DAILY_LIMIT` | 100 | Perguntas por usuário por dia (UTC) |
 | `AI_CHAT_RETENTION_DAYS` | 90 | Dias sem mensagem nova até o histórico ser apagado |
 | `AI_CHAT_HISTORY_MESSAGES` | 10 | Mensagens anteriores reenviadas à IA |
-| `AI_CHAT_MAX_TOOL_RESULT_BYTES` | 6000 | Teto do resultado de cada ferramenta |
+| `AI_CHAT_MAX_TOOL_RESULT_BYTES` | 40000 | Teto do resultado de cada ferramenta (comporta 100 transações) |
 
 ## Verificação ponta a ponta (antes de liberar)
 

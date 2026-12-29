@@ -11,7 +11,8 @@ import { connectedAccountRefusal, isConnectedAccount, manualEntryAccountLabel, u
 import { useFlatCategories } from "@/hooks/useUserCategories";
 import { usePlanLimitToast } from "@/hooks/usePlanLimitToast";
 import { useToast } from "@/hooks/use-toast";
-import { parseCurrencyInput, todayLocal } from "@/lib/utils";
+import { formatDate, parseCurrencyInput, todayLocal } from "@/lib/utils";
+import { billingMonthLabel, effectiveCycle, previewBilling } from "@/lib/billing-month";
 
 /** Lançar uma transação (única, fixa ou parcelada). Usado na tela de Transações e no botão global do cabeçalho. */
 export function NewTransactionDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -33,6 +34,10 @@ export function NewTransactionDialog({ open, onClose }: { open: boolean; onClose
   const [installments, setInstallments] = useState('');
   const createRecurring = useCreateRecurring();
   const repeating = repeat !== 'none';
+  const account = accounts.find(a => a.id === accountId);
+  const invoice = account?.type === 'credit_card' && !isConnectedAccount(account)
+    ? previewBilling(effectiveCycle(account), date)
+    : null;
 
   // 409: a conta escolhida é sincronizada com o banco (a lista já a desabilita; isto cobre a lista velha em cache).
   const notifyConnectedAccount = (error: unknown): boolean => {
@@ -191,6 +196,11 @@ export function NewTransactionDialog({ open, onClose }: { open: boolean; onClose
             {accounts.some(isConnectedAccount) && (
               <p className="mt-1 text-xs text-muted-foreground">
                 Contas sincronizadas com o banco recebem os lançamentos direto do banco. Para lançar à mão, use uma conta manual.
+              </p>
+            )}
+            {invoice && (
+              <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
+                {`${repeating ? 'A primeira entra' : 'Entra'} na fatura de ${billingMonthLabel(invoice.billingMonth)}, vence em ${formatDate(invoice.dueDate)}`}
               </p>
             )}
           </div>

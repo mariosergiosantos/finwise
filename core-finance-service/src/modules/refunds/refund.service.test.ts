@@ -52,7 +52,7 @@ describe('detectForUser', () => {
     expect(db.$transaction).not.toHaveBeenCalled();
     // Já vinculada ou desfeita pela pessoa: nem é lida. O Pix para conta própria só concorre.
     expect(db.transaction.findMany.mock.calls[0][0].where).toEqual({
-      userId: 'u1', OR: [{ excludedFromTotals: false }, { exclusionReason: 'own_transfer' }], accountId: { not: null }, offsetAmount: 0, refundLockedAt: null,
+      userId: 'u1', OR: [{ excludedFromTotals: false, investmentMovementId: null }, { exclusionReason: 'own_transfer' }], accountId: { not: null }, offsetAmount: 0, refundLockedAt: null,
     });
   });
 
@@ -115,7 +115,7 @@ describe('listCandidates', () => {
 
     expect(result).toMatchObject({ remaining: 80, candidates: [{ id: 'p1', remaining: 100 }, { id: 'p2', remaining: 50 }] });
     expect(db.transaction.findMany.mock.calls[1][0].where).toMatchObject({
-      userId: 'u1', type: 'expense', excludedFromTotals: false, id: { not: 'r1' },
+      userId: 'u1', type: 'expense', excludedFromTotals: false, investmentMovementId: null, id: { not: 'r1' },
       transactionDate: { lt: new Date('2026-11-21T00:00:00Z') },
       description: { contains: '50\\%', mode: 'insensitive' },
     });

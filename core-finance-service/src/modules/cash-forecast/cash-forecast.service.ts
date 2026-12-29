@@ -4,6 +4,7 @@ import { asScope, ownedScopeWhere, scopeUserIds, type DataScope } from '../../li
 import { netAmount } from '../../lib/net-amount';
 import { prisma } from '../../lib/prisma';
 import { occurrenceDate, parseDateOnly, todayInBrazil } from '../../lib/recurrence';
+import { isInvestmentCategory } from '../investments/investment-categories';
 import { cardInvoices, invoiceMonth, openInvoiceMonth, paymentsOfOtherCards, type BillPayment, type CardCycle, type CardInput } from './card-invoices';
 import { isFinancingListed, isRuleOnStatement, monthlyPayments, pairCommitments, similarAmount, type Commitment } from './commitment-matching';
 import {
@@ -119,7 +120,8 @@ export class CashForecastService {
           transactionDate: { gte: historyStart },
           ...COUNTED_IN_TOTALS,
         },
-        select: { id: true, accountId: true, type: true, description: true, amount: true, offsetAmount: true, transactionDate: true, recurringTransactionId: true },
+        select: { id: true, accountId: true, type: true, description: true, amount: true, offsetAmount: true, transactionDate: true, recurringTransactionId: true,
+          investmentMovementId: true, subCategory: { select: { name: true, isSystem: true } } },
         orderBy: { transactionDate: 'asc' },
       }),
       // totals-filter: nao-se-aplica (lancamento ja feito com data futura: move o saldo no dia dele)
@@ -150,11 +152,14 @@ export class CashForecastService {
           accountId: { in: cardIds },
           OR: [
             { billingDate: { gte: monthStart(today, -CARD_LOOKBACK_MONTHS) } },
+            // Movida a mao para uma fatura mais nova.
+            { billingMonth: { gte: monthStart(today, -CARD_LOOKBACK_MONTHS) } },
             { installmentsTotal: { gt: 1 }, billingDate: { gte: monthStart(today, -INSTALLMENT_LOOKBACK_MONTHS) } },
           ],
         },
         select: {
-          id: true, accountId: true, type: true, description: true, amount: true, offsetAmount: true, transactionDate: true, billingDate: true, billId: true,
+          id: true, accountId: true, type: true, description: true, amount: true, offsetAmount: true, transactionDate: true, billingDate: true,
+          billingMonth: true, billingMonthLockedAt: true, billId: true,
           excludedFromTotals: true, installmentNumber: true, installmentsTotal: true, recurringTransactionId: true,
         },
       }),
@@ -199,9 +204,12 @@ export class CashForecastService {
       cents: toCents(netAmount(row)),
       date: dayKey(row.transactionDate),
       ruleKey: row.recurringTransactionId && `recurring:${row.recurringTransactionId}`,
+      isInvestment: row.investmentMovementId !== null || isInvestmentCategory(row.subCategory),
     }));
     // Lancamento ja gerado por uma regra nao serve de indicio: a regra (ativa ou encerrada) e que manda.
-    const statement = history.filter((row) => row.ruleKey === null);
+    // Aplicacao e resgate contam nos totais, mas sao decisao, nao gasto nem compromisso: a media de um mes de aplicacao alta
+    // derrubaria a linha realista. O aporte cadastrado como lancamento fixo continua entrando, pela regra.
+    const statement = history.filter((row) => row.ruleKey === null && !row.isInvestment);
     const recurrences = detectRecurrences(statement, today);
     const ruleOf = pairCommitments(cashRules, recurrences, isRuleOnStatement);
     const seenAsRule = new Set(ruleOf.values());
@@ -301,7 +309,7 @@ export class CashForecastService {
         const rows = history.filter((row) => row.accountId === id);
         return {
           firstDate: rows[0]?.date ?? null,
-          rows: rows.filter((row) => row.type === 'expense' && (row.ruleKey === null ? !listedRowIds.has(row.id) : ignoredKeys.has(row.ruleKey))),
+          rows: rows.filter((row) => row.type === 'expense' && !row.isInvestment && (row.ruleKey === null ? !listedRowIds.has(row.id) : ignoredKeys.has(row.ruleKey))),
         };
       }),
       cards: cardsWithCycle.map(({ input }) => {

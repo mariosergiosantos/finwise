@@ -26,6 +26,9 @@ export interface CardRow {
   excludedFromTotals: boolean;
   transactionDate: Date;
   billingDate: Date;
+  /** Mes de competencia gravado, calculado ou escolhido pela pessoa. */
+  billingMonth: Date | null;
+  billingMonthLockedAt: Date | null;
   billId: string | null;
   installmentNumber: number | null;
   installmentsTotal: number | null;
@@ -61,7 +64,7 @@ export interface CardInvoice {
 const toCents = (value: number): number => Math.round(value * 100);
 const monthOfDate = (date: Date): string => dayKey(date).slice(0, 7);
 
-/** Ultimo dia de compras da fatura que vence em `month`. */
+/** Dia em que fecha a fatura que vence em `month`: a compra feita nele ja vai para a proxima (ver `card-cycle.ts`). */
 export function closingDate(cycle: CardCycle, month: string): string {
   if (cycle.closingDay === null) return addDays(dayInMonth(month, cycle.dueDay), -DEFAULT_CLOSING_GAP_DAYS);
   return dayInMonth(cycle.dueDay > cycle.closingDay ? month : addMonths(month, -1), cycle.closingDay);
@@ -70,7 +73,7 @@ export function closingDate(cycle: CardCycle, month: string): string {
 /** Mes de vencimento da fatura que recebe uma compra feita em `day`. */
 export function invoiceMonth(cycle: CardCycle, day: string): string {
   let month = day.slice(0, 7);
-  while (closingDate(cycle, month) < day) month = addMonths(month, 1);
+  while (closingDate(cycle, month) <= day) month = addMonths(month, 1);
   return month;
 }
 
@@ -89,13 +92,19 @@ function creditedPayments(card: CardInput): Array<{ date: string; cents: number 
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/**
- * Mes da fatura de uma compra: a fatura vinculada, senao o mes que o banco ou a importacao informou. `billingDate`
- * igual ao dia da compra quer dizer que ninguem informou; ai vale o ciclo do cartao.
- */
+/** Mes escolhido pela pessoa, que vale mais que qualquer outro; senao o automatico. */
 function monthOfRow(card: CardInput, row: CardRow): string {
+  return row.billingMonthLockedAt && row.billingMonth ? monthOfDate(row.billingMonth) : automaticMonthOfRow(card, row);
+}
+
+/**
+ * Mes da fatura de uma compra: a fatura vinculada, o mes de competencia calculado ou o que o banco ou a importacao
+ * informou. `billingDate` igual ao dia da compra quer dizer que ninguem informou; ai vale o ciclo do cartao.
+ */
+function automaticMonthOfRow(card: CardInput, row: CardRow): string {
   const bill = row.billId ? card.bills.find((candidate) => candidate.id === row.billId) : undefined;
   if (bill) return monthOfDate(bill.dueDate);
+  if (row.billingMonth && !row.billingMonthLockedAt) return monthOfDate(row.billingMonth);
   const purchase = dayKey(row.transactionDate);
   return dayKey(row.billingDate) === purchase ? invoiceMonth(card.cycle, purchase) : monthOfDate(row.billingDate);
 }
@@ -129,7 +138,7 @@ function knownByMonth(card: CardInput): Map<string, number> {
     add(month, row.type === 'expense' ? toCents(row.amount) : -toCents(row.amount));
     // Parcela de lancamento cadastrado nao e projetada aqui: as proximas vem em `scheduled`.
     if (row.type === 'expense' && (row.installmentsTotal ?? 0) > 1 && row.recurringTransactionId === null) {
-      installments.push({ ...row, accountId: card.id, month });
+      installments.push({ ...row, accountId: card.id, month, calendarMonth: automaticMonthOfRow(card, row) });
     }
   }
   for (const { month, amount, projected } of projectInstallments(unifyPurchases(installments))) {
@@ -154,7 +163,7 @@ function paidInAdvance(card: CardInput, month: string, known: Map<string, number
   let owed = previousTotal;
   let advance = 0;
   for (const payment of creditedPayments(card)) {
-    if (payment.date <= from || payment.date > to) continue;
+    if (payment.date < from || payment.date >= to) continue;
     if (owed > 0) owed -= payment.cents;
     else if (previousTotal > 0 || payment.date > previousDeadline) advance += payment.cents;
   }
@@ -162,12 +171,12 @@ function paidInAdvance(card: CardInput, month: string, known: Map<string, number
 }
 
 /**
- * Pago desde o fechamento. O credito no cartao costuma aparecer um ou dois dias depois do debito na conta; nesse
+ * Pago desde o dia do fechamento. O credito no cartao costuma aparecer um ou dois dias depois do debito na conta; nesse
  * meio tempo vale o debito de valor igual ao da fatura, senao ela sairia do saldo duas vezes.
  */
 function paidSince(card: CardInput, billPayments: BillPayment[], since: string, total: number): number {
-  const credited = creditedPayments(card).filter((payment) => payment.date > since).reduce((sum, payment) => sum + payment.cents, 0);
-  const debited = billPayments.some((payment) => payment.date > since && payment.cents === total);
+  const credited = creditedPayments(card).filter((payment) => payment.date >= since).reduce((sum, payment) => sum + payment.cents, 0);
+  const debited = billPayments.some((payment) => payment.date >= since && payment.cents === total);
   return debited ? Math.max(credited, total) : credited;
 }
 

@@ -19,7 +19,10 @@
     "learn:category-rules": "tsx --env-file=.env scripts/learn-category-rules.ts",
     "backfill:transfers": "tsx --env-file=.env scripts/backfill-transfers.ts",
     "backfill:refunds": "tsx --env-file=.env scripts/backfill-refunds.ts",
-    "backfill:installments": "tsx --env-file=.env scripts/backfill-installments.ts"
+    "backfill:installments": "tsx --env-file=.env scripts/backfill-installments.ts",
+    "backfill:billing-month": "tsx --env-file=.env scripts/backfill-billing-month.ts",
+    "backfill:purchase-date": "tsx --env-file=.env scripts/backfill-purchase-date.ts",
+    "backfill:investments": "tsx --env-file=.env scripts/backfill-investments.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.1",

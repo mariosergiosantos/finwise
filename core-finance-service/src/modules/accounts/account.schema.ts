@@ -21,7 +21,7 @@ const createAccountBase = z.object({
   // vira uma transacao de ajuste (fora dos totais), igual ao botao "Ajustar saldo". Cartao nao aceita.
   openingBalance: z.number().finite().optional(),
   sharedWithFamily: z.boolean().optional().default(false),
-  // So cartao de credito manual (o resto e ignorado no service). Cartao conectado traz tudo do banco.
+  // So cartao de credito (o resto e ignorado no service). Cartao conectado aceita o ciclo; o limite vem do banco.
   closingDay: dayOfMonth.optional(),
   dueDay: dayOfMonth.optional(),
   creditLimit: z.number().finite().min(0).optional(),

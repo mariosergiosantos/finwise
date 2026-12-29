@@ -367,6 +367,17 @@ describe('requestSync', () => {
     });
   });
 
+  it('em item do Meu Pluggy nao tenta a coleta, que a Pluggy nao permite, e rele na hora', async () => {
+    const { service, deps } = buildService();
+    db.openFinanceConnection.findFirst.mockResolvedValue({ ...connection, connectorId: 200, syncRequestedAt: null });
+
+    await expect(service.requestSync(USER_ID, 'conn-1')).resolves.toEqual({ requested: true, bankRefresh: 'unavailable' });
+    expect(deps.pluggy.updateItem).not.toHaveBeenCalled();
+    expect(db.openFinanceWebhookEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ event: 'item/sync-requested', nextAttemptAt: NOW }),
+    });
+  });
+
   it('em outra falha da Pluggy, devolve o cooldown e propaga o erro', async () => {
     const { service, deps } = buildService();
     db.openFinanceConnection.findFirst.mockResolvedValue({ ...connection, syncRequestedAt: minutesAgo(90) });

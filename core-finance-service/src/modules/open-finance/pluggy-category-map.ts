@@ -7,7 +7,8 @@ type CategoryTarget = { parent: string; sub?: string };
  * O nivel 1 cobre a arvore publicada na documentacao; so ha excecao de 4 digitos onde o id
  * e conhecido. VALIDAR contra GET /categories com credencial real: um prefixo errado aqui
  * nao quebra nada (a transacao fica sem categoria ou vai para a IA), mas classifica mal.
- * Transferencias (04, 05) e investimentos (03) ficam de fora de proposito.
+ * Transferencias (04, 05) ficam de fora de proposito. Investimentos (03) dependem do lancamento
+ * (ver `investmentTarget`).
  */
 const CATEGORY_MAP: Record<string, CategoryTarget> = {
   '0101': { parent: 'Receitas', sub: 'Salário/Pró-labore' },
@@ -35,13 +36,36 @@ function normalize(name: string): string {
     .toLowerCase();
 }
 
+export type ClassifiedTransaction = { type: 'CREDIT' | 'DEBIT'; description: string };
+
+const INVESTMENTS_PREFIX = '03';
+const PROCEEDS_PREFIX = '0306';
+const REDEMPTION_DESCRIPTION = /resgate|^vencimento/i;
+const INCOME_TAX_DESCRIPTION = /^(ir|irrf|iof)\b/i;
+
+/** Aplicacao e saida; o que volta e resgate (principal) ou rendimento; imposto retido e encargo. */
+function investmentTarget(pluggyCategoryId: string, { type, description }: ClassifiedTransaction): CategoryTarget {
+  const isProceeds = pluggyCategoryId.startsWith(PROCEEDS_PREFIX);
+  const text = description.trim();
+
+  if (type === 'CREDIT') {
+    return { parent: 'Receitas', sub: isProceeds && !REDEMPTION_DESCRIPTION.test(text) ? 'Dividendos/Rendimentos' : 'Resgate de investimento' };
+  }
+  return isProceeds || INCOME_TAX_DESCRIPTION.test(text)
+    ? { parent: 'Outros', sub: 'Encargos/Impostos' }
+    : { parent: 'Financeiro', sub: 'Investimentos' };
+}
+
 export function resolvePluggyCategory(
   pluggyCategoryId: string | null | undefined,
   categories: ExistingCategory[],
+  transaction?: ClassifiedTransaction,
 ): { categoryId: string; subCategoryId: string | null } | null {
   if (!pluggyCategoryId) return null;
 
-  const target = CATEGORY_MAP[pluggyCategoryId.slice(0, 4)] ?? CATEGORY_MAP[pluggyCategoryId.slice(0, 2)];
+  const target = pluggyCategoryId.startsWith(INVESTMENTS_PREFIX)
+    ? transaction && investmentTarget(pluggyCategoryId, transaction)
+    : CATEGORY_MAP[pluggyCategoryId.slice(0, 4)] ?? CATEGORY_MAP[pluggyCategoryId.slice(0, 2)];
   if (!target) return null;
 
   const parent = categories.find((category) => !category.parent_id && normalize(category.name) === normalize(target.parent));

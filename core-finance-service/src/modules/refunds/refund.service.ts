@@ -42,6 +42,9 @@ const RECENT_CANDIDATES = 50;
 const toCents = (value: unknown): number => Math.round(Number(value) * 100);
 const toYmd = (date: Date): string => date.toISOString().slice(0, 10);
 
+/** Linhas que podem ter vinculo: contam nos totais e nao sao ponta de aporte ou resgate, que o movimento da posicao controla. */
+const LINKABLE = { ...COUNTED_IN_TOTALS, investmentMovementId: null };
+
 const ROW_SELECT = {
   id: true,
   type: true,
@@ -71,7 +74,7 @@ const LOST_RACE_CODES = ['P2002', 'P2003', 'P2034'];
 /**
  * Vinculos entre um estorno (ou devolucao de Pix) e o lancamento que ele desfaz. Aqui so se cria e remove vinculo:
  * o `offsetAmount` das duas linhas e mantido por trigger no banco. Transferencias, aportes e ajustes de saldo nao
- * entram porque ja estao fora dos totais (`COUNTED_IN_TOTALS`).
+ * entram porque ja estao fora dos totais (`COUNTED_IN_TOTALS`); aporte e resgate contam, e saem por `LINKABLE`.
  */
 export class RefundService {
   private readonly now: () => Date;
@@ -86,7 +89,7 @@ export class RefundService {
       where: {
         userId,
         // O Pix para conta propria nunca e vinculado, mas concorre: a devolucao sem nome pode ser dele.
-        OR: [COUNTED_IN_TOTALS, { exclusionReason: 'own_transfer' }],
+        OR: [LINKABLE, { exclusionReason: 'own_transfer' }],
         accountId: { not: null },
         offsetAmount: 0,
         refundLockedAt: null,
@@ -132,20 +135,20 @@ export class RefundService {
     id: string,
     search?: string,
   ): Promise<{ notFound: true } | { remaining: number; candidates: RefundOriginalCandidate[] }> {
-    const refund = await prisma.transaction.findFirst({ where: { id, userId, ...COUNTED_IN_TOTALS }, select: ROW_SELECT });
+    const refund = await prisma.transaction.findFirst({ where: { id, userId, ...LINKABLE }, select: ROW_SELECT });
     if (!refund) return { notFound: true };
 
     const refundDay = new Date(`${toYmd(refund.transactionDate)}T00:00:00Z`);
     const where: Prisma.TransactionWhereInput = {
       userId,
-      ...COUNTED_IN_TOTALS,
+      ...LINKABLE,
       id: { not: id },
       type: refund.type === 'income' ? 'expense' : 'income',
       transactionDate: { gte: new Date(refundDay.getTime() - MANUAL_WINDOW_DAYS * DAY_MS), lt: new Date(refundDay.getTime() + DAY_MS) },
       ...(search ? { description: { contains: search.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const } } : {}),
     };
     const orderBy = [{ transactionDate: 'desc' as const }, { createdAt: 'desc' as const }];
-    // totals-filter: nao-se-aplica (listas de candidatos; o where acima ja traz COUNTED_IN_TOTALS)
+    // totals-filter: nao-se-aplica (listas de candidatos; o where acima ja traz COUNTED_IN_TOTALS, por LINKABLE)
     const exactQuery = prisma.transaction.findMany({ where: { ...where, amount: refund.amount }, orderBy, take: EXACT_CANDIDATES, select: ROW_SELECT });
     // totals-filter: nao-se-aplica (idem)
     const recentQuery = prisma.transaction.findMany({ where, orderBy, take: RECENT_CANDIDATES, select: ROW_SELECT });
@@ -163,7 +166,7 @@ export class RefundService {
   /** Vinculo manual. O valor do estorno abate os originais do mais antigo para o mais novo, ate acabar. */
   async link(userId: string, id: string, originalIds: string[]): Promise<{ ok: true } | { notFound: true } | { conflict: true }> {
     const rows = await prisma.transaction.findMany({
-      where: { userId, ...COUNTED_IN_TOTALS, id: { in: [id, ...originalIds] } },
+      where: { userId, ...LINKABLE, id: { in: [id, ...originalIds] } },
       select: ROW_SELECT,
     });
     const refund = rows.find((row) => row.id === id);

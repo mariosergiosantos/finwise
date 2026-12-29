@@ -1,3 +1,4 @@
+import { andCompetence, competenceMonthOf } from '../../../lib/competence-month';
 import { COUNTED_IN_TOTALS } from '../../../lib/account-balance';
 import { asScope, transactionScopeWhere, type DataScope } from '../../../lib/data-scope';
 import type { ContextualLogger } from '../../../lib/logger';
@@ -160,25 +161,26 @@ export class InsightsContextService {
   }
 
   /**
-   * Uma consulta so: transacoes por dia nos ultimos 12 meses (o mes atual incluso). Da os meses
-   * com movimento e a contagem do mes analisado. No maximo ~366 linhas.
+   * Uma consulta so: transacoes por mes de fatura e dia nos ultimos 12 meses (o mes atual incluso). Da os
+   * meses de competencia com movimento e a contagem do mes analisado. Algumas centenas de linhas.
    */
   private async history(scope: DataScope, now: Date, period: ResolvedPeriod) {
     const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (HISTORY_MONTHS - 1), 1));
     const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59, 999));
 
     const rows = await prisma.transaction.groupBy({
-      by: ['transactionDate'],
-      where: { ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS, transactionDate: { gte: from, lte: to } },
+      by: ['billingMonth', 'transactionDate'],
+      where: andCompetence({ ...transactionScopeWhere(scope), ...COUNTED_IN_TOTALS }, { gte: from, lte: to }),
       _count: { _all: true },
     });
 
     const months = new Set<string>();
     let transactionCount = 0;
     for (const row of rows) {
-      const date = new Date(row.transactionDate);
-      months.add(date.toISOString().slice(0, 7));
-      if (date >= period.from && date <= period.to) transactionCount += row._count._all;
+      const month = competenceMonthOf(row);
+      months.add(month);
+      // O periodo analisado e sempre um mes inteiro.
+      if (month === period.fromDate.slice(0, 7)) transactionCount += row._count._all;
     }
 
     return { monthsOfHistory: months.size, transactionCount };

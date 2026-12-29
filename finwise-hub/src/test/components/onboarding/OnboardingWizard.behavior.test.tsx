@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { OnboardingWizard } from "@/components/onboarding/OnboardingWizard";
+import { TransactionStep } from "@/components/onboarding/steps/TransactionStep";
 import { useCreateAccount } from "@/hooks/useAccounts";
 import { useCreateTransaction } from "@/hooks/useTransactions";
 import { useUpsertBudget } from "@/hooks/useBudgets";
@@ -204,5 +205,22 @@ describe("passo de orçamento", () => {
     expect(mutateAsync).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
     expect(onStepCompleted).not.toHaveBeenCalled();
+  });
+});
+
+describe("passo de transação: fatura do cartão", () => {
+  it("não envia billingDate: quem calcula a fatura é o servidor", async () => {
+    const mutateAsync = vi.fn().mockResolvedValue({});
+    vi.mocked(useCreateTransaction).mockReturnValue(mutation(mutateAsync));
+    render(<TransactionStep onDone={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("Descrição"), { target: { value: "Mercado" } });
+    fireEvent.change(screen.getByLabelText("Valor"), { target: { value: "50,00" } });
+    fireEvent.click(screen.getAllByRole("combobox")[1]);
+    fireEvent.click(await screen.findByRole("option", { name: "Alimentação" }));
+    fireEvent.click(screen.getByRole("button", { name: "Registrar transação" }));
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0][0]).not.toHaveProperty("billingDate");
   });
 });

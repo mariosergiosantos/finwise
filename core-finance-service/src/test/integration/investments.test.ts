@@ -428,7 +428,7 @@ describe('Jornada: aporte, resgate e rendimento de investimento', () => {
     expect(await prisma.investmentMovement.count({ where: { investmentId: id } })).toBe(5);
   });
 
-  it('aporte com conta: sobe a posicao e cria a saida fora dos totais; excluir a ponta desfaz tudo', async () => {
+  it('aporte com conta: sobe a posicao e cria a saida, que conta nos totais; excluir a ponta desfaz tudo', async () => {
     const user = await makeProUser();
     const id = await criarPosicao(user);
     const accountId = await criarConta(user);
@@ -441,7 +441,7 @@ describe('Jornada: aporte, resgate e rendimento de investimento', () => {
     expect(posicao).toMatchObject({ amount: 1200, currentValue: 1700 });
 
     const ponta = await prisma.transaction.findFirstOrThrow({ where: { userId: user.userId, accountId } });
-    expect(ponta).toMatchObject({ type: 'expense', excludedFromTotals: true, exclusionReason: 'investment', description: 'Aporte em CDB Banco X' });
+    expect(ponta).toMatchObject({ type: 'expense', excludedFromTotals: false, exclusionReason: 'investment', description: 'Aporte em CDB Banco X' });
     expect(Number(ponta.amount)).toBe(200);
     expect(ponta.investmentMovementId).toBe(aporte.json().movement.id);
 
@@ -470,7 +470,7 @@ describe('Jornada: aporte, resgate e rendimento de investimento', () => {
       currentValue: 0,
       status: 'redeemed',
     });
-    expect(await prisma.transaction.findFirstOrThrow({ where: { accountId } })).toMatchObject({ type: 'income', excludedFromTotals: true });
+    expect(await prisma.transaction.findFirstOrThrow({ where: { accountId } })).toMatchObject({ type: 'income', excludedFromTotals: false });
 
     const desfazer = await app.inject({
       method: 'DELETE',
@@ -554,7 +554,7 @@ describe('Jornada: aporte, resgate e rendimento de investimento', () => {
     ).toBe(404);
   });
 
-  it('o aporte entra no Futuro do plano de renda do mes', async () => {
+  it('o aporte com conta ja conta como despesa: nao entra de novo no Futuro como transferencia', async () => {
     const user = await makeProUser();
     const id = await criarPosicao(user);
     const accountId = await criarConta(user);
@@ -567,7 +567,7 @@ describe('Jornada: aporte, resgate e rendimento de investimento', () => {
     const inicio = new Date(`${hoje.slice(0, 7)}-01T00:00:00.000Z`);
     const fim = new Date(Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth() + 1, 0, 23, 59, 59, 999));
 
-    await expect(findFutureContributions(selfScope(user.userId), inicio, fim)).resolves.toMatchObject({ investmentTransfers: 300 });
+    await expect(findFutureContributions(selfScope(user.userId), inicio, fim)).resolves.toMatchObject({ investmentTransfers: 0 });
   });
 
   it('WEA-03: transferir para a corretora e aportar do caixa dela nao conta o dinheiro duas vezes no patrimonio nem no Futuro', async () => {

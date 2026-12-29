@@ -70,14 +70,14 @@ function withoutInternalTransfers<T extends { transferGroupId: string | null }>(
   return rows.filter(({ transferGroupId }) => !transferGroupId || legs.get(transferGroupId) === 1);
 }
 
-/** Datas do lancamento fixo ate `end`. Vencido que o job ainda nao gerou conta hoje. */
-function recurringDates(rule: RecurringRow, today: string, end: string): string[] {
-  const dates: string[] = [];
+/** Ocorrencias do lancamento fixo ate `end`. Vencida que o job ainda nao gerou conta hoje. */
+function occurrences(rule: RecurringRow, today: string, end: string): Array<{ date: string; index: number }> {
+  const dates: Array<{ date: string; index: number }> = [];
   const last = rule.totalInstallments ?? Infinity;
   for (let index = rule.nextOccurrence; index < last; index += 1) {
     const date = dayKey(occurrenceDate(rule.startDate, rule.dayOfMonth, index));
     if (date > end) break;
-    dates.push(date < today ? today : date);
+    dates.push({ date: date < today ? today : date, index });
   }
   return dates;
 }
@@ -159,7 +159,7 @@ export class CashForecastService {
         },
         select: {
           id: true, accountId: true, type: true, description: true, amount: true, offsetAmount: true, transactionDate: true, billingDate: true,
-          billingMonth: true, billingMonthLockedAt: true, billId: true,
+          billingMonth: true, billingMonthLockedAt: true, billId: true, source: true,
           excludedFromTotals: true, installmentNumber: true, installmentsTotal: true, recurringTransactionId: true,
         },
       }),
@@ -190,7 +190,7 @@ export class CashForecastService {
 
     const cashRules = rules.filter((rule) => !isCard(rule.accountId)).map((rule) => ({
       key: `recurring:${rule.id}`, accountId: rule.accountId, type: rule.type, cents: toCents(rule.amount), dayOfMonth: rule.dayOfMonth,
-      description: rule.description, dates: recurringDates(rule, today, end),
+      description: rule.description, dates: occurrences(rule, today, end).map(({ date }) => date),
     }));
     const fixed = cashRules.flatMap(({ key, description, type, cents, dates }) =>
       dates.map((date) => item({ key, date, description, type, cents, origin: 'recurring' })));
@@ -233,8 +233,12 @@ export class CashForecastService {
           cycle,
           bills: card.bills.map((bill) => ({ id: bill.id, dueDate: bill.dueDate, totalAmount: Number(bill.totalAmount) })),
           rows: (rowsByCard.get(card.id) ?? []).map((row) => ({ ...row, amount: Number(row.amount) })),
-          scheduled: cardRules.flatMap((rule) => recurringDates(rule, today, end)
-            .map((date) => ({ date, cents: rule.type === 'expense' ? toCents(rule.amount) : -toCents(rule.amount) }))),
+          scheduled: cardRules.flatMap((rule) => occurrences(rule, today, end).map(({ date, index }) => ({
+            date,
+            cents: rule.type === 'expense' ? toCents(rule.amount) : -toCents(rule.amount),
+            // Como no job que lanca: parcela conta do mes da primeira, para um mes curto nao pular fatura.
+            month: rule.totalInstallments === null ? invoiceMonth(cycle, date) : addMonths(invoiceMonth(cycle, dayKey(rule.startDate)), index),
+          }))),
         },
       });
     }

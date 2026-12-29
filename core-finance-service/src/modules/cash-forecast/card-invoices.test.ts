@@ -10,7 +10,7 @@ const row = (over: Partial<Omit<CardRow, 'transactionDate' | 'billingDate'>> & {
   const { on, bill, ...rest } = over;
   return {
     id: `r${(seq += 1)}`, billId: null, type: 'expense', amount: 100, description: 'LOJA', excludedFromTotals: false, installmentNumber: null, installmentsTotal: null,
-    recurringTransactionId: null, transactionDate: day(on), billingDate: day(bill ?? on), billingMonth: null, billingMonthLockedAt: null, ...rest,
+    recurringTransactionId: null, transactionDate: day(on), billingDate: day(bill ?? on), billingMonth: null, billingMonthLockedAt: null, source: 'manual', ...rest,
   };
 };
 // Fecha dia 3, vence dia 10.
@@ -75,6 +75,15 @@ describe('cartão manual', () => {
     expect(run({ rows: [moved] }).map(({ month, cents }) => [month, cents])).toEqual([['2027-02', 5000], ['2027-03', 10000]]);
   });
 
+  it('parcela do banco movida à mão: a projeção não segue o mês que o banco previu', () => {
+    // Fecha dia 25 e vence dia 5: a compra de 10/12 vence em janeiro, mas o banco previu dezembro.
+    const moved = row({
+      on: '2026-12-10', bill: '2026-12-01', source: 'open_finance', amount: 300, installmentNumber: 3, installmentsTotal: 5, description: 'TV 03/05',
+      billingMonth: day('2027-02-01'), billingMonthLockedAt: day('2026-12-11'),
+    });
+    expect(run({ cycle: { dueDay: 5, closingDay: 25 }, rows: [moved] }).map(({ month, cents }) => [month, cents])).toEqual([['2027-02', 60000], ['2027-03', 30000]]);
+  });
+
   it('projeta as parcelas que faltam e soma os lançamentos cadastrados no cartão', () => {
     const result = run({
       rows: [
@@ -82,7 +91,7 @@ describe('cartão manual', () => {
         // Parcela de lançamento cadastrado: as próximas vêm em `scheduled`, e não podem contar duas vezes.
         row({ on: '2026-12-16', amount: 10, installmentNumber: 1, installmentsTotal: 3, recurringTransactionId: 'r1' }),
       ],
-      scheduled: [{ date: '2027-01-16', cents: 1000 }],
+      scheduled: [{ date: '2027-01-16', cents: 1000, month: '2027-02' }],
     });
     expect(result.map(({ month, cents }) => [month, cents])).toEqual([['2027-01', 5000], ['2027-02', 5000], ['2027-03', 4000]]);
   });

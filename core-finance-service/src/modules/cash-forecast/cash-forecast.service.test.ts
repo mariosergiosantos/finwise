@@ -109,6 +109,14 @@ describe('forecast', () => {
     expect(result.cardsWithoutCycle).toEqual(['sem ciclo']);
   });
 
+  it('parcelado cadastrado no cartão: uma parcela por fatura, mesmo com o dia que fevereiro não tem', async () => {
+    arrange({
+      accounts: [bank, account('cartao', { type: 'credit_card', closingDay: 31, dueDay: 10 })],
+      rules: [rule({ accountId: 'cartao', amount: '100', startDate: day('2026-12-30'), dayOfMonth: 30, totalInstallments: 3, nextOccurrence: 0 })],
+    });
+    expect((await service.forecast('u1', 120)).items.map(({ date, amount }) => [date, amount])).toEqual([['2027-01-10', 100], ['2027-02-10', 100], ['2027-03-10', 100]]);
+  });
+
   it('cartão conectado usa os dias que o banco informou', async () => {
     const connected = account('nu', { type: 'credit_card', source: 'open_finance', closeDate: day('2027-01-02'), bills: [{ id: 'b1', dueDate: day('2027-01-09'), totalAmount: '120.50' }] });
     arrange({ accounts: [connected] });

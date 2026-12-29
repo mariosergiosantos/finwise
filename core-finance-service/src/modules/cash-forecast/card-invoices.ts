@@ -33,6 +33,7 @@ export interface CardRow {
   installmentNumber: number | null;
   installmentsTotal: number | null;
   recurringTransactionId: string | null;
+  source: string;
 }
 
 export interface CardInput {
@@ -42,7 +43,7 @@ export interface CardInput {
   bills: Array<{ id: string; dueDate: Date; totalAmount: number }>;
   rows: CardRow[];
   /** Compras futuras ja conhecidas (lancamentos fixos e parcelados cadastrados no cartao). */
-  scheduled: Array<{ date: string; cents: number }>;
+  scheduled: Array<{ date: string; cents: number; month: string }>;
 }
 
 /** Pagamento de fatura que saiu de uma conta. */
@@ -106,6 +107,8 @@ function automaticMonthOfRow(card: CardInput, row: CardRow): string {
   if (bill) return monthOfDate(bill.dueDate);
   if (row.billingMonth && !row.billingMonthLockedAt) return monthOfDate(row.billingMonth);
   const purchase = dayKey(row.transactionDate);
+  // O mes que o banco preve (`billingDate` no Open Finance) ora e o do vencimento, ora o anterior: com ciclo, nao vale.
+  if (row.source === 'open_finance' && card.cycle.closingDay !== null) return invoiceMonth(card.cycle, purchase);
   return dayKey(row.billingDate) === purchase ? invoiceMonth(card.cycle, purchase) : monthOfDate(row.billingDate);
 }
 
@@ -144,7 +147,7 @@ function knownByMonth(card: CardInput): Map<string, number> {
   for (const { month, amount, projected } of projectInstallments(unifyPurchases(installments))) {
     if (projected) add(month, toCents(amount));
   }
-  for (const purchase of card.scheduled) add(invoiceMonth(card.cycle, purchase.date), purchase.cents);
+  for (const purchase of card.scheduled) add(purchase.month, purchase.cents);
   return totals;
 }
 

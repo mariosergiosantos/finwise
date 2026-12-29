@@ -148,8 +148,8 @@ describe('Jornada: lancamento fixo mensal', () => {
 
     const resumed = await app.inject({ method: 'PATCH', url: `/transactions/recurring/${id}`, headers: authHeader(user.token), payload: { active: true } });
     expect(resumed.statusCode).toBe(200);
-    // Voltou na proxima data que ainda nao passou (hoje, no relogio real), nao nos meses parados.
-    expect(new Date(resumed.json().nextDueDate).getTime()).toBeGreaterThanOrEqual(occurrenceDate(today, today.getUTCDate(), 1).getTime());
+    // Voltou na proxima data depois de hoje (relogio real), nao nos meses parados. O dia da regra vai ate 28 (`dates`).
+    expect(new Date(resumed.json().nextDueDate).getTime()).toBeGreaterThan(today.getTime());
     expect(await prisma.transaction.count({ where: { userId: user.userId } })).toBe(4);
   });
 

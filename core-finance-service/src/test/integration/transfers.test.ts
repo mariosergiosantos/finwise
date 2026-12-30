@@ -7,13 +7,17 @@ import {
   WIREMOCK_URL,
 } from './helpers/runtime';
 import { authHeader, createInstitution, makeUser, seedSystemCategories } from './helpers/auth';
+import type { TransferDetectionService } from '../../modules/transfer-detection/transfer-detection.service';
 import { freeFeatures, proFeatures, resetWiremock, stubBillingFeatures } from './helpers/wiremock';
 
 let app: FastifyInstance;
 let prisma: PrismaClient;
+let detection: TransferDetectionService;
 
 beforeAll(async () => {
   ({ app, prisma } = await startIntegrationRuntime());
+  // Depois do runtime (que faz jest.resetModules): um import no topo carregaria um segundo Prisma Client.
+  ({ transferDetectionService: detection } = await import('../../modules/transfer-detection/transfer-detection.service'));
 });
 
 afterAll(async () => {
@@ -196,5 +200,61 @@ describe('Jornada: transferencia entre contas proprias', () => {
       },
     });
     expect(real.statusCode).toBe(201);
+  });
+});
+
+describe('Jornada: o banco tirou só um lado dos totais', () => {
+  async function seed() {
+    const user = makeUser(app);
+    await stubBillingFeatures(WIREMOCK_URL, user.userId, proFeatures());
+    const institution = (name: string) => prisma.institution.create({ data: { userId: user.userId, name, sigla: name.slice(0, 3), color: '#000000' } });
+    const bank = await prisma.account.create({ data: { userId: user.userId, name: 'Corrente', type: 'checking', institutionId: (await institution('Bradesco')).id } });
+    const card = await prisma.account.create({ data: { userId: user.userId, name: 'BLACK', type: 'credit_card', institutionId: (await institution('Itaú')).id } });
+    const add = (accountId: string, type: 'expense' | 'income', description: string, over: object = {}) =>
+      prisma.transaction.create({
+        data: { userId: user.userId, accountId, type, description, amount: 450, status: 'confirmed', transactionDate: new Date('2026-11-10T00:00:00Z'), billingDate: new Date('2026-11-10T00:00:00Z'), ...over },
+      });
+    const paid = await add(bank.id, 'expense', 'PAGTO ELETRON  COBRANCA - ITAU UNIBANCO HOLDING S.A. - DOCTO: 1');
+    const credit = await add(card.id, 'income', 'Pagamento recebido', { excludedFromTotals: true, exclusionReason: 'bill_payment' });
+    const expenses = async () => {
+      const res = await app.inject({ method: 'GET', url: '/transactions/summary?year=2026&month=11', headers: authHeader(user.token) });
+      return res.json().totalExpenses;
+    };
+    return { user, paid, credit, expenses };
+  }
+  const row = (id: string) => prisma.transaction.findUniqueOrThrow({ where: { id } });
+
+  it('a fatura paga deixa de contar como gasto e a linha do cartão não muda', async () => {
+    const { user, paid, credit, expenses } = await seed();
+    expect(await expenses()).toBe(450);
+
+    await detection.detectForUser(user.userId, { apply: true });
+
+    expect(await expenses()).toBe(0);
+    expect(await row(paid.id)).toMatchObject({ excludedFromTotals: true, exclusionReason: 'bill_payment', pairedTransactionId: credit.id });
+    expect(await row(credit.id)).toMatchObject({ pairedTransactionId: null, updatedAt: credit.updatedAt });
+  });
+
+  it('devolver aos totais pela tela vale: a detecção não marca de novo e o cartão continua fora', async () => {
+    const { user, paid, credit, expenses } = await seed();
+    await detection.detectForUser(user.userId, { apply: true });
+
+    const res = await app.inject({ method: 'PUT', url: `/transactions/${paid.id}`, headers: authHeader(user.token), payload: { excludedFromTotals: false } });
+    expect(res.statusCode).toBe(200);
+    await detection.detectForUser(user.userId, { apply: true });
+
+    expect(await expenses()).toBe(450);
+    expect(await row(credit.id)).toMatchObject({ excludedFromTotals: true, exclusionReason: 'bill_payment' });
+  });
+
+  it('outra pessoa com o mesmo valor não entra no par', async () => {
+    const { user, credit } = await seed();
+    const other = makeUser(app);
+    const account = await prisma.account.create({ data: { userId: other.userId, name: 'Corrente', type: 'checking' } });
+    await prisma.transaction.create({
+      data: { userId: other.userId, accountId: account.id, type: 'expense', description: 'Pagamento de fatura', amount: 450, status: 'confirmed', transactionDate: new Date('2026-11-10T00:00:00Z'), billingDate: new Date('2026-11-10T00:00:00Z') },
+    });
+    expect((await detection.detectForUser(other.userId, { apply: true })).changedTransactionIds).toEqual([]);
+    expect((await detection.detectForUser(user.userId)).autoPairs[0].income.id).toBe(credit.id);
   });
 });

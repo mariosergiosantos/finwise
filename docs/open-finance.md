@@ -74,6 +74,15 @@ worker: item ainda UPDATING/LOGIN_IN_PROGRESS? falha e o backoff reagenda : rel�
 - **Dinheiro entre contas próprias fica fora dos totais.** Toda consulta nova que some transações
   deve usar `COUNTED_IN_TOTALS`, de `src/lib/account-balance.ts`.
 - **Limite de plano** vem da feature `open_finance_connections` (PRO 3, FAMILY 8). No `TRIAL`, 1. Vale ao emitir o token e de novo ao registrar a conexão: item além do limite é apagado.
+- **Compra em outra moeda entra em reais.** `amount` da Pluggy vem na moeda da compra (`currencyCode`); o valor
+  cobrado está em `amountInAccountCurrency`. Sem ele, fica o valor original e sai um aviso no log. O fingerprint usa
+  sempre o valor original.
+- **O que o banco apaga sai do app.** A Pluggy nem sempre avisa quando recria uma linha com outro texto. A sincronização
+  confere pelo id as pendentes e as recentes que não vieram, e remove só as que o banco confirma que não existem. Sem
+  resposta da conta, ou com mais de 20 sumidas de uma vez, nada é removido.
+- **Erro antigo só se corrige com releitura completa.** A rotina vê a última semana. `npm run backfill:open-finance --
+  --user <id>` compara o histórico inteiro com o banco e só simula; `--apply` grava e gera o arquivo do `--undo`. Depois
+  rode `backfill:refunds` e `backfill:transfers`, porque as linhas novas podem ter par.
 - **Consentimento vale a cada coleta.** Retirar `openFinance` revoga os itens na Pluggy, e a sincronização também confere o consentimento antes de ler dados.
 - **Desconectar mantendo o histórico transforma o dado em manual:** contas, transações e posições voltam a ser editáveis e podem ser apagadas.
 

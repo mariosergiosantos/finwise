@@ -506,6 +506,21 @@ describe('upsertTransactions — adota linhas inseridas pela conciliação da fa
   });
 });
 
+describe('compra em moeda estrangeira', () => {
+  it('grava em reais e avisa, sem dado da compra, quando o banco não mandou a conversão', async () => {
+    const { service } = buildService();
+    const dollar = (over: Partial<PluggyTransaction>) => pluggyTx({ amount: 20, currencyCode: 'USD', providerId: null, ...over });
+    await service.upsertTransactions({ id: 'acc-1', userId: USER_ID }, [
+      dollar({ id: 'a', amountInAccountCurrency: 109.54 }), dollar({ id: 'b', description: 'LOJA SECRETA' }),
+    ], { firstSync: false });
+
+    expect(db.transaction.create.mock.calls.map(([args]) => args.data.amount)).toEqual([109.54, 20]);
+    const logged = JSON.stringify((console.warn as jest.Mock).mock.calls);
+    expect(logged).toContain('1 lancamento(s) em moeda estrangeira');
+    expect(logged).not.toContain('SECRETA');
+  });
+});
+
 describe('removeTransactions', () => {
   it('guarda tombstone com a categoria e apaga as linhas', async () => {
     const { service } = buildService();
@@ -615,6 +630,13 @@ describe('syncItem', () => {
 
     expect(detectForUser).toHaveBeenCalled();
     expect(JSON.stringify((console.warn as jest.Mock).mock.calls)).not.toContain('Maria');
+  });
+
+  it('primeira sincronização de um banco procura pares e estornos no histórico inteiro', async () => {
+    db.openFinanceConnection.findUnique.mockResolvedValue({ ...connection, lastSyncedAt: null });
+    await buildService().service.syncItem('item-1');
+    expect(detectForUser).toHaveBeenCalledWith(USER_ID, { apply: true });
+    expect(detectRefunds).toHaveBeenCalledWith(USER_ID, { apply: true });
   });
 
   it('falha da detecção não derruba o sync (loga e segue)', async () => {
@@ -1340,8 +1362,8 @@ describe('transações pendentes de faturas fechadas', () => {
       where: {
         accountId: 'acc-1',
         source: 'open_finance',
-        status: 'pending',
         externalId: { not: null },
+        OR: [{ status: 'pending' }, { transactionDate: { gte: new Date('2026-10-26T00:00:00.000Z') } }],
         transactionDate: { lte: new Date('2026-11-06T09:00:00.000Z') },
       },
       select: { externalId: true },
@@ -1350,6 +1372,56 @@ describe('transações pendentes de faturas fechadas', () => {
     expect(db.transaction.update).toHaveBeenCalledWith({
       where: { id: 'local-old' },
       data: expect.objectContaining({ status: 'confirmed' }),
+    });
+  });
+
+  describe('linha que sumiu do banco', () => {
+    const removedIds = () => db.transaction.deleteMany.mock.calls.flatMap(([{ where }]) => where.externalId.in);
+    const localRows = (rows: object[]) =>
+      db.transaction.findMany.mockImplementation(async ({ where }) => (where.source === 'statement' ? [] : rows));
+
+    it('confirmada pelo id que não existe mais, é removida depois de gravar as novas', async () => {
+      localRows([{ ...localRow, accountId: 'acc-1' }]);
+      const { service, deps } = syncing();
+      deps.pluggy.listTransactions.mockResolvedValue([pluggyTx()]);
+
+      await service.syncItem('item-1');
+
+      expect(deps.pluggy.listTransactionsByIds).toHaveBeenCalledWith('p-acc', ['tx-old']);
+      expect(removedIds()).toEqual(['tx-old']);
+      expect(releasePartners).toHaveBeenCalledWith(USER_ID, ['local-old']);
+      // Se o banco só trocou o id, a gravação já casou a linha: remover antes perderia categoria e vínculos.
+      expect(db.transaction.deleteMany.mock.invocationCallOrder[0]).toBeGreaterThan(db.transaction.create.mock.invocationCallOrder[0]);
+    });
+
+    it('a que o banco ainda devolve pelo id fica', async () => {
+      localRows([localRow]);
+      const { service, deps } = syncing();
+      deps.pluggy.listTransactionsByIds.mockResolvedValue([oldTx()]);
+
+      await service.syncItem('item-1');
+
+      expect(db.transaction.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('banco sem nenhuma resposta para a conta não prova nada: nada é removido', async () => {
+      localRows([localRow]);
+      const { service } = syncing();
+
+      await service.syncItem('item-1');
+
+      expect(db.transaction.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('muitas linhas sumidas de uma vez parecem falha do banco: avisa e não remove', async () => {
+      localRows(Array.from({ length: 21 }, (_, index) => ({ ...localRow, id: `l${index}`, externalId: `gone-${index}`, externalProviderId: null })));
+      const { service, deps } = syncing();
+      deps.pluggy.listTransactions.mockResolvedValue([pluggyTx()]);
+
+      await service.syncItem('item-1');
+
+      expect(db.transaction.deleteMany).not.toHaveBeenCalled();
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('21'));
     });
   });
 

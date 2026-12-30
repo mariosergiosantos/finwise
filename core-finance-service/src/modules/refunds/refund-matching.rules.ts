@@ -25,11 +25,18 @@ export interface RefundMatch {
 
 export const CARD_REFUND_MAX_DAYS = 120;
 export const PIX_REFUND_MAX_DAYS = 90;
+const INSTALLMENT_SWAP_MAX_DAYS = 30;
+const RETURNED_BOLETO_MAX_DAYS = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const PIX_TEXT = /\bpix\b/;
 // "dev pix" e "pix dev": alguns bancos abreviam. So nesses lugares: "pix enviado dev solucoes" e um pagamento.
 const PIX_REFUND_ABBREVIATION = /^dev\b|\bpix dev\b/;
+// Inter: ao parcelar uma compra ja feita, o cartao credita o valor cheio e passa a cobrar as parcelas.
+const INSTALLMENT_SWAP = /^compra parcelada inter\b/;
+// Itau: boleto nao compensado volta para a conta como uma entrada do proprio banco.
+const RETURNED_BOLETO = /^entrada itau unibanco\b/;
+const BOLETO_PAYMENT = /^pagamento de boleto\b/;
 const REFUND_WORDS = /^(est|dev|cred)\b|\b(estorn\w*|reembols\w*|devol\w*|cancelament\w*|cancelad\w*|compras?|creditos?|parcial|total|de|da|do|em|no|na)\b/g;
 // Intermediadores que aparecem com "*" na compra e as vezes sem ele no estorno.
 const GATEWAY_PREFIX = /^(mp|ec|pag)\s+/;
@@ -72,18 +79,22 @@ function isCertainPair(refund: RefundCandidate, original: RefundCandidate): bool
   if (refund.type === original.type) return false;
   const days = daysBetween(original.date, refund.date);
   if (!(days >= 0)) return false;
+  const refundText = normalizeText(refund.description);
+  const originalText = normalizeText(original.description);
 
   if (refund.isCard) {
+    if (refund.type === 'income' && INSTALLMENT_SWAP.test(refundText)) return days <= INSTALLMENT_SWAP_MAX_DAYS;
     if (refund.type !== 'income' || days > CARD_REFUND_MAX_DAYS) return false;
     // "Estorno Loja Pagamentos" nao e pagamento de fatura; a loja igual, conferida abaixo, garante o par.
-    if (!REFUND_TEXT.test(normalizeText(refund.description))
+    if (!REFUND_TEXT.test(refundText)
       && isCardBillPayment({ ...refund, amount: 0, accountId: refund.accountId, excludedFromTotals: false, billingDate: new Date(0) })) return false;
     const shop = refundMerchantKey(refund.description);
     return shop !== '' && shop === refundMerchantKey(original.description);
   }
 
-  const refundText = normalizeText(refund.description);
-  const originalText = normalizeText(original.description);
+  if (refund.type === 'income' && RETURNED_BOLETO.test(refundText)) {
+    return days <= RETURNED_BOLETO_MAX_DAYS && BOLETO_PAYMENT.test(originalText);
+  }
   if (days > PIX_REFUND_MAX_DAYS || !isPixRefund(refundText)) return false;
   if (!PIX_TEXT.test(originalText) || isPixRefund(originalText)) return false;
   return namesCompatible(pixName(refundText), pixName(originalText));

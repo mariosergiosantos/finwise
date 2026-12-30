@@ -144,3 +144,37 @@ describe('auxiliares', () => {
     expect(namesCompatible([], ['maria'])).toBe(true);
   });
 });
+
+describe('compra trocada por parcelamento (Inter)', () => {
+  const bought = (over: Partial<RefundCandidate> = {}) => purchase({ description: 'BAR DA ESQUINA SAO PAULO BRA', ...over });
+  const swap = (over: Partial<RefundCandidate> = {}) => credit({ description: 'COMPRA PARCELADA INTER', date: '2026-11-13', ...over });
+
+  it('o crédito anula a compra original, de outra loja', () => {
+    expect(matchRefunds([bought(), swap()])).toEqual(LINKED);
+  });
+
+  it('duas compras possíveis, prazo longo, outro valor ou conta corrente: não vincula', () => {
+    expect(matchRefunds([bought(), bought({ id: 'c2' }), swap()])).toEqual([]);
+    expect(matchRefunds([bought(), swap({ date: '2026-12-20' })])).toEqual([]);
+    expect(matchRefunds([bought(), swap({ amountCents: 9999 })])).toEqual([]);
+    expect(matchRefunds([bought({ isCard: false }), swap({ isCard: false })])).toEqual([]);
+  });
+});
+
+describe('boleto devolvido (Itaú)', () => {
+  const paid = (over: Partial<RefundCandidate> = {}) => pix({ id: 'compra', description: 'Pagamento de boleto ITAU-UNIBANCO HOLDING S/A', ...over });
+  const back = (over: Partial<RefundCandidate> = {}) => pix({ id: 'estorno', type: 'income', date: '2026-11-13', description: 'Entrada ITAU UNIBANCO S.A.', ...over });
+
+  it('a entrada do banco no mesmo valor anula o boleto', () => {
+    expect(matchRefunds([paid(), back()])).toEqual(LINKED);
+  });
+
+  it.each([
+    ['depois de 10 dias', paid(), back({ date: '2026-11-21' })],
+    ['a saída não é boleto', paid({ description: 'Pix enviado LOJA' }), back()],
+    ['a entrada é de outra pessoa', paid(), back({ description: 'Pix recebido Andreia' })],
+    ['no cartão', paid({ isCard: true }), back({ isCard: true })],
+  ])('não vincula: %s', (_name, original, refund) => {
+    expect(matchRefunds([original, refund])).toEqual([]);
+  });
+});

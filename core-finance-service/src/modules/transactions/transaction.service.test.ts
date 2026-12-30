@@ -86,7 +86,7 @@ jest.mock('../categorization/categorization-rule.service', () => ({
 
 jest.mock('../refunds/refund.service', () => ({ refundService: { detectForUser: jest.fn() } }));
 jest.mock('../transfer-detection/transfer-detection.service', () => ({
-  transferDetectionService: { unflagPair: jest.fn(), detectForUser: jest.fn() },
+  transferDetectionService: { unflagPair: jest.fn(), releasePartners: jest.fn(), detectForUser: jest.fn() },
 }));
 
 import { prisma } from '../../lib/prisma';
@@ -1803,6 +1803,17 @@ describe('TransactionService.delete', () => {
     await service.delete('t1', 'user-1');
 
     expect(unflagPair).not.toHaveBeenCalled();
+  });
+
+  it('solta antes de apagar quem apontava para a linha, mesmo sem ponteiro de volta', async () => {
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue({ id: 't1', source: 'manual', pairedTransactionId: null, excludedFromTotals: true });
+    (prisma.transaction.delete as jest.Mock).mockResolvedValue({});
+    const release = transferDetectionService.releasePartners as jest.Mock;
+
+    await service.delete('t1', 'user-1');
+
+    expect(release).toHaveBeenCalledWith('user-1', ['t1']);
+    expect(release.mock.invocationCallOrder[0]).toBeLessThan((prisma.transaction.delete as jest.Mock).mock.invocationCallOrder[0]);
   });
 
   it('unflagPair que falha aborta o delete', async () => {

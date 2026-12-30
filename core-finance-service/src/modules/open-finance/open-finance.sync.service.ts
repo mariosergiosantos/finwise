@@ -15,9 +15,10 @@ import type {
   PluggyItem,
   PluggyTransaction,
 } from '../../lib/pluggy.client';
+import { findBankMatch } from './bank-row-match';
 import { hasRoomForConnection, type AllowanceGate } from './open-finance.allowance';
 import { MEUPLUGGY_CONNECTOR_ID, resolveBankFromAccounts, type ResolvedBank } from './open-finance.banks';
-import { institutionStyleFrom, mapAccount, mapTransaction, toCalendarDate, type MappedTransaction } from './open-finance.mappers';
+import { institutionStyleFrom, isMissingConversion, mapAccount, mapTransaction, toCalendarDate, type MappedTransaction } from './open-finance.mappers';
 import { isConfidentMatch } from '../reconciliation/statement-matcher';
 import { resolvePluggyCategory } from './pluggy-category-map';
 import type { PositionsGateway } from './positions-gateway';
@@ -33,6 +34,8 @@ const RETENTION_MS = 30 * DAY_MS;
 const RECONCILE_BATCH = 100;
 // O ai-service categoriza em blocos de 40 e ja cobre cache e regras; este teto so limita uma rodada.
 const MAX_AI_TRANSACTIONS_PER_RUN = 200;
+/** Mais do que isso sumindo de uma vez parece falha de leitura, nao limpeza do banco. */
+const MAX_GONE_PER_SYNC = 20;
 const CONSENT_EXPIRED_CODE = 'CONSENT_EXPIRED';
 const AUTHORIZATION_PENDING_CODE = 'USER_AUTHORIZATION_PENDING';
 /** Coleta ainda rodando na Pluggy: o evento volta ao inbox e e checado de novo. */
@@ -97,7 +100,14 @@ export class SyncPendingError extends Error {
 
 type LocalAccount = { id: string; userId: string };
 type ExistingRow = Prisma.TransactionGetPayload<object>;
-type UpsertOptions = { firstSync: boolean; billIds?: Map<string, string> };
+type UpsertOptions = {
+  firstSync: boolean;
+  billIds?: Map<string, string>;
+  /** Linhas locais que ja sao de outro lancamento do banco. */
+  claimedIds?: string[];
+  /** Ids que o banco apagou: a linha que volta com o mesmo texto e outro id continua sendo a mesma. */
+  goneIds?: string[];
+};
 type CreatedRow = {
   id: string;
   source: PluggyTransaction;
@@ -233,16 +243,17 @@ export class OpenFinanceSyncService {
     } finally {
       // Tambem na falha: na repeticao estas linhas ja existem e o alerta delas nunca mais sairia.
       // Primeira sincronizacao traz ate 12 meses de historico: nada disso e gasto novo para alertar.
-      await this.linkAndAlert(connection.userId, firstSync ? [] : createdIds);
+      await this.linkAndAlert(connection.userId, firstSync ? [] : createdIds, firstSync);
     }
   }
 
   /**
    * Melhor esforco: nada aqui derruba o sync. A ordem importa: estorno antes de transferencia (uma devolucao de Pix
    * nao pode virar transferencia entre contas proprias) e o alerta de orcamento por ultimo, com o valor liquido.
+   * A primeira carga traz ate 12 meses: os pares dela sao procurados no historico inteiro.
    */
-  private async linkAndAlert(userId: string, createdIds: string[]): Promise<void> {
-    const options = { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true };
+  private async linkAndAlert(userId: string, createdIds: string[], wholeHistory = false): Promise<void> {
+    const options = wholeHistory ? { apply: true } : { sinceDays: AUTO_DETECTION_WINDOW_DAYS, apply: true };
     try {
       await refundService.detectForUser(userId, options);
     } catch {
@@ -264,9 +275,15 @@ export class OpenFinanceSyncService {
   async upsertTransactions(account: LocalAccount, transactions: PluggyTransaction[], options: UpsertOptions): Promise<string[]> {
     if (transactions.length === 0) return [];
 
+    const missingConversion = transactions.filter(isMissingConversion).length;
+    if (missingConversion > 0) {
+      console.warn(`[OpenFinanceSync] ${missingConversion} lancamento(s) em moeda estrangeira sem o valor em reais na conta ${account.id}`);
+    }
+
     const mapped = transactions.map((source) => ({ source, mapped: mapTransaction(source) }));
     const existing = await this.findExisting(account.id, mapped.map((row) => row.mapped));
-    const claimed = new Set<string>();
+    const claimed = new Set<string>(options.claimedIds);
+    const gone = new Set<string | null>(options.goneIds);
     const categories = await this.deps.categories.findAll(account.userId);
     const aiCategories = await this.deps.categories.findAllForCategorization(account.userId);
     // Regras aprendidas do usuario vencem a categoria do banco.
@@ -281,7 +298,8 @@ export class OpenFinanceSyncService {
     let statementRows: ExistingRow[] | undefined;
 
     for (const [index, row] of mapped.entries()) {
-      let match = this.findMatch(existing, row.mapped, claimed);
+      let match = findBankMatch(existing, row.mapped, claimed)
+        ?? existing.find((candidate) => !claimed.has(candidate.id) && gone.has(candidate.externalId) && candidate.fingerprint === row.mapped.fingerprint);
       let adopted = false;
       if (!match) {
         statementRows ??= await this.findStatementRows(account.id);
@@ -425,10 +443,12 @@ export class OpenFinanceSyncService {
     });
 
     const billIds = mapped.type === 'credit_card' ? await this.syncBills(connection.userId, local.id, account.id) : undefined;
-    const transactions = await this.fetchTransactions(connection, local.id, account.id);
+    const { transactions, goneIds } = await this.fetchTransactions(connection, local.id, account.id);
     const target = { id: local.id, userId: connection.userId };
 
-    const createdIds = await this.upsertTransactions(target, transactions, { firstSync, billIds });
+    const createdIds = await this.upsertTransactions(target, transactions, { firstSync, billIds, goneIds });
+    // Depois de gravar: a linha que o banco so recriou com outro id ja foi casada e nao tem mais o id antigo.
+    if (goneIds.length > 0) await this.removeTransactions(connection.userId, goneIds);
     await this.confirmClosedInvoices(target);
     return createdIds;
   }
@@ -436,35 +456,49 @@ export class OpenFinanceSyncService {
   /**
    * A primeira carga traz o historico inteiro. Depois, a janela por data nao basta: a Pluggy lanca linhas com data
    * antiga (parcela que so aparece no fechamento) e a pendente vira `POSTED` semanas depois. As novas vem por
-   * `createdAtFrom` e as pendentes antigas sao relidas pelo id.
+   * `createdAtFrom`; as pendentes antigas e as recentes que nao vieram sao relidas pelo id, e a que nem assim volta
+   * foi apagada pelo banco (`goneIds`), que as vezes recria o lancamento com outro texto e nao avisa.
    */
   private async fetchTransactions(
     connection: OpenFinanceConnection,
     accountId: string,
     pluggyAccountId: string,
-  ): Promise<PluggyTransaction[]> {
+  ): Promise<{ transactions: PluggyTransaction[]; goneIds: string[] }> {
     const { pluggy } = this.deps;
-    if (!connection.lastSyncedAt) return pluggy.listTransactions(pluggyAccountId, {});
+    if (!connection.lastSyncedAt) return { transactions: await pluggy.listTransactions(pluggyAccountId, {}), goneIds: [] };
 
-    const from = new Date(connection.lastSyncedAt.getTime() - RESYNC_OVERLAP_DAYS * DAY_MS).toISOString();
+    const fromMs = connection.lastSyncedAt.getTime() - RESYNC_OVERLAP_DAYS * DAY_MS;
+    const from = new Date(fromMs).toISOString();
     const recent = await pluggy.listTransactions(pluggyAccountId, { dateFrom: from.slice(0, 10) });
     const created = await pluggy.listTransactions(pluggyAccountId, { createdAtFrom: from });
     const byId = new Map([...recent, ...created].map((row) => [row.id, row]));
 
-    const stale = (await this.findPendingExternalIds(accountId)).filter((id) => !byId.has(id));
-    const reread = stale.length > 0 ? await pluggy.listTransactionsByIds(pluggyAccountId, stale) : [];
+    // Um dia de folga: a data local (Brasilia) pode cair fora do corte em UTC da Pluggy.
+    const expectedFrom = new Date(`${new Date(fromMs + DAY_MS).toISOString().slice(0, 10)}T00:00:00.000Z`);
+    const unseen = (await this.findExpectedExternalIds(accountId, expectedFrom)).filter((id) => !byId.has(id));
+    const reread = unseen.length > 0 ? await pluggy.listTransactionsByIds(pluggyAccountId, unseen) : [];
 
-    return [...byId.values(), ...reread];
+    const transactions = [...byId.values(), ...reread];
+    const returned = new Set(reread.map((row) => row.id));
+    return { transactions, goneIds: this.confirmedGone(accountId, unseen.filter((id) => !returned.has(id)), transactions.length) };
   }
 
-  /** Pendentes ate hoje: parcela futura ainda nao tem como ter sido cobrada. */
-  private async findPendingExternalIds(accountId: string): Promise<string[]> {
+  /** Conta sem nenhuma resposta ou com sumico em massa nao prova que o banco apagou: na duvida, nada sai. */
+  private confirmedGone(accountId: string, ids: string[], received: number): string[] {
+    if (received === 0) return [];
+    if (ids.length <= MAX_GONE_PER_SYNC) return ids;
+    console.warn(`[OpenFinanceSync] ${ids.length} lancamentos da conta ${accountId} nao vieram do banco; nenhum foi removido`);
+    return [];
+  }
+
+  /** Linhas do banco que a leitura deveria trazer: as pendentes e as recentes, ate hoje (parcela futura fica fora). */
+  private async findExpectedExternalIds(accountId: string, recentFrom: Date): Promise<string[]> {
     const rows = await prisma.transaction.findMany({
       where: {
         accountId,
         source: 'open_finance',
-        status: 'pending',
         externalId: { not: null },
+        OR: [{ status: 'pending' }, { transactionDate: { gte: recentFrom } }],
         transactionDate: { lte: toCalendarDate(this.now().toISOString()) },
       },
       select: { externalId: true },
@@ -568,20 +602,6 @@ export class OpenFinanceSyncService {
           installmentNumber: candidate.installmentNumber,
           installmentsTotal: candidate.installmentsTotal,
         }),
-    );
-  }
-
-  /** Ordem: id da Pluggy, id da instituicao e, sem ele, os atributos da transacao. */
-  private findMatch(existing: ExistingRow[], row: MappedTransaction, claimed: Set<string>): ExistingRow | undefined {
-    const free = existing.filter((candidate) => !claimed.has(candidate.id));
-
-    return (
-      free.find((candidate) => candidate.externalId === row.externalId) ??
-      free.find((candidate) => row.externalProviderId && candidate.externalProviderId === row.externalProviderId) ??
-      free.find(
-        (candidate) =>
-          !row.externalProviderId && !candidate.externalProviderId && candidate.fingerprint === row.fingerprint,
-      )
     );
   }
 

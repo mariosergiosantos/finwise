@@ -1090,6 +1090,9 @@ export class TransactionService {
       await transferDetectionService.unflagPair(userId, id);
     }
 
+    // Uma linha marcada pela deteccao pode apontar para esta sem que esta aponte de volta (o banco, ou a pessoa, ja a
+    // tinha tirado dos totais): sem soltar, ela ficaria escondida para sempre.
+    await transferDetectionService.releasePartners(userId, [id]);
     await prisma.transaction.delete({ where: { id } });
     return { ok: true };
   }

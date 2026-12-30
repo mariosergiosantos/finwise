@@ -22,7 +22,8 @@
     "backfill:installments": "tsx --env-file=.env scripts/backfill-installments.ts",
     "backfill:billing-month": "tsx --env-file=.env scripts/backfill-billing-month.ts",
     "backfill:purchase-date": "tsx --env-file=.env scripts/backfill-purchase-date.ts",
-    "backfill:investments": "tsx --env-file=.env scripts/backfill-investments.ts"
+    "backfill:investments": "tsx --env-file=.env scripts/backfill-investments.ts",
+    "backfill:open-finance": "tsx --env-file=.env scripts/backfill-open-finance.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.1",

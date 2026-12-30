@@ -4,6 +4,8 @@ import { prisma } from '../../lib/prisma';
 import {
   detectTransfers,
   MAX_DAY_DISTANCE,
+  type AnchoredVerdict,
+  type ExcludedLeg,
   type PairEvidence,
   type PairVerdict,
   type TransferCandidate,
@@ -23,6 +25,8 @@ export interface ReportPair {
   income: ReportItem;
   reason: PairVerdict['reason'];
   evidence: PairEvidence | null;
+  /** So esta linha muda: a outra ja estava fora dos totais. */
+  markId?: string;
 }
 
 export interface DetectionReport {
@@ -69,6 +73,20 @@ const ELIGIBLE_LEG = {
 const { detectionLockedAt: _lock, ...ACCEPTABLE_LEG } = ELIGIBLE_LEG;
 void _lock;
 
+/**
+ * Linha que o banco ou a pessoa ja tirou dos totais e que ficou sem par. Serve de referencia para o outro lado, que
+ * ainda conta; nunca e alterada (nem recebe o `pairedTransactionId`), entao desfazer nao a devolve aos totais.
+ */
+const EXCLUDED_LEG = {
+  excludedFromTotals: true,
+  pairedTransactionId: null,
+  transferGroupId: null,
+  goalContributionId: null,
+  investmentMovementId: null,
+  offsetAmount: 0,
+  OR: [{ exclusionReason: null }, { exclusionReason: { in: ['own_transfer', 'bill_payment', 'manual'] as ExclusionReason[] } }],
+};
+
 class LegConflictError extends Error {
   constructor() {
     super('Transaction legs are no longer eligible');
@@ -95,7 +113,7 @@ export class TransferDetectionService {
 
     const accounts = await prisma.account.findMany({
       where: { userId },
-      select: { id: true, name: true, type: true, holderName: true },
+      select: { id: true, name: true, type: true, holderName: true, institution: { select: { name: true } } },
     });
     const accountById = new Map(accounts.map((a) => [a.id, a]));
     const holderNames = accounts.map((a) => a.holderName).filter((name): name is string => !!name);
@@ -104,7 +122,7 @@ export class TransferDetectionService {
       userId,
       accountId: { in: accounts.map((a) => a.id) },
       status: { in: ['confirmed', 'pending'] },
-      ...ELIGIBLE_LEG,
+      OR: [ELIGIBLE_LEG, EXCLUDED_LEG],
     };
     // Janela: so aplica/sugere par com ao menos uma perna desde `since`. As candidatas sao lidas com a janela
     // alargada em 2x a distancia maxima, para o grau (ambiguidade) das DUAS pernas ser calculado sobre a
@@ -116,7 +134,7 @@ export class TransferDetectionService {
       const widened = toYmd(new Date(sinceMs - 2 * MAX_DAY_DISTANCE * DAY_MS));
       where.transactionDate = { gte: new Date(`${widened}T00:00:00Z`) };
     }
-    // totals-filter: nao-se-aplica (where montado acima com ELIGIBLE_LEG, que ja traz COUNTED_IN_TOTALS; candidatas a par, nao soma)
+    // totals-filter: nao-se-aplica (candidatas a par, nao soma: as que contam e as excluidas sem par)
     const rows = await prisma.transaction.findMany({
       where,
       select: {
@@ -127,15 +145,20 @@ export class TransferDetectionService {
         amount: true,
         transactionDate: true,
         description: true,
+        excludedFromTotals: true,
+        exclusionReason: true,
       },
     });
+    const usedLegs = await this.findUsedLegs(userId, rows.filter((row) => row.excludedFromTotals).map((row) => row.id));
 
     const items = new Map<string, ReportItem>();
     const onlyIds = opts.transactionIds ? new Set(opts.transactionIds) : null;
     const inWindow = (id: string) =>
       (since === null || (items.get(id)?.date ?? '') >= since) && (onlyIds === null || onlyIds.has(id));
     const candidates: TransferCandidate[] = [];
+    const excludedLegs: ExcludedLeg[] = [];
     for (const row of rows) {
+      if (usedLegs.has(row.id)) continue;
       const account = row.accountId ? accountById.get(row.accountId) : undefined;
       if (!account || (row.type !== 'expense' && row.type !== 'income')) continue;
       if (row.status !== 'confirmed') {
@@ -144,17 +167,20 @@ export class TransferDetectionService {
       }
       const cents = Math.round(Number(row.amount) * 100);
       const date = toYmd(row.transactionDate);
-      candidates.push({
+      const candidate: TransferCandidate = {
         id: row.id,
         accountId: account.id,
         accountType: account.type as AccountType,
         accountName: account.name,
+        institutionName: account.institution?.name,
         status: row.status,
         type: row.type,
         amountCents: cents,
         date,
         description: row.description,
-      });
+      };
+      if (row.excludedFromTotals) excludedLegs.push({ ...candidate, exclusionReason: row.exclusionReason });
+      else candidates.push(candidate);
       items.set(row.id, { id: row.id, date, amount: cents / 100, description: row.description, accountName: account.name });
     }
 
@@ -172,23 +198,25 @@ export class TransferDetectionService {
         .flatMap((s) => (s.incomeId ? [s.expenseId, s.incomeId] : [s.expenseId])),
     );
 
-    const result = detectTransfers(candidates, holderNames);
+    const result = detectTransfers(candidates, holderNames, excludedLegs);
     const item = (id: string) => items.get(id) as ReportItem;
-    const toPair = (verdict: PairVerdict): ReportPair => ({
+    const toPair = (verdict: PairVerdict | AnchoredVerdict): ReportPair => ({
       expense: item(verdict.expenseId),
       income: item(verdict.incomeId),
       reason: verdict.reason,
       evidence: verdict.evidence,
+      ...('markId' in verdict ? { markId: verdict.markId } : {}),
     });
     const keep = (verdict: { expenseId: string; incomeId: string }) =>
       (inWindow(verdict.expenseId) || inWindow(verdict.incomeId)) &&
       !dismissed.has(pairKey(verdict.expenseId, verdict.incomeId));
     const touchesPending = (verdict: PairVerdict) => pendingLegs.has(verdict.expenseId) || pendingLegs.has(verdict.incomeId);
 
-    const autoPairs = result.autoPairs.filter((p) => keep(p) && !touchesPending(p));
+    const certain: Array<PairVerdict | AnchoredVerdict> = [...result.autoPairs, ...result.anchoredPairs];
+    const autoPairs = certain.filter((p) => keep(p) && !touchesPending(p));
     const suggestedPairs = [
-      ...result.suggestedPairs.filter(keep),
-      ...result.autoPairs.filter((p) => keep(p) && touchesPending(p)),
+      ...[...result.suggestedPairs, ...result.anchoredSuggestions].filter(keep),
+      ...certain.filter((p) => keep(p) && touchesPending(p)),
     ];
     // Saida que ja tem sugestao de par (mesmo recusada) nao ganha uma segunda sugestao self_pix.
     const expensesWithPair = new Set([...result.suggestedPairs, ...suggestedPairs].map((p) => p.expenseId));
@@ -215,6 +243,11 @@ export class TransferDetectionService {
     const changed = new Set<string>();
     await prisma.$transaction(async (tx) => {
       for (const pair of autoPairs) {
+        if ('markId' in pair) {
+          await this.markAgainstExcluded(tx, userId, pair, pair.reason, false);
+          changed.add(pair.markId);
+          continue;
+        }
         await this.markPair(tx, userId, pair.expenseId, pair.incomeId, pair.reason, false);
         changed.add(pair.expenseId);
         changed.add(pair.incomeId);
@@ -248,6 +281,16 @@ export class TransferDetectionService {
     return report;
   }
 
+  /** Pontas excluidas que ja sao o par de alguma linha marcada: nao servem para outra. */
+  private async findUsedLegs(userId: string, ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await prisma.transaction.findMany({
+      where: { userId, pairedTransactionId: { in: ids } },
+      select: { pairedTransactionId: true },
+    });
+    return new Set(rows.map((row) => row.pairedTransactionId as string));
+  }
+
   async listPendingSuggestions(userId: string): Promise<SuggestionDto[]> {
     const suggestions = await prisma.transferSuggestion.findMany({
       where: { userId, status: 'pending' },
@@ -256,11 +299,12 @@ export class TransferDetectionService {
     if (suggestions.length === 0) return [];
 
     const ids = [...new Set(suggestions.flatMap((s) => (s.incomeId ? [s.expenseId, s.incomeId] : [s.expenseId])))];
-    // Sem FK nas pontas: a perna pode ter sumido ou ja ter saido dos totais; nesses casos a sugestao esta velha.
+    // Sem FK nas pontas: a perna pode ter sumido ou ja ter o seu par; nesses casos a sugestao esta velha.
     const rows = await prisma.transaction.findMany({
-      where: { userId, id: { in: ids }, excludedFromTotals: false, offsetAmount: 0 },
-      select: { id: true, accountId: true, amount: true, transactionDate: true, description: true },
+      where: { userId, id: { in: ids }, OR: [{ excludedFromTotals: false, offsetAmount: 0 }, EXCLUDED_LEG] },
+      select: { id: true, accountId: true, amount: true, transactionDate: true, description: true, excludedFromTotals: true },
     });
+    const excluded = new Set(rows.filter((row) => row.excludedFromTotals).map((row) => row.id));
     const accounts = await prisma.account.findMany({ where: { userId }, select: { id: true, name: true } });
     const accountName = new Map(accounts.map((a) => [a.id, a.name]));
 
@@ -280,6 +324,8 @@ export class TransferDetectionService {
       const expense = items.get(s.expenseId);
       const income = s.incomeId ? items.get(s.incomeId) : null;
       if (!expense || (s.incomeId && !income)) continue;
+      // Nada mais a tirar dos totais.
+      if (excluded.has(s.expenseId) && (!s.incomeId || excluded.has(s.incomeId))) continue;
       result.push({ id: s.id, kind: s.kind, reason: s.reason, expense, income: income ?? null });
     }
     return result;
@@ -315,7 +361,17 @@ export class TransferDetectionService {
         }
 
         if (suggestion.incomeId) {
-          await this.markPair(tx, userId, suggestion.expenseId, suggestion.incomeId, suggestion.reason, true);
+          const pair = { expenseId: suggestion.expenseId, incomeId: suggestion.incomeId };
+          const [leg, ...others] = await tx.transaction.findMany({
+            where: { userId, id: { in: [pair.expenseId, pair.incomeId] }, ...EXCLUDED_LEG },
+            select: { id: true },
+          });
+          if (leg && others.length === 0) {
+            const markId = leg.id === pair.expenseId ? pair.incomeId : pair.expenseId;
+            await this.markAgainstExcluded(tx, userId, { ...pair, markId }, suggestion.reason, true);
+          } else {
+            await this.markPair(tx, userId, pair.expenseId, pair.incomeId, suggestion.reason, true);
+          }
         } else {
           const marked = await tx.transaction.updateMany({
             where: { id: suggestion.expenseId, userId, ...ACCEPTABLE_LEG },
@@ -356,7 +412,10 @@ export class TransferDetectionService {
     const resolvedAt = this.now();
 
     await prisma.$transaction(async (tx) => {
-      const ids = partner ? [current.id, partner.id] : [current.id];
+      // Parceira que nao aponta de volta ja estava fora dos totais por conta propria: fica como esta.
+      const ids = partner?.pairedTransactionId === current.id ? [current.id, partner.id] : [current.id];
+      // E quem so saiu dos totais por causa desta linha volta com ela.
+      await this.releasePartners(userId, ids, tx);
       for (const id of ids) {
         await tx.transaction.updateMany({
           where: { id, userId, transferGroupId: null },
@@ -452,6 +511,25 @@ export class TransferDetectionService {
         });
       }
     });
+  }
+
+  /** Marca so a linha que ainda conta; a outra e lida de novo porque pode ter voltado aos totais nesse meio tempo. */
+  private async markAgainstExcluded(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    pair: { expenseId: string; incomeId: string; markId: string },
+    reason: ExclusionReason,
+    explicit: boolean,
+  ): Promise<void> {
+    const partnerId = pair.markId === pair.expenseId ? pair.incomeId : pair.expenseId;
+    const partner = await tx.transaction.findFirst({ where: { id: partnerId, userId, ...EXCLUDED_LEG }, select: { id: true } });
+    const marked = await tx.transaction.updateMany({
+      where: { id: pair.markId, userId, ...(explicit ? ACCEPTABLE_LEG : ELIGIBLE_LEG) },
+      data: {
+        excludedFromTotals: true, exclusionReason: reason, pairedTransactionId: partnerId, ...(explicit ? { detectionLockedAt: null } : {}),
+      },
+    });
+    if (!partner || marked.count !== 1) throw new LegConflictError();
   }
 
   private async markPair(

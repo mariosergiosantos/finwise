@@ -84,3 +84,23 @@ describe('resolvePluggyCategory: investimentos (03)', () => {
     expect(resolvePluggyCategory('03000000', tree)).toBeNull();
   });
 });
+
+describe('juros de renda fixa e COE que o banco manda como empréstimo', () => {
+  const all = [
+    ...categories,
+    { id: 'dividendos', name: 'Dividendos/Rendimentos', parent_id: 'receitas' },
+    { id: 'outros', name: 'Outros', parent_id: null },
+    { id: 'impostos', name: 'Encargos/Impostos', parent_id: 'outros' },
+    { id: 'financeiro', name: 'Financeiro', parent_id: null },
+    { id: 'emprestimos', name: 'Empréstimos/Parcelas', parent_id: 'financeiro' },
+  ];
+
+  it.each([
+    ['CREDIT' as const, 'Pgto Juros XP0000ABCDE | COE BANCO XP S.A. - OUT/2033', 'dividendos'],
+    ['DEBIT' as const, 'IR - Pgto Juros XP0000ABCDE | COE BANCO XP S.A. - OUT/2033', 'impostos'],
+    ['DEBIT' as const, 'Parcela emprestimo', 'emprestimos'],
+    ['CREDIT' as const, 'Credito de emprestimo', 'emprestimos'],
+  ])('%s "%s" -> %s', (type, description, expected) => {
+    expect(resolvePluggyCategory('02000000', all, { type, description })?.subCategoryId).toBe(expected);
+  });
+});

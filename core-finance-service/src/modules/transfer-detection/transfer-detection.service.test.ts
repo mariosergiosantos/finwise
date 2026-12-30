@@ -159,7 +159,7 @@ describe('TransferDetectionService', () => {
     expect(report.autoPairs.map((p) => p.income.id)).toEqual(['i9']);
   });
 
-  it('não considera candidatas já excluídas, com transferGroupId ou de conta de outro usuário', async () => {
+  it('não considera candidatas já pareadas, com transferGroupId ou de conta de outro usuário', async () => {
     await service.detectForUser(USER);
 
     expect(db.account.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: USER } }));
@@ -168,11 +168,14 @@ describe('TransferDetectionService', () => {
       userId: USER,
       accountId: { in: ['a-bank', 'a-card'] },
       status: { in: ['confirmed', 'pending'] },
-      transferGroupId: null,
-      excludedFromTotals: false,
-      pairedTransactionId: null,
-      offsetAmount: 0,
-      detectionLockedAt: null,
+      OR: [
+        { transferGroupId: null, excludedFromTotals: false, pairedTransactionId: null, offsetAmount: 0, detectionLockedAt: null },
+        // Já fora dos totais e sem par: só referência para o outro lado.
+        {
+          excludedFromTotals: true, pairedTransactionId: null, transferGroupId: null, goalContributionId: null, investmentMovementId: null,
+          offsetAmount: 0, OR: [{ exclusionReason: null }, { exclusionReason: { in: ['own_transfer', 'bill_payment', 'manual'] } }],
+        },
+      ],
     });
   });
 
@@ -488,7 +491,7 @@ describe('TransferDetectionService', () => {
 
       await service.unflagPair(USER, 'e1');
 
-      expect(db.transaction.updateMany).toHaveBeenCalledTimes(1);
+      expect(db.transaction.updateMany.mock.calls.map(([args]) => args.where.id)).toEqual([{ notIn: ['e1'] }, 'e1']);
       expect(db.transferSuggestion.update).toHaveBeenCalledWith({
         where: { id: 's9' },
         data: { status: 'dismissed', resolvedAt: NOW },
@@ -730,6 +733,95 @@ describe('TransferDetectionService', () => {
       expect(await service.resolveSuggestion(USER, 's2', 'accept')).toEqual({ conflict: true });
     });
 
+    describe('ponta que já está fora dos totais', () => {
+      const excluded = (base: ReturnType<typeof tx>, extra: Row = {}) => row(base, { excludedFromTotals: true, exclusionReason: 'bill_payment', ...extra });
+      const debit = () => row(tx('e1', 'a-bank', 'expense', 80, '2026-11-12', 'GASTOS CARTAO DE CREDITO - DOCTO: 1'));
+      const credit = (extra: Row = {}) => excluded(tx('i1', 'a-card', 'income', 80, '2026-11-10', 'PAGTO. POR DEB EM C/C'), extra);
+
+      it('marca só a linha que ainda conta e não toca na outra', async () => {
+        rows = [debit(), credit()];
+        const before = { ...rows[1] };
+
+        const report = await service.detectForUser(USER, { apply: true });
+
+        expect(report.autoPairs).toEqual([expect.objectContaining({ reason: 'bill_payment', markId: 'e1' })]);
+        expect(report.changedTransactionIds).toEqual(['e1']);
+        expect(rows[0]).toMatchObject({ excludedFromTotals: true, exclusionReason: 'bill_payment', pairedTransactionId: 'i1' });
+        expect(rows[1]).toEqual(before);
+      });
+
+      it('a mesma ponta excluída não serve para uma segunda linha', async () => {
+        rows = [debit(), credit()];
+        await service.detectForUser(USER, { apply: true });
+        rows.push(row(tx('e2', 'a-bank', 'expense', 80, '2026-11-12', 'GASTOS CARTAO DE CREDITO - DOCTO: 2')));
+
+        const report = await service.detectForUser(USER, { apply: true });
+
+        expect(report.changedTransactionIds).toEqual([]);
+        expect(rows[2]).toMatchObject({ excludedFromTotals: false });
+      });
+
+      it('investimento, aporte e ajuste de saldo excluídos não servem de referência', async () => {
+        for (const extra of [{ exclusionReason: 'investment' }, { goalContributionId: 'g1' }, { investmentMovementId: 'm1' }, { transferGroupId: 't1' }]) {
+          rows = [debit(), credit(extra)];
+          expect((await service.detectForUser(USER)).autoPairs).toEqual([]);
+        }
+      });
+
+      it('desfazer pela linha marcada não devolve aos totais a que o banco tinha excluído', async () => {
+        rows = [debit(), credit()];
+        await service.detectForUser(USER, { apply: true });
+
+        await service.unflagPair(USER, 'e1');
+
+        expect(rows[0]).toMatchObject({ excludedFromTotals: false, pairedTransactionId: null, detectionLockedAt: NOW });
+        expect(rows[1]).toMatchObject({ excludedFromTotals: true, exclusionReason: 'bill_payment', detectionLockedAt: null });
+        expect((await service.detectForUser(USER, { apply: true })).changedTransactionIds).toEqual([]);
+      });
+
+      it('devolver aos totais a ponta de referência solta quem dependia dela', async () => {
+        rows = [debit(), credit()];
+        await service.detectForUser(USER, { apply: true });
+
+        await service.unflagPair(USER, 'i1');
+
+        expect(rows[0]).toMatchObject({ excludedFromTotals: false, exclusionReason: null, pairedTransactionId: null });
+        expect(rows[1]).toMatchObject({ excludedFromTotals: false, detectionLockedAt: NOW });
+      });
+
+      it('o undo do backfill também só reverte a linha marcada', async () => {
+        rows = [debit(), credit()];
+        const { changedTransactionIds } = await service.detectForUser(USER, { apply: true });
+        await service.undo(USER, changedTransactionIds);
+        expect(rows.map((r) => r.excludedFromTotals)).toEqual([false, true]);
+      });
+
+      it('na dúvida vira sugestão: aparece na lista e o aceite marca só a que conta', async () => {
+        rows = [debit(), row(tx('e2', 'a-bank', 'expense', 80, '2026-11-11', 'GASTOS CARTAO DE CREDITO - DOCTO: 2')), credit()];
+        const report = await service.detectForUser(USER, { apply: true });
+        expect(report.autoPairs).toEqual([]);
+        expect(report.suggestedPairs.map((p) => p.markId).sort()).toEqual(['e1', 'e2']);
+
+        const suggestion = { id: 's1', userId: USER, kind: 'pair', expenseId: 'e1', incomeId: 'i1', reason: 'bill_payment' };
+        db.transferSuggestion.findMany.mockResolvedValue([{ ...suggestion, createdAt: NOW }]);
+        db.transferSuggestion.findFirst.mockResolvedValue(suggestion);
+        expect(await service.listPendingSuggestions(USER)).toHaveLength(1);
+
+        expect(await service.resolveSuggestion(USER, 's1', 'accept')).toEqual({ ok: true });
+
+        expect(rows[0]).toMatchObject({ excludedFromTotals: true, pairedTransactionId: 'i1' });
+        expect(rows[2]).toMatchObject({ exclusionReason: 'bill_payment', pairedTransactionId: null });
+        // Agora os dois lados estão fora: não há mais o que decidir.
+        expect(await service.listPendingSuggestions(USER)).toEqual([]);
+      });
+
+      it('se a referência voltou aos totais no meio do caminho, nada é marcado', async () => {
+        rows = [debit(), credit()];
+        db.transaction.findFirst.mockResolvedValue(null);
+        await expect(service.detectForUser(USER, { apply: true })).rejects.toThrow();
+      });
+    });
+
     it('linha contada com ponteiro pairedTransactionId velho não é carregada como candidata', async () => {
       rows = [
         row(tx('e1', 'a-bank', 'expense', 80, '2026-11-10', 'Transferência enviada'), { pairedTransactionId: 'velho' }),
@@ -896,7 +988,7 @@ describe('TransferDetectionService.listPendingSuggestions', () => {
       expect.objectContaining({ where: { userId: USER, status: 'pending' } }),
     );
     expect(db.transaction.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ userId: USER, excludedFromTotals: false }) }),
+      expect.objectContaining({ where: expect.objectContaining({ userId: USER, OR: [{ excludedFromTotals: false, offsetAmount: 0 }, expect.objectContaining({ excludedFromTotals: true })] }) }),
     );
     expect(result).toEqual([
       {

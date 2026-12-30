@@ -4,6 +4,7 @@ import {
   exclusionReasonFor,
   institutionStyleFrom,
   isExcludedFromTotals,
+  isMissingConversion,
   mapAccount,
   mapTransaction,
   toCalendarDate,
@@ -59,6 +60,27 @@ describe('mapTransaction', () => {
       type: 'income',
       amount: 150,
     });
+  });
+
+  it('compra em moeda estrangeira entra pelo valor em reais que o banco cobrou', () => {
+    const dollar = { ...baseTransaction, amount: 20, currencyCode: 'USD', amountInAccountCurrency: -109.54 };
+    expect(mapTransaction(dollar)).toMatchObject({ amount: 109.54, fingerprint: buildFingerprint({ ...baseTransaction, amount: 20 }) });
+    expect(isMissingConversion(dollar)).toBe(false);
+  });
+
+  it('sem a conversão do banco, fica o valor original e a falta é apontada', () => {
+    for (const amountInAccountCurrency of [null, undefined, 0]) {
+      const dollar = { ...baseTransaction, amount: 20, currencyCode: 'USD', amountInAccountCurrency };
+      expect(mapTransaction(dollar).amount).toBe(20);
+      expect(isMissingConversion(dollar)).toBe(true);
+    }
+  });
+
+  it('em reais, o valor convertido é ignorado', () => {
+    for (const currencyCode of ['BRL', null, undefined]) {
+      expect(mapTransaction({ ...baseTransaction, currencyCode, amountInAccountCurrency: 1 }).amount).toBe(75);
+      expect(isMissingConversion({ ...baseTransaction, currencyCode })).toBe(false);
+    }
   });
 
   it('traduz PENDING para pending e POSTED para confirmed', () => {
@@ -137,6 +159,15 @@ describe('isExcludedFromTotals', () => {
   it('exclui o debito na conta corrente pela categoria', () => {
     expect(isExcludedFromTotals({ ...baseTransaction, category: 'Credit card payment' })).toBe(true);
     expect(isExcludedFromTotals({ ...baseTransaction, category: 'Pagamento com cartão de crédito' })).toBe(true);
+  });
+
+  it('parcela cobrada no cartao conta, mesmo que o banco a classifique como pagamento de fatura', () => {
+    const installment = {
+      ...baseTransaction, description: 'PARC PARCELAMEN INTER', category: 'Credit card payment', categoryId: '05100000',
+      creditCardMetadata: { installmentNumber: 1, totalInstallments: 4 },
+    };
+    expect(isExcludedFromTotals(installment)).toBe(false);
+    expect(isExcludedFromTotals({ ...installment, type: 'CREDIT' })).toBe(true);
   });
 
   it('exclui o pagamento da fatura debitado da conta ("Pagamento via conta"), que chega como credito OUTROS', () => {

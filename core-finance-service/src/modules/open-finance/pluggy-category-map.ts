@@ -41,6 +41,8 @@ export type ClassifiedTransaction = { type: 'CREDIT' | 'DEBIT'; description: str
 const INVESTMENTS_PREFIX = '03';
 const PROCEEDS_PREFIX = '0306';
 const REDEMPTION_DESCRIPTION = /resgate|^vencimento/i;
+// Juros de COE e renda fixa (e o IR sobre eles) chegam da XP com a categoria de emprestimo.
+const INTEREST_PAYMENT_DESCRIPTION = /^(ir\s*-\s*)?pgto juros\b/i;
 const INCOME_TAX_DESCRIPTION = /^(ir|irrf|iof)\b/i;
 
 /** Aplicacao e saida; o que volta e resgate (principal) ou rendimento; imposto retido e encargo. */
@@ -63,8 +65,9 @@ export function resolvePluggyCategory(
 ): { categoryId: string; subCategoryId: string | null } | null {
   if (!pluggyCategoryId) return null;
 
-  const target = pluggyCategoryId.startsWith(INVESTMENTS_PREFIX)
-    ? transaction && investmentTarget(pluggyCategoryId, transaction)
+  const isInterest = transaction !== undefined && INTEREST_PAYMENT_DESCRIPTION.test(transaction.description.trim());
+  const target = isInterest || pluggyCategoryId.startsWith(INVESTMENTS_PREFIX)
+    ? transaction && investmentTarget(isInterest ? PROCEEDS_PREFIX : pluggyCategoryId, transaction)
     : CATEGORY_MAP[pluggyCategoryId.slice(0, 4)] ?? CATEGORY_MAP[pluggyCategoryId.slice(0, 2)];
   if (!target) return null;
 

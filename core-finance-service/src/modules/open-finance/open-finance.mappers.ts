@@ -69,6 +69,14 @@ export function toCalendarDate(isoDate: string): Date {
   return calendarDateTimeToDate(isDateOnly ? isoDate.slice(0, 10) : isoDate);
 }
 
+const isForeign = (transaction: PluggyTransaction): boolean => Boolean(transaction.currencyCode) && transaction.currencyCode !== 'BRL';
+
+/** Compra em outra moeda que chegou sem o valor em reais: entra pelo valor original ate o banco corrigir. */
+export function isMissingConversion(transaction: PluggyTransaction): boolean {
+  return isForeign(transaction) && !transaction.amountInAccountCurrency;
+}
+
+/** O valor original, e nao o convertido: mudar a conta aqui faria toda compra antiga em dolar parecer nova. */
 export function buildFingerprint(transaction: PluggyTransaction): string {
   const parts = [
     toCalendarDate(transaction.date).toISOString().slice(0, 10),
@@ -99,7 +107,9 @@ export function exclusionReasonFor(transaction: PluggyTransaction): ExclusionRea
   if (isAutomaticSweep(description)) return 'investment';
   const byOperation = operationType ? EXCLUDED_OPERATIONS.get(operationType) : undefined;
   if (byOperation) return byOperation;
-  if (category && CARD_PAYMENT_CATEGORY.test(category)) return 'bill_payment';
+  // Debito no cartao e compra ou parcela, nunca pagamento: "PARC PARCELAMEN INTER" vem com essa categoria.
+  const isCardDebit = transaction.type === 'DEBIT' && Boolean(transaction.creditCardMetadata);
+  if (category && CARD_PAYMENT_CATEGORY.test(category) && !isCardDebit) return 'bill_payment';
   if (transaction.type === 'CREDIT') {
     if (operationTypeAdditionalInfo && CARD_PAYMENT_FROM_ACCOUNT.test(operationTypeAdditionalInfo)) return 'bill_payment';
     if (CARD_PAYMENT_DESCRIPTION.test(description.trim())) return 'bill_payment';
@@ -128,7 +138,7 @@ export function mapTransaction(transaction: PluggyTransaction): MappedTransactio
     fingerprint: buildFingerprint(transaction),
     description: transaction.description,
     // O sinal varia por tipo de conta e diverge entre documentacao e Sandbox; `type` nao.
-    amount: Math.abs(transaction.amount),
+    amount: Math.abs((isForeign(transaction) && transaction.amountInAccountCurrency) || transaction.amount),
     type: transaction.type === 'CREDIT' ? 'income' : 'expense',
     status: transaction.status === 'PENDING' ? 'pending' : 'confirmed',
     transactionDate,

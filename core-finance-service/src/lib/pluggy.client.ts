@@ -43,7 +43,11 @@ export type PluggyTransaction = {
   id: string;
   accountId: string;
   description: string;
+  /** Na moeda da compra (`currencyCode`), nao necessariamente em reais. */
   amount: number;
+  currencyCode?: string | null;
+  /** Valor na moeda da conta; o banco so manda quando a compra foi em outra moeda. */
+  amountInAccountCurrency?: number | null;
   date: string;
   type: 'DEBIT' | 'CREDIT';
   status?: 'POSTED' | 'PENDING' | null;

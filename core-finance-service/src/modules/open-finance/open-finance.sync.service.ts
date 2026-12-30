@@ -15,6 +15,7 @@ import type {
   PluggyItem,
   PluggyTransaction,
 } from '../../lib/pluggy.client';
+import { findBankMatch } from './bank-row-match';
 import { hasRoomForConnection, type AllowanceGate } from './open-finance.allowance';
 import { MEUPLUGGY_CONNECTOR_ID, resolveBankFromAccounts, type ResolvedBank } from './open-finance.banks';
 import { institutionStyleFrom, isMissingConversion, mapAccount, mapTransaction, toCalendarDate, type MappedTransaction } from './open-finance.mappers';
@@ -289,7 +290,7 @@ export class OpenFinanceSyncService {
     let statementRows: ExistingRow[] | undefined;
 
     for (const [index, row] of mapped.entries()) {
-      let match = this.findMatch(existing, row.mapped, claimed);
+      let match = findBankMatch(existing, row.mapped, claimed);
       let adopted = false;
       if (!match) {
         statementRows ??= await this.findStatementRows(account.id);
@@ -592,20 +593,6 @@ export class OpenFinanceSyncService {
           installmentNumber: candidate.installmentNumber,
           installmentsTotal: candidate.installmentsTotal,
         }),
-    );
-  }
-
-  /** Ordem: id da Pluggy, id da instituicao e, sem ele, os atributos da transacao. */
-  private findMatch(existing: ExistingRow[], row: MappedTransaction, claimed: Set<string>): ExistingRow | undefined {
-    const free = existing.filter((candidate) => !claimed.has(candidate.id));
-
-    return (
-      free.find((candidate) => candidate.externalId === row.externalId) ??
-      free.find((candidate) => row.externalProviderId && candidate.externalProviderId === row.externalProviderId) ??
-      free.find(
-        (candidate) =>
-          !row.externalProviderId && !candidate.externalProviderId && candidate.fingerprint === row.fingerprint,
-      )
     );
   }
 

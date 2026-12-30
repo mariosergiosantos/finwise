@@ -42,7 +42,7 @@ const INVESTMENTS_PREFIX = '03';
 const PROCEEDS_PREFIX = '0306';
 const REDEMPTION_DESCRIPTION = /resgate|^vencimento/i;
 // Juros de COE e renda fixa (e o IR sobre eles) chegam da XP com a categoria de emprestimo.
-const INTEREST_PAYMENT_DESCRIPTION = /^(ir\s*-\s*)?pgto juros\b/i;
+export const INTEREST_PAYMENT_DESCRIPTION = /^(ir\s*-\s*)?pgto juros\b/i;
 const INCOME_TAX_DESCRIPTION = /^(ir|irrf|iof)\b/i;
 
 /** Aplicacao e saida; o que volta e resgate (principal) ou rendimento; imposto retido e encargo. */

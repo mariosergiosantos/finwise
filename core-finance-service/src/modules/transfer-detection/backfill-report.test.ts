@@ -79,6 +79,12 @@ describe('formatReport', () => {
     expect(out).toContain('2.500,75');
   });
 
+  it('aponta o lado que já estava fora dos totais', () => {
+    const out = formatReport(emptyReport({ autoPairs: [{ ...pair, markId: 'e' }] }));
+    expect(out).toMatch(/entrada: .*\(já fora dos totais\)/);
+    expect(out).not.toMatch(/saída: .*\(já fora dos totais\)/);
+  });
+
   it('identifica o modo dry-run e o aplicado', () => {
     expect(formatReport(emptyReport())).toContain('DRY-RUN');
     expect(formatReport(emptyReport({ applied: true }))).toContain('APLICADO');

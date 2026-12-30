@@ -65,7 +65,12 @@ function pairSection(title: string, pairs: ReportPair[]): string[] {
   const total = pairs.reduce((sum, pair) => sum + pair.expense.amount, 0);
   const out = [`${title} (${pairs.length}) - total ${money(total)}`];
   for (const pair of pairs) {
-    out.push(`  - ${pair.reason}`, `      saída:   ${line(pair.expense)}`, `      entrada: ${line(pair.income)}`);
+    const already = (id: string) => (pair.markId && pair.markId !== id ? '  (já fora dos totais)' : '');
+    out.push(
+      `  - ${pair.reason}`,
+      `      saída:   ${line(pair.expense)}${already(pair.expense.id)}`,
+      `      entrada: ${line(pair.income)}${already(pair.income.id)}`,
+    );
   }
   return out;
 }

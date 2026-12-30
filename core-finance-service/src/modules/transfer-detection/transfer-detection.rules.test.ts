@@ -1,8 +1,9 @@
 import {
   detectTransfers,
   issuerTokens,
-  extractSentPixName,
+  citedPerson,
   matchesHolderName,
+  type ExcludedLeg,
   type TransferCandidate,
 } from './transfer-detection.rules';
 
@@ -56,9 +57,9 @@ describe('detectTransfers', () => {
     expect(r.suggestedPairs).toEqual([]);
   });
 
-  it('boleto itaú 1.070,16 × "PIX RECEBIDO - REM VALDEMIR" bradesco, mesma data, é sugestão', () => {
-    const out = tx({ id: 'e', accountId: 'itau', amountCents: 107016, description: 'BOLETO PAGO' });
-    const inc = tx({ id: 'i', accountId: 'brad', type: 'income', amountCents: 107016, description: 'PIX RECEBIDO - REM VALDEMIR' });
+  it('mesmo valor e data, sem indício de nenhum lado, é sugestão', () => {
+    const out = tx({ id: 'e', accountId: 'itau', amountCents: 107016, description: 'SAQUE' });
+    const inc = tx({ id: 'i', accountId: 'brad', type: 'income', amountCents: 107016, description: 'DEPOSITO' });
     const r = detectTransfers([out, inc], []);
     expect(r.autoPairs).toEqual([]);
     expect(r.suggestedPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'own_transfer', evidence: null }]);
@@ -401,25 +402,6 @@ describe('detectTransfers: crédito pendente exige evidência de fatura (Ruling 
   });
 });
 
-describe('extractSentPixName', () => {
-  it('extrai os dois formatos', () => {
-    expect(extractSentPixName('PIX ENVIADO - DES MARIO SERGIO ALMEIDA')).toBe('MARIO SERGIO ALMEIDA');
-    expect(extractSentPixName('Pix enviado para Mario Sergio')).toBe('Mario Sergio');
-  });
-  // Texto real do extrato do Bradesco: depois do nome vem a data e o documento.
-  it('corta o nome antes da data e do documento (extrato real do Bradesco)', () => {
-    expect(extractSentPixName('PIX ENVIADO - DES  MARIO SERGIO ALMEIDA  29/10 - DOCTO: 921586')).toBe('MARIO SERGIO ALMEIDA');
-    expect(extractSentPixName('PIX ENVIADO - DES JOAO DA SILVA 04/09 - DOCTO: 711397')).toBe('JOAO DA SILVA');
-  });
-  it('sem nome antes da data devolve null', () => {
-    expect(extractSentPixName('PIX ENVIADO - DES 29/10 - DOCTO: 921586')).toBeNull();
-  });
-  it('devolve null para outros textos', () => {
-    expect(extractSentPixName('Pix recebido Andreia')).toBeNull();
-    expect(extractSentPixName('Wellhub Mario Sergio A')).toBeNull();
-  });
-});
-
 describe('matchesHolderName', () => {
   it('ignora acento e caixa; prefixo em qualquer direção', () => {
     expect(matchesHolderName('MÁRIO SERGIO', 'Mario Sergio Almeida Santos')).toBe(true);
@@ -430,5 +412,186 @@ describe('matchesHolderName', () => {
     expect(matchesHolderName('Sergio Mario', 'Mario Sergio')).toBe(false);
     expect(matchesHolderName('Mario Sergio A', 'Mario Sergio Almeida')).toBe(false);
     expect(matchesHolderName('Mario Sergio', '')).toBe(false);
+  });
+});
+
+describe('detectTransfers: ponta que já está fora dos totais', () => {
+  const HOLDER = ['Mario Sergio Almeida Santos'];
+  const anchor = (over: Partial<ExcludedLeg>): ExcludedLeg => ({ ...tx({}), exclusionReason: null, ...over });
+  const cardCredit = (over: Partial<ExcludedLeg> = {}) =>
+    anchor({ id: 'i', accountId: 'cc', accountType: 'credit_card', type: 'income', exclusionReason: 'bill_payment', description: 'Pagamento recebido', ...over });
+
+  it('boleto do banco que ainda conta casa com o crédito do cartão já excluído', () => {
+    const out = tx({ id: 'e', accountId: 'itau', amountCents: 5443, date: '2026-06-29', description: 'Pagamento de boleto PAG BOLETO BANCO INTER' });
+    const inc = cardCredit({ accountName: 'GOLD Inter', amountCents: 5443, date: '2026-06-29', description: 'PAGAMENTO DE FATURA' });
+    const r = detectTransfers([out], HOLDER, [inc]);
+    expect(r.anchoredPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'bill_payment', evidence: 'bill_payment', markId: 'e' }]);
+    expect(r.autoPairs).toEqual([]);
+  });
+
+  it('débito em conta do Bradesco ("GASTOS CARTAO DE CREDITO"), dois dias depois do crédito no cartão', () => {
+    const out = tx({ id: 'e', accountId: 'brad', amountCents: 73194, date: '2026-08-05', description: 'GASTOS CARTAO DE CREDITO - DOCTO: 3990215' });
+    const inc = cardCredit({ accountName: 'VISA INFINITE PRIME', amountCents: 73194, date: '2026-08-03', description: 'PAGTO. POR DEB EM C/C' });
+    expect(detectTransfers([out], HOLDER, [inc]).anchoredPairs).toHaveLength(1);
+  });
+
+  it('o emissor também é reconhecido pelo nome da instituição do cartão', () => {
+    const out = tx({ id: 'e', accountId: 'brad', amountCents: 450970, description: 'PAGTO ELETRON  COBRANCA - ITAU UNIBANCO HOLDING S.A. - DOCTO: 116' });
+    const inc = cardCredit({ accountName: 'PERSONNALITE MC BLACK', amountCents: 450970 });
+    expect(detectTransfers([out], HOLDER, [inc]).anchoredPairs).toEqual([]);
+    expect(detectTransfers([out], HOLDER, [{ ...inc, institutionName: 'Itaú' }]).anchoredPairs).toHaveLength(1);
+  });
+
+  it('crédito no cartão que ainda conta casa com o pagamento que a pessoa já tirou dos totais', () => {
+    const inc = tx({ id: 'i', accountId: 'cc', accountType: 'credit_card', accountName: 'GOLD Inter', type: 'income', amountCents: 148884, description: 'PAGAMENTO ON LINE' });
+    const paid = anchor({ id: 'e', accountId: 'inter', amountCents: 148884, exclusionReason: 'manual', description: 'Pagamento efetuado - Fatura cartão Inter' });
+    // O Pix que abasteceu a conta já tem o seu par, também excluído: não disputa a fatura.
+    const pixOut = anchor({ id: 'p1', accountId: 'itau', amountCents: 148884, description: 'Pix enviado MARIO SERGIO ALMEIDA SANTOS' });
+    const pixIn = anchor({ id: 'p2', accountId: 'inter', type: 'income', amountCents: 148884, exclusionReason: 'own_transfer', description: 'Pix recebido - Mario Sergio Almeida Santos' });
+    const r = detectTransfers([inc], HOLDER, [paid, pixOut, pixIn]);
+    expect(r.anchoredPairs).toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'bill_payment', evidence: 'bill_payment', markId: 'i' }]);
+  });
+
+  it('TED para a própria corretora: a saída excluída cita o titular e a entrada não cita ninguém', () => {
+    const inc = tx({ id: 'i', accountId: 'xp', type: 'income', amountCents: 289300, description: 'TED BCO 341 AGE 6414  CTA 76379  - RECEBIMENTO DE TED - SPB' });
+    const out = anchor({ id: 'e', accountId: 'itau', amountCents: 289300, description: 'TED enviada MARIO SERGIO ALMEIDA SANTOS' });
+    expect(detectTransfers([inc], HOLDER, [out]).anchoredPairs)
+      .toEqual([{ expenseId: 'e', incomeId: 'i', reason: 'own_transfer', evidence: 'holder_name', markId: 'i' }]);
+  });
+
+  it.each([
+    ['PIX RECEBIDO - REM  MARIO SERGIO ALMEIDA  02/07 - DOCTO: 918055', null],
+    ['Transferência Recebida|MARIO SERGIO ALMEIDA SANTOS|', 'own_transfer' as const],
+  ])('Pix enviado sem nome casa com a entrada já excluída "%s"', (description, exclusionReason) => {
+    const out = tx({ id: 'e', accountId: 'itau', amountCents: 39250, description: 'Pix enviado Pix enviado' });
+    const inc = anchor({ id: 'i', accountId: 'brad', type: 'income', amountCents: 39250, exclusionReason, description });
+    expect(detectTransfers([out], HOLDER, [inc]).anchoredPairs).toHaveLength(1);
+  });
+
+  it('mesmo dia e valor, dois movimentos diferentes: cada saída com a sua entrada', () => {
+    const pix = tx({ id: 'pix', accountId: 'itau', amountCents: 39250, description: 'Pix enviado Pix enviado' });
+    const debit = tx({ id: 'deb', accountId: 'brad', amountCents: 39250, description: 'GASTOS CARTAO DE CREDITO - DOCTO: 1' });
+    const received = anchor({ id: 'in', accountId: 'brad', type: 'income', amountCents: 39250, description: 'PIX RECEBIDO - REM  MARIO SERGIO ALMEIDA' });
+    const card = cardCredit({ id: 'card', accountName: 'VISA', amountCents: 39250, description: 'PAGTO. POR DEB EM C/C' });
+    const r = detectTransfers([pix, debit], HOLDER, [received, card]);
+    expect(r.anchoredPairs.map((p) => [p.expenseId, p.incomeId]).sort()).toEqual([['deb', 'card'], ['pix', 'in']]);
+  });
+
+  it('marca do banco (mesma pessoa) basta quando nenhum lado cita nome', () => {
+    const inc = tx({ id: 'i', accountId: 'b', type: 'income', description: 'RECEBIMENTO DE TED' });
+    const out = (exclusionReason: ExcludedLeg['exclusionReason']) => anchor({ id: 'e', accountId: 'a', exclusionReason, description: 'TED' });
+    expect(detectTransfers([inc], HOLDER, [out('own_transfer')]).anchoredPairs[0]).toMatchObject({ evidence: 'bank_flag' });
+    expect(detectTransfers([inc], HOLDER, [out(null)]).anchoredPairs).toEqual([]);
+    expect(detectTransfers([inc], HOLDER, [out('manual')]).anchoredPairs).toEqual([]);
+  });
+
+  it('entrada de outra pessoa nunca é casada, mesmo com a marca do banco no outro lado', () => {
+    const inc = tx({ id: 'i', accountId: 'brad', type: 'income', description: 'PIX RECEBIDO - REM  VALDEMAR DE TAL SAN 02/02 - DOCTO: 1' });
+    const out = anchor({ id: 'e', accountId: 'itau', exclusionReason: 'own_transfer', description: 'TED enviada Mario Sergio Almeida Santos' });
+    const r = detectTransfers([inc], HOLDER, [out]);
+    expect(r.anchoredPairs).toEqual([]);
+    expect(r.anchoredSuggestions).toEqual([]);
+  });
+
+  it('fatura já excluída não puxa um Pix: boleto e débito de cartão nunca viram entrada em conta corrente', () => {
+    const inc = tx({ id: 'i', accountId: 'brad', type: 'income', description: 'PIX RECEBIDO' });
+    const out = anchor({ id: 'e', accountId: 'itau', exclusionReason: 'own_transfer', description: 'Pagamento de boleto BANCO ITAUCARD S/A' });
+    expect(detectTransfers([inc], HOLDER, [out]).anchoredPairs).toEqual([]);
+  });
+
+  it('ponta excluída que já tem o seu par excluído não puxa uma terceira linha', () => {
+    const extra = tx({ id: 'x', accountId: 'c', type: 'income', description: 'TED RECEBIDA' });
+    const out = anchor({ id: 'e', accountId: 'a', exclusionReason: 'own_transfer', description: 'TED enviada Mario Sergio Almeida Santos' });
+    const inc = anchor({ id: 'i', accountId: 'b', type: 'income', exclusionReason: 'own_transfer', description: 'TED recebida' });
+    expect(detectTransfers([extra], HOLDER, [out, inc]).anchoredPairs).toEqual([]);
+  });
+
+  it('duas linhas disputando a mesma ponta excluída viram sugestão', () => {
+    const i1 = tx({ id: 'i1', accountId: 'b', type: 'income', description: 'TED RECEBIDA' });
+    const i2 = tx({ id: 'i2', accountId: 'c', type: 'income', description: 'TED RECEBIDA' });
+    const out = anchor({ id: 'e', accountId: 'a', exclusionReason: 'own_transfer', description: 'TED enviada Mario Sergio Almeida Santos' });
+    const r = detectTransfers([i1, i2], HOLDER, [out]);
+    expect(r.anchoredPairs).toEqual([]);
+    expect(r.anchoredSuggestions.map((p) => p.incomeId).sort()).toEqual(['i1', 'i2']);
+  });
+
+  it('par comum com indício continua vindo primeiro; a ponta excluída não o desfaz', () => {
+    const out = tx({ id: 'e', accountId: 'a', description: 'Transferência enviada' });
+    const inc = tx({ id: 'i', accountId: 'b', type: 'income', description: 'Transferência recebida' });
+    const other = anchor({ id: 'x', accountId: 'c', type: 'income', exclusionReason: 'own_transfer', description: 'Transferência recebida' });
+    const r = detectTransfers([out, inc], HOLDER, [other]);
+    expect(r.autoPairs).toHaveLength(1);
+    expect(r.anchoredPairs).toEqual([]);
+    expect(r.anchoredSuggestions).toEqual([]);
+  });
+
+  it('linha resolvida pela ponta excluída sai das sugestões e do self_pix', () => {
+    const inc = anchor({ id: 'i', accountId: 'nu', type: 'income', exclusionReason: 'own_transfer', description: 'Pix recebido' });
+    const unnamed = tx({ id: 'e', accountId: 'itau', description: 'Pix enviado Pix enviado' });
+    const stranger = tx({ id: 's', accountId: 'brad', type: 'income', description: 'Pix recebido Andreia' });
+    const r = detectTransfers([unnamed, stranger], HOLDER, [inc]);
+    expect(r.anchoredPairs.map((p) => p.incomeId)).toEqual(['i']);
+    expect(r.suggestedPairs).toEqual([]);
+
+    const toSelf = tx({ id: 'e', accountId: 'itau', description: 'Pix enviado para Mario Sergio Almeida Santos' });
+    const self = detectTransfers([toSelf], HOLDER, [inc]);
+    expect(self.anchoredPairs).toHaveLength(1);
+    expect(self.selfPix).toEqual([]);
+  });
+
+  it('distância, valor, conta e pendência seguem as mesmas regras do par comum', () => {
+    const inc = tx({ id: 'i', accountId: 'b', type: 'income', description: 'TED RECEBIDA' });
+    const out = (over: Partial<ExcludedLeg>) => anchor({ id: 'e', accountId: 'a', exclusionReason: 'own_transfer', description: 'TED', ...over });
+    for (const bad of [{ date: '2026-09-13' }, { amountCents: 10001 }, { accountId: 'b' }, { status: 'pending' as const }]) {
+      expect(detectTransfers([inc], HOLDER, [out(bad)]).anchoredPairs).toEqual([]);
+    }
+    expect(detectTransfers([inc], HOLDER, [out({ accountType: 'credit_card' })]).anchoredPairs).toEqual([]);
+  });
+});
+
+describe('detectTransfers: quem é o outro lado', () => {
+  const HOLDER = ['Mario Sergio Almeida Santos'];
+
+  it('boleto pago nunca casa com um Pix recebido, nem como sugestão', () => {
+    const out = tx({ id: 'e', accountId: 'itau', amountCents: 107016, description: 'Pagamento de boleto ITAU-UNIBANCO HOLDING S/A' });
+    const inc = tx({ id: 'i', accountId: 'brad', type: 'income', amountCents: 107016, description: 'PIX RECEBIDO - REM  VALDEMAR DE TAL' });
+    const r = detectTransfers([out, inc], HOLDER);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([]);
+  });
+
+  it('par com nome de outra pessoa não vira automático nem sugestão', () => {
+    const out = tx({ id: 'e', accountId: 'a', description: 'Pix enviado Pix enviado' });
+    const inc = tx({ id: 'i', accountId: 'b', type: 'income', description: 'Transferência Recebida|MARIA SOUZA LIMA|' });
+    const r = detectTransfers([out, inc], HOLDER);
+    expect(r.autoPairs).toEqual([]);
+    expect(r.suggestedPairs).toEqual([]);
+  });
+
+  it('sem titular conhecido, o nome citado não descarta nada', () => {
+    const out = tx({ id: 'e', accountId: 'a', description: 'Pix enviado para Maria Souza' });
+    const inc = tx({ id: 'i', accountId: 'b', type: 'income', description: 'Pix recebido' });
+    expect(detectTransfers([out, inc], []).suggestedPairs).toHaveLength(1);
+  });
+});
+
+describe('citedPerson', () => {
+  it.each([
+    ['PIX RECEBIDO - REM  MARIO SERGIO ALMEIDA  02/07 - DOCTO: 918055', 'MARIO SERGIO ALMEIDA'],
+    ['Pix recebido - Mario Sergio Almeida Santos', 'Mario Sergio Almeida Santos'],
+    ['Pix recebido Andreia', 'Andreia'],
+    ['Transferência Recebida|MARIO SERGIO|', 'MARIO SERGIO'],
+    ['TED recebida de MARIO SERGIO', 'MARIO SERGIO'],
+    ['TED enviada MARIO SERGIO', 'MARIO SERGIO'],
+    ['Pix enviado MARIO SERGIO', 'MARIO SERGIO'],
+    ['PIX ENVIADO - DES  MARIO SERGIO  29/10 - DOCTO: 1', 'MARIO SERGIO'],
+    ['PIX ENVIADO - DES 29/10 - DOCTO: 921586', null],
+    ['Wellhub Mario Sergio A', null],
+    ['Pix enviado Pix enviado', null],
+    ['Pix enviado', null],
+    ['TED BCO 341 AGE 6414  CTA 76379  - RECEBIMENTO DE TED - SPB', null],
+    ['Pagamento de boleto BANCO XP', null],
+  ])('"%s" cita %s', (description, expected) => {
+    expect(citedPerson(description)).toBe(expected);
   });
 });

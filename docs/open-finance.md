@@ -81,7 +81,7 @@ worker: item ainda UPDATING/LOGIN_IN_PROGRESS? falha e o backoff reagenda : rel�
   confere pelo id as pendentes e as recentes que não vieram, e remove só as que o banco confirma que não existem. Sem
   resposta da conta, ou com mais de 20 sumidas de uma vez, nada é removido.
 - **Erro antigo só se corrige com releitura completa.** A rotina vê a última semana. `npm run backfill:open-finance --
-  --user <id>` compara o histórico inteiro com o banco e só simula; `--apply` grava e gera o arquivo do `--undo`. Depois
+  --user <id>` compara o histórico inteiro com o banco e só simula; `--apply` grava e gera o arquivo do `--undo`, que vale mesmo se a gravação parar no meio. Depois
   rode `backfill:refunds` e `backfill:transfers`, porque as linhas novas podem ter par.
 - **Consentimento vale a cada coleta.** Retirar `openFinance` revoga os itens na Pluggy, e a sincronização também confere o consentimento antes de ler dados.
 - **Desconectar mantendo o histórico transforma o dado em manual:** contas, transações e posições voltam a ser editáveis e podem ser apagadas.

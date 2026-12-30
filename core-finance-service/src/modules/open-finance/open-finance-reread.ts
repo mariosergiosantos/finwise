@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { ExistingCategory } from '../../lib/ai-service.client';
 import type { PluggyClient, PluggyTransaction } from '../../lib/pluggy.client';
 import { prisma } from '../../lib/prisma';
+import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { findBankMatch } from './bank-row-match';
 import { mapTransaction } from './open-finance.mappers';
 import type { OpenFinanceSyncService } from './open-finance.sync.service';
@@ -23,10 +24,18 @@ export type RereadPlan = {
   changes: RereadChange[];
   /** O app tem e a leitura nao trouxe: so some se o banco confirmar pelo id. */
   unseen: LocalTransaction[];
+  /** Linhas do app que ja tem o seu lancamento no banco: a que falta nao pode tomar nenhuma delas. */
+  claimedIds: string[];
 };
 
-export type AccountReread = Omit<RereadPlan, 'unseen'> & { account: { id: string; name: string }; gone: LocalTransaction[] };
+export type AccountReread = Omit<RereadPlan, 'unseen'> & {
+  account: { id: string; name: string };
+  gone: LocalTransaction[];
+  /** Linhas que a conciliacao de fatura inseriu: a que falta pode adotar uma delas em vez de criar outra. */
+  statementRows: LocalTransaction[];
+};
 
+const UNDO_TIMEOUT_MS = 60_000;
 const toCents = (value: unknown): number => Math.round(Number(value) * 100);
 
 export function planReread(
@@ -35,7 +44,7 @@ export function planReread(
   bank: PluggyTransaction[],
   categories: ExistingCategory[],
 ): RereadPlan {
-  if (bank.length === 0) return { missing: [], changes: [], unseen: [] };
+  if (bank.length === 0) return { missing: [], changes: [], unseen: [], claimedIds: [] };
 
   const mapped = bank.map((source) => ({ source, mapped: mapTransaction(source) }));
   const byExternalId = new Map(rows.map((row) => [row.externalId, row]));
@@ -77,7 +86,7 @@ export function planReread(
 
   const oldest = mapped.reduce((min, entry) => (entry.mapped.transactionDate < min ? entry.mapped.transactionDate : min), mapped[0].mapped.transactionDate);
   const unseen = rows.filter((row) => row.source === 'open_finance' && row.externalId && !claimed.has(row.id) && row.transactionDate >= oldest);
-  return { missing, changes, unseen };
+  return { missing, changes, unseen, claimedIds: [...claimed] };
 }
 
 /** So leitura: o que mudaria em cada conta com conexao ativa. */
@@ -97,18 +106,25 @@ export async function readHistory(
     const bank = await pluggy.listTransactions(externalId as string, {});
     // totals-filter: nao-se-aplica (compara linha a linha com o banco, nao soma)
     const rows = await prisma.transaction.findMany({ where: { userId, accountId: id } });
-    const { missing, changes, unseen } = planReread({ isCard: type === 'credit_card' }, rows, bank, categories);
+    const { missing, changes, unseen, claimedIds } = planReread({ isCard: type === 'credit_card' }, rows, bank, categories);
     const alive = unseen.length > 0
       ? new Set((await pluggy.listTransactionsByIds(externalId as string, unseen.map((row) => row.externalId as string))).map((row) => row.id))
       : new Set<string>();
-    result.push({ account: { id, name }, missing, changes, gone: unseen.filter((row) => !alive.has(row.externalId as string)) });
+    result.push({
+      account: { id, name },
+      missing,
+      changes,
+      claimedIds,
+      gone: unseen.filter((row) => !alive.has(row.externalId as string)),
+      statementRows: missing.length > 0 ? rows.filter((row) => row.source === 'statement' && !claimedIds.includes(row.id)) : [],
+    });
   }
   return result;
 }
 
 /**
- * Grava o plano. `save` recebe o conteudo do arquivo de desfazer antes da primeira escrita e de novo no fim, com os
- * ids das linhas criadas.
+ * Grava o plano. `save` recebe o conteudo do arquivo de desfazer antes da primeira escrita. Ele nao depende do que foi
+ * gravado de fato (as criadas sao achadas pelo id do banco), entao desfaz tambem uma gravacao que parou no meio.
  */
 export async function applyReread(
   userId: string,
@@ -125,42 +141,71 @@ export async function applyReread(
       return [key, key === 'amount' ? Number(previous) : previous];
     })),
   }));
-  const content = (createdIds: string[]) => JSON.stringify({ userId, createdIds, changed, removed }, null, 2);
-  save(content([]));
+  const missingIds = plans.flatMap((plan) => plan.missing.map((row) => row.id));
+  const statementRows = plans.flatMap((plan) => plan.statementRows);
+  save(JSON.stringify({ userId, missingIds, statementRows, changed, removed }, null, 2));
 
   for (const { row, data } of changes) await prisma.transaction.updateMany({ where: { id: row.id, userId }, data });
 
-  const createdIds: string[] = [];
-  for (const { account, missing } of plans) {
+  for (const { account, missing, claimedIds } of plans) {
     if (missing.length === 0) continue;
     const bills = await prisma.creditCardBill.findMany({ where: { accountId: account.id }, select: { id: true, externalId: true } });
     const billIds = new Map(bills.map((bill) => [bill.externalId, bill.id]));
-    createdIds.push(...(await sync.upsertTransactions({ id: account.id, userId }, missing, { firstSync: false, billIds })));
+    await sync.upsertTransactions({ id: account.id, userId }, missing, { firstSync: false, billIds, claimedIds });
   }
   if (removed.length > 0) await sync.removeTransactions(userId, removed.map((row) => row.externalId as string));
-  save(content(createdIds));
 }
 
 const undoSchema = z.object({
   userId: z.string().uuid(),
-  createdIds: z.array(z.string()),
+  missingIds: z.array(z.string()),
+  statementRows: z.array(z.record(z.string(), z.unknown())),
   changed: z.array(z.object({ id: z.string(), data: z.record(z.string(), z.unknown()) })),
   removed: z.array(z.record(z.string(), z.unknown())),
 });
 
-/** Volta ao que era. Vinculos de estorno e pares das linhas removidas nao voltam: a deteccao os refaz. */
+/** O abatido e do trigger: a linha volta sem o vinculo de estorno, entao volta inteira. */
+function withoutOffset({ offsetAmount: _offset, ...row }: Record<string, unknown>): Record<string, unknown> {
+  return row;
+}
+
+/**
+ * O par nao volta: a parceira foi solta na remocao e hoje conta. A linha que a deteccao tinha excluido volta contando
+ * tambem, para o par poder ser refeito; sem isso so um lado ficaria fora dos totais.
+ */
+function withoutPair(row: Record<string, unknown>): Record<string, unknown> {
+  if (!row.pairedTransactionId) return row;
+  // O que a pessoa excluiu continua excluido.
+  if (row.exclusionReason === 'manual') return { ...row, pairedTransactionId: null };
+  return { ...row, pairedTransactionId: null, excludedFromTotals: false, exclusionReason: null };
+}
+
+/** Volta ao que era, tudo ou nada. Vinculos de estorno e pares das linhas removidas ficam para a deteccao refazer. */
 export async function undoReread(userId: string, raw: string): Promise<{ created: number; changed: number; removed: number }> {
   const undo = undoSchema.parse(JSON.parse(raw));
   if (undo.userId !== userId) throw new Error('o arquivo é de outro usuário');
 
-  if (undo.createdIds.length > 0) await prisma.transaction.deleteMany({ where: { userId, id: { in: undo.createdIds } } });
-  for (const { id, data } of undo.changed) {
-    await prisma.transaction.updateMany({ where: { id, userId }, data: data as Prisma.TransactionUpdateManyMutationInput });
-  }
-  if (undo.removed.length > 0) {
-    // O abatido e do trigger: a linha volta sem o vinculo, entao volta inteira.
-    const rows = undo.removed.map(({ offsetAmount: _offset, ...row }) => row);
-    await prisma.transaction.createMany({ data: rows as unknown as Prisma.TransactionCreateManyInput[] });
-  }
-  return { created: undo.createdIds.length, changed: undo.changed.length, removed: undo.removed.length };
+  return prisma.$transaction(async (tx) => {
+    // totals-filter: nao-se-aplica (procura as linhas pelo id do banco, nao soma)
+    const written = await tx.transaction.findMany({ where: { userId, externalId: { in: undo.missingIds } }, select: { id: true } });
+    const adoptable = new Map(undo.statementRows.map((row) => [row.id, row]));
+    const createdIds = written.map(({ id }) => id).filter((id) => !adoptable.has(id));
+
+    // A linha criada pode ja ter par: a parceira nao pode ficar escondida apontando para o que nao existe.
+    await transferDetectionService.releasePartners(userId, createdIds, tx);
+    await tx.transaction.deleteMany({ where: { userId, id: { in: createdIds } } });
+    for (const { id } of written) {
+      const previous = adoptable.get(id);
+      if (previous) await tx.transaction.updateMany({ where: { id, userId }, data: withoutOffset(previous) as Prisma.TransactionUpdateManyMutationInput });
+    }
+    for (const { id, data } of undo.changed) {
+      await tx.transaction.updateMany({ where: { id, userId }, data: data as Prisma.TransactionUpdateManyMutationInput });
+    }
+    // skipDuplicates: gravacao que parou antes de remover deixou a linha no lugar.
+    const { count } = await tx.transaction.createMany({
+      data: undo.removed.map((row) => withoutPair(withoutOffset(row))) as unknown as Prisma.TransactionCreateManyInput[],
+      skipDuplicates: true,
+    });
+    return { created: createdIds.length, changed: undo.changed.length, removed: count };
+  }, { timeout: UNDO_TIMEOUT_MS });
 }

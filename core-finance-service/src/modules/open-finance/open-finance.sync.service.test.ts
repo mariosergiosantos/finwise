@@ -37,6 +37,7 @@ import { refundService } from '../refunds/refund.service';
 import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { AUTO_DETECTION_WINDOW_DAYS } from '../transfer-detection/transfer-detection.constants';
 import type { PluggyItem, PluggyTransaction } from '../../lib/pluggy.client';
+import { mapTransaction } from './open-finance.mappers';
 import { OpenFinanceSyncService, SyncPendingError } from './open-finance.sync.service';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
@@ -295,6 +296,14 @@ describe('upsertTransactions', () => {
 
     expect(db.transaction.update.mock.calls[0][0].data).not.toHaveProperty('excludedFromTotals');
     expect(db.transaction.update.mock.calls[0][0].data).not.toHaveProperty('exclusionReason');
+  });
+
+  it('não toma a linha que já é de outro lançamento do banco (duas compras iguais)', async () => {
+    const twin = pluggyTx({ id: 'tx-2', providerId: null });
+    db.transaction.findMany.mockResolvedValue([{ id: 'local-1', externalId: 'tx-1', externalProviderId: null, fingerprint: mapTransaction(twin).fingerprint }]);
+    await buildService().service.upsertTransactions({ id: 'acc-1', userId: USER_ID }, [twin], { firstSync: false, claimedIds: ['local-1'] });
+    expect(db.transaction.update).not.toHaveBeenCalled();
+    expect(db.transaction.create).toHaveBeenCalledTimes(1);
   });
 
   it('restaura a categoria do tombstone quando a linha volta com id novo', async () => {
@@ -1402,6 +1411,18 @@ describe('transações pendentes de faturas fechadas', () => {
       await service.syncItem('item-1');
 
       expect(db.transaction.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('recriada com outro id do banco e o mesmo texto: a linha é a mesma e guarda as escolhas da pessoa', async () => {
+      const recreated = pluggyTx({ id: 'tx-new', providerId: 'prov-new' });
+      localRows([{ ...localRow, accountId: 'acc-1', categoryLockedAt: new Date(), fingerprint: mapTransaction(recreated).fingerprint }]);
+      const { service, deps } = syncing();
+      deps.pluggy.listTransactions.mockResolvedValue([recreated]);
+
+      await service.syncItem('item-1');
+
+      expect(db.transaction.create).not.toHaveBeenCalled();
+      expect(db.transaction.update).toHaveBeenCalledWith({ where: { id: 'local-old' }, data: expect.objectContaining({ externalId: 'tx-new' }) });
     });
 
     it('banco sem nenhuma resposta para a conta não prova nada: nada é removido', async () => {

@@ -100,7 +100,14 @@ export class SyncPendingError extends Error {
 
 type LocalAccount = { id: string; userId: string };
 type ExistingRow = Prisma.TransactionGetPayload<object>;
-type UpsertOptions = { firstSync: boolean; billIds?: Map<string, string> };
+type UpsertOptions = {
+  firstSync: boolean;
+  billIds?: Map<string, string>;
+  /** Linhas locais que ja sao de outro lancamento do banco. */
+  claimedIds?: string[];
+  /** Ids que o banco apagou: a linha que volta com o mesmo texto e outro id continua sendo a mesma. */
+  goneIds?: string[];
+};
 type CreatedRow = {
   id: string;
   source: PluggyTransaction;
@@ -275,7 +282,8 @@ export class OpenFinanceSyncService {
 
     const mapped = transactions.map((source) => ({ source, mapped: mapTransaction(source) }));
     const existing = await this.findExisting(account.id, mapped.map((row) => row.mapped));
-    const claimed = new Set<string>();
+    const claimed = new Set<string>(options.claimedIds);
+    const gone = new Set<string | null>(options.goneIds);
     const categories = await this.deps.categories.findAll(account.userId);
     const aiCategories = await this.deps.categories.findAllForCategorization(account.userId);
     // Regras aprendidas do usuario vencem a categoria do banco.
@@ -290,7 +298,8 @@ export class OpenFinanceSyncService {
     let statementRows: ExistingRow[] | undefined;
 
     for (const [index, row] of mapped.entries()) {
-      let match = findBankMatch(existing, row.mapped, claimed);
+      let match = findBankMatch(existing, row.mapped, claimed)
+        ?? existing.find((candidate) => !claimed.has(candidate.id) && gone.has(candidate.externalId) && candidate.fingerprint === row.mapped.fingerprint);
       let adopted = false;
       if (!match) {
         statementRows ??= await this.findStatementRows(account.id);
@@ -437,7 +446,7 @@ export class OpenFinanceSyncService {
     const { transactions, goneIds } = await this.fetchTransactions(connection, local.id, account.id);
     const target = { id: local.id, userId: connection.userId };
 
-    const createdIds = await this.upsertTransactions(target, transactions, { firstSync, billIds });
+    const createdIds = await this.upsertTransactions(target, transactions, { firstSync, billIds, goneIds });
     // Depois de gravar: a linha que o banco so recriou com outro id ja foi casada e nao tem mais o id antigo.
     if (goneIds.length > 0) await this.removeTransactions(connection.userId, goneIds);
     await this.confirmClosedInvoices(target);

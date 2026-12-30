@@ -499,6 +499,29 @@ describe('detectTransfers: ponta que já está fora dos totais', () => {
     expect(detectTransfers([inc], HOLDER, [out]).anchoredPairs).toEqual([]);
   });
 
+  // A ponta excluída sem par costuma ser um Pix para um banco que não está no app: o par dela não existe aqui.
+  it.each(['COMPRA DEBITO MERCADO CENTRAL', 'SAQUE 24H', 'Pix enviado QR Code', 'Pix enviado para Padaria', 'APLICACAO CDB', 'Pagamento de boleto ESCOLA ABC'])(
+    'Pix próprio já excluído não tira dos totais a saída "%s" de mesmo valor', (description) => {
+      const out = tx({ id: 'e', accountId: 'a', description });
+      for (const received of ['Pix recebido - Mario Sergio Almeida Santos', 'Transferência Recebida|MARIO SERGIO ALMEIDA SANTOS|']) {
+        const inc = anchor({ id: 'i', accountId: 'b', type: 'income', exclusionReason: 'own_transfer', description: received });
+        const r = detectTransfers([out], HOLDER, [inc]);
+        expect([...r.anchoredPairs, ...r.anchoredSuggestions]).toEqual([]);
+      }
+    });
+
+  it.each(['CREDITO DE SALARIO EMPRESA X', 'RENDIMENTO', 'Entrada LOJA SA'])('nem a entrada "%s"', (description) => {
+    const inc = tx({ id: 'i', accountId: 'b', type: 'income', description });
+    const out = anchor({ id: 'e', accountId: 'a', exclusionReason: 'own_transfer', description: 'Pix enviado para Mario Sergio Almeida Santos' });
+    expect(detectTransfers([inc], HOLDER, [out]).anchoredPairs).toEqual([]);
+  });
+
+  it('pagamento de fatura já excluído só casa com o crédito no cartão, nunca com uma transferência', () => {
+    const inc = tx({ id: 'i', accountId: 'b', type: 'income', description: 'Transferência recebida' });
+    const out = anchor({ id: 'e', accountId: 'a', exclusionReason: 'bill_payment', description: 'Pagamento de fatura' });
+    expect(detectTransfers([inc], HOLDER, [out]).anchoredPairs).toEqual([]);
+  });
+
   it('ponta excluída que já tem o seu par excluído não puxa uma terceira linha', () => {
     const extra = tx({ id: 'x', accountId: 'c', type: 'income', description: 'TED RECEBIDA' });
     const out = anchor({ id: 'e', accountId: 'a', exclusionReason: 'own_transfer', description: 'TED enviada Mario Sergio Almeida Santos' });
@@ -566,6 +589,12 @@ describe('detectTransfers: quem é o outro lado', () => {
     const r = detectTransfers([out, inc], HOLDER);
     expect(r.autoPairs).toEqual([]);
     expect(r.suggestedPairs).toEqual([]);
+  });
+
+  it('nome do titular só de um lado não basta quando o outro é uma compra ou um saque', () => {
+    const inc = tx({ id: 'i', accountId: 'b', type: 'income', description: 'Pix recebido - Mario Sergio Almeida Santos' });
+    const out = tx({ id: 'e', accountId: 'a', description: 'SAQUE 24H' });
+    expect(detectTransfers([out, inc], HOLDER).autoPairs).toEqual([]);
   });
 
   it('sem titular conhecido, o nome citado não descarta nada', () => {

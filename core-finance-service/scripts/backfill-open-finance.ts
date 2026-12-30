@@ -38,6 +38,7 @@ async function main(): Promise<void> {
   const plans = await readHistory(userId, pluggy);
 
   for (const { account, missing, changes, gone } of plans) {
+    if (gone.length > 20) console.warn(`\nATENÇÃO: ${gone.length} linhas de ${account.name} sumiram do banco. Confira antes de gravar.`);
     if (missing.length + changes.length + gone.length === 0) continue;
     console.log(`\n${account.name}`);
     for (const source of missing) console.log(`  + falta no app:     ${line(mapTransaction(source))}`);

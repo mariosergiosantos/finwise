@@ -1,5 +1,7 @@
+jest.mock('../transfer-detection/transfer-detection.service', () => ({ transferDetectionService: { releasePartners: jest.fn() } }));
 jest.mock('../../lib/prisma', () => ({
   prisma: {
+    $transaction: jest.fn(),
     account: { findMany: jest.fn() },
     category: { findMany: jest.fn() },
     creditCardBill: { findMany: jest.fn() },
@@ -9,6 +11,7 @@ jest.mock('../../lib/prisma', () => ({
 
 import type { PluggyTransaction } from '../../lib/pluggy.client';
 import { prisma } from '../../lib/prisma';
+import { transferDetectionService } from '../transfer-detection/transfer-detection.service';
 import { buildFingerprint } from './open-finance.mappers';
 import { applyReread, planReread, readHistory, undoReread, type LocalTransaction } from './open-finance-reread';
 
@@ -32,7 +35,7 @@ const categories = [
 
 describe('planReread', () => {
   const plan = (rows: LocalTransaction[], transactions: PluggyTransaction[], isCard = true) => planReread({ isCard }, rows, transactions, categories);
-  const EMPTY = { missing: [], changes: [], unseen: [] };
+  const EMPTY = { missing: [], changes: [], unseen: [], claimedIds: ['l1'] };
 
   it('nada a fazer quando o app já tem o que o banco manda', () => {
     expect(plan([local()], [bank()])).toEqual(EMPTY);
@@ -50,7 +53,7 @@ describe('planReread', () => {
 
   it('o id do banco vale mais que a semelhança: linhas iguais não trocam de par', () => {
     const rows = [local({ id: 'l1', externalId: 'b1' }), local({ id: 'l2', externalId: 'b2' })];
-    expect(plan(rows, [bank({ id: 'b3' }), bank({ id: 'b2' }), bank({ id: 'b1' })])).toEqual({ ...EMPTY, missing: [bank({ id: 'b3' })] });
+    expect(plan(rows, [bank({ id: 'b3' }), bank({ id: 'b2' }), bank({ id: 'b1' })])).toEqual({ ...EMPTY, missing: [bank({ id: 'b3' })], claimedIds: ['l2', 'l1'] });
   });
 
   it('parcela do cartão excluída como pagamento de fatura volta a contar; escolha da pessoa e par detectado ficam', () => {
@@ -78,7 +81,7 @@ describe('planReread', () => {
     const older = local({ id: 'l3', externalId: 'antigo', fingerprint: 'f3', transactionDate: new Date('2025-01-01T00:00:00.000Z') });
     const manual = local({ id: 'l4', source: 'manual', externalId: null, fingerprint: null });
     expect(plan([local(), gone, older, manual], [bank()])).toEqual({ ...EMPTY, unseen: [gone] });
-    expect(plan([gone], [])).toEqual(EMPTY);
+    expect(plan([gone], [])).toEqual({ ...EMPTY, claimedIds: [] });
   });
 });
 
@@ -91,6 +94,8 @@ describe('readHistory, applyReread e undoReread', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
+    (prisma.$transaction as jest.Mock).mockImplementation((run: (tx: unknown) => unknown) => run(prisma));
+    db.transaction.createMany.mockResolvedValue({ count: 1 });
     db.account.findMany.mockResolvedValue([{ id: 'acc', name: 'Cartão', type: 'credit_card', externalId: 'p-acc' }]);
     db.category.findMany.mockResolvedValue([]);
     db.creditCardBill.findMany.mockResolvedValue([{ id: 'lb', externalId: 'pb' }]);
@@ -112,38 +117,83 @@ describe('readHistory, applyReread e undoReread', () => {
     expect(db.transaction.updateMany).not.toHaveBeenCalled();
   });
 
-  it('grava o arquivo de desfazer antes de mexer no banco e o completa com as linhas criadas', async () => {
+  it('grava o arquivo de desfazer completo antes de mexer no banco', async () => {
     const saved: string[] = [];
     const save = jest.fn((content: string) => {
-      if (saved.length === 0) expect(db.transaction.updateMany).not.toHaveBeenCalled();
+      expect(db.transaction.updateMany).not.toHaveBeenCalled();
       saved.push(content);
     });
 
     await applyReread(USER, await readHistory(USER, pluggy), sync, save);
 
     expect(db.transaction.updateMany).toHaveBeenCalledWith({ where: { id: 'l1', userId: USER }, data: { amount: 109.54 } });
-    expect(sync.upsertTransactions).toHaveBeenCalledWith({ id: 'acc', userId: USER }, [extra], { firstSync: false, billIds: new Map([['pb', 'lb']]) });
+    expect(sync.upsertTransactions).toHaveBeenCalledWith({ id: 'acc', userId: USER }, [extra], { firstSync: false, billIds: new Map([['pb', 'lb']]), claimedIds: ['l1'] });
     expect(sync.removeTransactions).toHaveBeenCalledWith(USER, ['velho']);
-    const last = JSON.parse(saved.at(-1) as string);
-    expect(last).toMatchObject({ userId: USER, createdIds: ['criada'], changed: [{ id: 'l1', data: { amount: 20 } }], removed: [{ id: 'l2' }] });
+    expect(saved).toHaveLength(1);
+    expect(JSON.parse(saved[0])).toMatchObject({ userId: USER, missingIds: ['b2'], statementRows: [], changed: [{ id: 'l1', data: { amount: 20 } }], removed: [{ id: 'l2' }] });
   });
 
-  it('desfaz tudo: valor antigo, linha criada e linha removida', async () => {
+  const applied = async () => {
     const saved: string[] = [];
     await applyReread(USER, await readHistory(USER, pluggy), sync, (content) => saved.push(content));
     db.transaction.updateMany.mockClear();
+    return saved[0];
+  };
+
+  it('desfaz tudo: valor antigo, linha criada (soltando a parceira) e linha removida', async () => {
+    const saved = [await applied()];
+    db.transaction.findMany.mockResolvedValue([{ id: 'criada' }]);
 
     await undoReread(USER, saved.at(-1) as string);
 
     expect(db.transaction.updateMany).toHaveBeenCalledWith({ where: { id: 'l1', userId: USER }, data: { amount: 20 } });
     expect(db.transaction.deleteMany).toHaveBeenCalledWith({ where: { userId: USER, id: { in: ['criada'] } } });
-    const [{ data }] = db.transaction.createMany.mock.calls[0];
+    expect(db.transaction.findMany).toHaveBeenLastCalledWith({ where: { userId: USER, externalId: { in: ['b2'] } }, select: { id: true } });
+    expect(transferDetectionService.releasePartners).toHaveBeenCalledWith(USER, ['criada'], prisma);
+    const [{ data, skipDuplicates }] = db.transaction.createMany.mock.calls[0];
+    expect(skipDuplicates).toBe(true);
     expect(data).toEqual([expect.objectContaining({ id: 'l2', transactionDate: '2026-10-10T00:00:00.000Z' })]);
     expect(data[0]).not.toHaveProperty('offsetAmount');
   });
 
+  it('gravação que parou no meio também se desfaz: nada criado, nada duplicado', async () => {
+    sync.upsertTransactions.mockRejectedValue(new Error('timeout'));
+    const saved: string[] = [];
+    await expect(applyReread(USER, await readHistory(USER, pluggy), sync, (content) => saved.push(content))).rejects.toThrow('timeout');
+    db.transaction.findMany.mockResolvedValue([]);
+    db.transaction.createMany.mockResolvedValue({ count: 0 });
+
+    await expect(undoReread(USER, saved[0])).resolves.toEqual({ created: 0, changed: 1, removed: 0 });
+  });
+
+  it('linha da conciliação adotada volta a ser a que era, sem ser apagada', async () => {
+    db.transaction.findMany.mockResolvedValue([local(), local({ id: 'st', source: 'statement', externalId: null, fingerprint: null, importedFileId: 'arq' })]);
+    const saved = await applied();
+    db.transaction.findMany.mockResolvedValue([{ id: 'st' }]);
+
+    await undoReread(USER, saved);
+
+    expect(db.transaction.deleteMany).toHaveBeenCalledWith({ where: { userId: USER, id: { in: [] } } });
+    expect(db.transaction.updateMany).toHaveBeenCalledWith({
+      where: { id: 'st', userId: USER }, data: expect.objectContaining({ source: 'statement', externalId: null, importedFileId: 'arq' }),
+    });
+  });
+
+  it.each([
+    ['par detectado volta contando, para ser refeito', 'own_transfer', { excludedFromTotals: false, exclusionReason: null }],
+    ['o que a pessoa excluiu continua fora', 'manual', { excludedFromTotals: true, exclusionReason: 'manual' }],
+  ] as const)('linha removida que tinha par: %s', async (_name, exclusionReason, expected) => {
+    db.transaction.findMany.mockResolvedValue([local(), { ...goneRow, pairedTransactionId: 'x', excludedFromTotals: true, exclusionReason }]);
+    const saved = await applied();
+    db.transaction.findMany.mockResolvedValue([]);
+
+    await undoReread(USER, saved);
+
+    expect(db.transaction.createMany.mock.calls[0][0].data).toEqual([expect.objectContaining({ id: 'l2', pairedTransactionId: null, ...expected })]);
+  });
+
   it('recusa arquivo de outra pessoa ou inválido', async () => {
-    await expect(undoReread('outro', JSON.stringify({ userId: USER, createdIds: [], changed: [], removed: [] }))).rejects.toThrow('outro usuário');
+    await expect(undoReread('outro', JSON.stringify({ userId: USER, missingIds: [], statementRows: [], changed: [], removed: [] }))).rejects.toThrow('outro usuário');
     await expect(undoReread(USER, '{}')).rejects.toThrow();
     expect(db.transaction.deleteMany).not.toHaveBeenCalled();
   });

@@ -72,7 +72,8 @@ const GENERIC_ISSUER_WORDS = new Set([
 const SHORT_ISSUER_ALLOW_LIST = new Set(['xp', 'nu', 'bb', 'c6']);
 const TRANSFER_TEXT = /transferencia (enviada|recebida)/;
 const BOLETO_TEXT = /\b(boleto|cobranca)\b/;
-const PIX_OR_TED = /\b(pix|ted)\b/;
+const MOVEMENT_TEXT = /\b(pix|ted|transferencia)\b/;
+const QR_CODE = /\bqr\b/;
 // "Pix enviado para X", "PIX ENVIADO - DES X", "PIX RECEBIDO - REM X", "Pix recebido - X", "TED recebida de X".
 const PIX_OR_TED_PERSON = /^(?:pix|ted) (?:enviad|recebid)[oa](?:\s*-\s*(?:des|rem)\b)?(?:\s*-)?(?:\s+(?:para|de|por))?\s+(.+)$/i;
 // Nubank: "Transferência Recebida|X|...".
@@ -125,6 +126,13 @@ function citesSomeoneElse(description: string, holderNames: string[]): boolean {
   });
 }
 
+/** Pix, TED ou transferencia sem outra pessoa no texto. Compra, saque, salario, boleto e Pix por QR Code nao servem. */
+function looksLikeOwnTransfer(description: string, holderNames: string[]): boolean {
+  const text = normalizeText(description);
+  if (!MOVEMENT_TEXT.test(text) || BOLETO_TEXT.test(text) || QR_CODE.test(text)) return false;
+  return citedPerson(description) === null || holderNames.length === 0 || citesHolder(description, holderNames);
+}
+
 export function issuerTokens(accountName: string): string[] {
   return normalizeText(accountName)
     .split(/[^a-z0-9]+/)
@@ -165,7 +173,11 @@ function evidenceFor(
 ): PairEvidence | null {
   if (isBillPayment(expense, income)) return 'bill_payment';
   if (TRANSFER_TEXT.test(normalizeText(expense.description)) || TRANSFER_TEXT.test(normalizeText(income.description))) return 'transfer_text';
-  if (citesHolder(expense.description, holderNames) || citesHolder(income.description, holderNames)) return 'holder_name';
+  // O nome so de um lado nao prova o par: o outro lado do Pix pode ser um banco que nao esta no app.
+  if (
+    (citesHolder(expense.description, holderNames) || citesHolder(income.description, holderNames))
+    && looksLikeOwnTransfer(expense.description, holderNames) && looksLikeOwnTransfer(income.description, holderNames)
+  ) return 'holder_name';
   return null;
 }
 
@@ -174,8 +186,8 @@ function canBeSameMovement(expense: TransferCandidate, income: TransferCandidate
   if (income.accountId === expense.accountId) return false;
   if (!(Math.abs(dayNumber(income.date) - dayNumber(expense.date)) <= MAX_DAY_DISTANCE)) return false;
   if (citesSomeoneElse(expense.description, holderNames) || citesSomeoneElse(income.description, holderNames)) return false;
-  // Boleto pago nao chega como Pix ou TED: sao dois movimentos de mesmo valor.
-  return !(BOLETO_TEXT.test(normalizeText(expense.description)) && PIX_OR_TED.test(normalizeText(income.description)));
+  // Boleto pago nao chega como Pix, TED ou transferencia: sao dois movimentos de mesmo valor.
+  return !(BOLETO_TEXT.test(normalizeText(expense.description)) && MOVEMENT_TEXT.test(normalizeText(income.description)));
 }
 
 function groupByAmount<T extends TransferCandidate>(rows: T[]): Map<number, T[]> {
@@ -190,6 +202,8 @@ const isUsable = (c: TransferCandidate) => c.status !== 'pending' || (c.type ===
 /**
  * Lado que ainda conta x lado que o banco (ou a pessoa) ja tirou dos totais. So com indicio, e so com ponta excluida
  * livre: a que ja tem o seu par tambem excluido esta resolvida e nao pode puxar uma terceira linha de mesmo valor.
+ * A ponta excluida costuma estar sem par porque o outro banco nao esta no app. Por isso a linha a marcar precisa, ela
+ * mesma, parecer uma transferencia (ou o par ser um pagamento de fatura confirmado pelo cartao).
  */
 function matchExcludedLegs(open: TransferCandidate[], excluded: ExcludedLeg[], holderNames: string[]) {
   const sides = <A extends TransferCandidate, B extends TransferCandidate>(a: A, b: B) =>
@@ -209,7 +223,11 @@ function matchExcludedLegs(open: TransferCandidate[], excluded: ExcludedLeg[], h
       if (!canPair(row, leg)) continue;
       const { expense, income } = sides(row, leg);
       const evidence = evidenceFor(expense, income, holderNames) ?? (leg.exclusionReason === 'own_transfer' ? 'bank_flag' : null);
-      if (evidence === null || (income.accountType === 'credit_card' && evidence !== 'bill_payment')) continue;
+      if (evidence === null) continue;
+      if (evidence !== 'bill_payment') {
+        if (income.accountType === 'credit_card' || leg.exclusionReason === 'bill_payment') continue;
+        if (!looksLikeOwnTransfer(row.description, holderNames)) continue;
+      }
       pairs.push({
         expenseId: expense.id, incomeId: income.id, reason: evidence === 'bill_payment' ? 'bill_payment' : 'own_transfer', evidence, markId: row.id,
       });
